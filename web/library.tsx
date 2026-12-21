@@ -1,3 +1,6 @@
+import { Preview } from './atlas.tsx'
+import { areasOf } from '../src/atlas.ts'
+import { words } from './api.ts'
 import { Expectations } from './brief.tsx'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
@@ -17,16 +20,13 @@ import {
   MonitorCog,
   Rocket,
   Cloud,
-  BrainCircuit,
-  ShieldCheck,
-  ArrowUpRight,
   FileText,
   Filter,
   PanelLeft,
   Plus,
 } from 'lucide-react'
 import { kinds, relations, type Graph, type Item, type Kind, type Relation } from '../src/graph.ts'
-import { Dialog, Tag, Icons, interval } from './ui.tsx'
+import { Tag, Icons, interval } from './ui.tsx'
 import { RichText } from './text.tsx'
 import './library.css'
 import { lookup } from '../src/search.ts'
@@ -92,143 +92,113 @@ function Entry({
     </button>
   )
 }
-function DirectoryArt() {
-  const points = [
-    [34, 29],
-    [106, 45],
-    [173, 20],
-    [230, 52],
-    [49, 115],
-    [187, 110],
-    [261, 131],
-    [112, 139],
-    [131, 89],
-  ]
-  return (
-    <svg className="directory-art" aria-hidden viewBox="0 0 300 170" fill="none">
-      <g stroke="#b4c4fc" strokeWidth={1.45}>
-        <path d="M34 29 106 45 173 20 230 52 261 131 187 110 112 139 49 115 34 29M230 52 187 110 131 89 49 115M112 139 131 89 106 45 49 115M173 20 131 89 230 52" />
-      </g>
-      {points.map(([x, y], i) => (
-        <g key={i} transform={'translate(' + x + ' ' + y + ')'}>
-          {i % 3 === 0 ? (
-            <circle r={5} fill="#8d9cf5" stroke="white" strokeWidth="2" />
-          ) : (
-            <>
-              <rect x={-14} y={-14} width={28} height={28} rx={8} stroke="#c6cffb" fill="white" />
-              <rect
-                x={-6}
-                y={-6}
-                width={12}
-                height={12}
-                rx={4}
-                fill={['#8596fa', '#ac8af4', '#45b7aa'][i % 3]}
-              />
-            </>
-          )}
-        </g>
-      ))}
-      <rect x="108" y="66" width="46" height="46" rx="13" stroke="white" strokeWidth={3} fill="#5364dd" />
-      <Network x={120} y={78} width={22} height={22} color="#fff" />
-    </svg>
-  )
-}
-function Overview({ graph, pick, name }: { graph: Graph; pick: Pick; name: string }) {
-  const areas = graph.filter((n) => n.kind === 'domain')
+function Overview({
+  graph,
+  pick,
+  name,
+  onMap,
+}: {
+  graph: Graph
+  pick: Pick
+  name: string
+  onMap: () => void
+}) {
+  const { areas } = useMemo(() => areasOf(graph), [graph])
+  const groups = areas.filter((a) => a.root)
   const byId = new Map(graph.map((n) => [n.id, n]))
+  const route = [
+    ['W5', 'Ветка изменений'],
+    ['W8', 'Сборка кандидата'],
+    ['W9', 'Проверка'],
+    ['W10', 'Выпуск релиза'],
+  ]
   const baag =
     byId.get('B1')?.kind === 'domain' &&
-    byId.get('W10')?.kind === 'process' &&
-    byId.get('M2')?.kind === 'rule'
-  const [local, showLocal] = useState(false)
-  const description = byId.get('I1')?.notes?.find((x) => x.source === 'docs/local.md')
-  const shortcuts = baag
-    ? ([
-        ['W10', 'Выпуск релиза', ShieldCheck],
-        ['M2', 'Решения моделей', BrainCircuit],
-        ['F3', 'Доступность раннеров', MonitorCog],
-      ] as const)
-    : []
+    byId.get('M2')?.kind === 'rule' &&
+    route.every(([id]) => byId.get(id)?.kind === 'process')
   return (
     <>
-      <div className="directory-cover">
+      <header className="projectIntro">
         <div>
-          <div className="eyebrow">
-            <BookOpen /> {baag ? 'Целевая спецификация' : 'Содержание проекта'}
+          <div className="bookLabel">
+            <BookOpen />
+            Обзор спецификации
           </div>
-          <h1>{baag ? 'Business as a Graph' : name}</h1>
+          <h1>{baag && name === 'BAAG' ? 'Business as a Graph' : name}</h1>
           <p>
-            {baag
-              ? 'Владелец и команда описывают продукт. После решения владельца система планирует работу, назначает исполнителей и проверяет поставку.'
-              : 'Откройте область или найдите нужный элемент по имени и содержанию.'}
+            {groups.length
+              ? 'Начните с области продукта. Внутри выберите процесс и по связям перейдите к шагам, правилам и примерам.'
+              : 'Выберите элемент ниже. В конце описания есть переходы к связанным элементам.'}
           </p>
+          <button className="btn primary" onClick={onMap}>
+            <Network />
+            Открыть карту
+          </button>
         </div>
-        <DirectoryArt />
-      </div>
+        <button className="mapPreview" onClick={onMap} aria-label="Показать весь граф проекта">
+          <Preview graph={graph} />
+        </button>
+      </header>
       {baag && (
-        <div className="shortcuts">
-          {shortcuts.map(
-            ([id, title, Icon]) =>
-              byId.has(id) && (
-                <button key={id} onClick={() => pick(id)}>
-                  <Icon />
+        <section className="readingPath">
+          <h4>Пример пути от идеи до релиза</h4>
+          <div>
+            {route.map(([id, title], i) => (
+              <div key={id}>
+                {i > 0 && <ArrowRight />}
+                <button title={byId.get(id)?.title} onClick={() => pick(id)}>
                   {title}
-                  <ArrowUpRight />
                 </button>
-              ),
-          )}
-        </div>
+              </div>
+            ))}
+          </div>
+        </section>
       )}
-      <section className="directory-section">
+      <section className="areaIndex">
         <div className="spread">
-          <h2>
-            {areas.length ? 'Области продукта' : 'Элементы проекта'}{' '}
-            <span>{areas.length || graph.length}</span>
-          </h2>
-          {baag && description && (
-            <button className="subtle" onClick={() => showLocal(true)}>
-              Локальная версия
-              <ChevronRight />
-            </button>
-          )}
+          <h2>{groups.length ? 'Что описано в проекте' : 'Элементы проекта'}</h2>
+          <small>
+            {groups.length ? words(groups.length, 'область', 'области', 'областей') : graph.length}
+          </small>
         </div>
-        {local && description && (
-          <Dialog wide title={description.title} close={() => showLocal(false)}>
-            <RichText
-              text={description.text}
-              pick={(id) => {
-                showLocal(false)
-                pick(id)
-              }}
-            />
-          </Dialog>
-        )}
-        {areas.length ? (
-          <div className="areaGrid">
-            {areas.map((n, i) => {
+        {groups.length
+          ? groups.map(({ root, items, color }, i) => {
+              const n = root!
               const Icon = domains[i % domains.length]
+              const processes = items.filter((t) => t.kind === 'process')
               return (
-                <button key={n.id} className={'areaCard tint' + (i % 6)} onClick={() => pick(n.id)}>
-                  <div className="spread">
-                    <span>
+                <div className="areaRow" key={n.id}>
+                  <button className="areaCard" onClick={() => pick(n.id)}>
+                    <span style={{ color, background: color + '11' }}>
                       <Icon />
                     </span>
-                    <small>{code(n)}</small>
-                  </div>
-                  <strong>{n.title}</strong>
-                  <p>{n.text}</p>
-                </button>
+                    <div>
+                      <strong>{n.title}</strong>
+                      <p>{n.text}</p>
+                    </div>
+                    <small>{words(items.length, 'элемент', 'элемента', 'элементов')}</small>
+                    <ChevronRight />
+                  </button>
+                  {!!processes.length && (
+                    <div className="areaPath">
+                      <span style={{ borderColor: color + '70' }} />
+                      <button title={processes[0].title} onClick={() => pick(processes[0].id)}>
+                        <Workflow />
+                        {processes[0].title}
+                      </button>
+                      {processes.length > 1 && (
+                        <button onClick={() => pick(n.id)}>+{processes.length - 1}</button>
+                      )}
+                    </div>
+                  )}
+                </div>
               )
-            })}
-          </div>
-        ) : (
-          graph.map((n) => <Entry key={n.id} n={n} pick={pick} />)
-        )}
+            })
+          : graph.map((n) => <Entry key={n.id} n={n} pick={pick} />)}
       </section>
     </>
   )
 }
-
 function Connections({ graph, n, pick }: { graph: Graph; n: Item; pick: Pick }) {
   const groups = new Map<string, Item[]>()
   const seen = new Set<string>()
@@ -320,6 +290,8 @@ export function Library({
   const input = useRef<HTMLInputElement>(null)
   const body = useRef<HTMLElement>(null)
   const areas = graph.filter((n) => n.kind === 'domain')
+  const { owner } = useMemo(() => areasOf(graph), [graph])
+  const area = current ? owner.get(current.id) : undefined
   const matches = useMemo(() => lookup(graph, query, kind), [graph, query, kind])
   const searching = !!query.trim() || !!kind
   const index = current ? matches.findIndex((n) => n.id === current.id) : -1
@@ -416,11 +388,11 @@ export function Library({
                 <h4>Области</h4>
                 {areas.map((n) => (
                   <button
-                    className={'indexItem ' + (n === current ? 'active' : '')}
+                    className={'indexItem ' + (n === area?.root ? 'active' : '')}
                     key={n.id}
                     onClick={() => choose(n.id)}
                   >
-                    <span>{code(n)}</span>
+                    <span style={{ color: owner.get(n.id)?.color }}>{code(n)}</span>
                     {n.title}
                   </button>
                 ))}
@@ -475,6 +447,18 @@ export function Library({
               </div>
               <div className="pageTitle">
                 <div className="flow wrap">
+                  {area?.root && area.root !== current && (
+                    <>
+                      <button
+                        className="subtle"
+                        style={{ color: area.color }}
+                        onClick={() => choose(area.root!.id)}
+                      >
+                        {area.name}
+                      </button>
+                      <ChevronRight size={14} />
+                    </>
+                  )}
                   <Tag kind={current.kind} />
                   {code(current) && <small>{current.id}</small>}
                   {current.context && <small>· {current.context}</small>}
@@ -539,7 +523,7 @@ export function Library({
               )}
             </>
           ) : (
-            <Overview graph={graph} pick={choose} name={name} />
+            <Overview onMap={onMap} graph={graph} pick={choose} name={name} />
           )}
         </div>
       </article>

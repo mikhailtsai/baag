@@ -28,7 +28,11 @@ export function credential(u: User): WebAuthnCredential | undefined {
 export type Session = { id: string; sid: string; name: string }
 export class Store {
   db: DatabaseSync
+  file: string
+  memoryKey?: Buffer
   constructor(file: string) {
+    this.file = file
+    if (file === ':memory:') this.memoryKey = randomBytes(32)
     if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
     this.db = new DatabaseSync(file)
     this.db.exec(`
@@ -36,6 +40,9 @@ export class Store {
  PRAGMA foreign_keys=ON;
  PRAGMA busy_timeout=5000;
  CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE COLLATE NOCASE,password TEXT NOT NULL,credential TEXT);
+ CREATE TABLE IF NOT EXISTS platform(singleton INTEGER PRIMARY KEY CHECK(singleton=1),owner TEXT NOT NULL REFERENCES users,revision INTEGER NOT NULL DEFAULT 0,body TEXT);
+ INSERT OR IGNORE INTO platform(singleton,owner) SELECT 1,id FROM users ORDER BY rowid LIMIT 1;
+ CREATE TABLE IF NOT EXISTS platform_events(revision INTEGER PRIMARY KEY,time INTEGER,action TEXT,subject TEXT);
  CREATE TABLE IF NOT EXISTS sessions(sid TEXT PRIMARY KEY,user TEXT REFERENCES users,expires INTEGER);
  CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT,body TEXT);
  CREATE TABLE IF NOT EXISTS members(project TEXT REFERENCES projects,user TEXT REFERENCES users,role TEXT,PRIMARY KEY(project,user));
@@ -45,6 +52,10 @@ export class Store {
  CREATE TABLE IF NOT EXISTS challenges(id TEXT PRIMARY KEY,sid TEXT,data TEXT,expires INTEGER);
  CREATE TABLE IF NOT EXISTS evaluations(id TEXT PRIMARY KEY,project TEXT,author TEXT,branch TEXT,revision INTEGER,source TEXT,target TEXT,provider TEXT,status TEXT,result TEXT,time INTEGER);
  `)
+    if (
+      !this.all<{ name: string }>('PRAGMA table_info(evaluations)').some((c) => c.name === 'assignment')
+    )
+      this.db.exec('ALTER TABLE evaluations ADD COLUMN assignment TEXT')
     const columns = this.all<{ name: string }>('PRAGMA table_info(keys)')
     if (!columns.some((c) => c.name === 'label'))
       this.db.exec("ALTER TABLE keys ADD COLUMN label TEXT NOT NULL DEFAULT 'MCP'")

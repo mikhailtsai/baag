@@ -274,14 +274,10 @@ label {
   flex-shrink: 0;
   font-size: 28px;
   letter-spacing: -0.069em;
-  font-weight: 720;
+  font-weight: 740;
   color: #202942;
   gap: 8px;
   margin-left: 10px;
-}
-.brand svg {
-  color: var(--blue);
-  width: 30px;
 }
 .project {
   background: white;
@@ -289,7 +285,7 @@ label {
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 10px;
-  margin: 10px 1px 24px;
+  width: 100%;
   gap: 7px;
   font-size: 12.8px;
 }
@@ -1164,4 +1160,68 @@ form .bands input:last-of-type {
   .spread {
     flex-wrap: wrap;
   }
+}
+.switcher {
+  position: relative;
+  margin: 7px 1px 24px;
+}
+.project:hover,
+.project[aria-expanded='true'] {
+  border-color: #a4b2f1;
+}
+.project[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.projectList {
+  position: absolute;
+  z-index: 4;
+  top: calc(100% + 6px);
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+  box-shadow: 0 10px 28px #1d335322;
+  padding: 6px;
+}
+.projectList h4 {
+  margin: 8px 7px;
+}
+.projectOption,
+.projectNew {
+  display: flex;
+  align-items: center;
+  padding: 9px 8px;
+  gap: 6px;
+  font-size: 13px;
+  border-radius: 7px;
+  width: 100%;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.projectOption[aria-current] {
+  background: #eff2ff;
+  color: var(--blue);
+}
+.projectOption svg {
+  margin-left: auto;
+  color: var(--blue);
+}
+.projectOption small {
+  font-size: 11px;
+  font-weight: 450;
+  margin-top: 2px;
+}
+.projectNew {
+  color: var(--blue);
+  margin-top: 5px;
+}
+.projectOption:hover,
+.projectNew:hover {
+  background: #f0f3f9;
+}
+.projectScroll {
+  max-height: 45vh;
+  overflow-y: auto;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
 }

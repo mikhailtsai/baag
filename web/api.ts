@@ -1,3 +1,4 @@
+import type { Overview, Job, Effort } from '../src/providers.ts'
 import { unpack, type Packed } from '../src/snapshots.ts'
 import type { Project, Role } from '../src/workflow.ts'
 import type { configured, compare } from '../src/models.ts'
@@ -14,6 +15,8 @@ export type Workspace = {
   members: { user: string; role: Role; name: string }[]
   models: ReturnType<typeof configured>
   available?: ReturnType<typeof configured>
+  platform?: Overview
+  tasks: Overview['tasks']
   policy?: import('../src/integrations.ts').ModelSettings
   keys: {
     id: string
@@ -31,6 +34,7 @@ export type Workspace = {
     source: string
     target: string
     provider: string
+    assignment?: { job: Job; provider: string; model: string; effort: Effort }
     status: string
     result: Awaited<ReturnType<typeof compare>> | { model: string; text: string } | null
     time: number

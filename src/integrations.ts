@@ -1,6 +1,8 @@
 import { z } from 'zod'
-import { ensure, id, Problem, type Item } from './graph.ts'
-import { compare, configured, draft, providers } from './models.ts'
+import { ensure, id, Problem } from './graph.ts'
+import { configured, providers } from './models.ts'
+import { jobs, routing, ceiling, type Job } from './providers.ts'
+import { infer, imageData, sampleImage } from './inference.ts'
 import { find, head, logEvent, personal, ref, type Agent, type Project } from './workflow.ts'
 import type { Store } from './store.ts'
 
@@ -17,19 +19,21 @@ export type ModelSettings = z.infer<typeof settingsSchema>
 export function policy(p: Project): ModelSettings {
   return p.models ?? { revision: 0, disabled: [], limit: null, mcpCompare: false }
 }
-export function routes(p: Project) {
+export function routes(store: Store, p: Project) {
   const settings = policy(p)
   const cfg = configured()
   for (const key of settings.disabled) cfg[key] = null
-  cfg.limit = Math.min(cfg.limit, settings.limit ?? cfg.limit)
+  const limit = ceiling(store).limit
+  cfg.limit = Math.min(limit, settings.limit ?? limit)
   return cfg
 }
 export function setPolicy(store: Store, pid: string, a: Agent, data: unknown) {
   personal(a)
   const settings = settingsSchema.parse(data)
-  ensure(settings.limit === null || settings.limit <= configured().limit, 'Выше лимита установки')
+  ensure(settings.limit === null || settings.limit <= ceiling(store).limit, 'Выше лимита установки')
   ensure(
-    !settings.mcpCompare || (configured().local && !settings.disabled.includes('local')),
+    !settings.mcpCompare ||
+      (routing(store).tasks.decision?.provider === 'local' && !settings.disabled.includes('local')),
     'Нужна локальная модель сравнения',
   )
   store.tx(() => {
@@ -42,7 +46,7 @@ export function setPolicy(store: Store, pid: string, a: Agent, data: unknown) {
       'Изменены настройки моделей · MCP ' +
         (settings.mcpCompare ? 'с локальным сравнением' : 'без сравнения') +
         ' · лимит ' +
-        routes(p).limit +
+        routes(store, p).limit +
         ' · отключены ' +
         (settings.disabled.join(', ') || '—'),
     )
@@ -55,18 +59,20 @@ export function countExternal(store: Store, pid: string) {
     pid,
   )!.n
 }
-const common = { intent: id, provider: z.enum(modelNames), consent: z.literal(true) }
+const common = { intent: id, consent: z.literal(true) }
+const description = {
+  branch: id,
+  revision: z.number().int().positive(),
+  source: id,
+  target: id.optional(),
+}
+const assigned = { ...common, job: z.enum(jobs), routeKey: id }
+const legacy = { ...common, provider: z.enum(modelNames) }
 export const evaluation = z.union([
-  z
-    .object({
-      ...common,
-      branch: id,
-      revision: z.number().int().positive(),
-      source: id,
-      target: id.optional(),
-    })
-    .strict(),
-  z.object({ ...common, probe: z.literal(true) }).strict(),
+  z.object({ ...assigned, ...description, image: z.string().max(2800000).optional() }).strict(),
+  z.object({ ...assigned, probe: z.literal(true) }).strict(),
+  z.object({ ...legacy, ...description }).strict(),
+  z.object({ ...legacy, probe: z.literal(true) }).strict(),
 ])
 export async function evaluateModel(
   store: Store,
@@ -75,57 +81,80 @@ export async function evaluateModel(
   body: z.infer<typeof evaluation>,
 ) {
   const p = store.read(pid)
-  const cfg = routes(p)
+  const cfg = routes(store, p)
   ensure(a.role !== 'viewer', 'Только чтение', 403)
   const probe = 'probe' in body
-  if (probe || body.provider !== 'local') personal(a)
+  const job: Job = 'job' in body ? body.job : body.provider === 'llm' ? 'draft' : 'decision'
+  const catalog = routing(store)
+  const task = catalog.tasks[job]
+  if (probe || job !== 'decision' || task?.provider !== 'local') personal(a)
   if (a.channel === 'mcp')
+    ensure(policy(p).mcpCompare && task?.provider === 'local', 'Локальное сравнение недоступно', 403)
+  if (
+    'provider' in body &&
+    (body.provider === 'jev' ||
+      body.provider === 'gemini' ||
+      (body.provider === 'llm' && !cfg.localDraft)) &&
+    cfg.limit === 0 &&
+    probe
+  )
+    throw new Problem('Лимит вызовов исчерпан', 429)
+  ensure(task, 'Назначьте модель этой задаче в подключениях')
+  if ('routeKey' in body)
+    ensure(body.routeKey === task.key, 'Назначение изменилось. Проверьте модель и адресата заново.', 409)
+  else {
+    ensure(body.provider === task.provider, 'Назначение изменилось. Обновите страницу.', 409)
     ensure(
-      policy(p).mcpCompare && body.provider === 'local',
-      'Владелец отключил сравнение через MCP',
-      403,
+      task.local || catalog.revision === 0,
+      'Для внешней модели обновите страницу и подтвердите адресата',
+      409,
     )
-  ensure(cfg[body.provider], 'Модель не подключена к проекту')
-  let source: Pick<Item, 'text'> = { text: 'Студия открыта утром.' }
-  let target: Pick<Item, 'text'> | undefined = { text: 'По утрам студия работает.' }
+  }
+  const category = job === 'decision' ? (task.provider as (typeof providers)[number]) : 'llm'
+  ensure(!policy(p).disabled.includes(category), 'Модель отключена в проекте')
+  let source = job === 'vision' ? sampleImage : 'Студия открыта утром.'
+  let target = job === 'decision' ? 'По утрам студия работает.' : undefined
   if (!probe) {
     const b = find(p.branches, body.branch)
     ensure(b.state === 'open' && ref(b).rev === body.revision, 'Изменилась версия ветки', 409)
-    const g = head(b).graph
-    source = find(g, body.source)
-    target = body.provider === 'llm' ? undefined : find(g, body.target ?? '')
-    ensure(
-      source.text.trim() && (!target || (target.text.trim() && body.source !== body.target)),
-      'Выберите два разных непустых текста',
-    )
+    const graph = head(b).graph
+    const card = find(graph, body.source)
+    const image = 'image' in body ? body.image : undefined
+    ensure(job === 'vision' ? !!image : !image, 'Проверьте вложение')
+    source = job === 'vision' ? image! : card.text
+    if (job === 'vision') imageData(source)
+    ensure(source.trim(), 'Нужно описание')
+    if (job === 'decision') {
+      target = find(graph, body.target ?? '').text
+      ensure(body.target !== card.id && target.trim(), 'Выберите два разных непустых текста')
+    } else ensure(!body.target, 'Лишнее описание')
   }
   const run = body.intent
-  const route = body.provider === 'llm' && cfg.localDraft ? 'draft-local' : body.provider
+  const route = task.local ? (job === 'decision' ? 'local' : 'draft-local') : task.provider
   store.tx(() => {
     ensure(
       !store.get('SELECT id FROM evaluations WHERE id=?', run),
       'Запрос уже принят. Откройте журнал моделей.',
       409,
     )
-    if (route !== 'local' && route !== 'draft-local')
-      ensure(countExternal(store, pid) < cfg.limit, 'Лимит вызовов исчерпан', 429)
+    if (!task.local) ensure(countExternal(store, pid) < cfg.limit, 'Лимит вызовов исчерпан', 429)
     store.run(
-      'INSERT INTO evaluations VALUES(?,?,?,?,?,?,?,?,?,NULL,?)',
+      'INSERT INTO evaluations(id,project,author,branch,revision,source,target,provider,status,time,assignment) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
       run,
       pid,
       a.name + (a.channel === 'mcp' ? ' · MCP' : ''),
       probe ? '' : body.branch,
       probe ? 0 : body.revision,
       probe ? '' : body.source,
-      probe || body.provider === 'llm' ? '' : body.target!,
+      probe || job !== 'decision' ? '' : body.target!,
       route,
       'pending',
       Date.now(),
+      JSON.stringify({ job, provider: task.name, model: task.model, effort: task.effort }),
     )
   })
   try {
-    const result =
-      body.provider === 'llm' ? await draft(source.text) : await compare(body.provider, source, target!)
+    const result = await infer(store, task, job, source, target)
     store.run(
       "UPDATE evaluations SET status='ok',result=? WHERE id=?",
       JSON.stringify(probe ? null : result),

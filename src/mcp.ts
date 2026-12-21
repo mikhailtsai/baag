@@ -3,6 +3,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import type { Request, Response } from 'express'
 import { z } from 'zod'
 import { Store, hash } from './store.ts'
+import { routing } from './providers.ts'
 import { evaluateModel, routes, policy } from './integrations.ts'
 import { summary, reviewBase } from './review.ts'
 import { preparation, ref, releaseGraph, find, stateOf } from './workflow.ts'
@@ -23,7 +24,12 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
   }
   const registered = access()
   const canCompare = (p: ReturnType<Store['read']>) =>
-    Boolean(registered.a.role !== 'viewer' && routes(p).local && policy(p).mcpCompare)
+    Boolean(
+      registered.a.role !== 'viewer' &&
+      policy(p).mcpCompare &&
+      routes(store, p).local &&
+      routing(store).tasks.decision?.provider === 'local',
+    )
   const link = (pid: string, field: 'branch' | 'candidate', id: string) =>
     origin + '/?project=' + pid + '&' + field + '=' + id
   const srv = new McpServer({ name: 'baag-local', version: '0.1.0' })

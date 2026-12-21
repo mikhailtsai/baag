@@ -150,3 +150,20 @@ test('declared table checks reject invalid, missing and ambiguous cells without 
   assert.ok(check(rule.text.replace('`editor`', '`viewer`')).length >= 2)
   assert.equal(check(rule.text + '\n\nВнешний текст не меняет таблицу.').length, 0)
 })
+
+test('full map includes each element and all real edges in both orientations', async () => {
+  const { atlas } = await import('../src/atlas.ts')
+  for (const compact of [true, false]) {
+    const plan = atlas(graph, compact)
+    assert.equal(plan.dots.size, graph.length)
+    assert.equal(
+      plan.edges.length,
+      graph.reduce((a, n) => a + n.links.length, 0),
+    )
+    assert.equal(plan.groups.filter((g) => g.area.root).length, 9)
+    assert.equal(plan.dots.get('W10')?.area.root?.id, 'B5')
+    assert.equal(plan.dots.get('W24')?.area.root?.id, 'B9')
+    for (const { x, y } of plan.dots.values())
+      assert.ok(x > 0 && x < plan.width && y > 0 && y < plan.height)
+  }
+})

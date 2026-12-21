@@ -1,3 +1,4 @@
+import { isAdmin, routing, updatePlatform } from './providers.ts'
 import { released } from './artifact.ts'
 import { pack } from './snapshots.ts'
 import express, { type Request, type Response, type NextFunction } from 'express'
@@ -126,6 +127,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
         ensure(first() || invite, 'Вход только по приглашению', 403)
         ensure(!store.get('SELECT id FROM users WHERE name=?', body.name), 'Повторите вход', 409)
         store.run('INSERT INTO users(id,name,password) VALUES(?,?,?)', userId, body.name, digest)
+        store.run('INSERT OR IGNORE INTO platform(singleton,owner) VALUES(1,?)', userId)
       }
       if (invite) {
         ensure(
@@ -185,22 +187,36 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     )
     const evaluations = store
       .all('SELECT * FROM evaluations WHERE project=? ORDER BY time DESC LIMIT 100', pid)
-      .map((v: any) => ({ ...v, result: v.result ? JSON.parse(v.result) : null }))
+      .map((v: any) => ({
+        ...v,
+        result: v.result ? JSON.parse(v.result) : null,
+        assignment: v.assignment ? JSON.parse(v.assignment) : null,
+      }))
     const owner = a.role === 'owner'
-    const models = routes(p)
+    const models = routes(store, p)
+    const admin = owner && isAdmin(store, u.id)
+    const config = routing(store)
+    const tasks = { ...config.tasks }
     if (!owner) {
+      tasks.draft = null
+      tasks.vision = null
+      if (!tasks.decision?.local) tasks.decision = null
       delete p.models
       models.llm = models.llmHost = models.gemini = models.jev = null
       models.localDraft = false
     }
     res.json({
       models,
-      available: owner ? configured() : undefined,
+      tasks,
+      platform: admin ? config : undefined,
+      available: owner ? { ...configured(), limit: config.limit } : undefined,
       policy: owner
         ? {
             ...policy(p),
             limit: policy(p).limit === null ? null : models.limit,
-            mcpCompare: Boolean(policy(p).mcpCompare && models.local),
+            mcpCompare: Boolean(
+              policy(p).mcpCompare && models.local && tasks.decision?.provider === 'local',
+            ),
           }
         : undefined,
       p: req.query.compact === '1' ? pack(p) : p,
@@ -476,6 +492,11 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       })
     })
     res.json(receipt)
+  })
+  app.post('/api/projects/:project/providers', (req, res) => {
+    const { a } = access(req)
+    updatePlatform(store, a, req.body)
+    res.json({ ok: true })
   })
   app.post('/api/projects/:project/models', (req, res) => {
     const { pid, a } = access(req)

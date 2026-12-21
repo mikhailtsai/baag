@@ -433,3 +433,170 @@ test('settings remain editable when the installation loses its comparison model 
   assert.equal(w.policy.limit, 1)
   await owner(url + 'models', { ...w.policy, disabled: ['llm'] })
 })
+
+test('installation routes apply across projects and bind consent to the selected provider, model and effort', async (t) => {
+  const env = process.env
+  process.env = {
+    ...env,
+    NLI_URL: '',
+    JEV_API_KEY: '',
+    LLM_URL: '',
+    GOOGLE_ACCESS_TOKEN: '',
+    MODEL_CALL_LIMIT: '',
+  }
+  t.after(() => {
+    process.env = env
+  })
+  const f = await fixture()
+  t.after(f.close)
+  const { owner, url, branch } = await setup(f)
+  const other = 'projects/' + (await owner('projects', { name: 'Second', graph: studio() })).id + '/'
+  const provider = (command: Record<string, unknown>, status = 200) =>
+    owner(url + 'providers', { revision, ...command }, status)
+  const key = async (job: string) => (await owner(url)).tasks[job]?.key
+  const call = async (job: string, extra: Record<string, unknown> = {}, status = 200) =>
+    owner(
+      url + 'evaluate',
+      {
+        job,
+        intent: uid(),
+        routeKey: await key(job),
+        branch: branch.id,
+        revision: 1,
+        consent: true,
+        source: 'refund',
+        ...extra,
+      },
+      status,
+    )
+  const secret = 'test-only-' + uid()
+  const send = globalThis.fetch
+  const sent: { url: string; auth?: string; body: any }[] = []
+  t.mock.method(globalThis, 'fetch', async (dest: URL, opt: RequestInit) => {
+    if (String(dest).startsWith(f.origin + '/')) return send(dest, opt)
+    const url = String(dest)
+    sent.push({
+      url,
+      auth: (opt.headers as Record<string, string>).authorization,
+      body: JSON.parse(String(opt.body)),
+    })
+    assert.equal(opt.redirect, 'error')
+    if (url.endsWith('decisions') || url.endsWith('systemone'))
+      return Response.json({
+        answers: {
+          relation: {
+            type: 'choice',
+            choice: 'neutral',
+            probabilities: { neutral: 0.9, entailment: 0.05, contradiction: 0.05 },
+          },
+        },
+      })
+    if (url.endsWith('chat/completions'))
+      return Response.json({ choices: [{ message: { content: 'local text' }, finish_reason: 'stop' }] })
+    if (url.endsWith('generateContent'))
+      return Response.json({
+        candidates: [
+          {
+            finishReason: 'STOP',
+            content: { parts: [{ text: 'hidden', thought: true }, { text: 'visible' }] },
+          },
+        ],
+      })
+    return Response.json({
+      status: 'completed',
+      output: [{ type: 'message', content: [{ type: 'output_text', text: 'Пример' }] }],
+    })
+  })
+  let revision = 0
+  const save = async (cmd: Record<string, unknown>) => {
+    await provider(cmd)
+    revision++
+  }
+  const assign = (job: string, provider: string, model: string, effort = 'auto') =>
+    save({ op: 'assign', job, choice: { provider, model, effort } })
+  assert.equal((await owner(url)).platform.limit, 0)
+  await save({ op: 'connect', provider: 'jev', secret })
+  await provider({ op: 'budget', revision: 0, limit: 2 }, 409)
+  await provider(
+    { op: 'assign', job: 'decision', choice: { provider: 'jev', model: 'jev-latest', effort: 'high' } },
+    400,
+  )
+  await assign('decision', 'jev', 'jev-latest')
+  assert.equal((await owner(other)).tasks.decision.provider, 'jev')
+  assert.ok(!JSON.stringify(await owner(url)).includes(secret))
+  assert.ok(!JSON.stringify(f.store.all('SELECT * FROM platform')).includes(secret))
+  await call('decision', { target: 'boundary' }, 429)
+  assert.equal(sent.length, 0)
+  await save({ op: 'budget', limit: 10 })
+  const stale = await key('decision')
+  await call('decision', { target: 'boundary' })
+  assert.equal(sent[0].auth, 'Bearer ' + secret)
+  assert.equal(sent[0].url, 'https://api.typesafe.ai/v1/systemone')
+  for (const vendor of ['gemini', 'openai', 'opencode', 'openrouter']) {
+    await save({
+      op: 'connect',
+      provider: vendor,
+      secret: secret + vendor,
+      project: vendor === 'gemini' ? 'test-project' : undefined,
+    })
+  }
+  await assign('decision', 'gemini', 'gemini-decision-2')
+  await call('decision', { target: 'boundary', routeKey: stale }, 409)
+  await call('decision', { target: 'boundary' })
+  assert.equal(sent.length, 2)
+  assert.ok(sent[1].url.endsWith('/projects/test-project/locations/global/decisions'))
+  assert.equal(sent[1].auth, 'Bearer ' + secret + 'gemini')
+  const { sampleImage } = await import('../src/inference.ts')
+  await assign('vision', 'openai', 'gpt-6.3-astra', 'high')
+  await call('vision', { image: 'data:image/jpeg;base64,YWJj' }, 400)
+  await call('vision', { image: sampleImage, consent: false }, 400)
+  const response = await call('vision', { image: sampleImage })
+  assert.equal(response.result.text, 'Пример')
+  assert.deepEqual(sent[2].body.reasoning, { effort: 'high' })
+  assert.equal(sent[2].body.input[1].content[1].image_url, sampleImage)
+  assert.ok(!JSON.stringify(sent[2].body).includes(studio().find((x) => x.id === 'refund')!.text))
+  assert.ok(!JSON.stringify(await owner(url)).includes(sampleImage))
+  for (const vendor of ['opencode', 'openrouter']) {
+    await assign('draft', vendor, (vendor === 'openrouter' ? 'openai/' : '') + 'gpt-6.3-astra', 'medium')
+    await call('draft')
+    assert.equal(sent.at(-1)!.auth, 'Bearer ' + secret + vendor)
+    assert.equal(sent.at(-1)!.body.reasoning.effort, 'medium')
+    assert.ok(sent.at(-1)!.url.endsWith('/v1/responses'))
+  }
+  await assign('vision', 'gemini', 'gemini-3.5-flash', 'low')
+  assert.equal((await call('vision', { image: sampleImage })).result.text, 'visible')
+  assert.equal(sent.at(-1)!.body.generationConfig.thinkingConfig.thinkingLevel, 'LOW')
+  await save({ op: 'disconnect', provider: 'gemini' })
+  const after = await owner(other)
+  assert.equal(after.tasks.vision, null)
+  assert.equal(after.tasks.decision, null)
+  assert.equal(after.tasks.draft.provider, 'openrouter')
+  const details = {
+    name: 'On this host',
+    model: 'model-test',
+    vision: true,
+    reasoning: true,
+    url: 'http://host.docker.internal:11434/v1',
+  }
+  for (const url of [
+    'https://example.org:1234/v1',
+    'http://localhost:11434/other',
+    'http://a:b@localhost:11434/v1',
+  ])
+    await provider({ op: 'local', details: { ...details, url } }, 400)
+  await save({ op: 'local', details })
+  const local = (await owner(other)).platform.providers.at(-1)
+  await assign('draft', local.id, details.model, 'low')
+  await save({ op: 'budget', limit: 0 })
+  assert.equal((await call('draft')).result.text, 'local text')
+  assert.equal(sent.at(-1)!.auth, undefined)
+  assert.equal(sent.at(-1)!.body.reasoning_effort, 'low')
+  assert.equal((await owner(url)).calls, 6)
+  assert.equal((await owner(other)).calls, 0)
+  const invited = browser(f.origin)
+  const { token } = await owner(url + 'connect', { op: 'invite', name: 'second-owner', role: 'editor' })
+  await invited('login', { name: 'second-owner', password: uid(), invite: token })
+  const owned = 'projects/' + (await invited('projects', { name: 'My project', graph: [] })).id + '/'
+  assert.equal((await invited(owned)).platform, undefined)
+  await invited(owned + 'providers', { op: 'budget', revision, limit: 5 }, 403)
+})

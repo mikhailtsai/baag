@@ -1,3 +1,4 @@
+import { ProjectSwitch } from './projects.tsx'
 import { Expectations } from './brief.tsx'
 import { useState, useEffect, useRef, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -71,6 +72,17 @@ const useStudio = params.get('example') === 'studio'
 const publicReview = params.get('example') === 'baag' && params.get('review') === '1'
 const setupBaag = params.has('setup') && params.get('template') === 'baag'
 const selectedItem = () => new URLSearchParams(location.hash.slice(1)).get('item')
+const mapRequested = () => new URLSearchParams(location.hash.slice(1)).get('view') === 'map'
+function setRoute(id: string, map = false, replace = false) {
+  const hash = new URLSearchParams()
+  if (id) hash.set('item', id)
+  if (map) hash.set('view', 'map')
+  const url = new URL(location.href)
+  url.hash = hash.toString()
+  if (url.href === location.href) return
+  if (replace) history.replaceState(null, '', url)
+  else history.pushState(null, '', url)
+}
 function publicProject(graph: Graph) {
   const project = initialize(useStudio ? 'Студия «Форма»' : 'BAAG', useStudio ? studio() : graph, {
     user: 'demo',
@@ -128,6 +140,10 @@ type Modal =
   | 'conflict'
   | null
 
+function summaryText(text: string) {
+  const lead = text.split('\n\n').find((p) => !p.trim().startsWith('|')) ?? ''
+  return lead.length > 320 ? lead.slice(0, 320) + '…' : lead
+}
 function download(data: unknown, filename = 'baag-spec.json') {
   const a = document.createElement('a'),
     href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
@@ -147,7 +163,7 @@ function App({ catalog }: { catalog: Graph }) {
   const [afterLogin, viaMcp] = useState(params.has('setup'))
   const [firstName, nameFirst] = useState('')
   const [mode, display] = useState<Mode>(
-    useStudio ? 'map' : publicReview && !selectedItem() ? 'report' : 'read',
+    mapRequested() || useStudio ? 'map' : publicReview && !selectedItem() ? 'report' : 'read',
   )
   const [modal, setModal] = useState<Modal>(null)
   const [side, setSide] = useState(false),
@@ -231,11 +247,18 @@ function App({ catalog }: { catalog: Graph }) {
     display('read')
     info(false)
     setError('')
-    if (!version && selectedItem() !== id) {
-      const url = location.pathname + location.search + (id ? '#item=' + id : '')
-      if (replace) history.replaceState(null, '', url)
-      else history.pushState(null, '', url)
-    }
+    if (!version) setRoute(id, false, replace)
+  }
+  function mapView() {
+    display('map')
+    info(false)
+    if (!large && !current) select(graph[0]?.id ?? '')
+    if (large && !version) setRoute(current?.id ?? '', true)
+  }
+  function switchMode(next: Mode) {
+    display(next)
+    info(false)
+    if (large && !version) setRoute(current?.id ?? '', false, true)
   }
   useEffect(() => {
     function follow() {
@@ -250,7 +273,10 @@ function App({ catalog }: { catalog: Graph }) {
       const key = selectedItem()
       if (large || key) {
         go('graph')
-        read(key ?? '', true)
+        if (mapRequested()) {
+          select(key ?? '')
+          display('map')
+        } else read(key ?? '', true)
       }
     }
     window.addEventListener('popstate', follow)
@@ -258,7 +284,8 @@ function App({ catalog }: { catalog: Graph }) {
   }, [locationKey, work, version])
   function pick(id: string) {
     select(id)
-    info(true)
+    info(!!id)
+    if (large && mode === 'map' && !version) setRoute(id, true, true)
   }
   function view(id: string, pj = p, next?: Mode) {
     const cand = pj.candidates.some((c) => c.id === id)
@@ -275,7 +302,10 @@ function App({ catalog }: { catalog: Graph }) {
       []
     const initial = next ?? (cand ? 'report' : largeGraph(g) ? 'read' : 'map')
     display(initial)
-    select(initial === 'read' ? '' : (g.find((n) => n.id === 'refund')?.id ?? g[0]?.id ?? ''))
+    select(
+      initial === 'read' || largeGraph(g) ? '' : (g.find((n) => n.id === 'refund')?.id ?? g[0]?.id ?? ''),
+    )
+    if (pj === preview) setRoute('', false, true)
     if (pj !== preview)
       history.replaceState(
         null,
@@ -283,12 +313,12 @@ function App({ catalog }: { catalog: Graph }) {
         '/?project=' + pj.id + '&' + (cand ? 'candidate' : 'branch') + '=' + id,
       )
   }
-  function go(next: Page) {
+  function go(next: Page, setup?: string | null) {
     setSide(false)
     info(false)
     show(next)
     const url = new URL(location.href)
-    if (next === 'connect') url.searchParams.set('setup', 'mcp')
+    if (next === 'connect') url.searchParams.set('setup', setup ?? url.searchParams.get('setup') ?? 'mcp')
     else url.searchParams.delete('setup')
     history.replaceState(null, '', url)
     close()
@@ -303,7 +333,7 @@ function App({ catalog }: { catalog: Graph }) {
     setMe({ ...blank(), ...data })
     return data
   }
-  async function enter(pid: string, requested?: string) {
+  async function enter(pid: string, requested?: string, restore = false) {
     const { p } = await load(pid)
     const key =
       requested ??
@@ -312,19 +342,26 @@ function App({ catalog }: { catalog: Graph }) {
       p.branches[0].id
     if (!p.candidates.some((c) => c.id === key) && !p.branches.some((b) => b.id === key))
       throw new Problem('Версия не найдена')
-    const route = selectedItem()
+    const route = restore ? selectedItem() : null
+    const onMap = restore && mapRequested()
+    setSide(false)
     const published = p.candidates.find((c) => c.id === key)
     view(
       key,
       p,
       published?.published && !requested ? (largeGraph(published.graph) ? 'read' : 'map') : undefined,
     )
-    if (requested && route) {
+    if (onMap && !route) {
+      select('')
+      display('map')
+      setRoute('', true, true)
+    }
+    if (route) {
       const snapshot = published?.graph ?? p.branches.find((b) => b.id === key)?.versions.at(-1)?.graph
       if (snapshot?.some((n) => n.id === route)) {
         select(route)
-        display('read')
-        history.replaceState(null, '', location.pathname + location.search + '#item=' + route)
+        display(onMap || !largeGraph(snapshot) ? 'map' : 'read')
+        setRoute(route, onMap, true)
       } else setError('Карточка не найдена в этой версии')
     }
   }
@@ -340,16 +377,16 @@ function App({ catalog }: { catalog: Graph }) {
         if (params.has('project')) open('account')
         return
       }
-      if (params.has('setup') && !params.has('project') && (m.projects.length !== 1 || setupBaag)) {
+      if (params.has('setup') && !params.has('project') && (m.projects.length === 0 || setupBaag)) {
         open('project', setupBaag ? 'BAAG' : 'Мой проект')
         return
       }
       const pid = params.get('project') ?? m.projects[0]?.id
       if (pid && m.projects.some((i) => i.id === pid))
-        await enter(pid, params.get('candidate') ?? params.get('branch') ?? undefined)
+        await enter(pid, params.get('candidate') ?? params.get('branch') ?? undefined, true)
       else if (pid) throw new Error('Нет доступа к проекту')
       else open('project', 'Мой проект')
-      if (pid && params.has('setup')) go('connect')
+      if (pid && params.has('setup')) go('connect', params.get('setup'))
     } catch (err: any) {
       setError(err.message)
     } finally {
@@ -393,7 +430,7 @@ function App({ catalog }: { catalog: Graph }) {
   }
   function connectFirst() {
     viaMcp(true)
-    if (me.user && me.projects.length === 1 && !setupBaag && !publicReview) {
+    if (me.user && me.projects.length > 0 && !setupBaag && !publicReview) {
       run(async () => {
         await enter(me.projects[0].id)
         go('connect')
@@ -452,9 +489,11 @@ function App({ catalog }: { catalog: Graph }) {
         },
         () => {
           select(n.id)
-          if (mode === 'read')
-            history.replaceState(null, '', location.pathname + location.search + '#item=' + n.id)
-          else info(true)
+          if (mode === 'read') setRoute(n.id, false, true)
+          else {
+            info(true)
+            if (mode === 'map' && large) setRoute(n.id, true, true)
+          }
           toast('Ветка сохранена')
         },
       )
@@ -611,7 +650,7 @@ function App({ catalog }: { catalog: Graph }) {
         <section className="stack">
           <button className="btn" onClick={() => open('models')}>
             <BrainCircuit />
-            Проверить смысл
+            Помощник модели
           </button>
           <div className="spread">
             <button className="subtle" onClick={() => open('question')}>
@@ -668,10 +707,10 @@ function App({ catalog }: { catalog: Graph }) {
               >
                 <Download />
               </button>
-              {write && page !== 'connect' && (
+              {write && (page === 'graph' || page === 'branches' || page === 'releases') && (
                 <button className="btn primary" onClick={build}>
                   <GitPullRequest />
-                  Собрать RC
+                  Собрать кандидата
                 </button>
               )}
             </>
@@ -713,25 +752,18 @@ function App({ catalog }: { catalog: Graph }) {
                 {candidate && (
                   <button
                     className={mode === 'report' ? 'on' : ''}
-                    onClick={() => display('report')}
+                    onClick={() => switchMode('report')}
                     title="Презентация"
                   >
                     <BookOpen />
                     Обзор
                   </button>
                 )}
-                <button
-                  className={mode === 'map' ? 'on' : ''}
-                  onClick={() => {
-                    display('map')
-                    info(false)
-                    if (!current) select(graph[0]?.id ?? '')
-                  }}
-                >
+                <button className={mode === 'map' ? 'on' : ''} onClick={mapView}>
                   <Network />
                   Карта
                 </button>
-                <button className={mode === 'list' ? 'on' : ''} onClick={() => display('list')}>
+                <button className={mode === 'list' ? 'on' : ''} onClick={() => switchMode('list')}>
                   <List />
                   Список
                 </button>
@@ -739,7 +771,7 @@ function App({ catalog }: { catalog: Graph }) {
                   aria-label="Сравнение"
                   className={mode === 'changes' ? 'on' : ''}
                   title="Сравнение"
-                  onClick={() => display('changes')}
+                  onClick={() => switchMode('changes')}
                 >
                   <GitCompareArrows />
                 </button>
@@ -771,10 +803,7 @@ function App({ catalog }: { catalog: Graph }) {
                     </button>
                   ) : undefined
                 }
-                onMap={() => {
-                  display('map')
-                  info(false)
-                }}
+                onMap={mapView}
                 discussion={discussion}
               />
             ) : mode === 'report' && candidate ? (
@@ -831,6 +860,10 @@ function App({ catalog }: { catalog: Graph }) {
                         onChange={(e) => search(e.target.value)}
                         onKeyDown={(e) => {
                           if (e.key === 'Escape') search('')
+                          if (e.key === 'Enter' && filter.trim() && present.length) {
+                            pick(present[0].id)
+                            if (mode === 'map') search('')
+                          }
                         }}
                       />
                       {filter && (
@@ -918,8 +951,7 @@ function App({ catalog }: { catalog: Graph }) {
                           title="Закрыть карточку"
                           aria-label="Закрыть карточку"
                           onClick={() => {
-                            info(false)
-                            select('')
+                            pick('')
                           }}
                         >
                           <X />
@@ -939,14 +971,7 @@ function App({ catalog }: { catalog: Graph }) {
                           <BookOpen />
                           Читать полностью · {current.id}
                         </button>
-                        <RichText
-                          text={
-                            current.text.length > 360
-                              ? current.text.split('\n\n').slice(0, 2).join('\n\n').slice(0, 360) + '…'
-                              : current.text
-                          }
-                          pick={(id) => read(id)}
-                        />
+                        <RichText text={summaryText(current.text)} pick={(id) => read(id)} />
                       </>
                     ) : (
                       <p className="bodyText">{current.text || 'Нет описания'}</p>
@@ -1093,9 +1118,9 @@ function App({ catalog }: { catalog: Graph }) {
                 {!p.candidates.length && (
                   <Empty>
                     <p>Кандидатов пока нет</p>
-                    {!viewer && (
-                      <button className="btn" onClick={build}>
-                        Собрать кандидата
+                    {visiting && (
+                      <button className="btn" onClick={start}>
+                        Начать работу
                       </button>
                     )}
                   </Empty>
@@ -1183,11 +1208,22 @@ function App({ catalog }: { catalog: Graph }) {
         {side && <button className="overlay" aria-label="Закрыть меню" onClick={() => setSide(false)} />}
         <aside className={'rail ' + (side ? 'visible' : '')}>
           <Brand />
-          <button className="project" title="Открыть проекты" onClick={start}>
-            <span className="initial">{p.name[0]}</span>
-            <strong>{p.name}</strong>
-            <ChevronDown />
-          </button>
+          <ProjectSwitch
+            me={me}
+            current={work?.p.id}
+            name={p.name}
+            busy={busy}
+            start={start}
+            choose={(id) => {
+              setSide(false)
+              if (work?.p.id === id) return
+              const setup = new URLSearchParams(location.search).get('setup')
+              void run(async () => {
+                await enter(id)
+                if (page === 'connect') go('connect', setup)
+              })
+            }}
+          />
           <h4>Проект</h4>
           {(Object.keys(nav) as Page[]).map((k) => {
             const [title, Icon] = nav[k]
@@ -1264,7 +1300,7 @@ function App({ catalog }: { catalog: Graph }) {
               afterLogin &&
               !invite &&
               !params.has('project') &&
-              (m.projects.length !== 1 || setupBaag || publicReview)
+              (m.projects.length === 0 || setupBaag || publicReview)
             ) {
               open('project', setupBaag || publicReview ? 'BAAG' : 'Мой проект')
               return
@@ -1272,16 +1308,17 @@ function App({ catalog }: { catalog: Graph }) {
               await enter(
                 r.project ?? params.get('project') ?? m.projects[0].id,
                 params.get('candidate') ?? params.get('branch') ?? undefined,
+                true,
               )
             else open('project', 'Мой проект')
-            if (!invite && afterLogin && (first || m.projects.length)) go('connect')
+            if (!invite && afterLogin && (first || m.projects.length)) go('connect', params.get('setup'))
           },
           <>
             <p>
               {invite
                 ? 'Введите логин из приглашения и свой пароль. Если вы здесь впервые, придумайте пароль.'
                 : me.first
-                  ? 'Создайте локальную учётную запись. Первый пользователь управляет своим проектом.'
+                  ? 'Создайте локальную учётную запись. Первый пользователь управляет проектом и подключениями моделей для всей установки.'
                   : 'Используйте свою локальную учётную запись.'}
             </p>
             <label>
@@ -1335,29 +1372,12 @@ function App({ catalog }: { catalog: Graph }) {
         )}
       {modal === 'project' &&
         form(
-          'Проекты',
+          'Новый проект',
           async () => {
             await create(draftText, initialGraph())
-            if (afterLogin) go('connect')
+            if (afterLogin) go('connect', params.get('setup'))
           },
           <>
-            {me.projects.map((proj) => (
-              <button
-                key={proj.id}
-                type="button"
-                className="textBtn"
-                onClick={() =>
-                  run(async () => {
-                    await enter(proj.id)
-                    if (afterLogin) go('connect')
-                  })
-                }
-              >
-                {proj.name}
-                <small>{roles[proj.role]}</small>
-                <ChevronRight />
-              </button>
-            ))}
             {field('Название нового проекта')}
             {inputProject}
           </>,
@@ -1483,7 +1503,7 @@ function App({ catalog }: { catalog: Graph }) {
                       onClick={() => {
                         view(b.id)
                         setVersion(i === b.versions.length - 1 ? 0 : i + 1)
-                        select(v.graph[0]?.id ?? '')
+                        select(largeGraph(v.graph) ? '' : (v.graph[0]?.id ?? ''))
                       }}
                     >
                       v{i + 1}

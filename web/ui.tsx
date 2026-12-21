@@ -55,26 +55,7 @@ export const colors: Record<Kind, string> = {
 export function Brand() {
   return (
     <div className="brand">
-      <svg width="31" height="32" viewBox="0 0 32 32" fill="none" aria-hidden>
-        <path
-          d="M6 8v16l19-9-19-7M15 4v24"
-          stroke="currentColor"
-          strokeWidth="3.5"
-          strokeLinejoin="round"
-        />
-        <path d="m5 22 20 3M24 7l-10 5" stroke="currentColor" strokeWidth="3" />
-        {[
-          [6, 8],
-          [6, 24],
-          [24, 15],
-          [15, 4],
-          [15, 28],
-          [25, 6],
-          [25, 25],
-        ].map(([x, y], i) => (
-          <circle key={i} cx={x} cy={y} r="3.5" fill="currentColor" />
-        ))}
-      </svg>
+      <img src="/mark.svg" width="34" height="34" alt="" />
       baag
     </div>
   )

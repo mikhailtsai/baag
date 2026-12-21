@@ -444,6 +444,7 @@ export function compileBaag(): Graph {
   spread('specification/collaboration', ['W5', 'S8', 'S10', 'RL2', 'X4'])
   spread('specification/semantics', ['G1', 'G3', 'G2', 'G4', 'S8'])
   spread('specification/validation', ['V1', 'V1', 'V2', 'V3'])
+  spread('specification/preview', ['W8', 'W9', 'E11', 'W18', 'E2'])
   spread('specification/workspace', ['U1', 'W3', 'W4', 'U4', 'E11'])
   spread('model/rehearsals', ['AC15', 'W7', 'AC50', 'AC16', 'G4'])
   for (const [id, file] of Object.entries({

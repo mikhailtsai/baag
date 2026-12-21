@@ -57,7 +57,7 @@ export function interpret(raw: unknown, local: boolean) {
   const label = result[best] >= 0.8 && result[best] - result[keys[1]] >= 0.25 ? best : 'neutral'
   return { label, scores: result, rubric }
 }
-async function post(url: string, input: unknown, key?: string) {
+export async function post(url: string, input: unknown, key?: string) {
   const target = new URL(url)
   ensure(
     target.protocol === 'https:' || (!key && target.protocol === 'http:'),

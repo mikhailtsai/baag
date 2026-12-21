@@ -22,10 +22,7 @@
 .indexItem,
 .record,
 .kindFilter,
-.eyebrow,
 .origin,
-.shortcuts,
-.shortcuts button,
 .libraryMenu,
 .neighbors,
 .neighbors button {
@@ -37,10 +34,7 @@
 .indexItem,
 .record,
 .kindFilter,
-.eyebrow,
 .origin,
-.shortcuts,
-.shortcuts button,
 .neighbors,
 .neighbors button {
   display: flex;
@@ -68,7 +62,6 @@
 }
 .finder svg,
 .kindFilter svg,
-.eyebrow svg,
 .indexItem svg,
 .origin svg {
   height: 16px;
@@ -145,170 +138,6 @@
   gap: 20px;
   grid-template-columns: minmax(0, 1fr);
   overflow-wrap: anywhere;
-}
-.directory-cover {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-radius: 17px;
-  padding: 26px 30px;
-  gap: 12px;
-  background: linear-gradient(104deg, #f3f6ff 0%, #edf2ff 76%, #f2f5ff);
-  position: relative;
-  overflow: hidden;
-}
-.directory-cover:before {
-  content: '';
-  position: absolute;
-  inset: 0 0 0 54%;
-  background: radial-gradient(#aabcfa80 0.8px, transparent 1px);
-  background-size: 16px 16px;
-  mask-image: linear-gradient(90deg, transparent, #000);
-}
-.directory-cover > div {
-  z-index: 1;
-  flex: 1;
-}
-.directory-art {
-  width: 31%;
-  max-width: 280px;
-  height: auto;
-  z-index: 1;
-}
-.eyebrow {
-  color: #485ac4;
-  font-size: 12px;
-  font-weight: 590;
-  gap: 7px;
-}
-.directory-cover h1 {
-  font-size: clamp(26px, 3.4cqw, 34px);
-  margin: 14px 0 8px;
-  color: #162342;
-  letter-spacing: -0.046em;
-}
-.directory-cover p {
-  max-width: 615px;
-  color: #48597b;
-  font-size: 14px;
-  line-height: 1.65;
-}
-.shortcuts {
-  flex-wrap: wrap;
-  gap: 9px 20px;
-}
-.shortcuts button {
-  color: #4a59bc;
-  font-size: 12px;
-  font-weight: 550;
-  gap: 6px;
-}
-.shortcuts svg:first-child {
-  width: 16px;
-  height: 16px;
-}
-.shortcuts svg:last-child {
-  width: 13px;
-  height: 13px;
-  color: #8490bf;
-}
-.shortcuts button:hover {
-  text-decoration: underline;
-}
-.directory-section {
-  padding: 6px 0 18px;
-}
-.directory-section > .spread {
-  margin: 0 0 16px;
-}
-.directory-section h2 {
-  font-size: 18px;
-  letter-spacing: -0.04em;
-}
-.directory-section h2 span {
-  font-weight: 460;
-  color: #8994a9;
-  margin-left: 3px;
-  font-size: 15px;
-}
-.directory-section > .spread button {
-  font-size: 12px;
-}
-.areaGrid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-}
-.areaCard {
-  border: 1px solid var(--line);
-  border-radius: 13px;
-  padding: 18px 17px;
-  background: #fff;
-  display: flex;
-  flex-direction: column;
-  box-shadow: 0 1px 2px #20356305;
-  gap: 7px;
-  min-width: 0;
-}
-.areaCard:hover {
-  border-color: #9ba8f6;
-  box-shadow: 0 3px 10px #364d9111;
-}
-.areaCard .spread {
-  width: 100%;
-  margin-bottom: 6px;
-}
-.areaCard .spread span {
-  width: 33px;
-  height: 33px;
-  border-radius: 9px;
-  display: grid;
-  place-items: center;
-  color: var(--symbol);
-  background: var(--tile);
-}
-.areaCard .spread svg {
-  width: 18px;
-  height: 18px;
-  stroke-width: 1.85;
-}
-.areaCard small {
-  color: #8692aa;
-  font:
-    12px ui-monospace,
-    monospace;
-}
-.areaCard strong {
-  font-size: 15px;
-}
-.areaCard p {
-  font-size: 12.5px;
-  line-height: 1.6;
-  color: #64728a;
-}
-.tint0 {
-  --tile: #eceaff;
-  --symbol: #7c55cc;
-}
-.tint1 {
-  --tile: #e6efff;
-  --symbol: #4162db;
-}
-.tint2 {
-  --tile: #e3f8f4;
-  --symbol: #168974;
-}
-.tint3 {
-  --tile: #fff3df;
-  --symbol: #c67c22;
-}
-.tint4 {
-  --tile: #e9edff;
-  --symbol: #5863d6;
-}
-.tint5 {
-  --tile: #f8e7f2;
-  --symbol: #bf5397;
 }
 .record {
   padding: 10px 7px;
@@ -507,47 +336,6 @@
 .inspector .rich {
   font-size: 13px;
 }
-@container (max-width:740px) {
-  .areaGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .directory-cover {
-    padding: 22px;
-  }
-  .directory-art {
-    width: 26%;
-  }
-}
-@container (max-width:550px) {
-  .areaGrid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .directory-art {
-    display: none;
-  }
-  .directory-cover:before {
-    left: 75%;
-  }
-  .directory-section > .spread {
-    flex-wrap: wrap;
-    gap: 9px;
-  }
-  .directory-cover {
-    padding: 19px;
-  }
-  .directory-cover h1 {
-    font-size: 24px;
-  }
-  .shortcuts {
-    gap: 12px;
-  }
-  .readingPage {
-    gap: 16px;
-  }
-  .areaCard {
-    padding: 15px;
-  }
-}
 @media (max-width: 1200px) {
   .library {
     grid-template-columns: 219px minmax(0, 1fr);
@@ -606,141 +394,201 @@
 .graphZone.large .tools {
   position: relative;
 }
-.neighborhood {
-  overflow: auto;
-  padding: 0 21px 22px;
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-}
-.nearGrid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6%;
-  align-items: center;
-  margin: auto 0;
-  padding-top: 12px;
-}
-.neighborSide {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  position: relative;
-  padding-top: 35px;
-  margin-bottom: 35px;
-}
-.neighborSide > .spread {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  gap: 3px;
-  min-height: 28px;
-}
-.neighborSide > .spread small {
-  font-size: 11px;
-}
-.neighborSide .flow {
-  gap: 1px;
-}
-.neighborSide .icon {
-  background: #fff;
-  border: 1px solid var(--line);
-  padding: 1px;
-  min-width: 22px;
-  width: 22px;
-  height: 22px;
-}
-.near {
-  position: relative;
-}
-.nearPath {
-  position: absolute;
-  top: calc(50% - 1px);
-  height: 2px;
-  width: 21%;
-  overflow: visible;
-  pointer-events: none;
-}
-.neighborSide.in .nearPath {
-  left: 100%;
-}
-.neighborSide.out .nearPath {
-  right: 100%;
-}
-.nearCard {
-  height: 104px;
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  justify-content: center;
-  background: white;
-  width: 100%;
-  border-radius: 12px;
-  box-shadow: var(--shadow);
-  border: 1px solid #d6deed;
-  position: relative;
-}
-.nearCard strong {
-  font-size: 13px;
-  line-height: 1.3;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.nearCard .spread {
-  width: 100%;
-}
-.nearCard small {
-  color: #6a7896;
-  font-size: 11px;
-}
-.nearCard:hover {
-  border-color: var(--blue);
-}
-.nearCard.center {
-  height: auto;
-  min-height: 116px;
-  gap: 10px;
-  border: 2px solid var(--blue);
-  box-shadow: 0 0 0 5px #4555d91a;
-}
-.nearCard.center strong {
-  -webkit-line-clamp: 6;
-  font-size: 15px;
-}
-.nearCard.center .tag {
-  flex-wrap: wrap;
-}
 .noteEditor {
   margin-top: 16px;
 }
 .paths small {
   margin: 8px 0;
 }
-@container (max-width:495px) {
-  .nearGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-    align-items: flex-start;
+.projectIntro {
+  display: grid;
+  grid-template-columns: 1.45fr 1fr;
+  align-items: center;
+  gap: 14px;
+  padding: 0 0 22px;
+  border-bottom: 1px solid var(--line);
+}
+.bookLabel {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 560;
+  color: var(--blue);
+}
+.bookLabel svg {
+  width: 16px;
+  height: 16px;
+}
+.projectIntro h1 {
+  font-size: clamp(25px, 4cqw, 36px);
+  letter-spacing: -0.045em;
+  margin: 8px 0;
+}
+.projectIntro p {
+  font-size: 14px;
+  max-width: 475px;
+}
+.projectIntro .btn {
+  margin-top: 16px;
+}
+.mapPreview {
+  background:
+    radial-gradient(#dce3f6 0.9px, transparent 1px) 0 0/14px 14px,
+    #f7f9ff;
+  border: 1px solid #e5eafa;
+  padding: 6px 10px 12px;
+  border-radius: 18px;
+}
+.mapPreview:hover {
+  border-color: #acb6f7;
+}
+.mapPreview svg {
+  width: 100%;
+  height: auto;
+  max-height: 200px;
+}
+.readingPath > div,
+.readingPath > div > div,
+.areaPath,
+.areaPath button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.readingPath > div {
+  flex-wrap: wrap;
+  margin-top: 10px;
+  gap: 9px;
+}
+.readingPath button {
+  font-size: 13px;
+  color: var(--blue);
+  font-weight: 550;
+  border-radius: 8px;
+  padding: 6px 11px;
+  background: #f1f4ff;
+}
+.readingPath button:hover {
+  background: #e6ebff;
+}
+.readingPath svg,
+.areaCard > svg {
+  color: #8c9cb6;
+  width: 16px;
+  height: 16px;
+}
+.areaIndex > .spread {
+  padding: 7px 0 14px;
+}
+.areaRow {
+  border-top: 1px solid var(--line);
+  padding: 15px 6px;
+}
+.areaCard {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 38px minmax(0, 1fr) auto auto;
+  gap: 12px;
+  width: 100%;
+}
+.areaCard > span {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  align-self: start;
+}
+.areaCard > span > svg {
+  width: 20px;
+  height: 20px;
+}
+.areaCard strong {
+  font-size: 16px;
+}
+.areaCard p {
+  font-size: 13px;
+  line-height: 1.55;
+  margin-top: 3px;
+}
+.areaCard:hover strong,
+.areaCard:hover > svg,
+.areaPath button:hover {
+  color: var(--blue);
+}
+.areaPath {
+  margin: 6px 0 0 18px;
+  gap: 10px;
+}
+.areaPath span {
+  width: 21px;
+  height: 13px;
+  align-self: flex-start;
+  border-left: 1.5px solid;
+  border-bottom: 1.5px solid;
+  border-radius: 0 0 0 8px;
+  flex-shrink: 0;
+}
+.areaPath button {
+  color: #536688;
+  gap: 6px;
+  font-size: 12px;
+}
+.areaPath button svg {
+  width: 14px;
+  height: 14px;
+}
+.areaPath button + button {
+  background: #f2f5fa;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+@container (max-width:650px) {
+  .projectIntro {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-bottom: 15px;
   }
-  .nearCard.center {
+  .mapPreview {
+    width: 100%;
     order: -1;
-    grid-column: 1/-1;
-    min-height: 86px;
+    padding: 0 0 5px;
   }
-  .nearPath {
+  .mapPreview svg {
+    max-height: 120px;
+  }
+  .bookLabel {
     display: none;
   }
-  .neighborSide > .spread small {
-    font-size: 10px;
+  .projectIntro h1 {
+    margin-top: 4px;
   }
-  .neighborSide > .spread {
-    flex-wrap: wrap;
+  .areaCard {
+    grid-template-columns: 33px minmax(0, 1fr) auto;
   }
-  .neighborSide {
-    padding-top: 47px;
+  .areaCard > small {
+    display: none;
+  }
+  .areaIndex h2 {
+    font-size: 17px;
+  }
+  .areaRow {
+    padding-inline: 0;
+  }
+  .readingPath > div {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .readingPath > div > div {
+    gap: 4px;
+  }
+  .readingPath button {
+    font-size: 12px;
+    padding: 6px;
+  }
+  .readingPath svg {
+    display: none;
   }
 }

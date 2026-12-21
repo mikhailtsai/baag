@@ -1,3 +1,5 @@
+import type { Job } from '../src/providers.ts'
+import { taskNames, modelTitle } from './models.tsx'
 import { useState } from 'react'
 import { startRegistration } from '@simplewebauthn/browser'
 import { KeyRound, Copy, ShieldCheck } from 'lucide-react'
@@ -13,20 +15,13 @@ export type Common = {
   busy: boolean
   reload: () => Promise<Workspace>
 }
-export const names = {
-  local: 'MiniLM · локально',
-  gemini: 'Gemini Decision',
-  jev: 'TypeSafe Jev',
-  llm: 'LLM · предложить редакцию',
-}
 const labels = {
   contradiction: 'Возможно противоречие',
   neutral: 'Нужно проверить вручную',
   entailment: 'Второе следует из первого',
 }
-type Provider = keyof typeof names
 type Result = Workspace['evaluations'][number]['result']
-const options = Object.keys(names) as Provider[]
+const jobs = Object.keys(taskNames) as Job[]
 export function Advisor({
   current,
   work,
@@ -52,30 +47,47 @@ export function Advisor({
   const [target, choose] = useState(
     others.find((n) => n.links.some((l) => l.to === current.id))?.id ?? others[0]?.id,
   )
-  const [provider, useProvider] = useState<Provider>(
-    options.find((k) => work.models[k] && (k === 'local' || work.role === 'owner')) ?? 'local',
-  )
+  const [job, pick] = useState<Job>(jobs.find((k) => work.tasks[k]) ?? 'decision')
   const [result, set] = useState<Result>(null)
+  const [file, upload] = useState<File>()
+  const [consentVersion, resetConsent] = useState(0)
   const [pinned] = useState(branch.versions.length)
   const stale = pinned !== branch.versions.length || branch.state !== 'open'
   const other = others.find((n) => n.id === target)
-  const llm = provider === 'llm'
-  const remote = provider !== 'local' && !(llm && work.models.localDraft)
-  const budget = !remote || work.models.limit > work.calls
+  const decision = job === 'decision'
+  const vision = job === 'vision'
+  const model = work.tasks[job]
+  const allowed =
+    model &&
+    !work.policy?.disabled.includes(decision ? (model.provider as 'jev' | 'gemini' | 'local') : 'llm')
+  const budget = model?.local || work.models.limit > work.calls
   return (
-    <Dialog title="Проверка смысла" close={close}>
+    <Dialog title="Помощник модели" close={close}>
       <form
         onSubmit={(e) => {
           e.preventDefault()
+          if (!model || !allowed || !budget || stale || busy) return
+          resetConsent((v) => v + 1)
           run(async () => {
             set(null)
+            const image =
+              vision && file
+                ? await new Promise<string>((resolve, reject) => {
+                    const reader = new FileReader()
+                    reader.onload = () => resolve(String(reader.result))
+                    reader.onerror = () => reject(new Error('Не удалось прочитать изображение'))
+                    reader.readAsDataURL(file)
+                  })
+                : undefined
             const { result } = await api('projects/' + work.p.id + '/evaluate', {
               intent: uid(),
               branch: branch.id,
-              revision: branch.versions.length,
-              provider,
+              revision: pinned,
+              job,
+              routeKey: model.key,
               source: current.id,
-              target: llm ? undefined : target,
+              target: decision ? target : undefined,
+              image,
               consent: true,
             })
             set(result)
@@ -83,26 +95,37 @@ export function Advisor({
           })
         }}
       >
-        {stale && <p className="notice warning">Ветка изменилась. Откройте сравнение заново.</p>}
+        {stale && <p className="notice warning">Откройте обновлённую ветку заново.</p>}
         <label>
-          Модель
+          Задача
           <select
             disabled={busy}
-            value={provider}
+            value={job}
             onChange={(e) => {
-              useProvider(e.target.value as Provider)
+              pick(e.target.value as Job)
               set(null)
+              upload(undefined)
             }}
           >
-            {options.map((k) => (
-              <option key={k} disabled={k !== 'local' && work.role !== 'owner'} value={k}>
-                {k === 'llm' && work.models.localDraft ? 'LLM · локальный черновик' : names[k]}
-                {work.models[k] ? '' : ' · отключена'}
+            {jobs.map((k) => (
+              <option value={k} key={k} disabled={work.role !== 'owner' && k !== 'decision'}>
+                {taskNames[k]}
+                {work.tasks[k] ? '' : ' · недоступно'}
               </option>
             ))}
           </select>
         </label>
-        {!llm && (
+        {model && (
+          <div className="callout">
+            <b>
+              {model.name} · {modelTitle(model.model)}
+            </b>
+            <small>
+              {model.local ? 'Локально' : model.host} {model.effort !== 'auto' && ' · ' + model.effort}
+            </small>
+          </div>
+        )}
+        {decision && (
           <label>
             Сравнить с
             <select
@@ -122,37 +145,52 @@ export function Advisor({
             </select>
           </label>
         )}
-        <div className="callout stack">
-          <b>{current.title}</b>
-          <span>{current.text}</span>
-          {!llm && other && (
-            <>
-              <b>{other.title}</b>
-              <span>{other.text}</span>
-            </>
-          )}
-        </div>
+        {vision ? (
+          <label>
+            Изображение до 2 МиБ
+            <input
+              type="file"
+              required
+              disabled={busy}
+              accept="image/png,image/jpeg,image/webp"
+              onChange={(e) => {
+                upload(e.target.files?.[0])
+                resetConsent((v) => v + 1)
+                set(null)
+              }}
+            />
+            {file && file.size > 2 * 1024 * 1024 && <small>Файл слишком большой</small>}
+          </label>
+        ) : (
+          <div className="callout stack">
+            <b>{current.title}</b>
+            <span>{current.text}</span>
+            {decision && other && (
+              <>
+                <b>{other.title}</b>
+                <span>{other.text}</span>
+              </>
+            )}
+          </div>
+        )}
         <small>
-          Для анализа будут переданы только тексты описаний. Таблицы условий проверяются отдельно.
+          {vision
+            ? 'Отправляется только выбранное изображение. Исходный файл не сохраняется в BAAG.'
+            : 'Передаются только показанные описания.'}{' '}
           Результат увидят участники проекта.
         </small>
-        {!work.models[provider] ? (
+        {!allowed ? (
           <p className="notice warning">
-            Модель не подключена. Проверьте формулировки вручную или откройте «Подключения» → «Модели».
+            Задача отключена. Назначения находятся в разделе «Подключения» → «Модели».
           </p>
         ) : !budget ? (
-          <p className="notice warning">Лимит обращений в проекте исчерпан.</p>
+          <p className="notice warning">Лимит внешних вызовов исчерпан.</p>
         ) : (
-          remote && (
-            <label className="check" key={provider + target}>
+          !model.local && (
+            <label className="check" key={job + target + model.key + consentVersion}>
               <input required type="checkbox" />
-              Разрешаю передать текст на{' '}
-              {llm
-                ? work.models.llmHost
-                : provider === 'gemini'
-                  ? 'aiplatform.googleapis.com'
-                  : 'api.typesafe.ai'}{' '}
-              для {work.models[provider]} и использовать один вызов. Возможны расходы.
+              Разрешаю один раз передать {vision ? 'файл' : 'текст'} на {model.host} для {model.model}.
+              Один внешний вызов может стоить денег.
             </label>
           )
         )}
@@ -202,7 +240,7 @@ export function Advisor({
                   disabled={stale || busy}
                   type="button"
                   className="btn"
-                  onClick={() => draft(result.text)}
+                  onClick={() => draft(vision ? current.text + '\n\n' + result.text : result.text)}
                 >
                   Перенести в редактор
                 </button>
@@ -220,13 +258,19 @@ export function Advisor({
             disabled={
               busy ||
               stale ||
-              !work.models[provider] ||
+              !allowed ||
               !budget ||
-              !current.text.trim() ||
-              (!llm && !target)
+              (vision ? !file || file.size > 2 * 1024 * 1024 : !current.text.trim()) ||
+              (decision && !target)
             }
           >
-            {busy ? 'Анализ…' : llm ? 'Предложить текст' : 'Сравнить'}
+            {busy
+              ? 'Анализ…'
+              : vision
+                ? 'Разобрать изображение'
+                : decision
+                  ? 'Сравнить'
+                  : 'Предложить текст'}
           </button>
         </footer>
       </form>

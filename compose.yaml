@@ -4,10 +4,15 @@ services:
     build: .
     ports:
       - "127.0.0.1:${BAAG_PORT:-7410}:7410"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       BAAG_ORIGIN: http://localhost:${BAAG_PORT:-7410}
       BAAG_LOCAL_PASSWORD: "${BAAG_LOCAL_PASSWORD:-0}"
-      MODEL_CALL_LIMIT: "${MODEL_CALL_LIMIT:-0}"
+      MODEL_CALL_LIMIT: "${MODEL_CALL_LIMIT:-}"
+      OPENCODE_API_KEY: ${BAAG_OPENCODE_API_KEY:-}
+      OPENAI_API_KEY: ${BAAG_OPENAI_API_KEY:-}
+      OPENROUTER_API_KEY: ${BAAG_OPENROUTER_API_KEY:-}
       GOOGLE_CLOUD_PROJECT: ${GOOGLE_CLOUD_PROJECT:-}
       GOOGLE_ACCESS_TOKEN: ${GOOGLE_ACCESS_TOKEN:-}
       JEV_MODEL: ${JEV_MODEL:-}

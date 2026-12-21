@@ -12,9 +12,9 @@ import {
   ShieldCheck,
   Unplug,
 } from 'lucide-react'
-import { uid } from '../src/graph.ts'
 import { api, when } from './api.ts'
-import { names, type Common } from './settings.tsx'
+import { Models } from './models.tsx'
+import { type Common } from './settings.tsx'
 import './connections.css'
 
 const tabs = [
@@ -24,7 +24,6 @@ const tabs = [
 ] as const
 const clients = ['Codex', 'Claude Code', 'OpenCode', 'Другой клиент'] as const
 type Client = (typeof clients)[number]
-const example = 'Студия открыта утром.'
 export function connectionConfig(origin: string, client: Client) {
   const url = origin + '/mcp'
   if (client === 'Codex')
@@ -349,231 +348,10 @@ function Mcp({ me, work, busy, run, reload }: Common) {
   )
 }
 
-const commands = {
-  local: 'docker compose -f compose.yaml -f compose.decisions.yaml up -d --build --wait',
-  both: 'docker compose -f compose.yaml -f compose.decisions.yaml -f compose.generation.yaml up -d --build --wait',
-}
-type Model = keyof typeof names
-const description: Record<Model, string> = {
-  local: 'Сравнивает два описания на этой машине. Не изменяет граф.',
-  gemini: 'Сравнивает два описания на стороне Google Cloud.',
-  jev: 'Классифицирует пару утверждений через TypeSafe.',
-  llm: 'Предлагает редакцию одного описания. Перенос в ветку требует проверки.',
-}
-const config: Record<Model, string> = {
-  local: 'Запустите вариант с локальным сравнением из инструкции ниже.',
-  gemini:
-    'Задайте GOOGLE_CLOUD_PROJECT и GOOGLE_ACCESS_TOKEN на сервере. Обновляйте токен до истечения срока.',
-  jev: 'Задайте JEV_API_KEY и при необходимости JEV_MODEL на сервере.',
-  llm: 'Запустите локальный вариант или задайте LLM_URL, LLM_MODEL и при необходимости LLM_API_KEY на сервере. Для внешней модели используйте HTTPS и полный путь Chat Completions.',
-}
-function Models({ work, busy, reload, run }: Common) {
-  const [remote, consent] = useState<Model>()
-  const [tested, finish] = useState<{ key: Model; result: string; ok: boolean }>()
-  const [limits, limit] = useState(work.policy?.limit?.toString() ?? '')
-  const policy = work.policy,
-    available = work.available
-  if (!policy || !available || work.role !== 'owner')
-    return <p>Подключениями моделей управляет владелец.</p>
-  const url = 'projects/' + work.p.id + '/'
-  const save = (change: Partial<typeof policy>) =>
-    run(async () => {
-      await api(url + 'models', { ...policy, ...change })
-      consent(undefined)
-      finish(undefined)
-      await reload()
-    })
-  function probe(key: Model) {
-    run(async () => {
-      consent(undefined)
-      finish(undefined)
-      try {
-        await api(url + 'evaluate', { probe: true, intent: uid(), provider: key, consent: true })
-        finish({ key, result: 'Получен корректный ответ на тестовый запрос.', ok: true })
-      } catch (e) {
-        finish({ key, result: e instanceof Error ? e.message : 'Нет ответа', ok: false })
-      } finally {
-        await reload()
-      }
-    })
-  }
-  return (
-    <>
-      <p>
-        Клиент MCP использует свою модель. Эти дополнительные подключения нужны самой BAAG для сравнения
-        условий и подготовки текста.
-      </p>
-      <div className="panel stack">
-        <h3>Внешние вызовы</h3>
-        <p>
-          Использовано {work.calls} из {work.models.limit} в проекте. Предел установки — {available.limit}
-          . Считаются и неудачные попытки. Каждый внешний запрос требует согласия владельца.
-        </p>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            save({ limit: limits === '' ? null : Number(limits) })
-          }}
-        >
-          <div className="flow wrap">
-            <label>
-              Лимит на весь срок проекта
-              <input
-                type="number"
-                min="0"
-                step="1"
-                max={available.limit}
-                value={limits}
-                onChange={(e) => limit(e.target.value)}
-                placeholder="Как в установке"
-              />
-            </label>
-            <button className="btn" disabled={busy}>
-              Сохранить лимит
-            </button>
-          </div>
-        </form>
-        <small>
-          Верхний предел задаёт MODEL_CALL_LIMIT на сервере. Значение 0 закрывает внешние запросы.
-          Локальные модели не расходуют лимит.
-        </small>
-      </div>
-      {(Object.keys(names) as Model[]).map((key) => {
-        const enabled = !!work.models[key]
-        const external = key !== 'local' && !(key === 'llm' && available.localDraft)
-        const target =
-          key === 'jev'
-            ? 'api.typesafe.ai'
-            : key === 'gemini'
-              ? 'aiplatform.googleapis.com'
-              : available.llmHost
-        const title =
-          key === 'llm'
-            ? 'Генерация текста · LLM'
-            : key === 'local'
-              ? 'MiniLM · локальное сравнение'
-              : names[key]
-        return (
-          <section className="panel stack" key={key}>
-            <div className="spread wrap">
-              <h3>{title}</h3>
-              <span className="pill">
-                {!available[key]
-                  ? 'Не настроена'
-                  : enabled
-                    ? 'Включена в проекте'
-                    : 'Отключена в проекте'}
-              </span>
-            </div>
-            <p>{description[key]}</p>
-            {available[key] && (
-              <small>
-                {available[key]} · {external ? target : 'На этом компьютере'}
-              </small>
-            )}
-            {available[key] && (
-              <div className="flow wrap">
-                <button
-                  className="btn"
-                  disabled={busy}
-                  onClick={() =>
-                    save({
-                      disabled: enabled
-                        ? [...policy.disabled, key]
-                        : policy.disabled.filter((v) => v !== key),
-                      ...(key === 'local' && enabled ? { mcpCompare: false } : {}),
-                    })
-                  }
-                >
-                  {enabled ? 'Отключить' : 'Включить'}
-                </button>
-                {enabled && (
-                  <button
-                    className="btn"
-                    disabled={busy || (external && work.calls >= work.models.limit)}
-                    onClick={() => (external ? consent(key) : probe(key))}
-                  >
-                    Проверить соединение
-                  </button>
-                )}
-              </div>
-            )}
-            {enabled && key === 'local' && (
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={policy.mcpCompare}
-                  disabled={busy}
-                  onChange={(e) => save({ mcpCompare: e.target.checked })}
-                />
-                Разрешить локальное сравнение через MCP для токенов с правом подготовки
-              </label>
-            )}
-            {enabled && external && work.calls >= work.models.limit && (
-              <small>Нет доступных внешних вызовов.</small>
-            )}
-            {remote === key && (
-              <div className="callout stack">
-                <p>
-                  На {target} уйдёт только «{example}»
-                  {key !== 'llm' ? ' и «По утрам студия работает.»' : ''} с инструкцией модели. Один
-                  внешний вызов может стоить денег.
-                </p>
-                <div className="flow wrap">
-                  <button className="btn" onClick={() => consent(undefined)}>
-                    Отмена
-                  </button>
-                  <button className="btn primary" disabled={busy} onClick={() => probe(key)}>
-                    Разрешить один вызов
-                  </button>
-                </div>
-              </div>
-            )}
-            {tested?.key === key && (
-              <div role="status" className={'notice ' + (tested.ok ? 'success' : 'warning')}>
-                {tested.result}
-              </div>
-            )}
-            <small>{config[key]}</small>
-          </section>
-        )
-      })}
-      <section className="panel stack">
-        <h3>Запуск на машине установки</h3>
-        <p>
-          Выполните подходящую команду в каталоге репозитория. Локальные модели загружаются при первой
-          сборке. Вариант с генератором использует CPU и скачивает около 1,83 ГБ весов. Локальный
-          генератор заменит внешний LLM в этой конфигурации.
-        </p>
-        <Snippet title="Только локальное сравнение" value={commands.local} />
-        <Snippet title="Сравнение и генерация" value={commands.both} />
-        <small>
-          Для внешних подключений задайте переменные на хосте и пересоздайте сервис редактора. Храните
-          секреты вне репозитория. После перезапуска обновите страницу.
-        </small>
-      </section>
-      <section className="panel stack">
-        <h3>Журнал моделей</h3>
-        {!work.evaluations.length && <small>Запросов ещё нет.</small>}
-        {work.evaluations.map((e) => (
-          <details key={e.id}>
-            <summary>
-              {e.provider === 'draft-local' ? 'Локальный черновик' : names[e.provider as Model]} ·{' '}
-              {e.revision ? 'v' + e.revision : 'проверка связи'} · {when(e.time)}
-            </summary>
-            <div className="delta">
-              {e.source} {e.target && ' → ' + e.target}{' '}
-              {e.result ? ('label' in e.result ? e.result.label : e.result.text) : e.status}
-            </div>
-          </details>
-        ))}
-      </section>
-    </>
-  )
-}
-
 export function Connections(props: Common & { settings: () => void }) {
-  const [tab, pick] = useState(0)
+  const [tab, pick] = useState(() =>
+    props.work.role === 'owner' && new URLSearchParams(location.search).get('setup') === 'models' ? 1 : 0,
+  )
   const owner = props.work.role === 'owner'
   return (
     <>
@@ -581,7 +359,16 @@ export function Connections(props: Common & { settings: () => void }) {
         {tabs.map(
           ([title, Icon], i) =>
             (!i || owner) && (
-              <button key={i} aria-pressed={tab === i} onClick={() => pick(i)}>
+              <button
+                key={i}
+                aria-pressed={tab === i}
+                onClick={() => {
+                  pick(i)
+                  const u = new URL(location.href)
+                  u.searchParams.set('setup', i === 1 ? 'models' : 'mcp')
+                  history.replaceState(null, '', u)
+                }}
+              >
                 <Icon />
                 {title}
               </button>

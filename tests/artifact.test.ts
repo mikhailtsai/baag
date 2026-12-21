@@ -50,3 +50,44 @@ test('an old project token survives the connection status migration and a second
     }
   }
 })
+test('installation admin and sealed credentials survive an upgrade and restart', async (t) => {
+  const { routing, updatePlatform, credentials, isAdmin } = await import('../src/providers.ts')
+  const dir = mkdtempSync(join(tmpdir(), 'baag-settings-'))
+  t.after(() => rmSync(dir, { recursive: true }))
+  const file = join(dir, 'test.sqlite')
+  const old = new Store(file)
+  for (const user of ['founder', 'other'])
+    old.run('INSERT INTO users(id,name,password) VALUES(?,?,?)', user, user, 'fake')
+  old.db.close()
+  const agent = { user: 'founder', name: 'Sam', role: 'owner', channel: 'web' } as const
+  const store = new Store(file)
+  try {
+    assert.ok(isAdmin(store, agent.user))
+    assert.equal(isAdmin(store, 'other'), false)
+    updatePlatform(store, agent, {
+      revision: 0,
+      op: 'connect',
+      provider: 'openai',
+      secret: 'fixture-only',
+    })
+    updatePlatform(store, agent, {
+      revision: 1,
+      op: 'assign',
+      job: 'vision',
+      choice: { provider: 'openai', model: 'gpt-6.3-astra', effort: 'high' },
+    })
+  } finally {
+    store.db.close()
+  }
+  const reopened = new Store(file)
+  try {
+    const route = routing(reopened).tasks.vision!
+    assert.equal(credentials(reopened, route).token, 'fixture-only')
+    assert.equal(readFileSync(file).includes('fixture-only'), false)
+    assert.equal(readFileSync(file + '.model-key').length, 32)
+    rmSync(file + '.model-key')
+    assert.throws(() => credentials(reopened, route), /хранилище/)
+  } finally {
+    reopened.db.close()
+  }
+})
