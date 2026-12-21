@@ -129,7 +129,9 @@ test('MCP reads only released by default, allows explicit drafts, never approves
     const list = await c.listTools()
     assert.deepEqual(
       list.tools.map((i) => i.name).sort(),
-      scope === 'read' ? ['read_spec', 'versions'] : ['prepare', 'read_spec', 'versions'],
+      scope === 'read'
+        ? ['read_spec', 'review', 'versions']
+        : ['prepare', 'read_spec', 'review', 'versions'],
     )
     async function call(name: string, args: Record<string, unknown> = {}) {
       const result = await c.callTool({ name, arguments: args })
@@ -254,4 +256,180 @@ test('MCP searches BAAG and reads one card at an exact revision without exposing
   } finally {
     await c.close()
   }
+})
+
+test('first draft via MCP, exact patch, conflicting role, link, review and repair without approval', async (t) => {
+  const f = await fixture(false)
+  t.after(f.close)
+  const owner = browser(f.origin)
+  await owner('login', { name: 'user', password: uid() })
+  const { id } = await owner('projects', { name: 'BAAG', graph: compileBaag() })
+  const url = 'projects/' + id + '/'
+  const { token } = await owner(url + 'connect', { op: 'key', scope: 'write', label: 'Agent' })
+  const c = new Client({ name: 'MCP-test', version: '1' })
+  t.after(() => c.close())
+  await c.connect(
+    new StreamableHTTPClientTransport(new URL(f.origin + '/mcp'), {
+      requestInit: { headers: { authorization: 'Bearer ' + token } },
+    }),
+  )
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const result = await c.callTool({ name, arguments: args })
+    assert.ok(!result.isError, JSON.stringify(result.content).slice(0, 260))
+    return JSON.parse((result.content as { text: string }[])[0].text)
+  }
+  assert.equal((await owner(url)).keys[0].lastUsed, null)
+  const v = await call('versions')
+  assert.equal(v.scope, 'write')
+  assert.equal(v.current, 0)
+  const w = await owner(url)
+  assert.ok(w.keys[0].lastUsed)
+  assert.equal(w.keys[0].label, 'Agent')
+  assert.ok(!JSON.stringify(w).includes(token))
+  const branch = v.initialDraft.branch
+  const { item } = await call('read_spec', { branch, revision: 1, item: 'RL1' })
+  const conflict = item.text.replace('Лично в веб-интерфейсе | Нет', 'Лично в веб-интерфейсе | Да')
+  const patch = (rev: number, text: string) => ({
+    intent: uid(),
+    change: {
+      op: 'patch',
+      branch: { id: branch, rev },
+      item: 'RL1',
+      fields: { text },
+      note: 'Проверка прав редактора',
+    },
+  })
+  const attempt = patch(1, conflict)
+  const result = await call('prepare', attempt)
+  assert.equal(result.head.rev, 2)
+  assert.deepEqual(await call('prepare', attempt), result)
+  assert.ok((await c.callTool({ name: 'prepare', arguments: patch(1, item.text) })).isError)
+  const review = await call('review', { branch, revision: 2 })
+  assert.equal(review.coverage.cells, 4)
+  assert.equal(review.issues.total, 1)
+  assert.equal(review.changes.total, 1)
+  assert.equal(review.issues.items[0].id, 'AC11')
+  assert.equal(review.issues.items[0].other, 'RL1')
+  assert.equal(review.comparedTo, 'initial draft')
+  assert.ok(review.after.items.some((path: string[]) => path.includes('AC11')))
+  const build = (rev: number) =>
+    call('prepare', {
+      intent: uid(),
+      change: { op: 'build', name: 'Test', base: 0, branches: [{ id: branch, rev }] },
+    })
+  const blocked = await build(2)
+  assert.equal(blocked.status, 'На доработке')
+  const report = await call('review', { candidate: blocked.id })
+  assert.equal(report.url, blocked.url)
+  await owner(url + 'confirm', { intent: uid(), candidate: blocked.id, review: 1 }, 409)
+  await call('prepare', patch(2, item.text))
+  const ok = await build(3)
+  assert.equal(ok.status, 'Готов к решению')
+  assert.equal((await call('review', { candidate: blocked.id })).status, 'Устарел')
+  assert.deepEqual((await call('read_spec', { candidate: ok.id, item: 'RL1' })).item, item)
+  assert.equal(f.store.read(id).releases.length, 0)
+})
+test('only owner can probe, manage access and cap connections. MCP comparison stays local', async (t) => {
+  const f = await fixture()
+  t.after(f.close)
+  const { owner, url, branch } = await setup(f)
+  const saved = process.env
+  process.env = { ...saved, NLI_URL: 'http://decision:8090', MODEL_CALL_LIMIT: '3', JEV_API_KEY: uid() }
+  t.after(() => {
+    process.env = saved
+  })
+  const send = globalThis.fetch
+  const calls: unknown[] = []
+  t.mock.method(globalThis, 'fetch', async (url: URL, o: RequestInit) => {
+    if (String(url).startsWith(f.origin + '/')) return send(url, o)
+    assert.equal(String(url), 'http://decision:8090/compare')
+    calls.push(JSON.parse(String(o.body)))
+    return Response.json({ entailment: 0.92, neutral: 0.04, contradiction: 0.04 })
+  })
+  const editor = browser(f.origin)
+  const invite = await owner(url + 'connect', { op: 'invite', name: 'test', role: 'editor' })
+  await editor('login', { name: 'test', password: uid(), invite: invite.token })
+  const config = { ...(await owner(url)).policy, limit: 0, mcpCompare: true }
+  const probe = { provider: 'local', probe: true, intent: uid(), consent: true }
+  await editor(url + 'models', config, 403)
+  await editor(url + 'evaluate', probe, 403)
+  await owner(url + 'models', { ...config, limit: 4 }, 400)
+  await owner(url + 'models', config)
+  await owner(url + 'models', config, 409)
+  await owner(url + 'evaluate', { ...probe, provider: 'jev' }, 429)
+  await owner(url + 'evaluate', probe)
+  assert.deepEqual(calls, [{ premise: 'Студия открыта утром.', hypothesis: 'По утрам студия работает.' }])
+  const w = await editor(url)
+  assert.equal(w.p.models, undefined)
+  assert.equal(w.available, undefined)
+  assert.equal(w.models.jev, null)
+  assert.equal(w.calls, 0)
+  const { token } = await editor(url + 'connect', { op: 'key', scope: 'write' })
+  const client = new Client({ name: 'MCP-test', version: '1' })
+  t.after(() => client.close())
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(f.origin + '/mcp'), {
+      requestInit: { headers: { authorization: 'Bearer ' + token } },
+    }),
+  )
+  const args = { branch: branch.id, revision: 1, source: 'refund', target: 'boundary', intent: uid() }
+  const r = await client.callTool({ name: 'compare_local', arguments: args })
+  assert.ok(!r.isError)
+  assert.equal(calls.length, 2)
+  await owner(url + 'models', { ...config, revision: 1, disabled: ['local'], mcpCompare: false })
+  assert.ok(
+    (await client.callTool({ name: 'compare_local', arguments: { ...args, intent: uid() } })).isError,
+  )
+  await owner(url + 'evaluate', { ...probe, intent: uid() }, 400)
+  assert.equal(calls.length, 2)
+  const key = (await owner(url)).keys[0]
+  await owner(url + 'connect', { op: 'revoke', key: key.id })
+  await assert.rejects(client.listTools())
+})
+
+test('only owner can export a release and later drafts cannot leak into its Git snapshot', async (t) => {
+  const f = await fixture()
+  t.after(f.close)
+  const { owner, url, identity, password } = await setup(f)
+  const path = url + 'releases/1/export'
+  await owner(path, undefined, 404)
+  const { code } = await owner(url + 'confirm', identity)
+  await owner(url + 'publish', { ...identity, password, code })
+  const editor = browser(f.origin)
+  const invite = await owner(url + 'connect', { op: 'invite', name: 'editor', role: 'editor' })
+  await editor('login', { name: 'editor', password: uid(), invite: invite.token })
+  await editor(path, undefined, 403)
+  const { id } = await owner(url + 'change', {
+    intent: uid(),
+    cmd: { op: 'branch', name: 'next', base: 1 },
+  })
+  await editor(url + 'change', {
+    intent: uid(),
+    cmd: {
+      op: 'patch',
+      branch: { id, rev: 1 },
+      item: 'refund',
+      fields: { title: 'private change' },
+      note: 'private draft',
+    },
+  })
+  const artifact = await owner(path)
+  assert.deepEqual(artifact, { format: 'baag-release-1', name: 'Test', release: 1, graph: studio() })
+})
+
+test('settings remain editable when the installation loses its comparison model or lowers the limit', async (t) => {
+  const f = await fixture()
+  t.after(f.close)
+  const { owner, url } = await setup(f)
+  const saved = process.env
+  t.after(() => {
+    process.env = saved
+  })
+  process.env = { ...saved, MODEL_CALL_LIMIT: '5', NLI_URL: 'http://decision:8090' }
+  await owner(url + 'models', { revision: 0, limit: 4, mcpCompare: true, disabled: [] })
+  process.env = { ...saved, MODEL_CALL_LIMIT: '1', NLI_URL: '' }
+  const w = await owner(url)
+  assert.equal(w.policy.mcpCompare, false)
+  assert.equal(w.policy.limit, 1)
+  await owner(url + 'models', { ...w.policy, disabled: ['llm'] })
 })

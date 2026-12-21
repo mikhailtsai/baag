@@ -19,6 +19,8 @@ test('ambiguous or invalid decisions cannot silently become a pass', () => {
   assert.throws(() => interpret({ label: 'neutral' }, true))
   assert.throws(() => interpret({ answers: { relation: { type: 'choice', choice: 'neutral' } } }, false))
   assert.equal(configured({ MODEL_CALL_LIMIT: 'Infinity' }).limit, 0)
+  assert.equal(configured({ NLI_URL: 'https://example.com/compare' }).local, null)
+  assert.ok(configured({ NLI_URL: 'http://127.0.0.1:8090' }).local)
 })
 test('Gemini, Jev and MiniLM adapters pass two descriptions only, without project metadata', async (t) => {
   const [a, b] = studio()

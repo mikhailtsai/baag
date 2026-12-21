@@ -1,3 +1,4 @@
+import { onboarding } from './onboarding.ts'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { chromium } from 'playwright-core'
@@ -17,6 +18,7 @@ const button = (name: string) => page.getByRole('button', { name, exact: true })
 const click = async (name: string) => button(name).click()
 const shot = (name: string) => page.screenshot({ path: 'test-results/' + name + '.png' })
 try {
+  await onboarding(browser)
   const session = await page.context().newCDPSession(page)
   await session.send('WebAuthn.enable')
   await session.send('WebAuthn.addVirtualAuthenticator', {
@@ -55,6 +57,20 @@ try {
   await page.locator('.pageTitle').filter({ hasText: 'AC50' }).waitFor()
   await shot('baag-mobile')
   await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(origin + '/?example=baag&review=1')
+  await page.getByText('Предпросмотр кандидата', { exact: true }).waitFor()
+  assert.equal(await button('Утвердить релиз').count(), 0)
+  await shot('public-review')
+  await page.getByLabel('Процессы участника').selectOption('H1')
+  await page.locator('.briefRoutes summary').filter({ hasText: 'Принять решение о выпуске' }).click()
+  await page
+    .locator('.briefRoutes details[open]')
+    .getByText('Проверить полномочия, намерение и действительность решения', { exact: true })
+    .waitFor()
+  await page.goto(origin + '/?setup=mcp&template=baag')
+  await click('Создать проект для агента')
+  assert.equal(await page.locator('dialog select').inputValue(), 'baag')
+  await click('Отмена')
   await page.goto(origin + '/?example=studio')
   await page.locator('.node.selected').waitFor()
   await page.evaluate(() => document.fonts.ready)
@@ -184,6 +200,11 @@ try {
   await page.goto(origin + '/?example=baag#item=RL1')
   await page.locator('.reading table').first().waitFor()
   assert.equal(await page.getByText('Изменение в собственной копии.').count(), 0)
+  await page.goto(origin + '/?setup=mcp')
+  await page.getByRole('dialog').getByText('Проекты', { exact: true }).waitFor()
+  await page.locator('dialog .textBtn').filter({ hasText: 'Мастерская' }).first().click()
+  await button('Создать токен').waitFor()
+  assert.ok((await page.locator('.project').textContent())?.includes('Мастерская'))
   assert.deepEqual(errors, [])
   console.log(
     'OK: BAAG overview, traversal, mobile search, private copy, large RC, demo, edit, ' +

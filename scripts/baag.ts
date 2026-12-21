@@ -386,6 +386,24 @@ export function compileBaag(): Graph {
     link(i === 3 ? 'H8' : 'H1', 'observes', example)
     link(id, 'ref', i === 3 ? 'P3' : 'X5', 'U3')
   })
+  const setup = 'platform/setup'
+  for (const [example, k, targets, action, expected] of tables(setup, 'Путь установки', 5)) {
+    const id = anchor(example)
+    add(
+      id,
+      'example',
+      caption(example),
+      parts(['Действие', action], ['Ожидаемый результат', expected]),
+      k,
+      setup,
+    )
+    link(id, 'tests', ...targets.split(' '))
+    link('H1', 'observes', id)
+  }
+  link('W21', 'ref', 'W1', 'W6', 'W15', 'E7', 'ON1')
+  link('E7', 'ref', 'ON2', 'ON3', 'ON4', 'W21')
+  link('E16', 'ref', 'ON5')
+  link('E20', 'ref', 'ON6')
   for (const [id, ctx] of contexts)
     if (ctx && !['goal', 'step', 'process'].includes(find(id).kind)) link(ctx, 'contains', id)
   for (const { from, type, to } of edges) {
@@ -419,6 +437,7 @@ export function compileBaag(): Graph {
     if (ids.length !== parts.length) throw Error('Review new sections of ' + file)
     parts.forEach(({ title, text }, i) => note(ids[i], file, title, text, slug(title)))
   }
+  spread(setup, ['W21', 'E7', 'W6', 'M1', 'W15', 'E20', 'E19'])
   spread('delivery/dispatch', ['P2', 'P3', 'F3', 'F4', 'F5', 'P4'])
   spread('delivery/transitions', ['D3', 'D2', 'D5', 'D4'])
   spread('platform/continuity', ['A1', 'I3', 'I2', 'I4'])
@@ -428,6 +447,7 @@ export function compileBaag(): Graph {
   spread('specification/workspace', ['U1', 'W3', 'W4', 'U4', 'E11'])
   spread('model/rehearsals', ['AC15', 'W7', 'AC50', 'AC16', 'G4'])
   for (const [id, file] of Object.entries({
+    AC11: 'specification/checks',
     W8: 'model/candidate',
     W10: 'model/release',
     G2: 'model/metamodel',
@@ -438,6 +458,7 @@ export function compileBaag(): Graph {
     E12: 'specification/baag',
     E14: 'delivery/walkthrough',
     I1: 'local',
+    E7: 'mcp',
     K2: 'architecture',
     G4: 'quality/scope',
     J1: 'decisions',
@@ -525,6 +546,10 @@ export function compileBaag(): Graph {
     if (kind === 'step' || kind === 'process') return 'docs/model/processes.md'
     if (kind === 'screen' || kind === 'exchange') return 'docs/model/interfaces.md'
     return 'docs/model/catalog.md'
+  }
+  for (const [example, rule, row, column, expected] of tables('specification/checks', 'Пример', 5)) {
+    const item = find(example)
+    ;(item.assertions ??= []).push({ rule, row, column, expected })
   }
   const graph = graphSchema.parse([...items.values()])
   const issues = validate(graph)

@@ -1,0 +1,69 @@
+.brief {
+  border-radius: 16px;
+  border: 1px solid #dce3ff;
+  padding: 23px;
+  background: linear-gradient(120deg, #f5f7ff, #eef4ff);
+}
+.brief h4 {
+  color: var(--blue);
+  margin-bottom: 9px;
+}
+.brief p {
+  margin: 8px 0;
+}
+.brief .counts {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr 1.6fr;
+  gap: 10px;
+  margin: 16px 0;
+  color: #586785;
+  font-size: 12px;
+}
+.brief .counts b {
+  display: block;
+  font-size: 23px;
+  color: #1f2f55;
+}
+.briefRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+}
+.briefRow small {
+  min-width: 80px;
+}
+.brief details {
+  margin-top: 10px;
+}
+.briefRoutes details {
+  border: 0;
+  border-top: 1px solid var(--line);
+  padding: 11px 0;
+  border-radius: 0;
+}
+.briefRoutes details small {
+  padding: 3px 0 0 15px;
+  font-weight: 440;
+}
+.briefRoutes details > .stack {
+  margin: 10px 0 3px;
+  padding: 12px 14px;
+  background: #f7f9fd;
+  border-radius: 8px;
+}
+.briefRoutes .rich {
+  font-size: 13px;
+}
+.actorSelect {
+  max-width: min(240px, 100%);
+  font-size: 13px;
+}
+@media (max-width: 600px) {
+  .brief {
+    padding: 15px;
+  }
+  .brief .counts {
+    grid-template-columns: 1fr 1fr;
+  }
+}

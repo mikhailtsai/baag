@@ -1,0 +1,74 @@
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { artifactSchema, type Artifact } from '../src/artifact.ts'
+import { labels, relations, validate } from '../src/graph.ts'
+export function readArtifact(file: string) {
+  const data = artifactSchema.parse(JSON.parse(readFileSync(file, 'utf8')))
+  const issues = validate(data.graph)
+  if (issues.length) throw Error('Проверьте совместимость графа. ' + issues[0].message)
+  return data
+}
+export function approved(dir: string) {
+  if (!existsSync(dir)) return
+  const names = readdirSync(dir).filter((f) => f.endsWith('.json'))
+  if (!names.length) return
+  let last: Artifact | undefined
+  const versions = new Set(names)
+  for (let n = 1; n <= names.length; n++) {
+    const file = 'R' + n + '.json'
+    if (!versions.has(file)) throw Error('Ожидается последовательность с R1. Пропущен ' + file)
+    const data = readArtifact(join(dir, file))
+    if (data.release !== n || data.name !== 'BAAG')
+      throw Error('Проверьте проект и номер версии в ' + file)
+    last = data
+  }
+  return last
+}
+
+// Treat user-authored Markdown as literal data in the generated Git view.
+// The linked graph can always be opened with full formatting in BAAG.
+function literal(value: string) {
+  return value
+    .split(/\r\n?|\n/)
+    .map((s) => '    ' + s)
+    .join('\n')
+}
+export function releaseDocument(a: Artifact) {
+  const out = [
+    '# Спецификация R' + a.release,
+    literal(a.name),
+    '[Снимок для импорта](R' + a.release + '.json)',
+  ]
+  const pos = new Map(a.graph.map((v, i) => [v.id, i]))
+  for (const [i, n] of a.graph.entries()) {
+    out.push(
+      '## ' + labels[n.kind] + ' ' + (i + 1),
+      literal(n.id + ' · ' + n.title + '\n' + n.context + '\n\n' + n.text),
+    )
+    if (n.links.length)
+      out.push(
+        n.links
+          .map(
+            (l) =>
+              '- ' +
+              relations[l.type] +
+              ' [' +
+              l.to +
+              '](#' +
+              labels[a.graph[pos.get(l.to)!].kind].toLowerCase() +
+              '-' +
+              (pos.get(l.to)! + 1) +
+              ')',
+          )
+          .join('\n'),
+      )
+    if (n.sample || n.table || n.assertions)
+      out.push(
+        literal(JSON.stringify({ table: n.table, sample: n.sample, assertions: n.assertions }, null, 2)),
+      )
+    for (const section of n.notes ?? [])
+      out.push(literal(section.title + '\n' + section.text + '\n' + section.source))
+    if (n.source) out.push(literal(n.source))
+  }
+  return out.join('\n\n') + '\n'
+}

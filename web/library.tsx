@@ -1,3 +1,4 @@
+import { Expectations } from './brief.tsx'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowLeft,
@@ -497,6 +498,7 @@ export function Library({
                   </table>
                 </div>
               )}
+              <Expectations item={current} />
               {current.sample && (
                 <p>
                   {current.sample.input} → {current.sample.expected}

@@ -3,17 +3,17 @@ import { startRegistration } from '@simplewebauthn/browser'
 import { KeyRound, Copy, ShieldCheck } from 'lucide-react'
 import { uid, type Item, type Graph } from '../src/graph.ts'
 import { type Branch } from '../src/workflow.ts'
-import { api, type Me, type Workspace, when } from './api.ts'
+import { api, type Me, type Workspace } from './api.ts'
 import { roles, Dialog, Message } from './ui.tsx'
 
-type Common = {
+export type Common = {
   work: Workspace
   me: Me
   run: (fn: () => Promise<unknown>) => void
   busy: boolean
   reload: () => Promise<Workspace>
 }
-const names = {
+export const names = {
   local: 'MiniLM · локально',
   gemini: 'Gemini Decision',
   jev: 'TypeSafe Jev',
@@ -29,7 +29,6 @@ type Result = Workspace['evaluations'][number]['result']
 const options = Object.keys(names) as Provider[]
 export function Advisor({
   current,
-  me,
   work,
   graph,
   branch,
@@ -54,15 +53,15 @@ export function Advisor({
     others.find((n) => n.links.some((l) => l.to === current.id))?.id ?? others[0]?.id,
   )
   const [provider, useProvider] = useState<Provider>(
-    options.find((k) => me.models[k] && (k === 'local' || work.role === 'owner')) ?? 'local',
+    options.find((k) => work.models[k] && (k === 'local' || work.role === 'owner')) ?? 'local',
   )
   const [result, set] = useState<Result>(null)
   const [pinned] = useState(branch.versions.length)
   const stale = pinned !== branch.versions.length || branch.state !== 'open'
   const other = others.find((n) => n.id === target)
   const llm = provider === 'llm'
-  const remote = provider !== 'local' && !(llm && me.models.localDraft)
-  const budget = !remote || me.models.limit > work.calls
+  const remote = provider !== 'local' && !(llm && work.models.localDraft)
+  const budget = !remote || work.models.limit > work.calls
   return (
     <Dialog title="Проверка смысла" close={close}>
       <form
@@ -97,8 +96,8 @@ export function Advisor({
           >
             {options.map((k) => (
               <option key={k} disabled={k !== 'local' && work.role !== 'owner'} value={k}>
-                {k === 'llm' && me.models.localDraft ? 'LLM · локальный черновик' : names[k]}
-                {me.models[k] ? '' : ' · отключена'}
+                {k === 'llm' && work.models.localDraft ? 'LLM · локальный черновик' : names[k]}
+                {work.models[k] ? '' : ' · отключена'}
               </option>
             ))}
           </select>
@@ -137,9 +136,9 @@ export function Advisor({
           Для анализа будут переданы только тексты описаний. Таблицы условий проверяются отдельно.
           Результат увидят участники проекта.
         </small>
-        {!me.models[provider] ? (
+        {!work.models[provider] ? (
           <p className="notice warning">
-            Модель не подключена. Проверьте формулировки вручную или включите её в настройках запуска.
+            Модель не подключена. Проверьте формулировки вручную или откройте «Подключения» → «Модели».
           </p>
         ) : !budget ? (
           <p className="notice warning">Лимит обращений в проекте исчерпан.</p>
@@ -149,11 +148,11 @@ export function Advisor({
               <input required type="checkbox" />
               Разрешаю передать текст на{' '}
               {llm
-                ? me.models.llmHost
+                ? work.models.llmHost
                 : provider === 'gemini'
                   ? 'aiplatform.googleapis.com'
                   : 'api.typesafe.ai'}{' '}
-              для {me.models[provider]} и использовать один вызов. Возможны расходы.
+              для {work.models[provider]} и использовать один вызов. Возможны расходы.
             </label>
           )
         )}
@@ -221,7 +220,7 @@ export function Advisor({
             disabled={
               busy ||
               stale ||
-              !me.models[provider] ||
+              !work.models[provider] ||
               !budget ||
               !current.text.trim() ||
               (!llm && !target)
@@ -245,9 +244,7 @@ export function Settings({
   const [pass, secret] = useState('')
   const [name, login] = useState(''),
     [role, grant] = useState('viewer')
-  const [scope, allow] = useState('read')
-  const [token, reveal] = useState(''),
-    [invite, link] = useState('')
+  const [invite, link] = useState('')
   const [copied, copy] = useState('')
   const owner = work.role === 'owner'
   function connect(data: unknown, done?: (v: string) => void) {
@@ -386,66 +383,6 @@ export function Settings({
             {invite && show(invite, link)}
           </>
         )}
-      </section>
-      <section className="panel stack">
-        <h3>Подключение MCP</h3>
-        <code>{me.origin}/mcp</code>
-        <small>
-          Streamable HTTP · Authorization: Bearer. Токен выдаётся на 30 дней и показывается один раз.
-          Выпуск через MCP закрыт.
-        </small>
-        <div className="flow wrap">
-          <select aria-label="Права MCP" value={scope} onChange={(e) => allow(e.target.value)}>
-            <option value="read">Только чтение</option>
-            {work.role !== 'viewer' && <option value="write">Подготовка изменений</option>}
-          </select>
-          <button className="btn" disabled={busy} onClick={() => connect({ op: 'key', scope }, reveal)}>
-            Создать токен
-          </button>
-        </div>
-        {token && show(token, reveal)}
-        {work.keys.map((k) => (
-          <div className="spread" key={k.id}>
-            <small>
-              {k.scope} · {k.id} · до {when(k.expires)}
-            </small>
-            <button
-              className="subtle"
-              disabled={busy}
-              onClick={() => {
-                reveal('')
-                connect({ op: 'revoke', key: k.id })
-              }}
-            >
-              Отозвать
-            </button>
-          </div>
-        ))}
-      </section>
-      <section className="panel stack">
-        <h3>Модели</h3>
-        {options.map((k) => (
-          <div className="spread" key={k}>
-            {names[k]}
-            <small>{me.models[k] ?? 'Отключена'}</small>
-          </div>
-        ))}
-        <small>
-          Внешние вызовы · {work.calls} из {me.models.limit}. Параметры подключения задаются при запуске
-          сервера.
-        </small>
-        {work.evaluations.map((e) => (
-          <details key={e.id}>
-            <summary>
-              {e.provider === 'draft-local' ? 'Локальный черновик' : names[e.provider as Provider]} · v
-              {e.revision} <small>{when(e.time)}</small>
-            </summary>
-            <div className="delta">
-              {e.source} {e.target && ' → ' + e.target} ·{' '}
-              {e.result ? ('label' in e.result ? labels[e.result.label] : e.result.text) : e.status}
-            </div>
-          </details>
-        ))}
       </section>
     </>
   )

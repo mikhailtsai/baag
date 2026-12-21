@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict'
+import type { Browser } from 'playwright-core'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { fixture } from './fixture.ts'
+import { uid } from '../src/graph.ts'
+
+export async function onboarding(browser: Browser) {
+  const f = await fixture(false)
+  const p = await browser.newPage({ viewport: { width: 1340, height: 905 }, locale: 'ru-RU' })
+  const client = new Client({ name: 'BAAG walkthrough', version: '1' })
+  const errors: string[] = []
+  p.on('pageerror', (e) => errors.push(e.message))
+  p.setDefaultTimeout(6000)
+  const button = (name: string) => p.getByRole('button', { name, exact: true })
+  const click = async (name: string) => button(name).click()
+  const shot = (name: string) => p.screenshot({ path: 'test-results/' + name + '.png' })
+  try {
+    await p.goto(f.origin)
+    await click('Начать с MCP')
+    assert.equal(await p.locator('dialog select').inputValue(), 'empty')
+    await p.getByLabel('Логин').fill('local-owner')
+    await p.getByLabel('Пароль').fill(uid())
+    await p.getByLabel('Название проекта').fill('Мастерская')
+    await click('Создать проект')
+    await button('Создать токен').waitFor()
+    await p.evaluate(() => document.fonts.ready)
+    await shot('connect')
+    assert.ok((await p.locator('pre').first().textContent())?.includes(f.origin + '/mcp'))
+    await p.setViewportSize({ width: 390, height: 844 })
+    await p.getByLabel('Приложение').selectOption('Claude Code')
+    assert.ok((await p.locator('pre').first().textContent())?.includes('${BAAG_MCP_TOKEN}'))
+    await shot('connect-phone')
+    assert.ok(await p.locator('.scroll').evaluate((e) => e.scrollWidth <= e.clientWidth))
+    await p.setViewportSize({ width: 1340, height: 905 })
+    await p.getByLabel('Приложение').selectOption('OpenCode')
+    assert.ok((await p.locator('pre').first().textContent())?.includes('{env:BAAG_MCP_TOKEN}'))
+    const pending = p.waitForResponse((r) => r.url().endsWith('/connect'))
+    await click('Создать токен')
+    const { token } = await (await pending).json()
+    await click('Токен сохранён')
+    assert.ok(token && !(await p.locator('body').innerText()).includes(token))
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(f.origin + '/mcp'), {
+        requestInit: { headers: { authorization: 'Bearer ' + token } },
+      }),
+    )
+    async function call(name: string, args: Record<string, unknown> = {}) {
+      const r = await client.callTool({ name, arguments: args })
+      assert.ok(!r.isError)
+      return JSON.parse((r.content as { text: string }[])[0].text)
+    }
+    const v = await call('versions')
+    assert.equal(v.name, 'Мастерская')
+    assert.equal((await call('read_spec', v.initialDraft)).total, 0)
+    await click('Обновить статус')
+    await p.getByText('Клиент обращался к проекту').waitFor()
+    await click('Раннеры')
+    await p.getByText('В разработке').waitFor()
+    await click('Модели')
+    await p.getByText('Внешние вызовы', { exact: true }).waitFor()
+    await shot('models')
+    if (process.env.BAAG_TEST_MODELS) {
+      await button('Проверить соединение').first().click()
+      await p.getByText('Получен корректный ответ на тестовый запрос.').waitFor({ timeout: 35000 })
+      const saved = p.waitForResponse((r) => r.url().endsWith('/models'))
+      await p.getByLabel('Разрешить локальное сравнение', { exact: false }).click()
+      assert.equal((await saved).status(), 200)
+      await p.waitForFunction(
+        () => document.querySelector<HTMLInputElement>('.panel .check input')?.checked,
+      )
+      assert.ok((await client.listTools()).tools.some((t) => t.name === 'compare_local'))
+    }
+    const action = (change: unknown) => call('prepare', { intent: uid(), change })
+    const items = [
+      ['g', 'goal', 'Вернуть заказ клиенту', 'uses', 'p'],
+      ['person', 'actor', 'Мастер', 'acts', 's'],
+      ['p', 'process', 'Выдать заказ', 'contains', 's'],
+      ['s', 'step', 'Отметить выдачу'],
+      ['ex', 'example', 'Выданный заказ закрыт', 'tests', 's'],
+    ].map(([id, kind, title, type, to]) => ({
+      id,
+      kind,
+      title,
+      text: title,
+      links: type ? [{ type, to }] : [],
+    }))
+    const change = await action({
+      op: 'save',
+      branch: { id: v.initialDraft.branch, rev: 1 },
+      items,
+      remove: [],
+      note: 'Предложение по выдаче заказа',
+    })
+    assert.equal(
+      (await call('review', { branch: change.head.id, revision: change.head.rev })).issues.total,
+      0,
+    )
+    if (process.env.BAAG_TEST_MODELS) {
+      const result = await call('compare_local', {
+        intent: uid(),
+        branch: change.head.id,
+        revision: change.head.rev,
+        source: 'p',
+        target: 's',
+      })
+      assert.equal(result.result.provider, 'local')
+    }
+    const rc = await action({ op: 'build', base: 0, name: 'Первая выдача', branches: [change.head] })
+    await p.goto(rc.url)
+    await button('Утвердить релиз').waitFor()
+    await p.getByText('Первая выдача', { exact: true }).first().waitFor()
+    if (process.env.BAAG_TEST_MODELS) await p.getByText('Подсказки при подготовке').waitFor()
+    await shot('first-review')
+    assert.equal(f.store.read(v.id).releases.length, 0)
+    await click('Подключения')
+    await click('Отозвать')
+    await click('Отключить')
+    await p.getByText('Действующих токенов пока нет.').waitFor()
+    await assert.rejects(client.listTools())
+    assert.deepEqual(errors, [])
+    console.log('OK: new owner, blank project, client templates, MCP to web review, revoke')
+  } catch (e) {
+    await shot('onboarding-error')
+    throw e
+  } finally {
+    await client.close()
+    await p.close()
+    f.close()
+  }
+}

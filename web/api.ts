@@ -5,7 +5,6 @@ export type Me = {
   first?: boolean
   user?: { id: string; name: string; passkey: boolean }
   projects: { id: string; name: string; role: Role }[]
-  models: ReturnType<typeof configured>
   origin: string
   localPassword: boolean
 }
@@ -13,7 +12,17 @@ export type Workspace = {
   p: Project
   role: Role
   members: { user: string; role: Role; name: string }[]
-  keys: { id: string; scope: string; expires: number }[]
+  models: ReturnType<typeof configured>
+  available?: ReturnType<typeof configured>
+  policy?: import('../src/integrations.ts').ModelSettings
+  keys: {
+    id: string
+    scope: string
+    expires: number
+    user: string
+    label: string
+    lastUsed: number | null
+  }[]
   calls: number
   evaluations: {
     id: string

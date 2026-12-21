@@ -1,3 +1,4 @@
+import { released } from './artifact.ts'
 import { pack } from './snapshots.ts'
 import express, { type Request, type Response, type NextFunction } from 'express'
 import { z } from 'zod'
@@ -16,13 +17,12 @@ import {
   personal,
   ready,
   publish,
-  head,
-  ref,
   type Role,
   type Release,
 } from './workflow.ts'
 import { credential, Store, hash, passwordHash, secret, verifyPassword, type User } from './store.ts'
-import { compare, configured, draft, providers } from './models.ts'
+import { configured } from './models.ts'
+import { evaluation, evaluateModel, countExternal, routes, setPolicy, policy } from './integrations.ts'
 import { mcp } from './mcp.ts'
 
 const loginName = z
@@ -101,7 +101,6 @@ export function createApp(store: Store, origin: string, localPassword = false) {
         'SELECT id,name,role FROM projects JOIN members ON project=id WHERE user=? ORDER BY projects.rowid DESC',
         s.id,
       ),
-      models: configured(),
       localPassword,
       origin,
     })
@@ -178,26 +177,44 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       pid,
     )
     const keys = store.all(
-      'SELECT substr(token,1,16) AS id,scope,expires FROM keys WHERE project=? AND user=? AND expires>?',
+      'SELECT substr(token,1,16) AS id,scope,expires,label,lastUsed,user FROM keys WHERE project=? AND (user=? OR ?=1) AND expires>? ORDER BY expires DESC',
       pid,
       u.id,
+      Number(a.role === 'owner'),
       Date.now(),
     )
     const evaluations = store
       .all('SELECT * FROM evaluations WHERE project=? ORDER BY time DESC LIMIT 100', pid)
       .map((v: any) => ({ ...v, result: v.result ? JSON.parse(v.result) : null }))
-    const calls = store.get<{ n: number }>(
-      "SELECT count(*) n FROM evaluations WHERE project=? AND provider NOT IN ('local','draft-local')",
-      pid,
-    )?.n
+    const owner = a.role === 'owner'
+    const models = routes(p)
+    if (!owner) {
+      delete p.models
+      models.llm = models.llmHost = models.gemini = models.jev = null
+      models.localDraft = false
+    }
     res.json({
+      models,
+      available: owner ? configured() : undefined,
+      policy: owner
+        ? {
+            ...policy(p),
+            limit: policy(p).limit === null ? null : models.limit,
+            mcpCompare: Boolean(policy(p).mcpCompare && models.local),
+          }
+        : undefined,
       p: req.query.compact === '1' ? pack(p) : p,
       role: a.role,
       members,
       keys,
       evaluations,
-      calls,
+      calls: countExternal(store, pid),
     })
+  })
+  app.get('/api/projects/:project/releases/:number/export', (req, res) => {
+    const { pid, a } = access(req)
+    personal(a)
+    res.json(released(store.read(pid), z.coerce.number().int().positive().parse(req.params.number)))
   })
   app.post('/api/projects/:project/change', (req, res) => {
     const { pid, a } = access(req)
@@ -210,7 +227,11 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       .discriminatedUnion('op', [
         z.object({ op: z.literal('invite'), name: loginName, role: z.enum(['editor', 'viewer']) }),
         z.object({ op: z.literal('role'), user: id, role: z.enum(['viewer', 'editor', 'remove']) }),
-        z.object({ op: z.literal('key'), scope: z.enum(['read', 'write']) }),
+        z.object({
+          op: z.literal('key'),
+          scope: z.enum(['read', 'write']),
+          label: title.max(60).default('MCP'),
+        }),
         z.object({ op: z.literal('revoke'), key: id }),
       ])
       .parse(req.body)
@@ -241,28 +262,32 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       } else if (body.op === 'key') {
         ensure(body.scope === 'read' || a.role !== 'viewer', 'Недостаточно прав', 403)
         store.run(
-          'INSERT INTO keys VALUES(?,?,?,?,?)',
+          'INSERT INTO keys(token,project,user,scope,expires,label) VALUES(?,?,?,?,?,?)',
           hash(key),
           pid,
           u.id,
           body.scope,
           Date.now() + 2592000000,
+          body.label,
         )
         token = key
-      } else
-        store.run(
-          'DELETE FROM keys WHERE project=? AND user=? AND substr(token,1,16)=?',
+      } else {
+        const result = store.run(
+          'DELETE FROM keys WHERE project=? AND (user=? OR ?=1) AND substr(token,1,16)=?',
           pid,
           u.id,
+          Number(a.role === 'owner'),
           body.key,
         )
+        ensure(result.changes === 1, 'Подключение не найдено', 404)
+      }
       logEvent(
         p,
         u.name,
         {
           invite: 'Создано приглашение',
           role: 'Изменён доступ участника',
-          key: 'Подключён MCP',
+          key: 'Создан токен MCP',
           revoke: 'MCP отключён',
         }[body.op],
       )
@@ -452,73 +477,16 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     })
     res.json(receipt)
   })
+  app.post('/api/projects/:project/models', (req, res) => {
+    const { pid, a } = access(req)
+    setPolicy(store, pid, a, req.body)
+    res.json({ ok: true })
+  })
   app.post('/api/projects/:project/evaluate', async (req, res) => {
     const { pid, a } = access(req)
-    const body = z
-      .object({
-        intent: id,
-        branch: id,
-        revision: z.number().int().positive(),
-        source: id,
-        target: id.optional(),
-        provider: z.enum([...providers, 'llm']),
-        consent: z.literal(true),
-      })
-      .strict()
-      .parse(req.body)
-    const cfg = configured()
-    ensure(a.role !== 'viewer', 'Только чтение', 403)
-    ensure(cfg[body.provider], 'Модель не подключена', 400)
-    if (body.provider !== 'local') personal(a)
-    const b = find(store.read(pid).branches, body.branch)
-    ensure(b.state === 'open' && ref(b).rev === body.revision, 'Изменилась версия ветки', 409)
-    const g = head(b).graph
-    const source = find(g, body.source)
-    const target = body.provider === 'llm' ? null : find(g, body.target ?? '')
-    ensure(
-      source.text.trim() && (!target || (target.text.trim() && source.id !== target.id)),
-      'Выберите два разных непустых текста',
-    )
-    const run = body.intent
-    const route = body.provider === 'llm' && cfg.localDraft ? 'draft-local' : body.provider
-    store.tx(() => {
-      ensure(
-        !store.get('SELECT id FROM evaluations WHERE id=?', run),
-        'Запрос уже принят. Откройте журнал моделей.',
-        409,
-      )
-      if (route !== 'local' && route !== 'draft-local') {
-        const n = store.get<{ n: number }>(
-          "SELECT count(*) n FROM evaluations WHERE project=? AND provider NOT IN ('local','draft-local')",
-          pid,
-        )!.n
-        ensure(n < cfg.limit, 'Лимит вызовов исчерпан', 429)
-      }
-      store.run(
-        'INSERT INTO evaluations VALUES(?,?,?,?,?,?,?,?,?,NULL,?)',
-        run,
-        pid,
-        a.name,
-        b.id,
-        body.revision,
-        source.id,
-        target?.id ?? '',
-        route,
-        'pending',
-        Date.now(),
-      )
-    })
-    try {
-      const result =
-        body.provider === 'llm' ? await draft(source.text) : await compare(body.provider, source, target!)
-      store.run("UPDATE evaluations SET status='ok',result=? WHERE id=?", JSON.stringify(result), run)
-      access(req)
-      res.json({ run, result })
-    } catch (err) {
-      store.run("UPDATE evaluations SET status='failed' WHERE id=? AND status='pending'", run)
-      if (err instanceof Problem) throw err
-      throw new Problem('Нет достоверного ответа. Продолжите ручную проверку.', 502)
-    }
+    const result = await evaluateModel(store, pid, a, evaluation.parse(req.body))
+    access(req)
+    res.json(result)
   })
   app.post('/mcp', (req, res) => mcp(req, res, store, origin))
   app.use('/mcp', (_, res) => res.sendStatus(405))

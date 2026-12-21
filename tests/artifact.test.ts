@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { mkdtempSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { execFileSync } from 'node:child_process'
+import { join } from 'node:path'
+import { studio } from '../src/studio.ts'
+import { approved } from '../scripts/artifact.ts'
+import { Store } from '../src/store.ts'
+import { DatabaseSync } from 'node:sqlite'
+
+test('Git docs require an explicit release, preserve the graph and refuse overwrites and gaps', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'baag-docs-'))
+  t.after(() => rmSync(dir, { recursive: true }))
+  const input = join(dir, 'input')
+  const out = join(dir, 'docs')
+  assert.equal(approved(out), undefined)
+  const run = () =>
+    execFileSync(process.execPath, ['scripts/release-docs.ts', input, out], { stdio: 'pipe' })
+  const snapshot = { format: 'baag-release-1', name: 'BAAG', release: 1, graph: studio() }
+  writeFileSync(input, JSON.stringify({ ...snapshot, format: 'baag-graph-1' }))
+  assert.throws(run)
+  writeFileSync(input, JSON.stringify(snapshot))
+  run()
+  assert.deepEqual(approved(out), snapshot)
+  assert.match(readFileSync(join(out, 'R1.md'), 'utf8'), /Возврат посещения/)
+  assert.throws(run)
+  writeFileSync(join(out, 'R3.json'), JSON.stringify({ ...snapshot, release: 3 }))
+  assert.throws(() => approved(out))
+})
+test('an old project token survives the connection status migration and a second boot', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'baag-store-'))
+  t.after(() => rmSync(dir, { recursive: true }))
+  const db = join(dir, 'test.sqlite')
+  const old = new DatabaseSync(db)
+  old.exec(
+    "CREATE TABLE keys(token TEXT PRIMARY KEY,project TEXT,user TEXT,scope TEXT,expires INTEGER); INSERT INTO keys VALUES('fake','project','user','read',1)",
+  )
+  old.close()
+  for (let i = 0; i < 2; i++) {
+    const store = new Store(db)
+    try {
+      const item = store.get<{ label: string; lastUsed: number | null }>(
+        "SELECT label,lastUsed FROM keys WHERE token='fake'",
+      )!
+      assert.equal(item.label, 'MCP')
+      assert.equal(item.lastUsed, null)
+    } finally {
+      store.db.close()
+    }
+  }
+})

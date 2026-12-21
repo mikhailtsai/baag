@@ -9,3 +9,4 @@
 !docs/
 !scripts/
 public/baag.json
+!spec/approved/R*.json

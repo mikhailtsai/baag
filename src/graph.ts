@@ -1,3 +1,4 @@
+import { marked } from 'marked'
 import { z } from 'zod'
 
 export const kinds = [
@@ -74,6 +75,7 @@ export const band = z
   })
   .strict()
 export const tableSchema = z.object({ unit: title, rows: z.array(band).min(1).max(50) }).strict()
+const assertion = z.object({ rule: id, row: title, column: title, expected: title }).strict()
 export const nodeSchema = z
   .object({
     id,
@@ -88,6 +90,7 @@ export const nodeSchema = z
     context: z.string().max(80).default(''),
     source: z.string().max(800).default(''),
     table: tableSchema.optional(),
+    assertions: z.array(assertion).min(1).max(64).optional(),
     sample: z.object({ rule: id, input: z.number(), expected: title }).strict().optional(),
   })
   .strict()
@@ -247,6 +250,33 @@ function checkBands(rows: Band[]) {
       return 'Пропущен случай между «' + a.result + '» и «' + b.result + '» у границы ' + a.max
   }
 }
+// Each assertion addresses a literal cell in a Markdown decision table. Only
+// plain text and code are accepted as labels. We never interpret the prose.
+function indexCells(text: string) {
+  const values = new Map<string, string[]>()
+  function literal(cell: { tokens: { type: string; text?: string }[] }) {
+    const [t] = cell.tokens
+    return cell.tokens.length === 1 && (t.type === 'text' || t.type === 'codespan')
+      ? t.text?.trim()
+      : undefined
+  }
+  for (const t of marked.lexer(text)) {
+    if (t.type !== 'table') continue
+    const columns = t.header.map(literal)
+    for (const row of t.rows) {
+      const label = literal(row[0])
+      if (!label) continue
+      for (let i = 1; i < columns.length; i++) {
+        if (!columns[i]) continue
+        const address = JSON.stringify([label, columns[i]])
+        const existing = values.get(address) ?? []
+        existing.push(literal(row[i]) ?? '')
+        values.set(address, existing)
+      }
+    }
+  }
+  return values
+}
 export function validate(g: Graph): Issue[] {
   const issues: Issue[] = []
   const index = new Map(g.map((n) => [n.id, n]))
@@ -268,6 +298,7 @@ export function validate(g: Graph): Issue[] {
     done.add(n.id)
   }
   for (const n of g) visit(n)
+  const matrices = new Map<string, ReturnType<typeof indexCells>>()
   const terms = new Map<string, string>()
   const tested = new Set(
     g
@@ -337,6 +368,42 @@ export function validate(g: Graph): Issue[] {
       for (const row of n.table.rows) {
         if (!g.some((e) => e.sample?.rule === n.id && evaluate([row], e.sample.input).length === 1))
           issue('Нет числового примера для «' + row.result + '»')
+      }
+    }
+    for (const check of n.assertions ?? []) {
+      const rule = index.get(check.rule)
+      if (
+        n.kind !== 'example' ||
+        !rule ||
+        !['rule', 'constraint'].includes(rule.kind) ||
+        !n.links.some((l) => l.type === 'tests' && l.to === rule.id)
+      ) {
+        issue('Ожиданию примера нужна связь «Проверяет» с правилом или ограничением', check.rule)
+        continue
+      }
+      if (!matrices.has(rule.id)) matrices.set(rule.id, indexCells(rule.text))
+      const matches = matrices.get(rule.id)!.get(JSON.stringify([check.row, check.column])) ?? []
+      if (matches.length !== 1 || matches[0] !== check.expected) {
+        const actual =
+          matches.length > 1
+            ? 'несколько совпадений'
+            : matches[0]
+              ? '«' + matches[0].slice(0, 160) + '»'
+              : 'нет однозначного значения'
+        issue(
+          rule.id +
+            ' → ' +
+            n.id +
+            ' · ' +
+            check.row +
+            ' · ' +
+            check.column +
+            ' · ожидается «' +
+            check.expected +
+            '», в таблице ' +
+            actual,
+          rule.id,
+        )
       }
     }
     if (n.sample) {

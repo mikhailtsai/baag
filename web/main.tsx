@@ -1,3 +1,4 @@
+import { Expectations } from './brief.tsx'
 import { useState, useEffect, useRef, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -13,6 +14,7 @@ import {
   X,
   ArrowRight,
   Settings2,
+  Cable,
   UserRound,
   CheckCircle2,
   Network,
@@ -43,6 +45,7 @@ import {
 } from '../src/graph.ts'
 import {
   initialize,
+  apply,
   releaseGraph,
   head,
   ref,
@@ -60,23 +63,37 @@ import { lookup } from '../src/search.ts'
 import { Library, largeGraph } from './library.tsx'
 import { RichText } from './text.tsx'
 import { GraphMap } from './map.tsx'
+import { Connections, SetupIntro } from './connections.tsx'
 import { Advisor, Settings } from './settings.tsx'
 
 const params = new URLSearchParams(location.search)
 const useStudio = params.get('example') === 'studio'
+const publicReview = params.get('example') === 'baag' && params.get('review') === '1'
+const setupBaag = params.has('setup') && params.get('template') === 'baag'
 const selectedItem = () => new URLSearchParams(location.hash.slice(1)).get('item')
 function publicProject(graph: Graph) {
-  return initialize(useStudio ? 'Студия «Форма»' : 'BAAG', useStudio ? studio() : graph, {
+  const project = initialize(useStudio ? 'Студия «Форма»' : 'BAAG', useStudio ? studio() : graph, {
     user: 'demo',
     role: 'owner',
     name: 'Пример',
     channel: 'web',
   })
+  if (publicReview)
+    apply(
+      project,
+      {
+        op: 'build',
+        base: 0,
+        branches: [ref(project.branches[0])],
+        name: 'BAAG · первый выпуск спецификации',
+      },
+      { user: 'preview', name: 'Предпросмотр', role: 'editor', channel: 'web' },
+    )
+  return project
 }
 const blank = (): Me => ({
   user: undefined,
   projects: [],
-  models: { llmHost: null, localDraft: false, local: null, gemini: null, jev: null, llm: null, limit: 0 },
   origin: '',
   localPassword: false,
 })
@@ -86,6 +103,7 @@ const nav = {
   branches: ['Ветки', GitBranch],
   releases: ['Релизы', GitPullRequest],
   history: ['Журнал', History],
+  connect: ['Подключения', Cable],
   settings: ['Настройки', Settings2],
 } as const
 type Page = keyof typeof nav
@@ -110,23 +128,27 @@ type Modal =
   | 'conflict'
   | null
 
-function download(data: unknown) {
+function download(data: unknown, filename = 'baag-spec.json') {
   const a = document.createElement('a'),
     href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
   a.href = href
-  a.download = 'baag-spec.json'
+  a.download = filename
   a.click()
   setTimeout(() => URL.revokeObjectURL(href), 1000)
 }
 
 function App({ catalog }: { catalog: Graph }) {
   const [preview] = useState(() => publicProject(catalog))
-  const exampleBranch = preview.branches[0].id
+  const exampleBranch = preview.candidates[0]?.id ?? preview.branches[0].id
   const [me, setMe] = useState<Me>(blank)
   const [work, setWork] = useState<Workspace>()
   const [locationKey, locate] = useState(exampleBranch)
-  const [page, show] = useState<Page>('graph')
-  const [mode, display] = useState<Mode>(useStudio ? 'map' : 'read')
+  const [page, show] = useState<Page>(params.has('setup') ? 'connect' : 'graph')
+  const [afterLogin, viaMcp] = useState(params.has('setup'))
+  const [firstName, nameFirst] = useState('')
+  const [mode, display] = useState<Mode>(
+    useStudio ? 'map' : publicReview && !selectedItem() ? 'report' : 'read',
+  )
   const [modal, setModal] = useState<Modal>(null)
   const [side, setSide] = useState(false),
     [mobileInfo, info] = useState(false)
@@ -140,7 +162,9 @@ function App({ catalog }: { catalog: Graph }) {
   const [branchChoice, choose] = useState<string[]>([])
   const [draftText, setText] = useState('')
   const [imported, loadGraph] = useState<Graph>()
-  const [template, setTemplate] = useState(useStudio ? 'studio' : 'baag')
+  const [template, setTemplate] = useState(
+    params.has('setup') && !setupBaag ? 'empty' : useStudio ? 'studio' : 'baag',
+  )
   const [question, ask] = useState('')
   const [conflict, setConflict] = useState<{ theirs: Graph; ours: Item; branch: Branch }>()
   const [version, setVersion] = useState(0)
@@ -178,7 +202,9 @@ function App({ catalog }: { catalog: Graph }) {
   const initialGraph = () =>
     template === 'baag' ? catalog : template === 'studio' ? studio() : (imported ?? [])
   const status = candidate
-    ? stateOf(candidate)
+    ? visiting
+      ? 'Предпросмотр'
+      : stateOf(candidate)
     : version
       ? 'Версия ' + version
       : branch?.state === 'archived'
@@ -261,6 +287,10 @@ function App({ catalog }: { catalog: Graph }) {
     setSide(false)
     info(false)
     show(next)
+    const url = new URL(location.href)
+    if (next === 'connect') url.searchParams.set('setup', 'mcp')
+    else url.searchParams.delete('setup')
+    history.replaceState(null, '', url)
     close()
   }
   async function load(pid: string) {
@@ -310,11 +340,16 @@ function App({ catalog }: { catalog: Graph }) {
         if (params.has('project')) open('account')
         return
       }
+      if (params.has('setup') && !params.has('project') && (m.projects.length !== 1 || setupBaag)) {
+        open('project', setupBaag ? 'BAAG' : 'Мой проект')
+        return
+      }
       const pid = params.get('project') ?? m.projects[0]?.id
       if (pid && m.projects.some((i) => i.id === pid))
         await enter(pid, params.get('candidate') ?? params.get('branch') ?? undefined)
       else if (pid) throw new Error('Нет доступа к проекту')
       else open('project', 'Мой проект')
+      if (pid && params.has('setup')) go('connect')
     } catch (err: any) {
       setError(err.message)
     } finally {
@@ -356,7 +391,21 @@ function App({ catalog }: { catalog: Graph }) {
       lock.current = false
     }
   }
+  function connectFirst() {
+    viaMcp(true)
+    if (me.user && me.projects.length === 1 && !setupBaag && !publicReview) {
+      run(async () => {
+        await enter(me.projects[0].id)
+        go('connect')
+      })
+    } else {
+      const baag = setupBaag || publicReview
+      setTemplate(baag ? 'baag' : 'empty')
+      open(me.user ? 'project' : 'account', baag ? 'BAAG' : 'Мой проект')
+    }
+  }
   function start() {
+    viaMcp(page === 'connect')
     if (!me.user) open('account')
     else {
       loadGraph(undefined)
@@ -596,7 +645,14 @@ function App({ catalog }: { catalog: Graph }) {
         <div className="flow">
           {visiting ? (
             <>
-              <span className="demo">Режим просмотра</span>
+              {me.first && page !== 'connect' ? (
+                <button className="btn setupLink" onClick={connectFirst}>
+                  <Cable />
+                  Начать с MCP
+                </button>
+              ) : (
+                <span className="demo">Режим просмотра</span>
+              )}
               <button className="btn primary" onClick={start}>
                 {me.first || me.user ? 'Начать работу' : 'Войти'}
                 <ArrowRight />
@@ -612,7 +668,7 @@ function App({ catalog }: { catalog: Graph }) {
               >
                 <Download />
               </button>
-              {write && (
+              {write && page !== 'connect' && (
                 <button className="btn primary" onClick={build}>
                   <GitPullRequest />
                   Собрать RC
@@ -724,6 +780,8 @@ function App({ catalog }: { catalog: Graph }) {
             ) : mode === 'report' && candidate ? (
               <div className="scroll">
                 <Report
+                  key={candidate.id}
+                  preview={visiting}
                   c={candidate}
                   p={p}
                   open={(k) => {
@@ -733,6 +791,12 @@ function App({ catalog }: { catalog: Graph }) {
                       pick(k)
                     }
                   }}
+                  exportRelease={() =>
+                    run(async () => {
+                      const r = await api(base + '/releases/' + candidate.published + '/export')
+                      download(r, 'R' + r.release + '.json')
+                    })
+                  }
                   owner={owner}
                   write={!!write}
                   reject={() => open('return')}
@@ -900,6 +964,7 @@ function App({ catalog }: { catalog: Graph }) {
                         </div>
                       </section>
                     )}
+                    <Expectations item={current} />
                     {current.sample && (
                       <section className="callout">
                         {current.sample.input} → {current.sample.expected}
@@ -947,7 +1012,7 @@ function App({ catalog }: { catalog: Graph }) {
         </>
       )}
       {page !== 'graph' && (
-        <div className="scroll">
+        <div key={page} className="scroll">
           <div className="document">
             <div className="spread">
               <h1>{nav[page][0]}</h1>
@@ -1085,12 +1150,23 @@ function App({ catalog }: { catalog: Graph }) {
                   </div>
                 </div>
               ))}
+            {page === 'connect' &&
+              (work ? (
+                <Connections
+                  key={p.id}
+                  {...{ work, me, run, busy }}
+                  reload={() => load(p.id)}
+                  settings={() => go('settings')}
+                />
+              ) : (
+                <SetupIntro first={!!me.first} logged={!!me.user} start={connectFirst} />
+              ))}
             {page === 'settings' &&
               (work ? (
                 <Settings {...{ work, me, run, busy, refresh }} reload={() => load(p.id)} />
               ) : (
                 <Empty>
-                  <p>Доступы, модели и подключение MCP появятся после входа.</p>
+                  <p>Приглашения и подтверждение релиза станут доступны после входа.</p>
                   <button className="btn" onClick={start}>
                     Начать работу
                   </button>
@@ -1176,15 +1252,29 @@ function App({ catalog }: { catalog: Graph }) {
             const m = await refresh()
             if (first && !invite)
               await create(
-                template === 'baag' ? 'BAAG' : template === 'studio' ? 'Студия «Форма»' : 'Мой проект',
+                firstName.trim() ||
+                  (template === 'baag'
+                    ? 'BAAG'
+                    : template === 'studio'
+                      ? 'Студия «Форма»'
+                      : 'Мой проект'),
                 initialGraph(),
               )
-            else if (m.projects.length)
+            else if (
+              afterLogin &&
+              !invite &&
+              !params.has('project') &&
+              (m.projects.length !== 1 || setupBaag || publicReview)
+            ) {
+              open('project', setupBaag || publicReview ? 'BAAG' : 'Мой проект')
+              return
+            } else if (m.projects.length)
               await enter(
                 r.project ?? params.get('project') ?? m.projects[0].id,
                 params.get('candidate') ?? params.get('branch') ?? undefined,
               )
             else open('project', 'Мой проект')
+            if (!invite && afterLogin && (first || m.projects.length)) go('connect')
           },
           <>
             <p>
@@ -1219,7 +1309,26 @@ function App({ catalog }: { catalog: Graph }) {
                 onChange={(e) => secret(e.target.value)}
               />
             </label>
+            {me.first && (
+              <label>
+                Название проекта
+                <input
+                  maxLength={160}
+                  value={firstName}
+                  placeholder={
+                    template === 'baag' ? 'BAAG' : template === 'studio' ? 'Студия «Форма»' : 'Мой проект'
+                  }
+                  onChange={(e) => nameFirst(e.target.value)}
+                />
+              </label>
+            )}
             {me.first && inputProject}
+            {me.first && (
+              <label className="check">
+                <input type="checkbox" checked={afterLogin} onChange={(e) => viaMcp(e.target.checked)} />
+                После создания подключить агента по MCP
+              </label>
+            )}
           </>,
           me.first ? 'Создать проект' : invite ? 'Принять приглашение' : 'Войти',
           me.first && template === 'import' && !imported,
@@ -1227,14 +1336,22 @@ function App({ catalog }: { catalog: Graph }) {
       {modal === 'project' &&
         form(
           'Проекты',
-          () => create(draftText, initialGraph()),
+          async () => {
+            await create(draftText, initialGraph())
+            if (afterLogin) go('connect')
+          },
           <>
             {me.projects.map((proj) => (
               <button
                 key={proj.id}
                 type="button"
                 className="textBtn"
-                onClick={() => run(() => enter(proj.id))}
+                onClick={() =>
+                  run(async () => {
+                    await enter(proj.id)
+                    if (afterLogin) go('connect')
+                  })
+                }
               >
                 {proj.name}
                 <small>{roles[proj.role]}</small>

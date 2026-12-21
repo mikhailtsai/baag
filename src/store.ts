@@ -45,6 +45,11 @@ export class Store {
  CREATE TABLE IF NOT EXISTS challenges(id TEXT PRIMARY KEY,sid TEXT,data TEXT,expires INTEGER);
  CREATE TABLE IF NOT EXISTS evaluations(id TEXT PRIMARY KEY,project TEXT,author TEXT,branch TEXT,revision INTEGER,source TEXT,target TEXT,provider TEXT,status TEXT,result TEXT,time INTEGER);
  `)
+    const columns = this.all<{ name: string }>('PRAGMA table_info(keys)')
+    if (!columns.some((c) => c.name === 'label'))
+      this.db.exec("ALTER TABLE keys ADD COLUMN label TEXT NOT NULL DEFAULT 'MCP'")
+    if (!columns.some((c) => c.name === 'lastUsed'))
+      this.db.exec('ALTER TABLE keys ADD COLUMN lastUsed INTEGER')
   }
   get<T>(sql: string, ...args: (string | number)[]) {
     return this.db.prepare(sql).get(...args) as T | undefined

@@ -1,0 +1,107 @@
+.connectTabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+}
+.connectTabs button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  padding: 9px 12px;
+  border-bottom: 2px solid transparent;
+  font-weight: 550;
+}
+.connectTabs button[aria-pressed='true'] {
+  border-bottom-color: var(--blue);
+  color: var(--blue);
+}
+.connectTabs button:hover {
+  background: #f6f8ff;
+}
+.connectionStatus,
+.tokenRow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.connectionStatus > div,
+.tokenRow > div:first-child {
+  flex: 1 1 190px;
+}
+.connectionStatus {
+  padding: 18px;
+  border-radius: 12px;
+  background: #f0f4ff;
+}
+.connectionStatus small,
+.tokenRow small {
+  margin-top: 4px;
+}
+.connectionStatus > svg,
+.connectIntro > svg {
+  color: var(--blue);
+}
+.connectIntro ol {
+  margin: 0;
+  padding: 0 0 0 20px;
+  line-height: 2;
+}
+.tokenRow + .tokenRow {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.wiring h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.wiring h3 span {
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  width: 27px;
+  height: 27px;
+  background: var(--pale);
+  color: var(--blue);
+  border-radius: 9px;
+}
+.snippet {
+  background: #f6f8fc;
+  padding: 12px 16px;
+  border-radius: 10px;
+}
+.snippet pre {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.62;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: #293550;
+}
+.wiring details p,
+.wiring details .snippet {
+  margin-top: 12px;
+}
+.oneTime {
+  user-select: all;
+}
+@media (max-width: 620px) {
+  .connectTabs button {
+    font-size: 12px;
+    padding: 9px 5px;
+  }
+  .connectTabs button svg,
+  .toolbar .setupLink svg {
+    display: none;
+  }
+  .toolbar:has(.setupLink) .crumbs > span,
+  .toolbar:has(.setupLink) .crumbs > svg {
+    display: none;
+  }
+  .toolbar .setupLink {
+    padding: 5px 9px;
+  }
+}

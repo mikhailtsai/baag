@@ -76,7 +76,12 @@ export function Editor({
               value={n.kind}
               disabled={!!initial}
               onChange={(e) =>
-                update({ kind: e.target.value as Kind, sample: undefined, table: undefined })
+                update({
+                  kind: e.target.value as Kind,
+                  sample: undefined,
+                  table: undefined,
+                  assertions: undefined,
+                })
               }
             >
               {kinds.map((k) => (
@@ -200,6 +205,76 @@ export function Editor({
               </>
             )}
           </div>
+        )}
+        {n.kind === 'example' && (
+          <details open={!!n.assertions}>
+            <summary>Ожидания к таблице в описании правила</summary>
+            <small>
+              Укажите точную подпись первой ячейки строки, заголовок столбца и ожидаемое значение. Свяжите
+              пример с правилом через «Проверяет».
+            </small>
+            {n.assertions?.map((a, i) => {
+              const change = (field: keyof typeof a, value: string) =>
+                update({
+                  assertions: n.assertions!.map((v, j) => (j === i ? { ...v, [field]: value } : v)),
+                })
+              return (
+                <div className="callout stack" key={i}>
+                  <label>
+                    Правило
+                    <select required value={a.rule} onChange={(e) => change('rule', e.target.value)}>
+                      <option value="">Выберите правило</option>
+                      {graph
+                        .filter((g) => ['rule', 'constraint'].includes(g.kind))
+                        .map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.title}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <div className="grid3">
+                    {(['row', 'column', 'expected'] as const).map((key, k) => (
+                      <label key={key}>
+                        {['Строка', 'Столбец', 'Ожидается'][k]}
+                        <input
+                          required
+                          maxLength={160}
+                          value={a[key]}
+                          onChange={(e) => change(key, e.target.value)}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  <button
+                    className="subtle"
+                    type="button"
+                    onClick={() =>
+                      update({
+                        assertions:
+                          n.assertions!.length === 1
+                            ? undefined
+                            : n.assertions!.filter((_, j) => j !== i),
+                      })
+                    }
+                  >
+                    Удалить ожидание
+                  </button>
+                </div>
+              )
+            })}
+            <button
+              type="button"
+              className="subtle"
+              onClick={() =>
+                update({
+                  assertions: [...(n.assertions ?? []), { rule: '', row: '', column: '', expected: '' }],
+                })
+              }
+            >
+              Добавить ожидание
+            </button>
+          </details>
         )}
         {n.kind === 'example' && rules.length > 0 && (
           <>

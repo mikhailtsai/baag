@@ -1,3 +1,4 @@
+import type { ModelSettings } from './integrations.ts'
 import { z } from 'zod'
 import {
   id,
@@ -80,6 +81,7 @@ export type Release = {
   mode: 'spec'
 }
 export type Project = {
+  models?: ModelSettings
   id: string
   name: string
   branches: Branch[]
@@ -105,6 +107,29 @@ export const preparation = z.union([
       items: z.array(nodeSchema).max(1500),
       remove: z.array(id).max(1500),
       note: title,
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal('patch'),
+      branch: reference,
+      item: id,
+      note: title,
+      fields: z
+        .object({
+          title,
+          text: nodeSchema.shape.text,
+          context: z.string().max(80),
+          source: z.string().max(800),
+          links: nodeSchema.shape.links,
+          notes: nodeSchema.shape.notes,
+          table: nodeSchema.shape.table,
+          sample: nodeSchema.shape.sample,
+          assertions: nodeSchema.shape.assertions,
+        })
+        .partial()
+        .strict()
+        .refine((v) => Object.keys(v).length > 0, 'Нет полей для правки'),
     })
     .strict(),
   z.object({ op: z.literal('question'), branch: reference, item: id, body: title }).strict(),
@@ -266,6 +291,13 @@ export function apply(p: Project, x: Action, a: Agent) {
       b.state === 'open' ? 'Ветка открыта' : 'Ветка в архиве',
       prev.questions,
       b.base,
+    )
+  } else if (x.op === 'patch') {
+    const item = find(prev.graph, x.item)
+    return apply(
+      p,
+      { op: 'save', branch: x.branch, items: [{ ...item, ...x.fields }], remove: [], note: x.note },
+      a,
     )
   } else if (x.op === 'save') {
     const ids = [...x.items.map((n) => n.id), ...x.remove]

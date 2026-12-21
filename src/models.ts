@@ -13,13 +13,21 @@ export const criteria = {
 }
 export function configured(env = process.env) {
   const budget = Number(env.MODEL_CALL_LIMIT)
+  const endpoint = env.NLI_URL ? URL.parse(env.NLI_URL) : null
+  const local =
+    endpoint &&
+    !endpoint.username &&
+    !endpoint.password &&
+    (endpoint.origin === 'http://decision:8090' ||
+      (['http:', 'https:'].includes(endpoint.protocol) &&
+        ['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname)))
   return {
     llmHost: env.LLM_URL && URL.canParse(env.LLM_URL) ? new URL(env.LLM_URL).host : null,
     localDraft:
       env.LLM_URL === 'http://generation:8091/v1/chat/completions' &&
       env.LLM_MODEL === 'qwen3-1.7b-local' &&
       !env.LLM_API_KEY,
-    local: env.NLI_URL ? modelId : null,
+    local: local ? modelId : null,
     gemini: env.GOOGLE_CLOUD_PROJECT && env.GOOGLE_ACCESS_TOKEN ? 'gemini-decision-2' : null,
     jev: env.JEV_API_KEY ? env.JEV_MODEL || 'jev-latest' : null,
     llm: env.LLM_URL && env.LLM_MODEL ? env.LLM_MODEL : null,
@@ -72,7 +80,12 @@ async function post(url: string, input: unknown, key?: string) {
     )
   return r.json()
 }
-export async function compare(provider: (typeof providers)[number], a: Item, b: Item, env = process.env) {
+export async function compare(
+  provider: (typeof providers)[number],
+  a: Pick<Item, 'text'>,
+  b: Pick<Item, 'text'>,
+  env = process.env,
+) {
   const model = configured(env)[provider]
   ensure(model, 'Модель не подключена', 503)
   const data = { premise: a.text, hypothesis: b.text }

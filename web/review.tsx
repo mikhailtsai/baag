@@ -1,3 +1,5 @@
+import { Brief, Expectations } from './brief.tsx'
+import { reviewBase } from '../src/review.ts'
 import { useState } from 'react'
 import { largeGraph } from './library.tsx'
 import { RichText } from './text.tsx'
@@ -13,7 +15,7 @@ export function Checks({ issues, g, pick }: { issues: Issue[]; g: Graph; pick: (
     <div className="stack">
       <div className={'notice ' + (issues.length ? 'warning' : 'success')}>
         {issues.length ? <AlertTriangle /> : <CheckCircle2 />}
-        {issues.length ? 'Нужно исправить: ' + issues.length : 'Структура и числовые примеры проверены'}
+        {issues.length ? 'Нужно исправить: ' + issues.length : 'Структура и формальные примеры проверены'}
       </div>
       {issues.map((e, i) => {
         const n = g.find((n) => n.id === e.id)
@@ -85,6 +87,7 @@ export function Changes({ before, after }: { before: Graph; after: Graph }) {
                     <small>{note.source}</small>
                   </details>
                 ))}
+                <Expectations item={n} />
                 {n.context && <div>Контекст · {n.context}</div>}
                 {n.links.map((l, j) => (
                   <div key={j}>
@@ -266,6 +269,7 @@ export function ReleaseDialog({
   )
 }
 export function Report({
+  preview,
   c,
   p,
   open,
@@ -274,6 +278,7 @@ export function Report({
   reject,
   recheck,
   publish,
+  exportRelease,
   copy,
 }: {
   c: Candidate
@@ -284,47 +289,81 @@ export function Report({
   reject: () => void
   recheck: () => void
   publish: () => void
+  preview: boolean
+  exportRelease: () => void
   copy: () => void
 }) {
   const from = releaseGraph(p, c.base)
+  const base = reviewBase(p, c)
   return (
     <div className="document">
       <div className="spread wrap">
         <span className="pill">
-          RC-{c.num} · {stateOf(c)}
+          {preview ? 'Предпросмотр кандидата' : 'RC-' + c.num + ' · ' + stateOf(c)}
         </span>
         <button className="btn" onClick={copy}>
           Скопировать ссылку
         </button>
       </div>
       <h1>{c.name}</h1>
-      <p>
-        {c.author} · {when(c.time)} · {c.base ? 'Основа R' + c.base : 'Первый выпуск'}
-      </p>
-      <div className="callout stack">
-        <strong>Только спецификация</strong>
-        <small>
-          Новая версия без заданий и расходов. После личного решения владельца состав нельзя будет
-          изменить.
-        </small>
-        {c.refs.map((r) => {
-          const b = p.branches.find((x) => x.id === r.id)!
-          return (
-            <div key={r.id}>
-              {b.name} · v{r.rev}
-              {b.versions[r.rev - 1].questions.map((q) => (
-                <small key={q.id}>
-                  {q.body} — {q.answer ?? 'Открытый вопрос'}
-                </small>
-              ))}
-            </div>
-          )
-        })}
-      </div>
+      {owner && c.published && (
+        <section className="callout stack">
+          <div className="spread wrap">
+            <strong>Снимок R{c.published} для Git</strong>
+            <button className="btn" onClick={exportRelease}>
+              Выгрузить R{c.published} для Git
+            </button>
+          </div>
+          <small>
+            Файл включает все тексты и связи этой версии. Проверьте содержание перед публикацией. Секреты
+            подключений и другие версии не выгружаются.
+          </small>
+        </section>
+      )}
+      {preview ? (
+        <section className="callout stack">
+          <p>
+            Это обзор открытой спецификации из репозитория. Проверки выполнены в браузере. В рабочую базу
+            ничего не записано. Для личного решения нужен кандидат в вашем проекте.
+          </p>
+          <div>
+            <a className="subtle" href="/?setup=mcp&template=baag">
+              Подключить агента к своей копии BAAG <ChevronRight />
+            </a>
+          </div>
+        </section>
+      ) : (
+        <>
+          <p>
+            {c.author} · {when(c.time)} · {c.base ? 'Основа R' + c.base : 'Первый выпуск'}
+          </p>
+          <div className="callout stack">
+            <strong>Только спецификация</strong>
+            <small>
+              Новая версия без заданий и расходов. После личного решения владельца состав нельзя будет
+              изменить.
+            </small>
+            {c.refs.map((r) => {
+              const b = p.branches.find((x) => x.id === r.id)!
+              return (
+                <div key={r.id}>
+                  {b.name} · v{r.rev}
+                  {b.versions[r.rev - 1].questions.map((q) => (
+                    <small key={q.id}>
+                      {q.body} — {q.answer ?? 'Открытый вопрос'}
+                    </small>
+                  ))}
+                </div>
+              )
+            })}
+          </div>
+        </>
+      )}
       {c.rejection && <p className="notice warning">Возвращено · {c.rejection}</p>}
       {c.stale && (
         <p className="notice warning">Состав устарел. Соберите актуальные версии веток заново.</p>
       )}
+      <Brief key={c.id} {...{ p, c, open }} />
       {largeGraph(c.graph) ? (
         <section className="panel stack">
           <h3>Состав версии</h3>
@@ -358,7 +397,16 @@ export function Report({
             </section>
           ))
       )}
-      <Changes before={from} after={c.graph} />
+      {base.imported && (
+        <details open>
+          <summary>Правки после импорта</summary>
+          <Changes before={base.graph} after={c.graph} />
+        </details>
+      )}
+      <details open={!base.imported}>
+        <summary>Полное сравнение с {c.base ? 'R' + c.base : 'пустой спецификацией'}</summary>
+        <Changes before={from} after={c.graph} />
+      </details>
       {c.advice?.length ? (
         <section className="panel stack">
           <h3>Подсказки при подготовке</h3>
@@ -404,6 +452,15 @@ export function Report({
 
       <h3>Проверка №{c.review}</h3>
       <Checks issues={c.issues} g={c.graph} pick={open} />
+      <div className="callout stack">
+        <b>
+          {p.name} · RC-{c.num} · {c.base ? 'от R' + c.base : 'первый выпуск'}
+        </b>
+        <small>
+          Весь снимок · {c.graph.length} элементов. Личное решение владельца касается только спецификации.
+          Запуск задач, публикация кода и списания не предусмотрены.
+        </small>
+      </div>
       {c.published ? (
         <div className="notice success">
           <ShieldCheck /> Выпущен R{c.published} · {p.releases[c.published - 1].owner} ·{' '}

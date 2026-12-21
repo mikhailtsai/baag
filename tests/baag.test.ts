@@ -10,7 +10,7 @@ const graph = compileBaag()
 const card = (id: string) => graph.find((n) => n.id === id)!
 const actor: Agent = { user: 'owner', name: 'owner', role: 'owner', channel: 'web' }
 test('BAAG imports every stable table address and the separate model policy', () => {
-  assert.equal(graph.length, 339)
+  assert.equal(graph.length, 345)
   const connected = new Set(['B1'])
   for (const id of connected) {
     for (const n of graph) {
@@ -36,6 +36,7 @@ test('BAAG imports every stable table address and the separate model policy', ()
     AC: 56,
     M: 5,
     ME: 5,
+    ON: 6,
   })) {
     for (let i = 1; i <= count; i++) {
       const id = prefix + String(i).padStart(prefix === 'AC' ? 2 : 1, '0')
@@ -68,6 +69,10 @@ test('owner, runner, production, cloud and AI paths keep their original evidence
     ['S50', 'applies', 'I3'],
     ['M2', 'ref', 'X5'],
     ['ME2', 'tests', 'M2'],
+    ['W21', 'ref', 'E7'],
+    ['E7', 'ref', 'ON3'],
+    ['ON3', 'tests', 'RL1'],
+    ['ON5', 'tests', 'F3'],
   ]) {
     assert.ok(
       card(from).links.some((e) => e.type === type && e.to === to),
@@ -130,4 +135,18 @@ test('a copy of BAAG survives 100 edits and a candidate without changing its sou
   } finally {
     store.db.close()
   }
+})
+
+test('declared table checks reject invalid, missing and ambiguous cells without interpreting prose', () => {
+  const rule = card('RL1')
+  const row = rule.text.split('\n').find((s) => s.startsWith('| Утверждать'))!
+  const check = (text: string) =>
+    validate(graph.map((n) => (n === rule ? { ...n, text } : n))).filter(
+      (i) => i.id === 'AC11' && i.other === 'RL1',
+    )
+  assert.equal(check(rule.text.replace(row, row.replace(' | Нет |', ' | Да |'))).length, 1)
+  assert.equal(check(rule.text.replace(row, '')).length, 4)
+  assert.equal(check(rule.text.replace(row, row + '\n' + row)).length, 4)
+  assert.ok(check(rule.text.replace('`editor`', '`viewer`')).length >= 2)
+  assert.equal(check(rule.text + '\n\nВнешний текст не меняет таблицу.').length, 0)
 })
