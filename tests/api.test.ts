@@ -1,3 +1,4 @@
+import { compileBaag } from '../scripts/baag.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -215,4 +216,42 @@ test('external calls require the owner, explicit consent and budget, even on ret
   assert.equal(project.candidates[1].advice?.[0].label, 'contradiction')
   assert.equal(f.store.read(id).branches[0].versions.length, 1)
   assert.equal(f.store.read(id).releases.length, 0)
+})
+
+test('MCP searches BAAG and reads one card at an exact revision without exposing drafts by default', async (t) => {
+  const f = await fixture()
+  t.after(f.close)
+  const owner = browser(f.origin)
+  await owner('login', { name: 'owner', password: uid() })
+  const { id } = await owner('projects', { name: 'BAAG', graph: compileBaag() })
+  const branch = f.store.read(id).branches[0].id
+  const { token } = await owner('projects/' + id + '/connect', { op: 'key', scope: 'read' })
+  const c = new Client({ name: 'BAAG', version: '1' })
+  try {
+    await c.connect(
+      new StreamableHTTPClientTransport(new URL(f.origin + '/mcp'), {
+        requestInit: { headers: { authorization: 'Bearer ' + token } },
+      }),
+    )
+    async function read(args: Record<string, unknown>) {
+      const r = await c.callTool({ name: 'read_spec', arguments: args })
+      assert.ok(!r.isError)
+      return JSON.parse((r.content as { text: string }[])[0].text)
+    }
+    assert.equal((await read({ query: 'RL1' })).release, null)
+    const result = await read({ branch, query: 'rl1', revision: 1, limit: 1 })
+    assert.equal(result.items[0].id, 'RL1')
+    assert.equal(result.graph, undefined)
+    assert.equal(result.rev, 1)
+    const processes = await read({ branch, kind: 'process', offset: 20 })
+    assert.equal(processes.total, 27)
+    assert.equal(processes.items.length, 7)
+    const card = await read({ branch, revision: 1, item: 'RL1' })
+    assert.match(card.item.text, /Лично в веб-интерфейсе/)
+    assert.ok(card.incoming.some((r: { from: string }) => r.from === 'AC11'))
+    assert.ok(card.incoming.some((r: { from: string }) => r.from === 'S20'))
+    assert.equal(card.graph, undefined)
+  } finally {
+    await c.close()
+  }
 })

@@ -309,6 +309,67 @@ export function Editor({
             )
           })}
         </div>
+        {n.notes?.map((note, i) => (
+          <details key={i}>
+            <summary>Пояснение · {note.title}</summary>
+            <div className="stack noteEditor">
+              <label>
+                Заголовок пояснения
+                <input
+                  required
+                  maxLength={160}
+                  value={note.title}
+                  onChange={(e) =>
+                    update({
+                      notes: n.notes?.map((r, k) => (k === i ? { ...r, title: e.target.value } : r)),
+                    })
+                  }
+                />
+              </label>
+              <label>
+                Текст пояснения
+                <textarea
+                  rows={10}
+                  maxLength={40000}
+                  required
+                  value={note.text}
+                  onChange={(e) =>
+                    update({
+                      notes: n.notes?.map((r, k) => (k === i ? { ...r, text: e.target.value } : r)),
+                    })
+                  }
+                />
+              </label>
+              <label>
+                Источник пояснения
+                <input
+                  maxLength={800}
+                  value={note.source}
+                  onChange={(e) =>
+                    update({
+                      notes: n.notes?.map((r, k) => (k === i ? { ...r, source: e.target.value } : r)),
+                    })
+                  }
+                />
+              </label>
+              <button
+                className="subtle"
+                type="button"
+                onClick={() => update({ notes: n.notes?.filter((_, k) => k !== i) })}
+              >
+                Убрать пояснение
+              </button>
+            </div>
+          </details>
+        ))}
+        <button
+          className="subtle"
+          type="button"
+          onClick={() => update({ notes: [...(n.notes ?? []), { title: '', text: '', source: '' }] })}
+        >
+          <Plus />
+          Добавить пояснение
+        </button>
         <label>
           Источник
           <input

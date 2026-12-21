@@ -1,3 +1,4 @@
+import { pack, unpack } from './snapshots.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { randomBytes, createHash, scrypt, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
@@ -95,10 +96,10 @@ export class Store {
   read(project: string): Project {
     const row = this.get<{ body: string }>('SELECT body FROM projects WHERE id=?', project)
     ensure(row, 'Нет проекта', 404)
-    return JSON.parse(row.body)
+    return unpack(JSON.parse(row.body))
   }
   save(p: Project) {
-    const body = JSON.stringify(p)
+    const body = JSON.stringify(pack(p))
     ensure(Buffer.byteLength(body) <= 64 * 1024 * 1024, 'Лимит локального проекта 64 МиБ', 413)
     this.run(
       'INSERT INTO projects VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body',

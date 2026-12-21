@@ -6,3 +6,6 @@
 !src/
 !public/
 !tests/
+!docs/
+!scripts/
+public/baag.json

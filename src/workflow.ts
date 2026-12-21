@@ -163,7 +163,9 @@ export function initialize(name: string, graph: Graph, a: Agent): Project {
     p,
     {
       op: 'branch',
-      name: graph.find((n) => n.kind === 'process')?.title ?? 'Первая версия',
+      name: graph.some((n) => n.kind === 'domain')
+        ? 'Описание продукта'
+        : (graph.find((n) => n.kind === 'process')?.title ?? 'Первая версия'),
       graph,
       base: 0,
     },

@@ -1,3 +1,4 @@
+import { pack } from './snapshots.ts'
 import express, { type Request, type Response, type NextFunction } from 'express'
 import { z } from 'zod'
 import {
@@ -189,7 +190,14 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       "SELECT count(*) n FROM evaluations WHERE project=? AND provider NOT IN ('local','draft-local')",
       pid,
     )?.n
-    res.json({ p, role: a.role, members, keys, evaluations, calls })
+    res.json({
+      p: req.query.compact === '1' ? pack(p) : p,
+      role: a.role,
+      members,
+      keys,
+      evaluations,
+      calls,
+    })
   })
   app.post('/api/projects/:project/change', (req, res) => {
     const { pid, a } = access(req)

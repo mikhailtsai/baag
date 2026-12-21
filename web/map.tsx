@@ -1,6 +1,7 @@
+import { largeGraph } from './library.tsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Minus, Plus, Scan, Focus } from 'lucide-react'
-import { type Graph, relations } from '../src/graph.ts'
+import { Minus, Plus, Scan, Focus, ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react'
+import { type Item, type Relation, type Graph, relations } from '../src/graph.ts'
 import { Tag } from './ui.tsx'
 
 type Point = { x: number; y: number }
@@ -93,7 +94,7 @@ function layout(g: Graph, compact: boolean) {
     h: Math.max(...nodes.map((p) => p.y), 0) + cardH + 12,
   }
 }
-export function GraphMap({
+function Canvas({
   graph,
   selected,
   pick,
@@ -109,6 +110,7 @@ export function GraphMap({
   const [view, set] = useState({ x: 0, y: 0, k: 1 })
   const [fitScale, setFit] = useState(1)
   function fit() {
+    if (!box.current) return
     const { clientWidth: width, clientHeight: height } = box.current!
     narrow(width < 580)
     const k = Math.min(1.32, Math.max(0.25, Math.min((width - 46) / w, (height - 132) / h)))
@@ -237,6 +239,122 @@ export function GraphMap({
         <button aria-label="В центре" disabled={!selected} onClick={() => toCenter(selected)}>
           <Focus />
         </button>
+      </div>
+    </div>
+  )
+}
+
+type Adjacent = { node: Item; type: Relation }
+function Side({ items, left, jump }: { items: Adjacent[]; left: boolean; jump: (id: string) => void }) {
+  const [page, set] = useState(0)
+  const last = Math.max(0, Math.ceil(items.length / 4) - 1)
+  const start = Math.min(page, last) * 4
+  const entries = items.slice(start, start + 4)
+  return (
+    <div className={'neighborSide ' + (left ? 'in' : 'out')}>
+      <div className="spread">
+        <small>
+          {left ? 'Входящие' : 'Исходящие'} · {items.length}
+        </small>
+        {last > 0 && (
+          <div className="flow">
+            <button
+              className="icon"
+              disabled={page === 0}
+              aria-label="Предыдущие связи"
+              onClick={() => set(page - 1)}
+            >
+              <ChevronLeft />
+            </button>
+            <button
+              className="icon"
+              disabled={page >= last}
+              aria-label="Следующие связи"
+              onClick={() => set(page + 1)}
+            >
+              <ChevronRight />
+            </button>
+          </div>
+        )}
+      </div>
+      {entries.length === 0 ? (
+        <small>Нет связей</small>
+      ) : (
+        entries.map(({ node, type }, i) => (
+          <div key={node.id + type} className="near">
+            <svg aria-hidden className="nearPath" viewBox="0 0 60 2" preserveAspectRatio="none">
+              <path
+                d={
+                  left
+                    ? 'M 0 1 C 34 1 28 ' +
+                      (1 + (entries.length - 1 - 2 * i) * 58) +
+                      ' 60 ' +
+                      (1 + (entries.length - 1 - 2 * i) * 58)
+                    : 'M 60 1 C 26 1 32 ' +
+                      (1 + (entries.length - 1 - 2 * i) * 58) +
+                      ' 0 ' +
+                      (1 + (entries.length - 1 - 2 * i) * 58)
+                }
+                stroke="#a5b3e0"
+                strokeWidth="1.7"
+                fill="none"
+              />
+            </svg>
+            <button className="nearCard" onClick={() => jump(node.id)} title={node.title}>
+              <div className="spread">
+                <Tag kind={node.kind} iconOnly />
+                <small>{node.id.length < 16 ? node.id : null}</small>
+              </div>
+              <strong>{node.title}</strong>
+              <small>{relations[type]} →</small>
+            </button>
+          </div>
+        ))
+      )}
+    </div>
+  )
+}
+export function GraphMap(props: { graph: Graph; selected?: string; pick: (k: string) => void }) {
+  const { graph, selected, pick } = props
+  const [trail, track] = useState<string[]>([])
+  if (!largeGraph(graph)) return <Canvas {...props} />
+  const current = graph.find((n) => n.id === selected) ?? graph[0]
+  const incoming = graph.flatMap((node) =>
+    node.links.filter((l) => l.to === current.id).map((l) => ({ node, type: l.type })),
+  )
+  const outgoing = current.links.flatMap((l) => {
+    const node = graph.find((n) => n.id === l.to)
+    return node ? [{ node, type: l.type }] : []
+  })
+  function jump(id: string) {
+    track([...trail.slice(-19), current.id])
+    pick(id)
+  }
+  return (
+    <div className="neighborhood">
+      <div className="spread">
+        <small>Прямые связи выбранного элемента</small>
+        {trail.length > 0 && (
+          <button
+            className="subtle"
+            onClick={() => {
+              pick(trail.at(-1)!)
+              track(trail.slice(0, -1))
+            }}
+          >
+            <ArrowLeft />
+            Назад
+          </button>
+        )}
+      </div>
+      <div className="nearGrid" key={current.id}>
+        <Side items={incoming} left jump={jump} />
+        <button className="nearCard center" onClick={() => pick(current.id)}>
+          <Tag kind={current.kind} />
+          <strong>{current.title}</strong>
+          <small>{current.id.length < 16 ? current.id : null}</small>
+        </button>
+        <Side items={outgoing} left={false} jump={jump} />
       </div>
     </div>
   )

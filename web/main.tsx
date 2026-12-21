@@ -51,20 +51,28 @@ import {
   type Action,
 } from '../src/workflow.ts'
 import { studio } from '../src/studio.ts'
-import { api, when, words, type Workspace, type Me } from './api.ts'
+import { workspace as fetchWorkspace, api, when, words, type Workspace, type Me } from './api.ts'
 import { Brand, Dialog, Tag, Empty, Row, roles, Message, interval } from './ui.tsx'
 import { Checks, Changes, Report, ReleaseDialog } from './review.tsx'
 import { Process } from './process.tsx'
 import { Editor } from './editor.tsx'
+import { lookup } from '../src/search.ts'
+import { Library, largeGraph } from './library.tsx'
+import { RichText } from './text.tsx'
 import { GraphMap } from './map.tsx'
 import { Advisor, Settings } from './settings.tsx'
 
-const preview = initialize('Студия «Форма»', studio(), {
-  user: 'demo',
-  role: 'owner',
-  name: 'Пример',
-  channel: 'web',
-})
+const params = new URLSearchParams(location.search)
+const useStudio = params.get('example') === 'studio'
+const selectedItem = () => new URLSearchParams(location.hash.slice(1)).get('item')
+function publicProject(graph: Graph) {
+  return initialize(useStudio ? 'Студия «Форма»' : 'BAAG', useStudio ? studio() : graph, {
+    user: 'demo',
+    role: 'owner',
+    name: 'Пример',
+    channel: 'web',
+  })
+}
 const blank = (): Me => ({
   user: undefined,
   projects: [],
@@ -72,7 +80,6 @@ const blank = (): Me => ({
   origin: '',
   localPassword: false,
 })
-const params = new URLSearchParams(location.search)
 const invite = new URLSearchParams(location.hash.slice(1)).get('invite') ?? undefined
 const nav = {
   graph: ['Спецификация', Waypoints],
@@ -82,7 +89,7 @@ const nav = {
   settings: ['Настройки', Settings2],
 } as const
 type Page = keyof typeof nav
-type Mode = 'map' | 'list' | 'changes' | 'report'
+type Mode = 'read' | 'map' | 'list' | 'changes' | 'report'
 type Modal =
   | 'process'
   | 'account'
@@ -102,7 +109,7 @@ type Modal =
   | 'passkey'
   | 'conflict'
   | null
-const exampleBranch = preview.branches[0].id
+
 function download(data: unknown) {
   const a = document.createElement('a'),
     href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
@@ -112,16 +119,18 @@ function download(data: unknown) {
   setTimeout(() => URL.revokeObjectURL(href), 1000)
 }
 
-function App() {
+function App({ catalog }: { catalog: Graph }) {
+  const [preview] = useState(() => publicProject(catalog))
+  const exampleBranch = preview.branches[0].id
   const [me, setMe] = useState<Me>(blank)
   const [work, setWork] = useState<Workspace>()
   const [locationKey, locate] = useState(exampleBranch)
   const [page, show] = useState<Page>('graph')
-  const [mode, display] = useState<Mode>('map')
+  const [mode, display] = useState<Mode>(useStudio ? 'map' : 'read')
   const [modal, setModal] = useState<Modal>(null)
   const [side, setSide] = useState(false),
     [mobileInfo, info] = useState(false)
-  const [focus, select] = useState('refund')
+  const [focus, select] = useState(() => selectedItem() ?? (useStudio ? 'refund' : ''))
   const [filter, search] = useState('')
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('')
@@ -131,7 +140,7 @@ function App() {
   const [branchChoice, choose] = useState<string[]>([])
   const [draftText, setText] = useState('')
   const [imported, loadGraph] = useState<Graph>()
-  const [template, setTemplate] = useState('studio')
+  const [template, setTemplate] = useState(useStudio ? 'studio' : 'baag')
   const [question, ask] = useState('')
   const [conflict, setConflict] = useState<{ theirs: Graph; ours: Item; branch: Branch }>()
   const [version, setVersion] = useState(0)
@@ -148,6 +157,7 @@ function App() {
   const revision = (version && branch?.versions[version - 1]) || last
   const graph = candidate?.graph ?? revision?.graph ?? []
   const before = releaseGraph(p, candidate?.base ?? revision?.base ?? branch?.base)
+  const large = largeGraph(graph)
   const current = graph.find((n) => n.id === focus)
   const issues = [
     ...validate(graph),
@@ -164,14 +174,9 @@ function App() {
   const name = candidate
     ? (candidate.published ? 'R' + candidate.published : 'RC-' + candidate.num) + ' · ' + candidate.name
     : branch?.name
-  const present = graph.filter(
-    (n) =>
-      !filter ||
-      [n.title, n.text, n.context, labels[n.kind]]
-        .join(' ')
-        .toLowerCase()
-        .includes(filter.trim().toLowerCase()),
-  )
+  const present = filter ? lookup(graph, filter, '') : graph
+  const initialGraph = () =>
+    template === 'baag' ? catalog : template === 'studio' ? studio() : (imported ?? [])
   const status = candidate
     ? stateOf(candidate)
     : version
@@ -191,6 +196,40 @@ function App() {
     setModal(null)
     setError('')
   }
+  function read(id: string, replace = false) {
+    if (id && !graph.some((n) => n.id === id)) {
+      setError('Карточка не найдена в этой версии')
+      return
+    }
+    select(id)
+    display('read')
+    info(false)
+    setError('')
+    if (!version && selectedItem() !== id) {
+      const url = location.pathname + location.search + (id ? '#item=' + id : '')
+      if (replace) history.replaceState(null, '', url)
+      else history.pushState(null, '', url)
+    }
+  }
+  useEffect(() => {
+    function follow() {
+      const url = new URLSearchParams(location.search)
+      if (
+        (url.get('project') ?? '') !== (work?.p.id ?? '') ||
+        (url.get('candidate') ?? url.get('branch') ?? locationKey) !== locationKey
+      ) {
+        location.reload()
+        return
+      }
+      const key = selectedItem()
+      if (large || key) {
+        go('graph')
+        read(key ?? '', true)
+      }
+    }
+    window.addEventListener('popstate', follow)
+    return () => window.removeEventListener('popstate', follow)
+  }, [locationKey, work, version])
   function pick(id: string) {
     select(id)
     info(true)
@@ -198,7 +237,7 @@ function App() {
   function view(id: string, pj = p, next?: Mode) {
     const cand = pj.candidates.some((c) => c.id === id)
     show('graph')
-    display(next ?? (cand ? 'report' : 'map'))
+
     locate(id)
     search('')
     setVersion(0)
@@ -208,7 +247,9 @@ function App() {
       pj.candidates.find((c) => c.id === id)?.graph ??
       pj.branches.find((b) => b.id === id)?.versions.at(-1)?.graph ??
       []
-    select(g.find((n) => n.id === 'refund')?.id ?? g[0]?.id ?? '')
+    const initial = next ?? (cand ? 'report' : largeGraph(g) ? 'read' : 'map')
+    display(initial)
+    select(initial === 'read' ? '' : (g.find((n) => n.id === 'refund')?.id ?? g[0]?.id ?? ''))
     if (pj !== preview)
       history.replaceState(
         null,
@@ -223,7 +264,7 @@ function App() {
     close()
   }
   async function load(pid: string) {
-    const workspace = await api<Workspace>('projects/' + pid)
+    const workspace = await fetchWorkspace('projects/' + pid)
     setWork(workspace)
     return workspace
   }
@@ -241,7 +282,21 @@ function App() {
       p.branches[0].id
     if (!p.candidates.some((c) => c.id === key) && !p.branches.some((b) => b.id === key))
       throw new Problem('Версия не найдена')
-    view(key, p, p.releases.at(-1)?.candidate === key && !requested ? 'map' : undefined)
+    const route = selectedItem()
+    const published = p.candidates.find((c) => c.id === key)
+    view(
+      key,
+      p,
+      published?.published && !requested ? (largeGraph(published.graph) ? 'read' : 'map') : undefined,
+    )
+    if (requested && route) {
+      const snapshot = published?.graph ?? p.branches.find((b) => b.id === key)?.versions.at(-1)?.graph
+      if (snapshot?.some((n) => n.id === route)) {
+        select(route)
+        display('read')
+        history.replaceState(null, '', location.pathname + location.search + '#item=' + route)
+      } else setError('Карточка не найдена в этой версии')
+    }
   }
   async function boot() {
     try {
@@ -250,6 +305,7 @@ function App() {
         open('account')
         return
       }
+      if (params.get('example') === 'baag' || useStudio) return
       if (!m.user) {
         if (params.has('project')) open('account')
         return
@@ -303,14 +359,21 @@ function App() {
   function start() {
     if (!me.user) open('account')
     else {
-      setTemplate('studio')
-      open('project', 'Мой проект')
+      loadGraph(undefined)
+      setTemplate(visiting && !useStudio ? 'baag' : 'empty')
+      open('project', visiting && !useStudio ? 'BAAG' : 'Мой проект')
     }
   }
   async function create(name: string, graph: Graph) {
+    const at = !work && graph === catalog ? selectedItem() : null
     const r = await api('projects', { name, graph })
     await refresh()
     await enter(r.id)
+    if (at && graph.some((n) => n.id === at)) {
+      select(at)
+      display('read')
+      history.replaceState(null, '', location.pathname + location.search + '#item=' + at)
+    }
   }
   async function change(cmd: Action, done?: (id: string, w: Workspace) => void) {
     const intent = uid()
@@ -340,13 +403,15 @@ function App() {
         },
         () => {
           select(n.id)
-          info(true)
+          if (mode === 'read')
+            history.replaceState(null, '', location.pathname + location.search + '#item=' + n.id)
+          else info(true)
           toast('Ветка сохранена')
         },
       )
     } catch (e: any) {
       if (e.status !== 409) throw e
-      const w = await api<Workspace>(base)
+      const w = await fetchWorkspace(base)
       const other = w.p.branches.find((x) => x.id === b.id)!
       setConflict({ branch: other, theirs: head(other).graph, ours: n })
       open('conflict')
@@ -420,10 +485,19 @@ function App() {
         <select
           value={template}
           onChange={(e) => {
+            if (modal === 'project' && ['Мой проект', 'BAAG', 'Студия «Форма»'].includes(draftText))
+              setText(
+                e.target.value === 'baag'
+                  ? 'BAAG'
+                  : e.target.value === 'studio'
+                    ? 'Студия «Форма»'
+                    : 'Мой проект',
+              )
             setTemplate(e.target.value)
             loadGraph(undefined)
           }}
         >
+          <option value="baag">BAAG · вся спецификация платформы</option>
           <option value="studio">Пример · Студия «Форма»</option>
           <option value="empty">Пустой проект</option>
           <option value="import">Импортировать снимок JSON</option>
@@ -455,6 +529,59 @@ function App() {
       </main>
     )
 
+  const discussion = current && (
+    <>
+      {' '}
+      {revision?.questions
+        .filter((q) => q.item === current.id)
+        .map((q) => (
+          <section key={q.id} className="callout stack">
+            <b>{q.author}</b>
+            <span>{q.body}</span>
+            {q.answer ? (
+              <small>
+                {q.answeredBy} · {q.answer}
+              </small>
+            ) : (
+              editable &&
+              owner && (
+                <button
+                  className="subtle"
+                  onClick={() => {
+                    ask(q.id)
+                    open('answer')
+                  }}
+                >
+                  Ответить
+                </button>
+              )
+            )}
+          </section>
+        ))}
+      {editable && (
+        <section className="stack">
+          <button className="btn" onClick={() => open('models')}>
+            <BrainCircuit />
+            Проверить смысл
+          </button>
+          <div className="spread">
+            <button className="subtle" onClick={() => open('question')}>
+              <MessageSquareText />
+              Задать вопрос
+            </button>
+            <button
+              className="icon red"
+              title="Удалить"
+              aria-label="Удалить"
+              onClick={() => open('remove')}
+            >
+              <Trash2 />
+            </button>
+          </div>
+        </section>
+      )}
+    </>
+  )
   const appPage = (
     <>
       <div className="toolbar">
@@ -521,6 +648,12 @@ function App() {
             </div>
             <div className="flow">
               <div className="tabs">
+                {large && (
+                  <button className={mode === 'read' ? 'on' : ''} onClick={() => read(current?.id ?? '')}>
+                    <BookOpen />
+                    Чтение
+                  </button>
+                )}
                 {candidate && (
                   <button
                     className={mode === 'report' ? 'on' : ''}
@@ -531,7 +664,14 @@ function App() {
                     Обзор
                   </button>
                 )}
-                <button className={mode === 'map' ? 'on' : ''} onClick={() => display('map')}>
+                <button
+                  className={mode === 'map' ? 'on' : ''}
+                  onClick={() => {
+                    display('map')
+                    info(false)
+                    if (!current) select(graph[0]?.id ?? '')
+                  }}
+                >
                   <Network />
                   Карта
                 </button>
@@ -561,14 +701,37 @@ function App() {
           </div>
 
           <div className="stage">
-            {mode === 'report' && candidate ? (
+            {mode === 'read' ? (
+              <Library
+                key={locationKey}
+                {...{ graph, current, name: p.name }}
+                pick={(id) => read(id)}
+                add={editable ? () => edit() : undefined}
+                actions={
+                  editable ? (
+                    <button className="btn primary" onClick={() => edit(current)}>
+                      <SquarePen />
+                      Изменить
+                    </button>
+                  ) : undefined
+                }
+                onMap={() => {
+                  display('map')
+                  info(false)
+                }}
+                discussion={discussion}
+              />
+            ) : mode === 'report' && candidate ? (
               <div className="scroll">
                 <Report
                   c={candidate}
                   p={p}
                   open={(k) => {
-                    display('list')
-                    pick(k)
+                    if (large) read(k)
+                    else {
+                      display('list')
+                      pick(k)
+                    }
                   }}
                   owner={owner}
                   write={!!write}
@@ -577,7 +740,9 @@ function App() {
                   publish={() => open(me.user?.passkey || me.localPassword ? 'confirm' : 'passkey')}
                   copy={() =>
                     run(async () => {
-                      await navigator.clipboard.writeText(location.href)
+                      await navigator.clipboard.writeText(
+                        location.origin + location.pathname + location.search,
+                      )
                       toast('Ссылка скопирована')
                     })
                   }
@@ -591,7 +756,7 @@ function App() {
               </div>
             ) : (
               <>
-                <div className={'graphZone ' + mode}>
+                <div className={'graphZone ' + mode + (large ? ' large' : '')}>
                   <div className="tools">
                     <div className="search">
                       <Search />
@@ -704,7 +869,24 @@ function App() {
                         {current.context}
                       </small>
                     )}
-                    <p className="bodyText">{current.text || 'Нет описания'}</p>
+                    {large ? (
+                      <>
+                        <button className="subtle readFull" onClick={() => read(current.id)}>
+                          <BookOpen />
+                          Читать полностью · {current.id}
+                        </button>
+                        <RichText
+                          text={
+                            current.text.length > 360
+                              ? current.text.split('\n\n').slice(0, 2).join('\n\n').slice(0, 360) + '…'
+                              : current.text
+                          }
+                          pick={(id) => read(id)}
+                        />
+                      </>
+                    ) : (
+                      <p className="bodyText">{current.text || 'Нет описания'}</p>
+                    )}
                     {current.table && (
                       <section>
                         <h4>Условия · {current.table.unit}</h4>
@@ -756,54 +938,7 @@ function App() {
                         )}
                     </section>
                     {current.source && <small>Источник · {current.source}</small>}
-                    {revision?.questions
-                      .filter((q) => q.item === current.id)
-                      .map((q) => (
-                        <section key={q.id} className="callout stack">
-                          <b>{q.author}</b>
-                          <span>{q.body}</span>
-                          {q.answer ? (
-                            <small>
-                              {q.answeredBy} · {q.answer}
-                            </small>
-                          ) : (
-                            editable &&
-                            owner && (
-                              <button
-                                className="subtle"
-                                onClick={() => {
-                                  ask(q.id)
-                                  open('answer')
-                                }}
-                              >
-                                Ответить
-                              </button>
-                            )
-                          )}
-                        </section>
-                      ))}
-                    {editable && (
-                      <section className="stack">
-                        <button className="btn" onClick={() => open('models')}>
-                          <BrainCircuit />
-                          Проверить смысл
-                        </button>
-                        <div className="spread">
-                          <button className="subtle" onClick={() => open('question')}>
-                            <MessageSquareText />
-                            Задать вопрос
-                          </button>
-                          <button
-                            className="icon red"
-                            title="Удалить"
-                            aria-label="Удалить"
-                            onClick={() => open('remove')}
-                          >
-                            <Trash2 />
-                          </button>
-                        </div>
-                      </section>
-                    )}
+                    {discussion}
                   </aside>
                 )}
               </>
@@ -972,7 +1107,7 @@ function App() {
         {side && <button className="overlay" aria-label="Закрыть меню" onClick={() => setSide(false)} />}
         <aside className={'rail ' + (side ? 'visible' : '')}>
           <Brand />
-          <button className="project" onClick={start}>
+          <button className="project" title="Открыть проекты" onClick={start}>
             <span className="initial">{p.name[0]}</span>
             <strong>{p.name}</strong>
             <ChevronDown />
@@ -1001,7 +1136,9 @@ function App() {
               </span>
               <div>
                 {me.user?.name ?? 'Гость'}
-                <small>{work ? roles[work.role] : 'Демо-проект'}</small>
+                <small>
+                  {work ? roles[work.role] : useStudio ? 'Демо-проект' : 'Открытая спецификация'}
+                </small>
               </div>
             </button>
             {me.user && (
@@ -1039,8 +1176,8 @@ function App() {
             const m = await refresh()
             if (first && !invite)
               await create(
-                template === 'studio' ? 'Студия «Форма»' : 'Мой проект',
-                template === 'studio' ? studio() : (imported ?? []),
+                template === 'baag' ? 'BAAG' : template === 'studio' ? 'Студия «Форма»' : 'Мой проект',
+                initialGraph(),
               )
             else if (m.projects.length)
               await enter(
@@ -1090,7 +1227,7 @@ function App() {
       {modal === 'project' &&
         form(
           'Проекты',
-          () => create(draftText, template === 'studio' ? studio() : (imported ?? [])),
+          () => create(draftText, initialGraph()),
           <>
             {me.projects.map((proj) => (
               <button
@@ -1198,8 +1335,11 @@ function App() {
             g={graph}
             pick={(k) => {
               close()
-              display('list')
-              pick(k)
+              if (large) read(k)
+              else {
+                display('list')
+                pick(k)
+              }
             }}
           />
         </Dialog>
@@ -1373,4 +1513,22 @@ function App() {
     </>
   )
 }
-createRoot(document.getElementById('root')!).render(<App />)
+const root = createRoot(document.getElementById('root')!)
+root.render(
+  <main className="loading">
+    <Brand />
+  </main>,
+)
+fetch('/baag.json', { cache: 'no-cache' })
+  .then(async (r) => {
+    if (!r.ok) throw Error('Снимок BAAG недоступен')
+    const data = await r.json()
+    root.render(<App catalog={graphSchema.parse(data.graph)} />)
+  })
+  .catch(() =>
+    root.render(
+      <main className="loading">
+        <p>Не удалось загрузить каталог BAAG. Обновите страницу.</p>
+      </main>,
+    ),
+  )

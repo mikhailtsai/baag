@@ -10,3 +10,5 @@ test-results/
 playwright-report/
 *.tsbuildinfo
 .DS_Store
+
+/public/baag.json

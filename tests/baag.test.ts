@@ -1,0 +1,133 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { compileBaag } from '../scripts/baag.ts'
+import { graphSchema, kinds, validate, diff, uid } from '../src/graph.ts'
+import { initialize, head, apply, ref, type Agent } from '../src/workflow.ts'
+import { pack, unpack } from '../src/snapshots.ts'
+import { Store } from '../src/store.ts'
+
+const graph = compileBaag()
+const card = (id: string) => graph.find((n) => n.id === id)!
+const actor: Agent = { user: 'owner', name: 'owner', role: 'owner', channel: 'web' }
+test('BAAG imports every stable table address and the separate model policy', () => {
+  assert.equal(graph.length, 339)
+  const connected = new Set(['B1'])
+  for (const id of connected) {
+    for (const n of graph) {
+      if (n.id === id) for (const edge of n.links) connected.add(edge.to)
+      else if (n.links.some((l) => l.to === id)) connected.add(n.id)
+    }
+  }
+  assert.equal(connected.size, graph.length)
+  assert.deepEqual(validate(graph), [])
+  assert.deepEqual(new Set(graph.map((n) => n.kind)), new Set(kinds))
+  for (const [prefix, count] of Object.entries({
+    B: 9,
+    K: 10,
+    Z: 10,
+    W: 27,
+    S: 58,
+    T: 16,
+    H: 16,
+    O: 30,
+    J: 12,
+    E: 24,
+    X: 13,
+    AC: 56,
+    M: 5,
+    ME: 5,
+  })) {
+    for (let i = 1; i <= count; i++) {
+      const id = prefix + String(i).padStart(prefix === 'AC' ? 2 : 1, '0')
+      assert.ok(card(id), id)
+    }
+  }
+  assert.equal(graph.filter((n) => n.kind === 'rule' || n.kind === 'constraint').length, 53)
+  for (const n of graph) {
+    assert.ok(n.source.startsWith('docs/'), n.id)
+    assert.ok(!n.notes?.some((t) => !t.text.trim()), n.id)
+    for (const text of [n.text, ...(n.notes ?? []).map((x) => x.text)]) {
+      for (const [, id] of text.matchAll(/\]\(#item=([^)]+)\)/g)) assert.ok(card(id), n.id + ' -> ' + id)
+    }
+  }
+})
+test('owner, runner, production, cloud and AI paths keep their original evidence', () => {
+  for (const [from, type, to] of [
+    ['B5', 'contains', 'K5'],
+    ['K5', 'contains', 'Z5'],
+    ['Z5', 'uses', 'W10'],
+    ['W10', 'contains', 'S20'],
+    ['E12', 'shows', 'S20'],
+    ['S20', 'applies', 'RL1'],
+    ['AC11', 'tests', 'RL1'],
+    ['H1', 'observes', 'AC11'],
+    ['X4', 'involves', 'S15'],
+    ['S33', 'changes', 'O17'],
+    ['AC50', 'tests', 'F3'],
+    ['X9', 'recipient', 'H14'],
+    ['S50', 'applies', 'I3'],
+    ['M2', 'ref', 'X5'],
+    ['ME2', 'tests', 'M2'],
+  ]) {
+    assert.ok(
+      card(from).links.some((e) => e.type === type && e.to === to),
+      from + ' ' + type + ' ' + to,
+    )
+  }
+  assert.match(card('RL1').text, /Лично в веб-интерфейсе/)
+  assert.match(card('AC11').text, /Ни один не может утвердить/)
+  assert.match(card('M2').text, /0,80/)
+  assert.ok(card('W10').notes?.some((note) => note.text.includes('Личн') || note.text.includes('личн')))
+})
+test('a copy of BAAG survives 100 edits and a candidate without changing its source', () => {
+  const store = new Store(':memory:')
+  try {
+    const p = initialize('BAAG', graph, actor)
+    const b = p.branches[0]
+    const old = structuredClone(card('E12'))
+    const snapshot = JSON.stringify(p)
+    assert.deepEqual(unpack(JSON.parse(snapshot)), p)
+    for (let i = 1; i <= 100; i++) {
+      apply(
+        p,
+        {
+          op: 'save',
+          branch: ref(b),
+          note: 'Change',
+          items: [{ ...old, title: 'Новая версия ' + i }],
+          remove: [],
+        },
+        actor,
+      )
+    }
+    apply(p, { op: 'build', base: 0, name: 'Test', branches: [ref(b)] }, actor)
+    assert.deepEqual(p.candidates[0].issues, [])
+    const savedPack = pack(p)
+    assert.equal(savedPack.bank.length, graph.length + 100)
+    assert.ok(Buffer.byteLength(JSON.stringify(savedPack)) < Buffer.byteLength(snapshot) * 2)
+    store.save(p)
+    const copy = store.read(p.id)
+    const saved = copy.branches[0]
+    assert.equal(saved.versions.length, 101)
+    assert.equal(saved.versions[42].graph.find((x) => x.id === 'E12')?.title, 'Новая версия 42')
+    assert.equal(head(saved).graph.find((x) => x.id === 'E12')?.title, 'Новая версия 100')
+    assert.deepEqual(
+      diff(saved.versions[0].graph, head(saved).graph).map((x) => x.id),
+      ['E12'],
+    )
+    assert.deepEqual(card('E12'), old)
+    assert.equal(copy.releases.length, 0)
+    assert.deepEqual(copy.candidates[0].graph, head(saved).graph)
+    store.act(p.id, actor, uid(), {
+      op: 'save',
+      branch: ref(saved),
+      items: [old],
+      remove: [],
+      note: 'Restore',
+    })
+    assert.ok(store.read(p.id).candidates[0].stale)
+    assert.deepEqual(graphSchema.parse(JSON.parse(JSON.stringify(graph))), graph)
+  } finally {
+    store.db.close()
+  }
+})

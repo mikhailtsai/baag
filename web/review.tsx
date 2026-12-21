@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { largeGraph } from './library.tsx'
+import { RichText } from './text.tsx'
 import { startAuthentication } from '@simplewebauthn/browser'
 import { AlertTriangle, CheckCircle2, ShieldCheck, LockKeyhole, ChevronRight } from 'lucide-react'
 import { type Graph, type Issue, relations, diff, impact, uid } from '../src/graph.ts'
@@ -33,16 +35,36 @@ export function Checks({ issues, g, pick }: { issues: Issue[]; g: Graph; pick: (
   )
 }
 export function Changes({ before, after }: { before: Graph; after: Graph }) {
+  const [q, search] = useState('')
+  const [limit, more] = useState(20)
   const changes = diff(before, after),
     paths = impact(before, after)
+  const filtered = q
+    ? changes.filter((c) =>
+        [c.id, c.from?.title, c.to?.title].join(' ').toLowerCase().includes(q.toLowerCase()),
+      )
+    : changes
   return (
     <div className="stack">
       <h3>Изменения · {changes.length}</h3>
       {!changes.length && <p>Нет отличий от исходного снимка.</p>}
-      {changes.map((c) => (
+      {changes.length > 20 && (
+        <input
+          aria-label="Найти изменение"
+          placeholder="Код или название изменения"
+          value={q}
+          onChange={(e) => {
+            search(e.target.value)
+            more(20)
+          }}
+        />
+      )}
+      {q && !filtered.length && <p>Нет подходящих изменений</p>}
+      {filtered.slice(0, limit).map((c) => (
         <details key={c.id}>
           <summary>
             <Tag kind={(c.to ?? c.from)!.kind} iconOnly />
+            {c.id.length < 16 && <small>{c.id}</small>}
             {(c.to ?? c.from)!.title}
             <small>{c.kind}</small>
           </summary>
@@ -56,6 +78,13 @@ export function Changes({ before, after }: { before: Graph; after: Graph }) {
                   {i ? 'Станет' : 'Было'} · {n.title}
                 </b>
                 <div>{n.text}</div>
+                {n.notes?.map((note, j) => (
+                  <details key={j}>
+                    <summary>{note.title}</summary>
+                    <div>{note.text}</div>
+                    <small>{note.source}</small>
+                  </details>
+                ))}
                 {n.context && <div>Контекст · {n.context}</div>}
                 {n.links.map((l, j) => (
                   <div key={j}>
@@ -84,17 +113,24 @@ export function Changes({ before, after }: { before: Graph; after: Graph }) {
           )}
         </details>
       ))}
+      {limit < filtered.length && (
+        <button className="btn" onClick={() => more(limit + 20)}>
+          Показать ещё · осталось {filtered.length - limit}
+        </button>
+      )}
       {(['before', 'after'] as const).map(
         (key, i) =>
           paths[key].length > 0 && (
-            <div className="callout stack" key={key}>
-              <b>{i ? 'Зависимости в новой версии' : 'Зависимости в основе'}</b>
+            <details className="callout stack paths" key={key} open={paths[key].length < 12}>
+              <summary>
+                {i ? 'Зависимости в новой версии' : 'Зависимости в основе'} · {paths[key].length}
+              </summary>
               {paths[key].map((p) => (
                 <small key={p.join('/')}>
                   {p.map((k) => (i ? after : before).find((n) => n.id === k)?.title).join(' → ')}
                 </small>
               ))}
-            </div>
+            </details>
           ),
       )}
     </div>
@@ -289,15 +325,39 @@ export function Report({
       {c.stale && (
         <p className="notice warning">Состав устарел. Соберите актуальные версии веток заново.</p>
       )}
-      {c.graph
-        .filter((n) => ['goal', 'process', 'rule', 'example'].includes(n.kind))
-        .map((n) => (
-          <section key={n.id} className="paragraph">
-            <Tag kind={n.kind} />
-            <h3>{n.title}</h3>
-            <p>{n.text}</p>
-          </section>
-        ))}
+      {largeGraph(c.graph) ? (
+        <section className="panel stack">
+          <h3>Состав версии</h3>
+          <small>
+            Элементов · {c.graph.length} · Процессов ·{' '}
+            {c.graph.filter((n) => n.kind === 'process').length} · Примеров ·{' '}
+            {c.graph.filter((n) => n.kind === 'example').length}
+          </small>
+          <p>В режиме чтения можно изучить всю версию. Для возврата к решению выберите «Обзор».</p>
+          {c.graph
+            .filter((n) => n.kind === 'domain')
+            .map((n) => (
+              <button key={n.id} className="textBtn" onClick={() => open(n.id)}>
+                <Tag kind={n.kind} iconOnly />
+                {n.title}
+                <ChevronRight />
+              </button>
+            ))}
+          <button className="btn" onClick={() => open('')}>
+            Открыть содержание
+          </button>
+        </section>
+      ) : (
+        c.graph
+          .filter((n) => ['goal', 'process', 'rule', 'example'].includes(n.kind))
+          .map((n) => (
+            <section key={n.id} className="paragraph">
+              <Tag kind={n.kind} />
+              <h3>{n.title}</h3>
+              <RichText text={n.text} pick={open} />
+            </section>
+          ))
+      )}
       <Changes before={from} after={c.graph} />
       {c.advice?.length ? (
         <section className="panel stack">
@@ -323,7 +383,7 @@ export function Report({
                   return (
                     <div key={k}>
                       <strong>{n.title}</strong>
-                      <p>{n.text}</p>
+                      <RichText text={n.text} pick={open} />
                     </div>
                   )
                 })}

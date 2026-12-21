@@ -36,6 +36,13 @@ export const labels: Record<Kind, string> = {
 export const relations = {
   contains: 'Содержит',
   uses: 'Использует',
+  reads: 'Читает',
+  visibleTo: 'Доступно для',
+  opens: 'Открывает',
+  sender: 'Отправитель',
+  recipient: 'Получатель',
+  observes: 'Наблюдает',
+  involves: 'Связано с шагом',
   applies: 'Применяет',
   acts: 'Выполняет',
   changes: 'Изменяет',
@@ -72,7 +79,11 @@ export const nodeSchema = z
     id,
     kind: z.enum(kinds),
     title,
-    text: z.string().max(8000),
+    text: z.string().max(20000),
+    notes: z
+      .array(z.object({ title, text: z.string().max(40000), source: z.string().max(800) }).strict())
+      .max(30)
+      .optional(),
     links: z.array(edge).max(150),
     context: z.string().max(80).default(''),
     source: z.string().max(800).default(''),
@@ -190,6 +201,13 @@ export function evaluate(rows: Band[], n: number) {
 }
 
 export const pairRules: Partial<Record<Relation, [Kind[], Kind[]]>> = {
+  reads: [['step'], ['object']],
+  visibleTo: [['screen'], ['actor']],
+  opens: [['screen'], ['screen']],
+  sender: [['exchange'], ['actor']],
+  recipient: [['exchange'], ['actor']],
+  observes: [['actor'], ['example']],
+  involves: [['exchange'], ['step']],
   applies: [
     ['step', 'process', 'screen', 'object'],
     ['rule', 'constraint'],

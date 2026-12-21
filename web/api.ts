@@ -1,3 +1,4 @@
+import { unpack, type Packed } from '../src/snapshots.ts'
 import type { Project, Role } from '../src/workflow.ts'
 import type { configured, compare } from '../src/models.ts'
 export type Me = {
@@ -56,3 +57,8 @@ export const words = (n: number, one: string, few: string, many: string) =>
   n +
   ' ' +
   (n % 100 >= 11 && n % 100 <= 14 ? many : n % 10 === 1 ? one : n % 10 <= 4 && n % 10 >= 2 ? few : many)
+
+export async function workspace(base: string): Promise<Workspace> {
+  const data = await api<Omit<Workspace, 'p'> & { p: Packed | Project }>(base + '?compact=1')
+  return { ...data, p: unpack(data.p) }
+}
