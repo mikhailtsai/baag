@@ -1,0 +1,43 @@
+name: baag-test
+x-browser: &browser
+  build:
+    context: .
+    target: browser
+  init: true
+  shm_size: 512mb
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+services:
+  test:
+    <<: *browser
+    network_mode: none
+  check-models:
+    <<: *browser
+    profiles: [models]
+    depends_on:
+      decision:
+        condition: service_healthy
+      generation:
+        condition: service_healthy
+    networks: [models, drafts]
+    environment:
+      BAAG_TEST_MODELS: "1"
+      BAAG_TEST_GENERATION: "1"
+      NLI_URL: http://decision:8090
+      LLM_URL: http://generation:8091/v1/chat/completions
+      LLM_MODEL: qwen3-1.7b-local
+  decision:
+    profiles: [models]
+    extends:
+      file: compose.decisions.yaml
+      service: decision
+  generation:
+    profiles: [models]
+    extends:
+      file: compose.generation.yaml
+      service: generation
+networks:
+  models:
+    internal: true
+  drafts:
+    internal: true

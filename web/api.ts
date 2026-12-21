@@ -1,0 +1,58 @@
+import type { Project, Role } from '../src/workflow.ts'
+import type { configured, compare } from '../src/models.ts'
+export type Me = {
+  first?: boolean
+  user?: { id: string; name: string; passkey: boolean }
+  projects: { id: string; name: string; role: Role }[]
+  models: ReturnType<typeof configured>
+  origin: string
+  localPassword: boolean
+}
+export type Workspace = {
+  p: Project
+  role: Role
+  members: { user: string; role: Role; name: string }[]
+  keys: { id: string; scope: string; expires: number }[]
+  calls: number
+  evaluations: {
+    id: string
+    branch: string
+    revision: number
+    source: string
+    target: string
+    provider: string
+    status: string
+    result: Awaited<ReturnType<typeof compare>> | { model: string; text: string } | null
+    time: number
+  }[]
+}
+export class ApiError extends Error {
+  status: number
+  constructor(msg: string, status: number) {
+    super(msg)
+    this.status = status
+  }
+}
+export async function api<T = any>(url: string, data?: unknown): Promise<T> {
+  const r = await fetch(
+    '/api/' + url,
+    data === undefined
+      ? { cache: 'no-store' }
+      : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) },
+  )
+  const value = await r.json().catch(() => null)
+  if (!r.ok || value == null)
+    throw new ApiError(value?.error ?? 'Не удалось получить результат. Обновите данные.', r.status)
+  return value
+}
+export const when = (t: number) =>
+  new Date(t).toLocaleString('ru-RU', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+export const words = (n: number, one: string, few: string, many: string) =>
+  n +
+  ' ' +
+  (n % 100 >= 11 && n % 100 <= 14 ? many : n % 10 === 1 ? one : n % 10 <= 4 && n % 10 >= 2 ? few : many)

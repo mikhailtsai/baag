@@ -1,0 +1,28 @@
+services:
+  studio:
+    environment:
+      LLM_URL: http://generation:8091/v1/chat/completions
+      LLM_MODEL: qwen3-1.7b-local
+      LLM_API_KEY: ""
+    depends_on:
+      generation:
+        condition: service_healthy
+    networks: [default, drafts]
+  generation:
+    init: true
+    build: ./generation
+    image: baag-generation:local
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    networks: [drafts]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8091/health"]
+      interval: 15s
+      timeout: 4s
+      start_period: 30s
+      start_interval: 2s
+networks:
+  drafts:
+    internal: true

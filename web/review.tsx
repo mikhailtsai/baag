@@ -1,0 +1,376 @@
+import { useState } from 'react'
+import { startAuthentication } from '@simplewebauthn/browser'
+import { AlertTriangle, CheckCircle2, ShieldCheck, LockKeyhole, ChevronRight } from 'lucide-react'
+import { type Graph, type Issue, relations, diff, impact, uid } from '../src/graph.ts'
+import { type Candidate, type Project, type Release, releaseGraph, stateOf } from '../src/workflow.ts'
+import { api, when, words, type Me } from './api.ts'
+import { Dialog, Message, Tag } from './ui.tsx'
+
+export function Checks({ issues, g, pick }: { issues: Issue[]; g: Graph; pick: (id: string) => void }) {
+  return (
+    <div className="stack">
+      <div className={'notice ' + (issues.length ? 'warning' : 'success')}>
+        {issues.length ? <AlertTriangle /> : <CheckCircle2 />}
+        {issues.length ? 'Нужно исправить: ' + issues.length : 'Структура и числовые примеры проверены'}
+      </div>
+      {issues.map((e, i) => {
+        const n = g.find((n) => n.id === e.id)
+        return (
+          <button key={i} type="button" onClick={() => n && pick(n.id)} className="issue">
+            <span>
+              {n && <b>{n.title}</b>}
+              {e.message}
+            </span>
+            {n && <ChevronRight />}
+          </button>
+        )
+      })}
+      <small>
+        Проверка не доказывает полноту описания. Условия в свободном тексте и исключения нужно прочитать
+        отдельно.
+      </small>
+    </div>
+  )
+}
+export function Changes({ before, after }: { before: Graph; after: Graph }) {
+  const changes = diff(before, after),
+    paths = impact(before, after)
+  return (
+    <div className="stack">
+      <h3>Изменения · {changes.length}</h3>
+      {!changes.length && <p>Нет отличий от исходного снимка.</p>}
+      {changes.map((c) => (
+        <details key={c.id}>
+          <summary>
+            <Tag kind={(c.to ?? c.from)!.kind} iconOnly />
+            {(c.to ?? c.from)!.title}
+            <small>{c.kind}</small>
+          </summary>
+          {[
+            { item: c.from, graph: before },
+            { item: c.to, graph: after },
+          ].map(({ item: n, graph }, i) =>
+            n ? (
+              <div key={i} className={'delta ' + (i ? 'after' : 'before')}>
+                <b>
+                  {i ? 'Станет' : 'Было'} · {n.title}
+                </b>
+                <div>{n.text}</div>
+                {n.context && <div>Контекст · {n.context}</div>}
+                {n.links.map((l, j) => (
+                  <div key={j}>
+                    {relations[l.type]} → {graph.find((v) => v.id === l.to)?.title ?? l.to}
+                  </div>
+                ))}
+                {n.table && (
+                  <div>
+                    {n.table.rows.map((r) => (
+                      <div key={r.id}>
+                        {r.min == null ? '−∞' : r.min + (r.lower ? ' ≤' : ' <')} x{' '}
+                        {r.max == null ? '+∞' : (r.upper ? '≤ ' : '< ') + r.max} {n.table?.unit} →{' '}
+                        {r.result}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {n.sample && (
+                  <div>
+                    {n.sample.input} → {n.sample.expected}
+                  </div>
+                )}
+                {n.source && <small>{n.source}</small>}
+              </div>
+            ) : null,
+          )}
+        </details>
+      ))}
+      {(['before', 'after'] as const).map(
+        (key, i) =>
+          paths[key].length > 0 && (
+            <div className="callout stack" key={key}>
+              <b>{i ? 'Зависимости в новой версии' : 'Зависимости в основе'}</b>
+              {paths[key].map((p) => (
+                <small key={p.join('/')}>
+                  {p.map((k) => (i ? after : before).find((n) => n.id === k)?.title).join(' → ')}
+                </small>
+              ))}
+            </div>
+          ),
+      )}
+    </div>
+  )
+}
+
+export function ReleaseDialog({
+  c,
+  p,
+  me,
+  close,
+  finish,
+}: {
+  c: Candidate
+  p: Project
+  me: Me
+  close: () => void
+  finish: (num: number) => Promise<void>
+}) {
+  const [proof, setProof] = useState<any>(null),
+    [password, setPassword] = useState(''),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(''),
+    [uncertain, pending] = useState(false)
+  const base = 'projects/' + p.id + '/'
+  const key = 'intent:' + p.id + ':' + c.id + ':' + c.review
+  const [intent] = useState(() => sessionStorage.getItem(key) ?? uid())
+  const identity = { candidate: c.id, review: c.review, intent }
+  async function request(action: 'init' | 'sign' | 'lookup') {
+    setBusy(true)
+    setError('')
+    try {
+      if (action === 'init') {
+        const next = await api(base + 'confirm', identity)
+        setProof(next)
+        sessionStorage.setItem(key, intent)
+        return
+      }
+      let result: Release
+      if (action === 'lookup') {
+        result = await api<Release>(base + 'receipt', identity)
+      } else {
+        const response = proof.options
+          ? await startAuthentication({ optionsJSON: proof.options })
+          : undefined
+        pending(true)
+        result = await api<Release>(base + 'publish', {
+          ...identity,
+          code: proof.code,
+          password: response ? undefined : password,
+          response,
+        })
+      }
+      sessionStorage.removeItem(key)
+      await finish(result.num)
+    } catch (err: any) {
+      if (err.status && err.status < 500) {
+        pending(false)
+        setProof(null)
+        setPassword('')
+      }
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Dialog title="Подтверждение выпуска" close={close}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          void request(uncertain ? 'lookup' : proof ? 'sign' : 'init')
+        }}
+      >
+        <h3>
+          {p.name} · RC-{c.num}
+        </h3>
+        <strong>{c.name}</strong>
+        <div className="callout stack">
+          R{c.base} → R{c.base + 1} · Проверка №{c.review}
+          <span>{words(c.graph.length, 'элемент', 'элемента', 'элементов')} · Только спецификация</span>
+          <small>
+            Сохранится новая версия. Включённые ветки закроются. Заданий, внешней поставки и расходов нет.
+          </small>
+        </div>
+        {uncertain ? (
+          <p>Результат нужно сверить по тому же намерению. Нового выпуска при сверке не будет.</p>
+        ) : proof ? (
+          <>
+            <small>Подтвердите до {new Date(proof.expires).toLocaleTimeString('ru-RU')}.</small>
+            {proof.options ? (
+              <p>Подтвердите решение своим ключом доступа.</p>
+            ) : (
+              <label>
+                Пароль владельца · локальная проверка
+                <input
+                  autoFocus
+                  required
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </label>
+            )}
+          </>
+        ) : (
+          <label className="check">
+            <input type="checkbox" required /> Я проверил состав, изменения и условия вручную
+          </label>
+        )}
+        <Message error={error} />
+        <footer>
+          <button type="button" className="btn" disabled={busy} onClick={close}>
+            Отмена
+          </button>
+          <button className="btn primary" disabled={busy}>
+            <LockKeyhole />
+            {uncertain
+              ? 'Проверить статус'
+              : proof
+                ? 'Выпустить R' + (c.base + 1)
+                : 'Запросить подтверждение'}
+          </button>
+        </footer>
+        {!me.user?.passkey && (
+          <small>
+            На этом стенде действует подтверждение паролем. В настройках можно привязать ключ WebAuthn.
+          </small>
+        )}
+      </form>
+    </Dialog>
+  )
+}
+export function Report({
+  c,
+  p,
+  open,
+  owner,
+  write,
+  reject,
+  recheck,
+  publish,
+  copy,
+}: {
+  c: Candidate
+  p: Project
+  open: (k: string) => void
+  owner: boolean
+  write: boolean
+  reject: () => void
+  recheck: () => void
+  publish: () => void
+  copy: () => void
+}) {
+  const from = releaseGraph(p, c.base)
+  return (
+    <div className="document">
+      <div className="spread wrap">
+        <span className="pill">
+          RC-{c.num} · {stateOf(c)}
+        </span>
+        <button className="btn" onClick={copy}>
+          Скопировать ссылку
+        </button>
+      </div>
+      <h1>{c.name}</h1>
+      <p>
+        {c.author} · {when(c.time)} · {c.base ? 'Основа R' + c.base : 'Первый выпуск'}
+      </p>
+      <div className="callout stack">
+        <strong>Только спецификация</strong>
+        <small>
+          Новая версия без заданий и расходов. После личного решения владельца состав нельзя будет
+          изменить.
+        </small>
+        {c.refs.map((r) => {
+          const b = p.branches.find((x) => x.id === r.id)!
+          return (
+            <div key={r.id}>
+              {b.name} · v{r.rev}
+              {b.versions[r.rev - 1].questions.map((q) => (
+                <small key={q.id}>
+                  {q.body} — {q.answer ?? 'Открытый вопрос'}
+                </small>
+              ))}
+            </div>
+          )
+        })}
+      </div>
+      {c.rejection && <p className="notice warning">Возвращено · {c.rejection}</p>}
+      {c.stale && (
+        <p className="notice warning">Состав устарел. Соберите актуальные версии веток заново.</p>
+      )}
+      {c.graph
+        .filter((n) => ['goal', 'process', 'rule', 'example'].includes(n.kind))
+        .map((n) => (
+          <section key={n.id} className="paragraph">
+            <Tag kind={n.kind} />
+            <h3>{n.title}</h3>
+            <p>{n.text}</p>
+          </section>
+        ))}
+      <Changes before={from} after={c.graph} />
+      {c.advice?.length ? (
+        <section className="panel stack">
+          <h3>Подсказки при подготовке</h3>
+          <small>
+            До 20 последних сравнений выбранных версий на момент сборки. Каждую пару нужно оценить с
+            учётом контекста. Они не определяют допуск.
+          </small>
+          {c.advice.map((v, i) => (
+            <details key={i}>
+              <summary>
+                {
+                  {
+                    contradiction: 'Возможно противоречие',
+                    entailment: 'Возможно следование',
+                    neutral: 'Проверить вручную',
+                  }[v.label]
+                }
+              </summary>
+              <div className="delta stack">
+                {[v.source, v.target].map((k) => {
+                  const n = c.graph.find((x) => x.id === k)!
+                  return (
+                    <div key={k}>
+                      <strong>{n.title}</strong>
+                      <p>{n.text}</p>
+                    </div>
+                  )
+                })}
+                <small>
+                  {v.author} · {when(v.time)} · {v.model} · {v.rubric} ·{' '}
+                  {p.branches.find((b) => b.id === v.branch)?.name} v{v.revision}
+                </small>
+              </div>
+            </details>
+          ))}
+        </section>
+      ) : (
+        <small>
+          В этом кандидате нет сохранённых сравнений формулировок. Прочитайте условия и исключения
+          вручную.
+        </small>
+      )}
+
+      <h3>Проверка №{c.review}</h3>
+      <Checks issues={c.issues} g={c.graph} pick={open} />
+      {c.published ? (
+        <div className="notice success">
+          <ShieldCheck /> Выпущен R{c.published} · {p.releases[c.published - 1].owner} ·{' '}
+          {when(p.releases[c.published - 1].time)}
+        </div>
+      ) : (
+        !c.stale &&
+        !c.rejection && (
+          <div className="flow wrap">
+            {write && (
+              <button className="btn" onClick={recheck}>
+                Проверить снова
+              </button>
+            )}
+            {owner && (
+              <>
+                <button className="btn" onClick={reject}>
+                  Вернуть с замечанием
+                </button>
+                <button className="btn primary" onClick={publish} disabled={c.issues.length > 0}>
+                  Утвердить релиз
+                </button>
+              </>
+            )}
+          </div>
+        )
+      )}
+    </div>
+  )
+}

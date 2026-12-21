@@ -1,0 +1,195 @@
+import { DatabaseSync } from 'node:sqlite'
+import { randomBytes, createHash, scrypt, timingSafeEqual } from 'node:crypto'
+import { promisify } from 'node:util'
+import { mkdirSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { ensure, uid, equal } from './graph.ts'
+import { type Action, type Advice, type Role, type Project, type Agent, apply } from './workflow.ts'
+import type { WebAuthnCredential } from '@simplewebauthn/server'
+
+export const secret = () => randomBytes(32).toString('base64url')
+export const hash = (s: string) => createHash('sha256').update(s).digest('hex')
+const derive = promisify(scrypt)
+export async function passwordHash(value: string, salt = secret()) {
+  const b = (await derive(value, salt, 64)) as Buffer
+  return salt + '.' + b.toString('hex')
+}
+export async function verifyPassword(value: string, expected: string) {
+  const result = await passwordHash(value, expected.split('.')[0])
+  return timingSafeEqual(Buffer.from(result), Buffer.from(expected))
+}
+export type User = { id: string; name: string; password: string; credential: string | null }
+export function credential(u: User): WebAuthnCredential | undefined {
+  if (!u.credential) return
+  const key = JSON.parse(u.credential)
+  return { ...key, publicKey: new Uint8Array(Buffer.from(key.publicKey, 'base64url')) }
+}
+export type Session = { id: string; sid: string; name: string }
+export class Store {
+  db: DatabaseSync
+  constructor(file: string) {
+    if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+    this.db = new DatabaseSync(file)
+    this.db.exec(`
+ PRAGMA journal_mode=WAL;
+ PRAGMA foreign_keys=ON;
+ PRAGMA busy_timeout=5000;
+ CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE COLLATE NOCASE,password TEXT NOT NULL,credential TEXT);
+ CREATE TABLE IF NOT EXISTS sessions(sid TEXT PRIMARY KEY,user TEXT REFERENCES users,expires INTEGER);
+ CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT,body TEXT);
+ CREATE TABLE IF NOT EXISTS members(project TEXT REFERENCES projects,user TEXT REFERENCES users,role TEXT,PRIMARY KEY(project,user));
+ CREATE TABLE IF NOT EXISTS invites(token TEXT PRIMARY KEY,project TEXT REFERENCES projects,name TEXT,role TEXT,expires INTEGER);
+ CREATE TABLE IF NOT EXISTS keys(token TEXT PRIMARY KEY,project TEXT REFERENCES projects,user TEXT REFERENCES users,scope TEXT,expires INTEGER);
+ CREATE TABLE IF NOT EXISTS receipts(project TEXT,user TEXT,intent TEXT,request TEXT,result TEXT,PRIMARY KEY(project,user,intent));
+ CREATE TABLE IF NOT EXISTS challenges(id TEXT PRIMARY KEY,sid TEXT,data TEXT,expires INTEGER);
+ CREATE TABLE IF NOT EXISTS evaluations(id TEXT PRIMARY KEY,project TEXT,author TEXT,branch TEXT,revision INTEGER,source TEXT,target TEXT,provider TEXT,status TEXT,result TEXT,time INTEGER);
+ `)
+  }
+  get<T>(sql: string, ...args: (string | number)[]) {
+    return this.db.prepare(sql).get(...args) as T | undefined
+  }
+  all<T>(sql: string, ...args: (string | number)[]) {
+    return this.db.prepare(sql).all(...args) as T[]
+  }
+  run(sql: string, ...args: (string | number)[]) {
+    return this.db.prepare(sql).run(...args)
+  }
+  tx<T>(fn: () => T) {
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const result = fn()
+      this.db.exec('COMMIT')
+      return result
+    } catch (err) {
+      this.db.exec('ROLLBACK')
+      throw err
+    }
+  }
+  user(id: string) {
+    const u = this.get<User>('SELECT * FROM users WHERE id=?', id)
+    ensure(u, 'Нужен вход', 401)
+    return u
+  }
+  createSession(user: string) {
+    const key = secret()
+    this.run('DELETE FROM sessions WHERE expires<=?', Date.now())
+    this.run('INSERT INTO sessions VALUES(?,?,?)', hash(key), user, Date.now() + 7 * 86400000)
+    return key
+  }
+  session(key: string) {
+    return this.get<Session>(
+      'SELECT id,name,sid FROM sessions JOIN users ON user=id WHERE sid=? AND expires>?',
+      hash(key),
+      Date.now(),
+    )
+  }
+  agent(project: string, user: string, channel: Agent['channel'] = 'web', write = true): Agent {
+    const m = this.get<{ name: string; role: Role }>(
+      'SELECT name,role FROM members JOIN users ON id=user WHERE project=? AND user=?',
+      project,
+      user,
+    )
+    ensure(m, 'Нет доступа к проекту', 403)
+    return { user, channel, name: m.name, role: write ? m.role : 'viewer' }
+  }
+  read(project: string): Project {
+    const row = this.get<{ body: string }>('SELECT body FROM projects WHERE id=?', project)
+    ensure(row, 'Нет проекта', 404)
+    return JSON.parse(row.body)
+  }
+  save(p: Project) {
+    const body = JSON.stringify(p)
+    ensure(Buffer.byteLength(body) <= 64 * 1024 * 1024, 'Лимит локального проекта 64 МиБ', 413)
+    this.run(
+      'INSERT INTO projects VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body',
+      p.id,
+      p.name,
+      body,
+    )
+  }
+  challenge(sid: string, data: unknown) {
+    const code = uid(),
+      expires = Date.now() + 300000
+    this.run('DELETE FROM challenges WHERE expires<=?', Date.now())
+    this.run('INSERT INTO challenges VALUES(?,?,?,?)', code, sid, JSON.stringify(data), expires)
+    return { code, expires }
+  }
+  proof(sid: string, code: string) {
+    const row = this.get<{ data: string; expires: number }>(
+      'SELECT * FROM challenges WHERE sid=? AND id=?',
+      sid,
+      code,
+    )
+    ensure(row && row.expires > Date.now(), 'Срок подтверждения истёк. Просмотрите условия ещё раз.', 409)
+    return JSON.parse(row.data)
+  }
+  once<T>(pid: string, a: Agent, intent: string, request: unknown, fn: () => T) {
+    const prev = this.get<{ request: string; result: string }>(
+      'SELECT request,result FROM receipts WHERE project=? AND user=? AND intent=?',
+      pid,
+      a.user,
+      intent,
+    )
+    if (prev) {
+      ensure(
+        equal(JSON.parse(prev.request), request),
+        'Номер намерения уже использован с другим содержанием',
+        409,
+      )
+      return JSON.parse(prev.result) as T
+    }
+    const result = fn()
+    this.run(
+      'INSERT INTO receipts VALUES(?,?,?,?,?)',
+      pid,
+      a.user,
+      intent,
+      JSON.stringify(request),
+      JSON.stringify(result),
+    )
+    return result
+  }
+  act(pid: string, a: Agent, intent: string, cmd: Action) {
+    ensure(a.role !== 'viewer', 'Только чтение', 403)
+    ensure(
+      a.channel === 'web' || (cmd.op !== 'answer' && cmd.op !== 'return'),
+      'Личное решение недоступно агенту',
+      403,
+    )
+    if (cmd.op === 'answer' || cmd.op === 'return') ensure(a.role === 'owner', 'Только владелец', 403)
+    return this.tx(() =>
+      this.once(pid, a, intent, { type: 'change', cmd }, () => {
+        const p = this.read(pid)
+        const id = apply(p, cmd, a)
+        if (cmd.op === 'build') {
+          // Freeze the latest relevant pair comparisons with the candidate, including for MCP builds.
+          const c = p.candidates.at(-1)!
+          const relevant = c.refs.flatMap((r) =>
+            this.all<Omit<Advice, 'model' | 'rubric' | 'label'> & { result: string }>(
+              "SELECT branch,revision,source,target,author,time,result FROM evaluations WHERE project=? AND branch=? AND revision=? AND status='ok' AND target<>'' ORDER BY time DESC LIMIT 20",
+              pid,
+              r.id,
+              r.rev,
+            ),
+          )
+          c.advice = relevant
+            .sort((a, b) => b.time - a.time)
+            .slice(0, 20)
+            .flatMap(({ result, ...v }) => {
+              const rev = p.branches.find((b) => b.id === v.branch)!.versions[v.revision - 1]
+              if (
+                ![v.source, v.target].every((k) =>
+                  c.graph.some((n) => n.id === k && n.text === rev.graph.find((x) => x.id === k)?.text),
+                )
+              )
+                return []
+              const { model, rubric, label } = JSON.parse(result)
+              return [{ ...v, model, rubric, label }]
+            })
+        }
+        this.save(p)
+        return { id }
+      }),
+    )
+  }
+}

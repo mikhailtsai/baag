@@ -1,0 +1,8 @@
+*
+!package*.json
+!tsconfig.json
+!index.html
+!web/
+!src/
+!public/
+!tests/

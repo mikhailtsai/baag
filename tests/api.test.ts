@@ -1,0 +1,218 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { fixture } from './fixture.ts'
+import { studio } from '../src/studio.ts'
+import { uid } from '../src/graph.ts'
+import { ref } from '../src/workflow.ts'
+
+function browser(origin: string) {
+  let cookie = ''
+  return async function req(
+    path: string,
+    body?: unknown,
+    status = 200,
+    headers: Record<string, string> = {},
+  ) {
+    const r = await fetch(origin + '/api/' + path, {
+      method: body ? 'POST' : 'GET',
+      headers: { 'Content-Type': 'application/json', Origin: origin, Cookie: cookie, ...headers },
+      body: JSON.stringify(body),
+    })
+    const text = await r.text()
+    assert.equal(r.status, status, path + ' ' + (r.status === status ? '' : text.slice(0, 160)))
+    if (r.headers.has('Set-Cookie')) cookie = r.headers.getSetCookie()[0].split(';')[0]
+    return text.startsWith('{') ? JSON.parse(text) : null
+  }
+}
+async function setup(f: Awaited<ReturnType<typeof fixture>>) {
+  const owner = browser(f.origin),
+    password = uid()
+  await owner('login', { name: 'owner', password })
+  const { id } = await owner('projects', { name: 'Test', graph: studio() })
+  const url = 'projects/' + id + '/'
+  const branch = ref(f.store.read(id).branches[0])
+  const cmd = { op: 'build', name: 'Release', branches: [branch], base: 0 }
+  const { id: candidate } = await owner(url + 'change', { intent: uid(), cmd })
+  return {
+    owner,
+    id,
+    password,
+    url,
+    branch,
+    cmd,
+    candidate,
+    identity: { intent: uid(), candidate, review: 1 },
+  }
+}
+test('credentials, expired challenge, session binding, replay, receipt and concurrent requests', async (t) => {
+  const f = await fixture()
+  t.after(f.close)
+  const { owner, password, id, url, identity } = await setup(f)
+  await owner(url + 'confirm', identity, 403, { Origin: 'http://untrusted.invalid' })
+  await owner(url + 'publish', identity, 400)
+  const login = browser(f.origin)
+  await login('login', { name: 'owner', password })
+  const { code } = await owner(url + 'confirm', identity)
+  const request = { ...identity, code, password }
+  await login(url + 'publish', request, 409)
+  await owner(url + 'publish', { ...request, intent: uid() }, 403)
+  await owner(url + 'publish', { ...request, password: 'invalid-password' }, 403)
+  await owner(url + 'publish', request, 403, { authorization: 'Bearer arbitrary' })
+  f.store.run('UPDATE challenges SET expires=0 WHERE id=?', code)
+  await owner(url + 'publish', request, 409)
+  request.code = (await owner(url + 'confirm', identity)).code
+  await owner(url + 'receipt', identity, 404)
+  const [a, b] = await Promise.all([owner(url + 'publish', request), owner(url + 'publish', request)])
+  assert.deepEqual(a, b)
+  assert.deepEqual(await owner(url + 'receipt', identity), a)
+  assert.deepEqual(await owner(url + 'publish', request), a)
+  assert.equal(f.store.read(id).releases.length, 1)
+  await owner(url + 'publish', { ...request, review: 2 }, 409)
+})
+test('WebAuthn required if password confirmation is off', async (t) => {
+  const f = await fixture(false)
+  t.after(f.close)
+  const { owner, url, identity } = await setup(f)
+  await owner(url + 'confirm', identity, 403)
+})
+test('recheck invalidates a proof, a later edit invalidates the candidate', async (t) => {
+  const f = await fixture()
+  t.after(f.close)
+  const { owner, url, password, branch, identity } = await setup(f)
+  const before = await owner(url + 'confirm', identity)
+  await owner(url + 'change', { cmd: { op: 'recheck', candidate: identity.candidate }, intent: uid() })
+  await owner(url + 'publish', { ...identity, password, code: before.code }, 409)
+  identity.review++
+  const proof = await owner(url + 'confirm', identity)
+  await owner(url + 'change', {
+    cmd: { op: 'question', branch, item: 'goal', body: 'Зачем?' },
+    intent: uid(),
+  })
+  await owner(url + 'publish', { ...identity, password, code: proof.code }, 409)
+})
+test('one-time invitation, changes of role and immediate revocation', async (t) => {
+  const f = await fixture()
+  t.after(f.close)
+  const { owner, url, id, identity, cmd } = await setup(f)
+  const editor = browser(f.origin)
+  await editor(url, undefined, 401)
+  const { token } = await owner(url + 'connect', { op: 'invite', name: 'writer', role: 'editor' })
+  const form = { invite: token, name: 'writer', password: uid() }
+  assert.equal((await editor('login', form)).project, id)
+  await editor('login', form, 403)
+  const user = (await editor('me')).user.id
+  const change = { cmd, intent: uid() }
+  const one = await editor(url + 'change', change)
+  assert.deepEqual(await editor(url + 'change', change), one)
+  await editor(url + 'change', { ...change, cmd: { ...cmd, name: 'abc' } }, 409)
+  await editor(url + 'confirm', identity, 403)
+  await owner(url + 'connect', { op: 'role', user, role: 'viewer' })
+  await editor(url + 'change', { cmd, intent: uid() }, 403)
+  await editor(url + 'connect', { op: 'key', scope: 'write' }, 403)
+  await owner(url + 'connect', { op: 'role', user, role: 'remove' })
+  await editor(url, undefined, 403)
+})
+test('MCP reads only released by default, allows explicit drafts, never approves', async (t) => {
+  const f = await fixture()
+  t.after(f.close)
+  const { owner, url, id, branch, identity, cmd } = await setup(f)
+  for (const scope of ['read', 'write']) {
+    const { token } = await owner(url + 'connect', { op: 'key', scope })
+    const c = new Client({ name: 'BAAG-test', version: '1' })
+    const transport = new StreamableHTTPClientTransport(new URL(f.origin + '/mcp'), {
+      requestInit: { headers: { authorization: 'Bearer ' + token } },
+    })
+    await c.connect(transport)
+    const list = await c.listTools()
+    assert.deepEqual(
+      list.tools.map((i) => i.name).sort(),
+      scope === 'read' ? ['read_spec', 'versions'] : ['prepare', 'read_spec', 'versions'],
+    )
+    async function call(name: string, args: Record<string, unknown> = {}) {
+      const result = await c.callTool({ name, arguments: args })
+      assert.ok(!result.isError, JSON.stringify(result.content))
+      return JSON.parse((result.content as { text: string }[])[0].text)
+    }
+    assert.equal((await call('read_spec')).release, null)
+    assert.equal((await call('read_spec', { branch: branch.id })).graph.length, 10)
+    assert.equal((await call('versions')).id, id)
+    if (scope === 'write') {
+      const link = await call('prepare', { change: cmd, intent: uid() })
+      assert.equal(link.url, f.origin + '/?project=' + id + '&candidate=' + link.id)
+      const denied = await c.callTool({
+        name: 'prepare',
+        arguments: { intent: uid(), change: { op: 'publish', ...identity } },
+      })
+      assert.ok(denied.isError)
+    }
+    const key = (await owner(url)).keys[0].id
+    await owner(url + 'connect', { op: 'revoke', key })
+    await assert.rejects(c.listTools())
+    await c.close()
+  }
+  assert.equal(f.store.read(id).releases.length, 0)
+})
+
+test('external calls require the owner, explicit consent and budget, even on retry or failure', async (t) => {
+  const f = await fixture()
+  t.after(f.close)
+  const { owner, url, branch, id, cmd } = await setup(f)
+  const saved = process.env
+  process.env = { ...saved, JEV_API_KEY: uid(), MODEL_CALL_LIMIT: '2' }
+  t.after(() => {
+    process.env = saved
+  })
+  const send = globalThis.fetch
+  let count = 0
+  t.mock.method(globalThis, 'fetch', async (url: URL, options: RequestInit) => {
+    if (String(url).startsWith(f.origin + '/')) return send(url, options)
+    assert.equal(String(url), 'https://api.typesafe.ai/v1/systemone')
+    count++
+    if (count === 1) return Response.json({})
+    return Response.json({
+      answers: {
+        relation: {
+          type: 'choice',
+          choice: 'contradiction',
+          probabilities: { contradiction: 0.91, entailment: 0.04, neutral: 0.05 },
+        },
+      },
+    })
+  })
+  const req = {
+    branch: branch.id,
+    revision: branch.rev,
+    source: 'refund',
+    target: 'boundary',
+    provider: 'jev',
+    consent: true,
+    intent: uid(),
+  }
+  const route = url + 'evaluate'
+  const editor = browser(f.origin)
+  const { token } = await owner(url + 'connect', { op: 'invite', name: 'writer', role: 'editor' })
+  await editor('login', { invite: token, name: 'writer', password: uid() })
+  await editor(route, req, 403)
+  await owner(route, { ...req, consent: false }, 400)
+  await owner(route, { ...req, revision: 2 }, 409)
+  assert.equal(count, 0)
+  await owner(route, req, 502)
+  await owner(route, req, 409)
+  assert.equal(count, 1)
+  const response = await owner(route, { ...req, intent: uid() })
+  assert.equal(response.result.label, 'contradiction')
+  await owner(route, { ...req, intent: uid() }, 429)
+  assert.equal(count, 2)
+  const w = await owner(url)
+  assert.equal(w.calls, 2)
+  assert.deepEqual(w.evaluations.map((e: any) => e.status).sort(), ['failed', 'ok'])
+  await owner(url + 'change', { cmd, intent: uid() })
+  const project = f.store.read(id)
+  assert.equal(project.candidates[0].advice?.length, 0)
+  assert.equal(project.candidates[1].advice?.length, 1)
+  assert.equal(project.candidates[1].advice?.[0].label, 'contradiction')
+  assert.equal(f.store.read(id).branches[0].versions.length, 1)
+  assert.equal(f.store.read(id).releases.length, 0)
+})

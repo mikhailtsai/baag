@@ -1,0 +1,26 @@
+services:
+  studio:
+    environment:
+      NLI_URL: http://decision:8090
+    depends_on:
+      decision:
+        condition: service_healthy
+    networks: [default, models]
+  decision:
+    init: true
+    image: baag-decision:local
+    build: ./decision
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    networks: [models]
+    healthcheck:
+      test: ["CMD", "python", "-B", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=2)"]
+      interval: 20s
+      timeout: 5s
+      start_period: 10s
+      start_interval: 1s
+networks:
+  models:
+    internal: true

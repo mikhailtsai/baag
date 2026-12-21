@@ -1,0 +1,31 @@
+name: baag-local
+services:
+  studio:
+    build: .
+    ports:
+      - "127.0.0.1:${BAAG_PORT:-7410}:7410"
+    environment:
+      BAAG_ORIGIN: http://localhost:${BAAG_PORT:-7410}
+      BAAG_LOCAL_PASSWORD: "${BAAG_LOCAL_PASSWORD:-0}"
+      MODEL_CALL_LIMIT: "${MODEL_CALL_LIMIT:-0}"
+      GOOGLE_CLOUD_PROJECT: ${GOOGLE_CLOUD_PROJECT:-}
+      GOOGLE_ACCESS_TOKEN: ${GOOGLE_ACCESS_TOKEN:-}
+      JEV_MODEL: ${JEV_MODEL:-}
+      JEV_API_KEY: ${JEV_API_KEY:-}
+      LLM_URL: ${LLM_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+    volumes:
+      - data:/app/.data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get({host:'127.0.0.1',port:7410,path:'/api/health',headers:{host:new URL(process.env.BAAG_ORIGIN).host}}, r=>process.exit(r.statusCode===200?0:1))"]
+      interval: 15s
+      timeout: 4s
+      start_period: 5s
+      start_interval: 1s
+volumes:
+  data:
