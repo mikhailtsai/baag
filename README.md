@@ -6,6 +6,8 @@ BAAG — проект открытой платформы, где владеле
 
 ## Как это выглядит для владельца
 
+[С одной фразы о выдаче вещи](docs/specification/workspace.md) можно начать описание мастерской. В примере редактор помогает найти случай, когда вещь уже передали клиенту, а другой мастер об этом ещё не знает.
+
 Студия разрешает вернуть посещение, если до занятия осталось хотя бы два часа вместо прежних двенадцати. Анна записалась вчера. Что будет, если она откроет карточку ровно за два часа, а подтвердит отмену минутой позже?
 
 [Пример от идеи до утверждения](docs/specification/example.md) показывает, как этот вопрос меняет описание продукта. [Продолжение до рабочей среды](docs/delivery/walkthrough.md) показывает, что увидит владелец, если проверка в браузере возможна, а выпустить изменение пока некому.
@@ -29,7 +31,8 @@ BAAG — проект открытой платформы, где владеле
 | Область | Документы |
 | --- | --- |
 | BAAG как пример | [Карта графа](docs/model/README.md) · [Типы и связи](docs/model/metamodel.md) · [От правила до проверки](docs/model/coverage.md) · [Первое изменение](docs/specification/baag.md) |
-| Смысл и структура | [Редактор](docs/specification/authoring.md) · [Граф продукта](docs/specification/graph.md) |
+| Смысл и структура | [Редактор](docs/specification/authoring.md) · [Граф продукта](docs/specification/graph.md) · [Поля и связи](docs/specification/semantics.md) |
+| Совместная работа | [Параллельные изменения](docs/specification/collaboration.md) · [Проверка условий](docs/specification/validation.md) · [Пример отчёта](docs/specification/studio-check.md) · [Приёмка редактора](docs/quality/authoring.md) |
 | Решение владельца | [Ветки, кандидаты и откат](docs/specification/releases.md) · [Проверки и презентация](docs/specification/review.md) |
 | Автоматизация | [Оркестратор](docs/delivery/orchestration.md) · [Раннеры](docs/delivery/runners.md) · [Поставка и восстановление](docs/delivery/production.md) |
 | Общие правила | [Доступ, MCP и секреты](docs/platform/access.md) · [Системные контракты](docs/platform/contracts.md) · [Установка, облако и перенос](docs/platform/distribution.md) |
