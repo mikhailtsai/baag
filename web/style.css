@@ -1151,7 +1151,7 @@ form .bands input:last-of-type {
   .tabs button svg:has(+ span) {
     display: none;
   }
-  .tabs button:not([title='Сравнение']) svg {
+  .tabs button:not([data-compare]) svg {
     display: none;
   }
   .tools .btn {

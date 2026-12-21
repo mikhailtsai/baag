@@ -90,6 +90,11 @@ export const nodeSchema = z
     context: z.string().max(80).default(''),
     source: z.string().max(800).default(''),
     table: tableSchema.optional(),
+    choices: z
+      .array(z.object({ label: title, outcome: z.string().trim().min(1).max(800), source: id }).strict())
+      .min(2)
+      .max(8)
+      .optional(),
     assertions: z.array(assertion).min(1).max(64).optional(),
     sample: z.object({ rule: id, input: z.number(), expected: title }).strict().optional(),
   })
@@ -252,7 +257,7 @@ function checkBands(rows: Band[]) {
 }
 // Each assertion addresses a literal cell in a Markdown decision table. Only
 // plain text and code are accepted as labels. We never interpret the prose.
-function indexCells(text: string) {
+export function indexCells(text: string) {
   const values = new Map<string, string[]>()
   function literal(cell: { tokens: { type: string; text?: string }[] }) {
     const [t] = cell.tokens
@@ -322,6 +327,14 @@ export function validate(g: Graph): Issue[] {
   )
   for (const n of g) {
     const issue = (message: string, other?: string) => issues.push({ id: n.id, message, other })
+    if (n.choices) {
+      if (n.kind !== 'example') issue('Действия сценария доступны только для примера')
+      if (new Set(n.choices.map((c) => c.label)).size !== n.choices.length)
+        issue('Повторяется действие сценария')
+      for (const c of n.choices)
+        if (!index.has(c.source) || !n.links.some((l) => l.type === 'tests' && l.to === c.source))
+          issue('Свяжите действие сценария с проверяемым правилом или шагом', c.source)
+    }
     if (!n.text.trim()) issue('Описание не заполнено')
     if (n.kind === 'term') {
       const name = JSON.stringify(

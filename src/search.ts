@@ -12,6 +12,8 @@ export function lookup(g: Graph, q: string, kind: Kind | '') {
         [
           title,
           labels[n.kind],
+          n.kind,
+          ...(n.choices ?? []).map((c) => c.label + ' ' + c.outcome),
           n.context,
           n.text,
           ...(n.notes ?? []).map((x) => x.title + ' ' + x.text),

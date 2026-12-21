@@ -30,7 +30,7 @@ export function approved(dir: string) {
 function literal(value: string) {
   return value
     .split(/\r\n?|\n/)
-    .map((s) => '    ' + s)
+    .map((s) => (s.trimEnd() ? '    ' + s.trimEnd() : ''))
     .join('\n')
 }
 export function releaseDocument(a: Artifact) {
@@ -50,7 +50,6 @@ export function releaseDocument(a: Artifact) {
         n.links
           .map(
             (l) =>
-              '- ' +
               relations[l.type] +
               ' [' +
               l.to +
@@ -60,11 +59,17 @@ export function releaseDocument(a: Artifact) {
               (pos.get(l.to)! + 1) +
               ')',
           )
-          .join('\n'),
+          .join(' · '),
       )
-    if (n.sample || n.table || n.assertions)
+    if (n.sample || n.table || n.assertions || n.choices)
       out.push(
-        literal(JSON.stringify({ table: n.table, sample: n.sample, assertions: n.assertions }, null, 2)),
+        literal(
+          JSON.stringify(
+            { table: n.table, sample: n.sample, assertions: n.assertions, choices: n.choices },
+            null,
+            2,
+          ),
+        ),
       )
     for (const section of n.notes ?? [])
       out.push(literal(section.title + '\n' + section.text + '\n' + section.source))

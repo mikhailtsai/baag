@@ -1,12 +1,14 @@
 # BAAG — Business as a Graph
 
-BAAG — проект открытой платформы, где владелец и команда описывают бизнес в виде графа. Они связывают правила, процессы, данные и экраны, разбирают исключения и решают, какие изменения принять. После личного утверждения релиза владельцем платформа сможет составить план, распределить работу между раннерами и проверить результат в рабочей среде.
+[Русская версия](README.ru.md) · [Approved specification R1](spec/approved/README.md) · [Product tours](docs/tours.md) · [Apache 2.0](LICENSE)
 
-**В локальном редакторе можно изучать и менять спецификацию самой BAAG.** В графе связаны все девять областей продукта, от прав участников до поставки и эксплуатации. В собственной копии можно подготовить ветку, проверить кандидата и лично выпустить версию спецификации. Планирование, раннеры и облачная услуга остаются в [проекте v1](docs/readiness.md). Полная [приёмка 56 сценариев](docs/quality/scope.md) впереди.
+BAAG is a local, open-source specification editor. Describe a business as connected goals, processes, people, screens, rules, and examples. Your team or an MCP agent can work on branches. The project owner reviews changes and personally approves a release in the browser.
 
-## Запуск на своём компьютере
+**Try a decision before accepting it.** A studio refunds a class credit for cancellations at least two hours before class. Change 120 minutes to 119, see the outcome, and inspect the interval that produced it. Ask your team a question or request a change while the scenario is open.
 
-Нужны Git и Docker с Compose. Команды ниже берут ветку локальной реализации. На компьютере не нужны Node.js, Python, учётная запись облака BAAG или платные ключи.
+## Run locally
+
+Install Git and Docker with Compose. Run the following commands from a terminal.
 
 ```sh
 git clone --branch codex/local-studio https://github.com/mikhailtsai/baag.git
@@ -14,58 +16,22 @@ cd baag
 docker compose up -d --build --wait
 ```
 
-1. Откройте [первую настройку MCP](http://localhost:7410/?setup=mcp). Создайте владельца и проект. Для своей идеи оставьте пустую ветку, для работы над платформой выберите «BAAG · вся спецификация платформы».
-2. На странице «Подключения» выберите клиент, создайте токен и скопируйте шаблон. [Настройка Codex, Claude Code и OpenCode](docs/mcp.md) включает первое сообщение агенту и проверку связи.
-3. Поручите агенту подготовить изменения и прислать ссылку на кандидата. Проверьте последствия на сайте. Для выпуска привяжите личный ключ в «Настройках». Утверждать релиз может только владелец в браузере.
+1. Open the [studio example](http://localhost:7410/?example=studio&lang=en#view=tour) or the [BAAG walkthrough](http://localhost:7410/?example=baag&lang=en#view=tour). Public examples need no account. Choices in a scenario have no operational effects.
+2. Go to [first setup](http://localhost:7410/?setup=mcp). The first user on an empty installation becomes its administrator. Choose an empty project, an example, or an imported graph. Keep this local installation on loopback.
+3. Choose the project language. The language selector in the sidebar controls only your interface. English is the default and fallback. Russian is available throughout the editor. The original BAAG R1 graph is in Russian.
+4. Connect your client under **Connections → MCP agent**. Store the token privately. Ask the agent to call `versions`, review the current specification, and propose a change on a branch. You can also edit in the browser. Paid models are optional.
+5. Use **Scenarios** to try the requirements. Check the candidate overview and complete comparison. Only the owner can approve, with a personal passkey. Approval freezes the specification and closes included branches.
 
-Владельцу установки доступны [подключения моделей](http://localhost:7410/?setup=models). Подключите провайдеров и отдельно назначьте модели для смысловых проверок, черновиков текста и анализа изображений. [Инструкция по настройке и лимитам](docs/local.md#необязательные-внешние-подключения).
+The current build supports specification editing and review. The approved requirements also cover future planning, runners, deployment, and hosted service. Releasing a specification here does not start those services.
 
-Без регистрации можно [открыть граф BAAG](http://localhost:7410/?example=baag#view=map) и [посмотреть презентацию первого кандидата](http://localhost:7410/?example=baag&review=1). [Установка и обслуживание](docs/local.md) охватывают подключение моделей, резервирование, обновление и тестирование. [Путь владельца](docs/platform/setup.md) описывает границы администрирования и будущие раннеры. [Роль моделей](docs/specification/models.md) объясняет, когда нужен точный расчёт, сравнение смысла или предложение от LLM.
+## Development
 
-## Как это выглядит для владельца
+The editor serves the latest [approved graph](spec/approved/README.md). Working documents in [docs](docs/) can evolve separately. [Product tours and languages](docs/tours.md) explains scenario data, MCP feedback, and localization. Detailed [installation](docs/local.md), [MCP setup](docs/mcp.md), [architecture](docs/architecture.md), and [acceptance criteria](docs/quality/acceptance.md) are currently in Russian.
 
-[Как читать обзор кандидата и подготовить его через MCP](docs/candidate-guide.md) — пример, границы решения и проверка требований.
+For local development use Node.js 24.10 or newer, run `npm ci`, then `npm run build` and `npm test`. The Docker browser suite uses an isolated test database and bundled Chromium.
 
-[Как попробовать изменение до выпуска](docs/specification/preview.md) описывает предложенный цикл согласования интерфейсов, дизайна и поведения агента. Интерактивные прототипы пока входят в целевую спецификацию.
+```sh
+docker compose -p baag-test -f compose.test.yaml run --rm --build test
+```
 
-[С одной фразы о выдаче вещи](docs/specification/workspace.md) можно начать описание мастерской. В примере редактор помогает найти случай, когда вещь уже передали клиенту, а другой мастер об этом ещё не знает.
-
-Студия разрешает вернуть посещение, если до занятия осталось хотя бы два часа вместо прежних двенадцати. Анна записалась вчера. Что будет, если она откроет карточку ровно за два часа, а подтвердит отмену минутой позже?
-
-[Пример от идеи до утверждения](docs/specification/example.md) показывает, как этот вопрос меняет описание продукта. [Продолжение до рабочей среды](docs/delivery/walkthrough.md) показывает, что увидит владелец, если проверка в браузере возможна, а выпустить изменение пока некому.
-
-**[Презентация BAAG для владельца](docs/model/overview.md)** показывает весь путь от одной бизнес-идеи до решения о выпуске. В [собственном графе BAAG](docs/model/README.md) можно открыть [разбор одного выпуска](docs/model/release.md) или посмотреть, как [две ветки могут противоречить друг другу](docs/model/rehearsals.md). Предложения ещё не утверждены.
-
-## Как устроена платформа
-
-Начните с [карты доменов](docs/architecture.md). **Релиз спецификации** фиксирует целевое поведение. **Поставка** устанавливает результат в выбранную среду. **Подтверждение** показывает, какие требования там действительно выполняются.
-
-| Этап | Что делает команда | Что берёт на себя платформа |
-| --- | --- | --- |
-| Ведение спецификации | Редактирует ветки вручную или через ИИ. Владелец рассматривает презентацию и лично утверждает выпуск в веб-интерфейсе | Связывает правила, процессы, данные, экраны и примеры. Проверяет состав, объясняет изменения, сохраняет историю и позволяет восстановить прежнюю версию |
-| Планирование | Отвечает через спецификацию, если обнаружено недостающее бизнес-решение | Сравнивает цель с предыдущим релизом и фактическим состоянием, составляет и независимо проверяет план |
-| Исполнение | Видит результат, ограничения и причины ожидания | Подбирает допущенные машины, резервирует ресурсы, проверяет результаты и доводит их до разрешённой среды |
-
-Можно остановиться на первом этапе. Без подключений, доступа к production и оплачиваемого ИИ доступен полный ручной цикл работы со спецификацией. При автоматизации заранее определён предел полномочий и расходов.
-
-## Оглавление
-
-| Область | Документы |
-| --- | --- |
-| BAAG как пример | [Карта графа](docs/model/README.md) · [Типы и связи](docs/model/metamodel.md) · [От правила до проверки](docs/model/coverage.md) · [Первое изменение](docs/specification/baag.md) |
-| Смысл и структура | [Редактор](docs/specification/authoring.md) · [Граф продукта](docs/specification/graph.md) · [Поля и связи](docs/specification/semantics.md) |
-| Совместная работа | [Параллельные изменения](docs/specification/collaboration.md) · [Проверка условий](docs/specification/validation.md) · [Пример отчёта](docs/specification/studio-check.md) · [Приёмка редактора](docs/quality/authoring.md) |
-| Решение владельца | [Ветки, кандидаты и откат](docs/specification/releases.md) · [Проверки и презентация](docs/specification/review.md) |
-| Помощь ИИ | [Решения, генерация и ручная проверка](docs/specification/models.md) · [Локальный запуск и доступ](docs/local.md) |
-| Автоматизация | [Оркестратор](docs/delivery/orchestration.md) · [Раннеры](docs/delivery/runners.md) · [Поставка и восстановление](docs/delivery/production.md) |
-| Общие правила | [Доступ, MCP и секреты](docs/platform/access.md) · [Системные контракты](docs/platform/contracts.md) · [Установка, облако и перенос](docs/platform/distribution.md) |
-| Приёмка | [Матрица сценариев](docs/quality/acceptance.md) · [План проверки в Docker](docs/quality/docker.md) · [Итоги раундов проверки](docs/quality/review.md) |
-| Обоснование | [Решения и допущения](docs/decisions.md) · [Исследование и источники](docs/research.md) |
-
-## Как читать требования
-
-Сначала действуют исходные требования [карты доменов](docs/architecture.md), затем подробные правила в тематических разделах. Буквенно-цифровые обозначения связывают их с матрицей приёмки. Примеры иллюстрируют правила, исследования объясняют выбор. При изменении требования обновляются связанные сценарии, пример и основание решения.
-
-## Лицензия
-
-BAAG, включая спецификацию в этом репозитории, распространяется на условиях [Apache License 2.0](LICENSE).
+The code and specification are distributed under the [Apache License 2.0](LICENSE).

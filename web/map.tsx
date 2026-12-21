@@ -1,8 +1,10 @@
+import { msg } from './i18n.ts'
 import { Atlas } from './atlas.tsx'
 import { largeGraph } from './library.tsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Minus, Plus, Scan, Focus } from 'lucide-react'
-import { type Graph, relations } from '../src/graph.ts'
+import { type Graph } from '../src/graph.ts'
+import { relations } from './terms.ts'
 import { Tag } from './ui.tsx'
 
 type Point = { x: number; y: number }
@@ -227,17 +229,17 @@ function Canvas({
         ))}
       </div>
       <div className="zoom">
-        <button aria-label="Уменьшить" onClick={() => zoom(view.k / 1.2)}>
+        <button aria-label={msg('Zoom out')} onClick={() => zoom(view.k / 1.2)}>
           <Minus />
         </button>
         <button onClick={() => zoom(fitScale)}>{Math.round(view.k * 100)}%</button>
-        <button aria-label="Увеличить" onClick={() => zoom(view.k * 1.2)}>
+        <button aria-label={msg('Zoom in')} onClick={() => zoom(view.k * 1.2)}>
           <Plus />
         </button>
-        <button aria-label="Вместить" onClick={fit}>
+        <button aria-label={msg('Fit to view')} onClick={fit}>
           <Scan />
         </button>
-        <button aria-label="В центре" disabled={!selected} onClick={() => toCenter(selected)}>
+        <button aria-label={msg('Center')} disabled={!selected} onClick={() => toCenter(selected)}>
           <Focus />
         </button>
       </div>

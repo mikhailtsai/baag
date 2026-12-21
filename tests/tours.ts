@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict'
+import type { Browser } from 'playwright-core'
+import { fixture } from './fixture.ts'
+import { apply, publish, ref } from '../src/workflow.ts'
+import { uid } from '../src/graph.ts'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+
+export async function tours(browser: Browser) {
+  const f = await fixture()
+  const page = await browser.newPage({ viewport: { width: 1330, height: 880 }, locale: 'en-US' })
+  const client = new Client({ name: 'BAAG scenario test', version: '1' })
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.setDefaultTimeout(5800)
+  const click = async (name: string) => page.getByRole('button', { name, exact: true }).click()
+  const shot = async (name: string) => page.screenshot({ path: 'test-results/' + name + '.png' })
+  const has = async (name: string) => page.getByText(name, { exact: true }).first().waitFor()
+  const fits = async () =>
+    assert.ok(await page.locator('.tour').evaluate((el) => el.scrollWidth <= el.clientWidth))
+  try {
+    await page.goto(f.origin + '/?example=baag')
+    await has('Public catalog')
+    await has('R1 · BAAG')
+    await click('Try scenarios')
+    await has('Who can approve the release?')
+    await page.getByRole('button', { name: /MCP agent/ }).click()
+    await has('Cannot approve')
+    await page.evaluate(() => document.fonts.ready)
+    await shot('tour-en')
+    await page.getByRole('button', { name: /Owner/ }).click()
+    await has('Can approve in the browser')
+    await click('Next scenario')
+    await page.getByRole('button', { name: /Included branch/ }).click()
+    await has('The candidate is out of date. Assemble a new one and review it again.')
+    await click('Next scenario')
+    await has('Planned')
+    await page.getByRole('button', { name: /One session/ }).click()
+    assert.equal(await page.getByText('Approve release').count(), 0)
+    await page.getByLabel('Interface language').selectOption('ru')
+    await has('Кто может утвердить релиз?')
+    await page.getByRole('button', { name: /Агент через MCP/ }).click()
+    await has('Утверждение недоступно')
+    await shot('tour-ru')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await fits()
+    await shot('tour-phone')
+    await page.goto(f.origin + '/?example=studio#view=tour')
+    await has('Вернуть посещение')
+    await click('119 мин')
+    await has('Без возврата')
+    await page.getByLabel('Входное значение').fill('120')
+    await has('Вернуть посещение')
+    await fits()
+    await shot('tour-number')
+    await page.setViewportSize({ width: 1330, height: 880 })
+    await page.goto(f.origin + '/?example=studio&lang=en#view=tour')
+    await click('119 min')
+    await has('No refund')
+    await click('Get started')
+    await page.getByLabel('Username').fill('demo-local')
+    await page.getByLabel('Password', { exact: true }).fill(uid())
+    await page.getByLabel('Project name', { exact: true }).fill('My studio')
+    await page.getByLabel('Project language', { exact: true }).selectOption('ru')
+    await click('Create project')
+    await page.locator('.node.selected').waitFor()
+    const project = new URL(page.url()).searchParams.get('project')!
+    const p = f.store.read(project)
+    assert.equal(p.language, 'ru')
+    const actor = { name: 'demo-local', user: 'demo', channel: 'web', role: 'owner' } as const
+    apply(p, { op: 'build', branches: [ref(p.branches[0])], base: 0, name: 'Studio R1' }, actor)
+    publish(p, p.candidates[0], actor, uid(), Date.now())
+    f.store.save(p)
+    await page.goto(f.origin + '/?project=' + project + '#view=tour')
+    await has('Вернуть посещение')
+    await click('119 мин')
+    await click('Ask a question')
+    await page.locator('.tourDiscuss textarea').fill('What happens at 119?')
+    await click('Send question')
+    await has('Awaiting reply')
+    await shot('tour-owner')
+    await click('Connections')
+    const pending = page.waitForResponse((r) => r.url().endsWith('/connect'))
+    await click('Create token')
+    const { token } = await (await pending).json()
+    await click('I saved the token')
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(f.origin + '/mcp'), {
+        requestInit: { headers: { authorization: 'Bearer ' + token } },
+      }),
+    )
+    async function call(name: string, args: Record<string, unknown> = {}) {
+      const r = await client.callTool({ name, arguments: args })
+      assert.ok(!r.isError)
+      return JSON.parse((r.content as { text: string }[])[0].text)
+    }
+    const v = await call('versions')
+    assert.equal(v.language, 'ru')
+    assert.equal(v.pendingQuestions.length, 1)
+    const review = await call('review', { candidate: v.pendingQuestions[0].at.id })
+    const question = review.discussions.items[0]
+    assert.equal(question.item, 'refund')
+    assert.equal(question.selection, '119 мин')
+    await call('prepare', {
+      intent: uid(),
+      change: { op: 'reply', discussion: question.id, body: 'Посещение списывается.' },
+    })
+    assert.equal((await call('versions')).pendingQuestions.length, 0)
+    await page.goto(f.origin + '/?project=' + project + '#view=tour')
+    await page.getByText('Посещение списывается.', { exact: false }).first().waitFor()
+    await click('Request a change')
+    await page.locator('.tourDiscuss textarea').fill('Изменить границу до 90 минут')
+    await shot('tour-change')
+    await click('Create branch and request change')
+    await page.getByText('Изменить границу до 90 минут', { exact: false }).first().waitFor()
+    const updated = f.store.read(project)
+    assert.equal(updated.branches.length, 2)
+    assert.deepEqual(updated.candidates, p.candidates)
+    assert.equal(updated.branches[1].versions.at(-1)!.questions.length, 1)
+    const requests = await call('versions')
+    assert.equal(requests.changeRequests[0].branch, updated.branches[1].id)
+    const branch = ref(updated.branches[1])
+    const change = await call('prepare', {
+      intent: uid(),
+      change: {
+        op: 'patch',
+        branch,
+        item: 'boundary',
+        note: 'Два действия',
+        fields: {
+          choices: [
+            { label: 'Перенести', outcome: 'Место остаётся занятым', source: 'refund' },
+            { label: 'Отменить', outcome: 'Можно вернуть посещение', source: 'refund' },
+          ],
+        },
+      },
+    })
+    await page.goto(change.url + '#view=tour')
+    await page.getByRole('button', { name: /Перенести/ }).click()
+    await has('Место остаётся занятым')
+    await page.getByRole('button', { name: /Отменить/ }).click()
+    await has('Можно вернуть посещение')
+    await page.getByText('Why this result?').click()
+    await page.getByText('Open source item', { exact: false }).waitFor()
+    assert.deepEqual(errors, [])
+    console.log(
+      'OK: EN/RU tours, responsive simulation, owner to MCP reply, request from a frozen release',
+    )
+  } catch (e) {
+    await shot('tour-failure')
+    throw e
+  } finally {
+    await client.close()
+    await page.close()
+    f.close()
+  }
+}

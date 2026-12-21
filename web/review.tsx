@@ -1,3 +1,6 @@
+import { systemText } from './locales/system.ts'
+import { changeKind } from './terms.ts'
+import { msg, locale } from './i18n.ts'
 import { Brief, Expectations, Processes } from './brief.tsx'
 import { reviewBase, summary } from '../src/review.ts'
 import { useMemo, useState } from 'react'
@@ -19,7 +22,8 @@ import {
   Undo2,
   History,
 } from 'lucide-react'
-import { type Graph, type Issue, relations, diff, impact, uid } from '../src/graph.ts'
+import { type Graph, type Issue, diff, impact, uid } from '../src/graph.ts'
+import { relations } from './terms.ts'
 import { type Candidate, type Project, type Release, releaseGraph } from '../src/workflow.ts'
 import { api, when, words, type Me } from './api.ts'
 import { Dialog, Message, Tag } from './ui.tsx'
@@ -29,7 +33,9 @@ export function Checks({ issues, g, pick }: { issues: Issue[]; g: Graph; pick: (
     <div className="stack">
       <div className={'notice ' + (issues.length ? 'warning' : 'success')}>
         {issues.length ? <AlertTriangle /> : <CheckCircle2 />}
-        {issues.length ? 'Нужно исправить: ' + issues.length : 'Структура и формальные примеры проверены'}
+        {issues.length
+          ? msg('Issues to fix ·') + ' ' + issues.length
+          : msg('Structure and formal examples checked')}
       </div>
       {issues.map((e, i) => {
         const n = g.find((n) => n.id === e.id)
@@ -37,15 +43,16 @@ export function Checks({ issues, g, pick }: { issues: Issue[]; g: Graph; pick: (
           <button key={i} type="button" onClick={() => n && pick(n.id)} className="issue">
             <span>
               {n && <b>{n.title}</b>}
-              {e.message}
+              {systemText(e.message)}
             </span>
             {n && <ChevronRight />}
           </button>
         )
       })}
       <small>
-        Проверка не доказывает полноту описания. Условия в свободном тексте и исключения нужно прочитать
-        отдельно.
+        {msg(
+          'These checks cannot establish completeness. Review free-text conditions and exceptions separately.',
+        )}{' '}
       </small>
     </div>
   )
@@ -62,12 +69,14 @@ export function Changes({ before, after }: { before: Graph; after: Graph }) {
     : changes
   return (
     <div className="stack">
-      <h3>Изменения · {changes.length}</h3>
-      {!changes.length && <p>Нет отличий от исходного снимка.</p>}
+      <h3>
+        {msg('Changes ·')} {changes.length}
+      </h3>
+      {!changes.length && <p>{msg('No differences from the original snapshot.')}</p>}
       {changes.length > 20 && (
         <input
-          aria-label="Найти изменение"
-          placeholder="Код или название изменения"
+          aria-label={msg('Find change')}
+          placeholder={msg('Change ID or title')}
           value={q}
           onChange={(e) => {
             search(e.target.value)
@@ -75,14 +84,14 @@ export function Changes({ before, after }: { before: Graph; after: Graph }) {
           }}
         />
       )}
-      {q && !filtered.length && <p>Нет подходящих изменений</p>}
+      {q && !filtered.length && <p>{msg('No matching changes')}</p>}
       {filtered.slice(0, limit).map((c) => (
         <details key={c.id}>
           <summary>
             <Tag kind={(c.to ?? c.from)!.kind} iconOnly />
             {c.id.length < 16 && <small>{c.id}</small>}
             {(c.to ?? c.from)!.title}
-            <small>{c.kind}</small>
+            <small>{changeKind(c.kind)}</small>
           </summary>
           {[
             { item: c.from, graph: before },
@@ -91,7 +100,7 @@ export function Changes({ before, after }: { before: Graph; after: Graph }) {
             n ? (
               <div key={i} className={'delta ' + (i ? 'after' : 'before')}>
                 <b>
-                  {i ? 'Станет' : 'Было'} · {n.title}
+                  {i ? msg('After') : msg('Before')} · {n.title}
                 </b>
                 <div>{n.text}</div>
                 {n.notes?.map((note, j) => (
@@ -102,7 +111,11 @@ export function Changes({ before, after }: { before: Graph; after: Graph }) {
                   </details>
                 ))}
                 <Expectations item={n} />
-                {n.context && <div>Контекст · {n.context}</div>}
+                {n.context && (
+                  <div>
+                    {msg('Context ·')} {n.context}
+                  </div>
+                )}
                 {n.links.map((l, j) => (
                   <div key={j}>
                     {relations[l.type]} → {graph.find((v) => v.id === l.to)?.title ?? l.to}
@@ -132,7 +145,7 @@ export function Changes({ before, after }: { before: Graph; after: Graph }) {
       ))}
       {limit < filtered.length && (
         <button className="btn" onClick={() => more(limit + 20)}>
-          Показать ещё · осталось {filtered.length - limit}
+          {msg('Show more · remaining')} {filtered.length - limit}
         </button>
       )}
       {(['before', 'after'] as const).map(
@@ -140,7 +153,8 @@ export function Changes({ before, after }: { before: Graph; after: Graph }) {
           paths[key].length > 0 && (
             <details className="callout stack paths" key={key} open={paths[key].length < 12}>
               <summary>
-                {i ? 'Зависимости в новой версии' : 'Зависимости в основе'} · {paths[key].length}
+                {i ? msg('Dependencies in the new version') : msg('Dependencies in the base')} ·{' '}
+                {paths[key].length}
               </summary>
               {paths[key].map((p) => (
                 <small key={p.join('/')}>
@@ -215,7 +229,7 @@ export function ReleaseDialog({
     }
   }
   return (
-    <Dialog title="Подтверждение выпуска" close={close}>
+    <Dialog title={msg('Confirm release')} close={close}>
       <form
         onSubmit={(e) => {
           e.preventDefault()
@@ -227,29 +241,39 @@ export function ReleaseDialog({
         </h3>
         <strong>{c.name}</strong>
         <div className="callout stack">
-          {c.base ? 'R' + c.base + ' → R' + (c.base + 1) : 'Первая версия R1'} · Проверка №{c.review}
+          {c.base ? 'R' + c.base + ' → R' + (c.base + 1) : msg('First release R1')} {msg('· Review #')}
+          {c.review}
           <span>
-            Вы утверждаете всю спецификацию · {words(c.graph.length, 'элемент', 'элемента', 'элементов')}
+            {msg('You are approving the full specification ·')}{' '}
+            {words(c.graph.length, msg('item'), msg('items'), msg('items|many'))}
           </span>
           {c.refs.map((r) => (
             <small key={r.id}>
-              Ветка «{p.branches.find((b) => b.id === r.id)?.name}» · версия {r.rev}
+              {msg('Branch «')}
+              {p.branches.find((b) => b.id === r.id)?.name}
+              {msg('» · version')} {r.rev}
             </small>
           ))}
           <small>
-            Сохранится новая версия. Включённые ветки закроются. Заданий, внешней поставки и расходов нет.
+            {msg(
+              'BAAG will save a new version and close the included branches. No tasks, external delivery, or charges.',
+            )}{' '}
           </small>
         </div>
         {uncertain ? (
-          <p>Результат нужно сверить по тому же намерению. Нового выпуска при сверке не будет.</p>
+          <p>
+            {msg('Check the outcome of the same request. Checking will never issue another release.')}
+          </p>
         ) : proof ? (
           <>
-            <small>Подтвердите до {new Date(proof.expires).toLocaleTimeString('ru-RU')}.</small>
+            <small>
+              {msg('Confirm by')} {new Date(proof.expires).toLocaleTimeString(locale)}.
+            </small>
             {proof.options ? (
-              <p>Подтвердите решение своим ключом доступа.</p>
+              <p>{msg('Confirm with your passkey.')}</p>
             ) : (
               <label>
-                Пароль владельца · локальная проверка
+                {msg('Owner password · local test')}{' '}
                 <input
                   autoFocus
                   required
@@ -263,27 +287,31 @@ export function ReleaseDialog({
           </>
         ) : (
           <label className="check">
-            <input type="checkbox" required /> Я понимаю состав и последствия выпуска и принимаю эти
-            требования
+            <input type="checkbox" required />{' '}
+            {msg(
+              'I understand the scope and consequences of this release and accept these requirements',
+            )}{' '}
           </label>
         )}
         <Message error={error} />
         <footer>
           <button type="button" className="btn" disabled={busy} onClick={close}>
-            Отмена
+            {msg('Cancel')}{' '}
           </button>
           <button className="btn primary" disabled={busy}>
             <LockKeyhole />
             {uncertain
-              ? 'Проверить статус'
+              ? msg('Check status')
               : proof
-                ? 'Выпустить R' + (c.base + 1)
-                : 'Запросить подтверждение'}
+                ? msg('Release R') + (c.base + 1)
+                : msg('Request confirmation')}
           </button>
         </footer>
         {!me.user?.passkey && (
           <small>
-            На этом стенде действует подтверждение паролем. В настройках можно привязать ключ WebAuthn.
+            {msg(
+              'This instance allows password confirmation. You can link a WebAuthn passkey in settings.',
+            )}{' '}
           </small>
         )}
       </form>
@@ -291,6 +319,7 @@ export function ReleaseDialog({
   )
 }
 export function Report({
+  onTour,
   preview,
   c,
   p,
@@ -312,6 +341,7 @@ export function Report({
   recheck: () => void
   publish: () => void
   preview: boolean
+  onTour: () => void
   exportRelease: () => void
   copy: () => void
 }) {
@@ -326,84 +356,103 @@ export function Report({
   const unchecked = coverage.examples - coverage.formal
   const target = 'R' + (c.published ?? c.base + 1)
   const active = !preview && !c.published && !c.stale && !c.rejection
-  const size = words(c.graph.length, 'элемент', 'элемента', 'элементов')
-  const changed = words(changes.length, 'правка', 'правки', 'правок')
+  const size = words(c.graph.length, msg('item'), msg('items'), msg('items|many'))
+  const changed = words(changes.length, msg('edit'), msg('edits'), msg('edits|many'))
   const release = c.published ? p.releases[c.published - 1] : undefined
   return (
     <div className="document decision">
       <header className="reviewHeading">
         <div className="spread">
-          {preview ? <span className="pill">Предпросмотр кандидата</span> : <small>{when(c.time)}</small>}
+          {preview ? (
+            <span className="pill">{msg('Candidate preview')}</span>
+          ) : (
+            <small>{when(c.time)}</small>
+          )}
           <button className="subtle" onClick={copy}>
             <Copy />
-            Скопировать ссылку
+            {msg('Copy link')}{' '}
           </button>
         </div>
         <h1>
           {release
-            ? 'Спецификация ' + target
+            ? msg('Specification|title') + ' ' + target
             : !c.base
-              ? 'Первая спецификация проекта «' + p.name + '»'
-              : 'Обновление спецификации «' + p.name + '»'}
+              ? msg('First specification for «') + p.name + '»'
+              : msg('Specification update for «') + p.name + '»'}
         </h1>
         <p className="candidateName">{c.name}</p>
+        {!!c.graph.length && (
+          <button className="btn primary tryTour" onClick={onTour}>
+            {msg('Try scenarios')}
+            <ArrowRight />
+          </button>
+        )}
       </header>
       <section className="decisionScope">
         <FileCheck2 />
         <div>
           <strong>
             {release
-              ? 'Выпущена вся версия'
+              ? msg('Full version released')
               : preview
-                ? 'Пример первого выпуска'
+                ? msg('Sample first release')
                 : c.stale || c.rejection
-                  ? 'Состав этого кандидата'
-                  : 'Что вы утверждаете'}
+                  ? msg('Scope of this candidate')
+                  : msg('What you are approving')}
           </strong>
           <p>
             {!c.base ? (
               <>
-                Вся первая версия требований · <b>{size}</b>.{' '}
+                {msg('Complete first version of the requirements ·')} <b>{size}</b>.{' '}
               </>
             ) : (
               <>
-                Все требования {target} на основе R{c.base} · <b>{size}</b>.{' '}
+                {msg('All requirements')} {target} {msg('based on R')}
+                {c.base} · <b>{size}</b>.{' '}
               </>
             )}
             {base.imported && changes.length > 0 && (
               <>
                 {report.counts.modified === changes.length ? (
                   <>
-                    Из них после загрузки изменили <b>{changes.length}</b>.{' '}
+                    {msg('Edited since import')} <b>{changes.length}</b>.{' '}
                   </>
                 ) : (
                   <>
-                    Правок после загрузки · <b>{changes.length}</b>.{' '}
+                    {msg('Edits since import ·')} <b>{changes.length}</b>.{' '}
                   </>
                 )}
               </>
             )}
             {!!c.base && (
               <>
-                Изменений по сравнению с R{c.base} · {changes.length}.{' '}
+                {msg('Changes since R|count')}
+                {c.base} · {changes.length}.{' '}
               </>
             )}
-            Решение касается и будущих функций, если они описаны в версии. Оно не запускает разработку и
-            публикацию кода.
+            {msg(
+              'The decision includes any future features described in this version. It does not start development or publish code.',
+            )}{' '}
           </p>
         </div>
       </section>
       {preview && (
         <div className="callout stack">
-          <p>Это пример из открытого репозитория. В рабочую базу ничего не записано.</p>
+          <p>{msg('This is a public repository example. Nothing has been saved to your workspace.')}</p>
           <a className="subtle" href="/?setup=mcp&template=baag">
-            Подключить агента к своей копии BAAG <ChevronRight />
+            {msg('Connect an agent to your own copy of BAAG')} <ChevronRight />
           </a>
         </div>
       )}
-      {c.rejection && <p className="notice warning">Возвращено с замечанием · {c.rejection}</p>}
+      {c.rejection && (
+        <p className="notice warning">
+          {msg('Returned with feedback ·')} {c.rejection}
+        </p>
+      )}
       {c.stale && (
-        <p className="notice warning">Кандидат устарел. Соберите актуальные версии веток заново.</p>
+        <p className="notice warning">
+          {msg('This candidate is out of date. Build a new one from the latest branch versions.')}
+        </p>
       )}
       {c.issues.length > 0 && <Checks issues={c.issues} g={c.graph} pick={open} />}
       <div className="decisionGrid">
@@ -416,11 +465,18 @@ export function Report({
         </div>
         <aside className="factsColumn">
           <section className="factBox">
-            <h3>{release ? 'Результат выпуска' : active ? 'После утверждения' : 'Условия выпуска'}</h3>
+            <h3>
+              {release
+                ? msg('Release outcome')
+                : active
+                  ? msg('After approval')
+                  : msg('Release conditions')}
+            </h3>
             <div>
               <FileCheck2 />
               <p>
-                {release ? 'Сохранена' : 'Сохранится'} версия требований <b>{target}</b>.
+                {release ? msg('Saved|release') : msg('Will save')} {msg('requirements version')}{' '}
+                <b>{target}</b>.
               </p>
             </div>
             <div>
@@ -428,25 +484,29 @@ export function Report({
               <p>
                 {records.length === 1 ? (
                   <>
-                    Ветка «{records[0].b.name}» {release ? 'закрыта' : 'закроется'}.
+                    {msg('Branch «')}
+                    {records[0].b.name}» {release ? msg('closed') : msg('will close')}.
                   </>
                 ) : (
-                  <>Включённые ветки {release ? 'закрыты' : 'закроются'}.</>
+                  <>
+                    {msg('Included branches')} {release ? msg('closed|plural') : msg('will close|plural')}
+                    .
+                  </>
                 )}{' '}
-                Дальнейшие правки пойдут в новую ветку.
+                {msg('Further edits will go into a new branch.')}{' '}
               </p>
             </div>
             <div>
               <ShieldCheck />
-              <p>Платные модели не вызываются. Деньги не списываются.</p>
+              <p>{msg('No paid models are called. There are no charges.')}</p>
             </div>
             <div>
               <History />
-              <p>История сохраняется. Вернуть прежнее содержание можно через новую версию.</p>
+              <p>{msg('History is preserved. Restore earlier content through a new version.')}</p>
             </div>
           </section>
           <section className="factBox checksBox">
-            <h3>Что проверила система</h3>
+            <h3>{msg('What BAAG checked')}</h3>
             <div>
               {c.issues.length ? (
                 <AlertTriangle className="orange" />
@@ -455,8 +515,8 @@ export function Report({
               )}
               <p>
                 {c.issues.length
-                  ? 'Остались замечания. Выпуск заблокирован.'
-                  : 'При проверке структуры и формальных условий ошибок не найдено.'}
+                  ? msg('Unresolved issues block release.')
+                  : msg('Structure and formal checks found no errors.')}
               </p>
             </div>
             <div>
@@ -464,81 +524,81 @@ export function Report({
               <p>
                 {coverage.examples > 0 ? (
                   <>
-                    Примеров с проверяемым результатом —{' '}
+                    {msg('Examples with verifiable results —')}{' '}
                     <b>
-                      {coverage.formal} из {coverage.examples}
+                      {coverage.formal} {msg('of')} {coverage.examples}
                     </b>
-                    . {unchecked > 0 && <>Остальные требуют ручной оценки. </>}
+                    . {unchecked > 0 && <>{msg('Review the remaining examples manually.')} </>}
                   </>
                 ) : (
-                  'Нет примеров с проверяемым результатом. '
+                  msg('No examples have a verifiable result.') + ' '
                 )}
-                Полноту требований и работу продукта эта проверка не подтверждает.
+                {msg('These checks cannot confirm completeness or product behavior.')}{' '}
               </p>
             </div>
             {warnings.length > 0 && (
               <p className="orange">
-                Сомнительные результаты сравнения · {warnings.length}. Проверьте подсказки ниже.
+                {msg('Uncertain comparisons ·')} {warnings.length}
+                {msg('. See the suggestions below.')}{' '}
               </p>
             )}
             {active && write && (
               <button className="subtle" onClick={recheck}>
-                Проверить снова
+                {msg('Check again')}{' '}
               </button>
             )}
           </section>
           {largeGraph(c.graph) && (
             <button className="btn contentsButton" onClick={() => open('')}>
               <BookOpen />
-              Открыть содержание
-              <ArrowRight />
+              {msg('Open contents')} <ArrowRight />
             </button>
           )}
         </aside>
       </div>
       {questions.length > 0 && (
         <section className="panel stack">
-          <h3>Вопросы при подготовке</h3>
+          <h3>{msg('Questions during preparation')}</h3>
           {questions.map((q) => (
             <div key={q.id}>
               <strong>{q.body}</strong>
-              <p>{q.answer ?? 'Ответа пока нет'}</p>
+              <p>{q.answer ?? msg('Awaiting reply')}</p>
             </div>
           ))}
         </section>
       )}
       <div className="evidence">
-        <h2>Проверить подробности</h2>
+        <h2>{msg('Review details')}</h2>
         {base.imported && !!changes.length && (
           <details>
             <summary>
-              Что исправили после загрузки <small>{changed}</small>
+              {msg('Changes after import')} <small>{changed}</small>
             </summary>
             <Changes before={base.graph} after={c.graph} />
           </details>
         )}
         <details>
           <summary>
-            {c.base ? 'Все изменения с R' + c.base : 'Весь состав первой версии'}
+            {c.base ? msg('All changes since R') + c.base : msg('Full contents of the first version')}
             <small>{c.base ? changed : size}</small>
           </summary>
           <Changes before={from} after={c.graph} />
         </details>
         <details>
           <summary>
-            Как действуют участники <small>Процессы и примеры</small>
+            {msg('How participants interact')} <small>{msg('Processes and examples')}</small>
           </summary>
           <Processes {...{ c, report, open }} />
         </details>
         {affected.size > 0 && (
           <details>
             <summary>
-              Какие связи стоит перепроверить{' '}
+              {msg('Links worth reviewing')}{' '}
               <small>
-                {immediate.size} прямых · {affected.size - immediate.size} косвенных
+                {immediate.size} {msg('direct ·')} {affected.size - immediate.size} {msg('indirect')}{' '}
               </small>
             </summary>
-            <p>Связь указывает на возможное влияние. Полные пути доступны в сравнении.</p>
+            <p>{msg('A link indicates possible impact. See the full paths in the comparison.')}</p>
             {c.graph
               .filter((n) => immediate.has(n.id))
               .map((n) => (
@@ -551,15 +611,20 @@ export function Report({
         )}
         <details>
           <summary>
-            История подготовки и проверки <small>Проверка №{c.review}</small>
+            {msg('Preparation and review history')}{' '}
+            <small>
+              {msg('Review #')}
+              {c.review}
+            </small>
           </summary>
           <div className="stack">
             <p>
-              Автор кандидата · {c.author} · {when(c.time)}
+              {msg('Candidate author ·')} {c.author} · {when(c.time)}
             </p>
             {records.map(({ r, b }) => (
               <p key={r.id}>
-                «{b.name}» · версия {r.rev}
+                «{b.name}
+                {msg('» · version')} {r.rev}
               </p>
             ))}
             {edits.map((e, i) => (
@@ -568,27 +633,29 @@ export function Report({
               </p>
             ))}
             <p>
-              Ожиданий к таблицам · {coverage.cells}. Числовых примеров · {coverage.numbers}.
+              {msg('Table expectations ·')} {coverage.cells}
+              {msg('. Numeric examples ·')} {coverage.numbers}.
             </p>
-            {!c.advice?.length && <p>Сохранённых сравнений формулировок от моделей нет.</p>}
+            {!c.advice?.length && <p>{msg('No saved model comparisons.')}</p>}
           </div>
         </details>
       </div>
       {!!c.advice?.length && (
         <section className="panel stack">
-          <h3>Подсказки при подготовке</h3>
+          <h3>{msg('Suggestions during preparation')}</h3>
           <small>
-            До 20 последних сравнений выбранных версий на момент сборки. Каждую пару нужно оценить с
-            учётом контекста. Они не определяют допуск.
+            {msg(
+              'Up to 20 recent comparisons of the selected versions at build time. Review each pair in context. They do not affect release eligibility.',
+            )}{' '}
           </small>
           {c.advice.map((v, i) => (
             <details key={i}>
               <summary>
                 {
                   {
-                    contradiction: 'Возможно противоречие',
-                    entailment: 'Возможно следование',
-                    neutral: 'Проверить вручную',
+                    contradiction: msg('Possible contradiction'),
+                    entailment: msg('Possible entailment'),
+                    neutral: msg('Review manually'),
                   }[v.label]
                 }
               </summary>
@@ -614,47 +681,54 @@ export function Report({
       {release && (
         <div className="notice success">
           <ShieldCheck />
-          Выпущен {target} · {release.owner} · {when(release.time)}
+          {msg('Released|candidate')} {target} · {release.owner} · {when(release.time)}
         </div>
       )}
       {owner && release && (
         <section className="callout stack">
           <div className="spread wrap">
-            <strong>Снимок {target} для Git</strong>
+            <strong>
+              {msg('Snapshot')} {target} {msg('for Git')}
+            </strong>
             <button className="btn" onClick={exportRelease}>
-              Выгрузить {target} для Git
+              {msg('Export')} {target} {msg('for Git')}{' '}
             </button>
           </div>
           <small>
-            Файл включает все тексты и связи этой версии. Проверьте содержание перед публикацией. Секреты
-            подключений и другие версии не выгружаются.
+            {msg(
+              'This file contains all text and links for this version. Review it before publishing. Connection secrets and other versions are excluded.',
+            )}{' '}
           </small>
         </section>
       )}
       {active && owner && (
         <section id="owner-decision" tabIndex={-1} className="ownerAction">
-          <h2>Ваше решение</h2>
+          <h2>{msg('Your decision')}</h2>
           <p>
             {c.issues.length ? (
-              'Сначала нужно исправить замечания.'
+              msg('Resolve outstanding issues first.')
             ) : (
               <>
-                Вы принимаете всё описание «{p.name}» как {target}. Если какое-то условие непонятно,
-                верните кандидата с комментарием. Ветка останется открытой.
+                {msg('You are accepting the entire description of «')}
+                {p.name}
+                {msg('» as')} {target}
+                {msg(
+                  '. If anything is unclear, return the candidate with a comment. The branch stays open.',
+                )}{' '}
               </>
             )}
           </p>
           <div className="flow wrap">
             <button className="btn" onClick={() => reject()}>
               <Undo2 />
-              Вернуть с замечанием
+              {msg('Return with feedback')}{' '}
             </button>
             <button className="btn primary" onClick={publish} disabled={!!c.issues.length}>
               <ShieldCheck />
-              Утвердить релиз
+              {msg('Approve release')}{' '}
             </button>
           </div>
-          <small>Для выпуска потребуется отдельное личное подтверждение.</small>
+          <small>{msg('Release requires separate personal confirmation.')}</small>
         </section>
       )}
     </div>

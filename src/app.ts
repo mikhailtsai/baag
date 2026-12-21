@@ -1,3 +1,4 @@
+import { languageSchema } from './languages.ts'
 import { isAdmin, routing, updatePlatform } from './providers.ts'
 import { released } from './artifact.ts'
 import { pack } from './snapshots.ts'
@@ -156,15 +157,20 @@ export function createApp(store: Store, origin: string, localPassword = false) {
   app.post('/api/projects', (req, res) => {
     const s = requireUser(req)
     const body = z
-      .object({ name: title, graph: graphSchema.default([]) })
+      .object({ name: title, graph: graphSchema.default([]), language: languageSchema.default('en') })
       .strict()
       .parse(req.body)
-    const p = initialize(body.name, body.graph, {
-      user: s.id,
-      name: s.name,
-      role: 'owner',
-      channel: 'web',
-    })
+    const p = initialize(
+      body.name,
+      body.graph,
+      {
+        user: s.id,
+        name: s.name,
+        role: 'owner',
+        channel: 'web',
+      },
+      body.language,
+    )
     store.tx(() => {
       store.save(p)
       store.run('INSERT INTO members VALUES(?,?,?)', p.id, s.id, 'owner')

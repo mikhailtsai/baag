@@ -154,7 +154,7 @@ export async function evaluateModel(
     )
   })
   try {
-    const result = await infer(store, task, job, source, target)
+    const result = await infer(store, task, job, source, target, p.language)
     store.run(
       "UPDATE evaluations SET status='ok',result=? WHERE id=?",
       JSON.stringify(probe ? null : result),

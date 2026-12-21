@@ -1,3 +1,4 @@
+import { tours } from './tours.ts'
 import { onboarding } from './onboarding.ts'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -18,6 +19,7 @@ const button = (name: string) => page.getByRole('button', { name, exact: true })
 const click = async (name: string) => button(name).click()
 const shot = (name: string) => page.screenshot({ path: 'test-results/' + name + '.png' })
 try {
+  await tours(browser)
   await onboarding(browser)
   const session = await page.context().newCDPSession(page)
   await session.send('WebAuthn.enable')
@@ -52,7 +54,7 @@ try {
   await click('Весь проект')
   await click('Чтение')
   await click('Начать работу')
-  assert.equal(await page.locator('dialog select').inputValue(), 'baag')
+  assert.equal(await page.getByLabel('Начать с', { exact: true }).inputValue(), 'baag')
   await click('Отмена')
   await page.getByText('Выпуск релиза', { exact: true }).click()
   await page.getByRole('heading', { name: 'Принять решение о выпуске' }).waitFor()
@@ -87,7 +89,7 @@ try {
     .waitFor()
   await page.goto(origin + '/?setup=mcp&template=baag')
   await click('Создать проект для агента')
-  assert.equal(await page.locator('dialog select').inputValue(), 'baag')
+  assert.equal(await page.getByLabel('Начать с', { exact: true }).inputValue(), 'baag')
   await click('Отмена')
   await page.goto(origin + '/?example=studio')
   await page.locator('.node.selected').waitFor()
@@ -174,7 +176,7 @@ try {
   assert.equal(await page.getByRole('dialog').count(), 0)
   await click('Новый проект')
   await page.getByLabel('Название нового проекта').fill('Мастерская')
-  await page.locator('dialog select').selectOption('empty')
+  await page.getByLabel('Начать с', { exact: true }).selectOption('empty')
   await click('Создать проект')
   await click('Описать процесс')
   await page.getByLabel('Название процесса').fill('Выдача заказа')
@@ -192,7 +194,7 @@ try {
   await page.locator('.project').click()
   assert.equal(await page.getByRole('dialog').count(), 0)
   await click('Новый проект')
-  await page.locator('dialog select').selectOption('baag')
+  await page.getByLabel('Начать с', { exact: true }).selectOption('baag')
   await click('Создать проект')
   await page.locator('.areaCard').first().waitFor()
   await finder.fill('RL1')

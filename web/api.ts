@@ -1,3 +1,5 @@
+import { systemText } from './locales/system.ts'
+import { msg, locale } from './i18n.ts'
 import type { Overview, Job, Effort } from '../src/providers.ts'
 import { unpack, type Packed } from '../src/snapshots.ts'
 import type { Project, Role } from '../src/workflow.ts'
@@ -56,20 +58,24 @@ export async function api<T = any>(url: string, data?: unknown): Promise<T> {
   )
   const value = await r.json().catch(() => null)
   if (!r.ok || value == null)
-    throw new ApiError(value?.error ?? 'Не удалось получить результат. Обновите данные.', r.status)
+    throw new ApiError(
+      value?.error ? systemText(value.error) : msg('Could not load the result. Refresh and try again.'),
+      r.status,
+    )
   return value
 }
 export const when = (t: number) =>
-  new Date(t).toLocaleString('ru-RU', {
+  new Date(t).toLocaleString(locale, {
     day: 'numeric',
     month: 'short',
     hour: '2-digit',
     minute: '2-digit',
   })
-export const words = (n: number, one: string, few: string, many: string) =>
-  n +
-  ' ' +
-  (n % 100 >= 11 && n % 100 <= 14 ? many : n % 10 === 1 ? one : n % 10 <= 4 && n % 10 >= 2 ? few : many)
+const plurals = new Intl.PluralRules(locale)
+export function words(n: number, one: string, few: string, many: string) {
+  const category = plurals.select(n)
+  return n + ' ' + (category === 'one' ? one : category === 'few' ? few : many)
+}
 
 export async function workspace(base: string): Promise<Workspace> {
   const data = await api<Omit<Workspace, 'p'> & { p: Packed | Project }>(base + '?compact=1')

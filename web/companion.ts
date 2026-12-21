@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts'
 import { graphSchema, type Graph } from '../src/graph.ts'
 import { checkSources, presentationSchema } from '../src/presentation.ts'
 
@@ -5,48 +6,58 @@ import { checkSources, presentationSchema } from '../src/presentation.ts'
 // which predates the optional presentation field. Never select by name or IDs.
 const edition = '6faf1defa7dcf930c275ea02fd6ef2e0235f2576d42fd95678462f7bf122a32e'
 const guide = presentationSchema.parse({
-  overview:
-    'Сейчас BAAG помогает описать продукт и согласовать требования. В первую версию также включены планы по созданию прототипов, автоматизации разработки и облачному сервису.',
+  overview: msg(
+    'BAAG helps teams describe a product and agree on requirements. The first version also covers plans for prototypes, automated development, and a cloud service.',
+  ),
   topics: [
     {
-      title: 'Команда готовит изменения, вы решаете, что принять',
+      title: msg('Your team prepares changes. You decide what to accept'),
       stage: 'available',
-      outcome:
-        'Вы работаете над описанием в отдельной ветке, сами или с агентом. На карте видны связанные процессы, экраны и правила. Утвердить версию может только владелец в браузере.',
-      example:
-        'Вы просите агента изменить условия возврата. Он готовит предложение и присылает ссылку. Пока вы его не приняли, действующие требования остаются прежними.',
+      outcome: msg(
+        'Work on a separate branch alone or with an agent. The map connects processes, screens, and rules. Only the owner can approve a release in the browser.',
+      ),
+      example: msg(
+        'Ask an agent to change a refund policy. It prepares a proposal and sends you a link. Your current requirements stay in effect until you approve it.',
+      ),
       items: ['W5', 'W6', 'E2', 'E3', 'E4', 'RL1', 'RL3', 'RL4'],
     },
     {
-      title: 'Вы выбираете, какие модели получат данные',
+      title: msg('You decide which models receive data'),
       stage: 'available',
-      outcome:
-        'Владелец установки назначает модели для сравнения правил, подготовки текста и анализа изображений. Для внешнего запроса нужны согласие владельца проекта и свободный лимит.',
-      example:
-        'Можно заменить Jev на Gemini Decision для проверки условий. Выбор модели для изображений сохранится. Сама модель не может утвердить релиз.',
+      outcome: msg(
+        'The installation owner assigns models to rule comparisons, drafting, and image analysis. External requests require project owner consent and available budget.',
+      ),
+      example: msg(
+        'Switch from Jev to Gemini Decision for rule checks while keeping the image model. Models cannot approve releases.',
+      ),
       items: ['E7', 'M1', 'M2', 'M5', 'ON4', 'I1', 'E19'],
     },
     {
-      title: 'Изменение интерфейса можно будет попробовать заранее',
+      title: msg('Try interface changes in advance'),
       stage: 'planned',
-      outcome:
-        'До сборки кандидата команда покажет сценарий на прототипе. Замечания вернутся в требования. Для изменения поведения агента можно будет сравнить диалоги, для оптимизации запроса — результаты и скорость.',
-      example:
-        'Вы нажимаете название проекта и видите форму создания. В прототипе пробуете выпадающее меню и просите сохранять открытую страницу. Это условие войдёт в проверку готовой системы.',
+      outcome: msg(
+        'Before assembling a candidate the team will show a prototype. Feedback will inform the requirements. Compare dialogues for agent changes and results and latency for query optimizations.',
+      ),
+      example: msg(
+        'Clicking a project name opens a creation form. You try a menu in the prototype and ask to keep the current page open. That requirement becomes an acceptance check.',
+      ),
       items: ['W8', 'W9', 'E11', 'RL2', 'V3', 'W18'],
     },
     {
-      title: 'Платформа сможет организовать реализацию и поставку',
+      title: msg('BAAG will coordinate implementation and delivery'),
       stage: 'planned',
-      outcome:
-        'Система составит план и найдёт исполнителей с нужными возможностями. Для публикации в рабочей среде потребуется отдельный допуск. Описаны также облачный сервис и учёт расходов.',
-      example:
-        'Если есть машина для тестирования, но нет разрешения на публикацию, система покажет, где остановилась работа. Публикации не произойдёт.',
+      outcome: msg(
+        'The system will plan work and match it to capable runners. Production deployment requires separate permission. The specification also covers cloud service and cost tracking.',
+      ),
+      example: msg(
+        'If a test machine is available but no runner may deploy, the system will show where work stopped. Nothing goes to production.',
+      ),
       items: ['K2', 'P1', 'W15', 'F3', 'W19', 'W24'],
     },
   ],
-  consideration:
-    'Подходит ли вам, что в первую версию требований уже войдут прототипы, автоматическая реализация и облачный сервис? Если вы хотите пока закрепить только редактор, верните кандидата и попросите отделить будущие функции.',
+  consideration: msg(
+    'Should the first requirements already cover prototypes, automated implementation, and cloud service? To include only the editor, return the candidate and ask to separate future features.',
+  ),
 })
 export async function companion(graph: Graph) {
   if (!globalThis.crypto?.subtle) return

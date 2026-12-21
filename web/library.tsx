@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts'
 import { Preview } from './atlas.tsx'
 import { areasOf } from '../src/atlas.ts'
 import { words } from './api.ts'
@@ -25,7 +26,8 @@ import {
   PanelLeft,
   Plus,
 } from 'lucide-react'
-import { kinds, relations, type Graph, type Item, type Kind, type Relation } from '../src/graph.ts'
+import { kinds, type Graph, type Item, type Kind, type Relation } from '../src/graph.ts'
+import { relations } from './terms.ts'
 import { Tag, Icons, interval } from './ui.tsx'
 import { RichText } from './text.tsx'
 import './library.css'
@@ -34,39 +36,39 @@ import { lookup } from '../src/search.ts'
 export const largeGraph = (g: Graph) => g.length > 30 || g.some((n) => n.kind === 'domain')
 const domains = [Users, Boxes, GitBranch, ListChecks, PackageCheck, Workflow, MonitorCog, Rocket, Cloud]
 const categories: Record<Kind, string> = {
-  domain: 'Области',
-  context: 'Контексты',
-  goal: 'Цели',
-  actor: 'Участники',
-  term: 'Термины',
-  process: 'Процессы',
-  step: 'Шаги',
-  object: 'Данные',
-  screen: 'Экраны',
-  exchange: 'Обмен',
-  decision: 'Решения',
-  rule: 'Правила',
-  constraint: 'Ограничения',
-  example: 'Примеры',
+  domain: msg('Areas'),
+  context: msg('Contexts'),
+  goal: msg('Goals'),
+  actor: msg('Participants'),
+  term: msg('Terms'),
+  process: msg('Processes'),
+  step: msg('Steps'),
+  object: msg('Data'),
+  screen: msg('Screens'),
+  exchange: msg('Exchanges'),
+  decision: msg('Decisions'),
+  rule: msg('Rules'),
+  constraint: msg('Constraints'),
+  example: msg('Examples'),
 }
 const inverse: Record<Relation, string> = {
-  contains: 'Входит в',
-  applies: 'Применяется в',
-  uses: 'Используется в',
-  acts: 'Исполнители',
-  tests: 'Проверочные примеры',
-  reads: 'Чтение',
-  changes: 'Запись',
-  next: 'Предыдущие шаги',
-  explains: 'Основание решения',
-  shows: 'Показано на экране',
-  ref: 'Упоминания',
-  visibleTo: 'Доступные экраны',
-  opens: 'Переходы со страниц',
-  involves: 'Обмен',
-  sender: 'Отправляет',
-  recipient: 'Получает',
-  observes: 'Наблюдатели',
+  contains: msg('Part of'),
+  applies: msg('Applied in'),
+  uses: msg('Used in'),
+  acts: msg('Performed by'),
+  tests: msg('Test cases'),
+  reads: msg('Reads'),
+  changes: msg('Writes'),
+  next: msg('Previous steps'),
+  explains: msg('Decision rationale'),
+  shows: msg('Shown on'),
+  ref: msg('Mentions'),
+  visibleTo: msg('Available screens'),
+  opens: msg('Links from screens'),
+  involves: msg('Exchanges'),
+  sender: msg('Sends'),
+  recipient: msg('Receives'),
+  observes: msg('Observers'),
 }
 type Pick = (id: string) => void
 const code = (n: Item) => (n.id.length < 16 ? n.id : '')
@@ -97,20 +99,22 @@ function Overview({
   pick,
   name,
   onMap,
+  onTour,
 }: {
   graph: Graph
   pick: Pick
   name: string
   onMap: () => void
+  onTour: () => void
 }) {
   const { areas } = useMemo(() => areasOf(graph), [graph])
   const groups = areas.filter((a) => a.root)
   const byId = new Map(graph.map((n) => [n.id, n]))
   const route = [
-    ['W5', 'Ветка изменений'],
-    ['W8', 'Сборка кандидата'],
-    ['W9', 'Проверка'],
-    ['W10', 'Выпуск релиза'],
+    ['W5', msg('Change branch')],
+    ['W8', msg('Build candidate')],
+    ['W9', msg('Checks')],
+    ['W10', msg('Release')],
   ]
   const baag =
     byId.get('B1')?.kind === 'domain' &&
@@ -122,26 +126,34 @@ function Overview({
         <div>
           <div className="bookLabel">
             <BookOpen />
-            Обзор спецификации
+            {msg('Specification overview')}{' '}
           </div>
           <h1>{baag && name === 'BAAG' ? 'Business as a Graph' : name}</h1>
           <p>
             {groups.length
-              ? 'Начните с области продукта. Внутри выберите процесс и по связям перейдите к шагам, правилам и примерам.'
-              : 'Выберите элемент ниже. В конце описания есть переходы к связанным элементам.'}
+              ? msg(
+                  'Start with a product area. Choose a process and follow its links to steps, rules, and examples.',
+                )
+              : msg('Choose an item below. Follow links at the end of its description to related items.')}
           </p>
-          <button className="btn primary" onClick={onMap}>
-            <Network />
-            Открыть карту
-          </button>
+          <div className="flow wrap">
+            <button className="btn primary" onClick={onTour}>
+              {msg('Try scenarios')}
+              <ArrowRight />
+            </button>
+            <button className="btn" onClick={onMap}>
+              <Network />
+              {msg('Open map')}{' '}
+            </button>
+          </div>
         </div>
-        <button className="mapPreview" onClick={onMap} aria-label="Показать весь граф проекта">
+        <button className="mapPreview" onClick={onMap} aria-label={msg('Show the full project graph')}>
           <Preview graph={graph} />
         </button>
       </header>
       {baag && (
         <section className="readingPath">
-          <h4>Пример пути от идеи до релиза</h4>
+          <h4>{msg('Example journey from idea to release')}</h4>
           <div>
             {route.map(([id, title], i) => (
               <div key={id}>
@@ -156,9 +168,11 @@ function Overview({
       )}
       <section className="areaIndex">
         <div className="spread">
-          <h2>{groups.length ? 'Что описано в проекте' : 'Элементы проекта'}</h2>
+          <h2>{groups.length ? msg('What the project covers') : msg('Project items')}</h2>
           <small>
-            {groups.length ? words(groups.length, 'область', 'области', 'областей') : graph.length}
+            {groups.length
+              ? words(groups.length, msg('area'), msg('areas'), msg('areas|many'))
+              : graph.length}
           </small>
         </div>
         {groups.length
@@ -176,7 +190,7 @@ function Overview({
                       <strong>{n.title}</strong>
                       <p>{n.text}</p>
                     </div>
-                    <small>{words(items.length, 'элемент', 'элемента', 'элементов')}</small>
+                    <small>{words(items.length, msg('item'), msg('items'), msg('items|many'))}</small>
                     <ChevronRight />
                   </button>
                   {!!processes.length && (
@@ -247,7 +261,7 @@ function Connections({ graph, n, pick }: { graph: Graph; n: Item; pick: Pick }) 
   if (!groups.size) return null
   return (
     <section className="linkedRecords">
-      <h2>Связи</h2>
+      <h2>{msg('Links')}</h2>
       {[...groups.entries()].map(([label, nodes], i) => (
         <details key={label} open={i < 2 || nodes.length <= 2}>
           <summary>
@@ -273,6 +287,7 @@ export function Library({
   actions,
   discussion,
   onMap,
+  onTour,
   add,
 }: {
   graph: Graph
@@ -282,6 +297,7 @@ export function Library({
   actions?: ReactNode
   discussion?: ReactNode
   onMap: () => void
+  onTour: () => void
   add?: () => void
 }) {
   const [query, search] = useState('')
@@ -323,24 +339,24 @@ export function Library({
   return (
     <div className="library">
       <button className="libraryMenu" onClick={() => reveal(!drawer)}>
-        <PanelLeft /> {drawer ? 'Закрыть оглавление' : 'Оглавление и поиск'}
+        <PanelLeft /> {drawer ? msg('Close contents') : msg('Contents and search')}
         <Search />
       </button>
-      <aside className={'directory ' + (drawer ? 'drawer' : '')} aria-label="Оглавление">
+      <aside className={'directory ' + (drawer ? 'drawer' : '')} aria-label={msg('Contents')}>
         <div className="finder">
           <Search />
           <input
             ref={input}
             value={query}
-            placeholder="Название, код, текст"
-            aria-label="Поиск в спецификации"
+            placeholder={msg('Title, code, text')}
+            aria-label={msg('Search specification')}
             onChange={(e) => search(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && matches.length) choose(matches[0].id)
             }}
           />
           {query ? (
-            <button className="icon" aria-label="Очистить запрос" onClick={() => search('')}>
+            <button className="icon" aria-label={msg('Clear search')} onClick={() => search('')}>
               <X />
             </button>
           ) : (
@@ -350,19 +366,21 @@ export function Library({
         {searching ? (
           <>
             <div className="spread">
-              <small>Найдено · {matches.length}</small>
+              <small>
+                {msg('Found ·')} {matches.length}
+              </small>
               <button className="subtle" onClick={reset}>
-                Сбросить
+                {msg('Reset')}{' '}
               </button>
             </div>
             <label className="kindFilter">
               <Filter />
               <select
                 value={kind}
-                aria-label="Фильтр по типу"
+                aria-label={msg('Filter by type')}
                 onChange={(e) => filter(e.target.value as Kind | '')}
               >
-                <option value="">Все типы</option>
+                <option value="">{msg('All types')}</option>
                 {kinds.map((k) => (
                   <option key={k} value={k}>
                     {categories[k]}
@@ -374,18 +392,18 @@ export function Library({
               {matches.map((n) => (
                 <Entry key={n.id} n={n} pick={choose} active={n === current} />
               ))}
-              {!matches.length && <p>Попробуйте другой запрос или сбросьте фильтр.</p>}
+              {!matches.length && <p>{msg('Try a different search or reset the filter.')}</p>}
             </div>
           </>
         ) : (
           <div className="directoryList">
             <button className={'indexItem ' + (!current ? 'active' : '')} onClick={() => choose('')}>
               <BookOpen />
-              Обзор проекта
+              {msg('Project overview')}{' '}
             </button>
             {areas.length > 0 && (
               <>
-                <h4>Области</h4>
+                <h4>{msg('Areas')}</h4>
                 {areas.map((n) => (
                   <button
                     className={'indexItem ' + (n === area?.root ? 'active' : '')}
@@ -398,7 +416,7 @@ export function Library({
                 ))}
               </>
             )}
-            <h4>По типу</h4>
+            <h4>{msg('By type')}</h4>
             {kinds.map((k) => {
               const Icon = Icons[k]
               const count = graph.filter((n) => n.kind === k).length
@@ -424,7 +442,7 @@ export function Library({
         {add && (
           <button className="btn" onClick={add}>
             <Plus />
-            Добавить элемент
+            {msg('Add item')}{' '}
           </button>
         )}
       </aside>
@@ -435,12 +453,12 @@ export function Library({
               <div className="spread wrap">
                 <button className="subtle" onClick={() => choose('')}>
                   <ArrowLeft />
-                  Обзор проекта
+                  {msg('Project overview')}{' '}
                 </button>
                 <div className="flow wrap">
                   <button className="btn" onClick={onMap}>
                     <Network />
-                    Связи на карте
+                    {msg('Show links on map')}{' '}
                   </button>
                   {actions}
                 </div>
@@ -465,7 +483,7 @@ export function Library({
                 </div>
                 <h1>{current.title}</h1>
               </div>
-              <RichText text={current.text || 'Нет описания'} pick={choose} />
+              <RichText text={current.text || msg('No description')} pick={choose} />
               {current.table && (
                 <div className="rich">
                   <table>
@@ -523,7 +541,7 @@ export function Library({
               )}
             </>
           ) : (
-            <Overview onMap={onMap} graph={graph} pick={choose} name={name} />
+            <Overview onTour={onTour} onMap={onMap} graph={graph} pick={choose} name={name} />
           )}
         </div>
       </article>

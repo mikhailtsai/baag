@@ -1,19 +1,32 @@
+import { changeKind } from './terms.ts'
+import { msg } from './i18n.ts'
 import { companion } from './companion.ts'
 import type { Presentation } from '../src/presentation.ts'
 import { useEffect, useState } from 'react'
 import { ArrowRight, ChevronRight, BookOpen, MessageSquareText, Lightbulb } from 'lucide-react'
 import { type Candidate } from '../src/workflow.ts'
-import { type Item, labels } from '../src/graph.ts'
+import { type Item } from '../src/graph.ts'
+import { labels } from './terms.ts'
 import { journeys, type summary } from '../src/review.ts'
 import { RichText } from './text.tsx'
 import './brief.css'
 
 export function Expectations({ item }: { item: Item }) {
-  if (!item.assertions) return null
+  if (!item.assertions && !item.choices) return null
   return (
     <div className="callout stack">
-      <strong>Ожидания к таблице</strong>
-      {item.assertions.map((v, i) => (
+      {item.choices && (
+        <>
+          <strong>{msg('Scenario actions')}</strong>
+          {item.choices.map((c, i) => (
+            <div key={i}>
+              <b>{c.label}</b> → {c.outcome} <small>· {c.source}</small>
+            </div>
+          ))}
+        </>
+      )}
+      {item.assertions && <strong>{msg('Expected table values')}</strong>}
+      {item.assertions?.map((v, i) => (
         <div key={i}>
           {v.rule} · {v.row} · <b>{v.column}</b> → {v.expected}
         </div>
@@ -43,16 +56,16 @@ export function Processes({ c, report, open }: { c: Candidate; report: Compariso
     <section className="panel stack">
       <div className="spread wrap">
         <h3>
-          {c.base ? 'Затронутые процессы' : 'Как устроен продукт'} · {routes.length}
+          {c.base ? msg('Affected processes') : msg('How the product works')} · {routes.length}
         </h3>
         {!!speakers.length && (
           <select
             className="actorSelect"
-            aria-label="Процессы участника"
+            aria-label={msg('Processes by participant')}
             value={actor}
             onChange={(e) => select(e.target.value)}
           >
-            <option value="">Все участники</option>
+            <option value="">{msg('All participants')}</option>
             {speakers.map((n) => (
               <option key={n.id} value={n.id}>
                 {n.title}
@@ -63,8 +76,8 @@ export function Processes({ c, report, open }: { c: Candidate; report: Compariso
       </div>
       <small>
         {routes.length
-          ? 'Откройте процесс для просмотра шагов, участников и проверочных примеров.'
-          : 'В новом снимке нет связанных процессов. Проверьте изменения и удалённые связи.'}
+          ? msg('Open a process to explore its steps, participants, and examples.')
+          : msg('This snapshot has no linked processes. Review changes and removed links.')}
       </small>
       <div className="briefRoutes">
         {routes
@@ -91,12 +104,12 @@ export function Processes({ c, report, open }: { c: Candidate; report: Compariso
                 ))}
                 {examples.length > 0 && (
                   <div>
-                    <h4>Связанные примеры</h4>
+                    <h4>{msg('Related examples')}</h4>
                     {examples.map(show)}
                   </div>
                 )}
                 <button className="subtle" onClick={() => open(process.id)}>
-                  Весь процесс <ArrowRight />
+                  {msg('Full process')} <ArrowRight />
                 </button>
               </div>
             </details>
@@ -128,8 +141,8 @@ function PlainBrief({
   if (!entries.length)
     return (
       <div className="topics">
-        <h2>Что описано в первой версии</h2>
-        <p>Выдержки из спецификации. Остальные требования доступны в полном составе ниже.</p>
+        <h2>{msg('What the first version covers')}</h2>
+        <p>{msg('Excerpts from the specification. See the complete requirements below.')}</p>
         {overview.map((n) => (
           <section key={n.id} className="topic">
             <small>{labels[n.kind]}</small>
@@ -138,7 +151,7 @@ function PlainBrief({
               <RichText text={n.text} pick={open} />
             </div>
             <button className="subtle" onClick={() => open(n.id)}>
-              Открыть полностью <ChevronRight />
+              {msg('Read in full')} <ChevronRight />
             </button>
           </section>
         ))}
@@ -146,26 +159,28 @@ function PlainBrief({
     )
   return (
     <div className="topics">
-      <h2>{c.base ? 'Что поменяется по сравнению с R' + c.base : 'Что изменилось в черновике'}</h2>
+      <h2>{c.base ? msg('Changes since R') + c.base : msg('Changes to the draft')}</h2>
       {entries.map(({ from, to, kind, id }) => (
         <section key={id} className="topic">
           <small>
-            {kind} · {labels[(to ?? from)!.kind]}
+            {changeKind(kind)} · {labels[(to ?? from)!.kind]}
           </small>
           <h3>{(to ?? from)!.title}</h3>
           {from && to && from.text === to.text ? (
-            <p>Описание осталось прежним. Сверьте другие поля, материалы и связи в сравнении ниже.</p>
+            <p>
+              {msg('The description is unchanged. Compare other fields, materials, and links below.')}
+            </p>
           ) : (
             <>
               {from && (
                 <div className="excerpt">
-                  <small>Было</small>
+                  <small>{msg('Before')}</small>
                   <RichText text={from.text} />
                 </div>
               )}
               {to && (
                 <div className="excerpt">
-                  <small>В этой версии</small>
+                  <small>{msg('In this version')}</small>
                   <RichText text={to.text} pick={open} />
                 </div>
               )}
@@ -173,15 +188,15 @@ function PlainBrief({
           )}
           {to && (
             <button className="subtle" onClick={() => open(id)}>
-              Открыть требование <ChevronRight />
+              {msg('Open requirement')} <ChevronRight />
             </button>
           )}
         </section>
       ))}
       {entries.length < report.changes.length && (
         <p>
-          Показаны первые {entries.length} из {report.changes.length}. Все изменения доступны в сравнении
-          ниже.
+          {msg('Showing the first')} {entries.length} {msg('of')} {report.changes.length}
+          {msg('. See all changes in the comparison below.')}{' '}
         </p>
       )}
     </div>
@@ -219,15 +234,19 @@ export function Brief({
   const guide = c.presentation ?? matched
   if (!guide) return <PlainBrief {...{ c, report, open, imported }} />
   const items = new Map(c.graph.map((n) => [n.id, n]))
-  const stage = { planned: 'В планах', available: 'Уже доступно', requirement: 'Требование' }
+  const stage = {
+    planned: msg('Planned'),
+    available: msg('Available now'),
+    requirement: msg('Requirement'),
+  }
   return (
     <div className="topics">
       <div className="guideLead">
-        <h2>{c.base ? 'Что изменится' : 'Как будет работать продукт'}</h2>
+        <h2>{c.base ? msg('What will change') : msg('How the product will work')}</h2>
         <p>{guide.overview}</p>
         {c.presentation && (
           <small className="guideBy">
-            Пояснение и сведения о готовности предоставил автор · {c.author}
+            {msg('Explanation and availability supplied by the author ·')} {c.author}
           </small>
         )}
       </div>
@@ -239,7 +258,7 @@ export function Brief({
           </div>
           <p>{topic.outcome}</p>
           <details className="moreStory">
-            <summary>Пример и требования</summary>
+            <summary>{msg('Example and requirements')}</summary>
             <p>{topic.example}</p>
             <div className="sources">
               {topic.items.map((key) => {
@@ -248,7 +267,7 @@ export function Brief({
                   <button key={key} onClick={() => open(key)}>
                     <BookOpen />
                     {n.title}
-                    {(c.base || imported) && report.direct.has(key) && <small>Правка</small>}
+                    {(c.base || imported) && report.direct.has(key) && <small>{msg('Edit')}</small>}
                   </button>
                 )
               })}
@@ -256,10 +275,10 @@ export function Brief({
             {reject && (
               <button
                 className="subtle"
-                onClick={() => reject(('Уточнить «' + topic.title + '». ').slice(0, 130))}
+                onClick={() => reject((msg('Clarify «') + topic.title + '». ').slice(0, 130))}
               >
                 <MessageSquareText />
-                Вернуть для уточнения
+                {msg('Return for clarification')}{' '}
               </button>
             )}
           </details>
@@ -269,14 +288,16 @@ export function Brief({
         <div className="decisionQuestion">
           <Lightbulb />
           <div>
-            <h3>Вопрос перед решением</h3>
+            <h3>{msg('Before you decide')}</h3>
             <p>{guide.consideration}</p>
           </div>
         </div>
       )}
       <small className="guideBy">
-        {!c.presentation && 'Пояснение команды BAAG к этому снимку. '}При расхождении с требованиями
-        верните кандидата для уточнения.
+        {!c.presentation && msg('The BAAG team prepared this guide for this snapshot.') + ' '}
+        {msg(
+          'If the guide conflicts with the requirements, return the candidate for clarification.',
+        )}{' '}
       </small>
     </div>
   )

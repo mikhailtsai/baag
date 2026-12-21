@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { compileBaag } from '../scripts/baag.ts'
+import { readArtifact } from '../scripts/artifact.ts'
 import { graphSchema, kinds, validate, diff, uid } from '../src/graph.ts'
 import { initialize, head, apply, ref, type Agent } from '../src/workflow.ts'
 import { pack, unpack } from '../src/snapshots.ts'
@@ -169,6 +170,7 @@ test('full map includes each element and all real edges in both orientations', a
 })
 
 test('the authored BAAG companion appears only for its exact first snapshot', async () => {
+  const graph = readArtifact('spec/approved/R1.json').graph
   const { companion } = await import('../web/companion.ts')
   const guide = await companion(graph)
   assert.equal(guide?.topics.length, 4)

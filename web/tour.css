@@ -1,0 +1,401 @@
+.languagePick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  color: var(--muted);
+}
+.languagePick select {
+  border: 0;
+  background: transparent;
+  flex: 1;
+  padding: 6px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.tryTour {
+  margin-top: 14px;
+}
+.tourLoading {
+  margin: auto;
+  padding: 20px;
+}
+.tour {
+  background: radial-gradient(ellipse at 50% 0, #edf1ff, transparent 60%), #f7f8fb;
+  color: var(--ink);
+}
+.tourFrame {
+  margin: 0 auto;
+  max-width: 886px;
+  padding: clamp(14px, 3vh, 36px) 34px 32px;
+  overflow-wrap: anywhere;
+}
+.tourFrame > header,
+.tourNavigation,
+.tourProgress,
+.tourCaption,
+.tourOptions button,
+.tourNumeric,
+.tourNumeric label,
+.tourResult,
+.tourEvidence summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.tourFrame > header,
+.tourNavigation {
+  justify-content: space-between;
+}
+.tourCaption {
+  color: #3d4fbb;
+  font-weight: 620;
+  letter-spacing: -0.015em;
+}
+.tourFrame > header select {
+  padding: 6px 9px;
+  width: auto;
+  max-width: 54%;
+  color: #4c5975;
+  background: white;
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
+.tourNavigation {
+  margin: 0 0 18px;
+  flex-wrap: wrap;
+}
+.tourFrame > small {
+  display: block;
+  text-align: center;
+  font-size: 12px;
+}
+.tourPanel {
+  background: white;
+  border: 1px solid #dce2ed;
+  padding: clamp(18px, 2.1vw, 34px);
+  margin-top: 15px;
+  border-radius: 20px;
+  box-shadow:
+    0 6px 22px #29387109,
+    0 1px 2px #29387105;
+}
+.tourProgress {
+  margin-bottom: 17px;
+  color: #536384;
+  font-size: 12px;
+  font-weight: 550;
+  gap: 15px;
+}
+.tourProgress b {
+  color: #8a5108;
+  background: #fff3db;
+  padding: 3px 8px;
+  border-radius: 16px;
+}
+.tourProgress progress {
+  appearance: none;
+  border: none;
+  height: 5px;
+  width: 110px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #e8ebf6;
+  accent-color: var(--blue);
+}
+.tourProgress progress::-webkit-progress-bar {
+  background: #e8ebf6;
+}
+.tourProgress progress::-webkit-progress-value {
+  background: var(--blue);
+  border-radius: 4px;
+}
+.tourPrompt h1 {
+  font-size: clamp(22px, 2.2vw, 32px);
+  letter-spacing: -0.045em;
+  line-height: 1.18;
+  font-weight: 660;
+  margin-bottom: 8px;
+}
+.tourPrompt .rich,
+.tourResult .rich {
+  font-size: 15px;
+  line-height: 1.55;
+  color: #4a5670;
+}
+.tourPrompt {
+  margin-bottom: 22px;
+}
+.tourPanel h3 {
+  font-size: 14px;
+  font-weight: 620;
+  letter-spacing: -0.01em;
+}
+.tourOptions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(146px, 100%), 1fr));
+  gap: 9px;
+  margin-top: 9px;
+}
+.tourSteps {
+  grid-template-columns: repeat(auto-fit, minmax(min(245px, 100%), 1fr));
+}
+.tourOptions button {
+  padding: 12px 10px;
+  border-radius: 11px;
+  border: 1px solid #dce2ed;
+  font-weight: 530;
+  text-align: left;
+  line-height: 1.4;
+}
+.tourOptions button span {
+  display: grid;
+  place-items: center;
+  color: #61718d;
+  background: #f1f4fa;
+  width: 23px;
+  height: 23px;
+  font-size: 12px;
+  border-radius: 7px;
+  flex: none;
+}
+.tourOptions button:hover,
+.tourNumeric button:hover {
+  border-color: #939ff4;
+  background: #fafbff;
+}
+.tourOptions [aria-pressed='true'],
+.tourNumeric [aria-pressed='true'] {
+  border-color: var(--blue);
+  background: #f1f3ff;
+  color: #3443bc;
+  box-shadow: inset 0 0 0 1px var(--blue);
+}
+.tourOptions [aria-pressed='true'] span {
+  background: var(--blue);
+  color: white;
+}
+.tourResult {
+  margin: 18px 0 6px;
+  align-items: flex-start;
+  padding: 17px 18px;
+  border-radius: 13px;
+  background: #f5f7fb;
+  gap: 12px;
+  color: #536384;
+}
+.tourResult > div {
+  min-width: 0;
+}
+.tourResult.shown {
+  background: #e7f7f3;
+  color: #0d6759;
+}
+.tourResult.shown .rich {
+  color: #24534f;
+}
+.tourResult h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+.tourResult p {
+  margin: 0;
+}
+.tourResult small {
+  display: block;
+  margin-top: 5px;
+  color: inherit;
+}
+.tourNumeric,
+.tourNumeric label {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.tourNumeric {
+  margin-top: 10px;
+}
+.tourNumeric label {
+  padding-right: 10px;
+}
+.tourNumeric input {
+  max-width: 118px;
+  font-weight: 600;
+  font-size: 16px;
+}
+.tourPanel .tourEvidence {
+  padding: 10px 0 14px;
+  border: 0;
+  min-width: 0;
+}
+.tourEvidence summary {
+  font-weight: 530;
+  color: var(--blue);
+  font-size: 13px;
+  cursor: pointer;
+  width: fit-content;
+}
+.tourEvidence > div {
+  margin-top: 12px;
+  max-width: 100%;
+}
+.tourEvidence .textBtn {
+  white-space: normal;
+  text-align: left;
+}
+.tourDiscuss {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.tourDiscuss article {
+  margin: 12px 0;
+  background: #f7f9fc;
+  padding: 14px 16px;
+  border-radius: 12px;
+  white-space: pre-line;
+}
+.tourDiscuss article p {
+  color: var(--ink);
+  margin: 5px 0;
+}
+.tourDiscuss article > div {
+  margin-top: 9px;
+}
+.tourDiscuss article button {
+  margin-left: 12px;
+}
+.tourDiscuss form {
+  margin: 0;
+}
+.tourDiscuss textarea {
+  resize: vertical;
+  min-height: 74px;
+}
+@media (max-width: 1190px) {
+  .workhead .tabs button {
+    padding-inline: 7px;
+    gap: 4px;
+  }
+  .workhead .tabs button:not([data-compare]) svg {
+    display: none;
+  }
+}
+@media (max-width: 660px) {
+  .tourFrame {
+    padding: 14px 13px 26px;
+  }
+  .tourFrame > header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .tourFrame > header select {
+    max-width: 100%;
+    width: 100%;
+  }
+  .tourPanel {
+    margin-top: 10px;
+    border-radius: 14px;
+    padding: 17px;
+  }
+  .tourOptions:not(.tourSteps) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tourOptions button {
+    padding: 10px 7px;
+    gap: 6px;
+    font-size: 13px;
+  }
+  .tourOptions button span {
+    font-size: 11px;
+    width: 18px;
+    height: 18px;
+  }
+  .tourResult {
+    padding: 13px;
+    gap: 8px;
+  }
+  .tourProgress {
+    gap: 8px;
+    margin-bottom: 11px;
+  }
+  .tourProgress progress {
+    width: 70px;
+  }
+  .tourPrompt {
+    margin-bottom: 14px;
+  }
+  .tourDiscuss .btn,
+  .tourNavigation .btn {
+    flex: 1 1 100%;
+    white-space: normal;
+    text-align: center;
+    min-height: 39px;
+    height: auto;
+  }
+  .tourNavigation {
+    gap: 15px;
+  }
+}
+.rail .languagePick {
+  flex-direction: row;
+}
+@media (max-width: 460px) {
+  .tourNumeric,
+  .tourNumeric label {
+    gap: 6px;
+  }
+  .tourNumeric label {
+    padding-right: 0;
+  }
+  .tourNumeric input {
+    width: 80px;
+  }
+  .tourNumeric .btn {
+    padding-inline: 8px;
+  }
+  .tourNavigation {
+    margin-top: 0;
+  }
+  .tourNavigation .btn.primary {
+    order: -1;
+  }
+}
+
+.choiceHint {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: baseline;
+}
+.choiceHint small {
+  font-size: 12px;
+}
+.tourDiscuss > h3 {
+  margin-bottom: 10px;
+}
+.tourFrame > small {
+  margin-top: 12px;
+}
+.tourDiscuss:has(> h3):not(:has(form, article)) {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.tourDiscuss:has(> h3):not(:has(form, article)) h3 {
+  margin: 0;
+}
+@media (max-width: 660px) {
+  .tourDiscuss > .flow {
+    width: 100%;
+  }
+  .tourNavigation > .subtle {
+    white-space: normal;
+    text-align: left;
+  }
+  .tourNavigation {
+    gap: 10px;
+    margin-top: 0;
+  }
+}

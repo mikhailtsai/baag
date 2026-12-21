@@ -1,3 +1,4 @@
+import { msg, languages } from './i18n.ts'
 import type { Job } from '../src/providers.ts'
 import { taskNames, modelTitle } from './models.tsx'
 import { useState } from 'react'
@@ -16,9 +17,9 @@ export type Common = {
   reload: () => Promise<Workspace>
 }
 const labels = {
-  contradiction: 'Возможно противоречие',
-  neutral: 'Нужно проверить вручную',
-  entailment: 'Второе следует из первого',
+  contradiction: msg('Possible contradiction'),
+  neutral: msg('Needs manual review'),
+  entailment: msg('The second follows from the first'),
 }
 type Result = Workspace['evaluations'][number]['result']
 const jobs = Object.keys(taskNames) as Job[]
@@ -62,7 +63,7 @@ export function Advisor({
     !work.policy?.disabled.includes(decision ? (model.provider as 'jev' | 'gemini' | 'local') : 'llm')
   const budget = model?.local || work.models.limit > work.calls
   return (
-    <Dialog title="Помощник модели" close={close}>
+    <Dialog title={msg('Model assistant')} close={close}>
       <form
         onSubmit={(e) => {
           e.preventDefault()
@@ -75,7 +76,7 @@ export function Advisor({
                 ? await new Promise<string>((resolve, reject) => {
                     const reader = new FileReader()
                     reader.onload = () => resolve(String(reader.result))
-                    reader.onerror = () => reject(new Error('Не удалось прочитать изображение'))
+                    reader.onerror = () => reject(new Error(msg('Could not read image')))
                     reader.readAsDataURL(file)
                   })
                 : undefined
@@ -95,9 +96,9 @@ export function Advisor({
           })
         }}
       >
-        {stale && <p className="notice warning">Откройте обновлённую ветку заново.</p>}
+        {stale && <p className="notice warning">{msg('Reopen the updated branch.')}</p>}
         <label>
-          Задача
+          {msg('Task')}{' '}
           <select
             disabled={busy}
             value={job}
@@ -110,7 +111,7 @@ export function Advisor({
             {jobs.map((k) => (
               <option value={k} key={k} disabled={work.role !== 'owner' && k !== 'decision'}>
                 {taskNames[k]}
-                {work.tasks[k] ? '' : ' · недоступно'}
+                {work.tasks[k] ? '' : ' ' + msg('· unavailable')}
               </option>
             ))}
           </select>
@@ -121,13 +122,13 @@ export function Advisor({
               {model.name} · {modelTitle(model.model)}
             </b>
             <small>
-              {model.local ? 'Локально' : model.host} {model.effort !== 'auto' && ' · ' + model.effort}
+              {model.local ? msg('Local') : model.host} {model.effort !== 'auto' && ' · ' + model.effort}
             </small>
           </div>
         )}
         {decision && (
           <label>
-            Сравнить с
+            {msg('Compare with')}{' '}
             <select
               disabled={busy}
               value={target ?? ''}
@@ -136,7 +137,7 @@ export function Advisor({
                 set(null)
               }}
             >
-              {!others.length && <option value="">Нужен второй текст</option>}
+              {!others.length && <option value="">{msg('A second text is required')}</option>}
               {others.map((n) => (
                 <option key={n.id} value={n.id}>
                   {n.title}
@@ -147,7 +148,7 @@ export function Advisor({
         )}
         {vision ? (
           <label>
-            Изображение до 2 МиБ
+            {msg('Image up to 2 MiB')}{' '}
             <input
               type="file"
               required
@@ -159,7 +160,7 @@ export function Advisor({
                 set(null)
               }}
             />
-            {file && file.size > 2 * 1024 * 1024 && <small>Файл слишком большой</small>}
+            {file && file.size > 2 * 1024 * 1024 && <small>{msg('File too large')}</small>}
           </label>
         ) : (
           <div className="callout stack">
@@ -175,22 +176,23 @@ export function Advisor({
         )}
         <small>
           {vision
-            ? 'Отправляется только выбранное изображение. Исходный файл не сохраняется в BAAG.'
-            : 'Передаются только показанные описания.'}{' '}
-          Результат увидят участники проекта.
+            ? msg('Only the selected image is sent. BAAG does not store the original file.')
+            : msg('Only the descriptions shown here will be sent.')}{' '}
+          {msg('Project members can see the result.')}{' '}
         </small>
         {!allowed ? (
           <p className="notice warning">
-            Задача отключена. Назначения находятся в разделе «Подключения» → «Модели».
+            {msg('Task disabled. Manage assignments in Connections → Models.')}{' '}
           </p>
         ) : !budget ? (
-          <p className="notice warning">Лимит внешних вызовов исчерпан.</p>
+          <p className="notice warning">{msg('External call limit reached.')}</p>
         ) : (
           !model.local && (
             <label className="check" key={job + target + model.key + consentVersion}>
               <input required type="checkbox" />
-              Разрешаю один раз передать {vision ? 'файл' : 'текст'} на {model.host} для {model.model}.
-              Один внешний вызов может стоить денег.
+              {msg('I authorize sending this')} {vision ? msg('file') : msg('text')} {msg('to')}{' '}
+              {model.host} {msg('for')} {model.model}
+              {msg('. This one-time external call may incur charges.')}{' '}
             </label>
           )
         )}
@@ -203,17 +205,18 @@ export function Advisor({
                   <small key={k}>
                     {
                       {
-                        contradiction: 'Противоречие',
-                        entailment: 'Следование',
-                        neutral: 'Недостаточно данных',
+                        contradiction: msg('Contradiction'),
+                        entailment: msg('Entailment'),
+                        neutral: msg('Insufficient data'),
                       }[k]
                     }{' '}
                     · {(100 * x).toFixed(1)}%
                   </small>
                 ))}
                 <small>
-                  Это оценка модели. Если есть сомнения, задайте вопрос владельцу. Автоматической
-                  блокировки нет.
+                  {msg(
+                    'This is a model assessment. Ask the owner if uncertain. It never blocks release automatically.',
+                  )}{' '}
                 </small>
                 {other && (
                   <button
@@ -222,19 +225,20 @@ export function Advisor({
                     className="subtle"
                     onClick={() => question(other)}
                   >
-                    Уточнить у владельца
+                    {msg('Ask the owner')}{' '}
                   </button>
                 )}
               </>
             ) : result.text === current.text ? (
-              <small>Модель вернула исходный текст без изменений.</small>
+              <small>{msg('The model returned the original text unchanged.')}</small>
             ) : (
               <>
-                <b>Предложение</b>
+                <b>{msg('Suggestion')}</b>
                 {result.text}
                 <small>
-                  Перед сохранением сверьте исходный смысл, числа и исключения. Предложение не меняет
-                  таблицу и примеры.
+                  {msg(
+                    'Check the meaning, numbers, and exceptions before saving. Tables and examples stay unchanged.',
+                  )}{' '}
                 </small>
                 <button
                   disabled={stale || busy}
@@ -242,7 +246,7 @@ export function Advisor({
                   className="btn"
                   onClick={() => draft(vision ? current.text + '\n\n' + result.text : result.text)}
                 >
-                  Перенести в редактор
+                  {msg('Use in editor')}{' '}
                 </button>
               </>
             )}
@@ -251,7 +255,7 @@ export function Advisor({
         <Message error={error} />
         <footer>
           <button type="button" className="btn" onClick={close}>
-            Закрыть
+            {msg('Close')}{' '}
           </button>
           <button
             className="btn primary"
@@ -265,12 +269,12 @@ export function Advisor({
             }
           >
             {busy
-              ? 'Анализ…'
+              ? msg('Analyzing…')
               : vision
-                ? 'Разобрать изображение'
+                ? msg('Analyze image')
                 : decision
-                  ? 'Сравнить'
-                  : 'Предложить текст'}
+                  ? msg('Compare|action')
+                  : msg('Suggest text')}
           </button>
         </footer>
       </form>
@@ -313,7 +317,7 @@ export function Settings({
           }
         >
           <Copy />
-          {copied === text ? 'Скопировано' : 'Копировать'}
+          {copied === text ? msg('Copied') : msg('Copy')}
         </button>
         <button
           className="subtle"
@@ -322,7 +326,7 @@ export function Settings({
             copy('')
           }}
         >
-          Скрыть
+          {msg('Hide')}{' '}
         </button>
       </div>
     </div>
@@ -330,19 +334,49 @@ export function Settings({
   return (
     <>
       <section className="panel stack">
-        <h3>Подтверждение релиза</h3>
+        <label>
+          {msg('Project language')}
+          <select
+            value={work.p.language ?? 'ru'}
+            disabled={busy || !owner}
+            onChange={(e) => {
+              const language = e.target.value
+              run(async () => {
+                await api('projects/' + work.p.id + '/change', {
+                  intent: uid(),
+                  cmd: { op: 'language', language },
+                })
+                await reload()
+              })
+            }}
+          >
+            {Object.entries(languages).map(([code, label]) => (
+              <option key={code} value={code}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <small>
+          {msg('Sets the language for new content and MCP agents. Existing text stays as written.')}
+        </small>
+      </section>
+      <section className="panel stack">
+        <h3>{msg('Release confirmation')}</h3>
         {me.user?.passkey ? (
           <div className="notice success">
             <ShieldCheck />
-            Ключ доступа привязан
+            {msg('Passkey linked')}{' '}
           </div>
         ) : (
           <>
             <small>
               {me.localPassword
-                ? 'Для локального теста разрешён пароль.'
-                : 'Выпуск доступен после регистрации ключа доступа.'}{' '}
-              После привязки для выпуска всегда понадобится этот ключ. Восстановление пока недоступно.
+                ? msg('Password allowed for local testing.')
+                : msg('Register a passkey to enable release.')}{' '}
+              {msg(
+                'Once linked, this passkey will be required for every release. Recovery is unavailable.',
+              )}{' '}
             </small>
             <form
               onSubmit={(e) => {
@@ -357,7 +391,7 @@ export function Settings({
               }}
             >
               <label>
-                Пароль учётной записи
+                {msg('Account password')}{' '}
                 <input
                   required
                   type="password"
@@ -368,14 +402,14 @@ export function Settings({
               </label>
               <button className="btn" disabled={busy}>
                 <KeyRound />
-                Привязать ключ доступа
+                {msg('Link passkey')}{' '}
               </button>
             </form>
           </>
         )}
       </section>
       <section className="panel stack">
-        <h3>Участники проекта</h3>
+        <h3>{msg('Project members')}</h3>
         {work.members.map((m) => (
           <div key={m.user} className="spread">
             <strong>{m.name}</strong>
@@ -384,22 +418,20 @@ export function Settings({
             ) : (
               <select
                 value={m.role}
-                aria-label={'Доступ ' + m.name}
+                aria-label={msg('Access') + ' ' + m.name}
                 disabled={busy}
                 onChange={(e) => connect({ op: 'role', user: m.user, role: e.target.value })}
               >
-                <option value="editor">Редактор</option>
-                <option value="viewer">Читатель</option>
-                <option value="remove">Закрыть доступ</option>
+                <option value="editor">{msg('Editor')}</option>
+                <option value="viewer">{msg('Viewer')}</option>
+                <option value="remove">{msg('Remove access')}</option>
               </select>
             )}
           </div>
         ))}
         {owner && (
           <>
-            <small>
-              Ссылка действует два дня и открывается на том же компьютере. Передайте её лично.
-            </small>
+            <small>{msg('This link works for two days on this computer. Share it privately.')} </small>
             <form
               onSubmit={(e) => {
                 e.preventDefault()
@@ -408,19 +440,19 @@ export function Settings({
             >
               <div className="flow wrap">
                 <input
-                  aria-label="Логин участника"
-                  placeholder="Логин участника"
+                  aria-label={msg('Member username')}
+                  placeholder={msg('Member username')}
                   required
                   minLength={2}
                   value={name}
                   onChange={(e) => login(e.target.value)}
                 />
-                <select aria-label="Роль" value={role} onChange={(e) => grant(e.target.value)}>
-                  <option value="viewer">Читатель</option>
-                  <option value="editor">Редактор</option>
+                <select aria-label={msg('Role')} value={role} onChange={(e) => grant(e.target.value)}>
+                  <option value="viewer">{msg('Viewer')}</option>
+                  <option value="editor">{msg('Editor')}</option>
                 </select>
                 <button className="btn" disabled={busy}>
-                  Пригласить
+                  {msg('Invite')}{' '}
                 </button>
               </div>
             </form>

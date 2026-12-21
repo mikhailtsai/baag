@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts'
 import { useState } from 'react'
 import {
   ArrowRight,
@@ -18,17 +19,18 @@ import { type Common } from './settings.tsx'
 import './connections.css'
 
 const tabs = [
-  ['Агент MCP', Cable],
-  ['Модели', BrainCircuit],
-  ['Раннеры', Server],
+  [msg('MCP agent'), Cable],
+  [msg('Models'), BrainCircuit],
+  [msg('Runners'), Server],
 ] as const
-const clients = ['Codex', 'Claude Code', 'OpenCode', 'Другой клиент'] as const
+const clients = ['Codex', 'Claude Code', 'OpenCode', msg('Other client')] as const
 type Client = (typeof clients)[number]
 export function connectionConfig(origin: string, client: Client) {
   const url = origin + '/mcp'
   if (client === 'Codex')
     return '[mcp_servers.baag]\nurl = "' + url + '"\nbearer_token_env_var = "BAAG_MCP_TOKEN"'
-  if (client === 'Другой клиент') return 'Streamable HTTP\n' + url + '\nAuthorization: Bearer <токен>'
+  if (client === msg('Other client'))
+    return 'Streamable HTTP\n' + url + '\n' + msg('Authorization: Bearer <token>')
   const data =
     client === 'Claude Code'
       ? {
@@ -49,7 +51,7 @@ export function connectionConfig(origin: string, client: Client) {
   return JSON.stringify(data, null, 2)
 }
 
-function Clip({ value, label = 'Копировать' }: { value: string; label?: string }) {
+function Clip({ value, label = msg('Copy') }: { value: string; label?: string }) {
   const [state, update] = useState('')
   return (
     <button
@@ -58,14 +60,14 @@ function Clip({ value, label = 'Копировать' }: { value: string; label?
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(value)
-          update('Скопировано')
+          update(msg('Copied'))
         } catch {
-          update('Выделите вручную')
+          update(msg('Select manually'))
         }
         setTimeout(() => update(''), 2000)
       }}
     >
-      {state === 'Скопировано' ? <Check /> : <Copy />}
+      {state === msg('Copied') ? <Check /> : <Copy />}
       {state || label}
     </button>
   )
@@ -93,25 +95,31 @@ export function SetupIntro({
   return (
     <section className="panel stack connectIntro">
       <Cable />
-      <h2>Начните разговор с агентом</h2>
+      <h2>{msg('Start with your agent')}</h2>
       <p>
-        BAAG уже работает на этом компьютере. Подключите привычный клиент к проекту, чтобы вести
-        спецификацию в чате. Для начала достаточно редактора и клиента с поддержкой MCP.
+        {msg(
+          'BAAG is running on this computer. Connect your preferred client to edit the specification in chat. All you need is the editor and an MCP client.',
+        )}{' '}
       </p>
       <ol>
-        <li>Откройте проект или создайте свой с нуля.</li>
-        <li>Выберите права и перенесите настройки в клиент.</li>
-        <li>Попросите агента подготовить кандидата и дать ссылку.</li>
+        <li>{msg('Open a project or start from scratch.')}</li>
+        <li>{msg('Choose permissions and configure the client.')}</li>
+        <li>{msg('Ask your agent to prepare a candidate and send a link.')}</li>
       </ol>
       <div>
         <button className="btn primary" onClick={start}>
-          {first ? 'Создать проект для агента' : logged ? 'Перейти к проекту' : 'Войти в проект'}
+          {first
+            ? msg('Create a project for an agent')
+            : logged
+              ? msg('Go to project')
+              : msg('Sign in to the project')}
           <ArrowRight />
         </button>
       </div>
       <small>
-        Только владелец может лично утвердить релиз на сайте. Модели сервера и раннеры для работы через
-        MCP не нужны.
+        {msg(
+          'Only the owner can approve a release on the website. MCP works without server models or runners.',
+        )}{' '}
       </small>
     </section>
   )
@@ -126,10 +134,12 @@ function Mcp({ me, work, busy, run, reload }: Common) {
   const own = work.keys.filter((k) => k.user === me.user?.id)
   const connected = own.filter((k) => k.lastUsed).sort((a, b) => b.lastUsed! - a.lastUsed!)[0]
   const path = 'projects/' + work.p.id + '/connect'
-  const next =
-    'Открой проект BAAG через MCP. Вызови versions и сообщи название проекта, права подключения и текущий релиз. Если есть initialDraft, передай его в read_spec. Если уже есть релиз, вызови read_spec с limit 20. Дай краткий обзор. Пока ничего не меняй.'
-  const task =
-    'Помоги мне описать продукт. Сначала уточни замысел и границы. Через versions выбери initialDraft до первого релиза или создай ветку от текущего релиза. При нескольких черновиках уточни выбор. Работай в этой ветке, сохраняя чужие правки. Проверь результат через review. Покажи открытые вопросы и последствия. Собери кандидата и дай ссылку для моего решения.'
+  const next = msg(
+    'Open my BAAG project via MCP. Call versions and tell me the project name, connection permissions, and current release. Pass initialDraft to read_spec if present. If a release exists, call read_spec with limit 20. Summarize the project. Make no changes yet.',
+  )
+  const task = msg(
+    'Help me describe the product. Clarify the idea and scope first. Use versions to choose initialDraft before the first release or create a branch from the current release. Ask me to choose if there are several drafts. Preserve other edits. Check your work with review. Explain open questions and consequences. Build a candidate and send me the decision link.',
+  )
   const file =
     client === 'Codex'
       ? '~/.codex/config.toml'
@@ -137,7 +147,7 @@ function Mcp({ me, work, busy, run, reload }: Common) {
         ? '.mcp.json'
         : client === 'OpenCode'
           ? 'opencode.json'
-          : 'Настройки транспорта'
+          : msg('Transport settings')
   return (
     <>
       <div className="connectionStatus">
@@ -145,28 +155,28 @@ function Mcp({ me, work, busy, run, reload }: Common) {
         <div>
           <b>
             {connected
-              ? 'Клиент обращался к проекту'
+              ? msg('Client connected')
               : own.length
-                ? 'Ожидаем первый вызов инструмента'
-                : 'Подключите своего агента'}
+                ? msg('Waiting for the first tool call')
+                : msg('Connect your agent')}
           </b>
           <small>
             {connected
-              ? connected.label + ' · последний вызов ' + when(connected.lastUsed!)
-              : 'Редактируйте в чате. Утверждайте на сайте. Модели BAAG для этого не нужны.'}
+              ? connected.label + ' ' + msg('· last call') + ' ' + when(connected.lastUsed!)
+              : msg('Edit in chat and approve on the website. No BAAG models required.')}
           </small>
         </div>
         <button className="btn" disabled={busy} onClick={() => run(reload)}>
-          Обновить статус
+          {msg('Refresh status')}{' '}
         </button>
       </div>
       <section className="panel stack wiring">
         <h3>
-          <span>1</span> Выберите клиент и права
+          <span>1</span> {msg('Choose client and access')}{' '}
         </h3>
         <div className="grid2">
           <label>
-            Приложение
+            {msg('Application')}{' '}
             <select
               disabled={!!token}
               value={client}
@@ -180,30 +190,34 @@ function Mcp({ me, work, busy, run, reload }: Common) {
             </select>
           </label>
           <label>
-            Права MCP
+            {msg('MCP permissions')}{' '}
             <select disabled={!!token} value={scope} onChange={(e) => allow(e.target.value)}>
-              {work.role !== 'viewer' && <option value="write">Подготовка изменений</option>}
-              <option value="read">Только чтение</option>
+              {work.role !== 'viewer' && <option value="write">{msg('Prepare changes')}</option>}
+              <option value="read">{msg('Read only')}</option>
             </select>
           </label>
         </div>
         <p>
           {scope === 'write'
-            ? 'Агент сможет читать проект, менять ветки, задавать вопросы и собирать кандидатов.'
-            : 'Агент сможет читать проект, включая черновики и вопросы.'}{' '}
-          Подключение действует 30 дней в одном проекте. Личные решения, расходы и настройки недоступны.
+            ? msg(
+                'The agent can read the project, edit branches, ask questions, and assemble candidates.',
+              )
+            : msg('The agent can read the project, including drafts and questions.')}{' '}
+          {msg(
+            'Access lasts 30 days for one project. It excludes personal decisions, spending, and settings.',
+          )}{' '}
         </p>
         {token ? (
           <div className="callout stack">
-            <strong>Сохраните токен сейчас</strong>
+            <strong>{msg('Save the token now')}</strong>
             <small>
-              Повторно посмотреть его нельзя. Не вставляйте токен в чат, файл проекта или Git.
+              {msg('You cannot view it again. Keep it out of chat, project files, and Git.')}{' '}
             </small>
             {show && <code className="oneTime">{token}</code>}
             <div className="flow wrap">
-              <Clip value={token} label="Копировать токен" />
+              <Clip value={token} label={msg('Copy token')} />
               <button className="btn" onClick={() => visible(!show)}>
-                {show ? 'Скрыть' : 'Показать токен'}
+                {show ? msg('Hide') : msg('Show token')}
               </button>
               <button
                 className="btn"
@@ -212,7 +226,7 @@ function Mcp({ me, work, busy, run, reload }: Common) {
                   visible(false)
                 }}
               >
-                Токен сохранён
+                {msg('I saved the token')}{' '}
               </button>
             </div>
           </div>
@@ -231,35 +245,38 @@ function Mcp({ me, work, busy, run, reload }: Common) {
               }
             >
               <KeyRound />
-              Создать токен
+              {msg('Create token')}{' '}
             </button>
           </div>
         )}
       </section>
       <section className="panel stack wiring">
         <h3>
-          <span>2</span> Подключите {client === 'Другой клиент' ? 'клиент' : client}
+          <span>2</span> {msg('Connect')} {client === msg('Other client') ? msg('client') : client}
         </h3>
         <p>
-          {client !== 'Другой клиент' ? (
+          {client !== msg('Other client') ? (
             <>
-              Задайте <b>BAAG_MCP_TOKEN</b> в окружении процесса клиента. Добавьте этот блок к
-              существующим настройкам и перезапустите клиент.
+              {msg('Set')} <b>BAAG_MCP_TOKEN</b>{' '}
+              {msg(
+                'in the client process environment. Add this block to your configuration and restart the client.',
+              )}{' '}
             </>
           ) : (
-            'Выберите Streamable HTTP. Задайте значение заголовка в хранилище секретов клиента.'
+            msg('Select Streamable HTTP. Save the header value in the client’s secret store.')
           )}
         </p>
         <Snippet title={file} value={connectionConfig(me.origin, client)} />
         {client === 'Codex' && (
           <details>
-            <summary>Добавить через Codex CLI</summary>
+            <summary>{msg('Add with Codex CLI')}</summary>
             <p>
-              Если имя baag свободно, выполните команду вместо ручной правки файла. Токен останется в
-              переменной окружения.
+              {msg(
+                'If baag is available as a name, run this command to configure the client. The token stays in the environment variable.',
+              )}{' '}
             </p>
             <Snippet
-              title="На машине с Codex"
+              title={msg('On the Codex machine')}
               value={
                 'codex mcp add baag --url ' + me.origin + '/mcp --bearer-token-env-var BAAG_MCP_TOKEN'
               }
@@ -267,57 +284,63 @@ function Mcp({ me, work, busy, run, reload }: Common) {
           </details>
         )}
         <details>
-          <summary>Как задать переменную для запуска из Bash</summary>
+          <summary>{msg('How to set the variable in Bash')}</summary>
           <p>
-            Выполните в терминале на этой машине. Вставьте токен в скрытое поле и нажмите Enter. Из этого
-            же терминала запустите клиент. Сессия графического приложения может использовать другое
-            окружение.
+            {msg(
+              'Run this on the current machine. Paste the token at the hidden prompt and press Enter. Start the client from this terminal. A desktop app may use a different environment.',
+            )}{' '}
           </p>
           <Snippet
-            title="Только для текущей сессии"
+            title={msg('Current session only')}
             value={'read -rsp "BAAG MCP token: " BAAG_MCP_TOKEN && export BAAG_MCP_TOKEN'}
           />
         </details>
         <small>
-          Клиент должен видеть {me.origin} на этой машине. В удалённой среде и другом контейнере localhost
-          указывает на другую систему.
+          {msg('The client needs access to')} {me.origin}{' '}
+          {msg(
+            'on this machine. In a remote environment or a different container, localhost points elsewhere.',
+          )}{' '}
         </small>
       </section>
       <section className="panel stack wiring">
         <h3>
-          <span>3</span> Проверьте связь из чата
+          <span>3</span> {msg('Test the connection from chat')}{' '}
         </h3>
-        <Snippet value={next} title="Первое сообщение агенту" />
+        <Snippet value={next} title={msg('First message for the agent')} />
         <p>
-          Сверьте название проекта и права. Вернитесь сюда и обновите статус. Обращение к инструменту
-          появится возле конкретного токена.
+          {msg(
+            'Verify project name and access. Return here and refresh the status. The tool call appears next to the token.',
+          )}{' '}
         </p>
         {work.role !== 'viewer' && (
           <details>
-            <summary>Как поручить первое изменение</summary>
-            <Snippet title="Для токена с правом подготовки" value={task} />
+            <summary>{msg('Request your first change')}</summary>
+            <Snippet title={msg('For tokens with write access')} value={task} />
           </details>
         )}
       </section>
       <section className="panel stack">
         <h3>
-          {work.role === 'owner' ? 'Подключения проекта' : 'Мои подключения'} · {work.keys.length}
+          {work.role === 'owner' ? msg('Project connections') : msg('My connections')} ·{' '}
+          {work.keys.length}
         </h3>
-        {!work.keys.length && <small>Действующих токенов пока нет.</small>}
+        {!work.keys.length && <small>{msg('No active tokens yet.')}</small>}
         {work.keys.map((k) => (
           <div key={k.id} className="tokenRow">
             <div>
               <b>{k.label}</b> · {work.members.find((m) => m.user === k.user)?.name} ·{' '}
-              {k.scope === 'read' ? 'чтение' : 'подготовка'}
+              {k.scope === 'read' ? msg('read') : msg('write')}
               <small>
-                {k.id} · до {when(k.expires)}
+                {k.id} {msg('· expires')} {when(k.expires)}
               </small>
-              <small>{k.lastUsed ? 'Последний вызов ' + when(k.lastUsed) : 'Вызовов ещё нет'}</small>
+              <small>
+                {k.lastUsed ? msg('Last call') + ' ' + when(k.lastUsed) : msg('No calls yet')}
+              </small>
             </div>
             {revoke === k.id ? (
               <div className="flow wrap">
                 <button className="btn" onClick={() => confirm('')}>
-                  Отмена
+                  {msg('Cancel')}{' '}
                 </button>
                 <button
                   className="btn red"
@@ -332,13 +355,13 @@ function Mcp({ me, work, busy, run, reload }: Common) {
                     })
                   }
                 >
-                  Отключить
+                  {msg('Disconnect')}{' '}
                 </button>
               </div>
             ) : (
               <button className="subtle" onClick={() => confirm(k.id)}>
                 <Unplug />
-                Отозвать
+                {msg('Revoke')}{' '}
               </button>
             )}
           </div>
@@ -380,23 +403,25 @@ export function Connections(props: Common & { settings: () => void }) {
       {owner && tab === 2 && (
         <section className="panel stack">
           <div className="spread wrap">
-            <h3>Исполнители задач</h3>
-            <span className="pill">В разработке</span>
+            <h3>{msg('Task runners')}</h3>
+            <span className="pill">{msg('In development')}</span>
           </div>
           <p>
-            На этой установке выпускаются только версии спецификации. Подключение машин, передача ключей и
-            запуск задач пока недоступны.
+            {msg(
+              'This installation only releases specifications. Connecting machines, transferring keys, and running tasks are unavailable.',
+            )}{' '}
           </p>
           <p>
-            По проекту владелец свяжет машину с проектом, подтвердит её возможности и ограничит среды.
-            Оркестратор покажет незакрытые требования до назначения работы.
+            {msg(
+              'The owner will link a machine to the project, verify its capabilities, and restrict environments. The orchestrator will show unmet requirements before assigning work.',
+            )}{' '}
           </p>
           <div className="flow wrap">
             <a href="/?example=baag#item=W15" target="_blank" rel="noreferrer">
-              Подключение машины <ExternalLink size={14} />
+              {msg('Connect machine')} <ExternalLink size={14} />
             </a>
             <a href="/?example=baag#item=F3" target="_blank" rel="noreferrer">
-              Проверка возможностей <ExternalLink size={14} />
+              {msg('Verify capabilities')} <ExternalLink size={14} />
             </a>
           </div>
         </section>
@@ -405,17 +430,17 @@ export function Connections(props: Common & { settings: () => void }) {
         <div className="connectionStatus">
           <ShieldCheck />
           <div>
-            <b>Личное подтверждение</b>
+            <b>{msg('Personal confirmation')}</b>
             <small>
               {props.me.user?.passkey
-                ? 'Ключ привязан.'
+                ? msg('Passkey linked.')
                 : props.me.localPassword
-                  ? 'Тестовый режим с паролем.'
-                  : 'Для выпуска привяжите ключ. Черновики доступны сразу.'}
+                  ? msg('Password test mode.')
+                  : msg('Link a passkey to release. Drafts are available now.')}
             </small>
           </div>
           <button className="btn" onClick={props.settings}>
-            Настроить <ArrowRight />
+            {msg('Configure')} <ArrowRight />
           </button>
         </div>
       )}

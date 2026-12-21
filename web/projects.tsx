@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts'
 import { useEffect, useRef, useState } from 'react'
 import { Check, Plus, ChevronDown, LogIn } from 'lucide-react'
 import type { Me } from './api.ts'
@@ -46,7 +47,7 @@ export function ProjectSwitch({
       <button
         ref={trigger}
         className="project"
-        title="Переключить проект"
+        title={msg('Switch project')}
         aria-expanded={open}
         aria-controls="project-list"
         onClick={() => toggle(!open)}
@@ -57,12 +58,12 @@ export function ProjectSwitch({
       </button>
       {open && (
         <div className="projectList" id="project-list">
-          <h4>{me.user ? 'Мои проекты' : 'Примеры'}</h4>
+          <h4>{me.user ? msg('My projects') : msg('Examples')}</h4>
           {!current && (
             <div className="projectOption">
               <span>
                 {name}
-                <small>Режим просмотра</small>
+                <small>{msg('View only')}</small>
               </span>
               <Check />
             </div>
@@ -92,7 +93,7 @@ export function ProjectSwitch({
                 className="projectOption"
                 onClick={() => location.assign('/?example=' + (name === 'BAAG' ? 'studio' : 'baag'))}
               >
-                {name === 'BAAG' ? 'Студия «Форма»' : 'BAAG'}
+                {name === 'BAAG' ? msg('Forma Studio') : 'BAAG'}
               </button>
             )}
           </div>
@@ -107,12 +108,12 @@ export function ProjectSwitch({
             {me.user ? (
               <>
                 <Plus />
-                Новый проект
+                {msg('New project')}{' '}
               </>
             ) : (
               <>
                 <LogIn />
-                {me.first ? 'Начать работу' : 'Войти'}
+                {me.first ? msg('Get started') : msg('Sign in')}
               </>
             )}
           </button>

@@ -1,20 +1,23 @@
+import { msg } from './i18n.ts'
 import { useState } from 'react'
 import { uid, type Graph, type Item } from '../src/graph.ts'
 import { Dialog, Message } from './ui.tsx'
 
 export function Process({
+  language,
   close,
   error,
   busy,
   save,
 }: {
+  language: import('./i18n.ts').Language
   close: () => void
   error: string
   busy: boolean
   save: (items: Graph) => void
 }) {
   const [page, next] = useState(0)
-  const steps = ['Цель', 'Участник и действие', 'Два примера']
+  const steps = [msg('Goal'), msg('Participant and action'), msg('Two examples')]
   const [name, title] = useState(''),
     [goal, setGoal] = useState(''),
     [who, actor] = useState(''),
@@ -22,12 +25,12 @@ export function Process({
     [outcome, success] = useState(''),
     [exception, alternative] = useState('')
   function create() {
-    const base = { context: name, source: 'Описание процесса' }
+    const base = { context: name, source: msg('Process description', language) }
     const step: Item = {
       ...base,
       id: uid(),
       kind: 'step',
-      title: 'Действие участника',
+      title: msg('Participant action', language),
       text: what,
       links: [],
     }
@@ -44,7 +47,7 @@ export function Process({
         ...base,
         id: uid(),
         kind: 'goal',
-        title: 'Ожидаемый результат',
+        title: msg('Expected result', language),
         text: goal,
         links: [{ type: 'uses', to: process.id }],
       },
@@ -53,7 +56,7 @@ export function Process({
         ...base,
         id: uid(),
         kind: 'actor',
-        title: who.trim() || 'Участник',
+        title: who.trim() || msg('Participant', language),
         text: who,
         links: [{ type: 'acts', to: step.id }],
       },
@@ -62,7 +65,7 @@ export function Process({
         ...base,
         id: uid(),
         kind: 'example',
-        title: 'Обычный случай',
+        title: msg('Typical case', language),
         text: outcome,
         links: [{ type: 'tests', to: step.id }],
       },
@@ -70,14 +73,14 @@ export function Process({
         ...base,
         id: uid(),
         kind: 'example',
-        title: 'Исключение',
+        title: msg('Exception', language),
         text: exception,
         links: [{ type: 'tests', to: step.id }],
       },
     ])
   }
   return (
-    <Dialog title="Описать процесс" close={close}>
+    <Dialog title={msg('Describe a process')} close={close}>
       <form
         onSubmit={(e) => {
           e.preventDefault()
@@ -86,94 +89,99 @@ export function Process({
         }}
       >
         <span className="subtle">
-          {page + 1} из 3 · {steps[page]}
+          {page + 1} {msg('of 3 ·')} {steps[page]}
         </span>
         {page === 0 ? (
           <>
             <label>
-              Название процесса
+              {msg('Process name')}{' '}
               <input
                 autoFocus
                 required
                 maxLength={80}
                 value={name}
                 onChange={(e) => title(e.target.value)}
-                placeholder="Например, выдача заказа"
+                placeholder={msg('For example, order pickup')}
               />
             </label>
             <label>
-              Кому и какой результат нужен?
+              {msg('Who needs what outcome?')}{' '}
               <textarea
                 rows={3}
                 required
                 maxLength={8000}
                 value={goal}
                 onChange={(e) => setGoal(e.target.value)}
-                placeholder="Клиент хочет забрать готовую вещь без ожидания"
+                placeholder={msg('The customer wants to collect an item without waiting')}
               />
             </label>
           </>
         ) : page === 1 ? (
           <>
             <label>
-              Кто выполняет действие?
+              {msg('Who performs the action?')}{' '}
               <input
                 autoFocus
                 maxLength={160}
                 value={who}
                 onChange={(e) => actor(e.target.value)}
-                placeholder="Мастер"
+                placeholder={msg('Technician')}
               />
             </label>
             <label>
-              Что он делает?
+              {msg('What do they do?')}{' '}
               <textarea
                 rows={3}
                 maxLength={8000}
                 value={what}
                 onChange={(e) => action(e.target.value)}
-                placeholder="Сверяет номер, выдаёт вещь и отмечает заказ выданным"
+                placeholder={msg('Check the number, hand over the item, and mark the order collected')}
               />
             </label>
           </>
         ) : (
           <>
             <label>
-              Что происходит в обычном случае?
+              {msg('What usually happens?')}{' '}
               <textarea
                 autoFocus
                 rows={3}
                 maxLength={8000}
                 value={outcome}
                 onChange={(e) => success(e.target.value)}
-                placeholder="Заказ готов. Вещь передана, статус изменён на «Выдан»."
+                placeholder={msg(
+                  'The order is ready. The item is handed over and the status changes to Collected.',
+                )}
               />
             </label>
             <label>
-              Что может пойти иначе?
+              {msg('What could go differently?')}{' '}
               <textarea
                 rows={3}
                 maxLength={8000}
                 value={exception}
                 onChange={(e) => alternative(e.target.value)}
-                placeholder="Другой мастер уже выдал вещь. Повторная выдача заблокирована."
+                placeholder={msg(
+                  'Another technician has already handed over the item. Duplicate pickup is blocked.',
+                )}
               />
             </label>
           </>
         )}
         <small>
-          Сохраним шесть связанных элементов в ветке. Всё, что вы пропустите после первого шага, останется
-          пустым и появится в проверке.
+          {msg(
+            'Six linked items will be saved to the branch. Anything skipped after the first step will stay empty and show up in checks.',
+          )}{' '}
         </small>
         <Message error={error} />
         <footer>
           {page > 0 && (
             <button type="button" className="btn" onClick={() => next(page - 1)}>
-              Назад
+              {msg('Back')}{' '}
             </button>
           )}
           <button className="btn primary" disabled={busy || !goal.trim() || !name.trim()}>
-            {page < 2 ? 'Далее' : 'Создать описание'}
+            {page < 2 ? msg('Next') : msg('Create description')}
           </button>
         </footer>
       </form>

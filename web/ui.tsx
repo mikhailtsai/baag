@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts'
 import { useEffect, useRef, type ReactNode } from 'react'
 import {
   X,
@@ -18,7 +19,8 @@ import {
   FlaskConical,
   ChevronRight,
 } from 'lucide-react'
-import { labels, type Kind, type Item } from '../src/graph.ts'
+import { type Kind, type Item } from '../src/graph.ts'
+import { labels } from './terms.ts'
 
 export const Icons = {
   domain: Shapes,
@@ -100,7 +102,7 @@ export function Dialog({
     >
       <header>
         <h2>{title}</h2>
-        <button className="icon" type="button" onClick={close} aria-label="Закрыть">
+        <button className="icon" type="button" onClick={close} aria-label={msg('Close')}>
           <X />
         </button>
       </header>
@@ -135,10 +137,10 @@ export function interval(r: { min: number | null; lower: boolean; max: number | 
       r.max == null ? '' : (r.upper ? '≤ ' : '< ') + r.max,
     ]
       .filter(Boolean)
-      .join(' и ') || 'Все значения'
+      .join(' ' + msg('and') + ' ') || msg('All values')
   )
 }
-export const roles = { owner: 'Владелец', editor: 'Редактор', viewer: 'Читатель' }
+export const roles = { owner: msg('Owner'), editor: msg('Editor'), viewer: msg('Viewer') }
 export function Message({ error }: { error: string }) {
   return error ? (
     <p role="alert" className="notice danger">

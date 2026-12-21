@@ -10,3 +10,4 @@
 !scripts/
 public/baag.json
 !spec/approved/R*.json
+!spec/approved/R*.md

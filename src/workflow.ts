@@ -1,3 +1,4 @@
+import { languageSchema, type Language } from './languages.ts'
 import { presentationSchema, checkSources, type Presentation } from './presentation.ts'
 import type { ModelSettings } from './integrations.ts'
 import { z } from 'zod'
@@ -38,6 +39,7 @@ export type Branch = {
   versions: Revision[]
 }
 export type Question = {
+  requestedAt?: Discussion['at']
   id: string
   item: string
   body: string
@@ -83,6 +85,8 @@ export type Release = {
   mode: 'spec'
 }
 export type Project = {
+  language?: Language
+  discussions?: Discussion[]
   models?: ModelSettings
   id: string
   name: string
@@ -92,7 +96,20 @@ export type Project = {
   events: { time: number; actor: string; what: string }[]
 }
 export const reference = z.object({ id, rev: z.number().int().positive() }).strict()
+const subject = reference.extend({ type: z.enum(['branch', 'candidate', 'release']) })
+const comment = z.string().trim().min(1).max(1200)
+export type Discussion = {
+  id: string
+  at: z.infer<typeof subject>
+  item: string
+  selection?: string
+  body: string
+  author: string
+  time: number
+  reply?: { body: string; author: string; time: number }
+}
 export const preparation = z.union([
+  z.object({ op: z.literal('reply'), discussion: id, body: comment }).strict(),
   z
     .object({
       op: z.literal('branch'),
@@ -128,6 +145,7 @@ export const preparation = z.union([
           table: nodeSchema.shape.table,
           sample: nodeSchema.shape.sample,
           assertions: nodeSchema.shape.assertions,
+          choices: nodeSchema.shape.choices,
         })
         .partial()
         .strict()
@@ -149,6 +167,19 @@ export const preparation = z.union([
 ])
 export const action = z.discriminatedUnion('op', [
   ...preparation.options,
+  z.object({ op: z.literal('language'), language: languageSchema }).strict(),
+  z
+    .object({
+      op: z.literal('discuss'),
+      at: subject,
+      item: id,
+      selection: title.optional(),
+      body: comment,
+    })
+    .strict(),
+  z
+    .object({ op: z.literal('request'), at: subject, item: id, body: title, selection: title.optional() })
+    .strict(),
   z.object({ op: z.literal('answer'), branch: reference, question: id, answer: title }).strict(),
   z.object({ op: z.literal('archive'), branch: reference }).strict(),
   z.object({ op: z.literal('return'), candidate: id, reason: title }).strict(),
@@ -185,15 +216,18 @@ function exact(p: Project, r: Reference) {
   ensure(b.versions.length === r.rev, 'Версия ветки изменилась. Сравните текущий черновик со своим.', 409)
   return b
 }
-export function initialize(name: string, graph: Graph, a: Agent): Project {
-  const p: Project = { id: uid(), name, branches: [], releases: [], candidates: [], events: [] }
+export function initialize(name: string, graph: Graph, a: Agent, language: Language = 'en'): Project {
+  const p: Project = { id: uid(), name, language, branches: [], releases: [], candidates: [], events: [] }
   apply(
     p,
     {
       op: 'branch',
       name: graph.some((n) => n.kind === 'domain')
-        ? 'Описание продукта'
-        : (graph.find((n) => n.kind === 'process')?.title ?? 'Первая версия'),
+        ? language !== 'ru'
+          ? 'Product description'
+          : 'Описание продукта'
+        : (graph.find((n) => n.kind === 'process')?.title ??
+          (language !== 'ru' ? 'First version' : 'Первая версия')),
       graph,
       base: 0,
     },
@@ -216,8 +250,9 @@ function checks(p: Project, refs: Reference[], g: Graph) {
 export function personal(a: Agent) {
   ensure(a.channel === 'web' && a.role === 'owner', 'Нужно личное действие владельца в интерфейсе', 403)
 }
-export function apply(p: Project, x: Action, a: Agent) {
+export function apply(p: Project, x: Action, a: Agent): string {
   ensure(a.role !== 'viewer', 'Только чтение', 403)
+  const local = (en: string, ru: string) => (!p.language || p.language === 'ru' ? ru : en)
   const actor = a.name + (a.channel === 'mcp' ? ' · MCP' : '')
   const base = p.releases.length
   const revision = (graph: Graph, note: string, questions: Question[] = [], basis = base): Revision => ({
@@ -233,13 +268,82 @@ export function apply(p: Project, x: Action, a: Agent) {
     return id
   }
   if ('base' in x) ensure(x.base === base, 'Изменилась текущая версия. Обновите данные.', 409)
+  if (x.op === 'language') {
+    personal(a)
+    p.language = x.language
+    return done(p.id, local('Project language', 'Язык проекта') + ' · ' + x.language)
+  }
+  if (x.op === 'reply') {
+    const thread = find(p.discussions ?? [], x.discussion)
+    ensure(!thread.reply, 'На вопрос уже ответили', 409)
+    thread.reply = { body: x.body, author: actor, time: Date.now() }
+    return done(thread.at.id, local('Reply', 'Ответ') + ' · ' + thread.item)
+  }
+  if (x.op === 'discuss' || x.op === 'request') {
+    personal(a)
+    const at = x.at
+    const branch = at.type === 'branch' ? exact(p, at) : undefined
+    const candidate = branch ? undefined : find(p.candidates, at.id)
+    if (branch) ensure(branch.state === 'open', 'Эта ветка закрыта', 409)
+    else if (at.type === 'release')
+      ensure(
+        candidate?.published === at.rev && at.rev === base,
+        'Изменилась текущая версия. Обновите данные.',
+        409,
+      )
+    else
+      ensure(
+        candidate && fresh(candidate) && candidate.review === at.rev,
+        'Кандидат закрыт или устарел',
+        409,
+      )
+    const item = find(branch ? head(branch).graph : candidate!.graph, x.item)
+    if (x.op === 'discuss') {
+      const { at, item, body, selection } = x
+      p.discussions ??= []
+      p.discussions.push({
+        id: uid(),
+        at,
+        item,
+        body,
+        ...(selection ? { selection } : {}),
+        author: actor,
+        time: Date.now(),
+      })
+      return done(at.id, local('Question', 'Вопрос') + ' · ' + item)
+    }
+    // Reuse the normal return and blocking question gates. Never edit a release.
+    const comment = x.selection ? x.selection + ' · ' + x.body : x.body
+    if (at.type === 'candidate')
+      return apply(p, { op: 'return', candidate: at.id, reason: item.id + ' · ' + comment }, a)
+    const target =
+      branch ??
+      find(
+        p.branches,
+        apply(
+          p,
+          {
+            op: 'branch',
+            base,
+            name: ('R' + base + ' · ' + item.title).slice(0, 160),
+          },
+          a,
+        ),
+      )
+    const result = apply(p, { op: 'question', branch: ref(target), item: item.id, body: comment }, a)
+    head(target).questions.at(-1)!.requestedAt = at
+    return result
+  }
   if (x.op === 'branch') {
     ensure(x.from == null || !x.graph, 'Укажите один источник')
     const graph = x.graph ?? releaseGraph(p, x.from)
     const id = uid()
-    const note = x.from != null ? 'Восстановление R' + x.from : 'Основа R' + base
+    const note =
+      x.from != null
+        ? local('Restore R', 'Восстановление R') + x.from
+        : local('Based on R', 'Основа R') + base
     p.branches.push({ id, name: x.name, base, state: 'open', versions: [revision(graph, note)] })
-    return done(id, 'Создана ветка «' + x.name + '». ' + note)
+    return done(id, local('Branch created «', 'Создана ветка «') + x.name + '». ' + note)
   }
   if (x.op === 'build') {
     ensure(new Set(x.branches.map((r) => r.id)).size === x.branches.length, 'Ветка указана дважды')
@@ -271,7 +375,7 @@ export function apply(p: Project, x: Action, a: Agent) {
       review: 1,
     }
     p.candidates.push(c)
-    return done(c.id, 'Собран RC-' + c.num + ' «' + x.name + '»')
+    return done(c.id, local('Built RC-', 'Собран RC-') + c.num + ' «' + x.name + '»')
   }
   if (x.op === 'return' || x.op === 'recheck') {
     const c = find(p.candidates, x.candidate)
@@ -279,11 +383,11 @@ export function apply(p: Project, x: Action, a: Agent) {
     if (x.op === 'return') {
       personal(a)
       c.rejection = x.reason
-      return done(c.id, 'RC-' + c.num + ' возвращён. ' + x.reason)
+      return done(c.id, 'RC-' + c.num + local(' returned. ', ' возвращён. ') + x.reason)
     }
     c.issues = checks(p, c.refs, c.graph)
     c.review++
-    return done(c.id, 'Повторная проверка RC-' + c.num)
+    return done(c.id, local('Rechecked RC-', 'Повторная проверка RC-') + c.num)
   }
   const b = exact(p, x.branch)
   ensure(b.state === 'open' || (x.op === 'archive' && b.state === 'archived'), 'Эта ветка закрыта', 409)
@@ -293,7 +397,9 @@ export function apply(p: Project, x: Action, a: Agent) {
     b.state = b.state === 'open' ? 'archived' : 'open'
     v = revision(
       prev.graph,
-      b.state === 'open' ? 'Ветка открыта' : 'Ветка в архиве',
+      b.state === 'open'
+        ? local('Branch reopened', 'Ветка открыта')
+        : local('Branch archived', 'Ветка в архиве'),
       prev.questions,
       b.base,
     )
@@ -330,7 +436,7 @@ export function apply(p: Project, x: Action, a: Agent) {
     find(prev.graph, x.item)
     v = revision(
       prev.graph,
-      'Вопрос владельцу',
+      local('Question for owner', 'Вопрос владельцу'),
       [...prev.questions, { id: uid(), item: x.item, author: actor, body: x.body }],
       b.base,
     )
@@ -340,7 +446,7 @@ export function apply(p: Project, x: Action, a: Agent) {
     ensure(!q.answer, 'На вопрос уже ответили')
     v = revision(
       prev.graph,
-      'Ответ владельца',
+      local('Owner reply', 'Ответ владельца'),
       prev.questions.map((t) => (t === q ? { ...t, answer: x.answer, answeredBy: actor } : t)),
       b.base,
     )
@@ -349,7 +455,7 @@ export function apply(p: Project, x: Action, a: Agent) {
     const graph = merge(releaseGraph(p, b.base), [releaseGraph(p), prev.graph])
     v = revision(
       graph,
-      'Обновлена основа до R' + base,
+      local('Updated base to R', 'Обновлена основа до R') + base,
       prev.questions.map(({ answer, answeredBy, ...rest }) => rest),
     )
     b.base = base
@@ -380,6 +486,12 @@ export function publish(p: Project, c: Candidate, a: Agent, intent: string, time
   for (const other of p.candidates) if (!other.published) other.stale = true
   const r: Release = { num, candidate: c.id, time, owner: a.name, intent, mode: 'spec' }
   p.releases.push(r)
-  logEvent(p, a.name, 'Выпущен R' + num + ' · RC-' + c.num + ' · Только спецификация')
+  logEvent(
+    p,
+    a.name,
+    p.language === 'en'
+      ? 'Released R' + num + ' · RC-' + c.num + ' · Specification only'
+      : 'Выпущен R' + num + ' · RC-' + c.num + ' · Только спецификация',
+  )
   return r
 }

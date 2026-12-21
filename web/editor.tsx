@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts'
 import { useState, useEffect } from 'react'
 import { Plus, Trash2, Link2, X } from 'lucide-react'
 import {
@@ -7,12 +8,11 @@ import {
   type Kind,
   type Relation,
   kinds,
-  labels,
-  relations,
   uid,
   nodeSchema,
   pairRules,
 } from '../src/graph.ts'
+import { labels, relations } from './terms.ts'
 import { Dialog, Message } from './ui.tsx'
 
 const newBand = (): Band => ({ id: uid(), min: null, max: null, lower: true, upper: false, result: '' })
@@ -55,23 +55,24 @@ export function Editor({
     return () => window.removeEventListener('beforeunload', warn)
   }, [])
   function rows(next: Band[]) {
-    update({ table: next.length ? { unit: n.table?.unit ?? 'мин', rows: next } : undefined })
+    update({ table: next.length ? { unit: n.table?.unit ?? msg('min'), rows: next } : undefined })
   }
   const rules = graph.filter((i) => i.table)
   return (
-    <Dialog title={initial ? 'Изменить элемент' : 'Новый элемент'} wide close={close}>
+    <Dialog title={initial ? msg('Edit item') : msg('New item')} wide close={close}>
       <form
         onSubmit={(e) => {
           e.preventDefault()
           const parsed = nodeSchema.safeParse(n)
-          if (!parsed.success) return invalid('Заполните обязательные поля и результаты всех интервалов.')
+          if (!parsed.success)
+            return invalid(msg('Fill in all required fields and each interval result.'))
           invalid('')
           save(parsed.data)
         }}
       >
         <div className="grid2">
           <label>
-            Тип
+            {msg('Type')}{' '}
             <select
               value={n.kind}
               disabled={!!initial}
@@ -81,6 +82,7 @@ export function Editor({
                   sample: undefined,
                   table: undefined,
                   assertions: undefined,
+                  choices: undefined,
                 })
               }
             >
@@ -92,29 +94,29 @@ export function Editor({
             </select>
           </label>
           <label>
-            Контекст
+            {msg('Context')}{' '}
             <input
-              placeholder="Например, продажи"
+              placeholder={msg('For example, sales')}
               value={n.context}
               onChange={(e) => update({ context: e.target.value })}
             />
           </label>
         </div>
         <label>
-          Название
+          {msg('Title')}{' '}
           <input
             required
             maxLength={160}
-            placeholder="Назовите элемент"
+            placeholder={msg('Name this item')}
             value={n.title}
             onChange={(e) => update({ title: e.target.value })}
           />
         </label>
         <label>
-          Описание
+          {msg('Description')}{' '}
           <textarea
             rows={4}
-            placeholder="Что должно произойти и при каких условиях?"
+            placeholder={msg('What should happen and under what conditions?')}
             value={n.text}
             onChange={(e) => update({ text: e.target.value })}
           />
@@ -122,19 +124,19 @@ export function Editor({
         {n.kind === 'rule' && (
           <div className="stack callout">
             <div className="spread">
-              <b>Таблица условий</b>
+              <b>{msg('Decision table')}</b>
               <button
                 type="button"
                 className="subtle"
                 onClick={() => rows([...(n.table?.rows ?? []), newBand()])}
               >
-                <Plus /> Интервал
+                <Plus /> {msg('Interval')}{' '}
               </button>
             </div>
             {n.table && (
               <>
                 <label>
-                  Единица измерения
+                  {msg('Unit')}{' '}
                   <input
                     required
                     value={n.table.unit}
@@ -142,7 +144,7 @@ export function Editor({
                   />
                 </label>
                 <small>
-                  Оставьте крайнее поле пустым для интервала без границы. Покройте всю числовую прямую.
+                  {msg('Leave the outer bound empty for an open-ended interval. Cover all numbers.')}{' '}
                 </small>
                 {n.table.rows.map((r, i) => {
                   const change = (d: Partial<Band>) =>
@@ -150,7 +152,7 @@ export function Editor({
                   return (
                     <div className="flow bands" key={r.id}>
                       <select
-                        aria-label={'Нижняя граница ' + (i + 1)}
+                        aria-label={msg('Lower bound') + ' ' + (i + 1)}
                         value={+r.lower}
                         onChange={(e) => change({ lower: !!+e.target.value })}
                       >
@@ -161,14 +163,14 @@ export function Editor({
                         type="number"
                         step="any"
                         placeholder="−∞"
-                        aria-label={'От ' + (i + 1)}
+                        aria-label={msg('From') + ' ' + (i + 1)}
                         value={r.min ?? ''}
                         onChange={(e) =>
                           change({ min: e.target.value === '' ? null : e.target.valueAsNumber })
                         }
                       />
                       <select
-                        aria-label={'Верхняя граница ' + (i + 1)}
+                        aria-label={msg('Upper bound') + ' ' + (i + 1)}
                         value={+r.upper}
                         onChange={(e) => change({ upper: !!+e.target.value })}
                       >
@@ -178,7 +180,7 @@ export function Editor({
                       <input
                         type="number"
                         step="any"
-                        aria-label={'До ' + (i + 1)}
+                        aria-label={msg('To') + ' ' + (i + 1)}
                         placeholder="+∞"
                         value={r.max ?? ''}
                         onChange={(e) =>
@@ -187,13 +189,13 @@ export function Editor({
                       />
                       <input
                         required
-                        placeholder="Результат"
+                        placeholder={msg('Result')}
                         value={r.result}
                         onChange={(e) => change({ result: e.target.value })}
                       />
                       <button
                         type="button"
-                        aria-label="Убрать интервал"
+                        aria-label={msg('Remove interval')}
                         className="icon"
                         onClick={() => rows(n.table!.rows.filter((b) => b.id !== r.id))}
                       >
@@ -207,11 +209,95 @@ export function Editor({
           </div>
         )}
         {n.kind === 'example' && (
+          <details open={!!n.choices}>
+            <summary>{msg('Scenario actions')}</summary>
+            <small>{msg('Describe two or more outcomes and link each to a tested rule or step.')}</small>
+            {n.choices?.map((choice, i) => {
+              const edit = (fields: Partial<typeof choice>) =>
+                update({ choices: n.choices!.map((v, j) => (j === i ? { ...v, ...fields } : v)) })
+              return (
+                <div className="stack callout" key={i}>
+                  <label>
+                    {msg('Action label')}
+                    <input
+                      required
+                      maxLength={160}
+                      value={choice.label}
+                      onChange={(e) => edit({ label: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    {msg('What happens')}
+                    <textarea
+                      required
+                      maxLength={800}
+                      value={choice.outcome}
+                      onChange={(e) => edit({ outcome: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    {msg('Source')}
+                    <select
+                      required
+                      value={choice.source}
+                      onChange={(e) => {
+                        const source = e.target.value
+                        edit({ source })
+                        if (source && !n.links.some((l) => l.type === 'tests' && l.to === source))
+                          update({ links: [...n.links, { type: 'tests', to: source }] })
+                      }}
+                    >
+                      <option value="">{msg('Select an item')}</option>
+                      {graph
+                        .filter((g) => ['rule', 'step', 'constraint'].includes(g.kind))
+                        .map((g) => (
+                          <option value={g.id} key={g.id}>
+                            {g.title}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    className="subtle"
+                    onClick={() =>
+                      update({
+                        choices:
+                          n.choices!.length <= 2 ? undefined : n.choices!.filter((_, j) => i !== j),
+                      })
+                    }
+                  >
+                    <Trash2 />
+                    {n.choices!.length <= 2 ? msg('Remove both actions') : msg('Remove action')}
+                  </button>
+                </div>
+              )
+            })}
+            <button
+              type="button"
+              className="btn"
+              disabled={(n.choices?.length ?? 0) >= 8}
+              onClick={() => {
+                const add = {
+                  label: '',
+                  outcome: '',
+                  source: n.links.find((l) => l.type === 'tests')?.to ?? '',
+                }
+                update({ choices: [...(n.choices ?? [add]), add] })
+              }}
+            >
+              <Plus />
+              {msg('Add action')}
+            </button>
+          </details>
+        )}
+        {n.kind === 'example' && (
           <details open={!!n.assertions}>
-            <summary>Ожидания к таблице в описании правила</summary>
+            <summary>{msg('Expected values in the rule table')}</summary>
             <small>
-              Укажите точную подпись первой ячейки строки, заголовок столбца и ожидаемое значение. Свяжите
-              пример с правилом через «Проверяет».
+              {msg(
+                'Enter the exact first cell in the row, column heading, and expected value. Link the example to the rule with “Tests”.',
+              )}{' '}
             </small>
             {n.assertions?.map((a, i) => {
               const change = (field: keyof typeof a, value: string) =>
@@ -221,9 +307,9 @@ export function Editor({
               return (
                 <div className="callout stack" key={i}>
                   <label>
-                    Правило
+                    {msg('Rule')}{' '}
                     <select required value={a.rule} onChange={(e) => change('rule', e.target.value)}>
-                      <option value="">Выберите правило</option>
+                      <option value="">{msg('Select a rule')}</option>
                       {graph
                         .filter((g) => ['rule', 'constraint'].includes(g.kind))
                         .map((r) => (
@@ -236,7 +322,7 @@ export function Editor({
                   <div className="grid3">
                     {(['row', 'column', 'expected'] as const).map((key, k) => (
                       <label key={key}>
-                        {['Строка', 'Столбец', 'Ожидается'][k]}
+                        {[msg('Row'), msg('Column'), msg('Expected')][k]}
                         <input
                           required
                           maxLength={160}
@@ -258,7 +344,7 @@ export function Editor({
                       })
                     }
                   >
-                    Удалить ожидание
+                    {msg('Remove expectation')}{' '}
                   </button>
                 </div>
               )
@@ -272,14 +358,14 @@ export function Editor({
                 })
               }
             >
-              Добавить ожидание
+              {msg('Add expectation')}{' '}
             </button>
           </details>
         )}
         {n.kind === 'example' && rules.length > 0 && (
           <>
             <label>
-              Числовой пример
+              {msg('Numeric example')}{' '}
               <select
                 value={n.sample?.rule ?? ''}
                 onChange={(e) => {
@@ -295,7 +381,7 @@ export function Editor({
                   )
                 }}
               >
-                <option value="">Без числового условия</option>
+                <option value="">{msg('No numeric condition')}</option>
                 {rules.map((r) => (
                   <option value={r.id} key={r.id}>
                     {r.title}
@@ -306,7 +392,7 @@ export function Editor({
             {n.sample && (
               <div className="grid2">
                 <label>
-                  Входное значение
+                  {msg('Input value')}{' '}
                   <input
                     type="number"
                     step="any"
@@ -316,7 +402,7 @@ export function Editor({
                   />
                 </label>
                 <label>
-                  Ожидаемый результат
+                  {msg('Expected result')}{' '}
                   <input
                     required
                     value={n.sample.expected}
@@ -329,14 +415,14 @@ export function Editor({
         )}
         <div className="stack">
           <div className="spread">
-            <b>Исходящие связи</b>
+            <b>{msg('Outgoing links')}</b>
             <button
               type="button"
               className="subtle"
               disabled={!graph.some((g) => g.id !== n.id)}
               onClick={() => update({ links: [...n.links, { type: 'ref', to: '' }] })}
             >
-              <Link2 /> Связать
+              <Link2 /> {msg('Add link')}{' '}
             </button>
           </div>
           {n.links.map((l, i) => {
@@ -347,7 +433,7 @@ export function Editor({
             return (
               <div className="flow" key={i}>
                 <select
-                  aria-label="Связь"
+                  aria-label={msg('Link')}
                   value={l.type}
                   onChange={(e) => change(e.target.value as Relation, '')}
                 >
@@ -360,12 +446,12 @@ export function Editor({
                     ))}
                 </select>
                 <select
-                  aria-label="Цель связи"
+                  aria-label={msg('Target')}
                   required
                   value={l.to}
                   onChange={(e) => change(l.type, e.target.value)}
                 >
-                  <option value="">Выберите элемент</option>
+                  <option value="">{msg('Select an item')}</option>
                   {targets.map((t) => (
                     <option key={t.id} value={t.id}>
                       {t.title} · {labels[t.kind]}
@@ -375,7 +461,7 @@ export function Editor({
                 <button
                   className="icon"
                   type="button"
-                  aria-label="Убрать связь"
+                  aria-label={msg('Remove link')}
                   onClick={() => update({ links: n.links.filter((_, j) => j !== i) })}
                 >
                   <X />
@@ -386,10 +472,12 @@ export function Editor({
         </div>
         {n.notes?.map((note, i) => (
           <details key={i}>
-            <summary>Пояснение · {note.title}</summary>
+            <summary>
+              {msg('Note ·')} {note.title}
+            </summary>
             <div className="stack noteEditor">
               <label>
-                Заголовок пояснения
+                {msg('Note title')}{' '}
                 <input
                   required
                   maxLength={160}
@@ -402,7 +490,7 @@ export function Editor({
                 />
               </label>
               <label>
-                Текст пояснения
+                {msg('Note text')}{' '}
                 <textarea
                   rows={10}
                   maxLength={40000}
@@ -416,7 +504,7 @@ export function Editor({
                 />
               </label>
               <label>
-                Источник пояснения
+                {msg('Note source')}{' '}
                 <input
                   maxLength={800}
                   value={note.source}
@@ -432,7 +520,7 @@ export function Editor({
                 type="button"
                 onClick={() => update({ notes: n.notes?.filter((_, k) => k !== i) })}
               >
-                Убрать пояснение
+                {msg('Remove note')}{' '}
               </button>
             </div>
           </details>
@@ -443,12 +531,12 @@ export function Editor({
           onClick={() => update({ notes: [...(n.notes ?? []), { title: '', text: '', source: '' }] })}
         >
           <Plus />
-          Добавить пояснение
+          {msg('Add note')}{' '}
         </button>
         <label>
-          Источник
+          {msg('Source')}{' '}
           <input
-            placeholder="Документ, ссылка или основание решения"
+            placeholder={msg('Document, link, or rationale')}
             value={n.source}
             onChange={(e) => update({ source: e.target.value })}
           />
@@ -456,10 +544,10 @@ export function Editor({
         <Message error={validation || error} />
         <footer>
           <button type="button" className="btn" onClick={close}>
-            Отмена
+            {msg('Cancel')}{' '}
           </button>
           <button className="btn primary" disabled={busy}>
-            Сохранить в ветке
+            {msg('Save to branch')}{' '}
           </button>
         </footer>
       </form>

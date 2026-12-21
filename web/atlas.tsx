@@ -1,6 +1,8 @@
+import { msg } from './i18n.ts'
 import { useState, useMemo, useRef, useEffect, useLayoutEffect } from 'react'
 import { Focus, Minus, Plus, Scan, ArrowRight } from 'lucide-react'
-import { labels, type Graph } from '../src/graph.ts'
+import { type Graph } from '../src/graph.ts'
+import { labels } from './terms.ts'
 import { atlas, type Dot } from '../src/atlas.ts'
 import './atlas.css'
 
@@ -109,7 +111,7 @@ export function Atlas({
       <svg
         className="atlasScene"
         ref={box}
-        aria-label="Карта проекта"
+        aria-label={msg('Project map')}
         tabIndex={0}
         onPointerDown={(e) => {
           drag.current = { x: e.clientX, y: e.clientY, view, moved: false }
@@ -229,7 +231,7 @@ export function Atlas({
               className="atlasLabel"
               role="button"
               tabIndex={0}
-              aria-label={'Приблизить · ' + area.name}
+              aria-label={msg('Zoom in ·') + ' ' + area.name}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault()
@@ -282,8 +284,8 @@ export function Atlas({
       </svg>
       {active && !hint && (
         <div className="atlasLegend">
-          <span>Входящие</span>
-          <span>Исходящие</span>
+          <span>{msg('Incoming')}</span>
+          <span>{msg('Outgoing')}</span>
         </div>
       )}
       {hint && (
@@ -308,31 +310,31 @@ export function Atlas({
               {active.area.name} <ArrowRight /> <b>{active.item.title}</b>
             </button>
           ) : overview ? (
-            'Нажмите на название, чтобы приблизить область. Выберите точку, чтобы прочитать элемент.'
+            msg('Select a name to zoom in on an area. Select a point to read the item.')
           ) : (
-            'Перетащите карту или измените масштаб колесом.'
+            msg('Drag to move the map or scroll to zoom.')
           )}
         </div>
         <div className="atlasZoom">
           {active && (
             <button
-              title="К выбранному элементу"
-              aria-label="К выбранному элементу"
+              title={msg('Show selected item')}
+              aria-label={msg('Show selected item')}
               onClick={() => center(active)}
             >
               <Focus />
             </button>
           )}
-          <button aria-label="Уменьшить" disabled={view.k <= 1} onClick={() => zoom(1 / 1.35)}>
+          <button aria-label={msg('Zoom out')} disabled={view.k <= 1} onClick={() => zoom(1 / 1.35)}>
             <Minus />
           </button>
           <span>{Math.round(view.k * 100)}%</span>
-          <button aria-label="Увеличить" onClick={() => zoom(1.35)}>
+          <button aria-label={msg('Zoom in')} onClick={() => zoom(1.35)}>
             <Plus />
           </button>
           <button onClick={() => set(middle(plan))}>
             <Scan />
-            Весь проект
+            {msg('Whole project')}{' '}
           </button>
         </div>
       </div>

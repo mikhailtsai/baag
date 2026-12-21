@@ -168,12 +168,10 @@ export class Store {
   }
   act(pid: string, a: Agent, intent: string, cmd: Action) {
     ensure(a.role !== 'viewer', 'Только чтение', 403)
-    ensure(
-      a.channel === 'web' || (cmd.op !== 'answer' && cmd.op !== 'return'),
-      'Личное решение недоступно агенту',
-      403,
-    )
-    if (cmd.op === 'answer' || cmd.op === 'return') ensure(a.role === 'owner', 'Только владелец', 403)
+    if (['answer', 'return', 'discuss', 'request', 'language'].includes(cmd.op)) {
+      ensure(a.channel === 'web', 'Личное решение недоступно агенту', 403)
+      ensure(a.role === 'owner', 'Только владелец', 403)
+    }
     return this.tx(() =>
       this.once(pid, a, intent, { type: 'change', cmd }, () => {
         const p = this.read(pid)

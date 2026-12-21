@@ -1,3 +1,4 @@
+import { msg } from './i18n.ts'
 import { useState, type FormEvent } from 'react'
 import {
   CheckCircle2,
@@ -24,31 +25,31 @@ import { Dialog, Message } from './ui.tsx'
 import './models.css'
 
 export const taskNames = {
-  decision: 'Смысловые проверки',
-  draft: 'Черновики текста',
-  vision: 'Анализ изображений',
+  decision: msg('Semantic checks'),
+  draft: msg('Text drafts'),
+  vision: msg('Image analysis'),
 }
 const tasks = Object.keys(taskNames) as Job[]
 const guidance = {
-  decision: 'Сравнить условия и найти возможные противоречия',
-  draft: 'Предложить редакцию описания в карточке',
-  vision: 'Разобрать загруженный скриншот или схему',
+  decision: msg('Compare conditions and flag possible contradictions'),
+  draft: msg('Suggest a revision to an item description'),
+  vision: msg('Analyze an uploaded screenshot or diagram'),
 }
 const levels: Record<Effort, string> = {
-  auto: 'Как у модели',
-  minimal: 'Минимальная',
-  low: 'Низкая',
-  medium: 'Средняя',
-  high: 'Высокая',
-  xhigh: 'Очень высокая',
-  max: 'Максимальная',
+  auto: msg('Model default'),
+  minimal: msg('Minimal'),
+  low: msg('Low'),
+  medium: msg('Medium'),
+  high: msg('High'),
+  xhigh: msg('Very high'),
+  max: msg('Maximum'),
 }
 const environments: Record<string, [string, typeof Cpu, string]> = {
-  opencode: ['#20283b', CodeXml, 'Ключ OpenCode Console'],
-  openai: ['#116462', Orbit, 'Ключ API OpenAI'],
-  jev: ['#db652a', Layers3, 'Ключ TypeSafe.ai для Jev'],
-  gemini: ['#4176e5', Sparkles, 'Токен доступа Google Cloud'],
-  openrouter: ['#6258cc', Routing, 'Ключ API OpenRouter'],
+  opencode: ['#20283b', CodeXml, msg('OpenCode Console key')],
+  openai: ['#116462', Orbit, msg('OpenAI API key')],
+  jev: ['#db652a', Layers3, msg('TypeSafe.ai key for Jev')],
+  gemini: ['#4176e5', Sparkles, msg('Google Cloud access token')],
+  openrouter: ['#6258cc', Routing, msg('OpenRouter API key')],
   local: ['#20827a', Cpu, ''],
   llm: ['#715ccf', Waypoints, ''],
 }
@@ -126,7 +127,7 @@ function Connection({
     }
   }
   return (
-    <Dialog title={p?.name ?? 'Локальный провайдер'} close={close}>
+    <Dialog title={p?.name ?? msg('Local provider')} close={close}>
       <form autoComplete="off" onSubmit={submit}>
         {p ? (
           <>
@@ -140,31 +141,34 @@ function Connection({
             {remove ? (
               <div className="notice warning">
                 {p.source === 'stored'
-                  ? 'Сохранённый ключ будет удалён.'
+                  ? msg('The saved key will be deleted.')
                   : p.source === 'custom'
-                    ? 'Локальное подключение будет удалено.'
-                    : 'Подключение будет выключено. Настройки сервера сохранятся.'}{' '}
+                    ? msg('The local connection will be deleted.')
+                    : msg('The connection will be disabled. Server settings will be preserved.')}{' '}
                 {uses.length
-                  ? 'Останутся без модели во всех проектах — ' + uses.join(', ') + '.'
-                  : 'Нет активных назначений.'}
+                  ? msg('These tasks will lose their model across all projects —') +
+                    ' ' +
+                    uses.join(', ') +
+                    '.'
+                  : msg('No active assignments.')}
               </div>
             ) : (
               <>
                 {existing && (
                   <p>
                     {p.source === 'environment'
-                      ? 'Доступ задан на сервере.'
+                      ? msg('Access configured on the server.')
                       : p.source === 'stored'
-                        ? 'Ключ сохранён. Введите новый, если хотите заменить его.'
-                        : (p.url ?? 'Подключение доступно в локальной установке.')}{' '}
-                    {uses.length > 0 && 'Используется для задач — ' + uses.join(', ') + '.'}
+                        ? msg('Key saved. Enter a new one to replace it.')
+                        : (p.url ?? msg('Available on the local installation.'))}{' '}
+                    {uses.length > 0 && msg('Used for —') + ' ' + uses.join(', ') + '.'}
                   </p>
                 )}
                 {credentials && (
                   <>
                     {p.id === 'gemini' && (
                       <label>
-                        Идентификатор проекта Google Cloud
+                        {msg('Google Cloud project ID')}{' '}
                         <input
                           name="project"
                           defaultValue={p.project}
@@ -180,13 +184,15 @@ function Connection({
                         autoComplete="new-password"
                         name="secret"
                         required={!existing || p.enabled}
-                        placeholder={existing ? 'Новый ключ' : 'Вставьте секрет'}
+                        placeholder={existing ? msg('New key') : msg('Paste secret')}
                         maxLength={8192}
                       />
                     </label>
                     <small>
-                      Секрет хранится на сервере. После сохранения выберите модель для задачи и проверьте
-                      соединение. {p.id === 'gemini' && 'Токен нужно обновлять до истечения срока.'}
+                      {msg(
+                        'The server stores the secret. Select a model for the task and test the connection after saving.',
+                      )}{' '}
+                      {p.id === 'gemini' && msg('Refresh the token before it expires.')}
                     </small>
                   </>
                 )}
@@ -194,7 +200,7 @@ function Connection({
                   <div>
                     <button type="button" className="subtle red" onClick={() => warn(true)}>
                       <Unplug />
-                      Отключить провайдера
+                      {msg('Disconnect provider')}{' '}
                     </button>
                   </div>
                 )}
@@ -204,51 +210,52 @@ function Connection({
         ) : (
           <>
             <p>
-              Для сервера с API Chat Completions на этой машине. В Docker адрес хоста —
-              host.docker.internal.
+              {msg(
+                'For a Chat Completions API server on this machine. In Docker use host.docker.internal.',
+              )}{' '}
             </p>
             <label>
-              Название
-              <input required name="name" maxLength={48} placeholder="Например, Ollama" />
+              {msg('Title')}{' '}
+              <input required name="name" maxLength={48} placeholder={msg('For example, Ollama')} />
             </label>
             <label>
-              Адрес API
+              {msg('API URL')}{' '}
               <input type="url" value={url} required onChange={(e) => setUrl(e.target.value)} />
             </label>
             <label>
-              Идентификатор модели
-              <input required name="model" placeholder="Точное имя на сервере" />
+              {msg('Model ID')} <input required name="model" placeholder={msg('Exact name on server')} />
             </label>
             <label className="check">
               <input type="checkbox" name="vision" />
-              Принимает изображения
+              {msg('Accepts images')}{' '}
             </label>
             <label className="check">
               <input type="checkbox" name="reasoning" />
-              Принимает reasoning_effort (low, medium, high)
+              {msg('Supports reasoning_effort (low, medium, high)')}{' '}
             </label>
             <small>
-              Подключение без ключа. Допустимы loopback и шлюз Docker. Проверьте, что сервер доступен из
-              контейнера редактора.
+              {msg(
+                'No key required. Loopback and Docker gateway addresses are allowed. Check that the editor container can reach the server.',
+              )}{' '}
             </small>
           </>
         )}
         <Message error={error} />
         <footer>
           <button type="button" className="btn" onClick={close}>
-            Закрыть
+            {msg('Close')}{' '}
           </button>
           {(!native || !p?.enabled || remove) && (
             <button className="btn primary" disabled={busy}>
               {remove
-                ? 'Отключить'
+                ? msg('Disconnect')
                 : !p
-                  ? 'Добавить'
+                  ? msg('Add')
                   : !existing
-                    ? 'Подключить'
+                    ? msg('Connect|action')
                     : p.enabled
-                      ? 'Заменить ключ'
-                      : 'Включить'}
+                      ? msg('Replace key')
+                      : msg('Enable')}
             </button>
           )}
         </footer>
@@ -305,7 +312,7 @@ function JobRow({
       if (dirty) await save({ op: 'assign', job, choice: plan })
       else {
         await probe()
-        notify('Получен корректный ответ на тестовый запрос.')
+        notify(msg('The provider returned a valid test response.'))
       }
     } catch (e) {
       fail((e as Error).message)
@@ -322,10 +329,10 @@ function JobRow({
           </div>
         </div>
         <label>
-          <span>Провайдер и модель</span>
+          <span>{msg('Provider and model')}</span>
           <select
             title={current?.m.model}
-            aria-label={'Модель · ' + title}
+            aria-label={msg('Model ·') + ' ' + title}
             disabled={busy}
             value={tag(plan)}
             onChange={(e) => {
@@ -334,19 +341,19 @@ function JobRow({
               change(next ? { provider: next.p.id, model: next.m.model, effort: 'auto' } : null)
             }}
           >
-            <option value="">Не назначена</option>
+            <option value="">{msg('Unassigned')}</option>
             {candidates.map(({ p, m }) => (
               <option key={p.id + m.model} value={p.id + '|' + m.model} disabled={!p.enabled}>
                 {p.name} · {modelTitle(m.model)}
-                {!p.enabled ? ' — подключите' : ''}
+                {!p.enabled ? ' ' + msg('— connect') : ''}
               </option>
             ))}
           </select>
         </label>
         <label>
-          <span>Рассуждение</span>
+          <span>{msg('Reasoning')}</span>
           <select
-            aria-label={'Рассуждение · ' + title}
+            aria-label={msg('Reasoning ·') + ' ' + title}
             value={plan?.effort ?? 'auto'}
             disabled={busy || !current?.m.levels.length}
             onChange={(e) => {
@@ -355,7 +362,7 @@ function JobRow({
             }}
           >
             <option value="auto">
-              {!current ? '—' : !current.m.levels.length ? 'Недоступно' : levels.auto}
+              {!current ? '—' : !current.m.levels.length ? msg('Unavailable') : levels.auto}
             </option>
             {current?.m.levels.map((l) => (
               <option value={l} key={l}>
@@ -366,24 +373,24 @@ function JobRow({
         </label>
         {dirty ? (
           <button className="btn primary" disabled={busy || unavailable} onClick={() => act()}>
-            Сохранить
+            {msg('Save')}{' '}
           </button>
         ) : (
           <button
             className="btn"
-            aria-label="Проверить соединение"
+            aria-label={msg('Test connection')}
             onClick={() => act()}
             disabled={!active || busy || limited || blocked}
           >
-            Проверить
+            {msg('Test')}{' '}
           </button>
         )}
       </div>
       {unavailable ? (
-        <small>Подключение стало недоступно. Выберите другую модель.</small>
+        <small>{msg('Connection unavailable. Select another model.')}</small>
       ) : dirty ? (
         <div className="jobHint">
-          Изменение для всех проектов{' '}
+          {msg('Change for all projects')}{' '}
           <button
             className="subtle"
             onClick={() => {
@@ -391,19 +398,19 @@ function JobRow({
               change(choice)
             }}
           >
-            Отменить
+            {msg('Discard')}{' '}
           </button>
         </div>
       ) : blocked ? (
-        <small>Использование запрещено настройками этого проекта.</small>
+        <small>{msg('Disabled by project settings.')}</small>
       ) : limited ? (
-        <small>Внешние вызовы недоступны. Проверьте лимит ниже.</small>
+        <small>{msg('External calls unavailable. Check the limit below.')}</small>
       ) : (
         !active && (
           <small>
             {candidates.some((c) => c.p.enabled)
-              ? 'Доступны совместимые модели. Выберите одну из списка.'
-              : 'Подключите подходящего провайдера и выберите модель.'}
+              ? msg('Compatible models are available. Select one from the list.')
+              : msg('Connect a compatible provider and select a model.')}
           </small>
         )
       )}
@@ -417,15 +424,16 @@ function JobRow({
       {active && confirm === active.key && (
         <div className="callout stack">
           <p>
-            {active.host} получит {job === 'vision' ? 'тестовый PNG' : 'учебный текст'} и инструкцию.
-            Используется один внешний вызов, возможны расходы.
+            {active.host} {msg('will receive')}{' '}
+            {job === 'vision' ? msg('a test PNG') : msg('sample text')}{' '}
+            {msg('and instructions. This uses one external call and may incur charges.')}{' '}
           </p>
           <div className="flow">
             <button className="btn" onClick={reset}>
-              Отмена
+              {msg('Cancel')}{' '}
             </button>
             <button className="btn primary" disabled={busy} onClick={() => act(true)}>
-              Разрешить один вызов
+              {msg('Allow one call')}{' '}
             </button>
           </div>
         </div>
@@ -454,10 +462,10 @@ export function Models({ work, run, busy, reload }: Common) {
       await reload()
       tell(
         command.op === 'connect'
-          ? 'Подключение сохранено. Назначьте модель для нужных задач.'
+          ? msg('Connection saved. Assign the model to the relevant tasks.')
           : command.op === 'assign'
-            ? 'Назначение сохранено для всех проектов.'
-            : 'Настройки установки сохранены.',
+            ? msg('Assignment saved for all projects.')
+            : msg('Installation settings saved.'),
       )
     } finally {
       send(false)
@@ -473,16 +481,16 @@ export function Models({ work, run, busy, reload }: Common) {
     <div className="modelPage">
       <div className="modelScope">
         <SlidersHorizontal size={16} />
-        <b>Настройки платформы</b>
-        <span>Для всех проектов этой установки</span>
+        <b>{msg('Platform settings')}</b>
+        <span>{msg('Applies to all projects on this installation')}</span>
       </div>
       {config && (
         <section>
           <div className="spread wrap">
-            <h2>Провайдеры</h2>
+            <h2>{msg('Providers')}</h2>
             <button className="btn" onClick={() => setConnection(null)}>
               <Plus />
-              Добавить локального провайдера
+              {msg('Add local provider')}{' '}
             </button>
           </div>
           <div className="providerGrid">
@@ -501,17 +509,17 @@ export function Models({ work, run, busy, reload }: Common) {
                       <>
                         <i />
                         {p.source === 'local'
-                          ? 'Локально'
+                          ? msg('Local')
                           : p.source === 'custom'
-                            ? 'Свой сервер'
+                            ? msg('Custom server')
                             : p.source === 'environment'
-                              ? 'Из окружения'
-                              : 'Ключ добавлен'}
+                              ? msg('From environment')
+                              : msg('Key added')}
                       </>
                     ) : p.source === 'missing' ? (
-                      'Подключить'
+                      msg('Connect|action')
                     ) : (
-                      'Выключен'
+                      msg('Disabled')
                     )}
                   </small>
                 </div>
@@ -520,10 +528,11 @@ export function Models({ work, run, busy, reload }: Common) {
             ))}
           </div>
           <details className="miniHelp">
-            <summary>Как запустить встроенные модели</summary>
+            <summary>{msg('How to start bundled models')}</summary>
             <p>
-              Выполните в каталоге BAAG. При запуске с генератором вместо LLM_URL используется локальный
-              Qwen.
+              {msg(
+                'Run in the BAAG directory. Starting the generator selects local Qwen in place of LLM_URL.',
+              )}{' '}
             </p>
             <pre>
               docker compose -f compose.yaml -f compose.decisions.yaml -f compose.generation.yaml up -d
@@ -551,18 +560,19 @@ export function Models({ work, run, busy, reload }: Common) {
         </small>
       )}
       <section>
-        <h2>Модели по задачам</h2>
+        <h2>{msg('Models by task')}</h2>
         <p>
-          Выберите, кто обрабатывает каждый тип запроса. Правила таблиц и права доступа всегда проверяет
-          сама BAAG.
+          {msg(
+            'Choose a model for each request type. BAAG always checks table rules and access permissions itself.',
+          )}{' '}
         </p>
         <div className="assignmentTable">
           {config ? (
             <>
               <div className="taskFields jobHeader">
-                <span>Задача</span>
-                <span>Провайдер и модель</span>
-                <span>Рассуждение</span>
+                <span>{msg('Task')}</span>
+                <span>{msg('Provider and model')}</span>
+                <span>{msg('Reasoning')}</span>
                 <span />
               </div>
               {tasks.map((job) => {
@@ -603,12 +613,12 @@ export function Models({ work, run, busy, reload }: Common) {
             </>
           ) : (
             <div className="stack">
-              <p>Подключения меняет владелец установки.</p>
+              <p>{msg('The installation owner manages connections.')}</p>
               {tasks.map((j) => (
                 <div key={j} className="spread">
                   {taskNames[j]}
                   <b>
-                    {work.tasks[j]?.name ?? 'Не назначена'} {work.tasks[j]?.model}
+                    {work.tasks[j]?.name ?? msg('Unassigned')} {work.tasks[j]?.model}
                   </b>
                 </div>
               ))}
@@ -617,7 +627,7 @@ export function Models({ work, run, busy, reload }: Common) {
         </div>
       </section>
       <section className="panel stack">
-        <h3>Внешние вызовы</h3>
+        <h3>{msg('External calls')}</h3>
         {config && (
           <form
             onSubmit={(e) => {
@@ -627,7 +637,7 @@ export function Models({ work, run, busy, reload }: Common) {
           >
             <div className="limitForm">
               <label>
-                Общий предел на проект
+                {msg('Default cap per project')}{' '}
                 <input
                   type="number"
                   value={cap}
@@ -638,17 +648,20 @@ export function Models({ work, run, busy, reload }: Common) {
                 />
               </label>
               <button className="btn" disabled={waiting}>
-                Сохранить предел
+                {msg('Save cap')}{' '}
               </button>
             </div>
             <small>
-              0 отключает внешние запросы. Локальные модели доступны без лимита.
-              {config.cap !== null && ' Предел сервера MODEL_CALL_LIMIT — ' + config.cap + '.'}
+              {msg('0 disables external requests. Local models work without a limit.')}{' '}
+              {config.cap !== null && ' ' + msg('Server cap MODEL_CALL_LIMIT —') + ' ' + config.cap + '.'}
             </small>
           </form>
         )}
         <Message error={error} />
-        <h3>Проект «{work.p.name}»</h3>
+        <h3>
+          {msg('Project «')}
+          {work.p.name}»
+        </h3>
         <form
           onSubmit={(e) => {
             e.preventDefault()
@@ -657,30 +670,32 @@ export function Models({ work, run, busy, reload }: Common) {
         >
           <div className="limitForm">
             <label>
-              Лимит проекта
+              {msg('Project limit')}{' '}
               <input
                 type="number"
                 value={limit}
                 onChange={(e) => setLimit(e.target.value)}
-                placeholder="Как в установке"
+                placeholder={msg('Use installation default')}
                 min={0}
                 max={work.available?.limit}
               />
             </label>
             <button className="btn" disabled={waiting}>
-              Сохранить лимит
+              {msg('Save limit')}{' '}
             </button>
           </div>
         </form>
         <small>
-          Использовано {work.calls} из {work.models.limit} за весь срок проекта. Каждая попытка
-          учитывается, включая тесты и ошибки.
+          {msg('Used')} {work.calls} {msg('of')} {work.models.limit}{' '}
+          {msg('over the project lifetime. Every attempt counts, including tests and errors.')}{' '}
         </small>
         {policy.disabled.length > 0 && (
           <div className="spread wrap">
-            <small>Ранее отключены в проекте · {policy.disabled.join(', ')}</small>
+            <small>
+              {msg('Previously disabled in the project ·')} {policy.disabled.join(', ')}
+            </small>
             <button className="btn" disabled={waiting} onClick={() => project({ disabled: [] })}>
-              Снять ограничения
+              {msg('Remove restrictions')}{' '}
             </button>
           </div>
         )}
@@ -692,37 +707,39 @@ export function Models({ work, run, busy, reload }: Common) {
               checked={policy.mcpCompare}
               onChange={(e) => project({ mcpCompare: e.target.checked })}
             />
-            Разрешить локальное сравнение через MCP для токенов с правом подготовки
+            {msg('Allow local comparison over MCP for tokens with write access')}{' '}
           </label>
         ) : (
-          <small>Сравнение через MCP доступно только при назначенной локальной MiniLM.</small>
+          <small>{msg('MCP comparison requires local MiniLM to be assigned.')}</small>
         )}
       </section>
       <details className="panel">
-        <summary>Журнал запросов проекта · {work.evaluations.length}</summary>
+        <summary>
+          {msg('Project request log ·')} {work.evaluations.length}
+        </summary>
         {work.evaluations.map((e) => (
           <div className="modelHistory" key={e.id}>
             <b>
               {e.assignment ? taskNames[e.assignment.job] + ' · ' + e.assignment.provider : e.provider}
             </b>{' '}
-            · {e.revision ? 'v' + e.revision : 'проверка связи'} · {when(e.time)}
+            · {e.revision ? 'v' + e.revision : msg('connection test')} · {when(e.time)}
             <small>
               {e.assignment && modelTitle(e.assignment.model)}{' '}
               {e.assignment && e.assignment.effort !== 'auto' && ' · ' + levels[e.assignment.effort]} ·{' '}
               {
                 (
                   {
-                    ok: 'Готово',
-                    failed: 'Ошибка',
-                    pending: 'Выполняется',
-                    interrupted: 'Прервано',
+                    ok: msg('Done'),
+                    failed: msg('Error'),
+                    pending: msg('Running'),
+                    interrupted: msg('Interrupted'),
                   } as Record<string, string>
                 )[e.status]
               }
             </small>
             {e.result && (
               <details>
-                <summary>Результат</summary>
+                <summary>{msg('Result')}</summary>
                 <p>{'label' in e.result ? e.result.label : e.result.text}</p>
               </details>
             )}

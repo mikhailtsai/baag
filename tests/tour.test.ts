@@ -1,0 +1,144 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { readArtifact, releaseDocument } from '../scripts/artifact.ts'
+import { graphSchema, uid, validate } from '../src/graph.ts'
+import { studio } from '../src/studio.ts'
+import { scenarios, tryNumber } from '../src/tour.ts'
+import { apply, initialize, head, ref, publish, preparation, ready, type Agent } from '../src/workflow.ts'
+import { released } from '../src/artifact.ts'
+import { pack, unpack } from '../src/snapshots.ts'
+import { resolveLocale, msg } from '../web/i18n.ts'
+import { firstEdition } from '../web/edition.ts'
+import { Store } from '../src/store.ts'
+
+const owner: Agent = { name: 'Alex', user: 'u1', channel: 'web', role: 'owner' }
+const editor: Agent = { name: 'Sam', user: 'u2', channel: 'mcp', role: 'editor' }
+const viewer: Agent = { ...editor, user: 'u3', role: 'viewer' }
+const initial = () => {
+  const p = initialize('Studio', studio('en'), owner, 'en')
+  apply(p, { op: 'build', name: 'One', branches: [ref(p.branches[0])], base: 0 }, editor)
+  const c = p.candidates[0]
+  const at = { type: 'candidate', id: c.id, rev: c.review } as const
+  return { p, c, at }
+}
+test('R1 Git view and authored scenes refer to the immutable snapshot', () => {
+  const r = readArtifact('spec/approved/R1.json')
+  assert.equal(readFileSync('spec/approved/R1.md', 'utf8'), releaseDocument(r))
+  const scenes = firstEdition(r.graph, scenarios(r.graph))
+  assert.deepEqual(
+    scenes.slice(0, 3).map((s) => s.item.id),
+    ['AC11', 'AC13', 'AC50'],
+  )
+  assert.deepEqual(
+    scenes[0].options.map((o) => o.mismatch),
+    [false, false, false, false],
+  )
+  assert.ok(scenes[2].planned)
+})
+test('interface preferences, authored content and project language are independent', () => {
+  assert.equal(resolveLocale(null, null, 'de-DE'), 'en')
+  assert.equal(resolveLocale(null, null, 'ru-RU'), 'ru')
+  assert.equal(resolveLocale(null, 'en', 'ru'), 'en')
+  assert.equal(resolveLocale('ru', 'en', 'en-US'), 'ru')
+  assert.equal(resolveLocale('constructor', 'invalid', 'en-US'), 'en')
+  assert.equal(msg('Scenarios', 'ru'), 'Сценарии')
+  assert.equal(msg('Compare|action', 'en'), 'Compare')
+  const { p, c } = initial()
+  const graph = structuredClone(c.graph)
+  assert.throws(() => apply(p, { op: 'language', language: 'ru' }, editor))
+  apply(p, { op: 'language', language: 'ru' }, owner)
+  assert.deepEqual(c.graph, graph)
+  assert.equal(p.language, 'ru')
+  assert.equal(tryNumber(scenarios(c.graph)[0], '119')?.row?.result, 'No refund')
+})
+test('simulations reveal ambiguous and conflicting results without inferring outcomes from prose', () => {
+  const graph = studio()
+  const numeric = scenarios(graph)[0]
+  assert.equal(tryNumber(numeric, '119')?.row?.id, 'late')
+  assert.equal(tryNumber(numeric, '120')?.row?.id, 'early')
+  assert.equal(tryNumber(numeric, '')?.row, undefined)
+  numeric.item.table!.rows[0].upper = true
+  assert.deepEqual(tryNumber(numeric, '120'), { row: undefined, mismatch: true })
+  const r = readArtifact('spec/approved/R1.json')
+  const rule = r.graph.find((n) => n.id === 'RL1')!
+  rule.text += '\n\n' + rule.text
+  assert.ok(scenarios(r.graph)[0].options.every((o) => !o.outcome && o.mismatch))
+  const example = graph.find((n) => n.id === 'late')!
+  example.choices = [
+    { label: 'A', source: 'refund', outcome: 'OK' },
+    { label: 'B', source: 'refund', outcome: 'No' },
+  ]
+  const parsed = graphSchema.parse(graph)
+  assert.equal(scenarios(parsed).find((s) => s.kind === 'choice')?.options[1].source.id, 'refund')
+  example.choices[0].source = 'missing'
+  assert.ok(validate(graph).some((i) => i.id === 'late' && i.other === 'missing'))
+  assert.ok(!scenarios(graph).some((s) => s.kind === 'choice'))
+})
+test('project discussions are pinned, idempotent, replyable via MCP and outside the release artifact', () => {
+  const { p, c, at } = initial()
+  const cmd = { op: 'discuss', at, item: 'refund', body: 'What if I am late?', selection: '119' } as const
+  assert.equal(preparation.safeParse(cmd).success, false)
+  assert.throws(() => apply(p, cmd, editor))
+  assert.throws(() => apply(p, cmd, { ...owner, channel: 'mcp' }))
+  assert.throws(() => apply(p, { ...cmd, item: 'missing' }, owner))
+  const store = new Store(':memory:')
+  try {
+    store.save(p)
+    const intent = uid()
+    store.act(p.id, owner, intent, cmd)
+    store.act(p.id, owner, intent, cmd)
+    const copy = store.read(p.id)
+    assert.equal(copy.discussions?.length, 1)
+    const t = copy.discussions![0]
+    assert.deepEqual(t.at, at)
+    const reply = preparation.parse({ op: 'reply', discussion: t.id, body: 'See the rule.' })
+    assert.throws(() => apply(copy, reply, viewer))
+    apply(copy, reply, editor)
+    assert.throws(() => apply(copy, reply, editor))
+    assert.deepEqual(unpack(pack(copy)), copy)
+    assert.deepEqual(copy.candidates[0], c)
+    publish(copy, copy.candidates[0], owner, uid(), Date.now())
+    assert.ok(!JSON.stringify(released(copy, 1)).includes(t.body))
+    assert.throws(() => apply(copy, cmd, owner))
+  } finally {
+    store.db.close()
+  }
+})
+test('only the owner can request changes, a changed draft or candidate cannot be targeted silently', () => {
+  const { p, c, at } = initial()
+  const request = { op: 'request', at, item: 'refund', body: 'Change it' } as const
+  assert.equal(preparation.safeParse(request).success, false)
+  for (const a of [editor, viewer, { ...owner, channel: 'mcp' as const }])
+    assert.throws(() => apply(p, request, a))
+  apply(p, { op: 'recheck', candidate: c.id }, editor)
+  assert.throws(() => apply(p, request, owner))
+  apply(p, { ...request, at: { ...at, rev: c.review } }, owner)
+  assert.ok(c.rejection?.includes('refund'))
+  assert.throws(() => ready(p, c))
+  const b = p.branches[0]
+  const target = { ...request, at: { type: 'branch' as const, ...ref(b) } }
+  apply(p, target, owner)
+  assert.throws(() => apply(p, target, owner))
+  apply(p, { op: 'build', branches: [ref(b)], name: 'Two', base: 0 }, editor)
+  assert.throws(() => ready(p, p.candidates[1]))
+  const q = head(b).questions[0]
+  assert.equal(q.item, 'refund')
+  assert.throws(() => apply(p, { op: 'answer', branch: ref(b), question: q.id, answer: 'Done' }, editor))
+})
+test('a request from the current release opens a new branch and leaves R1 untouched', () => {
+  const { p, c } = initial()
+  publish(p, c, owner, uid(), Date.now())
+  const before = structuredClone(p)
+  const at = { type: 'release', id: c.id, rev: 1 } as const
+  const command = { op: 'request', at, item: 'refund', body: 'Shorter window' } as const
+  assert.throws(() => apply(p, { ...command, at: { ...at, rev: 2 } }, owner))
+  assert.equal(p.branches.length, 1)
+  const id = apply(p, command, owner)
+  assert.equal(id, p.branches[1].id)
+  assert.equal(head(p.branches[1]).questions[0].body, command.body)
+  assert.deepEqual(head(p.branches[1]).graph, c.graph)
+  assert.deepEqual(p.branches[0], before.branches[0])
+  assert.deepEqual(p.candidates, before.candidates)
+  assert.deepEqual(p.releases, before.releases)
+})

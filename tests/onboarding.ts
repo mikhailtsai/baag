@@ -18,7 +18,7 @@ export async function onboarding(browser: Browser) {
   try {
     await p.goto(f.origin)
     await click('Начать с MCP')
-    assert.equal(await p.locator('dialog select').inputValue(), 'empty')
+    assert.equal(await p.getByLabel('Начать с', { exact: true }).inputValue(), 'empty')
     await p.getByLabel('Логин').fill('local-owner')
     await p.getByLabel('Пароль').fill(uid())
     await p.getByLabel('Название проекта').fill('Мастерская')

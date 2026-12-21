@@ -61,6 +61,16 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
             : undefined,
         id: p.id,
         name: p.name,
+        language: p.language ?? 'ru',
+        changeRequests: open.flatMap((b) =>
+          b.versions
+            .at(-1)!
+            .questions.filter((q) => q.requestedAt && !q.answer)
+            .map((q) => ({ branch: b.id, revision: b.versions.length, item: q.item, question: q.id })),
+        ),
+        pendingQuestions: (p.discussions ?? [])
+          .filter((t) => !t.reply)
+          .map(({ id, at, item }) => ({ id, at, item })),
         current: p.releases.length,
         releases: p.releases.map(({ num, candidate, time, owner }) => ({ num, candidate, time, owner })),
         branches: p.branches.map((b) => ({ ...ref(b), name: b.name, state: b.state, base: b.base })),
@@ -195,6 +205,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
         returned: c?.rejection,
         issues: slice(issues),
         questions: slice(questions),
+        discussions: slice((p.discussions ?? []).filter((t) => t.at.id === (candidate ?? branch))),
         coverage: report.coverage,
         comparisons: c?.advice,
         presentation: c?.presentation,
@@ -242,14 +253,14 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
       'prepare',
       {
         description:
-          'Use versions first. Use patch with item, branch {id,rev}, fields and note to preserve other fields. save replaces entire items. Check review before build. For build, include a concise presentation in the owner’s language with real examples and item references. Mark availability only if verified. Use a unique intent per operation and reuse it only for an identical retry. Give the candidate URL to the owner for manual approval.',
+          'Use versions first. Write project content in its language. Use review for changeRequests and work on their existing branches. Inspect pendingQuestions with review for the referenced snapshot and use reply for a team answer. A reply never resolves an owner decision. Attach choices to examples with tested sources to create interactive scenarios. Use patch with item, branch {id,rev}, fields and note to preserve other fields. save replaces entire items. Check review before build. For build, include a concise presentation in the owner’s language with real examples and item references. Mark availability only if verified. Use a unique intent per operation and reuse it only for an identical retry. Give the candidate URL to the owner for manual approval.',
         inputSchema: { intent: id, change: preparation },
       },
       ({ intent, change }) => {
         const { project, a } = access()
         const result = store.act(project, a, intent, change)
-        const candidate = change.op === 'build' || change.op === 'recheck'
         const p = store.read(project)
+        const candidate = p.candidates.some((c) => c.id === result.id)
         const current = candidate ? find(p.candidates, result.id) : undefined
         return reply({
           ...result,

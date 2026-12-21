@@ -1,9 +1,13 @@
+import { msg, languages, switchLanguage, locale, type Language } from './i18n.ts'
+import { Tour } from './tour.tsx'
 import { ProjectSwitch } from './projects.tsx'
 import { Expectations } from './brief.tsx'
 import { useState, useEffect, useRef, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Waypoints,
+  Languages,
+  CirclePlay,
   GitBranch,
   GitPullRequest,
   History,
@@ -34,26 +38,10 @@ import {
 } from 'lucide-react'
 import '@fontsource-variable/inter/index.css'
 import './style.css'
-import {
-  type Item,
-  type Graph,
-  labels,
-  relations,
-  uid,
-  validate,
-  graphSchema,
-  Problem,
-} from '../src/graph.ts'
-import {
-  initialize,
-  apply,
-  releaseGraph,
-  head,
-  ref,
-  stateOf,
-  type Branch,
-  type Action,
-} from '../src/workflow.ts'
+import { type Item, type Graph, uid, validate, graphSchema, Problem } from '../src/graph.ts'
+import { labels, relations } from './terms.ts'
+import { initialize, apply, releaseGraph, head, ref, type Branch, type Action } from '../src/workflow.ts'
+import { candidateState as stateOf } from './terms.ts'
 import { studio } from '../src/studio.ts'
 import { workspace as fetchWorkspace, api, when, words, type Workspace, type Me } from './api.ts'
 import { Brand, Dialog, Tag, Empty, Row, roles, Message, interval } from './ui.tsx'
@@ -67,16 +55,20 @@ import { GraphMap } from './map.tsx'
 import { Connections, SetupIntro } from './connections.tsx'
 import { Advisor, Settings } from './settings.tsx'
 
+document.documentElement.lang = locale
+document.title = 'BAAG · ' + msg('Specification')
 const params = new URLSearchParams(location.search)
 const useStudio = params.get('example') === 'studio'
 const publicReview = params.get('example') === 'baag' && params.get('review') === '1'
 const setupBaag = params.has('setup') && params.get('template') === 'baag'
 const selectedItem = () => new URLSearchParams(location.hash.slice(1)).get('item')
+const tourRequested = () => new URLSearchParams(location.hash.slice(1)).get('view') === 'tour'
 const mapRequested = () => new URLSearchParams(location.hash.slice(1)).get('view') === 'map'
-function setRoute(id: string, map = false, replace = false) {
+function setRoute(id: string, map = false, replace = false, tour = false) {
   const hash = new URLSearchParams()
   if (id) hash.set('item', id)
   if (map) hash.set('view', 'map')
+  if (tour) hash.set('view', 'tour')
   const url = new URL(location.href)
   url.hash = hash.toString()
   if (url.href === location.href) return
@@ -84,12 +76,17 @@ function setRoute(id: string, map = false, replace = false) {
   else history.pushState(null, '', url)
 }
 function publicProject(graph: Graph) {
-  const project = initialize(useStudio ? 'Студия «Форма»' : 'BAAG', useStudio ? studio() : graph, {
-    user: 'demo',
-    role: 'owner',
-    name: 'Пример',
-    channel: 'web',
-  })
+  const project = initialize(
+    useStudio ? msg('Forma Studio') : 'BAAG',
+    useStudio ? studio(locale) : graph,
+    {
+      user: 'demo',
+      role: 'owner',
+      name: msg('Example'),
+      channel: 'web',
+    },
+    useStudio ? locale : 'ru',
+  )
   if (publicReview)
     apply(
       project,
@@ -97,9 +94,9 @@ function publicProject(graph: Graph) {
         op: 'build',
         base: 0,
         branches: [ref(project.branches[0])],
-        name: 'BAAG · первый выпуск спецификации',
+        name: msg('BAAG · first specification release'),
       },
-      { user: 'preview', name: 'Предпросмотр', role: 'editor', channel: 'web' },
+      { user: 'preview', name: msg('Preview'), role: 'editor', channel: 'web' },
     )
   return project
 }
@@ -111,15 +108,15 @@ const blank = (): Me => ({
 })
 const invite = new URLSearchParams(location.hash.slice(1)).get('invite') ?? undefined
 const nav = {
-  graph: ['Спецификация', Waypoints],
-  branches: ['Ветки', GitBranch],
-  releases: ['Релизы', GitPullRequest],
-  history: ['Журнал', History],
-  connect: ['Подключения', Cable],
-  settings: ['Настройки', Settings2],
+  graph: [msg('Specification'), Waypoints],
+  branches: [msg('Branches'), GitBranch],
+  releases: [msg('Releases'), GitPullRequest],
+  history: [msg('Activity'), History],
+  connect: [msg('Connections'), Cable],
+  settings: [msg('Settings'), Settings2],
 } as const
 type Page = keyof typeof nav
-type Mode = 'read' | 'map' | 'list' | 'changes' | 'report'
+type Mode = 'tour' | 'read' | 'map' | 'list' | 'changes' | 'report'
 type Modal =
   | 'process'
   | 'account'
@@ -153,7 +150,8 @@ function download(data: unknown, filename = 'baag-spec.json') {
   setTimeout(() => URL.revokeObjectURL(href), 1000)
 }
 
-function App({ catalog }: { catalog: Graph }) {
+function App({ catalog, catalogVersion }: { catalog: Graph; catalogVersion?: string }) {
+  const [projectLanguage, setProjectLanguage] = useState<Language>(locale)
   const [preview] = useState(() => publicProject(catalog))
   const exampleBranch = preview.candidates[0]?.id ?? preview.branches[0].id
   const [me, setMe] = useState<Me>(blank)
@@ -163,7 +161,13 @@ function App({ catalog }: { catalog: Graph }) {
   const [afterLogin, viaMcp] = useState(params.has('setup'))
   const [firstName, nameFirst] = useState('')
   const [mode, display] = useState<Mode>(
-    mapRequested() || useStudio ? 'map' : publicReview && !selectedItem() ? 'report' : 'read',
+    tourRequested()
+      ? 'tour'
+      : mapRequested() || useStudio
+        ? 'map'
+        : publicReview && !selectedItem()
+          ? 'report'
+          : 'read',
   )
   const [modal, setModal] = useState<Modal>(null)
   const [side, setSide] = useState(false),
@@ -203,7 +207,7 @@ function App({ catalog }: { catalog: Graph }) {
     ...validate(graph),
     ...(revision?.questions ?? [])
       .filter((q) => !q.answer)
-      .map((q) => ({ id: q.item, message: 'Вопрос владельцу · ' + q.body })),
+      .map((q) => ({ id: q.item, message: msg('Question for owner ·') + ' ' + q.body })),
   ]
   const active = p.branches.filter((b) => b.state === 'open')
   const owner = work?.role === 'owner',
@@ -211,23 +215,28 @@ function App({ catalog }: { catalog: Graph }) {
   const editable = write && branch?.state === 'open' && !version
   const visiting = !work
   const viewer = work?.role === 'viewer'
-  const name = candidate
-    ? (candidate.published ? 'R' + candidate.published : 'RC-' + candidate.num) + ' · ' + candidate.name
-    : branch?.name
+  const publicEdition = visiting && !useStudio && !publicReview && catalogVersion
+  const name = publicEdition
+    ? publicEdition + ' · BAAG'
+    : candidate
+      ? (candidate.published ? 'R' + candidate.published : 'RC-' + candidate.num) + ' · ' + candidate.name
+      : branch?.name
   const present = filter ? lookup(graph, filter, '') : graph
   const initialGraph = () =>
-    template === 'baag' ? catalog : template === 'studio' ? studio() : (imported ?? [])
-  const status = candidate
-    ? visiting
-      ? 'Предпросмотр'
-      : stateOf(candidate)
-    : version
-      ? 'Версия ' + version
-      : branch?.state === 'archived'
-        ? 'Архив'
-        : branch?.state === 'released'
-          ? 'Закрыта'
-          : 'Черновик'
+    template === 'baag' ? catalog : template === 'studio' ? studio(projectLanguage) : (imported ?? [])
+  const status = publicEdition
+    ? msg('Public catalog')
+    : candidate
+      ? visiting
+        ? msg('Preview')
+        : stateOf(candidate)
+      : version
+        ? msg('Version') + ' ' + version
+        : branch?.state === 'archived'
+          ? msg('Archive')
+          : branch?.state === 'released'
+            ? msg('Closed')
+            : msg('Draft')
   function open(modal: Modal, text = '') {
     setText(text)
     setError('')
@@ -240,7 +249,7 @@ function App({ catalog }: { catalog: Graph }) {
   }
   function read(id: string, replace = false) {
     if (id && !graph.some((n) => n.id === id)) {
-      setError('Карточка не найдена в этой версии')
+      setError(msg('Item not found in this version'))
       return
     }
     select(id)
@@ -253,12 +262,18 @@ function App({ catalog }: { catalog: Graph }) {
     display('map')
     info(false)
     if (!large && !current) select(graph[0]?.id ?? '')
-    if (large && !version) setRoute(current?.id ?? '', true)
+    if ((large || mode === 'tour') && !version) setRoute(current?.id ?? '', true)
+  }
+  function tourView() {
+    display('tour')
+    info(false)
+    if (!version) setRoute('', false, false, true)
   }
   function switchMode(next: Mode) {
     display(next)
     info(false)
-    if (large && !version) setRoute(next === 'report' ? '' : (current?.id ?? ''), false, true)
+    if ((large || mode === 'tour') && !version)
+      setRoute(next === 'report' ? '' : (current?.id ?? ''), false, true)
   }
   useEffect(() => {
     function follow() {
@@ -271,6 +286,15 @@ function App({ catalog }: { catalog: Graph }) {
         return
       }
       const key = selectedItem()
+      if (tourRequested()) {
+        go('graph')
+        display('tour')
+        return
+      }
+      if (!large && !key) {
+        display('map')
+        return
+      }
       if (large || key) {
         go('graph')
         if (mapRequested()) {
@@ -341,9 +365,10 @@ function App({ catalog }: { catalog: Graph }) {
       p.branches.find((b) => b.state === 'open')?.id ??
       p.branches[0].id
     if (!p.candidates.some((c) => c.id === key) && !p.branches.some((b) => b.id === key))
-      throw new Problem('Версия не найдена')
+      throw new Problem(msg('Version not found'))
     const route = restore ? selectedItem() : null
     const onMap = restore && mapRequested()
+    const onTour = restore && tourRequested()
     setSide(false)
     const published = p.candidates.find((c) => c.id === key)
     view(
@@ -351,6 +376,11 @@ function App({ catalog }: { catalog: Graph }) {
       p,
       published?.published && !requested ? (largeGraph(published.graph) ? 'read' : 'map') : undefined,
     )
+    if (onTour) {
+      display('tour')
+      setRoute('', false, true, true)
+      return
+    }
     if (onMap && !route) {
       select('')
       display('map')
@@ -362,7 +392,7 @@ function App({ catalog }: { catalog: Graph }) {
         select(route)
         display(onMap || !largeGraph(snapshot) ? 'map' : 'read')
         setRoute(route, onMap, true)
-      } else setError('Карточка не найдена в этой версии')
+      } else setError(msg('Item not found in this version'))
     }
   }
   async function boot() {
@@ -378,14 +408,14 @@ function App({ catalog }: { catalog: Graph }) {
         return
       }
       if (params.has('setup') && !params.has('project') && (m.projects.length === 0 || setupBaag)) {
-        open('project', setupBaag ? 'BAAG' : 'Мой проект')
+        open('project', setupBaag ? 'BAAG' : msg('My project'))
         return
       }
       const pid = params.get('project') ?? m.projects[0]?.id
       if (pid && m.projects.some((i) => i.id === pid))
         await enter(pid, params.get('candidate') ?? params.get('branch') ?? undefined, true)
-      else if (pid) throw new Error('Нет доступа к проекту')
-      else open('project', 'Мой проект')
+      else if (pid) throw new Error(msg('No access to project'))
+      else open('project', msg('My project'))
       if (pid && params.has('setup')) go('connect', params.get('setup'))
     } catch (err: any) {
       setError(err.message)
@@ -422,7 +452,7 @@ function App({ catalog }: { catalog: Graph }) {
       await fn()
     } catch (e: any) {
       if (e.status === 401 && me.user) location.assign('/')
-      else setError(e.message || 'Ошибка')
+      else setError(e.message || msg('Error'))
     } finally {
       setBusy(false)
       lock.current = false
@@ -438,7 +468,7 @@ function App({ catalog }: { catalog: Graph }) {
     } else {
       const baag = setupBaag || publicReview
       setTemplate(baag ? 'baag' : 'empty')
-      open(me.user ? 'project' : 'account', baag ? 'BAAG' : 'Мой проект')
+      open(me.user ? 'project' : 'account', baag ? 'BAAG' : msg('My project'))
     }
   }
   function start() {
@@ -447,12 +477,12 @@ function App({ catalog }: { catalog: Graph }) {
     else {
       loadGraph(undefined)
       setTemplate(visiting && !useStudio ? 'baag' : 'empty')
-      open('project', visiting && !useStudio ? 'BAAG' : 'Мой проект')
+      open('project', visiting && !useStudio ? 'BAAG' : msg('My project'))
     }
   }
   async function create(name: string, graph: Graph) {
     const at = !work && graph === catalog ? selectedItem() : null
-    const r = await api('projects', { name, graph })
+    const r = await api('projects', { name, graph, language: projectLanguage })
     await refresh()
     await enter(r.id)
     if (at && graph.some((n) => n.id === at)) {
@@ -467,7 +497,7 @@ function App({ catalog }: { catalog: Graph }) {
     const w = await load(p.id)
     close()
     if (done) done(result.id, w)
-    else toast('Сохранено')
+    else toast(msg('Saved'))
   }
   function edit(n?: Item) {
     if (visiting) {
@@ -483,7 +513,7 @@ function App({ catalog }: { catalog: Graph }) {
         {
           op: 'save',
           branch: ref(b),
-          note: ((editing ? 'Изменено' : 'Добавлено') + ' · ' + n.title).slice(0, 160),
+          note: ((editing ? msg('Changed') : msg('Added')) + ' · ' + n.title).slice(0, 160),
           items: [n],
           remove: [],
         },
@@ -494,7 +524,7 @@ function App({ catalog }: { catalog: Graph }) {
             info(true)
             if (mode === 'map' && large) setRoute(n.id, true, true)
           }
-          toast('Ветка сохранена')
+          toast(msg('Branch saved'))
         },
       )
     } catch (e: any) {
@@ -511,13 +541,17 @@ function App({ catalog }: { catalog: Graph }) {
       return
     }
     choose(branch?.state === 'open' ? [branch.id] : [])
-    open('candidate', branch?.name ?? 'Изменения продукта')
+    open('candidate', branch?.name ?? msg('Product changes'))
   }
   function newBranch() {
     if (!write) return start()
     open('branch')
   }
-  const loginMode = invite ? 'Приглашение в проект' : me.first ? 'Первый владелец' : 'Вход в BAAG'
+  const loginMode = invite
+    ? msg('Project invitation')
+    : me.first
+      ? msg('First owner')
+      : msg('Sign in to BAAG')
   const closeModal = () => {
     if (!busy) {
       secret('')
@@ -543,10 +577,10 @@ function App({ catalog }: { catalog: Graph }) {
           <Message error={error} />
           <footer>
             <button type="button" className="btn" onClick={closeModal}>
-              Отмена
+              {msg('Cancel')}{' '}
             </button>
             <button className="btn primary" disabled={busy || disabled}>
-              {busy ? 'Подождите…' : action}
+              {busy ? msg('Please wait…') : action}
             </button>
           </footer>
         </form>
@@ -569,27 +603,48 @@ function App({ catalog }: { catalog: Graph }) {
   const inputProject = (
     <>
       <label>
-        Начать с
+        {msg('Start with')}{' '}
         <select
+          aria-label={msg('Start with')}
           value={template}
           onChange={(e) => {
-            if (modal === 'project' && ['Мой проект', 'BAAG', 'Студия «Форма»'].includes(draftText))
+            if (
+              modal === 'project' &&
+              [msg('My project'), 'BAAG', msg('Forma Studio')].includes(draftText)
+            )
               setText(
                 e.target.value === 'baag'
                   ? 'BAAG'
                   : e.target.value === 'studio'
-                    ? 'Студия «Форма»'
-                    : 'Мой проект',
+                    ? msg('Forma Studio')
+                    : msg('My project'),
               )
             setTemplate(e.target.value)
             loadGraph(undefined)
           }}
         >
-          <option value="baag">BAAG · вся спецификация платформы</option>
-          <option value="studio">Пример · Студия «Форма»</option>
-          <option value="empty">Пустой проект</option>
-          <option value="import">Импортировать снимок JSON</option>
+          <option value="baag">{msg('BAAG · complete platform specification')}</option>
+          <option value="studio">{msg('Example · Forma Studio')}</option>
+          <option value="empty">{msg('Empty project')}</option>
+          <option value="import">{msg('Import JSON snapshot')}</option>
         </select>
+      </label>
+      <label>
+        {msg('Project language')}
+        <select
+          aria-label={msg('Project language')}
+          value={projectLanguage}
+          onChange={(e) => setProjectLanguage(e.target.value as Language)}
+        >
+          {Object.entries(languages).map(([code, label]) => (
+            <option key={code} value={code}>
+              {label}
+            </option>
+          ))}
+        </select>
+        <small>
+          {msg('Sets the language for new content and MCP agents. Existing text stays as written.')}
+        </small>
       </label>
       {template === 'import' && (
         <input
@@ -607,7 +662,7 @@ function App({ catalog }: { catalog: Graph }) {
           }}
         />
       )}
-      <small>Начальный состав будет сохранён в отдельной ветке. Релизов пока нет.</small>
+      <small>{msg('The initial contents will be saved on a separate branch. No releases yet.')}</small>
     </>
   )
   if (!init)
@@ -624,7 +679,10 @@ function App({ catalog }: { catalog: Graph }) {
         .filter((q) => q.item === current.id)
         .map((q) => (
           <section key={q.id} className="callout stack">
-            <b>{q.author}</b>
+            <b>
+              {q.requestedAt && msg('Change requested') + ' · '}
+              {q.author}
+            </b>
             <span>{q.body}</span>
             {q.answer ? (
               <small>
@@ -640,7 +698,7 @@ function App({ catalog }: { catalog: Graph }) {
                     open('answer')
                   }}
                 >
-                  Ответить
+                  {msg('Reply')}{' '}
                 </button>
               )
             )}
@@ -650,17 +708,17 @@ function App({ catalog }: { catalog: Graph }) {
         <section className="stack">
           <button className="btn" onClick={() => open('models')}>
             <BrainCircuit />
-            Помощник модели
+            {msg('Model assistant')}{' '}
           </button>
           <div className="spread">
             <button className="subtle" onClick={() => open('question')}>
               <MessageSquareText />
-              Задать вопрос
+              {msg('Ask a question')}{' '}
             </button>
             <button
               className="icon red"
-              title="Удалить"
-              aria-label="Удалить"
+              title={msg('Delete')}
+              aria-label={msg('Delete')}
               onClick={() => open('remove')}
             >
               <Trash2 />
@@ -674,7 +732,7 @@ function App({ catalog }: { catalog: Graph }) {
     <>
       <div className="toolbar">
         <div className="crumbs">
-          <button className="icon mobile" aria-label="Меню" onClick={() => setSide(true)}>
+          <button className="icon mobile" aria-label={msg('Menu')} onClick={() => setSide(true)}>
             <Menu />
           </button>
           <span>{p.name}</span>
@@ -687,13 +745,13 @@ function App({ catalog }: { catalog: Graph }) {
               {me.first && page !== 'connect' ? (
                 <button className="btn setupLink" onClick={connectFirst}>
                   <Cable />
-                  Начать с MCP
+                  {msg('Start with MCP')}{' '}
                 </button>
               ) : (
-                <span className="demo">Режим просмотра</span>
+                <span className="demo">{msg('View only')}</span>
               )}
               <button className="btn primary" onClick={start}>
-                {me.first || me.user ? 'Начать работу' : 'Войти'}
+                {me.first || me.user ? msg('Get started') : msg('Sign in')}
                 <ArrowRight />
               </button>
             </>
@@ -701,8 +759,8 @@ function App({ catalog }: { catalog: Graph }) {
             <>
               <button
                 className="icon"
-                title="Экспортировать снимок"
-                aria-label="Экспортировать снимок"
+                title={msg('Export snapshot')}
+                aria-label={msg('Export snapshot')}
                 onClick={() => open('export')}
               >
                 <Download />
@@ -720,7 +778,7 @@ function App({ catalog }: { catalog: Graph }) {
                       else document.getElementById('owner-decision')?.focus()
                     }}
                   >
-                    {mode === 'report' ? 'К решению' : 'Обзор кандидата'}
+                    {mode === 'report' ? msg('Go to decision') : msg('Candidate overview')}
                     <ArrowRight />
                   </button>
                 )}
@@ -728,7 +786,7 @@ function App({ catalog }: { catalog: Graph }) {
                 ((page === 'graph' && !candidate) || page === 'branches' || page === 'releases') && (
                   <button className="btn primary" onClick={build}>
                     <GitPullRequest />
-                    Собрать кандидата
+                    {msg('Build candidate|action')}{' '}
                   </button>
                 )}
             </>
@@ -741,73 +799,146 @@ function App({ catalog }: { catalog: Graph }) {
           <div className="workhead">
             <div>
               <div className="flow">
-                <button className="version" title="Выбрать версию" onClick={() => open('versions')}>
-                  <GitBranch />
-                  <b>{name}</b>
-                  <ChevronDown />
-                </button>
+                {publicEdition ? (
+                  <span className="version">
+                    <BookOpen />
+                    <b>{name}</b>
+                  </span>
+                ) : (
+                  <button
+                    className="version"
+                    title={msg('Select version')}
+                    onClick={() => open('versions')}
+                  >
+                    <GitBranch />
+                    <b>{name}</b>
+                    <ChevronDown />
+                  </button>
+                )}
                 <span className="pill">{status}</span>
               </div>
               <small>
-                {words(graph.length, 'элемент', 'элемента', 'элементов')}
+                {words(graph.length, msg('item'), msg('items'), msg('items|many'))}
                 <span className="dot">·</span>
                 {words(
                   graph.reduce((n, i) => n + i.links.length, 0),
-                  'связь',
-                  'связи',
-                  'связей',
+                  msg('link'),
+                  msg('links'),
+                  msg('links|many'),
                 )}
               </small>
             </div>
             <div className="flow">
               <div className="tabs">
+                {!!graph.length && (
+                  <button
+                    className={mode === 'tour' ? 'on' : ''}
+                    onClick={tourView}
+                    aria-label={msg('Scenarios')}
+                    title={msg('Try scenarios')}
+                  >
+                    <CirclePlay />
+                    <span>{msg('Scenarios')}</span>
+                  </button>
+                )}
                 {large && (
                   <button className={mode === 'read' ? 'on' : ''} onClick={() => read(current?.id ?? '')}>
                     <BookOpen />
-                    Чтение
+                    {msg('Read')}{' '}
                   </button>
                 )}
                 {candidate && (
                   <button
                     className={mode === 'report' ? 'on' : ''}
                     onClick={() => switchMode('report')}
-                    title="Презентация"
+                    title={msg('Presentation')}
                   >
                     <BookOpen />
-                    Обзор
+                    {msg('Overview')}{' '}
                   </button>
                 )}
                 <button className={mode === 'map' ? 'on' : ''} onClick={mapView}>
                   <Network />
-                  Карта
+                  {msg('Map')}{' '}
                 </button>
                 <button className={mode === 'list' ? 'on' : ''} onClick={() => switchMode('list')}>
                   <List />
-                  Список
+                  {msg('List')}{' '}
                 </button>
                 <button
-                  aria-label="Сравнение"
+                  data-compare
+                  aria-label={msg('Compare')}
                   className={mode === 'changes' ? 'on' : ''}
-                  title="Сравнение"
+                  title={msg('Compare')}
                   onClick={() => switchMode('changes')}
                 >
                   <GitCompareArrows />
                 </button>
               </div>
-              <button className="btn" onClick={() => open('checks')} title="Проверить структуру">
+              <button className="btn" onClick={() => open('checks')} title={msg('Check structure')}>
                 {issues.length ? (
                   <AlertTriangle className="orange" />
                 ) : (
                   <CheckCircle2 className="green" />
                 )}
-                <span className="wideText">Проверка</span>
+                <span className="wideText">{msg('Checks')}</span>
                 {issues.length || null}
               </button>
             </div>
           </div>
 
           <div className="stage">
-            {mode === 'read' ? (
+            {mode === 'tour' ? (
+              <Tour
+                key={locationKey}
+                graph={graph}
+                at={
+                  candidate
+                    ? {
+                        type: candidate.published ? 'release' : 'candidate',
+                        id: candidate.id,
+                        rev: candidate.published ?? candidate.review,
+                      }
+                    : { type: 'branch', id: branch!.id, rev: version || branch!.versions.length }
+                }
+                current={
+                  candidate
+                    ? candidate.published
+                      ? candidate.published === p.releases.length
+                      : !candidate.stale && !candidate.rejection
+                    : !!editable
+                }
+                role={work?.role}
+                discussions={p.discussions ?? []}
+                busy={busy}
+                open={(id) => {
+                  if (large) read(id)
+                  else {
+                    select(id)
+                    display('map')
+                    info(true)
+                    if (!version) setRoute(id)
+                  }
+                }}
+                finish={() => (candidate ? switchMode('report') : large ? read('') : mapView())}
+                send={(action, success) =>
+                  run(() =>
+                    change(action, (id, w) => {
+                      success()
+                      if (action.op === 'request') {
+                        if (action.at.type === 'candidate') view(id, w.p, 'report')
+                        else {
+                          view(id, w.p, large ? 'read' : 'map')
+                          select(action.item)
+                          if (!large) info(true)
+                          setRoute(action.item, !large, true)
+                        }
+                      } else toast(action.op === 'discuss' ? msg('Question sent') : msg('Saved'))
+                    }),
+                  )
+                }
+              />
+            ) : mode === 'read' ? (
               <Library
                 key={locationKey}
                 {...{ graph, current, name: p.name }}
@@ -817,10 +948,11 @@ function App({ catalog }: { catalog: Graph }) {
                   editable ? (
                     <button className="btn primary" onClick={() => edit(current)}>
                       <SquarePen />
-                      Изменить
+                      {msg('Edit|action')}{' '}
                     </button>
                   ) : undefined
                 }
+                onTour={tourView}
                 onMap={mapView}
                 discussion={discussion}
               />
@@ -828,6 +960,7 @@ function App({ catalog }: { catalog: Graph }) {
               <div className="scroll">
                 <Report
                   key={candidate.id}
+                  onTour={tourView}
                   preview={visiting}
                   c={candidate}
                   p={p}
@@ -854,7 +987,7 @@ function App({ catalog }: { catalog: Graph }) {
                       await navigator.clipboard.writeText(
                         location.origin + location.pathname + location.search,
                       )
-                      toast('Ссылка скопирована')
+                      toast(msg('Link copied'))
                     })
                   }
                 />
@@ -872,8 +1005,8 @@ function App({ catalog }: { catalog: Graph }) {
                     <div className="search">
                       <Search />
                       <input
-                        placeholder="Найти элемент"
-                        aria-label="Найти элемент"
+                        placeholder={msg('Find item')}
+                        aria-label={msg('Find item')}
                         value={filter}
                         onChange={(e) => search(e.target.value)}
                         onKeyDown={(e) => {
@@ -885,13 +1018,13 @@ function App({ catalog }: { catalog: Graph }) {
                         }}
                       />
                       {filter && (
-                        <button className="icon" aria-label="Очистить" onClick={() => search('')}>
+                        <button className="icon" aria-label={msg('Clear')} onClick={() => search('')}>
                           <X />
                         </button>
                       )}
                       {filter && mode === 'map' && (
                         <div className="results">
-                          {!present.length && <small>Ничего не найдено</small>}
+                          {!present.length && <small>{msg('No results')}</small>}
                           {present.map((n) => (
                             <Row
                               key={n.id}
@@ -908,27 +1041,29 @@ function App({ catalog }: { catalog: Graph }) {
                     {editable || visiting ? (
                       <button className="btn" onClick={() => edit()}>
                         <Plus />
-                        Элемент
+                        {msg('Item')}{' '}
                       </button>
                     ) : (
                       write && (
                         <button className="btn" onClick={newBranch}>
                           <GitBranch />
-                          Новая ветка
+                          {msg('New branch')}{' '}
                         </button>
                       )
                     )}
                   </div>
                   {!graph.length ? (
                     <Empty>
-                      <h2>Начните с цели</h2>
+                      <h2>{msg('Start with a goal')}</h2>
                       <p>
-                        Опишите, что должно измениться для клиента. Затем добавьте процесс и участников.
+                        {msg(
+                          'Describe what should change for your customer. Then add a process and participants.',
+                        )}{' '}
                       </p>
                       {editable && (
                         <button className="btn primary" onClick={() => open('process')}>
                           <Plus />
-                          Описать процесс
+                          {msg('Describe a process')}{' '}
                         </button>
                       )}
                     </Empty>
@@ -945,7 +1080,7 @@ function App({ catalog }: { catalog: Graph }) {
                           />
                         </div>
                       ))}
-                      {!present.length && <Empty>Ничего не найдено</Empty>}
+                      {!present.length && <Empty>{msg('No results')}</Empty>}
                     </div>
                   )}
                 </div>
@@ -957,8 +1092,8 @@ function App({ catalog }: { catalog: Graph }) {
                         {(editable || visiting) && (
                           <button
                             className="icon"
-                            title="Изменить"
-                            aria-label="Изменить"
+                            title={msg('Edit|action')}
+                            aria-label={msg('Edit|action')}
                             onClick={() => edit(current)}
                           >
                             <SquarePen />
@@ -966,8 +1101,8 @@ function App({ catalog }: { catalog: Graph }) {
                         )}
                         <button
                           className="icon"
-                          title="Закрыть карточку"
-                          aria-label="Закрыть карточку"
+                          title={msg('Close item')}
+                          aria-label={msg('Close item')}
                           onClick={() => {
                             pick('')
                           }}
@@ -987,16 +1122,18 @@ function App({ catalog }: { catalog: Graph }) {
                       <>
                         <button className="subtle readFull" onClick={() => read(current.id)}>
                           <BookOpen />
-                          Читать полностью · {current.id}
+                          {msg('Read more ·')} {current.id}
                         </button>
                         <RichText text={summaryText(current.text)} pick={(id) => read(id)} />
                       </>
                     ) : (
-                      <p className="bodyText">{current.text || 'Нет описания'}</p>
+                      <p className="bodyText">{current.text || msg('No description')}</p>
                     )}
                     {current.table && (
                       <section>
-                        <h4>Условия · {current.table.unit}</h4>
+                        <h4>
+                          {msg('Conditions ·')} {current.table.unit}
+                        </h4>
                         <div className="bands">
                           {current.table.rows.map((r, i) => (
                             <div key={i}>
@@ -1014,7 +1151,7 @@ function App({ catalog }: { catalog: Graph }) {
                       </section>
                     )}
                     <section className="links">
-                      <h4>Связи</h4>
+                      <h4>{msg('Links')}</h4>
                       {current.links.map((l, i) => {
                         const n = graph.find((x) => x.id === l.to)
                         return n ? (
@@ -1025,7 +1162,9 @@ function App({ catalog }: { catalog: Graph }) {
                             onClick={() => pick(n.id)}
                           />
                         ) : (
-                          <small key={i}>Нет элемента · {l.to}</small>
+                          <small key={i}>
+                            {msg('Missing item ·')} {l.to}
+                          </small>
                         )
                       })}
                       {graph.map((n) =>
@@ -1042,10 +1181,14 @@ function App({ catalog }: { catalog: Graph }) {
                       )}
                       {!current.links.length &&
                         !graph.some((n) => n.links.some((l) => l.to === current.id)) && (
-                          <small>Нет связей</small>
+                          <small>{msg('No links')}</small>
                         )}
                     </section>
-                    {current.source && <small>Источник · {current.source}</small>}
+                    {current.source && (
+                      <small>
+                        {msg('Source ·')} {current.source}
+                      </small>
+                    )}
                     {discussion}
                   </aside>
                 )}
@@ -1062,13 +1205,13 @@ function App({ catalog }: { catalog: Graph }) {
               {page === 'branches' && !viewer && (
                 <button className="btn primary" onClick={newBranch}>
                   <Plus />
-                  Новая ветка
+                  {msg('New branch')}{' '}
                 </button>
               )}
             </div>
             {page === 'branches' && (
               <>
-                <p>Изменения в черновике не затрагивают действующий релиз.</p>
+                <p>{msg('Draft edits leave the current release unchanged.')}</p>
                 {p.branches.toReversed().map((b) => (
                   <section className="panel stack" key={b.id}>
                     <div className="spread">
@@ -1078,11 +1221,16 @@ function App({ catalog }: { catalog: Graph }) {
                         <ChevronRight />
                       </button>
                       <span className="pill">
-                        {{ open: 'Черновик', released: 'Выпущена', archived: 'Архив' }[b.state]}
+                        {
+                          { open: msg('Draft'), released: msg('Released'), archived: msg('Archive') }[
+                            b.state
+                          ]
+                        }
                       </span>
                     </div>
                     <small>
-                      Основа R{b.base} · v{b.versions.length} · {head(b).author} · {when(head(b).time)}
+                      {msg('Based on R')}
+                      {b.base} · v{b.versions.length} · {head(b).author} · {when(head(b).time)}
                     </small>
                     {head(b)
                       .questions.filter((q) => !q.answer)
@@ -1098,7 +1246,7 @@ function App({ catalog }: { catalog: Graph }) {
                                 open('answer')
                               }}
                             >
-                              Ответить
+                              {msg('Reply')}{' '}
                             </button>
                           )}
                         </div>
@@ -1112,14 +1260,15 @@ function App({ catalog }: { catalog: Graph }) {
                               run(() => change({ op: 'rebase', base: p.releases.length, branch: ref(b) }))
                             }
                           >
-                            Обновить до R{p.releases.length}
+                            {msg('Update to R')}
+                            {p.releases.length}
                           </button>
                         )}
                         <button
                           className="subtle"
                           onClick={() => run(() => change({ op: 'archive', branch: ref(b) }))}
                         >
-                          {b.state === 'open' ? 'В архив' : 'Открыть снова'}
+                          {b.state === 'open' ? msg('Archive|action') : msg('Reopen')}
                         </button>
                       </div>
                     )}
@@ -1130,15 +1279,16 @@ function App({ catalog }: { catalog: Graph }) {
             {page === 'releases' && (
               <>
                 <p>
-                  Каждый релиз сохраняет свой снимок спецификации. Для восстановления создаётся ветка,
-                  которую нужно провести через проверку и утверждение.
+                  {msg(
+                    'Each release preserves a snapshot of the specification. Restoring creates a branch that requires review and approval.',
+                  )}{' '}
                 </p>
                 {!p.candidates.length && (
                   <Empty>
-                    <p>Кандидатов пока нет</p>
+                    <p>{msg('No candidates yet')}</p>
                     {visiting && (
                       <button className="btn" onClick={start}>
-                        Начать работу
+                        {msg('Get started')}{' '}
                       </button>
                     )}
                   </Empty>
@@ -1154,7 +1304,8 @@ function App({ catalog }: { catalog: Graph }) {
                       <span className="pill">{stateOf(c)}</span>
                     </div>
                     <small>
-                      {c.author} · {when(c.time)} · Проверка №{c.review}
+                      {c.author} · {when(c.time)} {msg('· Review #')}
+                      {c.review}
                     </small>
                     {!!c.published && write && c.published < p.releases.length && (
                       <button
@@ -1164,7 +1315,7 @@ function App({ catalog }: { catalog: Graph }) {
                             change(
                               {
                                 op: 'branch',
-                                name: 'Восстановить R' + c.published,
+                                name: msg('Restore R') + c.published,
                                 base: p.releases.length,
                                 from: c.published,
                               },
@@ -1174,7 +1325,7 @@ function App({ catalog }: { catalog: Graph }) {
                         }
                       >
                         <RotateCcw />
-                        Восстановить через ветку
+                        {msg('Restore through a branch')}{' '}
                       </button>
                     )}
                   </section>
@@ -1209,9 +1360,9 @@ function App({ catalog }: { catalog: Graph }) {
                 <Settings {...{ work, me, run, busy, refresh }} reload={() => load(p.id)} />
               ) : (
                 <Empty>
-                  <p>Приглашения и подтверждение релиза станут доступны после входа.</p>
+                  <p>{msg('Sign in to invite people and confirm releases.')}</p>
                   <button className="btn" onClick={start}>
-                    Начать работу
+                    {msg('Get started')}{' '}
                   </button>
                 </Empty>
               ))}
@@ -1223,7 +1374,9 @@ function App({ catalog }: { catalog: Graph }) {
   return (
     <>
       <div className="shell">
-        {side && <button className="overlay" aria-label="Закрыть меню" onClick={() => setSide(false)} />}
+        {side && (
+          <button className="overlay" aria-label={msg('Close menu')} onClick={() => setSide(false)} />
+        )}
         <aside className={'rail ' + (side ? 'visible' : '')}>
           <Brand />
           <ProjectSwitch
@@ -1242,7 +1395,7 @@ function App({ catalog }: { catalog: Graph }) {
               })
             }}
           />
-          <h4>Проект</h4>
+          <h4>{msg('Project')}</h4>
           {(Object.keys(nav) as Page[]).map((k) => {
             const [title, Icon] = nav[k]
             return (
@@ -1255,9 +1408,23 @@ function App({ catalog }: { catalog: Graph }) {
             )
           })}
           <div className="spacer" />
+          <label className="languagePick">
+            <Languages aria-hidden size={17} />
+            <select
+              aria-label={msg('Interface language')}
+              value={locale}
+              onChange={(e) => switchLanguage(e.target.value)}
+            >
+              {Object.entries(languages).map(([code, label]) => (
+                <option key={code} value={code} lang={code}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
           <div className="local">
             <span />
-            Локальный режим
+            {msg('Local mode')}{' '}
           </div>
           <div className="identity">
             <button className="flow" onClick={() => (me.user ? go('settings') : start())}>
@@ -1265,17 +1432,21 @@ function App({ catalog }: { catalog: Graph }) {
                 <UserRound />
               </span>
               <div>
-                {me.user?.name ?? 'Гость'}
+                {me.user?.name ?? msg('Guest')}
                 <small>
-                  {work ? roles[work.role] : useStudio ? 'Демо-проект' : 'Открытая спецификация'}
+                  {work
+                    ? roles[work.role]
+                    : useStudio
+                      ? msg('Demo project')
+                      : msg('Public specification')}
                 </small>
               </div>
             </button>
             {me.user && (
               <button
                 className="icon"
-                aria-label="Выйти"
-                title="Выйти"
+                aria-label={msg('Sign out')}
+                title={msg('Sign out')}
                 onClick={() =>
                   run(async () => {
                     await api('logout', {})
@@ -1310,8 +1481,8 @@ function App({ catalog }: { catalog: Graph }) {
                   (template === 'baag'
                     ? 'BAAG'
                     : template === 'studio'
-                      ? 'Студия «Форма»'
-                      : 'Мой проект'),
+                      ? msg('Forma Studio')
+                      : msg('My project')),
                 initialGraph(),
               )
             else if (
@@ -1320,7 +1491,7 @@ function App({ catalog }: { catalog: Graph }) {
               !params.has('project') &&
               (m.projects.length === 0 || setupBaag || publicReview)
             ) {
-              open('project', setupBaag || publicReview ? 'BAAG' : 'Мой проект')
+              open('project', setupBaag || publicReview ? 'BAAG' : msg('My project'))
               return
             } else if (m.projects.length)
               await enter(
@@ -1328,19 +1499,23 @@ function App({ catalog }: { catalog: Graph }) {
                 params.get('candidate') ?? params.get('branch') ?? undefined,
                 true,
               )
-            else open('project', 'Мой проект')
+            else open('project', msg('My project'))
             if (!invite && afterLogin && (first || m.projects.length)) go('connect', params.get('setup'))
           },
           <>
             <p>
               {invite
-                ? 'Введите логин из приглашения и свой пароль. Если вы здесь впервые, придумайте пароль.'
+                ? msg(
+                    'Enter your invited username and password. Choose a password if this is your first visit.',
+                  )
                 : me.first
-                  ? 'Создайте локальную учётную запись. Первый пользователь управляет проектом и подключениями моделей для всей установки.'
-                  : 'Используйте свою локальную учётную запись.'}
+                  ? msg(
+                      'Create a local account. The first user manages the project and model connections for this installation.',
+                    )
+                  : msg('Use your local account.')}
             </p>
             <label>
-              Логин
+              {msg('Username')}{' '}
               <input
                 autoFocus
                 autoComplete="username"
@@ -1352,26 +1527,30 @@ function App({ catalog }: { catalog: Graph }) {
               />
             </label>
             <label>
-              Пароль
+              {msg('Password')}{' '}
               <input
                 type="password"
                 required
                 minLength={10}
                 maxLength={256}
                 autoComplete={me.first ? 'new-password' : 'current-password'}
-                placeholder="Не менее 10 символов"
+                placeholder={msg('At least 10 characters')}
                 value={password}
                 onChange={(e) => secret(e.target.value)}
               />
             </label>
             {me.first && (
               <label>
-                Название проекта
+                {msg('Project name')}{' '}
                 <input
                   maxLength={160}
                   value={firstName}
                   placeholder={
-                    template === 'baag' ? 'BAAG' : template === 'studio' ? 'Студия «Форма»' : 'Мой проект'
+                    template === 'baag'
+                      ? 'BAAG'
+                      : template === 'studio'
+                        ? msg('Forma Studio')
+                        : msg('My project')
                   }
                   onChange={(e) => nameFirst(e.target.value)}
                 />
@@ -1381,53 +1560,54 @@ function App({ catalog }: { catalog: Graph }) {
             {me.first && (
               <label className="check">
                 <input type="checkbox" checked={afterLogin} onChange={(e) => viaMcp(e.target.checked)} />
-                После создания подключить агента по MCP
+                {msg('Connect an MCP agent after creation')}{' '}
               </label>
             )}
           </>,
-          me.first ? 'Создать проект' : invite ? 'Принять приглашение' : 'Войти',
+          me.first ? msg('Create project') : invite ? msg('Accept invitation') : msg('Sign in'),
           me.first && template === 'import' && !imported,
         )}
       {modal === 'project' &&
         form(
-          'Новый проект',
+          msg('New project'),
           async () => {
             await create(draftText, initialGraph())
             if (afterLogin) go('connect', params.get('setup'))
           },
           <>
-            {field('Название нового проекта')}
+            {field(msg('New project name'))}
             {inputProject}
           </>,
-          'Создать проект',
+          msg('Create project'),
           template === 'import' && !imported,
         )}
       {modal === 'branch' &&
         form(
-          'Новая ветка',
+          msg('New branch'),
           () =>
             change({ op: 'branch', name: draftText, base: p.releases.length }, (id, w) => view(id, w.p)),
           <>
             <p>
               {p.releases.length
-                ? 'Основа · R' + p.releases.length
-                : 'Без выпущенных версий ветка будет пустой.'}
+                ? msg('Base · R') + p.releases.length
+                : msg('The branch will start empty if there are no releases.')}
             </p>
-            {field('Название ветки', 'Например, перенос занятия')}
+            {field(msg('Branch name'), msg('For example, reschedule a class'))}
           </>,
-          'Открыть ветку',
+          msg('Open branch'),
         )}
       {modal === 'process' && (
         <Process
+          language={p.language ?? 'ru'}
           {...{ busy, error }}
           close={closeModal}
           save={(items) =>
             run(() =>
               change(
-                { op: 'save', branch: ref(branch!), note: 'Описание процесса', items, remove: [] },
+                { op: 'save', branch: ref(branch!), note: msg('Process description'), items, remove: [] },
                 () => {
                   pick(items[0].id)
-                  toast('Описание сохранено')
+                  toast(msg('Description saved'))
                 },
               ),
             )
@@ -1446,7 +1626,7 @@ function App({ catalog }: { catalog: Graph }) {
       )}
       {modal === 'candidate' &&
         form(
-          'Собрать кандидата',
+          msg('Build candidate|action'),
           () =>
             change(
               {
@@ -1458,11 +1638,11 @@ function App({ catalog }: { catalog: Graph }) {
               (id, w) => view(id, w.p),
             ),
           <>
-            {field('Название релиза')}
-            <p>Выберите ветки для проверки. Решение о выпуске владелец примет отдельно.</p>
+            {field(msg('Release name'))}
+            <p>{msg('Select branches to check. The owner will decide on release separately.')}</p>
             {!active.length && (
               <button className="btn" type="button" onClick={newBranch}>
-                Создать ветку
+                {msg('Create branch')}{' '}
               </button>
             )}
             {active.map((b) => (
@@ -1476,15 +1656,15 @@ function App({ catalog }: { catalog: Graph }) {
                     )
                   }
                 />
-                {b.name} · v{b.versions.length} {b.base !== p.releases.length && '· Обновите основу'}
+                {b.name} · v{b.versions.length} {b.base !== p.releases.length && msg('· Update base')}
               </label>
             ))}
           </>,
-          'Собрать и проверить',
+          msg('Build and check'),
           !branchChoice.length,
         )}
       {modal === 'checks' && (
-        <Dialog title="Проверка спецификации" close={close}>
+        <Dialog title={msg('Specification checks')} close={close}>
           <Checks
             issues={candidate?.issues ?? issues}
             g={graph}
@@ -1500,7 +1680,7 @@ function App({ catalog }: { catalog: Graph }) {
         </Dialog>
       )}
       {modal === 'versions' && (
-        <Dialog title="Версии спецификации" close={close}>
+        <Dialog title={msg('Specification versions')} close={close}>
           <div className="stack">
             {p.releases.toReversed().map((r) => (
               <button className="textBtn" onClick={() => view(r.candidate)} key={r.num}>
@@ -1538,7 +1718,7 @@ function App({ catalog }: { catalog: Graph }) {
             ))}
             {write && (
               <button className="btn" onClick={newBranch}>
-                Новая ветка
+                {msg('New branch')}{' '}
               </button>
             )}
           </div>
@@ -1547,48 +1727,51 @@ function App({ catalog }: { catalog: Graph }) {
       {modal === 'question' &&
         current &&
         form(
-          'Вопрос владельцу',
+          msg('Question for the owner'),
           () => change({ op: 'question', branch: ref(branch!), item: current.id, body: draftText }),
           <>
-            {field('Что нужно уточнить?')}
-            <small>До ответа владельца выпуск будет заблокирован.</small>
+            {field(msg('What needs clarification?'))}
+            <small>{msg('Release is blocked until the owner answers.')}</small>
           </>,
-          'Задать вопрос',
+          msg('Ask a question'),
         )}
       {modal === 'answer' &&
         form(
-          'Ответ владельца',
+          msg('Owner’s answer'),
           () => change({ op: 'answer', branch: ref(branch!), question, answer: draftText }),
           <>
             <p>{revision?.questions.find((q) => q.id === question)?.body}</p>
-            {field('Решение')}
+            {field(msg('Decision'))}
           </>,
-          'Сохранить решение',
+          msg('Save decision'),
         )}
       {modal === 'remove' &&
         current &&
         form(
-          'Удалить элемент?',
+          msg('Delete item?'),
           () =>
             change({
               op: 'save',
               branch: ref(branch!),
               items: [],
               remove: [current.id],
-              note: ('Удалено · ' + current.title).slice(0, 160),
+              note: (msg('Removed ·') + ' ' + current.title).slice(0, 160),
             }),
-          <p>«{current.title}» останется в истории. Проверьте входящие ссылки перед выпуском.</p>,
-          'Удалить из ветки',
+          <p>
+            «{current.title}
+            {msg('» will remain in history. Check incoming links before release.')}
+          </p>,
+          msg('Delete from branch'),
         )}
       {modal === 'return' &&
         candidate &&
         form(
-          'Вернуть кандидата',
+          msg('Return candidate'),
           () => change({ op: 'return', candidate: candidate.id, reason: draftText }),
           <>
-            <p>Ветка останется открытой. Для выпуска после исправлений потребуется новый кандидат.</p>
+            <p>{msg('The branch stays open. Build a new candidate after making changes.')}</p>
             <label>
-              Что нужно доработать?
+              {msg('What needs to change?')}{' '}
               <textarea
                 required
                 autoFocus
@@ -1596,22 +1779,23 @@ function App({ catalog }: { catalog: Graph }) {
                 value={draftText}
                 onChange={(e) => setText(e.target.value)}
                 rows={4}
-                placeholder="Например, отделите требования к редактору от планов автоматизации."
+                placeholder={msg('For example, separate editor requirements from automation plans.')}
               />
               <small>{draftText.length} / 160</small>
             </label>
           </>,
-          'Вернуть',
+          msg('Return'),
         )}
       {modal === 'passkey' && (
-        <Dialog title="Нужен ключ доступа" close={close}>
+        <Dialog title={msg('Passkey required')} close={close}>
           <div className="stack">
             <p>
-              Для первого выпуска привяжите ключ в настройках. Затем вернитесь к кандидату через
-              «Спецификация».
+              {msg(
+                'Link a passkey in settings for the first release. Then return to the candidate via Specification.',
+              )}{' '}
             </p>
             <button className="btn primary" onClick={() => go('settings')}>
-              Открыть настройки
+              {msg('Open settings')}{' '}
             </button>
           </div>
         </Dialog>
@@ -1625,7 +1809,7 @@ function App({ catalog }: { catalog: Graph }) {
           finish={async (num) => {
             const w = await load(p.id)
             view(w.p.releases[num - 1].candidate, w.p)
-            toast('Спецификация R' + num + ' выпущена')
+            toast(msg('Specification R') + num + ' ' + msg('released'))
           }}
         />
       )}
@@ -1635,7 +1819,7 @@ function App({ catalog }: { catalog: Graph }) {
           question={(other) =>
             open(
               'question',
-              ('Согласуются ли «' + current.title + '» и «' + other.title + '»?').slice(0, 160),
+              (msg('Are «') + current.title + msg('» and «') + other.title + '»?').slice(0, 160),
             )
           }
           draft={(text) => edit({ ...current, text })}
@@ -1644,21 +1828,22 @@ function App({ catalog }: { catalog: Graph }) {
       )}
       {modal === 'export' &&
         form(
-          'Экспорт снимка',
+          msg('Export snapshot|title'),
           async () => {
             download({ format: 'baag-graph-1', name: p.name, version: name, graph })
             close()
           },
           <p>
-            В JSON попадут описания, связи и примеры из «{name}». Отдельно храните историю и права
-            доступа.
+            {msg('The JSON will contain descriptions, links, and examples from «')}
+            {name}
+            {msg('». Store history and access rights separately.')}{' '}
           </p>,
-          'Скачать JSON',
+          msg('Download JSON'),
         )}
       {modal === 'conflict' && conflict && (
-        <Dialog title="Ветка изменилась" close={close}>
+        <Dialog title={msg('Branch changed')} close={close}>
           <div className="stack">
-            <p>Сохранение остановлено. Сравните версии, прежде чем перенести свои правки.</p>
+            <p>{msg('Save paused. Compare versions before applying your changes.')}</p>
             <Changes
               before={conflict.theirs.filter((n) => n.id === conflict.ours.id)}
               after={[conflict.ours]}
@@ -1670,11 +1855,11 @@ function App({ catalog }: { catalog: Graph }) {
                 pick(conflict.ours.id)
               }}
             >
-              Оставить текущую версию
+              {msg('Keep current version')}{' '}
             </button>
             {conflict.branch.state === 'open' && (
               <button className="btn primary" onClick={() => edit(conflict.ours)}>
-                Продолжить с моим вариантом
+                {msg('Continue with my version')}{' '}
               </button>
             )}
           </div>
@@ -1691,14 +1876,19 @@ root.render(
 )
 fetch('/baag.json', { cache: 'no-cache' })
   .then(async (r) => {
-    if (!r.ok) throw Error('Снимок BAAG недоступен')
+    if (!r.ok) throw Error(msg('BAAG snapshot unavailable'))
     const data = await r.json()
-    root.render(<App catalog={graphSchema.parse(data.graph)} />)
+    root.render(
+      <App
+        catalog={graphSchema.parse(data.graph)}
+        catalogVersion={/^R[1-9]\d*$/.test(data.version) ? data.version : undefined}
+      />,
+    )
   })
   .catch(() =>
     root.render(
       <main className="loading">
-        <p>Не удалось загрузить каталог BAAG. Обновите страницу.</p>
+        <p>{msg('Could not load the BAAG catalog. Refresh the page.')}</p>
       </main>,
     ),
   )
