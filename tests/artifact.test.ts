@@ -23,7 +23,7 @@ test('Git docs require an explicit release, preserve the graph and refuse overwr
   writeFileSync(input, JSON.stringify(snapshot))
   run()
   assert.deepEqual(approved(out), snapshot)
-  assert.match(readFileSync(join(out, 'R1.md'), 'utf8'), /Возврат посещения/)
+  assert.match(readFileSync(join(out, 'R1.md'), 'utf8'), /Class credit refund/)
   assert.throws(run)
   writeFileSync(join(out, 'R3.json'), JSON.stringify({ ...snapshot, release: 3 }))
   assert.throws(() => approved(out))

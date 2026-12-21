@@ -439,8 +439,8 @@ export function Report({
       {preview && (
         <div className="callout stack">
           <p>{msg('This is a public repository example. Nothing has been saved to your workspace.')}</p>
-          <a className="subtle" href="/?setup=mcp&template=baag">
-            {msg('Connect an agent to your own copy of BAAG')} <ChevronRight />
+          <a className="subtle" href="/?setup=mcp">
+            {msg('Connect an agent to your project')} <ChevronRight />
           </a>
         </div>
       )}

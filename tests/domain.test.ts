@@ -9,8 +9,8 @@ test('the two-hour boundary belongs to exactly one band', () => {
   const g = graphSchema.parse(studio())
   assert.deepEqual(validate(g), [])
   const rows = g.find((i) => i.id === 'refund')!.table!.rows
-  assert.equal(evaluate(rows, 119)[0].result, 'Без возврата')
-  assert.equal(evaluate(rows, 120)[0].result, 'Вернуть посещение')
+  assert.equal(evaluate(rows, 119)[0].result, 'No refund')
+  assert.equal(evaluate(rows, 120)[0].result, 'Return one credit')
   rows[0].upper = true
   assert.ok(validate(g).some((i) => i.message.includes('Пересекаются')))
   rows[0].upper = false

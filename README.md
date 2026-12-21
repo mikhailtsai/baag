@@ -16,9 +16,9 @@ cd baag
 docker compose up -d --build --wait
 ```
 
-1. Open the [studio example](http://localhost:7410/?example=studio&lang=en#view=tour) or the [BAAG walkthrough](http://localhost:7410/?example=baag&lang=en#view=tour). Public examples need no account. Choices in a scenario have no operational effects.
-2. Go to [first setup](http://localhost:7410/?setup=mcp). The first user on an empty installation becomes its administrator. Choose an empty project, an example, or an imported graph. Keep this local installation on loopback.
-3. Choose the project language. The language selector in the sidebar controls only your interface. English is the default and fallback. Russian is available throughout the editor. The original BAAG R1 graph is in Russian.
+1. Open [Forma Studio](http://localhost:7410/?example=studio&lang=en#view=tour). Try the English cancellation example without signing in. You can also [explore its graph](http://localhost:7410/?example=studio&lang=en#view=map) and [preview a candidate](http://localhost:7410/?example=studio&review=1&lang=en).
+2. Go to [first setup](http://localhost:7410/?setup=mcp). The first user on an empty installation becomes its administrator. Projects start empty by default. Choose **Example · Forma Studio (English)** for a copy or import a JSON snapshot. Keep this installation on loopback.
+3. Choose the language for new project content. The sidebar controls your interface language. English is the default and fallback. The studio example stays in English with either English or Russian menus.
 4. Connect your client under **Connections → MCP agent**. Store the token privately. Ask the agent to call `versions`, review the current specification, and propose a change on a branch. You can also edit in the browser. Paid models are optional.
 5. Use **Scenarios** to try the requirements. Check the candidate overview and complete comparison. Only the owner can approve, with a personal passkey. Approval freezes the specification and closes included branches.
 
@@ -26,7 +26,7 @@ The current build supports specification editing and review. The approved requir
 
 ## Development
 
-The editor serves the latest [approved graph](spec/approved/README.md). Working documents in [docs](docs/) can evolve separately. [Product tours and languages](docs/tours.md) explains scenario data, MCP feedback, and localization. Detailed [installation](docs/local.md), [MCP setup](docs/mcp.md), [architecture](docs/architecture.md), and [acceptance criteria](docs/quality/acceptance.md) are currently in Russian.
+The repository keeps the [BAAG specification](spec/approved/README.md) as project documentation. The editor loads it only through an explicit JSON import. Working documents in [docs](docs/) can evolve separately. [Product tours and languages](docs/tours.md) explains scenario data, MCP feedback, and localization. Detailed [installation](docs/local.md), [MCP setup](docs/mcp.md), [architecture](docs/architecture.md), and [acceptance criteria](docs/quality/acceptance.md) are currently in Russian.
 
 For local development use Node.js 24.10 or newer, run `npm ci`, then `npm run build` and `npm test`. The Docker browser suite uses an isolated test database and bundled Chromium.
 

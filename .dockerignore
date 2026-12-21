@@ -4,10 +4,10 @@
 !index.html
 !web/
 !src/
-!public/
+!static/
+!vite.config.ts
 !tests/
 !docs/
 !scripts/
-public/baag.json
 !spec/approved/R*.json
 !spec/approved/R*.md

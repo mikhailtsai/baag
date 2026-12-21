@@ -5,6 +5,8 @@
   border-radius: 0;
 }
 .briefRoutes details small {
+  flex-shrink: 1;
+  max-width: 100%;
   padding: 3px 0 0 15px;
   font-weight: 440;
 }

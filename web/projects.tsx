@@ -88,14 +88,6 @@ export function ProjectSwitch({
                 {current === p.id && <Check />}
               </button>
             ))}
-            {!me.user && (
-              <button
-                className="projectOption"
-                onClick={() => location.assign('/?example=' + (name === 'BAAG' ? 'studio' : 'baag'))}
-              >
-                {name === 'BAAG' ? msg('Forma Studio') : 'BAAG'}
-              </button>
-            )}
           </div>
           <button
             className="projectNew"

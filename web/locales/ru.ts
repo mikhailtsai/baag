@@ -169,8 +169,6 @@ export default {
     'На этой установке выпускаются только версии спецификации. Подключение машин, передача ключей и запуск задач пока недоступны.',
   'The owner will link a machine to the project, verify its capabilities, and restrict environments. The orchestrator will show unmet requirements before assigning work.':
     'По проекту владелец свяжет машину с проектом, подтвердит её возможности и ограничит среды. Оркестратор покажет незакрытые требования до назначения работы.',
-  'Connect machine': 'Подключение машины',
-  'Verify capabilities': 'Проверка возможностей',
   'Personal confirmation': 'Личное подтверждение',
   'Passkey linked.': 'Ключ привязан.',
   'Password test mode.': 'Тестовый режим с паролем.',
@@ -296,9 +294,7 @@ export default {
   'Add item': 'Добавить элемент',
   'Show links on map': 'Связи на карте',
   'No description': 'Нет описания',
-  'Forma Studio': 'Студия «Форма»',
   Example: 'Пример',
-  'BAAG · first specification release': 'BAAG · первый выпуск спецификации',
   Preview: 'Предпросмотр',
   Specification: 'Спецификация',
   Branches: 'Ветки',
@@ -326,8 +322,7 @@ export default {
   'Sign in to BAAG': 'Вход в BAAG',
   'Please wait…': 'Подождите…',
   'Start with': 'Начать с',
-  'BAAG · complete platform specification': 'BAAG · вся спецификация платформы',
-  'Example · Forma Studio': 'Пример · Студия «Форма»',
+  'Example · Forma Studio (English)': 'Пример · Forma Studio (на английском)',
   'Empty project': 'Пустой проект',
   'Import JSON snapshot': 'Импортировать снимок JSON',
   'The initial contents will be saved on a separate branch. No releases yet.':
@@ -392,7 +387,6 @@ export default {
   'Local mode': 'Локальный режим',
   Guest: 'Гость',
   'Demo project': 'Демо-проект',
-  'Public specification': 'Открытая спецификация',
   'Sign out': 'Выйти',
   'Enter your invited username and password. Choose a password if this is your first visit.':
     'Введите логин из приглашения и свой пароль. Если вы здесь впервые, придумайте пароль.',
@@ -459,9 +453,6 @@ export default {
     'Сохранение остановлено. Сравните версии, прежде чем перенести свои правки.',
   'Keep current version': 'Оставить текущую версию',
   'Continue with my version': 'Продолжить с моим вариантом',
-  'BAAG snapshot unavailable': 'Снимок BAAG недоступен',
-  'Could not load the BAAG catalog. Refresh the page.':
-    'Не удалось загрузить каталог BAAG. Обновите страницу.',
   'Fit to view': 'Вместить',
   Center: 'В центре',
   'Semantic checks': 'Смысловые проверки',
@@ -675,7 +666,7 @@ export default {
     'Решение касается и будущих функций, если они описаны в версии. Оно не запускает разработку и публикацию кода.',
   'This is a public repository example. Nothing has been saved to your workspace.':
     'Это пример из открытого репозитория. В рабочую базу ничего не записано.',
-  'Connect an agent to your own copy of BAAG': 'Подключить агента к своей копии BAAG',
+  'Connect an agent to your project': 'Подключить агента к своему проекту',
   'Returned with feedback ·': 'Возвращено с замечанием ·',
   'This candidate is out of date. Build a new one from the latest branch versions.':
     'Кандидат устарел. Соберите актуальные версии веток заново.',
@@ -811,7 +802,6 @@ export default {
   'Project language': 'Язык проекта',
   'Sets the language for new content and MCP agents. Existing text stays as written.':
     'Задаёт язык новых материалов и работы через MCP. Существующие тексты сохранятся.',
-  'Public catalog': 'Открытый каталог',
   'Try scenarios': 'Пройти сценарии',
   Scenarios: 'Сценарии',
   Tour: 'Показ',

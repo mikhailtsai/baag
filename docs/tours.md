@@ -1,6 +1,6 @@
 # Interactive product tours
 
-[Русский](specification/tour.md) · [BAAG example](http://localhost:7410/?example=baag&lang=en#view=tour) · [Studio example](http://localhost:7410/?example=studio&lang=en#view=tour)
+[Русский](specification/tour.md) · [Forma Studio](http://localhost:7410/?example=studio&lang=en#view=tour)
 
 Select **Scenarios** in a project or **Try scenarios** in a candidate overview. The guide works with the selected version. Explore outcomes, expand the explanation, and open the source item. Choosing an option never spends money, changes product data, or approves a release.
 
@@ -13,7 +13,7 @@ Select **Scenarios** in a project or **Try scenarios** in a candidate overview. 
 | Example with choices | Choose an action and inspect its source | The author describes the intended outcome. A link identifies the requirement to check. |
 | Process, step, or plain item | Select a linked step or example | The guide displays written content. Link order alone cannot establish execution order. |
 
-The three introductory BAAG scenarios are a companion to the exact R1 snapshot. A different graph uses its own examples and processes. A planned runner scenario illustrates future behavior. These simulations do not exercise a live product.
+The public example covers class cancellations at Forma Studio. It stays in English across interface languages. If you explicitly import the [approved BAAG graph](../spec/approved/R1.json), the editor also recognizes the exact R1 snapshot and offers three introductory scenarios. A planned runner scenario illustrates future behavior. These simulations do not exercise a live product.
 
 ## Write an example
 

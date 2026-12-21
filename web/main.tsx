@@ -42,7 +42,7 @@ import { type Item, type Graph, uid, validate, graphSchema, Problem } from '../s
 import { labels, relations } from './terms.ts'
 import { initialize, apply, releaseGraph, head, ref, type Branch, type Action } from '../src/workflow.ts'
 import { candidateState as stateOf } from './terms.ts'
-import { studio } from '../src/studio.ts'
+import { studio, studioName } from '../src/studio.ts'
 import { workspace as fetchWorkspace, api, when, words, type Workspace, type Me } from './api.ts'
 import { Brand, Dialog, Tag, Empty, Row, roles, Message, interval } from './ui.tsx'
 import { Checks, Changes, Report, ReleaseDialog } from './review.tsx'
@@ -58,9 +58,15 @@ import { Advisor, Settings } from './settings.tsx'
 document.documentElement.lang = locale
 document.title = 'BAAG · ' + msg('Specification')
 const params = new URLSearchParams(location.search)
-const useStudio = params.get('example') === 'studio'
-const publicReview = params.get('example') === 'baag' && params.get('review') === '1'
-const setupBaag = params.has('setup') && params.get('template') === 'baag'
+// Old public links can only open the small, read-only example.
+const example = !params.has('project') && params.has('example')
+const publicReview = example && params.get('review') === '1'
+if (example && params.get('example') === 'baag') {
+  const url = new URL(location.href)
+  url.searchParams.set('example', 'studio')
+  if (url.hash.includes('item=')) url.hash = ''
+  history.replaceState(null, '', url)
+}
 const selectedItem = () => new URLSearchParams(location.hash.slice(1)).get('item')
 const tourRequested = () => new URLSearchParams(location.hash.slice(1)).get('view') === 'tour'
 const mapRequested = () => new URLSearchParams(location.hash.slice(1)).get('view') === 'map'
@@ -75,17 +81,12 @@ function setRoute(id: string, map = false, replace = false, tour = false) {
   if (replace) history.replaceState(null, '', url)
   else history.pushState(null, '', url)
 }
-function publicProject(graph: Graph) {
+function publicProject() {
   const project = initialize(
-    useStudio ? msg('Forma Studio') : 'BAAG',
-    useStudio ? studio(locale) : graph,
-    {
-      user: 'demo',
-      role: 'owner',
-      name: msg('Example'),
-      channel: 'web',
-    },
-    useStudio ? locale : 'ru',
+    studioName,
+    studio(),
+    { user: 'demo', role: 'owner', name: 'Example', channel: 'web' },
+    'en',
   )
   if (publicReview)
     apply(
@@ -94,9 +95,9 @@ function publicProject(graph: Graph) {
         op: 'build',
         base: 0,
         branches: [ref(project.branches[0])],
-        name: msg('BAAG · first specification release'),
+        name: 'Booking cancellation policy',
       },
-      { user: 'preview', name: msg('Preview'), role: 'editor', channel: 'web' },
+      { user: 'preview', name: 'Preview', role: 'editor', channel: 'web' },
     )
   return project
 }
@@ -150,9 +151,9 @@ function download(data: unknown, filename = 'baag-spec.json') {
   setTimeout(() => URL.revokeObjectURL(href), 1000)
 }
 
-function App({ catalog, catalogVersion }: { catalog: Graph; catalogVersion?: string }) {
+function App() {
   const [projectLanguage, setProjectLanguage] = useState<Language>(locale)
-  const [preview] = useState(() => publicProject(catalog))
+  const [preview] = useState(publicProject)
   const exampleBranch = preview.candidates[0]?.id ?? preview.branches[0].id
   const [me, setMe] = useState<Me>(blank)
   const [work, setWork] = useState<Workspace>()
@@ -163,16 +164,16 @@ function App({ catalog, catalogVersion }: { catalog: Graph; catalogVersion?: str
   const [mode, display] = useState<Mode>(
     tourRequested()
       ? 'tour'
-      : mapRequested() || useStudio
+      : mapRequested() || selectedItem()
         ? 'map'
-        : publicReview && !selectedItem()
+        : publicReview
           ? 'report'
-          : 'read',
+          : 'tour',
   )
   const [modal, setModal] = useState<Modal>(null)
   const [side, setSide] = useState(false),
     [mobileInfo, info] = useState(false)
-  const [focus, select] = useState(() => selectedItem() ?? (useStudio ? 'refund' : ''))
+  const [focus, select] = useState(() => selectedItem() ?? 'refund')
   const [filter, search] = useState('')
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('')
@@ -182,9 +183,8 @@ function App({ catalog, catalogVersion }: { catalog: Graph; catalogVersion?: str
   const [branchChoice, choose] = useState<string[]>([])
   const [draftText, setText] = useState('')
   const [imported, loadGraph] = useState<Graph>()
-  const [template, setTemplate] = useState(
-    params.has('setup') && !setupBaag ? 'empty' : useStudio ? 'studio' : 'baag',
-  )
+  const [template, setTemplate] = useState('empty')
+  const defaultName = template === 'studio' ? studioName : msg('My project')
   const [question, ask] = useState('')
   const [conflict, setConflict] = useState<{ theirs: Graph; ours: Item; branch: Branch }>()
   const [version, setVersion] = useState(0)
@@ -215,21 +215,16 @@ function App({ catalog, catalogVersion }: { catalog: Graph; catalogVersion?: str
   const editable = write && branch?.state === 'open' && !version
   const visiting = !work
   const viewer = work?.role === 'viewer'
-  const publicEdition = visiting && !useStudio && !publicReview && catalogVersion
-  const name = publicEdition
-    ? publicEdition + ' · BAAG'
-    : candidate
-      ? (candidate.published ? 'R' + candidate.published : 'RC-' + candidate.num) + ' · ' + candidate.name
-      : branch?.name
+  const name = candidate
+    ? (candidate.published ? 'R' + candidate.published : 'RC-' + candidate.num) + ' · ' + candidate.name
+    : branch?.name
   const present = filter ? lookup(graph, filter, '') : graph
   const initialGraph = () =>
-    template === 'baag' ? catalog : template === 'studio' ? studio(projectLanguage) : (imported ?? [])
-  const status = publicEdition
-    ? msg('Public catalog')
+    template === 'studio' ? studio() : template === 'import' ? (imported ?? []) : []
+  const status = visiting
+    ? msg('Preview')
     : candidate
-      ? visiting
-        ? msg('Preview')
-        : stateOf(candidate)
+      ? stateOf(candidate)
       : version
         ? msg('Version') + ' ' + version
         : branch?.state === 'archived'
@@ -402,13 +397,13 @@ function App({ catalog, catalogVersion }: { catalog: Graph; catalogVersion?: str
         open('account')
         return
       }
-      if (params.get('example') === 'baag' || useStudio) return
+      if (example) return
       if (!m.user) {
         if (params.has('project')) open('account')
         return
       }
-      if (params.has('setup') && !params.has('project') && (m.projects.length === 0 || setupBaag)) {
-        open('project', setupBaag ? 'BAAG' : msg('My project'))
+      if (params.has('setup') && !params.has('project') && m.projects.length === 0) {
+        open('project', msg('My project'))
         return
       }
       const pid = params.get('project') ?? m.projects[0]?.id
@@ -459,37 +454,27 @@ function App({ catalog, catalogVersion }: { catalog: Graph; catalogVersion?: str
     }
   }
   function connectFirst() {
-    viaMcp(true)
-    if (me.user && me.projects.length > 0 && !setupBaag && !publicReview) {
+    if (me.user && me.projects.length > 0) {
       run(async () => {
         await enter(me.projects[0].id)
         go('connect')
       })
-    } else {
-      const baag = setupBaag || publicReview
-      setTemplate(baag ? 'baag' : 'empty')
-      open(me.user ? 'project' : 'account', baag ? 'BAAG' : msg('My project'))
-    }
+    } else startProject(true)
+  }
+  function startProject(connect: boolean) {
+    viaMcp(connect)
+    loadGraph(undefined)
+    setTemplate('empty')
+    setProjectLanguage(locale)
+    open(me.user ? 'project' : 'account', msg('My project'))
   }
   function start() {
-    viaMcp(page === 'connect')
-    if (!me.user) open('account')
-    else {
-      loadGraph(undefined)
-      setTemplate(visiting && !useStudio ? 'baag' : 'empty')
-      open('project', visiting && !useStudio ? 'BAAG' : msg('My project'))
-    }
+    startProject(page === 'connect')
   }
   async function create(name: string, graph: Graph) {
-    const at = !work && graph === catalog ? selectedItem() : null
     const r = await api('projects', { name, graph, language: projectLanguage })
     await refresh()
     await enter(r.id)
-    if (at && graph.some((n) => n.id === at)) {
-      select(at)
-      display('read')
-      history.replaceState(null, '', location.pathname + location.search + '#item=' + at)
-    }
   }
   async function change(cmd: Action, done?: (id: string, w: Workspace) => void) {
     const intent = uid()
@@ -608,24 +593,14 @@ function App({ catalog, catalogVersion }: { catalog: Graph; catalogVersion?: str
           aria-label={msg('Start with')}
           value={template}
           onChange={(e) => {
-            if (
-              modal === 'project' &&
-              [msg('My project'), 'BAAG', msg('Forma Studio')].includes(draftText)
-            )
-              setText(
-                e.target.value === 'baag'
-                  ? 'BAAG'
-                  : e.target.value === 'studio'
-                    ? msg('Forma Studio')
-                    : msg('My project'),
-              )
+            if (modal === 'project' && draftText === defaultName)
+              setText(e.target.value === 'studio' ? studioName : msg('My project'))
             setTemplate(e.target.value)
             loadGraph(undefined)
           }}
         >
-          <option value="baag">{msg('BAAG · complete platform specification')}</option>
-          <option value="studio">{msg('Example · Forma Studio')}</option>
           <option value="empty">{msg('Empty project')}</option>
+          <option value="studio">{msg('Example · Forma Studio (English)')}</option>
           <option value="import">{msg('Import JSON snapshot')}</option>
         </select>
       </label>
@@ -799,7 +774,7 @@ function App({ catalog, catalogVersion }: { catalog: Graph; catalogVersion?: str
           <div className="workhead">
             <div>
               <div className="flow">
-                {publicEdition ? (
+                {visiting && !candidate ? (
                   <span className="version">
                     <BookOpen />
                     <b>{name}</b>
@@ -1038,7 +1013,7 @@ function App({ catalog, catalogVersion }: { catalog: Graph; catalogVersion?: str
                         </div>
                       )}
                     </div>
-                    {editable || visiting ? (
+                    {editable ? (
                       <button className="btn" onClick={() => edit()}>
                         <Plus />
                         {msg('Item')}{' '}
@@ -1089,7 +1064,7 @@ function App({ catalog, catalogVersion }: { catalog: Graph; catalogVersion?: str
                     <div className="spread">
                       <Tag kind={current.kind} />
                       <div className="flow">
-                        {(editable || visiting) && (
+                        {editable && (
                           <button
                             className="icon"
                             title={msg('Edit|action')}
@@ -1433,13 +1408,7 @@ function App({ catalog, catalogVersion }: { catalog: Graph; catalogVersion?: str
               </span>
               <div>
                 {me.user?.name ?? msg('Guest')}
-                <small>
-                  {work
-                    ? roles[work.role]
-                    : useStudio
-                      ? msg('Demo project')
-                      : msg('Public specification')}
-                </small>
+                <small>{work ? roles[work.role] : msg('Demo project')}</small>
               </div>
             </button>
             {me.user && (
@@ -1475,23 +1444,9 @@ function App({ catalog, catalogVersion }: { catalog: Graph; catalogVersion?: str
             const r = await api('login', { name: login, password, invite })
             secret('')
             const m = await refresh()
-            if (first && !invite)
-              await create(
-                firstName.trim() ||
-                  (template === 'baag'
-                    ? 'BAAG'
-                    : template === 'studio'
-                      ? msg('Forma Studio')
-                      : msg('My project')),
-                initialGraph(),
-              )
-            else if (
-              afterLogin &&
-              !invite &&
-              !params.has('project') &&
-              (m.projects.length === 0 || setupBaag || publicReview)
-            ) {
-              open('project', setupBaag || publicReview ? 'BAAG' : msg('My project'))
+            if (first && !invite) await create(firstName.trim() || defaultName, initialGraph())
+            else if (afterLogin && !invite && !params.has('project') && m.projects.length === 0) {
+              open('project', msg('My project'))
               return
             } else if (m.projects.length)
               await enter(
@@ -1545,13 +1500,7 @@ function App({ catalog, catalogVersion }: { catalog: Graph; catalogVersion?: str
                 <input
                   maxLength={160}
                   value={firstName}
-                  placeholder={
-                    template === 'baag'
-                      ? 'BAAG'
-                      : template === 'studio'
-                        ? msg('Forma Studio')
-                        : msg('My project')
-                  }
+                  placeholder={defaultName}
                   onChange={(e) => nameFirst(e.target.value)}
                 />
               </label>
@@ -1868,27 +1817,4 @@ function App({ catalog, catalogVersion }: { catalog: Graph; catalogVersion?: str
     </>
   )
 }
-const root = createRoot(document.getElementById('root')!)
-root.render(
-  <main className="loading">
-    <Brand />
-  </main>,
-)
-fetch('/baag.json', { cache: 'no-cache' })
-  .then(async (r) => {
-    if (!r.ok) throw Error(msg('BAAG snapshot unavailable'))
-    const data = await r.json()
-    root.render(
-      <App
-        catalog={graphSchema.parse(data.graph)}
-        catalogVersion={/^R[1-9]\d*$/.test(data.version) ? data.version : undefined}
-      />,
-    )
-  })
-  .catch(() =>
-    root.render(
-      <main className="loading">
-        <p>{msg('Could not load the BAAG catalog. Refresh the page.')}</p>
-      </main>,
-    ),
-  )
+createRoot(document.getElementById('root')!).render(<App />)

@@ -7,7 +7,6 @@ import {
   Check,
   CheckCircle2,
   Copy,
-  ExternalLink,
   KeyRound,
   Server,
   ShieldCheck,
@@ -416,14 +415,6 @@ export function Connections(props: Common & { settings: () => void }) {
               'The owner will link a machine to the project, verify its capabilities, and restrict environments. The orchestrator will show unmet requirements before assigning work.',
             )}{' '}
           </p>
-          <div className="flow wrap">
-            <a href="/?example=baag#item=W15" target="_blank" rel="noreferrer">
-              {msg('Connect machine')} <ExternalLink size={14} />
-            </a>
-            <a href="/?example=baag#item=F3" target="_blank" rel="noreferrer">
-              {msg('Verify capabilities')} <ExternalLink size={14} />
-            </a>
-          </div>
         </section>
       )}
       {owner && (

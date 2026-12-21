@@ -16,7 +16,7 @@ const owner: Agent = { name: 'Alex', user: 'u1', channel: 'web', role: 'owner' }
 const editor: Agent = { name: 'Sam', user: 'u2', channel: 'mcp', role: 'editor' }
 const viewer: Agent = { ...editor, user: 'u3', role: 'viewer' }
 const initial = () => {
-  const p = initialize('Studio', studio('en'), owner, 'en')
+  const p = initialize('Studio', studio(), owner, 'en')
   apply(p, { op: 'build', name: 'One', branches: [ref(p.branches[0])], base: 0 }, editor)
   const c = p.candidates[0]
   const at = { type: 'candidate', id: c.id, rev: c.review } as const
