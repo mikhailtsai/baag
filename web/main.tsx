@@ -258,7 +258,7 @@ function App({ catalog }: { catalog: Graph }) {
   function switchMode(next: Mode) {
     display(next)
     info(false)
-    if (large && !version) setRoute(current?.id ?? '', false, true)
+    if (large && !version) setRoute(next === 'report' ? '' : (current?.id ?? ''), false, true)
   }
   useEffect(() => {
     function follow() {
@@ -707,12 +707,30 @@ function App({ catalog }: { catalog: Graph }) {
               >
                 <Download />
               </button>
-              {write && (page === 'graph' || page === 'branches' || page === 'releases') && (
-                <button className="btn primary" onClick={build}>
-                  <GitPullRequest />
-                  Собрать кандидата
-                </button>
-              )}
+              {owner &&
+                page === 'graph' &&
+                candidate &&
+                !candidate.published &&
+                !candidate.rejection &&
+                !candidate.stale && (
+                  <button
+                    className="btn"
+                    onClick={() => {
+                      if (mode !== 'report') switchMode('report')
+                      else document.getElementById('owner-decision')?.focus()
+                    }}
+                  >
+                    {mode === 'report' ? 'К решению' : 'Обзор кандидата'}
+                    <ArrowRight />
+                  </button>
+                )}
+              {write &&
+                ((page === 'graph' && !candidate) || page === 'branches' || page === 'releases') && (
+                  <button className="btn primary" onClick={build}>
+                    <GitPullRequest />
+                    Собрать кандидата
+                  </button>
+                )}
             </>
           )}
         </div>
@@ -828,7 +846,7 @@ function App({ catalog }: { catalog: Graph }) {
                   }
                   owner={owner}
                   write={!!write}
-                  reject={() => open('return')}
+                  reject={(reason) => open('return', reason)}
                   recheck={() => run(() => change({ op: 'recheck', candidate: candidate.id }))}
                   publish={() => open(me.user?.passkey || me.localPassword ? 'confirm' : 'passkey')}
                   copy={() =>
@@ -1567,7 +1585,22 @@ function App({ catalog }: { catalog: Graph }) {
         form(
           'Вернуть кандидата',
           () => change({ op: 'return', candidate: candidate.id, reason: draftText }),
-          field('Что нужно доработать?'),
+          <>
+            <p>Ветка останется открытой. Для выпуска после исправлений потребуется новый кандидат.</p>
+            <label>
+              Что нужно доработать?
+              <textarea
+                required
+                autoFocus
+                maxLength={160}
+                value={draftText}
+                onChange={(e) => setText(e.target.value)}
+                rows={4}
+                placeholder="Например, отделите требования к редактору от планов автоматизации."
+              />
+              <small>{draftText.length} / 160</small>
+            </label>
+          </>,
           'Вернуть',
         )}
       {modal === 'passkey' && (

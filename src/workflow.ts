@@ -1,3 +1,4 @@
+import { presentationSchema, checkSources, type Presentation } from './presentation.ts'
 import type { ModelSettings } from './integrations.ts'
 import { z } from 'zod'
 import {
@@ -57,6 +58,7 @@ export type Advice = {
   revision: number
 }
 export type Candidate = {
+  presentation?: Presentation
   advice?: Advice[]
   id: string
   num: number
@@ -137,6 +139,7 @@ export const preparation = z.union([
   z
     .object({
       op: z.literal('build'),
+      presentation: presentationSchema.optional(),
       name: title,
       base: z.number().int().nonnegative(),
       branches: z.array(reference).min(1).max(32),
@@ -252,7 +255,9 @@ export function apply(p: Project, x: Action, a: Agent) {
       branches.map((b) => head(b).graph),
     )
     ensure(diff(old, graph).length, 'Нет изменений относительно текущего релиза')
+    if (x.presentation) checkSources(x.presentation, graph)
     const c: Candidate = {
+      ...(x.presentation ? { presentation: x.presentation } : {}),
       id: uid(),
       num: p.candidates.length + 1,
       name: x.name,

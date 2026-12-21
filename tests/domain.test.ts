@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { graphSchema, evaluate, merge, impact, validate, diff, uid } from '../src/graph.ts'
 import { studio } from '../src/studio.ts'
-import { initialize, head, ready, publish, apply, ref, type Agent } from '../src/workflow.ts'
+import { initialize, head, preparation, ready, publish, apply, ref, type Agent } from '../src/workflow.ts'
 const a: Agent = { user: 'test', role: 'owner', channel: 'web', name: 'Test' }
 
 test('the two-hour boundary belongs to exactly one band', () => {
@@ -157,4 +157,46 @@ test('a rebase preserves the original base of old revisions', () => {
   assert.equal(head(right).graph[0].title, 'Next')
   assert.equal(head(right).graph[1].title, 'Next actor')
   assert.equal(right.versions[0].graph[0].title, studio()[0].title)
+})
+
+test('candidate explanations are source-bound and cannot override issues or approval', () => {
+  const graph = studio()
+  const p = initialize('Студия', graph, a)
+  const data = { op: 'build', name: 'Условия отмены', base: 0, branches: [ref(p.branches[0])] }
+  const topic = {
+    title: 'Отмена',
+    outcome: 'Проверяется время до занятия',
+    example: 'Осталось 120 минут',
+    items: ['refund'],
+  }
+  const presentation = {
+    overview: 'Какие отмены возвращают посещение',
+    consideration: 'Проверьте границу возврата',
+    topics: [topic],
+  }
+  const req = { ...data, presentation }
+  assert.equal(
+    preparation.safeParse({ ...data, presentation: { ...presentation, approved: true } }).success,
+    false,
+  )
+  assert.equal(
+    preparation.safeParse({ ...data, presentation: { ...presentation, topics: [] } }).success,
+    false,
+  )
+  for (const items of [['absent'], ['refund', 'refund']]) {
+    const cmd = preparation.parse({
+      ...data,
+      presentation: { ...presentation, topics: [{ ...topic, items }] },
+    })
+    assert.throws(() => apply(p, cmd, a), /ссылк/)
+  }
+  assert.equal(p.candidates.length, 0)
+  apply(p, preparation.parse(req), { ...a, role: 'editor', channel: 'mcp' })
+  const candidate = p.candidates[0]
+  assert.equal(candidate.presentation?.topics[0].stage, 'requirement')
+  assert.equal(p.releases.length, 0)
+  assert.deepEqual(candidate.graph, graph)
+  apply(p, { op: 'recheck', candidate: candidate.id }, a)
+  assert.equal(candidate.presentation?.overview, presentation.overview)
+  assert.equal(candidate.published, undefined)
 })

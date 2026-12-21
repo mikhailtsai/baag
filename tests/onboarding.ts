@@ -151,11 +151,35 @@ export async function onboarding(browser: Browser) {
       })
       assert.equal(result.result.provider, 'local')
     }
-    const rc = await action({ op: 'build', base: 0, name: 'Первая выдача', branches: [change.head] })
+    const presentation = {
+      overview: 'Мастер отмечает выдачу заказа в мастерской.',
+      topics: [
+        {
+          title: 'Когда заказ закрыт',
+          outcome: 'После выдачи мастер закрывает заказ.',
+          example: 'Выдали вещь клиенту и отметили выдачу.',
+          stage: 'requirement',
+          items: ['p', 's', 'ex'],
+        },
+      ],
+      consideration: 'Уточните, что увидит мастер при повторной выдаче.',
+    }
+    const rc = await action({
+      op: 'build',
+      base: 0,
+      name: 'Первая выдача',
+      branches: [change.head],
+      presentation,
+    })
+    assert.deepEqual((await call('review', { candidate: rc.id })).presentation, presentation)
     await p.goto(rc.url)
     await button('Утвердить релиз').waitFor()
     await p.getByText('Первая выдача', { exact: true }).first().waitFor()
     if (process.env.BAAG_TEST_MODELS) await p.getByText('Подсказки при подготовке').waitFor()
+    await p.getByText(presentation.overview).waitFor()
+    await p.getByText(presentation.consideration).waitFor()
+    await p.locator('.moreStory summary').click()
+    await p.getByText(presentation.topics[0].example).waitFor()
     await shot('first-review')
     assert.equal(f.store.read(v.id).releases.length, 0)
     await click('Подключения')

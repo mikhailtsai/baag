@@ -167,3 +167,13 @@ test('full map includes each element and all real edges in both orientations', a
       assert.ok(x > 0 && x < plan.width && y > 0 && y < plan.height)
   }
 })
+
+test('the authored BAAG companion appears only for its exact first snapshot', async () => {
+  const { companion } = await import('../web/companion.ts')
+  const guide = await companion(graph)
+  assert.equal(guide?.topics.length, 4)
+  const copy = structuredClone(graph)
+  copy[0].text += ' Это уже другой проект.'
+  assert.equal(await companion(copy), undefined)
+  assert.equal(await companion(graph.slice(0, -1)), undefined)
+})

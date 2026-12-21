@@ -197,6 +197,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
         questions: slice(questions),
         coverage: report.coverage,
         comparisons: c?.advice,
+        presentation: c?.presentation,
         size: graph.length,
         comparedTo: initial.imported ? 'initial draft' : 'R' + base,
         changes: slice(
@@ -241,7 +242,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
       'prepare',
       {
         description:
-          'Use versions first. Use patch with item, branch {id,rev}, fields and note to preserve other fields. save replaces entire items. Check review before build. Use a unique intent per operation and reuse it only for an identical retry. Give the candidate URL to the owner for manual approval.',
+          'Use versions first. Use patch with item, branch {id,rev}, fields and note to preserve other fields. save replaces entire items. Check review before build. For build, include a concise presentation in the owner’s language with real examples and item references. Mark availability only if verified. Use a unique intent per operation and reuse it only for an identical retry. Give the candidate URL to the owner for manual approval.',
         inputSchema: { intent: id, change: preparation },
       },
       ({ intent, change }) => {
