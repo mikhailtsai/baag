@@ -1,7 +1,7 @@
 import { backup, DatabaseSync } from 'node:sqlite'
 import { statSync, chmodSync, linkSync, mkdtempSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { ensure, validate } from './graph.ts'
+import { ensure, validate, uid } from './graph.ts'
 import { unpack } from './snapshots.ts'
 import { Store, passwordHash, type User } from './store.ts'
 import { releaseGraph, type Project } from './workflow.ts'
@@ -134,6 +134,24 @@ export function recover(source: string, authority: string, destination: string) 
       current.close()
       old.close()
     }
+  })
+}
+
+export async function provision(store: Store, login: string, password: string) {
+  const name = login.trim().toLowerCase()
+  ensure(
+    name.length >= 2 && name.length <= 64 && password.length >= 12 && password.length <= 256,
+    'Invalid owner credentials',
+  )
+  const digest = await passwordHash(password)
+  store.tx(() => {
+    ensure(
+      !store.get('SELECT id FROM users LIMIT 1') && !store.get('SELECT owner FROM platform'),
+      'Already initialized',
+    )
+    const id = uid()
+    store.run('INSERT INTO users(id,name,password) VALUES(?,?,?)', id, name, digest)
+    store.run('INSERT INTO platform(singleton,owner) VALUES(1,?)', id)
   })
 }
 

@@ -1,3 +1,6 @@
+import { website, publishWebsite, publicationFiles } from './publication.ts'
+import { artifact } from './results.ts'
+import { changedPaths, inspectBundle, sourceKey } from './repository.ts'
 import { planningMode, reviewPlan, requireReview } from './review.ts'
 import { occupied } from './resources.ts'
 import { releaseStarts, usage } from './usage.ts'
@@ -96,7 +99,7 @@ export function reconcile(store: Store, p: Project, now: number) {
   if (changed) saveRun(store, p.id, run, now)
   return run
 }
-function confirmFleet(assigned: string[], available: Runner[], engine: Engine) {
+function confirmFleet(assigned: string[], available: Runner[], engine: Engine, source?: string) {
   ensure(
     new Set(assigned).size === assigned.length &&
       assigned.every((id) =>
@@ -108,11 +111,20 @@ function confirmFleet(assigned: string[], available: Runner[], engine: Engine) {
     409,
   )
   ensure(assigned.length > 0, 'Выберите хотя бы одного исполнителя')
+  const builders = available.filter((r) => assigned.includes(r.id) && r.harness === engine)
+  ensure(
+    (!source || builders.length > 0) &&
+      builders.every((r) => (r.repository ? sourceKey(r.repository) : undefined) === source),
+    'Репозиторий не совпадает с поручением',
+    409,
+  )
+  return builders[0]?.repository
 }
 export function control(store: Store, p: Project, a: Agent, op: Control, now: number) {
   personal(a)
   if ('name' in op) return transition(store, p, a.name, op, now)
   store.active(p.id)
+  if ('origin' in op) return publishWebsite(store, p, a.name, op, now)
   const pool = fleet(store, p.id)
   const run = reconcile(store, p, now)
   if (op.op === 'withdraw') return withdraw(store, p.id, a.name, op.revision, op.digest, now)
@@ -131,7 +143,7 @@ export function control(store: Store, p: Project, a: Agent, op: Control, now: nu
       op.maxStarts === plan.tasks.length || op.maxStarts === 3 * plan.tasks.length,
       'Недопустимое число попыток',
     )
-    confirmFleet(op.assigned, pool, op.engine)
+    const source = confirmFleet(op.assigned, pool, op.engine, op.source)
     const r: Run = {
       id: uid(),
       state: 'running',
@@ -140,6 +152,7 @@ export function control(store: Store, p: Project, a: Agent, op: Control, now: nu
       changed: now,
       engine: op.engine,
       reviewedPlan: reviewed.plan,
+      ...(source ? { repository: { source, project: p.id, release: plan.release, plan: plan.id } } : {}),
       plan,
       revision: 1,
       assigned: op.assigned,
@@ -210,7 +223,7 @@ export function control(store: Store, p: Project, a: Agent, op: Control, now: nu
     ensure(!run.jobs.some((j) => j.question), 'Сначала уточните требование в новой версии', 409)
     requireReview(p, run.plan, run.reviewedPlan)
     const assigned = op.assigned ?? run.assigned
-    confirmFleet(assigned, pool, run.engine)
+    confirmFleet(assigned, pool, run.engine, run.repository && sourceKey(run.repository.source))
     if (op.maxStarts !== undefined) {
       ensure(
         op.maxStarts === run.maxStarts || op.maxStarts === 3 * run.jobs.length,
@@ -268,6 +281,8 @@ export function status(store: Store, p: Project, owner: boolean, now: number) {
             version: r.version,
             model: r.model,
             resources: r.resources,
+            repository: r.repository,
+            source: r.repository && sourceKey(r.repository),
             harness: r.harness,
             phase: r.phase,
             seen: r.seen,
@@ -294,6 +309,27 @@ export function status(store: Store, p: Project, owner: boolean, now: number) {
     images: j.result?.images,
     runner: pool.find((r) => r.id === (j.lease?.runner ?? j.result?.runner))?.name,
   }))
+  let changedFiles: string[] | undefined
+  if (owner && run?.repository && run.state === 'verified') {
+    try {
+      changedFiles = changedPaths(inspectBundle(JSON.parse(artifact(store, run)), run.repository))
+    } catch {
+      // A failed integrity check must not hide the controls to withdraw a site.
+    }
+  }
+  const prior =
+    run?.state === 'verified' && plan?.verified ? readRun(store, p.id, plan.verified) : undefined
+  const before = prior?.plan.checks[0],
+    after = plan?.checks[0]
+  const compare =
+    prior?.jobs.at(-1)?.result?.images &&
+    before &&
+    after &&
+    before.item === after.item &&
+    before.sample === after.sample &&
+    before.label === after.label
+      ? { release: prior.plan.release, outcome: before.expected }
+      : undefined
   const history = store.all<{
     release: number
     state: Run['state']
@@ -306,9 +342,12 @@ export function status(store: Store, p: Project, owner: boolean, now: number) {
   )
   return {
     now,
+    compare,
     candidate: p.releases.at(-1)?.candidate,
     planReview: reviewPlan(p, plan, run?.reviewedPlan),
     site: siteStatus(store, p, now, run),
+    website: website(store, p.id, now),
+    publicationFiles: owner ? publicationFiles(store, p, now) : undefined,
     usage: usage(store, p.id, now),
     plan,
     runners,
@@ -324,6 +363,10 @@ export function status(store: Store, p: Project, owner: boolean, now: number) {
       owner: run.owner,
       maxStarts: run.maxStarts,
       assigned: owner ? run.assigned : [],
+      repository: owner ? run.repository?.source : undefined,
+      source: run.repository && sourceKey(run.repository.source),
+      base: run.repository?.source.base,
+      changedFiles,
     },
     events: owner
       ? store.all<{ actor: string; time: number; action: string; subject: string }>(

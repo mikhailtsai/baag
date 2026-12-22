@@ -32,10 +32,16 @@ export { artifact, frame } from './results.ts'
 function input(store: Store, p: Project, r: Run, j: Job): Input {
   const task = r.plan.tasks.find((t) => t.id === j.id)!
   if (task.phase === 'verify')
-    return { phase: 'verify', checks: r.plan.checks, html: output(store, r, 'build') }
+    return {
+      phase: 'verify',
+      checks: r.plan.checks,
+      html: output(store, r, 'build'),
+      ...(r.repository ? { repository: true } : {}),
+    }
   if (task.phase === 'build')
     return {
       phase: 'build',
+      ...(r.repository ? { repository: r.repository } : {}),
       name: r.plan.name,
       lang: r.plan.language,
       repair:
@@ -119,6 +125,11 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
       409,
     )
     if (c.op === 'join' && !r) {
+      ensure(
+        c.profile.harness !== 'browser' || !c.profile.repository,
+        'Репозиторий не совпадает с поручением',
+        409,
+      )
       ensure(store.get('SELECT id FROM projects WHERE id=?', pid), 'Проект не найден', 404)
       ensure(!store.get('SELECT id FROM runner_keys WHERE id=?', id), 'Ключ уже привязан', 409)
       ensure(
@@ -145,7 +156,7 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
     }
     ensure(r && r.phase !== 'revoked', 'Доступ отозван', 403)
     if (c.op === 'poll' || c.op === 'join') {
-      const { name, machine, harness, version, model, resources } = r
+      const { name, machine, harness, version, model, resources, repository } = r
       ensure(
         equal(c.profile, {
           name,
@@ -154,6 +165,7 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
           version,
           ...(model ? { model } : {}),
           ...(resources ? { resources } : {}),
+          ...(repository ? { repository } : {}),
         }),
         'Профиль изменился. Подключите заново.',
         409,

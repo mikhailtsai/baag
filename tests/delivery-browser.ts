@@ -43,6 +43,7 @@ export async function deliveryBrowser(browser: Browser) {
     }
     await post('login', { name: 'operator', password })
     const { id } = await post('projects', { name: 'Forma Studio', graph: studio() })
+    f.store.website = { origin: 'http://127.0.0.1:7411', project: id }
     const p = f.store.read(id)
     const actor = { name: 'operator', user: 'operator', channel: 'web', role: 'owner' } as const
     apply(p, { op: 'build', base: 0, name: 'Test', branches: [ref(p.branches[0])] }, actor)
@@ -57,12 +58,19 @@ export async function deliveryBrowser(browser: Browser) {
     }
     const local = runner('local', 'Workshop')
     const test = runner('browser', 'Chromium')
-    for (const w of [local, test]) await w.send(pairing(w.creds, w.profile))
+    const source = runner('local', 'Git builder')
+    source.profile.repository = {
+      name: 'Lessons',
+      base: 'b'.repeat(40),
+      adapter: 'sha256:' + '1'.repeat(64),
+      files: [{ path: 'src/lesson.ts', digest: null }],
+    }
+    for (const w of [local, test, source]) await w.send(pairing(w.creds, w.profile))
     const url = f.origin + '/?project=' + id + '&view=delivery'
     await page.goto(url)
     await page.locator('.buildCounts').waitFor()
     await shot('implementation')
-    for (const w of [local, test]) {
+    for (const w of [local, test, source]) {
       const row = page.locator('.worker').filter({ hasText: w.profile.name })
       await row.getByRole('button', { name: 'Connect runner' }).click()
       await confirm('Connect runner', w.creds.code)
@@ -88,6 +96,15 @@ export async function deliveryBrowser(browser: Browser) {
     await click('Refresh')
     await page.getByText('Checked against release', { exact: false }).waitFor()
     await page.getByLabel('Build with').selectOption('local')
+    await page.getByLabel('Build source').selectOption({ index: 1 })
+    await click('Start work')
+    const dialog = page.locator('dialog')
+    await dialog.getByText('src/lesson.ts', { exact: false }).waitFor()
+    assert.ok((await dialog.textContent())!.includes(source.profile.repository.adapter!))
+    await shot('repository-consent')
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    assert.ok(!readRun(f.store, p.id))
+    await page.getByLabel('Build source').selectOption('')
     await click('Start work')
     await confirm('Start work')
     const run = readRun(f.store, p.id)!
@@ -171,6 +188,36 @@ export async function deliveryBrowser(browser: Browser) {
     const unauth = await browser.newContext()
     assert.equal((await unauth.request.get(liveUrl)).status(), 401)
     await unauth.close()
+    await click('Publish website · R1')
+    await page.locator('dialog').getByText('public/index.html', { exact: false }).waitFor()
+    await confirm('Publish website')
+    await page
+      .locator('.website')
+      .evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' }))
+    await shot('website-review')
+    await click('Take website offline')
+    await confirm('Take website offline')
+    await page.locator('.designFeedback summary').click()
+    const note = 'Make the credit total easier to read'
+    await page.locator('.designFeedback textarea').fill(note)
+    await click('Phone')
+    assert.equal(await page.locator('.designFeedback textarea').inputValue(), note)
+    await click('Create feedback branch')
+    const feedback = page.getByRole('link', { name: 'Open feedback branch' })
+    await feedback.waitFor()
+    const updated = f.store.read(id)
+    assert.equal(updated.releases.length, 1)
+    assert.equal(
+      new URL((await feedback.getAttribute('href'))!, url).searchParams.get('branch'),
+      updated.branches.at(-1)!.id,
+    )
+    assert.ok(
+      JSON.stringify(updated).includes(
+        '390 px · ' + readRun(f.store, id)!.jobs.find((j) => j.id === 'build')!.result!.digest,
+      ),
+    )
+    assert.ok(JSON.stringify(updated).includes(note))
+    await shot('design-feedback')
     await page.goto(url + '&lang=ru')
     await page.locator('.installation').getByText('Подтверждено локально', { exact: true }).waitFor()
     await page

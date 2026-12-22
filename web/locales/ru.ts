@@ -1,4 +1,51 @@
 export default {
+  'The coding assistant can edit only the selected files. Browser checks cover the declared outcomes.':
+    'Агент может изменить только выбранные файлы. Браузер проверяет описанные в примерах результаты.',
+  'Package verification failed. Do not use this build.':
+    'Не удалось проверить целостность пакета. Не используйте эту сборку.',
+  'Self-hosted': 'Свой сервер',
+  'using the same DNS name and a trusted certificate.': 'по тому же DNS-имени с доверенным сертификатом.',
+  'The selected offline builder compiles committed sources without a model.':
+    'Выбранный сборщик обработает исходники из коммита без обращения к модели.',
+  'Files to publish': 'Файлы для публикации',
+  'Request a design change': 'Запросить изменение дизайна',
+  'Open feedback branch': 'Открыть ветку с замечанием',
+  'What should change in this scenario?': 'Что изменить в этом сценарии?',
+  'This creates a branch with the requirement, screen width and verified package reference. The release stays unchanged.':
+    'Создастся ветка с требованием, шириной экрана и отпечатком проверенного пакета. Релиз сохранится без изменений.',
+  'Create feedback branch': 'Создать ветку с замечанием',
+  'Previous tested build': 'Предыдущая проверенная сборка',
+  'Publish website': 'Опубликовать сайт',
+  'Restore previous website': 'Вернуть предыдущий сайт',
+  'Take website offline': 'Отключить сайт',
+  'Files verified over HTTP': 'Файлы проверены по HTTP',
+  'Waiting for an HTTP check': 'Ожидание проверки по HTTP',
+  'Website verification failed': 'Не удалось проверить сайт',
+  'Product website': 'Сайт продукта',
+  'Anyone who can reach this address can open the website without signing in. Review the files before publishing. The studio and private records stay separate.':
+    'Все, кому доступен этот адрес, смогут открыть сайт без входа. Перед публикацией проверьте файлы. Студия и личные записи останутся закрытыми.',
+  'Remove both website versions from this address. Your private installation stays available.':
+    'Обе версии сайта станут недоступны по этому адресу. Внутренняя установка сохранится.',
+  'Selected files': 'Выбрано файлов',
+  'Changed files': 'Изменено файлов',
+  'Base commit': 'Исходный коммит',
+  'Offline build image': 'Образ автономной сборки',
+  'Changed file': 'Изменён',
+  'New file': 'Новый файл',
+  'Attach a Git repository': 'Подключить репозиторий Git',
+  'On the runner, list the files to share in a private configuration file. Check the commit and file names before pairing.':
+    'На раннере укажите доступные файлы в закрытой конфигурации. Перед подключением сверьте коммит и имена файлов.',
+  'The studio and browser runner receive the package. A coding provider also receives the selected source files when using Pi or Claude Code.':
+    'Пакет получат студия и браузерный раннер. При выборе Pi или Claude Code выбранные исходники также получит провайдер модели.',
+  'Build source': 'Исходники для сборки',
+  'Without a repository': 'Без репозитория',
+  'Repository unavailable': 'Репозиторий недоступен',
+  'Verified repository package': 'Проверенный пакет Git',
+  'Download package': 'Скачать пакет',
+  'To create a review branch, use the same runner configuration and run this from BAAG with the downloaded file.':
+    'Чтобы создать ветку для проверки, выполните команду из BAAG с теми же настройками раннера и скачанным файлом.',
+  'Select a runner paired with this repository revision.':
+    'Выберите раннер, подключённый к этому коммиту.',
   'Planner unavailable. Specifications and history are still available.':
     'Планировщик недоступен. Можно работать со спецификацией и историей.',
   'Plan review unavailable. Preview is available. No new tasks can start.':
@@ -110,12 +157,12 @@ export default {
     'Для проверки установленной копии нужен свободный браузерный раннер.',
   'Only project members can open this app. A browser checks the installed copy before it becomes available.':
     'Приложение увидят участники проекта после проверки установленной копии в браузере.',
-  'Generated code is distributed to the owner as a text file. It only runs inside the isolated browser check.':
-    'Код от модели доступен владельцу как текст. Его запускает только изолированный браузер.',
+  'This step makes the package available to the owner for download. Publishing a website requires a separate decision.':
+    'Пакет сможет скачать владелец. Для публикации сайта требуется отдельное решение.',
   'Authorize this local operation for five minutes. A failed replacement restores the previous package. Up to two browser checks.':
     'Разрешите операцию в локальной среде на пять минут. При сбое замены система вернёт предыдущий пакет. До двух проверок в браузере.',
-  'This disconnects the local address. Release history and build evidence remain available.':
-    'Локальный адрес перестанет открываться. История релизов и результаты сборки сохранятся.',
+  'This closes the private installation. A published website stays online until you take it offline.':
+    'Закроется внутренняя установка. Опубликованный сайт продолжит работу до отдельного отключения.',
   'The live package differs from the approved specification.':
     'Установленная версия отличается от утверждённой спецификации.',
   Observation: 'Наблюдение',
@@ -163,8 +210,8 @@ export default {
     'Эти машины могут передать содержание спецификации провайдеру выбранного клиента. Действуют тарифы и квоты вашей учётной записи, отдельно от лимитов моделей студии.',
   'Preview only': 'Предварительный план',
   'What would it take to build this release?': 'Что нужно для реализации релиза',
-  'The release saved your specification. No work has started. This plan covers one offline web page and a browser check. Production is outside this run.':
-    'Релиз зафиксировал спецификацию. Работы не запущены. План охватывает одну автономную веб-страницу и проверку в браузере. Выкладка в рабочую среду не входит в запуск.',
+  'The specification is released. Review the plan and choose who can build and test the site. Installation and publication each require a separate decision.':
+    'Спецификация выпущена. Проверьте план и выберите, кто соберёт и проверит сайт. Установку и публикацию нужно подтвердить по отдельности.',
   'First release items': 'Элементов в первом релизе',
   'Changes since release': 'Изменений с релиза',
   'Product areas': 'Областей продукта',

@@ -1,9 +1,32 @@
+import { startWebsite } from './website.ts'
+import { readFileSync } from 'node:fs'
+import { createServer as https } from 'node:https'
+import { createServer as http } from 'node:http'
+import { studioOrigin } from './origin.ts'
 import { purge } from './lifecycle.ts'
 import { maintainSites } from './delivery/installation.ts'
 import { Store } from './store.ts'
 import { createApp } from './app.ts'
 const origin = process.env.BAAG_ORIGIN ?? 'http://localhost:7410'
 const store = new Store(process.env.BAAG_FILE ?? '.data/baag.sqlite')
+const url = studioOrigin(origin)
+if (
+  (process.env.BAAG_TLS_CERT || process.env.BAAG_TLS_KEY) &&
+  (url.protocol !== 'https:' || url.hostname === 'localhost')
+)
+  throw Error('Use a private HTTPS DNS origin with TLS credentials')
+const app = createApp(store, origin, process.env.BAAG_LOCAL_PASSWORD === '1')
+const server =
+  url.protocol === 'https:'
+    ? https(
+        {
+          cert: readFileSync(process.env.BAAG_TLS_CERT!),
+          key: readFileSync(process.env.BAAG_TLS_KEY!),
+          minVersion: 'TLSv1.2',
+        },
+        app,
+      )
+    : http(app)
 store.run("UPDATE evaluations SET status='interrupted' WHERE status='pending'")
 purge(store, Date.now())
 const cleanup = setInterval(() => purge(store, Date.now()), 3600000)
@@ -11,14 +34,14 @@ cleanup.unref()
 maintainSites(store, Date.now())
 const sweep = setInterval(() => maintainSites(store, Date.now()), 5000)
 sweep.unref()
-const server = createApp(store, origin, process.env.BAAG_LOCAL_PASSWORD === '1').listen(
-  Number(process.env.PORT || 7410),
-  process.env.BAAG_BIND ?? '127.0.0.1',
-  () => console.log('BAAG · ' + origin),
+const stopSite = startWebsite(store, url)
+server.listen(Number(process.env.PORT || 7410), process.env.BAAG_BIND ?? '127.0.0.1', () =>
+  console.log('BAAG · ' + origin),
 )
 for (const signal of ['SIGINT', 'SIGTERM'])
   process.on(signal, () =>
     server.close(() => {
+      stopSite?.()
       clearInterval(cleanup)
       clearInterval(sweep)
       store.db.close()

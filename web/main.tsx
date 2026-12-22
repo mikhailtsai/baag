@@ -1511,7 +1511,7 @@ function App() {
           </label>
           <div className="local">
             <span />
-            {msg('Local mode')}{' '}
+            {location.protocol === 'https:' ? msg('Self-hosted') : msg('Local mode')}{' '}
           </div>
           <div className="identity">
             <button className="flow" onClick={() => (me.user ? go('settings') : start())}>

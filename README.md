@@ -2,9 +2,11 @@
 
 [Русская версия](README.ru.md) · [Approved specification R3](spec/approved/README.md) · [Product tours](docs/tours.md) · [Apache 2.0](LICENSE)
 
-BAAG is a local, open-source specification editor. Describe a business as connected goals, processes, people, screens, rules, and examples. Your team or an MCP agent can work on branches. The project owner reviews changes and personally approves a release in the browser.
+BAAG is an open-source, self-hosted specification editor. Describe a business as connected goals, processes, people, screens, rules, and examples. Your team or an MCP agent can work on branches. The project owner reviews changes and personally approves a release in the browser.
 
 **Try a decision before accepting it.** A studio refunds a class credit for cancellations at least two hours before class. Change 120 minutes to 119, see the outcome, and inspect the interval that produced it. Ask your team a question or request a change while the scenario is open.
+
+**Choose where to run it.** The quick start below keeps the studio on one computer. The [private network guide](docs/self-hosted.md) covers installation over HTTPS, a preconfigured administrator, MCP and runners on other machines, and a separate optional product site.
 
 ## Run locally
 
@@ -38,7 +40,9 @@ npm run runner:browser
 npm run rehearse -- spec/approved/R3.json /tmp/baag-r3.html ru
 ```
 
-For a checked build, an owner can authorize a separate installation. A browser runner verifies the installed copy before it opens to the team. Try **Local rules and examples** with Forma Studio to book and cancel a class and check the local credit balance. Generated agent source remains an owner-only text download. General repository modification, external production deployment and a hosted service remain outside this build.
+For a checked build, an owner can authorize a separate installation. A browser runner verifies the installed copy before it opens to the team. Try **Local rules and examples** with Forma Studio to book and cancel a class and check the local credit balance. Compare verified screens or request a design change on a new specification branch. Generated source is available as an owner-only download.
+
+An operator can attach [selected Git files](docs/repository.md), pin an offline build image and create a review branch in the product repository. An owner can also [publish a static site](docs/self-hosted.md#optional-website-for-visitors), check its status, restore the previous publication or take it offline. Server-side product code and database migrations remain outside this profile.
 
 [Operating guide](docs/operations.md) covers the private target, recovery, project history, resource reservations and usage limits. The [proposed local profile](docs/local-profile.ru.md) and [implementation coverage](docs/quality/implementation.md) track the requirements in Russian.
 

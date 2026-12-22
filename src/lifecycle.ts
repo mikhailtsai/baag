@@ -48,6 +48,11 @@ export function transition(
       now,
       pid,
     )
+    store.run(
+      'UPDATE websites SET current=NULL,previous=NULL,revision=revision+1,changed=? WHERE project=?',
+      now,
+      pid,
+    )
     store.run('DELETE FROM installations WHERE project=?', pid)
     // Invalidate any saved challenges for this project, including approval in another tab.
     store.run(
@@ -104,6 +109,7 @@ export function purge(store: Store, now: number) {
         'installed_packages',
         'installation_events',
         'installations',
+        'websites',
         'imports',
         'runner_keys',
         'delivery_runs',

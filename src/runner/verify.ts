@@ -1,3 +1,4 @@
+import { sitePolicy, typeOf } from '../site-policy.ts'
 import { chromium, type Browser } from 'playwright-core'
 import { createHash } from 'node:crypto'
 import type { Finding } from '../delivery/dispatch.ts'
@@ -11,7 +12,14 @@ const csp =
 
 // The entry point for untrusted applications runs in a disposable, networkless
 // container. Never open a returned site inside the owner's BAAG session.
-export async function inspectSite(browser: Browser, { html, checks }: Website) {
+export async function inspectSite(browser: Browser, { html, checks, repository }: Website) {
+  const bundle = repository ? JSON.parse(html) : undefined
+  const assets = new Map<string, string>()
+  if (bundle) {
+    for (const f of bundle.web ?? bundle.files)
+      if (f.path.startsWith('public/')) assets.set(pageUrl + f.path.slice(7), f.text)
+  }
+
   const context = await browser.newContext({ acceptDownloads: false, serviceWorkers: 'block' })
   const observed: { key: string; observed: string }[] = []
   const frames: string[] = []
@@ -34,7 +42,18 @@ export async function inspectSite(browser: Browser, { html, checks }: Website) {
       await d.dismiss()
     })
     await context.route('**/*', async (route) => {
+      const req = route.request()
+      const asset = assets.get(req.url())
+      const mime = typeOf(req.url())
       if (
+        asset !== undefined &&
+        req.method() === 'GET' &&
+        !req.isNavigationRequest() &&
+        req.frame() === page.mainFrame() &&
+        mime
+      ) {
+        await route.fulfill({ status: 200, contentType: mime, body: asset })
+      } else if (
         route.request().url() === pageUrl &&
         route.request().isNavigationRequest() &&
         route.request().frame() === page.mainFrame()
@@ -42,8 +61,8 @@ export async function inspectSite(browser: Browser, { html, checks }: Website) {
         await route.fulfill({
           status: 200,
           contentType: 'text/html;charset=utf-8',
-          headers: { 'Content-Security-Policy': csp },
-          body: html,
+          headers: { 'Content-Security-Policy': repository ? sitePolicy : csp },
+          body: repository ? assets.get(pageUrl + 'index.html')! : html,
         })
       else {
         invalid = true

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { msg, type Message } from './i18n.ts'
 import { api, when, workspace, type Workspace, type Me } from './api.ts'
+import type { Manifest } from '../src/delivery/repository.ts'
 import { Bookings } from './bookings.tsx'
 import { RichText } from './text.tsx'
 import { Dialog } from './ui.tsx'
@@ -41,6 +42,9 @@ const terms: Record<string, Message> = {
   criteria: 'Test coverage changed',
   fingerprint: 'Plan fingerprint changed',
   install: 'Install locally',
+  publishSite: 'Publish website',
+  revertSite: 'Restore previous website',
+  unpublishSite: 'Take website offline',
   rollback: 'Roll back installation',
   observe: 'Recheck installation',
   withdraw: 'Remove from local use',
@@ -394,9 +398,37 @@ function Command({ value }: { value: string }) {
   )
 }
 type Ask = (r: Request) => void
+function Files({ source, changed }: { source: Manifest; changed?: string[] }) {
+  return (
+    <details className="repoMeta">
+      <summary>
+        Git · {source.name} · {source.base.slice(0, 12)} · {msg('Selected files')} {source.files.length}
+      </summary>
+      <p>
+        {msg('Base commit')} <code>{source.base}</code>
+      </p>
+      {source.adapter && (
+        <p>
+          {msg('Offline build image')} <code>{source.adapter}</code>
+        </p>
+      )}
+      {source.files.map((f) => (
+        <div className="spread" key={f.path}>
+          <code>{f.path}</code>
+          <small>
+            {changed?.includes(f.path)
+              ? msg('Changed file')
+              : (f.digest?.slice(0, 12) ?? msg('New file'))}
+          </small>
+        </div>
+      ))}
+    </details>
+  )
+}
 function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask }) {
   const [kind, choose] = useState<Harness>('pi')
   const [names, type] = useState('')
+  const [repository, attach] = useState(false)
   const resources = names.trim() ? names.split(',').map((n) => n.trim()) : []
   const valid =
     resources.length <= 8 &&
@@ -415,6 +447,7 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
             <small>
               {r.version} {r.model} · {r.id.slice(0, 12)}
             </small>
+            {r.repository && <Files source={r.repository} />}
             {r.resources && (
               <small>
                 {msg('Shared resources')} · {r.resources.join(', ')}
@@ -454,7 +487,16 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
                       ' ' +
                       (r.model ?? '') +
                       '\n' +
-                      (r.resources?.join(', ') ?? ''),
+                      (r.resources?.join(', ') ?? '') +
+                      (r.repository
+                        ? '\nGit · ' +
+                          r.repository.name +
+                          '\n' +
+                          r.repository.base +
+                          (r.repository.adapter ? '\n' + r.repository.adapter : '') +
+                          '\n' +
+                          r.repository.files.map((f) => f.path).join(', ')
+                        : ''),
                   })
                 }
               >
@@ -531,6 +573,39 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
           ) : (
             <small>{msg('The example renders the specification’s scenarios without a model.')}</small>
           )}
+          {kind !== 'browser' && (
+            <>
+              <label className="flow">
+                <input type="checkbox" checked={repository} onChange={(e) => attach(e.target.checked)} />
+                {msg('Attach a Git repository')}
+              </label>
+              {repository && (
+                <>
+                  <p>
+                    {msg(
+                      'On the runner, list the files to share in a private configuration file. Check the commit and file names before pairing.',
+                    )}
+                  </p>
+                  <pre className="repoMeta">
+                    {JSON.stringify(
+                      {
+                        name: 'Product',
+                        directory: '/srv/product',
+                        files: ['public/index.html', 'public/app.js'],
+                      },
+                      null,
+                      2,
+                    )}
+                  </pre>
+                  <Command
+                    value={
+                      'export BAAG_REPOSITORY="$HOME/baag-repository.json"\nnpm run repository -- check'
+                    }
+                  />
+                </>
+              )}
+            </>
+          )}
           <label>
             {msg('Shared resources')}
             <input placeholder="gpu-1, design" value={names} onChange={(e) => type(e.target.value)} />
@@ -543,6 +618,9 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
           {valid ? (
             <Command
               value={
+                (repository && kind !== 'browser'
+                  ? 'BAAG_REPOSITORY="$HOME/baag-repository.json" '
+                  : '') +
                 (resources.length ? 'BAAG_RUNNER_RESOURCES=' + resources.join(',') + ' ' : '') +
                 'npm run runner -- ' +
                 kind +
@@ -619,6 +697,140 @@ function Uncovered({ p, plan }: { p: Workspace['p']; plan: NonNullable<Status['p
     </details>
   )
 }
+function Website({ data, work, ask }: { data: Status; work: Workspace; ask: Ask }) {
+  const published = data.website
+  if (!published) return null
+  const { origin, current, previous, revision, state, withdraw } = published
+  const installed = data.site.current
+  const names = (files: NonNullable<Status['publicationFiles']>) =>
+    files.map((f) => f.path + ' · ' + f.bytes + ' B').join('\n')
+  const canPublish =
+    data.publicationFiles &&
+    installed &&
+    installed.release === work.p.releases.length &&
+    current?.run !== installed.run &&
+    ['confirmed', 'restored'].includes(data.site.state) &&
+    !['moved', 'corrupt'].includes(state)
+  const label =
+    state === 'empty'
+      ? msg('Offline')
+      : state === 'serving'
+        ? msg('Files verified over HTTP')
+        : state === 'waiting'
+          ? msg('Waiting for an HTTP check')
+          : msg('Website verification failed')
+  const notice = msg(
+    'Anyone who can reach this address can open the website without signing in. Review the files before publishing. The studio and private records stay separate.',
+  )
+  return (
+    <section className="panel stack website">
+      <div className="spread">
+        <h2>{msg('Product website')}</h2>
+        <span className="pill">{label}</span>
+      </div>
+      <div className="spread">
+        {current && state === 'serving' ? (
+          <a className="textBtn" target="_blank" rel="noopener noreferrer" href={origin}>
+            {origin}
+          </a>
+        ) : (
+          <code>{origin}</code>
+        )}
+        {current && (
+          <strong>
+            R{current.release} · {current.package.slice(0, 16)}
+          </strong>
+        )}
+      </div>
+      {published.observed && (
+        <small>
+          {msg('Observation')} · {when(published.observed)}
+        </small>
+      )}
+      <p>{notice}</p>
+      {canPublish && (
+        <details>
+          <summary>
+            {msg('Files to publish')} · {data.publicationFiles?.length}
+          </summary>
+          <pre>{names(data.publicationFiles!)}</pre>
+        </details>
+      )}
+      {work.role === 'owner' && (
+        <div className="flow wrap">
+          {canPublish && (
+            <button
+              className="btn primary"
+              onClick={() =>
+                ask({
+                  cmd: {
+                    op: 'publishSite',
+                    origin,
+                    revision,
+                    stage: data.site.revision,
+                    digest: installed.digest,
+                  },
+                  text:
+                    origin +
+                    ' · R' +
+                    installed.release +
+                    '\n' +
+                    installed.digest +
+                    '\n' +
+                    names(data.publicationFiles!) +
+                    '\n' +
+                    notice,
+                })
+              }
+            >
+              {title('publishSite')} · R{installed.release}
+            </button>
+          )}
+          {previous && state !== 'moved' && (
+            <button
+              className="btn"
+              onClick={() =>
+                ask({
+                  cmd: { op: 'revertSite', origin, revision, digest: previous.digest },
+                  text:
+                    origin +
+                    ' · R' +
+                    previous.release +
+                    '\n' +
+                    previous.package +
+                    '\n' +
+                    names(previous.files) +
+                    '\n' +
+                    notice,
+                })
+              }
+            >
+              {title('revertSite')} · R{previous.release}
+            </button>
+          )}
+          {withdraw && (
+            <button
+              className="btn"
+              onClick={() =>
+                ask({
+                  cmd: { op: 'unpublishSite', origin, revision, digest: withdraw },
+                  text:
+                    origin +
+                    '\n' +
+                    msg(
+                      'Remove both website versions from this address. Your private installation stays available.',
+                    ),
+                })
+              }
+            >
+              {title('unpublishSite')}
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}
 function Installation({ data, work, ask }: { data: Status; work: Workspace; ask: Ask }) {
   const { site } = data
   const latestRelease = work.p.releases.length
@@ -660,7 +872,7 @@ function Installation({ data, work, ask }: { data: Status; work: Workspace; ask:
                   'Only project members can open this app. A browser checks the installed copy before it becomes available.',
                 )
               : msg(
-                  'Generated code is distributed to the owner as a text file. It only runs inside the isolated browser check.',
+                  'This step makes the package available to the owner for download. Publishing a website requires a separate decision.',
                 ),
           ].join('\n'),
         })
@@ -718,7 +930,7 @@ function Installation({ data, work, ask }: { data: Status; work: Workspace; ask:
                     'Only project members can open this app. A browser checks the installed copy before it becomes available.',
                   )
                 : msg(
-                    'Generated code is distributed to the owner as a text file. It only runs inside the isolated browser check.',
+                    'This step makes the package available to the owner for download. Publishing a website requires a separate decision.',
                   )}
             </p>
           )}
@@ -757,7 +969,7 @@ function Installation({ data, work, ask }: { data: Status; work: Workspace; ask:
                       current.release +
                       '\n' +
                       msg(
-                        'This disconnects the local address. Release history and build evidence remain available.',
+                        'This closes the private installation. A published website stays online until you take it offline.',
                       ),
                   })
                 }
@@ -787,7 +999,98 @@ function Installation({ data, work, ask }: { data: Status; work: Workspace; ask:
     </section>
   )
 }
-function Order({ data, work, ask }: { data: Status; work: Workspace; ask: Ask }) {
+function DesignQuestion({
+  project,
+  plan,
+  digest,
+  width,
+  onSnapshot,
+}: {
+  onSnapshot?: (next: Workspace) => void
+  project: string
+  plan: NonNullable<Status['plan']>
+  digest: string
+  width: number
+}) {
+  const [body, edit] = useState('')
+  const [busy, set] = useState(false)
+  const [error, fail] = useState('')
+  const [link, show] = useState('')
+  const [intent, retry] = useState(() => uid())
+  async function send() {
+    if (busy || !body.trim()) return
+    set(true)
+    fail('')
+    try {
+      const action = {
+        op: 'request',
+        at: { type: 'release', rev: plan.release, id: plan.candidate },
+        item: plan.checks[0].item,
+        selection: 'R' + plan.release + ' · ' + width + ' px · ' + digest,
+        body: body.trim(),
+      }
+      const r = await api('projects/' + project + '/change', { cmd: action, intent })
+      show('/?project=' + project + '&branch=' + r.id + '#item=' + plan.checks[0].item)
+      if (onSnapshot) onSnapshot(await workspace('projects/' + project))
+    } catch (e) {
+      fail((e as Error).message)
+    } finally {
+      set(false)
+    }
+  }
+  return (
+    <details className="designFeedback">
+      <summary>{msg('Request a design change')}</summary>
+      {link ? (
+        <a href={link} className="btn">
+          {msg('Open feedback branch')}
+        </a>
+      ) : (
+        <div className="stack">
+          <label>
+            {msg('What should change in this scenario?')}
+            <textarea
+              disabled={busy}
+              rows={3}
+              maxLength={160}
+              value={body}
+              onChange={(e) => {
+                edit(e.target.value)
+                retry(uid())
+              }}
+            />
+          </label>
+          <small>
+            {width} px ·{' '}
+            {msg(
+              'This creates a branch with the requirement, screen width and verified package reference. The release stays unchanged.',
+            )}
+          </small>
+          {error && <p role="alert">{error}</p>}
+          <button
+            type="button"
+            disabled={busy || !body.trim()}
+            className="btn"
+            onClick={() => void send()}
+          >
+            {msg('Create feedback branch')}
+          </button>
+        </div>
+      )}
+    </details>
+  )
+}
+function Order({
+  data,
+  work,
+  ask,
+  onSnapshot,
+}: {
+  data: Status
+  work: Workspace
+  ask: Ask
+  onSnapshot?: (next: Workspace) => void
+}) {
   const plan = data.plan!
   const { jobs, run } = data
   const [choice, select] = useState<Engine>('pi')
@@ -795,10 +1098,39 @@ function Order({ data, work, ask }: { data: Status; work: Workspace; ask: Ask })
   const [retry, allow] = useState(false)
   const engine = run?.engine ?? choice
   const owner = work.role === 'owner'
-  const needed = data.capacity.filter((c) => c.harness === engine || c.harness === 'browser')
-  const selectable = data.runners.filter(
-    (r) => r.phase === 'ready' && (r.harness === engine || r.harness === 'browser'),
+  const [selectedSource, selectSource] = useState('')
+  const sources = new Map(
+    data.runners.flatMap((r) =>
+      r.harness === engine && r.source && r.repository && r.phase === 'ready'
+        ? [[r.source, r.repository] as const]
+        : [],
+    ),
   )
+  const source = run ? run.source : selectedSource || undefined
+  const repository = run?.repository ?? (source ? sources.get(source) : undefined)
+  const selectable = data.runners.filter(
+    (r) =>
+      r.phase === 'ready' && ((r.harness === engine && r.source === source) || r.harness === 'browser'),
+  )
+  const needed = data.capacity
+    .filter((c) => c.harness === engine || c.harness === 'browser')
+    .map((c) => {
+      if (!owner || run || c.harness === 'browser' || !sources.size) return c
+      const list = selectable.filter((r) => r.harness === engine)
+      const free = list.filter((r) => r.online && !r.busy).length
+      return {
+        ...c,
+        count: list.length,
+        free,
+        status: free
+          ? 'ready'
+          : list.some((r) => r.online)
+            ? 'busy'
+            : list.length
+              ? 'offline'
+              : 'missing',
+      }
+    })
   const assigned = selectable.filter((r) => !excluded.includes(r.id))
   const starts = jobs?.reduce((n, j) => n + j.attempts, 0) ?? 0
   const maximum = retry ? plan.tasks.length * 3 : (run?.maxStarts ?? plan.tasks.length)
@@ -807,6 +1139,20 @@ function Order({ data, work, ask }: { data: Status; work: Workspace; ask: Ask })
     plan.release +
     ' · ' +
     labels[engine] +
+    (repository
+      ? '\nGit · ' +
+        repository.name +
+        '\n' +
+        repository.base +
+        (repository.adapter ? '\n' + repository.adapter : '') +
+        '\n' +
+        repository.files.map((f) => f.path).join(', ') +
+        '\n' +
+        msg(
+          'The studio and browser runner receive the package. A coding provider also receives the selected source files when using Pi or Claude Code.',
+        ) +
+        '\n'
+      : '') +
     ' · ' +
     msg('Maximum task starts') +
     ' ' +
@@ -815,11 +1161,14 @@ function Order({ data, work, ask }: { data: Status; work: Workspace; ask: Ask })
     assigned.map((r) => r.name + ' (' + r.id.slice(0, 12) + ')').join(', ') +
     '\n' +
     (engine === 'local'
-      ? msg('The example uses the declared cases and sends no model requests.')
+      ? repository?.adapter
+        ? msg('The selected offline builder compiles committed sources without a model.')
+        : msg('The example uses the declared cases and sends no model requests.')
       : msg(
           'These machines may send specification contents to the selected CLI provider. Your account’s rates and quotas apply separately from Studio model limits.',
         ))
   const imported = plan.release <= (work.p.importedThrough ?? 0)
+  const missingSource = !!source && !assigned.some((r) => r.harness === engine && r.source === source)
   const capped = imported || !plan.checks.length || plan.checks.length > 128
   const configure = owner && data.planReview.state === 'checked' && (!run || run.state === 'paused')
   const active = run && (run.state === 'running' || run.state === 'paused')
@@ -841,7 +1190,7 @@ function Order({ data, work, ask }: { data: Status; work: Workspace; ask: Ask })
         {!run && (
           <p>
             {msg(
-              'The release saved your specification. No work has started. This plan covers one offline web page and a browser check. Production is outside this run.',
+              'The specification is released. Review the plan and choose who can build and test the site. Installation and publication each require a separate decision.',
             )}
           </p>
         )}
@@ -969,11 +1318,45 @@ function Order({ data, work, ask }: { data: Status; work: Workspace; ask: Ask })
           <small>
             {plan.checks[0].title} · {plan.checks[0].label} → {plan.checks[0].expected}
           </small>
-          <img
-            alt={msg('First scenario after the action')}
-            width={width}
-            src={'/api/projects/' + work.p.id + '/delivery/' + plan.release + '/frame/' + width}
-          />
+          <div className="designFrames">
+            {data.compare && (
+              <figure>
+                <figcaption>
+                  R{data.compare.release} · {data.compare.outcome}
+                </figcaption>
+                <img
+                  alt={msg('Previous tested build')}
+                  width={width}
+                  src={
+                    '/api/projects/' + work.p.id + '/delivery/' + data.compare.release + '/frame/' + width
+                  }
+                />
+              </figure>
+            )}
+            <figure>
+              {data.compare && (
+                <figcaption>
+                  R{plan.release} · {plan.checks[0].expected}
+                </figcaption>
+              )}
+              <img
+                alt={msg('First scenario after the action')}
+                width={width}
+                src={'/api/projects/' + work.p.id + '/delivery/' + plan.release + '/frame/' + width}
+              />
+            </figure>
+          </div>
+          {owner && (
+            <DesignQuestion
+              key={run?.id}
+              onSnapshot={onSnapshot}
+              project={work.p.id}
+              plan={plan}
+              digest={jobs!.find((j) => j.id === 'build')!.digest!}
+              width={width}
+            />
+          )}
+
           <small>
             {msg('Screenshot from the browser runner. Only the listed scenarios were tested.')}
           </small>
@@ -1072,21 +1455,96 @@ function Order({ data, work, ask }: { data: Status; work: Workspace; ask: Ask })
         {!run && (
           <label>
             {msg('Build with')}
-            <select value={engine} onChange={(e) => select(e.target.value as Engine)}>
+            <select
+              value={engine}
+              onChange={(e) => {
+                select(e.target.value as Engine)
+                selectSource('')
+              }}
+            >
               <option value="pi">Pi</option>
               <option value="claude">Claude Code</option>
               <option value="local">{labels.local}</option>
             </select>
           </label>
         )}
-        <p>
-          {engine === 'local'
-            ? msg(
-                'This builds an interactive example from declared cases. It cannot confirm the rest of the product.',
-              )
-            : msg(
-                'The coding assistant creates one HTML application. Browser checks cover only the declared outcomes.',
+        {!run && owner && (sources.size > 0 || source) && (
+          <label>
+            {msg('Build source')}
+            <select value={selectedSource} onChange={(e) => selectSource(e.target.value)}>
+              <option value="">{msg('Without a repository')}</option>
+              {[...sources].map(([key, m]) => (
+                <option key={key} value={key}>
+                  {m.name} · {m.base.slice(0, 12)}
+                </option>
+              ))}
+              {source && !sources.has(source) && (
+                <option value={source} disabled>
+                  {msg('Repository unavailable')}
+                </option>
               )}
+            </select>
+          </label>
+        )}
+        {repository && (
+          <>
+            <Files source={repository} changed={run?.changedFiles} />
+            <small>
+              {msg(
+                'The studio and browser runner receive the package. A coding provider also receives the selected source files when using Pi or Claude Code.',
+              )}
+            </small>
+            {run?.state === 'verified' && !run.changedFiles && (
+              <p className="notice warning">
+                {msg('Package verification failed. Do not use this build.')}
+              </p>
+            )}
+            {run?.state === 'verified' && run.changedFiles && (
+              <div className="stack">
+                <b>
+                  {msg('Verified repository package')} · {msg('Changed files')} {run.changedFiles?.length}
+                </b>
+                <a
+                  download
+                  className="btn"
+                  href={'/api/projects/' + work.p.id + '/delivery/' + plan.release + '/output'}
+                >
+                  {msg('Download package')}
+                </a>
+                <small>
+                  {msg(
+                    'To create a review branch, use the same runner configuration and run this from BAAG with the downloaded file.',
+                  )}
+                </small>
+                <Command
+                  value={
+                    'npm run repository -- branch BAAG-R' +
+                    plan.release +
+                    '.baag.json ' +
+                    jobs?.find((j) => j.id === 'build')?.digest
+                  }
+                />
+              </div>
+            )}
+          </>
+        )}
+        {missingSource && configure && (
+          <p className="notice warning">{msg('Select a runner paired with this repository revision.')}</p>
+        )}
+        <p>
+          {repository?.adapter && engine === 'local'
+            ? msg('The selected offline builder compiles committed sources without a model.')
+            : repository && engine !== 'local'
+              ? msg(
+                  'The coding assistant can edit only the selected files. Browser checks cover the declared outcomes.',
+                )
+              : engine === 'local'
+                ? msg(
+                    'This builds an interactive example from declared cases. It cannot confirm the rest of the product.',
+                  )
+                : msg(
+                    'The coding assistant creates one HTML application. Browser checks cover only the declared outcomes.',
+                  )}
         </p>
         <div className="requires">
           {needed.map((c) => (
@@ -1140,7 +1598,7 @@ function Order({ data, work, ask }: { data: Status; work: Workspace; ask: Ask })
             )}
             <button
               className="btn primary"
-              disabled={capped || !assigned.length}
+              disabled={capped || missingSource || !assigned.length}
               onClick={() =>
                 ask({
                   text: request,
@@ -1154,6 +1612,7 @@ function Order({ data, work, ask }: { data: Status; work: Workspace; ask: Ask })
                       }
                     : {
                         op: 'launch',
+                        ...(source ? { source } : {}),
                         plan: plan.id,
                         engine,
                         assigned: assigned.map((r) => r.id),
@@ -1299,8 +1758,9 @@ export default function Delivery({
               </p>
             </section>
           ) : (
-            <Order key={data.plan.id} work={work} data={data} ask={ask} />
+            <Order onSnapshot={onSnapshot} key={data.plan.id} work={work} data={data} ask={ask} />
           )}
+          {!onlyRunners && <Website data={data} work={work} ask={ask} />}
           {!onlyRunners && data.history.length > 0 && (
             <section className="panel stack">
               <h2>{msg('Build history')}</h2>

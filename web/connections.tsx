@@ -296,9 +296,11 @@ function Mcp({ me, work, busy, run, reload }: Common) {
         </details>
         <small>
           {msg('The client needs access to')} {me.origin}{' '}
-          {msg(
-            'on this machine. In a remote environment or a different container, localhost points elsewhere.',
-          )}{' '}
+          {new URL(me.origin).protocol === 'https:'
+            ? msg('using the same DNS name and a trusted certificate.')
+            : msg(
+                'on this machine. In a remote environment or a different container, localhost points elsewhere.',
+              )}{' '}
         </small>
       </section>
       <section className="panel stack wiring">

@@ -1,3 +1,4 @@
+import { manifest, type Scope } from './repository.ts'
 import { z } from 'zod'
 import { id } from '../graph.ts'
 import { engines, protocol, type Case } from './plan.ts'
@@ -15,6 +16,7 @@ export const profile = z
     name: printable,
     harness: z.enum([...engines, 'browser']),
     machine: id,
+    repository: manifest.optional(),
     version: printable,
     model: printable.optional(),
     resources: z
@@ -85,6 +87,15 @@ export const ownerCommand = z.discriminatedUnion('op', [
   siteCommand,
   z
     .object({
+      op: z.enum(['publishSite', 'revertSite', 'unpublishSite']),
+      origin: z.string().max(320),
+      revision: z.number().int().nonnegative(),
+      digest: fingerprint,
+      stage: z.number().int().positive().optional(),
+    })
+    .strict(),
+  z
+    .object({
       op: z.enum(['closeProject', 'archiveProject', 'restoreProject']),
       revision: z.number().int().min(0),
       name: z.string().min(1).max(160),
@@ -106,6 +117,7 @@ export const ownerCommand = z.discriminatedUnion('op', [
       op: z.literal('launch'),
       plan: fingerprint,
       engine: z.enum(engines),
+      source: fingerprint.optional(),
       assigned: z.array(fingerprint).max(32),
       maxStarts: z.number().int().min(1).max(5000),
       consent: z.literal(true),
@@ -132,6 +144,7 @@ export type Input =
   | { phase: 'design'; name: string; area: string; items: Graph }
   | {
       phase: 'build'
+      repository?: Scope
       name: string
       lang: string
       checks: Case[]
@@ -140,7 +153,7 @@ export type Input =
       removed: string[]
       repair?: { finding: Finding; previous: string }
     }
-  | { phase: 'verify'; checks: Case[]; html: string }
+  | { phase: 'verify'; checks: Case[]; html: string; repository?: boolean }
 export type Reply = {
   status: string
   lease?: string

@@ -1,0 +1,16 @@
+# Use with compose.yaml on a private interface. Override the loopback mapping.
+services:
+  studio:
+    ports: !override
+      - "${BAAG_PRIVATE_IP:?Set a private interface IP}:${BAAG_PORT:-7410}:7410"
+    environment:
+      BAAG_ORIGIN: "${BAAG_HTTPS_ORIGIN:?Set the exact HTTPS origin}"
+      BAAG_LOCAL_PASSWORD: "0"
+      BAAG_TLS_CERT: /run/secrets/studio_cert
+      BAAG_TLS_KEY: /run/secrets/studio_key
+    secrets: [studio_cert, studio_key]
+secrets:
+  studio_cert:
+    file: "${BAAG_CERT_FILE:?Set a certificate file}"
+  studio_key:
+    file: "${BAAG_KEY_FILE:?Set a key file}"

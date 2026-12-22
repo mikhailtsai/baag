@@ -154,7 +154,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
     },
     ({ offset, limit }) => {
       const p = store.read(access().project)
-      const { plan, run, jobs, capacity, site, usage, planReview } = store.tx(() =>
+      const { plan, run, jobs, capacity, site, website, usage, planReview } = store.tx(() =>
         deliveryStatus(store, p, false, Date.now()),
       )
       const nodes = new Map(releaseGraph(p).map((n) => [n.id, n]))
@@ -172,6 +172,12 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
         planReview,
         production: 'unknown',
         localInstallation: site,
+        website: website && {
+          origin: website.origin,
+          state: website.state,
+          release: website.current?.release,
+          observed: website.observed,
+        },
         ...(plan && {
           changes: page(plan.changes),
           verifiedBaseline: plan.verified ?? null,

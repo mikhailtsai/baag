@@ -1,3 +1,6 @@
+import { readRepository } from './repository.ts'
+import { equal } from '../graph.ts'
+import { studioOrigin } from '../origin.ts'
 import { generateKeyPairSync, randomInt, sign } from 'node:crypto'
 import { mkdir, readFile, writeFile, lstat, rm, link } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -92,6 +95,8 @@ export async function work(
   const start = await send({ op: 'start', lease })
   if (!start.input || start.status !== 'active' || start.lease !== lease)
     throw Error('Invalid assignment')
+  if (start.input.phase === 'build' && !equal(start.input.repository?.source, worker.repository))
+    throw Error('Repository selection changed')
   console.log('Started', start.input.phase)
   const stop = new AbortController()
   let deadline: ReturnType<typeof setTimeout>
@@ -142,13 +147,8 @@ export async function main(args: string[], signal: AbortSignal) {
   }
   const url = new URL(args[1])
   const project = id.parse(url.searchParams.get('project'))
-  if (
-    url.username ||
-    url.password ||
-    url.hostname !== 'localhost' ||
-    !['http:', 'https:'].includes(url.protocol)
-  )
-    throw Error('Use the studio URL on localhost or a local tunnel')
+  if (url.username || url.password || url.pathname !== '/') throw Error('Use the studio project URL')
+  studioOrigin(url.origin)
   const dir = process.env.BAAG_RUNNER_DIR || join(homedir(), '.local', 'state', 'baag')
   await mkdir(dir, { mode: 0o700, recursive: true })
   const stat = await lstat(dir)
@@ -156,10 +156,13 @@ export async function main(args: string[], signal: AbortSignal) {
   const machine = await stored(join(dir, 'machine.json'), uid)
   const name = args[2] ?? harness
   const model = harness === 'pi' || harness === 'claude' ? process.env.BAAG_RUNNER_MODEL : undefined
+  const repository =
+    process.env.BAAG_REPOSITORY && harness !== 'browser' ? readRepository().source : undefined
   const worker = profile.parse({
     harness,
     name,
     machine,
+    ...(repository ? { repository } : {}),
     version: await probe(harness),
     ...(model ? { model } : {}),
     ...(process.env.BAAG_RUNNER_RESOURCES
@@ -188,6 +191,8 @@ export async function main(args: string[], signal: AbortSignal) {
   const request = await register()
   console.log('BAAG', url.origin, 'project', project, 'runner', name)
   console.log('Fingerprint', hash(credentials.key))
+  if (repository)
+    console.log('Repository', repository.name, repository.base, repository.files.length, 'files')
   if (request.status === 'pending') console.log('Pairing code', credentials.code)
   let checked = Date.now()
   let last = ''

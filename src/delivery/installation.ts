@@ -1,3 +1,4 @@
+import { inspectBundle } from './repository.ts'
 import { reserveMachine } from './resources.ts'
 import { reserveStarts, debit, releaseStarts } from './usage.ts'
 import { ensure, uid, equal, Problem } from '../graph.ts'
@@ -10,7 +11,14 @@ import { releasePlan } from './plan.ts'
 import type { Command, Reply, SiteCommand } from './protocol.ts'
 
 const day = 86400000
-type Package = { run: string; release: number; plan: string; digest: string; interactive: boolean }
+type Package = {
+  run: string
+  release: number
+  plan: string
+  digest: string
+  interactive: boolean
+  repository?: boolean
+}
 type Site = {
   id: string
   revision: number
@@ -70,7 +78,8 @@ export function candidatePackage(run: Run) {
     release: run.plan.release,
     plan: run.plan.id,
     digest,
-    interactive: run.engine === 'local',
+    interactive: run.engine === 'local' && !run.repository,
+    ...(run.repository ? { repository: true } : {}),
   }
 }
 // The offline compiler has a small fixed script. Never render arbitrary model
@@ -91,6 +100,16 @@ function verifyPackage(p: Project, ref: Package, run: Run, html: string) {
     'Пакет или критерии изменились',
     409,
   )
+  if (run.repository) {
+    ensure(
+      run.repository.project === p.id &&
+        run.repository.plan === ref.plan &&
+        run.repository.release === ref.release,
+      'Пакет или критерии изменились',
+      409,
+    )
+    inspectBundle(JSON.parse(html), run.repository)
+  }
   if (ref.interactive) {
     const rules = executableRules(releaseGraph(p, ref.release), expected.checks)
     ensure(
@@ -369,7 +388,15 @@ export function observe(store: Store, p: Project, r: Runner, c: Command, now: nu
       status: 'active',
       lease: l.id,
       expires: l.expires,
-      input: c.op === 'start' ? { phase: 'verify', checks: run.plan.checks, html } : undefined,
+      input:
+        c.op === 'start'
+          ? {
+              phase: 'verify',
+              checks: run.plan.checks,
+              html,
+              ...(run.repository ? { repository: true } : {}),
+            }
+          : undefined,
     }
   }
   ensure(

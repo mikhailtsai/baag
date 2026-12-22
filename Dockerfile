@@ -22,6 +22,7 @@ CMD ["node","tests/browser.ts"]
 FROM chromium AS verifier
 COPY --from=packages /app/node_modules/playwright-core ./node_modules/playwright-core
 COPY package.json ./
+COPY src/site-policy.ts ./src/site-policy.ts
 COPY src/runner/verify.ts ./src/runner/verify.ts
 ENV BAAG_BROWSER_CONTAINER=1
 USER node

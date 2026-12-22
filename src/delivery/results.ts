@@ -1,3 +1,5 @@
+import { inspectBundle } from './repository.ts'
+import { stableJson } from './plan.ts'
 import { z } from 'zod'
 import { equal, ensure } from '../graph.ts'
 import { hash, type Store } from '../store.ts'
@@ -50,6 +52,10 @@ export function validateOutput(run: Run, job: Job, value: unknown) {
       409,
     )
     return JSON.stringify(proof)
+  }
+  if (run.repository && job.id === 'build') {
+    const bundle = inspectBundle(typeof value === 'string' ? JSON.parse(value) : value, run.repository)
+    return stableJson(bundle)
   }
   const data = z
     .string()

@@ -1,6 +1,10 @@
 import test from 'node:test'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import { websiteHandler, checkWebsite, websiteOrigin } from '../src/website.ts'
 import assert from 'node:assert/strict'
 import { readArtifact } from '../scripts/artifact.ts'
+import { sourceKey } from '../src/delivery/repository.ts'
 import { studio } from '../src/studio.ts'
 import { uid } from '../src/graph.ts'
 import { Store, hash } from '../src/store.ts'
@@ -35,6 +39,7 @@ function fixture(graph = studio()) {
     machine: string = uid(),
     auto = true,
     resources?: string[],
+    repository?: Profile['repository'],
   ) {
     const profile: Profile = {
       machine,
@@ -42,6 +47,7 @@ function fixture(graph = studio()) {
       harness,
       version: '1',
       ...(resources ? { resources } : {}),
+      ...(repository ? { repository } : {}),
     }
     const key = identity()
     const id = hash(key.key)
@@ -67,6 +73,42 @@ function fixture(graph = studio()) {
   }
   return { store, p, act, state, start, worker, tick: (n: number) => (now += n), now: () => now }
 }
+test('owner commits to one repository revision and one list of files across builders', () => {
+  const f = fixture()
+  const m = {
+    name: 'Lessons',
+    base: 'b'.repeat(40),
+    files: [{ path: 'public/index.html', digest: hash('base') }],
+  }
+  const builder = f.worker('local', uid(), true, undefined, m)
+  const browser = f.worker('browser')
+  const other = f.worker('local', uid(), true, undefined, { ...m, base: 'c'.repeat(40) })
+  const assigned = [builder.id, browser.id]
+  const plan = f.state().plan!
+  assert.throws(() => f.worker('browser', uid(), true, undefined, m))
+  assert.throws(() => f.start(assigned))
+  const cmd = {
+    op: 'launch',
+    engine: 'local',
+    plan: plan.id,
+    assigned,
+    source: sourceKey(m),
+    consent: true,
+    maxStarts: plan.tasks.length * 3,
+  } as const
+  assert.throws(() => f.act({ ...cmd, source: hash('unknown') }))
+  assert.throws(() => f.act({ ...cmd, assigned: [...assigned, other.id] }))
+  assert.throws(() => f.act({ ...cmd, assigned: [browser.id] }))
+  f.act(cmd)
+  assert.deepEqual(f.state().run?.repository, m)
+  assert.equal(status(f.store, f.p, false, f.now()).run?.repository, undefined)
+  assert.throws(() =>
+    builder.send({ op: 'poll', profile: { ...builder.profile, repository: other.profile.repository } }),
+  )
+  assert.equal(other.poll().lease, undefined)
+  assert.ok(builder.poll().lease)
+  f.store.db.close()
+})
 test('R3 dry plan covers every item exactly once, rejects cycles and retains the distinction between unknown and empty', () => {
   const p = project(readArtifact('spec/approved/R3.json').graph)
   const plan = releasePlan(p)
@@ -756,4 +798,90 @@ test('AC21 changes to removed scope, cross-area links, cases or added task right
   corrupt((p) => Object.assign(p.tasks[0], { permission: 'extra' }), 'scope')
   corrupt((p) => p.tasks[0].requires.push('build'), 'dependencies')
   corrupt((p) => (p.id = uid()), 'source')
+})
+test('only a distinct product origin may serve published files', () => {
+  const base = new URL('https://studio.private.test')
+  assert.equal(websiteOrigin('https://school.private.test', base).hostname, 'school.private.test')
+  for (const invalid of [
+    'https://studio.private.test:8011',
+    'https://site.studio.private.test',
+    'https://private.test',
+    'http://127.0.0.1:7411',
+    'https://user@product.test',
+    'https://product.test/path',
+  ])
+    assert.throws(() => websiteOrigin(invalid, base))
+})
+test('static publication is independently authorized, observed, rolled back and withdrawn without publishing another version', async (t) => {
+  const f = installedFixture()
+  t.after(() => f.store.db.close())
+  let endpoint: ReturnType<typeof websiteHandler>
+  const server = createServer((req, res) => endpoint(req, res))
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => {
+    server.close()
+    server.closeAllConnections()
+  })
+  const addr = server.address()
+  assert.ok(addr && typeof addr === 'object')
+  const url = websiteOrigin('http://127.0.0.1:' + addr.port, new URL('http://localhost:7410'))
+  const origin = url.origin
+  f.store.website = { project: f.p.id, origin }
+  endpoint = websiteHandler(f.store, url)
+  const read = (path = '/') => fetch(origin + path)
+  const open = () => {
+    const s = f.state().site
+    return {
+      op: 'publishSite',
+      origin,
+      revision: f.state().website!.revision,
+      stage: s.revision,
+      digest: s.current!.digest,
+    } as const
+  }
+  f.act(f.cmd())
+  assert.throws(() => f.act(open()))
+  f.inspect()
+  assert.equal((await read()).status, 404)
+  const first = open()
+  assert.throws(() => f.act(first, { ...owner, role: 'editor' }))
+  assert.throws(() => f.act({ ...first, origin: 'https://unrelated.test' }))
+  assert.throws(() => f.act({ ...first, digest: hash('other') }))
+  assert.throws(() => f.act({ ...first, stage: first.stage + 1 }))
+  f.act(first)
+  assert.throws(() => f.act(first))
+  assert.equal(f.state().website!.state, 'waiting')
+  await checkWebsite(f.store, url, addr.port)
+  f.tick(1000)
+  assert.equal(f.state().website!.state, 'serving')
+  const page = await read()
+  assert.equal(page.status, 200)
+  assert.equal(page.headers.get('set-cookie'), null)
+  assert.equal(hash(await page.text()), first.digest)
+  for (const path of ['/api/me', '/api/health', '/mcp', '/.git/config', '/private.txt'])
+    assert.equal((await read(path)).status, 404)
+  assert.equal((await fetch(origin, { method: 'POST' })).status, 404)
+  f.next()
+  f.act(f.cmd())
+  assert.equal(hash(await (await read()).text()), first.digest)
+  f.inspect()
+  const second = open()
+  f.act(second)
+  const next = f.state().website!
+  assert.equal(next.state, 'waiting')
+  assert.equal(hash(await (await read()).text()), second.digest)
+  f.act({ op: 'revertSite', origin, digest: next.previous!.digest, revision: next.revision })
+  assert.equal(hash(await (await read()).text()), first.digest)
+  assert.equal(f.state().site.current?.release, 2)
+  const current = f.state().website!
+  f.act({ op: 'unpublishSite', digest: current.withdraw!, origin, revision: current.revision })
+  assert.equal((await read()).status, 404)
+  f.act(open())
+  f.store.run("UPDATE websites SET current='corrupt'")
+  assert.equal(f.state().website!.state, 'corrupt')
+  assert.equal((await read()).status, 404)
+  const bad = f.state().website!
+  f.act({ op: 'unpublishSite', digest: bad.withdraw!, origin, revision: bad.revision })
+  assert.equal(f.state().website!.state, 'empty')
 })

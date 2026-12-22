@@ -1,0 +1,8 @@
+# Optional separate product origin for a studio on localhost.
+services:
+  studio:
+    ports:
+      - "127.0.0.1:${BAAG_SITE_PORT:-7411}:7411"
+    environment:
+      BAAG_SITE_PROJECT: "${BAAG_SITE_PROJECT:?Set the project ID for the website}"
+      BAAG_SITE_ORIGIN: "http://127.0.0.1:${BAAG_SITE_PORT:-7411}"

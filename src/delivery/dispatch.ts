@@ -1,3 +1,4 @@
+import type { Manifest, Scope } from './repository.ts'
 import { uid, ensure } from '../graph.ts'
 import type { Plan, Task, Harness, Engine } from './plan.ts'
 
@@ -21,6 +22,7 @@ export type Profile = {
   name: string
   harness: Harness
   machine: string
+  repository?: Manifest
   version: string
   model?: string
   resources?: string[]
@@ -70,6 +72,7 @@ export type Run = {
   id: string
   plan: Plan
   reviewedPlan?: string
+  repository?: Scope
   engine: Engine
   jobs: Job[]
   state: 'running' | 'paused' | 'cancelled' | 'verified' | 'superseded'

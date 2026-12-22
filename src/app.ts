@@ -1,3 +1,4 @@
+import { studioOrigin } from './origin.ts'
 import { languageSchema } from './languages.ts'
 import { inspect } from './inspect-api.ts'
 import { isAdmin, routing, updatePlatform } from './providers.ts'
@@ -53,13 +54,16 @@ const password = z.string().min(10, 'Нужно не менее 10 символ�
 const credentials = z.object({ name: loginName, password, invite: id.optional() }).strict()
 export function createApp(store: Store, origin: string, localPassword = false) {
   const app = express()
-  const url = new URL(origin)
+  const url = studioOrigin(origin)
+  const remote = url.hostname !== 'localhost'
+  const secure = url.protocol === 'https:'
+  ensure(!remote || !localPassword, 'Remote installations require passkeys for owner decisions')
   ensure(
-    url.origin === origin && url.hostname === 'localhost' && ['http:', 'https:'].includes(url.protocol),
-    'BAAG_ORIGIN должен быть локальным адресом localhost без завершающего /',
+    !remote || store.get('SELECT owner FROM platform WHERE singleton=1'),
+    'Create an owner offline before enabling HTTPS. See docs/self-hosted.md',
   )
   const rpID = url.hostname
-  const cookie = 'baag_' + (url.port || 'web')
+  const cookie = (secure ? '__Host-baag_' : 'baag_') + (url.port || 'web')
   app.disable('x-powered-by')
   app.use((req, res, next) => {
     res.set({
@@ -69,6 +73,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       'Referrer-Policy': 'no-referrer',
       'Cross-Origin-Resource-Policy': 'same-origin',
     })
+    if (secure && !('encrypted' in req.socket && req.socket.encrypted)) return res.sendStatus(403)
     if (req.get('host') !== url.host || (req.get('origin') && req.get('origin') !== origin))
       return res.sendStatus(403)
     if (req.path.startsWith('/api') || req.path === '/mcp') res.set('Cache-Control', 'no-store')
@@ -166,7 +171,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
         ensure(invite && invite.name === body.name, 'Приглашение недоступно для этой учётной записи', 403)
       const userId = prev?.id ?? uid()
       if (!prev) {
-        ensure(first() || invite, 'Вход только по приглашению', 403)
+        ensure((!remote && first()) || invite, 'Вход только по приглашению', 403)
         ensure(!store.get('SELECT id FROM users WHERE name=?', body.name), 'Повторите вход', 409)
         store.run('INSERT INTO users(id,name,password) VALUES(?,?,?)', userId, body.name, digest)
         store.run('INSERT OR IGNORE INTO platform(singleton,owner) VALUES(1,?)', userId)
@@ -193,7 +198,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
   app.post('/api/logout', (req, res) => {
     const s = requireUser(req)
     store.run('DELETE FROM sessions WHERE sid=?', s.sid)
-    res.clearCookie(cookie).json({ ok: true })
+    res.clearCookie(cookie, { httpOnly: true, sameSite: 'strict', secure, path: '/' }).json({ ok: true })
   })
   app.post('/api/projects', (req, res) => {
     const s = requireUser(req)
@@ -464,7 +469,10 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     res.set('X-BAAG-Package', ref.digest)
     if (!ref.interactive) {
       personal(a)
-      res.set('Content-Disposition', 'attachment; filename="package-r' + ref.release + '.html.txt"')
+      res.set(
+        'Content-Disposition',
+        'attachment; filename="package-r' + ref.release + (ref.repository ? '.baag.json"' : '.html.txt"'),
+      )
       return res.type('text/plain').send(html)
     }
     res.set(
@@ -489,7 +497,10 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     const run = readRun(store, pid, release)
     ensure(run, 'Нет сборки', 404)
     // Never serve generated code as a page under the studio origin.
-    res.set('Content-Disposition', 'attachment; filename="BAAG-R' + release + '.html.txt"')
+    res.set(
+      'Content-Disposition',
+      'attachment; filename="BAAG-R' + release + (run.repository ? '.baag.json"' : '.html.txt"'),
+    )
     res.set('Content-Security-Policy', "sandbox; default-src 'none'")
     res.type('text/plain').send(artifact(store, run))
   })

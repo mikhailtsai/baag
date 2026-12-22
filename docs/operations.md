@@ -2,7 +2,7 @@
 
 [Setup](../README.md#run-locally) · [Runners](delivery/local.md) · [Current coverage](quality/implementation.md) · [Правила и примеры на русском](local-profile.ru.md)
 
-Use a trusted operator account and a private loopback installation. The installation administrator owns provider settings. A project owner controls releases, work orders, runner access, the local target and project retirement. A machine operator can read the database and its secrets. Restrict that role accordingly.
+Use a trusted operator account. These examples use the loopback setup. See [private HTTPS hosting](self-hosted.md) for access across machines and an optional product origin. The installation administrator owns provider settings. A project owner controls releases, work orders, runner access, the local target and project retirement. A machine operator can read the database and its secrets. Restrict that role accordingly.
 
 ## From a change to a working local copy
 
@@ -10,7 +10,7 @@ Use a trusted operator account and a private loopback installation. The installa
 2. Review issues, changed behavior and questions. The owner can release the specification with a passkey. Releasing a specification does not spend a runner start.
 3. Pair **Local rules and examples** and **Browser check** as described in [runner setup](delivery/local.md). In **Implementation** inspect coverage and grant a bounded work order. For the built-in target, area work inventories the inputs, the compiler generates a page and a different process tests it in Chromium. Choices show authored outcomes. Numeric intervals are evaluated with the typed value.
 4. Check the release number, digest and evidence. Choose **Install locally** and a free browser runner. The owner confirms this operation separately. BAAG copies the verified bytes into a private target in SQLite and puts access on hold. The browser tests the installed copy from a fresh assignment. It can run on the same physical computer. This verifies the page itself. The authenticated HTTP route has separate integration tests.
-5. Once confirmed, **Open application** serves the built-in page in a sandbox to signed-in project members. When using Pi or Claude Code the result is only available to the owner as a text download. Inspect generated source in isolation. The studio never grants it access to local records or credentials.
+5. Once confirmed, **Open application** serves the built-in page in a sandbox to signed-in project members. The owner can download agent output or a [Git package](repository.md). Publishing public assets on the [separate website](self-hosted.md#optional-website-for-visitors) requires a dedicated address and an explicit owner decision. Inspect generated source in isolation. The studio never grants it access to local records or credentials.
 
 The **Implementation** page also offers personal bookings when the installed release explicitly assigns a refund row to a time rule. The English example does so. An owner or editor can book a future time within 366 days and request a cancellation quote. The server rechecks the current rule and time on confirmation. A quote expires after five minutes or at the start time, whichever comes first. A change of rule outcome or installation invalidates it earlier. Only one cancellation can credit that booking. The balance covers that person and project. These are real local records. No payment or third-party booking system is connected.
 

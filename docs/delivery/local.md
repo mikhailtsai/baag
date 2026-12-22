@@ -2,7 +2,7 @@
 
 [Русский](local.ru.md) · [Installation](../../README.md#run-locally) · [Target architecture](runners.md)
 
-Use this profile on a trusted development installation. It produces **one self-contained HTML application**. It leaves your checkout, production credentials and deployed services alone. A specification release remains an immutable snapshot. A separate owner decision authorizes work on the current release.
+Use this profile on a trusted development installation. Without a Git selection it produces **one self-contained HTML application**. For a multi-file product see [repository builds](../repository.md). A [separate visitor website](../self-hosted.md#optional-website-for-visitors) is optional. It leaves your checkout, production credentials and deployed services alone. A specification release remains an immutable snapshot. A separate owner decision authorizes work on the current release.
 
 ## Choose a result
 
@@ -31,7 +31,7 @@ The last command reads an exported graph, validates it, exercises its declared s
 1. Open [Connections → Runners](http://localhost:7410/?setup=runners) in your own project. Set up a passkey under **Settings**. Run `npm ci` in a trusted clone on each machine. Linux, Node.js 24 and Docker are the tested environment.
 2. Choose **Local rules and examples**, **Pi** or **Claude Code**. Copy the exact command from the page. Leave that terminal open. For a second instance, add a unique name as the last argument.
 3. Compare the project, name, client version, configured model and full fingerprint with the terminal. Enter the eight-digit pairing code and confirm using your own passkey. The request expires after ten minutes or five incorrect codes. A code cannot start a job. The first authenticated poll after acceptance makes the runner visible as online.
-4. Build the verifier once with `npm run runner:browser`. Pair **Browser check** from another terminal. A second machine can run it. For a second trusted host, use a private tunnel to the same localhost origin, with the same port on both ends. For example, run `ssh -N -L 127.0.0.1:7410:127.0.0.1:7410 user@studio-host` from that host. Check that the tunnel is up and the host key and installation are correct. Keep the studio bound to loopback.
+4. Build the verifier once with `npm run runner:browser`. Pair **Browser check** from another terminal. A second machine can run it. For a second trusted host, use [private HTTPS](../self-hosted.md) or a private tunnel to the same localhost origin, with the same port on both ends. For example, run `ssh -N -L 127.0.0.1:7410:127.0.0.1:7410 user@studio-host` from that host. Check that the tunnel is up and the host key and installation are correct. Keep the studio bound to loopback.
 5. Each process owns an Ed25519 identity. The default private directory is `~/.local/state/baag`. Keep `BAAG_RUNNER_DIR` identical for runners sharing a machine. Never copy a running identity into an image. Each machine ID has one shared slot across projects in this installation. Separate state directories on the same host cannot be discovered automatically. Machine identity and client self-tests rely on a trusted operator.
 
 To check prerequisites without joining a project, run `npm run runner -- pi --check`, `npm run runner -- claude --check` or `npm run runner -- browser --check`. The CLI checks inspect version and flags. The browser check runs a synthetic interaction. None validates a provider balance.

@@ -80,3 +80,21 @@ test('the implementation index names every R3 workflow and acceptance condition 
     for (const [, file] of files) assert.ok(readFileSync('tests/' + file, 'utf8').length)
   }
 })
+
+test('self-hosted proposal works on R3 and alongside the local profile without changing either', () => {
+  const next = JSON.parse(readFileSync('spec/proposals/self-hosted.json', 'utf8'))
+  const additions = graphSchema.parse(next.items)
+  const doc = readFileSync('docs/self-hosted.ru.md', 'utf8')
+  assert.equal(next.base, base.release)
+  assert.equal(additions.length, 14)
+  for (const start of [base.graph, graph]) {
+    const result = graphSchema.parse([...start, ...additions])
+    assert.deepEqual(validate(result), [])
+    assert.equal(acceptance(result).length, acceptance(start).length + 14)
+  }
+  for (const n of additions) {
+    assert.ok(doc.includes(n.id + '. ' + n.title) && doc.includes(n.text))
+    assert.ok(doc.includes('id="' + n.source!.split('#')[1] + '"'))
+    for (const c of n.choices ?? []) assert.ok(doc.includes(c.label) && doc.includes(c.outcome))
+  }
+})

@@ -4,6 +4,13 @@ import { locale } from '../i18n.ts'
 // messages. Project titles, author text and discussion bodies are never keys.
 const english = new Map(
   Object.entries({
+    'Репозиторий не совпадает с поручением': 'The runner repository differs from the approved source',
+    'Файлы не совпадают с разрешённым списком': 'Files differ from the allowed list',
+    'Нужен статический сайт в public/': 'A static site under public/ is required',
+    'Слишком большой пакет': 'Package too large',
+    'Содержимое сайта изменилось': 'Website content changed',
+    'Адрес сайта изменился': 'Website address changed',
+    'Сначала отключите прежний адрес': 'Take the old address offline first',
     'Планировщик недоступен': 'Planner unavailable',
     'Проверка плана недоступна': 'Plan review unavailable',
     'План не прошёл проверку': 'Plan rejected',

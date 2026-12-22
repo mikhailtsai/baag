@@ -12,3 +12,7 @@ playwright-report/
 .DS_Store
 
 /public/baag.json
+
+*.pem
+*.key
+baag-repository.json

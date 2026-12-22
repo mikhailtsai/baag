@@ -5,6 +5,10 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
+import { repositoryFixture } from './git-fixture.ts'
+import { saveBranch, readRepository } from '../src/runner/repository.ts'
+import { assets } from '../src/delivery/publication.ts'
+import { inspectBundle } from '../src/delivery/repository.ts'
 import { fixture } from './fixture.ts'
 import { readFileSync } from 'node:fs'
 import { readArtifact } from '../scripts/artifact.ts'
@@ -17,12 +21,16 @@ import { perform } from '../src/runner/harness.ts'
 
 const f = await fixture()
 const dir = await mkdtemp(join(tmpdir(), 'baag-loop-'))
+delete process.env.BAAG_REPOSITORY
+const repo = process.env.BAAG_TEST_REPO === '1' ? repositoryFixture(dir) : undefined
 const owner = { name: 'Test', user: uid(), role: 'owner', channel: 'web' } as const
-const profile = process.env.BAAG_TEST_PROFILE === '1'
+const selfHosted = process.env.BAAG_TEST_SELF_HOSTED === '1'
+const profile = selfHosted || process.env.BAAG_TEST_PROFILE === '1'
 const graph = profile
   ? graphSchema.parse([
       ...readArtifact('spec/approved/R3.json').graph,
       ...JSON.parse(readFileSync('spec/proposals/local-profile.json', 'utf8')).items,
+      ...(selfHosted ? JSON.parse(readFileSync('spec/proposals/self-hosted.json', 'utf8')).items : []),
     ])
   : studio()
 const p = initialize('Test', graph, owner)
@@ -63,7 +71,7 @@ try {
   const { plan, runners } = state()
   assert.ok(plan)
   if (profile) {
-    assert.equal(plan.checks.length, 39)
+    assert.equal(plan.checks.length, selfHosted ? 53 : 39)
     assert.equal(plan.tasks.length, 12)
   }
   console.log('Tasks', plan.tasks.length, 'cases', plan.checks.length)
@@ -75,6 +83,7 @@ try {
       {
         op: 'launch',
         engine: 'local',
+        ...(repo ? { source: runners.find((r) => r.harness === 'local')!.source } : {}),
         assigned: runners.map((r) => r.id),
         maxStarts: plan.tasks.length,
         plan: plan.id,
@@ -107,13 +116,67 @@ try {
   await until(() => state().site.state === 'confirmed')
   assert.equal(state().site.current?.digest, pkg.digest)
   console.log('OK: fresh browser assignment observed the installed package')
+  if (repo) {
+    const { git, select } = repo
+    const b = inspectBundle(JSON.parse(html))
+    assert.equal(b.source.base, git('rev-parse', 'HEAD'))
+    assert.ok(!html.includes('unselected fixture marker') && !html.includes('staged local change'))
+    assert.equal(pkg.interactive, false)
+    const origin = 'http://127.0.0.1:7411'
+    f.store.website = { project: p.id, origin }
+    const before = state()
+    assert.ok(html.includes('source only fixture'))
+    assert.deepEqual(
+      before.publicationFiles?.map((i) => i.path),
+      ['public/app.js', 'public/index.html'],
+    )
+    assert.deepEqual(before.run?.changedFiles, ['public/index.html'])
+    f.store.tx(() =>
+      control(
+        f.store,
+        p,
+        owner,
+        { op: 'publishSite', origin, revision: 0, stage: before.site.revision, digest: pkg.digest },
+        Date.now(),
+      ),
+    )
+    const site = assets(f.store)!
+    assert.deepEqual(
+      site.files,
+      b.files.filter((f) => f.path.startsWith('public/')),
+    )
+    assert.ok(!JSON.stringify(site).includes('source only fixture'))
+    console.log('OK: only the approved public files reached the website')
+    assert.throws(() => saveBranch(html + ' ', pkg.digest))
+    const snapshot = git('status', '--porcelain')
+    const refName = saveBranch(html, pkg.digest)
+    assert.equal(saveBranch(html, pkg.digest), refName)
+    assert.equal(git('status', '--porcelain'), snapshot)
+    assert.equal(git('branch', '--show-current'), 'main')
+    assert.equal(git('show', ':public/index.html'), 'staged local change')
+    assert.equal(readFileSync(join(repo.dir, 'public/index.html'), 'utf8'), 'unstaged local change')
+    assert.equal(
+      git('show', refName + ':public/index.html'),
+      b.files.find((f) => f.path === 'public/index.html')!.text,
+    )
+    assert.equal(git('diff', '--name-only', 'HEAD', refName), 'public/index.html')
+    select(['public/index.html', 'public/link.txt'])
+    assert.throws(() => readRepository())
+    select()
+    git('commit', '-qm', 'Moved base')
+    assert.throws(() => readRepository(b.source))
+    assert.throws(() => saveBranch(html, pkg.digest))
+    console.log(
+      'OK: checked and imported a separate branch, preserved main, index, local edits and unrelated files, rejected symlink and moved HEAD',
+    )
+  }
   const checks = plan.checks.map((c, i) => (i ? c : { ...c, expected: 'Intentional mismatch' }))
   const version = runners.find((r) => r.harness === 'browser')!.version
   const negative = await perform(
     'browser',
     version,
     undefined,
-    { phase: 'verify', html, checks },
+    { phase: 'verify', html, checks, repository: !!repo },
     AbortSignal.timeout(30000),
   )
   assert.ok(negative.clean)

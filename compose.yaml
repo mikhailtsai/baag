@@ -28,7 +28,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     tmpfs: [/tmp]
     healthcheck:
-      test: ["CMD", "node", "-e", "require('http').get({host:'127.0.0.1',port:7410,path:'/api/health',headers:{host:new URL(process.env.BAAG_ORIGIN).host}}, r=>process.exit(r.statusCode===200?0:1))"]
+      test: ["CMD", "node", "src/health.ts"]
       interval: 15s
       timeout: 4s
       start_period: 5s
