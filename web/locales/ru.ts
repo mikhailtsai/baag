@@ -4,8 +4,13 @@ export default {
   'Zoom in ·': 'Приблизить ·',
   Incoming: 'Входящие',
   Outgoing: 'Исходящие',
-  'Select a name to zoom in on an area. Select a point to read the item.':
-    'Нажмите на название, чтобы приблизить область. Выберите точку, чтобы прочитать элемент.',
+  'Link display': 'Отображение связей',
+  'Link overview': 'Обзор связей',
+  'All links': 'Все связи',
+  'Direct links': 'Связи точки',
+  'Select a point to see its links.': 'Выберите точку, чтобы увидеть её связи.',
+  'Select an area name to zoom in or a point to see its links.':
+    'Нажмите на название области, чтобы приблизить её, или на точку, чтобы увидеть связи.',
   'Drag to move the map or scroll to zoom.': 'Перетащите карту или измените масштаб колесом.',
   'Show selected item': 'К выбранному элементу',
   'Zoom out': 'Уменьшить',

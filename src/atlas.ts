@@ -50,14 +50,90 @@ export function areasOf(graph: Graph) {
   return { areas, owner }
 }
 export type Dot = { item: Item; area: Area; x: number; y: number }
-export function atlas(graph: Graph, compact = false) {
+type Space = { w: number; h: number }
+type Edge = { a: Dot; b: Dot; path: string; cross: boolean }
+
+// Reserve screen pixels for the headings before fitting the scalable part of each row.
+function grid(count: number, space: Space) {
+  const { w, h } = space
+  const slot = (columns: number) => {
+    const rows = Math.ceil(count / columns)
+    const heading = Math.min(40, (h / rows) * 0.36)
+    const scale = Math.min(w / (columns * 294), (h / rows - heading) / 188)
+    return { columns, rows, scale, heading }
+  }
+  let best = slot(1)
+  for (let n = 2; n <= Math.min(count, Math.floor(w / 138)); n++) {
+    const next = slot(n)
+    if (next.scale > best.scale * 1.035) best = next
+  }
+  const { columns, rows, scale, heading } = best
+  const spacing = Math.min(560, w / columns / scale)
+  const rowHeight = 188 + heading / scale
+  return { columns, rows, spacing, rowHeight, header: heading / scale }
+}
+
+// A minimum spanning forest preserves each area's connected components. Short
+// real links keep the overview legible. The complete directed edge list stays intact.
+function overviewPaths(edges: Edge[], centers: Map<Area, { x: number; y: number; radius: number }>) {
+  const parents = new Map<Dot, Dot>()
+  function root(d: Dot) {
+    while (parents.has(d)) {
+      const parent = parents.get(d)!
+      if (parents.has(parent)) parents.set(d, parents.get(parent)!)
+      d = parent
+    }
+    return d
+  }
+  const length = ({ a, b }: Edge) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2
+  const local = edges.filter((e) => !e.cross).sort((a, b) => length(a) - length(b))
+  const tree = local.filter(({ a, b }) => {
+    const u = root(a),
+      v = root(b)
+    if (u === v) return false
+    parents.set(u, v)
+    return true
+  })
+  // Each pair of areas gets one undirected connector. Aggregate links end
+  // outside the clusters, never on a node that might imply a specific relation.
+  const seen = new Set<string>()
+  const paths: string[] = []
+  for (const { a, b, cross } of edges) {
+    if (!cross) continue
+    const u = centers.get(a.area)!,
+      v = centers.get(b.area)!
+    const key = [u.x + ',' + u.y, v.x + ',' + v.y].sort().join(':')
+    if (seen.has(key)) continue
+    seen.add(key)
+    const dx = v.x - u.x,
+      dy = v.y - u.y,
+      length = Math.hypot(dx, dy)
+    const ux = dx / length,
+      uy = dy / length
+    const bend = Math.min(44, length * 0.12)
+    paths.push(
+      'M' +
+        (u.x + ux * u.radius) +
+        ' ' +
+        (u.y + uy * u.radius) +
+        ' Q' +
+        ((u.x + v.x) / 2 - uy * bend) +
+        ' ' +
+        ((u.y + v.y) / 2 + ux * bend) +
+        ' ' +
+        (v.x - ux * v.radius) +
+        ' ' +
+        (v.y - uy * v.radius),
+    )
+  }
+  return { local: tree.map((e) => e.path).join(''), areas: paths.join('') }
+}
+export function atlas(graph: Graph, space: Space = { w: 1104, h: 680 }) {
   const { areas } = areasOf(graph)
   const size = areas.length
-  const columns = compact ? Math.min(2, size) : Math.max(1, Math.ceil(Math.sqrt(size)))
-  const rows = Math.ceil(size / (columns || 1))
-  const spacing = compact ? 376 : 276
+  const { rows, spacing, columns, rowHeight, header } = grid(Math.max(1, size), space)
   const width = columns * spacing,
-    height = rows * 221
+    height = rows * rowHeight
   const dots = new Map<string, Dot>()
   const groups = areas.map((area, index) => {
     let row = 0,
@@ -69,12 +145,14 @@ export function atlas(graph: Graph, compact = false) {
     }
     const count = Math.round(((row + 1) * size) / rows) - start
     const x = width / 2 + (index - start - (count - 1) / 2) * spacing,
-      y = row * 221 + 129
+      y = row * rowHeight + header + 94
     const nodes = area.items.toSorted((a, b) => Number(b === area.root) - Number(a === area.root))
     const radius = Math.min(86, Math.max(35, Math.sqrt(nodes.length) * 13))
     nodes.forEach((item, i) => {
       const theta = i * 2.39996 + index
-      const r = radius * Math.sqrt(i / nodes.length)
+      // Leave room for the larger root, even in a dense area.
+      const inner = area.root ? 14 : 0
+      const r = i ? Math.sqrt(inner ** 2 + ((radius ** 2 - inner ** 2) * i) / nodes.length) : 0
       dots.set(item.id, {
         item,
         area,
@@ -82,7 +160,7 @@ export function atlas(graph: Graph, compact = false) {
         y: Math.round(y + Math.sin(theta) * r),
       })
     })
-    return { area, x, y }
+    return { area, x, y, radius: radius * 1.12 + 6, labelY: row * rowHeight + header / 2 }
   })
   const edges = [...dots.values()].flatMap((a) =>
     a.item.links.flatMap((link) => {
@@ -101,5 +179,17 @@ export function atlas(graph: Graph, compact = false) {
       .filter((e) => e.cross === cross)
       .map((e) => e.path)
       .join('')
-  return { width, height, dots, groups, edges, spacing, internal: paths(false), external: paths(true) }
+  const overview = overviewPaths(edges, new Map(groups.map((g) => [g.area, g])))
+  return {
+    width,
+    height,
+    dots,
+    groups,
+    edges,
+    spacing,
+    header,
+    overview,
+    internal: paths(false),
+    external: paths(true),
+  }
 }

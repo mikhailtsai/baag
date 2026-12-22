@@ -391,9 +391,6 @@
     #f8faff;
   container-type: inline-size;
 }
-.graphZone.large .tools {
-  position: relative;
-}
 .noteEditor {
   margin-top: 16px;
 }

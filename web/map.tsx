@@ -116,7 +116,7 @@ function Canvas({
     if (!box.current) return
     const { clientWidth: width, clientHeight: height } = box.current!
     narrow(width < 580)
-    const k = Math.min(1.32, Math.max(0.25, Math.min((width - 46) / w, (height - 132) / h)))
+    const k = Math.min(1.32, Math.max(0.01, Math.min((width - 46) / w, (height - 132) / h)))
     setFit(k)
     set({ k, x: (width - w * k) / 2, y: (height - h * k) / 2 + 1 })
   }
@@ -129,7 +129,7 @@ function Canvas({
   function zoom(k: number) {
     const { clientWidth: width, clientHeight: height } = box.current!
     set((v) => {
-      const next = Math.max(0.2, Math.min(2.3, k))
+      const next = Math.max(Math.min(0.2, fitScale), Math.min(2.3, k))
       return {
         x: width / 2 - ((width / 2 - v.x) * next) / v.k,
         y: height / 2 - ((height / 2 - v.y) * next) / v.k,
@@ -197,7 +197,7 @@ function Canvas({
                   d={e.d}
                   fill="none"
                   stroke={active ? '#5267e9' : '#b5c1d2'}
-                  strokeWidth={active ? 2.3 : 1.65}
+                  strokeWidth={(active ? 2 : 1.4) / Math.max(1, view.k)}
                   markerEnd={'url(#arrow' + Number(active) + ')'}
                 />
                 <circle

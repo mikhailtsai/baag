@@ -1,14 +1,15 @@
+.atlas,
+.atlasScene {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
 .atlas {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  position: relative;
+  overflow: hidden;
 }
 .atlasScene {
-  flex: 1;
-  width: 100%;
-  min-height: 0;
+  display: block;
   cursor: grab;
   touch-action: none;
   user-select: none;
@@ -31,7 +32,7 @@
   border: 1px solid var(--line);
   box-shadow: 0 5px 15px #16295a20;
   padding: 9px 12px;
-  max-width: 228px;
+  max-width: min(228px, 94%);
   border-radius: 10px;
   line-height: 1.4;
   position: absolute;
@@ -41,27 +42,65 @@
 }
 .atlasBar,
 .atlasZoom,
+.atlasLayers,
 .atlasBar button,
-.mapNote {
+.atlasLegend,
+.atlasLegend span {
   display: flex;
   align-items: center;
 }
 .atlasBar {
+  position: absolute;
+  bottom: 0;
+  height: 70px;
+  inset-inline: 0;
   gap: 12px;
   padding: 12px 20px 18px;
   justify-content: space-between;
+  pointer-events: none;
+  font-size: 12px;
 }
-.atlasZoom {
+.atlasZoom,
+.atlasLayers {
+  pointer-events: auto;
   flex-shrink: 0;
   border: 1px solid var(--line);
   border-radius: 10px;
   box-shadow: var(--shadow);
   background: white;
-  padding: 3px;
+  height: 40px;
+}
+.atlasLayers {
+  position: relative;
+}
+.atlasLayers svg {
+  position: absolute;
+  left: 11px;
+  pointer-events: none;
+  color: var(--blue);
+}
+.atlasLayers svg:last-child {
+  left: auto;
+  right: 8px;
+  color: var(--muted);
+}
+.atlasLayers select {
+  cursor: pointer;
   font-size: 12px;
+  font-weight: 550;
+  appearance: none;
+  height: 100%;
+  padding: 0 31px 0 34px;
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+}
+.atlasZoom {
+  padding: 3px;
 }
 .atlasZoom span {
-  width: 42px;
+  width: 46px;
+  font-variant-numeric: tabular-nums;
   text-align: center;
 }
 .atlasZoom button {
@@ -69,6 +108,10 @@
   padding: 0 8px;
   gap: 6px;
   border-radius: 7px;
+}
+.atlasZoom b {
+  font-weight: 500;
+  white-space: nowrap;
 }
 .atlasZoom button:last-child {
   border-left: 1px solid var(--line);
@@ -79,63 +122,26 @@
   height: 16px;
   flex-shrink: 0;
 }
-.atlasZoom button:hover {
+.atlasZoom button:hover:not(:disabled),
+.atlasLayers:hover {
   background: #f3f5fc;
   color: var(--blue);
 }
-.mapNote {
-  font-size: 12px;
+.mapNote,
+.atlasLegend {
   color: #52617e;
-  max-width: 420px;
-  min-width: 0;
-  line-height: 1.45;
-}
-.mapNote button {
-  font-size: 12px;
-  gap: 8px;
-  max-width: 100%;
-  white-space: nowrap;
-}
-.mapNote b {
-  text-overflow: ellipsis;
-  overflow: hidden;
-  color: var(--ink);
-}
-.mapNote i {
-  width: 9px;
-  height: 9px;
-  flex-shrink: 0;
-  border-radius: 50%;
-}
-@container (max-width:640px) {
-  .atlasBar {
-    flex-direction: column;
-    padding: 9px 12px 14px;
-    gap: 8px;
-  }
-  .mapNote {
-    max-width: 100%;
-    text-align: center;
-  }
-  .graphZone.large .tools {
-    padding: 10px 12px;
-  }
+  text-align: center;
+  line-height: 1.4;
+  background: #f8faffed;
+  border-radius: 8px;
+  padding: 4px 8px;
 }
 .atlasLegend {
-  display: flex;
   gap: 14px;
-  color: #4b5a74;
-  position: absolute;
-  top: -44px;
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: 12px;
-  pointer-events: none;
 }
 .atlasLegend span {
-  display: flex;
-  align-items: center;
   gap: 6px;
+  white-space: nowrap;
 }
 .atlasLegend span:before {
   content: '';
@@ -146,8 +152,54 @@
 .atlasLegend span + span:before {
   background: #4f46df;
 }
-@container (max-width:880px) {
+@container (max-width:740px) {
+  .atlasBar {
+    height: 64px;
+    padding: 10px 12px 14px;
+    gap: 6px;
+  }
+  .graphZone.large .tools {
+    padding: 10px 12px;
+  }
+  .mapNote,
   .atlasLegend {
     display: none;
+  }
+}
+@container (max-width:470px) {
+  .atlasZoom b {
+    display: none;
+  }
+  .atlasZoom button {
+    padding: 0 6px;
+  }
+  .atlasLayers select {
+    padding: 0 23px 0 26px;
+    font-size: 11px;
+  }
+  .atlasLayers svg {
+    left: 7px;
+    width: 14px;
+  }
+  .atlasLayers svg:last-child {
+    right: 4px;
+  }
+}
+@container (max-width:345px) {
+  .atlasBar {
+    padding-inline: 6px;
+  }
+  .atlasLayers svg:first-child {
+    display: none;
+  }
+  .atlasLayers select {
+    padding-left: 7px;
+  }
+  .atlasZoom span {
+    width: 37px;
+    font-size: 11px;
+  }
+  .atlasZoom button {
+    padding: 0 4px;
   }
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import type { Browser } from 'playwright-core'
 import { fixture } from './fixture.ts'
+import { checkAtlas } from './atlas.ts'
 import { apply, publish, ref } from '../src/workflow.ts'
 import { uid } from '../src/graph.ts'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -121,6 +122,9 @@ export async function tours(browser: Browser) {
         },
       },
     })
+    // The new branch may already be open. Change documents so the MCP link
+    // fetches its latest revision even if only the fragment differs.
+    await page.goto('about:blank')
     await page.goto(change.url + '#view=tour')
     await page.getByRole('button', { name: /Перенести/ }).click()
     await has('Место остаётся занятым')
@@ -128,14 +132,40 @@ export async function tours(browser: Browser) {
     await has('Можно вернуть посещение')
     await page.getByText('Why this result?').click()
     await page.getByText('Open source item', { exact: false }).waitFor()
-    // Only an explicit local import gets the approved BAAG graph and its companion.
-    await page.locator('.project').click()
-    await click('New project')
-    await page.getByLabel('New project name').fill('BAAG')
-    await page.getByLabel('Start with', { exact: true }).selectOption('import')
-    await page.locator('dialog input[type=file]').setInputFiles('spec/approved/R1.json')
-    await click('Create project')
-    await click('Try scenarios')
+    async function importRelease(name: string) {
+      await page.locator('.project').click()
+      await click('New project')
+      await page.getByLabel('New project name').fill('BAAG ' + name)
+      await page.getByLabel('Start with', { exact: true }).selectOption('import')
+      await page.locator('dialog input[type=file]').setInputFiles('spec/approved/' + name + '.json')
+      await click('Create project')
+      await click('Try scenarios')
+    }
+    await importRelease('R2')
+    await has('Спросить или вернуть на доработку?')
+    await page.getByRole('button', { name: /Уточнить у команды/ }).click()
+    await page
+      .locator('.tourResult')
+      .getByText(/Состояние кандидата сохранится/)
+      .waitFor()
+    await click('Next scenario')
+    await page.getByRole('button', { name: /Действующий релиз/ }).click()
+    await page
+      .locator('.tourResult')
+      .getByText(/откроется новая ветка/)
+      .waitFor()
+    await click('Next scenario')
+    await page
+      .locator('.tourOptions')
+      .getByRole('button', { name: /Язык проекта/ })
+      .click()
+    await page
+      .locator('.tourResult')
+      .getByText(/на английском/)
+      .waitFor()
+    await click('Map')
+    await checkAtlas(page)
+    await importRelease('R1')
     await has('Who can approve the release?')
     await page.getByRole('button', { name: /MCP agent/ }).click()
     await has('Cannot approve')

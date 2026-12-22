@@ -154,8 +154,11 @@ test('declared table checks reject invalid, missing and ambiguous cells without 
 
 test('full map includes each element and all real edges in both orientations', async () => {
   const { atlas } = await import('../src/atlas.ts')
-  for (const compact of [true, false]) {
-    const plan = atlas(graph, compact)
+  for (const space of [
+    { w: 360, h: 560 },
+    { w: 1190, h: 612 },
+  ]) {
+    const plan = atlas(graph, space)
     assert.equal(plan.dots.size, graph.length)
     assert.equal(
       plan.edges.length,
