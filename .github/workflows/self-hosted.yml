@@ -1,0 +1,49 @@
+name: Self-hosted release checks
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  distribution:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install development tools
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          echo "CHROMIUM_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          docker compose version
+      - name: Build and test a clean copy of the committed release
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          if [ "$GITHUB_REF_TYPE" = tag ]; then test "$GITHUB_REF_NAME" = "v$version"; fi
+          npm run release:bundle -- "$RUNNER_TEMP/baag-release"
+          cd "$RUNNER_TEMP/baag-release"
+          sha256sum -c SHA256SUMS
+          tar -xzf "baag-$version.tar.gz"
+          test "$(cat "baag-$version/REVISION")" = "$GITHUB_SHA"
+          echo "KIT=$RUNNER_TEMP/baag-release/baag-$version" >> "$GITHUB_ENV"
+      - name: Check the browser UI without network access
+        run: docker compose -p baag-ci -f compose.test.yaml run --rm --build test
+      - name: Verify first setup, MCP, passkey approval, unattended delivery and recovery
+        run: |
+          npm run runner:browser
+          npm run test:distribution -- "$KIT"
+      - name: Verify service deployment and progress across upgrades
+        run: npm run test:product
+      - name: Check the private HTTPS installation
+        run: npm run test:hosts

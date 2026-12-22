@@ -1,3 +1,4 @@
+import manifest from '../package.json' with { type: 'json' }
 import type { Language } from './languages.ts'
 import { z } from 'zod'
 import { ensure, Problem, type Item } from './graph.ts'
@@ -69,7 +70,9 @@ export async function post(url: string, input: unknown, key?: string, goSession?
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      ...(goSession ? { 'user-agent': 'baag-spec-editor/0.1.0', 'x-opencode-session': goSession } : {}),
+      ...(goSession
+        ? { 'user-agent': 'baag-spec-editor/' + manifest.version, 'x-opencode-session': goSession }
+        : {}),
       ...(key ? { authorization: 'Bearer ' + key } : {}),
     },
     body: JSON.stringify(input),

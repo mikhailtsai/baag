@@ -40,12 +40,13 @@ fs.writeFileSync('runtime.cdx.json',JSON.stringify(report,null,2)+'\n')
 JS
   printf '%s\n' "$revision" > REVISION
   # Reuse the audited runtime stage, replacing only the two build outputs.
-  { head -1 Dockerfile
+  { sed -n '1,/^WORKDIR /p' Dockerfile
     sed -n '/^FROM base$/,$p' Dockerfile |
       sed -e 's|COPY --from=dependencies /app/node_modules|COPY node_modules|' \
           -e 's|COPY --from=build /app/dist|COPY dist|'
     printf 'LABEL org.opencontainers.image.version="%s" org.opencontainers.image.revision="%s"\n' "$version" "$revision"
   } > Dockerfile.release
+  grep -qx 'WORKDIR /app' Dockerfile.release
   grep -q '^COPY dist ' Dockerfile.release
   grep -q '^COPY node_modules ' Dockerfile.release
   cat > Dockerfile.release.dockerignore <<'END'

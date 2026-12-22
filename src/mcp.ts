@@ -1,3 +1,4 @@
+import manifest from '../package.json' with { type: 'json' }
 import { draftReport, selection } from './prototype.ts'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
@@ -36,7 +37,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
     )
   const link = (pid: string, field: 'branch' | 'candidate', id: string) =>
     origin + '/?project=' + pid + '&' + field + '=' + id
-  const srv = new McpServer({ name: 'baag-local', version: '0.1.0' })
+  const srv = new McpServer({ name: 'baag-local', version: manifest.version })
   function reply(value: unknown) {
     access()
     store.run('UPDATE keys SET lastUsed=? WHERE token=?', Date.now(), hash(token.slice(7)))
