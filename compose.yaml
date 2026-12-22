@@ -2,6 +2,9 @@ name: baag-local
 services:
   studio:
     build: .
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 35s
     ports:
       - "127.0.0.1:${BAAG_PORT:-7410}:7410"
     extra_hosts:

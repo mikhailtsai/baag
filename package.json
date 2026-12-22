@@ -1,6 +1,9 @@
 {
   "name": "baag-local",
   "private": true,
+  "description": "Self-hosted graph specifications, human-approved releases and runner-based delivery",
+  "license": "Apache-2.0",
+  "repository": "github:mikhailtsai/baag",
   "type": "module",
   "version": "0.1.0",
   "engines": {
@@ -24,6 +27,8 @@
     "test:runner": "node tests/runner-loop.ts",
     "test:harness": "node tests/cli.ts",
     "test:browser": "node tests/browser.ts",
+    "release:bundle": "bash scripts/bundle.sh",
+    "test:distribution": "node tests/distribution.ts",
     "release:docs": "node scripts/release-docs.ts",
     "spec": "node scripts/check-spec.ts"
   },

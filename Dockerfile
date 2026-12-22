@@ -26,7 +26,7 @@ COPY --from=packages /app/node_modules/quickjs-emscripten-core ./node_modules/qu
 COPY --from=packages /app/node_modules/zod ./node_modules/zod
 COPY src/product/ ./src/product/
 COPY package.json ./
-COPY src/site-policy.ts ./src/site-policy.ts
+COPY src/site-policy.ts src/process-lock.ts ./src/
 USER node
 EXPOSE 7420
 CMD ["node","src/product/server.ts"]
@@ -43,12 +43,13 @@ FROM build AS dependencies
 RUN npm prune --omit=dev --no-audit --no-fund
 
 FROM base
+LABEL org.opencontainers.image.source="https://github.com/mikhailtsai/baag" org.opencontainers.image.licenses="Apache-2.0"
 ENV NODE_ENV=production BAAG_BIND=0.0.0.0
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json ./
 COPY src/ ./src/
-COPY scripts/maintenance.ts ./scripts/maintenance.ts
+COPY scripts/maintenance.ts scripts/volume.sh ./scripts/
 RUN mkdir .data && chown node:node .data
 USER node
 EXPOSE 7410

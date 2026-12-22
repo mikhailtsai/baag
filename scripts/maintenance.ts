@@ -1,3 +1,4 @@
+import { checkInstallation, restoreEmpty } from '../src/installation.ts'
 import { applyAllocation } from '../src/delivery/usage.ts'
 import { readFileSync } from 'node:fs'
 import { Store } from '../src/store.ts'
@@ -6,7 +7,10 @@ import { existsSync } from 'node:fs'
 process.umask(0o077)
 const [op, ...args] = process.argv.slice(2)
 try {
-  if (op === 'allocation' && args.length === 3 && existsSync(args[0])) {
+  if (op === 'doctor' && args.length === 1) console.log(JSON.stringify(checkInstallation(args[0])))
+  else if (op === 'restore-empty' && args.length === 2)
+    console.log(JSON.stringify(restoreEmpty(args[0], args[1])))
+  else if (op === 'allocation' && args.length === 3 && existsSync(args[0])) {
     const store = new Store(args[0])
     try {
       console.log(applyAllocation(store, args[1], JSON.parse(readFileSync(args[2], 'utf8')), Date.now()))

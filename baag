@@ -1,0 +1,43 @@
+#!/bin/sh
+# Run from a BAAG release or checkout. COMPOSE_FILE can supply optional overlays.
+set -eu
+umask 077
+usage() {
+  echo 'Usage: ./baag up | status | stop | logs | backup /path/new.tgz | verify /path/file.tgz | restore /path/file.tgz' >&2
+  exit 2
+}
+[ -f compose.yaml ] && [ -f scripts/volume.sh ] || { echo 'Run from the BAAG directory.' >&2; exit 2; }
+[ "$#" -gt 0 ] || usage
+case "$1" in
+  backup|verify|restore) [ "$#" -eq 2 ] || usage
+    case "$2" in /*.tgz) ;; *) echo 'Use an absolute .tgz path outside the checkout.' >&2; exit 2 ;; esac ;;
+  up|status|stop|logs) [ "$#" -eq 1 ] || usage ;;
+  *) usage ;;
+esac
+docker compose version >/dev/null
+docker compose config --quiet
+status() {
+  docker compose exec -T studio node src/health.ts
+  docker compose exec -T studio node scripts/maintenance.ts doctor /app/.data/baag.sqlite
+  docker compose exec -T studio node -e "console.log('Open '+process.env.BAAG_ORIGIN+'/?setup=mcp')"
+}
+case "$1" in
+  up) docker compose up -d --build --wait studio
+      status ;;
+  status) status ;;
+  stop) docker compose stop studio ;;
+  logs) docker compose logs --tail 100 studio ;;
+  backup)
+    [ ! -e "$2" ] && [ ! -L "$2" ] || { echo 'Use a new backup filename.' >&2; exit 1; }
+    target=$(mktemp "$(dirname "$2")/.baag-copy.XXXXXXXX")
+    trap 'unlink "$target"' EXIT
+    docker compose exec -T studio sh scripts/volume.sh backup > "$target"
+    docker compose exec -T studio sh scripts/volume.sh verify < "$target"
+    ln "$target" "$2"
+    echo "Checked backup saved to $2"
+    ;;
+  verify|restore)
+    [ -f "$2" ] || { echo 'Backup file not found.' >&2; exit 1; }
+    docker compose run --build --rm -T --no-deps studio sh scripts/volume.sh "$1" < "$2"
+    ;;
+esac

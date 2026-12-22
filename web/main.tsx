@@ -1,3 +1,4 @@
+import { version as studioVersion } from '../package.json'
 import { msg, languages, switchLanguage, locale, type Language } from './i18n.ts'
 import { DraftPrototype } from './prototype.tsx'
 import { Tour } from './tour.tsx'
@@ -1511,7 +1512,7 @@ function App() {
           </label>
           <div className="local">
             <span />
-            {location.protocol === 'https:' ? msg('Self-hosted') : msg('Local mode')}{' '}
+            {location.protocol === 'https:' ? msg('Self-hosted') : msg('Local mode')} · v{studioVersion}
           </div>
           <div className="identity">
             <button className="flow" onClick={() => (me.user ? go('settings') : start())}>

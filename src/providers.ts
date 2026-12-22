@@ -266,7 +266,7 @@ export function routing(store: Store) {
   return { revision, providers, tasks, assignments: data.assignments, ...ceiling(store) }
 }
 export type Overview = ReturnType<typeof routing>
-function vault(store: Store, creating: boolean) {
+function vault(store: Pick<Store, 'memoryKey' | 'file'>, creating: boolean) {
   if (store.memoryKey) return store.memoryKey
   const path = store.file + '.model-key'
   try {
@@ -294,18 +294,26 @@ export function credentials(store: Store, route: Route) {
   if (!v) return { url: data.locals.find((l) => l.id === route.provider)?.url }
   const binding = data.stored[v]
   if (!binding) return { token: process.env[api[v].env], project: process.env.GOOGLE_CLOUD_PROJECT }
+  return { token: unlock(store, v, binding.secret), project: binding.project }
+}
+function unlock(store: Pick<Store, 'memoryKey' | 'file'>, v: string, secret: string) {
   try {
-    const b = Buffer.from(binding.secret, 'base64url')
+    const b = Buffer.from(secret, 'base64url')
     const decipher = createDecipheriv('aes-256-gcm', vault(store, false), b.subarray(0, 12))
     decipher.setAAD(Buffer.from(v))
     decipher.setAuthTag(b.subarray(12, 28))
-    return {
-      token: Buffer.concat([decipher.update(b.subarray(28)), decipher.final()]).toString('utf8'),
-      project: binding.project,
-    }
+    return Buffer.concat([decipher.update(b.subarray(28)), decipher.final()]).toString('utf8')
   } catch {
     throw new Problem('Не удалось открыть ключ провайдера. Проверьте хранилище установки.', 503)
   }
+}
+// Check stored bindings offline without returning any credentials or calling providers.
+export function verifyModelVault(file: string, body: string | null) {
+  const bindings = body ? (JSON.parse(body) as State).stored : {}
+  for (const [name, binding] of Object.entries(bindings)) {
+    ensure(binding?.secret && unlock({ file }, name, binding.secret), 'Missing provider key')
+  }
+  return Object.keys(bindings).length
 }
 export function updatePlatform(store: Store, a: Agent, raw: unknown) {
   personal(a)

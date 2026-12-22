@@ -34,7 +34,20 @@ test('an old project token survives the connection status migration and a second
   const db = join(dir, 'test.sqlite')
   const old = new DatabaseSync(db)
   old.exec(
-    "CREATE TABLE keys(token TEXT PRIMARY KEY,project TEXT,user TEXT,scope TEXT,expires INTEGER); INSERT INTO keys VALUES('fake','project','user','read',1)",
+    // Full original schema from 830ae44, before the keys metadata migration.
+    ` CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE COLLATE NOCASE,password TEXT NOT NULL,credential TEXT);
+ CREATE TABLE IF NOT EXISTS sessions(sid TEXT PRIMARY KEY,user TEXT REFERENCES users,expires INTEGER);
+ CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT,body TEXT);
+ CREATE TABLE IF NOT EXISTS members(project TEXT REFERENCES projects,user TEXT REFERENCES users,role TEXT,PRIMARY KEY(project,user));
+ CREATE TABLE IF NOT EXISTS invites(token TEXT PRIMARY KEY,project TEXT REFERENCES projects,name TEXT,role TEXT,expires INTEGER);
+ CREATE TABLE IF NOT EXISTS keys(token TEXT PRIMARY KEY,project TEXT REFERENCES projects,user TEXT REFERENCES users,scope TEXT,expires INTEGER);
+ CREATE TABLE IF NOT EXISTS receipts(project TEXT,user TEXT,intent TEXT,request TEXT,result TEXT,PRIMARY KEY(project,user,intent));
+ CREATE TABLE IF NOT EXISTS challenges(id TEXT PRIMARY KEY,sid TEXT,data TEXT,expires INTEGER);
+ CREATE TABLE IF NOT EXISTS evaluations(id TEXT PRIMARY KEY,project TEXT,author TEXT,branch TEXT,revision INTEGER,source TEXT,target TEXT,provider TEXT,status TEXT,result TEXT,time INTEGER);
+
+      INSERT INTO users(id,name,password) VALUES('user','Legacy','unused');
+      INSERT INTO projects VALUES('project','Legacy','{}');
+      INSERT INTO keys VALUES('fake','project','user','read',1);`,
   )
   old.close()
   for (let i = 0; i < 2; i++) {

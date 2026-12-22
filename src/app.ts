@@ -1,3 +1,4 @@
+import manifest from '../package.json' with { type: 'json' }
 import { automationStatus, queueRelease } from './delivery/automation.ts'
 import { studioOrigin } from './origin.ts'
 import { languageSchema } from './languages.ts'
@@ -138,7 +139,12 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     else ensure(++val.n <= 20, 'Слишком много попыток. Повторите через минуту.', 429)
   }
   app.get('/api/health', (_, res) => {
-    res.json({ ok: true })
+    try {
+      store.get('SELECT id FROM projects LIMIT 1')
+      res.json({ ok: true, version: manifest.version })
+    } catch {
+      res.status(503).json({ ok: false })
+    }
   })
   app.get('/api/me', (req, res) => {
     const s = session(req)

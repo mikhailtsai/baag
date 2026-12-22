@@ -2,7 +2,7 @@ import { pack, unpack } from './snapshots.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { randomBytes, createHash, scrypt, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
-import { mkdirSync } from 'node:fs'
+import { lstatSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { ensure, uid, equal } from './graph.ts'
 import { type Action, type Advice, type Role, type Project, type Agent, apply } from './workflow.ts'
@@ -26,6 +26,9 @@ export function credential(u: User): WebAuthnCredential | undefined {
   return { ...key, publicKey: new Uint8Array(Buffer.from(key.publicKey, 'base64url')) }
 }
 export type Session = { id: string; sid: string; name: string }
+export const studioId = 0x42414147 // BAAG
+export const schemaVersion = 1
+
 export class Store {
   db: DatabaseSync
   file: string
@@ -39,11 +42,36 @@ export class Store {
     this.file = file
     if (file === ':memory:') this.memoryKey = randomBytes(32)
     if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+    if (file !== ':memory:') {
+      const entry = lstatSync(file, { throwIfNoEntry: false })
+      ensure(!entry || (entry.isFile() && entry.nlink === 1), 'Invalid studio database path')
+    }
     this.db = new DatabaseSync(file)
-    this.db.exec(`
+    try {
+      const id = this.db.prepare('PRAGMA application_id').get()?.application_id
+      const version = this.db.prepare('PRAGMA user_version').get()?.user_version
+      const tables = new Set(
+        this.all<{ name: string }>("SELECT name FROM sqlite_schema WHERE type='table'").map(
+          (row) => row.name,
+        ),
+      )
+      // Recognize unversioned BAAG installations without adopting unrelated databases.
+      const legacy = ['users', 'projects', 'members', 'keys', 'receipts'].every((name) =>
+        tables.has(name),
+      )
+      ensure(
+        (id === studioId && legacy) || (id === 0 && version === 0 && (legacy || !tables.size)),
+        'Not a BAAG studio database',
+      )
+      ensure(
+        version === 0 || version === schemaVersion,
+        'Unsupported studio schema. Use a matching release.',
+      )
+      this.db.exec(`
  PRAGMA journal_mode=WAL;
  PRAGMA foreign_keys=ON;
  PRAGMA busy_timeout=5000;
+ BEGIN IMMEDIATE;
  CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE COLLATE NOCASE,password TEXT NOT NULL,credential TEXT);
  CREATE TABLE IF NOT EXISTS platform(singleton INTEGER PRIMARY KEY CHECK(singleton=1),owner TEXT NOT NULL REFERENCES users,revision INTEGER NOT NULL DEFAULT 0,body TEXT);
  INSERT OR IGNORE INTO platform(singleton,owner) SELECT 1,id FROM users ORDER BY rowid LIMIT 1;
@@ -80,15 +108,22 @@ export class Store {
  CREATE TABLE IF NOT EXISTS delivery_log(project TEXT NOT NULL REFERENCES projects,time INTEGER NOT NULL,actor TEXT NOT NULL,action TEXT NOT NULL,subject TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS evaluations(id TEXT PRIMARY KEY,project TEXT,author TEXT,branch TEXT,revision INTEGER,source TEXT,target TEXT,provider TEXT,status TEXT,result TEXT,time INTEGER);
  `)
-    if (
-      !this.all<{ name: string }>('PRAGMA table_info(evaluations)').some((c) => c.name === 'assignment')
-    )
-      this.db.exec('ALTER TABLE evaluations ADD COLUMN assignment TEXT')
-    const columns = this.all<{ name: string }>('PRAGMA table_info(keys)')
-    if (!columns.some((c) => c.name === 'label'))
-      this.db.exec("ALTER TABLE keys ADD COLUMN label TEXT NOT NULL DEFAULT 'MCP'")
-    if (!columns.some((c) => c.name === 'lastUsed'))
-      this.db.exec('ALTER TABLE keys ADD COLUMN lastUsed INTEGER')
+      if (
+        !this.all<{ name: string }>('PRAGMA table_info(evaluations)').some((c) => c.name === 'assignment')
+      )
+        this.db.exec('ALTER TABLE evaluations ADD COLUMN assignment TEXT')
+      const columns = this.all<{ name: string }>('PRAGMA table_info(keys)')
+      if (!columns.some((c) => c.name === 'label'))
+        this.db.exec("ALTER TABLE keys ADD COLUMN label TEXT NOT NULL DEFAULT 'MCP'")
+      if (!columns.some((c) => c.name === 'lastUsed'))
+        this.db.exec('ALTER TABLE keys ADD COLUMN lastUsed INTEGER')
+      if (id === 0) this.db.exec('PRAGMA application_id=' + studioId)
+      if (version === 0) this.db.exec('PRAGMA user_version=' + schemaVersion)
+      this.db.exec('COMMIT')
+    } catch (error) {
+      this.db.close()
+      throw error
+    }
   }
   get<T>(sql: string, ...args: (string | number)[]) {
     return this.db.prepare(sql).get(...args) as T | undefined

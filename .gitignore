@@ -1,6 +1,9 @@
 node_modules/
 dist/
 .data/
+*.tgz
+*.server-lock*
+releases/
 .env
 .env.*
 !.env.example

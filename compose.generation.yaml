@@ -10,6 +10,7 @@ services:
     networks: [default, drafts]
   generation:
     init: true
+    restart: unless-stopped
     build: ./generation
     image: baag-generation:local
     read_only: true

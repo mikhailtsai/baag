@@ -1,3 +1,4 @@
+import { claimServer } from './process-lock.ts'
 import { maintainAutomation } from './delivery/automation.ts'
 import { startWebsite } from './website.ts'
 import { readFileSync } from 'node:fs'
@@ -9,8 +10,11 @@ import { maintainSites } from './delivery/installation.ts'
 import { Store } from './store.ts'
 import { createApp } from './app.ts'
 const origin = process.env.BAAG_ORIGIN ?? 'http://localhost:7410'
-const store = new Store(process.env.BAAG_FILE ?? '.data/baag.sqlite')
+process.umask(0o077)
 const url = studioOrigin(origin)
+const file = process.env.BAAG_FILE ?? '.data/baag.sqlite'
+const releaseLock = claimServer(file)
+const store = new Store(file)
 if (
   (process.env.BAAG_TLS_CERT || process.env.BAAG_TLS_KEY) &&
   (url.protocol !== 'https:' || url.hostname === 'localhost')
@@ -46,11 +50,12 @@ server.listen(Number(process.env.PORT || 7410), process.env.BAAG_BIND ?? '127.0.
   console.log('BAAG · ' + origin),
 )
 for (const signal of ['SIGINT', 'SIGTERM'])
-  process.on(signal, () =>
+  process.once(signal, () =>
     server.close(() => {
       stopSite?.()
       clearInterval(cleanup)
       clearInterval(sweep)
       store.db.close()
+      releaseLock()
     }),
   )

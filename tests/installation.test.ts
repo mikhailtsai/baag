@@ -1,0 +1,110 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { DatabaseSync } from 'node:sqlite'
+import {
+  existsSync,
+  mkdtempSync,
+  rmSync,
+  readFileSync,
+  copyFileSync,
+  writeFileSync,
+  symlinkSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { claimServer } from '../src/process-lock.ts'
+import { checkInstallation, restoreEmpty } from '../src/installation.ts'
+import { Store } from '../src/store.ts'
+import { provision, snapshot } from '../src/recovery.ts'
+import { updatePlatform } from '../src/providers.ts'
+import { uid } from '../src/graph.ts'
+import { fixture } from './fixture.ts'
+import manifest from '../package.json' with { type: 'json' }
+
+test('one server owns a volume while online snapshots stay available', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'studio-lock-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const file = join(dir, 'studio.sqlite')
+  const release = claimServer(file)
+  const db = new Store(file)
+  try {
+    assert.throws(() => claimServer(file), /Another BAAG process/)
+    await snapshot(file, join(dir, 'copy.sqlite'))
+    assert.equal(checkInstallation(file).ownerConfigured, false)
+  } finally {
+    db.db.close()
+    release()
+  }
+  claimServer(file)()
+})
+test('a studio refuses foreign storage, future formats and redirected database paths', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'studio-file-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const other = join(dir, 'other.sqlite')
+  const db = new DatabaseSync(other)
+  db.exec('CREATE TABLE visitors(id TEXT)')
+  db.close()
+  const bytes = readFileSync(other)
+  assert.throws(() => new Store(other), /Not a BAAG studio/)
+  assert.deepEqual(readFileSync(other), bytes)
+  const alias = join(dir, 'alias')
+  symlinkSync(other, alias)
+  assert.throws(() => new Store(alias), /database path/)
+  const future = join(dir, 'future.sqlite')
+  const store = new Store(future)
+  store.db.exec('PRAGMA user_version=1000')
+  store.db.close()
+  assert.throws(() => new Store(future), /Unsupported studio schema/)
+})
+test('recovery checks sealed provider keys offline and only accepts an empty unclaimed target', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'studio-restore-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const file = join(dir, 'db'),
+    original = new Store(file)
+  await provision(original, 'owner', uid())
+  const agent = {
+    role: 'owner',
+    channel: 'web',
+    name: 'owner',
+    user: original.get<{ owner: string }>('SELECT owner FROM platform')!.owner,
+  } as const
+  updatePlatform(original, agent, {
+    op: 'connect',
+    provider: 'jev',
+    secret: 'synthetic-secret',
+    revision: 0,
+  })
+  const copy = join(dir, 'copy')
+  try {
+    await snapshot(file, copy)
+  } finally {
+    original.db.close()
+  }
+  const target = join(dir, 'new')
+  assert.throws(() => restoreEmpty(copy, target))
+  writeFileSync(copy + '.model-key', Buffer.alloc(32))
+  assert.throws(() => restoreEmpty(copy, target))
+  assert.equal(existsSync(target), false)
+  copyFileSync(file + '.model-key', copy + '.model-key')
+  const summary = checkInstallation(copy)
+  assert.equal(summary.modelKeys, 1)
+  assert.ok(!JSON.stringify(summary).includes('synthetic'))
+  const unlock = claimServer(target)
+  try {
+    assert.throws(() => restoreEmpty(copy, target), /Another BAAG process/)
+  } finally {
+    unlock()
+  }
+  assert.deepEqual(restoreEmpty(copy, target), summary)
+  assert.deepEqual(checkInstallation(target), summary)
+  assert.throws(() => restoreEmpty(copy, target), /empty volume/)
+  assert.deepEqual(checkInstallation(target), summary)
+})
+test('health reports the installed version and checks the database without disclosing project data', async (t) => {
+  const f = await fixture()
+  t.after(() => f.close())
+  const health = await fetch(f.origin + '/api/health')
+  assert.deepEqual(await health.json(), { ok: true, version: manifest.version })
+  f.store.db.exec('ALTER TABLE projects RENAME TO unavailable')
+  assert.equal((await fetch(f.origin + '/api/health')).status, 503)
+})

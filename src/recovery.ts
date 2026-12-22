@@ -7,7 +7,7 @@ import { unpack } from './snapshots.ts'
 import { Store, passwordHash, type User } from './store.ts'
 import { releaseGraph, type Project } from './workflow.ts'
 
-function verify(db: DatabaseSync) {
+export function verify(db: DatabaseSync) {
   ensure(
     db.prepare('PRAGMA quick_check').get()?.quick_check === 'ok' &&
       !db.prepare('PRAGMA foreign_key_check').get(),

@@ -5,6 +5,7 @@ import { dirname, isAbsolute } from 'node:path'
 import { once } from 'node:events'
 import { connect } from 'node:net'
 import { publicAPI, operatorAPI } from './http.ts'
+import { claimServer } from '../process-lock.ts'
 import { Product } from './store.ts'
 
 process.umask(0o077)
@@ -20,6 +21,7 @@ for (const path of [socket, file]) {
 }
 const url = new URL(origin)
 const port = Number(process.env.BAAG_PRODUCT_PORT || url.port || 443)
+const releaseLock = claimServer(file)
 const app = new Product(file, project, origin)
 const admin = createServer(operatorAPI(app))
 const serve = publicAPI(app)
@@ -60,5 +62,10 @@ timer.unref()
 for (const signal of ['SIGINT', 'SIGTERM'])
   process.once(signal, () => {
     clearInterval(timer)
-    admin.close(() => web.close(() => app.close()))
+    admin.close(() =>
+      web.close(() => {
+        app.close()
+        releaseLock()
+      }),
+    )
   })
