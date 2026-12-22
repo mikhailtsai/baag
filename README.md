@@ -1,32 +1,45 @@
 # BAAG — Business as a Graph
 
-[Русская версия](README.ru.md) · [Approved specification R3](spec/approved/README.md) · [Product tours](docs/tours.md) · [Apache 2.0](LICENSE)
+[Русская версия](README.ru.md) · [Download v0.1.0](https://github.com/mikhailtsai/baag/releases/tag/v0.1.0) · [Installation and backups](docs/install.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
 
-BAAG is an open-source, self-hosted specification editor. Describe a business as connected goals, processes, people, screens, rules, and examples. Your team or an MCP agent can work on branches. The project owner reviews changes and personally approves a release in the browser.
+BAAG lets a team describe a product, try its rules and approve changes in one place. Connect goals, processes, screens, decisions and examples in a versioned graph. Work in the browser or ask an MCP agent to prepare a branch and send a review link. The project owner signs the release in the browser.
 
-**Try a decision before accepting it.** A studio refunds a class credit for cancellations at least two hours before class. Change 120 minutes to 119, see the outcome, and inspect the interval that produced it. Ask your team a question or request a change while the scenario is open.
+**Try a decision before accepting it.** A studio refunds a class credit for cancellations at least two hours before class. Change 120 minutes to 119 to see who loses a credit and why. Ask a question or request a change while the scenario is open.
 
-**Choose where to run it.** The quick start below keeps the studio on one computer. The [private network guide](docs/self-hosted.md) covers installation over HTTPS, a preconfigured administrator, MCP and runners on other machines, and a separate optional product site.
+![Forma Studio shows the rule that returns a credit at 120 minutes](docs/images/forma.png)
+
+**Delivery is optional.** Connect runners and choose a target before approval to have BAAG build, test and publish a website or a small [application with per-browser progress](docs/product-service.md). The [automatic delivery guide](docs/automatic-delivery.md) covers role assignment, backups and retries. A release with the default settings saves the specification and starts no work.
 
 ## Run locally
 
-Install Git and Docker with Compose. Run the following commands from a terminal.
+Use a new directory on a Linux host with Docker and a current Compose plugin, curl, GNU tar and sha256sum. The [v0.1.0 distribution](https://github.com/mikhailtsai/baag/releases/tag/v0.1.0) includes the built UI and runtime dependencies. Docker pulls the base image on first use. You can start without installing Node.js or connecting a paid model.
 
 ```sh
-git clone https://github.com/mikhailtsai/baag.git
-cd baag
-docker compose up -d --build --wait
+(
+  set -eu
+  base=https://github.com/mikhailtsai/baag/releases/download/v0.1.0
+  for file in SHA256SUMS baag-0.1.0.tar.gz baag-0.1.0.cdx.json
+  do
+    curl -fLSsO "$base/$file"
+  done
+  sha256sum -c SHA256SUMS
+  tar -xzf baag-0.1.0.tar.gz
+  cd baag-0.1.0
+  ./baag up
+)
 ```
 
+Run subsequent commands inside `baag-0.1.0`. Use `./baag status` to check the installation and `./baag stop` to stop the studio. For [installation from source, upgrades and recovery](docs/install.md) or [a private HTTPS address](docs/self-hosted.md), follow the linked steps before creating accounts.
+
 1. Open [Forma Studio](http://localhost:7410/?example=studio&lang=en#view=tour). Try the English cancellation example without signing in. You can also [explore its graph](http://localhost:7410/?example=studio&lang=en#view=map) and [preview a candidate](http://localhost:7410/?example=studio&review=1&lang=en).
-2. Go to [first setup](http://localhost:7410/?setup=mcp). The first user on an empty installation becomes its administrator. Projects start empty by default. Choose **Example · Forma Studio (English)** for a copy or import a JSON snapshot. Keep this installation on loopback.
+2. Go to [first setup](http://localhost:7410/?setup=mcp). Choose **Create a project for an agent**. The first user on an empty installation becomes its administrator. Projects start empty by default. Choose **Example · Forma Studio (English)** for a copy or import a JSON snapshot. Keep this installation on loopback.
 3. Choose the language for new project content. The sidebar controls your interface language. English is the default and fallback. The studio example stays in English with either English or Russian menus.
 4. Connect your client under **Connections → MCP agent**. Store the token privately. Ask the agent to call `versions`, review the current specification, and propose a change on a branch. You can also edit in the browser. Paid models are optional.
 5. Use **Scenarios** to try the requirements. Check the candidate overview and complete comparison. Only the owner can approve, with a personal passkey. Approval freezes the specification and closes included branches.
 
 Before building a candidate, select branches and choose **Try before building**. Compare the working draft and its base at phone and desktop widths. The MCP tool `preview` provides project links for the same revisions.
 
-## Build, check and install locally
+## Deliver a working product
 
 Open **Implementation** to preview the work for a released specification. The plan groups requirements by area, shows changes and identifies missing runners. Manual mode leaves work on hold until the owner authorizes it.
 
@@ -36,7 +49,7 @@ To go from approval to a verified static website, [configure automatic delivery]
 
 Use **Connections → Runners** to pair [Pi](https://github.com/earendil-works/pi), [Claude Code](https://code.claude.com/docs/en/headless), or the model-free example builder. A separate browser runner checks the result in a disposable Docker container. The owner chooses the machines and authorizes the run. [Runner setup and limits](docs/delivery/local.md) covers local accounts, optional remote machines, retries, and isolation.
 
-For an offline rehearsal of an exported example, use Node.js 24.10 or newer and Docker. The commands write a new HTML file and leave project history untouched.
+For an offline rehearsal of an exported example, use a [source checkout](docs/install.md#install-from-source), Node.js 24.10 or newer and Docker. The commands write a new HTML file and leave project history untouched.
 
 ```sh
 npm ci
@@ -46,7 +59,7 @@ npm run rehearse -- spec/approved/R3.json /tmp/baag-r3.html ru
 
 For a checked build, an owner can authorize a separate installation. A browser runner verifies the installed copy before it opens to the team. Try **Local rules and examples** with Forma Studio to book and cancel a class and check the local credit balance. Compare verified screens or request a design change on a new specification branch. Generated source is available as an owner-only download.
 
-An operator can attach [selected Git files](docs/repository.md), pin an offline build image and create a review branch in the product repository. An owner can also [publish a static site](docs/self-hosted.md#optional-website-for-visitors), check its status, restore the previous publication or take it offline. Server-side product code and database migrations remain outside this profile.
+An operator can attach [selected Git files](docs/repository.md), pin an offline build image and create a review branch in the product repository. An owner can also [publish a static site](docs/self-hosted.md#optional-website-for-visitors), check its status, restore the previous publication or take it offline. This static target serves files only.
 
 [Operating guide](docs/operations.md) covers the private target, recovery, project history, resource reservations and usage limits. The [proposed local profile](docs/local-profile.ru.md) and [implementation coverage](docs/quality/implementation.md) track the requirements in Russian.
 
@@ -72,4 +85,4 @@ For local development use Node.js 24.10 or newer, run `npm ci`, then `npm run bu
 docker compose -p baag-test -f compose.test.yaml run --rm --build test
 ```
 
-The code and specification are distributed under the [Apache License 2.0](LICENSE).
+See [release notes](CHANGELOG.md), [contributor checks](CONTRIBUTING.md) and [private vulnerability reports](SECURITY.md). The code and specification are distributed under the [Apache License 2.0](LICENSE).

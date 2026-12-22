@@ -69,7 +69,7 @@ A confirmed start counts once even after interruption. An unused hold returns to
 
 ## Back up and recover
 
-**Before an upgrade** stop the service and back up the whole volume, including `baag.sqlite.model-key` if present. Keep the image or source revision and configuration separately. See the [Compose commands](local.md#обновление-и-копия). Test the backup in a separate private volume. Never run two studios against one database.
+**Before an upgrade**, follow the [backup and restore procedure](install.md#backup-and-restore) for a verified studio archive with its model key. On an earlier build, stop the service and [archive the whole volume](local.md#обновление-и-копия). Preserve the matching image or source revision and configuration separately. Use separate private storage for a recovery drill. Never run two studios against one database.
 
 **Database snapshot.** Run the following in a private directory with sufficient space. Use the matching code version, Node.js 24.10 or newer, and existing source paths. The command uses SQLite backup, checks database integrity, release numbers, published candidates and released graphs, and creates a new owner-only file. It refuses to overwrite a destination. A database snapshot alone omits the provider key file.
 

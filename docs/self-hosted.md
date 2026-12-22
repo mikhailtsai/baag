@@ -1,6 +1,6 @@
 # Run BAAG on your own machines
 
-[Single computer](../README.md#run-locally) · [Git and offline builds](repository.md) · [Runner setup](delivery/local.md) · [Backup and recovery](operations.md) · [По-русски](self-hosted.ru.md)
+[Install or upgrade](install.md) · [Git and offline builds](repository.md) · [Runner setup](delivery/local.md) · [Backup and recovery](operations.md) · [По-русски](self-hosted.ru.md)
 
 The default Compose file exposes the studio at `http://localhost:7410` on loopback. No product listener runs by default. You can use the complete editor and MCP without a coding account, a runner or a model. To work from a second computer, choose a stable private HTTPS address or a [loopback tunnel](delivery/local.md#pair-a-machine).
 
@@ -8,7 +8,9 @@ The default Compose file exposes the studio at `http://localhost:7410` on loopba
 
 Use a Linux host, a current Docker Compose plugin supporting `!override`, a private interface, internal DNS and a certificate trusted by the team and runner machines. Limit incoming access to the intended network. Keep TLS keys, the data volume and backups private. The service runs as the image's `node` user (UID 1000). It must be able to read the mounted secrets. Keep key files outside the checkout and restrict access to that account. Choose the final name before enrolling passkeys.
 
-From the BAAG checkout, configure your own values in the launch environment. The port in the origin must match the external mapping. Use a canonical HTTPS origin with a DNS name and no path, credentials or trailing slash. For the default HTTPS port omit `:443` in the origin and set `BAAG_PORT=443`.
+From an unpacked release, include `-f compose.override.yaml` immediately after `-f compose.yaml` in the studio commands below to use the packaged UI and dependencies. In a source checkout use the commands as shown.
+
+Before starting, configure your own values in the launch environment. The port in the origin must match the external mapping. Use a canonical HTTPS origin with a DNS name and no path, credentials or trailing slash. For the default HTTPS port omit `:443` in the origin and set `BAAG_PORT=443`.
 
 ```sh
 export BAAG_PRIVATE_IP=10.10.10.12
