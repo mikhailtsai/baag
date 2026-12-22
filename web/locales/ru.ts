@@ -1,4 +1,8 @@
 export default {
+  'Changes since the return of RC-': 'Что изменилось после возврата RC-',
+  'Owner feedback': 'Замечание владельца',
+  'The requirements are unchanged. Check the owner’s feedback before deciding.':
+    'Требования не изменились. Перед решением проверьте замечание владельца.',
   'More context needed': 'Не хватает данных',
   'Check that the inputs refer to the same situation and specify the outcome.':
     'Уточните, о какой ситуации идёт речь и какой результат ожидается.',

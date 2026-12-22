@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { readArtifact, releaseDocument } from '../scripts/artifact.ts'
 import { graphSchema, uid, validate } from '../src/graph.ts'
+import { returnComparison } from '../src/review.ts'
 import { studio } from '../src/studio.ts'
 import { scenarios, tourGroups, tryNumber } from '../src/tour.ts'
 import { apply, initialize, head, ref, publish, preparation, ready, type Agent } from '../src/workflow.ts'
@@ -164,6 +165,54 @@ test('only the owner can request changes, a changed draft or candidate cannot be
   assert.equal(q.item, 'refund')
   assert.throws(() => apply(p, { op: 'answer', branch: ref(b), question: q.id, answer: 'Done' }, editor))
 })
+test('return comparisons are pinned to the same branch set and cannot rewrite earlier reviews', () => {
+  const { p, c, at } = initial()
+  const b = p.branches[0]
+  apply(
+    p,
+    { op: 'request', at, item: 'refund', selection: '119 · late', body: 'Explain · retry.' },
+    owner,
+  )
+  assert.deepEqual(c.returnRequest, { item: 'refund', selection: '119 · late', body: 'Explain · retry.' })
+  const build = (branches: ReturnType<typeof ref>[]) => {
+    apply(p, { op: 'build', branches, base: 0, name: 'Update' }, editor)
+    return p.candidates.at(-1)!
+  }
+  const unchanged = build([ref(b)])
+  assert.equal(returnComparison(p, unchanged)?.changes.length, 0)
+  apply(p, { op: 'branch', base: 0, name: 'Other' }, editor)
+  const other = p.branches[1]
+  const combined = build([ref(b), ref(other)])
+  assert.equal(returnComparison(p, combined), undefined)
+  apply(p, { op: 'return', candidate: combined.id, reason: 'Explain both' }, owner)
+  apply(
+    p,
+    {
+      op: 'patch',
+      branch: ref(b),
+      item: 'refund',
+      fields: { text: 'Use the new window' },
+      note: 'Change window',
+    },
+    editor,
+  )
+  const next = build([ref(other), ref(b)])
+  const comparison = returnComparison(p, next)!
+  assert.equal(comparison.previous.id, combined.id)
+  assert.equal(comparison.previous.returnRequest, undefined)
+  assert.deepEqual(
+    comparison.changes.map((n) => n.id),
+    ['refund'],
+  )
+  apply(p, { op: 'return', candidate: next.id, reason: 'Again' }, owner)
+  const newest = build([ref(b), ref(other)])
+  assert.equal(newest.revises, next.id)
+  assert.equal(returnComparison(p, next)?.previous.id, combined.id)
+  assert.equal(returnComparison(p, unchanged)?.previous.id, c.id)
+  assert.equal(build([ref(b)]).revises, c.id)
+  assert.equal(p.releases.length, 0)
+})
+
 test('a request from the current release opens a new branch and leaves R1 untouched', () => {
   const { p, c } = initial()
   publish(p, c, owner, uid(), Date.now())

@@ -79,6 +79,24 @@
 .decisionScope p b {
   font-weight: 670;
 }
+.returnComparison .callout p {
+  margin-top: 4px;
+  white-space: pre-wrap;
+}
+.returnComparison > .stack > details > summary {
+  display: grid;
+  grid-template-columns: auto auto 1fr auto;
+  gap: 5px 9px;
+}
+@container (max-width: 510px) {
+  .returnComparison > .stack > details > summary {
+    grid-template-columns: auto auto 1fr;
+  }
+  .returnComparison > .stack > details > summary > small {
+    grid-column: 3;
+    margin: 0;
+  }
+}
 .decisionGrid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(270px, 32%);

@@ -172,11 +172,83 @@ export async function semanticReview(browser: Browser) {
     await click('Сохранить проверку без выпуска')
     await page.locator('.inspection .success').waitFor()
     assert.equal((await call('review', { candidate: rc.id })).semantic.blocked, false)
+    // The owner tries one option and returns the candidate. The agent resumes from versions alone.
+    await page.goto('about:blank')
+    await page.goto(rc.url + '#view=tour')
+    await page
+      .locator('.tourOptions')
+      .getByRole('button', { name: /Привет/ })
+      .click()
+    await click('Попросить изменить')
+    const body = 'Начислять один балл только за первый правильный ответ.'
+    await page.locator('.tourDiscuss textarea').fill(body)
+    const returned = page.waitForResponse((r) => r.url().endsWith('/change'))
+    await click('Вернуть кандидата')
+    assert.ok((await returned).ok())
+    const queue = await call('versions')
+    assert.equal(queue.returnedCandidates.length, 1)
+    assert.deepEqual(queue.returnedCandidates[0].refs, [head])
+    assert.deepEqual(queue.returnedCandidates[0].heads, [head])
+    assert.equal(queue.returnedCandidates[0].item, 'ex')
+    const { candidate } = queue.returnedCandidates[0]
+    const feedback = await call('review', { candidate })
+    assert.equal(feedback.current, false)
+    assert.deepEqual(feedback.returnRequest, { item: 'ex', selection: 'Привет', body })
+    const edit = await action({
+      op: 'save',
+      branch: queue.returnedCandidates[0].heads[0],
+      note: 'Уточнить повторную попытку',
+      items: items
+        .filter((n) => n.id === 's' || n.id === 'screen')
+        .map((n) => ({
+          ...n,
+          text: n.id === 's' ? body : 'Показать +1 за первый успех. При повторе счёт не меняется.',
+        })),
+      remove: [],
+    })
+    const pendingReturn = (await call('versions')).returnedCandidates[0]
+    assert.deepEqual(pendingReturn.refs, [head])
+    assert.deepEqual(pendingReturn.heads, [edit.head])
+    const second = await action({
+      op: 'build',
+      base: 0,
+      branches: [edit.head],
+      name: 'Баллы за первый успех',
+    })
+    assert.deepEqual((await call('versions')).returnedCandidates, [])
+    const next = await call('review', { candidate: second.id, limit: 1, offset: 1 })
+    assert.equal(next.current, true)
+    assert.equal(next.changes.total, items.length)
+    assert.equal(next.sinceReturn.candidate, rc.id)
+    assert.deepEqual(next.sinceReturn.request, feedback.returnRequest)
+    assert.equal(next.sinceReturn.changes.total, 2)
+    assert.equal(next.sinceReturn.changes.items.length, 1)
+    assert.equal(next.semantic.blocked, true)
+    assert.equal(next.semantic.rounds, 0)
+    assert.equal(next.semantic.signoff, undefined)
+    await page.goto(second.url)
+    const comparison = page.locator('.returnComparison')
+    await comparison.getByText(body, { exact: true }).first().waitFor()
+    assert.match(await comparison.innerText(), /Как перевести hola\? · Привет/)
+    assert.equal(await comparison.locator('details').count(), 2)
+    await comparison.locator('summary').first().click()
+    assert.match(
+      await comparison.locator('details[open] .delta.before').innerText(),
+      /получает один балл/,
+    )
+    assert.ok((await comparison.locator('details[open] .delta.after').innerText()).includes(body))
+    await fits('.returnComparison')
+    await comparison.evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' }))
+    await shot('return-phone')
+    await page.setViewportSize({ width: 1360, height: 960 })
+    await fits('.returnComparison')
+    await comparison.evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' }))
+    await shot('return-desktop')
     assert.equal(f.store.read(v.id).releases.length, 0)
     assert.equal(calls, 2)
     assert.deepEqual(errors, [])
     console.log(
-      'OK: daily quotas, MCP to owner review, disclosure, strict mode, manual resolution on mobile',
+      'OK: daily quotas, MCP to owner review, disclosure, strict mode, manual resolution, returned candidate and scoped revision on mobile',
     )
   } catch (e) {
     await shot('semantic-error')

@@ -2,7 +2,7 @@ import { systemText } from './locales/system.ts'
 import { changeKind } from './terms.ts'
 import { msg, locale } from './i18n.ts'
 import { Brief, Expectations, Processes } from './brief.tsx'
-import { reviewBase, summary } from '../src/review.ts'
+import { reviewBase, returnComparison, summary } from '../src/review.ts'
 import { useMemo, useState } from 'react'
 import { largeGraph } from './library.tsx'
 import { RichText } from './text.tsx'
@@ -70,11 +70,19 @@ export function Checks({
     </div>
   )
 }
-export function Changes({ before, after }: { before: Graph; after: Graph }) {
+export function Changes({
+  before,
+  after,
+  focused,
+}: {
+  before: Graph
+  after: Graph
+  focused?: ReturnType<typeof diff>
+}) {
   const [q, search] = useState('')
   const [limit, more] = useState(20)
-  const changes = diff(before, after),
-    paths = impact(before, after)
+  const changes = focused ?? diff(before, after)
+  const paths = focused ? undefined : impact(before, after)
   const filtered = q
     ? changes.filter((c) =>
         [c.id, c.from?.title, c.to?.title].join(' ').toLowerCase().includes(q.toLowerCase()),
@@ -102,7 +110,7 @@ export function Changes({ before, after }: { before: Graph; after: Graph }) {
         <details key={c.id}>
           <summary>
             <Tag kind={(c.to ?? c.from)!.kind} iconOnly />
-            {c.id.length < 16 && <small>{c.id}</small>}
+            {!focused && c.id.length < 16 && <small>{c.id}</small>}
             {(c.to ?? c.from)!.title}
             <small>{changeKind(c.kind)}</small>
           </summary>
@@ -161,23 +169,55 @@ export function Changes({ before, after }: { before: Graph; after: Graph }) {
           {msg('Show more · remaining')} {filtered.length - limit}
         </button>
       )}
-      {(['before', 'after'] as const).map(
-        (key, i) =>
-          paths[key].length > 0 && (
-            <details className="callout stack paths" key={key} open={paths[key].length < 12}>
-              <summary>
-                {i ? msg('Dependencies in the new version') : msg('Dependencies in the base')} ·{' '}
-                {paths[key].length}
-              </summary>
-              {paths[key].map((p) => (
-                <small key={p.join('/')}>
-                  {p.map((k) => (i ? after : before).find((n) => n.id === k)?.title).join(' → ')}
-                </small>
-              ))}
-            </details>
-          ),
-      )}
+      {paths &&
+        (['before', 'after'] as const).map(
+          (key, i) =>
+            paths[key].length > 0 && (
+              <details className="callout stack paths" key={key} open={paths[key].length < 12}>
+                <summary>
+                  {i ? msg('Dependencies in the new version') : msg('Dependencies in the base')} ·{' '}
+                  {paths[key].length}
+                </summary>
+                {paths[key].map((p) => (
+                  <small key={p.join('/')}>
+                    {p.map((k) => (i ? after : before).find((n) => n.id === k)?.title).join(' → ')}
+                  </small>
+                ))}
+              </details>
+            ),
+        )}
     </div>
+  )
+}
+
+function ReturnComparison({ p, c }: { p: Project; c: Candidate }) {
+  const comparison = useMemo(() => returnComparison(p, c), [p, c])
+  if (!comparison) return null
+  const { previous, changes } = comparison
+  const request = previous.returnRequest
+  const title = request && previous.graph.find((n) => n.id === request.item)?.title
+  return (
+    <section className="returnComparison stack">
+      <h2>
+        {msg('Changes since the return of RC-')}
+        {previous.num}
+      </h2>
+      <div className="callout">
+        <small>
+          {msg('Owner feedback')}
+          {title && ' · ' + title}
+          {request?.selection && ' · ' + request.selection}
+        </small>
+        <p>{request?.body ?? previous.rejection}</p>
+      </div>
+      {changes.length ? (
+        <Changes key={c.id} before={previous.graph} after={c.graph} focused={changes} />
+      ) : (
+        <p className="notice warning">
+          {msg('The requirements are unchanged. Check the owner’s feedback before deciding.')}
+        </p>
+      )}
+    </section>
   )
 }
 
@@ -452,6 +492,7 @@ export function Report({
           </p>
         </div>
       </section>
+      {c.revises && <ReturnComparison p={p} c={c} />}
       {preview && (
         <div className="callout stack">
           <p>{msg('This is a public repository example. Nothing has been saved to your workspace.')}</p>

@@ -44,6 +44,12 @@ An owner can ask a nonblocking question in the current version. The project stor
 
 Agents can find those branches in `versions.changeRequests`. Preserve the owner's request and refine the specification there. Only the owner can answer the blocking question on the website. Public examples and viewer access are read-only. Older versions remain available for reference.
 
+### Review a correction
+
+For a returned candidate, check `versions.returnedCandidates` and read `review` for its ID. `refs` identifies the reviewed revisions and `heads` gives the latest editable revisions. Read `returnRequest` for the item, selected option or input, and feedback. Direct returns have a plain `returned` reason.
+
+A new candidate built on the same release from the same set of branches shows the owner's feedback and the changes since the last returned candidate. `review.sinceReturn` exposes this comparison. The original release comparison stays available. No difference means the requirements have not changed. Check the result with the owner even when there are changes. Only the owner can approve the full candidate.
+
 ## Languages
 
 The interface uses an explicit supported `lang` parameter, a saved browser preference, then the browser language, with English as fallback. The sidebar switches the language on this browser. The project owner sets the language for new material at creation or in Settings. Existing installations without this field retain Russian for earlier projects. The choice is available as `versions.language` and informs model prompts for drafting and image descriptions. It never translates previously authored content or rewrites snapshots.

@@ -10,6 +10,12 @@ export function reviewBase(p: Project, c: Pick<Candidate, 'refs' | 'base'>) {
   }
   return { graph: releaseGraph(p, c.base), imported: false }
 }
+export function returnComparison(p: Project, c: Candidate) {
+  if (!c.revises) return
+  const previous = find(p.candidates, c.revises)
+  return { previous, changes: diff(previous.graph, c.graph) }
+}
+
 export function summary(before: Graph, after: Graph) {
   const changes = diff(before, after)
   const counts = { added: 0, removed: 0, modified: 0 }

@@ -74,6 +74,8 @@ export type Candidate = Reviewable & {
   time: number
   stale: boolean
   rejection?: string
+  returnRequest?: Pick<Discussion, 'item' | 'selection' | 'body'>
+  revises?: string
   published?: number
   review: number
 }
@@ -355,8 +357,11 @@ export function apply(p: Project, x: Action, a: Agent): string {
     }
     // Reuse the normal return and blocking question gates. Never edit a release.
     const comment = x.selection ? x.selection + ' · ' + x.body : x.body
-    if (at.type === 'candidate')
-      return apply(p, { op: 'return', candidate: at.id, reason: item.id + ' · ' + comment }, a)
+    if (at.type === 'candidate') {
+      const result = apply(p, { op: 'return', candidate: at.id, reason: item.id + ' · ' + comment }, a)
+      candidate!.returnRequest = { item: item.id, selection: x.selection, body: x.body }
+      return result
+    }
     const target =
       branch ??
       find(
@@ -415,6 +420,15 @@ export function apply(p: Project, x: Action, a: Agent): string {
       stale: false,
       review: 1,
     }
+    // Pin the earlier snapshot now. Later returns must never change a historical report.
+    const returned = p.candidates.findLast(
+      (prev) =>
+        prev.rejection &&
+        prev.base === base &&
+        prev.refs.length === c.refs.length &&
+        prev.refs.every((r) => c.refs.some((n) => n.id === r.id && n.rev >= r.rev)),
+    )
+    if (returned) c.revises = returned.id
     if (p.strict) c.strict = true
     // Never transfer evidence across a merge or a change to the reviewed revision.
     const source = head(branches[0])
