@@ -36,6 +36,19 @@ test('R1 Git view and authored scenes refer to the immutable snapshot', () => {
   )
   assert.ok(scenes[2].planned)
 })
+test('R2 preserves the published review copy and starts with three sourced choices', () => {
+  const r = readArtifact('spec/approved/R2.json')
+  assert.equal(readFileSync('spec/approved/R2.md', 'utf8'), releaseDocument(r))
+  const first = scenarios(r.graph).slice(0, 3)
+  assert.deepEqual(
+    first.map((s) => [s.item.id, s.options.map((o) => o.source.id)]),
+    [
+      ['TOUR1', ['TR1', 'TR1']],
+      ['TOUR2', ['TR1', 'TR1', 'TR1']],
+      ['TOUR3', ['TR2', 'TR2']],
+    ],
+  )
+})
 test('interface preferences, authored content and project language are independent', () => {
   assert.equal(resolveLocale(null, null, 'de-DE'), 'en')
   assert.equal(resolveLocale(null, null, 'ru-RU'), 'ru')
