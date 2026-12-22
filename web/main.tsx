@@ -1289,7 +1289,13 @@ function App() {
             )}
             {page === 'delivery' && work && (
               <Suspense fallback={<p>{msg('Please wait…')}</p>}>
-                <Delivery key={p.id} work={work} me={me} settings={() => go('settings')} />
+                <Delivery
+                  key={p.id}
+                  work={work}
+                  me={me}
+                  settings={() => go('settings')}
+                  onSnapshot={setWork}
+                />
               </Suspense>
             )}
             {page === 'releases' && (

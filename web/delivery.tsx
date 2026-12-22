@@ -14,7 +14,8 @@ import {
   Terminal,
 } from 'lucide-react'
 import { msg, type Message } from './i18n.ts'
-import { api, when, type Workspace, type Me } from './api.ts'
+import { api, when, workspace, type Workspace, type Me } from './api.ts'
+import { RichText } from './text.tsx'
 import { Dialog } from './ui.tsx'
 import { uid } from '../src/graph.ts'
 import type { Status } from '../src/delivery/control.ts'
@@ -363,6 +364,59 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
     </section>
   )
 }
+function Uncovered({ p, plan }: { p: Workspace['p']; plan: NonNullable<Status['plan']> }) {
+  const [q, search] = useState(''),
+    [count, show] = useState(10),
+    [selected, pick] = useState('')
+  const examples = new Set(plan.uncovered)
+  const list =
+    p.candidates
+      .find((c) => c.id === plan.candidate)
+      ?.graph.filter(
+        (n) =>
+          examples.has(n.id) &&
+          [n.title, n.id, n.text].join(' ').toLowerCase().includes(q.trim().toLowerCase()),
+      ) ?? []
+  return (
+    <details className="manualEvidence">
+      <summary>
+        {msg('Examples outside the browser check')} · {plan.uncovered.length}
+      </summary>
+      <p>
+        {msg(
+          'Read these examples separately. Add explicit choices, numeric samples or table assertions to a draft for automatic checks.',
+        )}
+      </p>
+      <input
+        aria-label={msg('Find an example')}
+        placeholder={msg('Find an example')}
+        value={q}
+        onChange={(e) => {
+          search(e.target.value)
+          show(10)
+        }}
+      />
+      {list.slice(0, count).map((n) => (
+        <article key={n.id}>
+          <button
+            className="textBtn"
+            aria-expanded={selected === n.id}
+            onClick={() => pick(n.id === selected ? '' : n.id)}
+          >
+            <b>{n.id}</b> · {n.title}
+          </button>
+          {selected === n.id && <RichText text={n.text} />}
+        </article>
+      ))}
+      {!list.length && <small>{msg('No matching examples')}</small>}
+      {count < list.length && (
+        <button className="btn" onClick={() => show(count + 10)}>
+          {msg('Show more · remaining')} {list.length - count}
+        </button>
+      )}
+    </details>
+  )
+}
 function Order({ data, work, ask }: { data: Status; work: Workspace; ask: Ask }) {
   const plan = data.plan!
   const { jobs, run } = data
@@ -470,6 +524,7 @@ function Order({ data, work, ask }: { data: Status; work: Workspace; ask: Ask })
           </details>
         )}
       </section>
+      {plan.uncovered.length > 0 && <Uncovered p={work.p} plan={plan} />}
       {run?.state === 'verified' && jobs?.at(-1)?.images && (
         <section className="panel stack proof">
           <div className="spread">
@@ -560,11 +615,7 @@ function Order({ data, work, ask }: { data: Status; work: Workspace; ask: Ask })
             </details>
           )
         })}
-        {plan.uncovered.length > 0 && (
-          <small>
-            {msg('Examples without a testable outcome')} · {plan.uncovered.length}
-          </small>
-        )}
+
         {jobs?.map((j) =>
           j.finding && j.id === 'verify' ? (
             <p className="notice warning" key={j.id}>
@@ -726,8 +777,10 @@ export default function Delivery({
   me,
   settings,
   onlyRunners = false,
+  onSnapshot,
 }: {
   onlyRunners?: boolean
+  onSnapshot?: (next: Workspace) => void
   work: Workspace
   me: Me
   settings: () => void
@@ -735,20 +788,30 @@ export default function Delivery({
   const [data, update] = useState<Status>(),
     [pending, ask] = useState<Request>(),
     [error, problem] = useState('')
-  const path = 'projects/' + work.p.id + '/delivery'
+  const base = 'projects/' + work.p.id
+  const latest = work.p.releases.at(-1)?.candidate
+  const path = base + '/delivery'
   const request = useRef(0)
   const load = useCallback(async () => {
     const current = ++request.current
     try {
       const next = await api<Status>(path)
-      if (current === request.current) {
-        update(next)
-        problem('')
+      if (current !== request.current) return
+      // An owner may have published in another session. Only fetch the full
+      // snapshot on a version change, never on ordinary runner heartbeats.
+      if (onSnapshot && next.plan && next.plan.candidate !== latest) {
+        const refreshed = await workspace(base)
+        if (current !== request.current) return
+        ask(undefined)
+        onSnapshot(refreshed)
+        if (refreshed.p.releases.at(-1)?.candidate !== next.plan.candidate) return
       }
+      update(next)
+      problem('')
     } catch (e) {
       if (current === request.current) problem((e as Error).message)
     }
-  }, [path])
+  }, [path, base, latest, onSnapshot])
   useEffect(() => {
     void load()
     const timer = setInterval(() => {
@@ -774,7 +837,7 @@ export default function Delivery({
           {error}
         </p>
       )}
-      {data && (
+      {data && (onlyRunners || data.plan?.candidate === latest) && (
         <>
           {onlyRunners ? null : !data.plan ? (
             <section className="callout stack">

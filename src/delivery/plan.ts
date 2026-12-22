@@ -16,6 +16,7 @@ export type Case = {
   label: string
   expected: string
   source: string
+  sample?: string
 }
 export const protocol = 1
 
@@ -23,7 +24,7 @@ export const protocol = 1
 export function acceptance(graph: Graph) {
   const checks: Case[] = []
   for (const s of scenarios(graph)) {
-    const add = (label: string, expected: string, source: string) =>
+    const add = (label: string, expected: string, source: string, sample?: string) =>
       checks.push({
         key: 'case-' + (checks.length + 1),
         item: s.item.id,
@@ -31,10 +32,11 @@ export function acceptance(graph: Graph) {
         label,
         expected,
         source,
+        ...(sample ? { sample } : {}),
       })
     if (s.kind === 'number') {
       for (const sample of s.samples ?? [])
-        add(sample.input + ' ' + s.item.table!.unit, sample.expected, s.item.id)
+        add(sample.input + ' ' + s.item.table!.unit, sample.expected, s.item.id, sample.example)
     }
     if (s.kind === 'choice' || s.kind === 'table') {
       for (const option of s.options)
@@ -61,6 +63,7 @@ export function releasePlan(p: Project, release = p.releases.length, verified?: 
   const changes = delta(releaseGraph(p, release - 1), graph)
   const difference = verified === undefined ? undefined : delta(releaseGraph(p, verified), graph)
   const checks = acceptance(graph)
+  const exercised = new Set(checks.map((c) => c.sample ?? c.item))
   const tasks: Task[] = []
   const ru = (p.language ?? 'ru') === 'ru'
   const groups = graph.some((n) => n.kind === 'domain' || n.context)
@@ -94,7 +97,7 @@ export function releasePlan(p: Project, release = p.releases.length, verified?: 
     id: 'verify',
     phase: 'verify',
     requires: ['build'],
-    items: [...new Set(checks.flatMap((c) => [c.item, c.source]))],
+    items: [...new Set(checks.flatMap((c) => [c.sample ?? c.item, c.source]))],
   })
   const facts = {
     version: protocol,
@@ -123,9 +126,7 @@ export function releasePlan(p: Project, release = p.releases.length, verified?: 
     checks,
     total: graph.length,
     cross,
-    uncovered: graph
-      .filter((n) => n.kind === 'example' && !n.sample && !n.choices && !n.assertions)
-      .map((n) => n.id),
+    uncovered: graph.filter((n) => n.kind === 'example' && !exercised.has(n.id)).map((n) => n.id),
   }
   validatePlan(graph, tasks, checks)
   return plan
@@ -171,7 +172,7 @@ export function validatePlan(graph: Graph, tasks: Task[], checks: Case[]) {
   ensure(
     covered.size === items.size &&
       new Set(build.items).size === items.size &&
-      checks.every((c) => verify.items.includes(c.item) && verify.items.includes(c.source)),
+      checks.every((c) => verify.items.includes(c.sample ?? c.item) && verify.items.includes(c.source)),
     'Не все требования покрыты',
   )
 }

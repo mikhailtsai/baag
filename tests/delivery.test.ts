@@ -69,6 +69,21 @@ test('R3 dry plan covers every item exactly once, rejects cycles and retains the
   tasks[0].items.pop()
   assert.throws(() => validatePlan(p.candidates[0].graph, tasks, plan.checks))
 })
+test('each numeric check references the example and rule used to verify it', () => {
+  const p = project()
+  const plan = releasePlan(p)
+  const samples = p.candidates[0].graph.filter((n) => n.sample)
+  assert.ok(samples.length > 1)
+  for (const example of samples) {
+    const c = plan.checks.find((c) => c.sample === example.id)
+    assert.equal(c?.source, example.sample!.rule)
+    assert.equal(c?.expected, example.sample!.expected)
+    assert.ok(!plan.uncovered.includes(example.id))
+    assert.ok(plan.tasks.at(-1)?.items.includes(example.id))
+  }
+  plan.tasks.at(-1)!.items = plan.tasks.at(-1)!.items.filter((id) => id !== samples[0].id)
+  assert.throws(() => validatePlan(p.candidates[0].graph, plan.tasks, plan.checks))
+})
 test('owner authorization, expiry, origin and signature bind a runner to one project and one session', (t) => {
   const f = fixture()
   t.after(() => f.store.db.close())

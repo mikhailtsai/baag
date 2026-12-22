@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import type { Browser } from 'playwright-core'
+import { readArtifact } from '../scripts/artifact.ts'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { fixture } from './fixture.ts'
 import { uid } from '../src/graph.ts'
 import { studio } from '../src/studio.ts'
@@ -109,6 +112,69 @@ export async function deliveryBrowser(browser: Browser) {
         selector,
       )
     await shot('implementation-phone')
+    const { graph } = readArtifact('spec/approved/R3.json')
+    const second = await post('projects', { name: 'BAAG', graph, language: 'ru' })
+    const baag = f.store.read(second.id)
+    apply(
+      baag,
+      { op: 'build', base: 0, name: 'Coverage rehearsal', branches: [ref(baag.branches[0])] },
+      actor,
+    )
+    publish(baag, baag.candidates[0], actor, uid(), Date.now())
+    f.store.save(baag)
+    await page.goto(f.origin + '/?project=' + baag.id + '&view=delivery&lang=ru')
+    await page.locator('.manualEvidence summary').click()
+    assert.match(await page.locator('.manualEvidence summary').innerText(), /66/)
+    await page.getByLabel('Найти пример').fill('AC28')
+    await page.locator('.manualEvidence article button').click()
+    await page
+      .locator('.manualEvidence article')
+      .getByText('Ожидаемый результат', { exact: true })
+      .waitFor()
+    await page
+      .locator('.manualEvidence')
+      .evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' }))
+    assert.ok(await page.locator('.delivery').evaluate((e) => e.scrollWidth <= e.clientWidth + 1))
+    await shot('coverage-phone')
+    const { token } = await post('projects/' + baag.id + '/connect', { op: 'key', scope: 'read' })
+    const client = new Client({ name: 'Coverage', version: '1' })
+    try {
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(f.origin + '/mcp'), {
+          requestInit: { headers: { authorization: 'Bearer ' + token } },
+        }),
+      )
+      const result = await client.callTool({ name: 'delivery', arguments: { offset: 2, limit: 2 } })
+      assert.ok(!result.isError)
+      const report = JSON.parse((result.content as { text: string }[])[0].text)
+      assert.equal(report.checks.total, 19)
+      assert.equal(report.uncovered.total, 66)
+      assert.equal(report.uncovered.items.length, 2)
+      assert.deepEqual(report.uncovered.items[0].read, { item: report.uncovered.items[0].id, release: 1 })
+      assert.equal(report.run, undefined)
+      assert.equal(report.production, 'unknown')
+    } finally {
+      await client.close()
+    }
+
+    // Simulate a publication by a different session while the operator is monitoring delivery.
+    const newer = f.store.read(baag.id)
+    const title = 'Обновлённая проверка запоздалого ответа'
+    apply(newer, { op: 'branch', name: 'Next', base: 1 }, actor)
+    const branch = newer.branches.at(-1)!
+    apply(
+      newer,
+      { op: 'patch', branch: ref(branch), item: 'AC28', fields: { title }, note: 'Clarify' },
+      actor,
+    )
+    apply(newer, { op: 'build', base: 1, name: 'Next', branches: [ref(branch)] }, actor)
+    publish(newer, newer.candidates.at(-1)!, actor, uid(), Date.now())
+    f.store.save(newer)
+    await page.locator('.delivery').getByRole('button', { name: 'Обновить', exact: true }).click()
+    await page.locator('.buildIntro').getByText('R2 · BAAG', { exact: true }).waitFor()
+    await page.locator('.manualEvidence summary').click()
+    await page.getByLabel('Найти пример').fill('AC28')
+    await page.locator('.manualEvidence article button').filter({ hasText: title }).waitFor()
     assert.deepEqual(errors, [])
     console.log('OK: linked runners, signed work, browser evidence, plain-text download and bilingual UI')
   } catch (e) {

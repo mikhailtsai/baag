@@ -1,4 +1,9 @@
 export default {
+  'Examples outside the browser check': 'Примеры вне браузерной проверки',
+  'Read these examples separately. Add explicit choices, numeric samples or table assertions to a draft for automatic checks.':
+    'Эти примеры требуют отдельной проверки. Для автоматической проверки добавьте в черновик варианты выбора, числовые примеры или ожидания для ячеек таблицы.',
+  'Find an example': 'Найти пример',
+  'No matching examples': 'Подходящих примеров нет',
   'Pairing requested': 'Запрос на подключение',
   'Pairing rejected': 'Ошибка сопряжения',
   'Task offered': 'Задача предложена',
@@ -50,7 +55,6 @@ export default {
   'Test scenarios at two screen widths': 'Проверить сценарии на двух ширинах экрана',
   'Prepare requirements': 'Подготовить требования',
   'Depends on': 'Предыдущие шаги',
-  'Examples without a testable outcome': 'Примеров без проверяемого результата',
   'This profile requires 1–128 test cases. Add a choice and its expected result to an example, or review the scope.':
     'Для этого профиля нужно от 1 до 128 проверочных случаев. Задайте в примере варианты действий с результатами или уточните объём.',
   'Local build': 'Локальная сборка',

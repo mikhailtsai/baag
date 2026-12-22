@@ -133,6 +133,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
     ({ offset, limit }) => {
       const p = store.read(access().project)
       const { plan, run, jobs, capacity } = store.tx(() => deliveryStatus(store, p, false, Date.now()))
+      const nodes = new Map(releaseGraph(p).map((n) => [n.id, n]))
       const page = <T>(items: T[]) => ({
         total: items.length,
         items: items.slice(offset, offset + limit),
@@ -159,7 +160,16 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
               job: jobs?.[i],
             })),
           ),
-          checks: page(plan.checks.map(({ key, item, title }) => ({ key, item, title }))),
+          checks: page(plan.checks),
+          uncovered: page(
+            plan.uncovered.map((id) => ({
+              id,
+              title: nodes.get(id)?.title,
+              read: { item: id, release: plan.release },
+            })),
+          ),
+          guidance:
+            'Uncovered examples need separate evidence. Read the pinned example and preserve its intent. Never infer a passing result from prose.',
           url: origin + '/?project=' + p.id + '&view=delivery',
         }),
       })

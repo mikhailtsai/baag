@@ -200,3 +200,25 @@
 .deliveryEvents b {
   font-size: 13px;
 }
+.manualEvidence {
+  background: #fffbf3;
+  border-color: #f2dfbd;
+  padding: 15px 18px;
+}
+.manualEvidence > summary {
+  color: #805014;
+}
+.manualEvidence .textBtn {
+  color: #543e21;
+  text-align: left;
+  display: block;
+  white-space: normal;
+}
+.manualEvidence article {
+  min-width: 0;
+  padding: 8px;
+  border-top: 1px solid #f2dfbd;
+}
+.manualEvidence article > div {
+  padding: 10px 0;
+}

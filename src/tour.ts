@@ -16,7 +16,7 @@ export type Scene = {
   title: string
   prompt: string
   options: Option[]
-  samples?: { input: number; expected: string }[]
+  samples?: { input: number; expected: string; example: string }[]
 }
 
 // Only explicit rules and addresses produce calculated answers. A path through
@@ -42,7 +42,7 @@ export function scenarios(graph: Graph): Scene[] {
         n.kind === 'example' &&
         n.sample?.rule === item.id &&
         n.links.some((l) => l.type === 'tests' && l.to === item.id)
-          ? [n.sample]
+          ? [{ ...n.sample, example: n.id }]
           : [],
       )
       scenes.push({ kind: 'number', item, title: item.title, prompt: item.text, options: [], samples })
