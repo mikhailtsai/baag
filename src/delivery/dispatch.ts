@@ -1,0 +1,169 @@
+import { uid, ensure } from '../graph.ts'
+import type { Plan, Task, Harness, Engine } from './plan.ts'
+
+export const offerMs = 15_000,
+  offlineMs = 45_000,
+  leaseMs = 60_000,
+  maxWorkMs = 600_000
+export const failures = ['tool', 'invalid', 'timeout', 'lost', 'test', 'cleanup', 'interrupted'] as const
+export type Failure = (typeof failures)[number]
+export type Profile = { name: string; harness: Harness; machine: string; version: string; model?: string }
+export type Runner = Profile & {
+  id: string
+  key: string
+  phase: 'pending' | 'ready' | 'draining' | 'revoked'
+  expires: number
+  codeHash?: string
+  attempts: number
+  session: string
+  seen: number
+  probed: number
+  used: number
+}
+export type Lease = {
+  id: string
+  runner: string
+  session: string
+  machine: string
+  generation: number
+  expires: number
+  started?: number
+  issued: number
+}
+export type Finding = {
+  key: string
+  width: 390 | 1280
+  reason: 'initial' | 'action' | 'outcome' | 'layout'
+}
+export type Job = {
+  id: string
+  attempts: number
+  generation: number
+  lease?: Lease
+  result?: { runner: string; digest: string; time: number; images?: boolean }
+  failure?: Failure
+  finding?: Finding
+  previous?: string
+  failedRunner?: string
+  retryAt?: number
+  held?: boolean
+}
+export type Run = {
+  id: string
+  plan: Plan
+  engine: Engine
+  jobs: Job[]
+  state: 'running' | 'paused' | 'cancelled' | 'verified' | 'superseded'
+  started: number
+  changed: number
+  owner: string
+  revision: number
+  maxStarts: number
+  assigned: string[]
+}
+export const required = (t: Task, engine: Engine): Harness => (t.phase === 'verify' ? 'browser' : engine)
+export const alive = (runner: Runner, now: number) =>
+  runner.seen > 0 && runner.seen <= now && now < runner.seen + offlineMs
+export function accepting(runner: Runner, now: number) {
+  return runner.phase === 'ready' && alive(runner, now) && now < runner.probed + 86400000
+}
+export function availability(
+  harness: Harness,
+  fleet: Runner[],
+  busy: Set<string>,
+  now: number,
+  assigned?: string[],
+) {
+  const known = fleet.filter(
+    (r) =>
+      r.harness === harness &&
+      r.phase !== 'pending' &&
+      r.phase !== 'revoked' &&
+      (!assigned || assigned.includes(r.id)),
+  )
+  const capable = known.filter((r) => accepting(r, now))
+  const free = capable
+    .filter((r) => !busy.has(r.machine))
+    .sort((a, b) => a.used - b.used || a.id.localeCompare(b.id))
+  return {
+    count: known.length,
+    online: capable.length,
+    free: free.length,
+    first: free[0]?.id,
+    status: !known.length
+      ? ('missing' as const)
+      : !capable.length
+        ? ('offline' as const)
+        : !free.length
+          ? ('busy' as const)
+          : ('ready' as const),
+  }
+}
+export function matches(
+  lease: Lease,
+  runner: Pick<Runner, 'id' | 'machine' | 'session' | 'phase'>,
+  id: string,
+  now: number,
+) {
+  return (
+    lease.id === id &&
+    runner.id === lease.runner &&
+    runner.machine === lease.machine &&
+    runner.session === lease.session &&
+    runner.phase !== 'revoked' &&
+    runner.phase !== 'pending' &&
+    now >= lease.issued &&
+    now < lease.expires
+  )
+}
+export function offer(job: Job, runner: Runner, now: number) {
+  ensure(
+    !job.lease && !job.result && job.attempts < 3 && accepting(runner, now),
+    'Работа недоступна',
+    409,
+  )
+  job.lease = {
+    id: uid(),
+    generation: ++job.generation,
+    runner: runner.id,
+    session: runner.session,
+    machine: runner.machine,
+    issued: now,
+    expires: now + offerMs,
+  }
+  runner.used = now
+  return job.lease
+}
+export function begin(job: Job, now: number) {
+  const l = job.lease
+  ensure(l && now < l.expires, 'Предложение истекло', 409)
+  if (l.started === undefined) {
+    job.attempts++
+    l.started = now
+    l.expires = now + leaseMs
+  }
+}
+export function fail(job: Job, reason: Failure, now: number) {
+  if (job.lease?.started !== undefined) {
+    job.failedRunner = job.lease.runner
+    job.held = job.failure === reason || job.attempts >= 3 || reason === 'cleanup'
+    job.failure = reason
+    job.retryAt = now + (job.attempts === 1 ? 30000 : 120000)
+  }
+  delete job.lease
+}
+export function blockers(run: Run, job: Job, task: Task, now: number) {
+  if (job.result) return 'done'
+  if (job.lease) return job.lease.started === undefined ? 'offered' : 'working'
+  if (run.state !== 'running') return run.state
+  if (run.jobs.some((j) => j.held)) return 'stopped'
+  if (!task.requires.every((id) => run.jobs.some((j) => j.id === id && j.result))) return 'waiting'
+  if (job.attempts && run.maxStarts === run.jobs.length) return 'limit'
+  if (job.retryAt && job.retryAt > now) return 'backoff'
+  if (
+    run.jobs.reduce((n, j) => n + j.attempts + Number(!!j.lease && j.lease.started === undefined), 0) >=
+    run.maxStarts
+  )
+    return 'limit'
+  return 'queued'
+}

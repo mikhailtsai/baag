@@ -3,6 +3,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { identity as workerIdentity, connect, pairing } from '../src/runner/client.ts'
+import { hash } from '../src/store.ts'
 import { fixture } from './fixture.ts'
 import { studio } from '../src/studio.ts'
 import { uid } from '../src/graph.ts'
@@ -78,6 +80,62 @@ test('WebAuthn required if password confirmation is off', async (t) => {
   const { owner, url, identity } = await setup(f)
   await owner(url + 'confirm', identity, 403)
 })
+test('pairing and execution require distinct owner proofs bound to all launch parameters', async (t) => {
+  const f = await fixture()
+  t.after(f.close)
+  const { owner, url, id, password, identity } = await setup(f)
+  const releaseProof = await owner(url + 'confirm', identity)
+  const creds = workerIdentity()
+  const channel = connect(f.origin, id, creds)
+  const profile = { machine: uid(), version: '1', harness: 'local' as const, name: 'Example' }
+  await channel(pairing(creds, profile))
+  const request = { intent: uid(), cmd: { op: 'admit', runner: hash(creds.key), code: creds.code } }
+  const editor = browser(f.origin)
+  const { token } = await owner(url + 'connect', { op: 'invite', name: 'author', role: 'editor' })
+  await editor('login', { name: 'author', password: uid(), invite: token })
+  const visible = await editor(url + 'delivery')
+  assert.deepEqual(visible.runners, [])
+  await editor(url + 'delivery/confirm', request, 403)
+  await owner(url + 'delivery', { ...request, code: releaseProof.code, password }, 403)
+  const signed = await owner(url + 'delivery/confirm', request)
+  await owner(url + 'delivery', { ...request, code: signed.code, password: 'incorrect-password' }, 403)
+  await owner(url + 'delivery', { ...request, code: signed.code, password })
+  await owner(url + 'delivery', { ...request, code: signed.code, password })
+  assert.equal((await channel({ op: 'poll', profile })).status, 'idle')
+  await owner(url + 'publish', { ...identity, code: releaseProof.code, password })
+  const snapshot = await owner(url + 'delivery')
+  assert.equal(snapshot.plan.release, 1)
+  assert.equal(snapshot.run, undefined)
+  const intent = uid()
+  const cmd = {
+    op: 'launch',
+    engine: 'local',
+    assigned: [request.cmd.runner],
+    plan: snapshot.plan.id,
+    maxStarts: snapshot.plan.tasks.length,
+    consent: true,
+  }
+  const { code } = await owner(url + 'delivery/confirm', { intent, cmd })
+  await owner(
+    url + 'delivery',
+    { intent, cmd: { ...cmd, maxStarts: cmd.maxStarts * 3 }, code, password },
+    403,
+  )
+  await owner(url + 'delivery', { intent, cmd: { ...cmd, engine: 'pi' }, code, password }, 403)
+  await owner(url + 'delivery', { intent, cmd, code, password }, 403, {
+    authorization: 'Bearer synthetic-only',
+  })
+  const result = await owner(url + 'delivery', { intent, cmd, code, password })
+  assert.deepEqual(await owner(url + 'delivery', { intent, cmd, code, password }), result)
+  const read = await editor(url + 'delivery')
+  assert.deepEqual(read.run.assigned, [])
+  assert.equal(read.run.state, 'running')
+  await editor(url + 'delivery/1/output', undefined, 403)
+  await owner(url + 'delivery/1/output', undefined, 409)
+  await owner(url + 'delivery/1/frame/390', undefined, 404)
+  assert.equal(f.store.read(id).releases[0].mode, 'spec')
+  assert.equal((await channel({ op: 'poll', profile })).status, 'offer')
+})
 test('recheck invalidates a proof, a later edit invalidates the candidate', async (t) => {
   const f = await fixture()
   t.after(f.close)
@@ -130,8 +188,8 @@ test('MCP reads only released by default, allows explicit drafts, never approves
     assert.deepEqual(
       list.tools.map((i) => i.name).sort(),
       scope === 'read'
-        ? ['read_spec', 'review', 'versions']
-        : ['prepare', 'read_spec', 'review', 'versions'],
+        ? ['delivery', 'read_spec', 'review', 'versions']
+        : ['delivery', 'prepare', 'read_spec', 'review', 'versions'],
     )
     async function call(name: string, args: Record<string, unknown> = {}) {
       const result = await c.callTool({ name, arguments: args })
@@ -141,6 +199,10 @@ test('MCP reads only released by default, allows explicit drafts, never approves
     assert.equal((await call('read_spec')).release, null)
     assert.equal((await call('read_spec', { branch: branch.id })).graph.length, 10)
     assert.equal((await call('versions')).id, id)
+    const delivery = await call('delivery')
+    assert.equal(delivery.release, 0)
+    assert.equal(delivery.run, undefined)
+    assert.equal(delivery.runners, undefined)
     if (scope === 'write') {
       const link = await call('prepare', { change: cmd, intent: uid() })
       assert.equal(link.url, f.origin + '/?project=' + id + '&candidate=' + link.id)

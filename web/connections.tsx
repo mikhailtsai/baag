@@ -370,9 +370,14 @@ function Mcp({ me, work, busy, run, reload }: Common) {
   )
 }
 
-export function Connections(props: Common & { settings: () => void }) {
+export function Connections(props: Common & { settings: () => void; runners: React.ReactNode }) {
   const [tab, pick] = useState(() =>
-    props.work.role === 'owner' && new URLSearchParams(location.search).get('setup') === 'models' ? 1 : 0,
+    props.work.role !== 'owner'
+      ? 0
+      : Math.max(
+          0,
+          ['mcp', 'models', 'runners'].indexOf(new URLSearchParams(location.search).get('setup') ?? ''),
+        ),
   )
   const owner = props.work.role === 'owner'
   return (
@@ -387,7 +392,7 @@ export function Connections(props: Common & { settings: () => void }) {
                 onClick={() => {
                   pick(i)
                   const u = new URL(location.href)
-                  u.searchParams.set('setup', i === 1 ? 'models' : 'mcp')
+                  u.searchParams.set('setup', ['mcp', 'models', 'runners'][i])
                   history.replaceState(null, '', u)
                 }}
               >
@@ -399,24 +404,7 @@ export function Connections(props: Common & { settings: () => void }) {
       </div>
       {(!tab || !owner) && <Mcp {...props} />}
       {owner && tab === 1 && <Models {...props} key={props.work.policy?.revision} />}
-      {owner && tab === 2 && (
-        <section className="panel stack">
-          <div className="spread wrap">
-            <h3>{msg('Task runners')}</h3>
-            <span className="pill">{msg('In development')}</span>
-          </div>
-          <p>
-            {msg(
-              'This installation only releases specifications. Connecting machines, transferring keys, and running tasks are unavailable.',
-            )}{' '}
-          </p>
-          <p>
-            {msg(
-              'The owner will link a machine to the project, verify its capabilities, and restrict environments. The orchestrator will show unmet requirements before assigning work.',
-            )}{' '}
-          </p>
-        </section>
-      )}
+      {owner && tab === 2 && props.runners}
       {owner && (
         <div className="connectionStatus">
           <ShieldCheck />

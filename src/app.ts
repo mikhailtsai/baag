@@ -34,6 +34,9 @@ import {
   setPolicy,
   policy,
 } from './integrations.ts'
+import { control, readRun, reconcile, status as deliveryStatus } from './delivery/control.ts'
+import { ownerCommand } from './delivery/protocol.ts'
+import { artifact, frame, receive } from './delivery/worker-api.ts'
 import { mcp } from './mcp.ts'
 
 const loginName = z
@@ -250,6 +253,150 @@ export function createApp(store: Store, origin: string, localPassword = false) {
         : {},
     })
   })
+  app.post('/api/runner', (req, res) => {
+    if (req.body?.message?.op === 'join') limit('pair')
+    res.json(receive(store, origin, req.body))
+  })
+  app.get('/api/projects/:project/delivery', (req, res) => {
+    const { pid, a } = access(req)
+    res.json(store.tx(() => deliveryStatus(store, store.read(pid), a.role === 'owner', Date.now())))
+  })
+  type UserSession = ReturnType<typeof requireUser>
+  async function confirmationOptions(u: UserSession) {
+    const key = credential(store.user(u.id))
+    ensure(key || localPassword, 'Зарегистрируйте ключ в настройках', 403)
+    const options = key
+      ? await generateAuthenticationOptions({
+          rpID,
+          userVerification: 'required',
+          allowCredentials: [{ id: key.id, transports: key.transports }],
+          timeout: 300000,
+        })
+      : undefined
+    return options
+  }
+  async function authenticate(req: Request, u: UserSession, challenge: string | null, code: string) {
+    const user = store.user(u.id)
+    const key = credential(user)
+    let nextCounter: number | undefined
+    if (key && challenge) {
+      const verified = await verifyAuthenticationResponse({
+        credential: key,
+        response: req.body.response,
+        expectedChallenge: challenge,
+        expectedOrigin: origin,
+        expectedRPID: rpID,
+        requireUserVerification: true,
+      }).catch(() => null)
+      ensure(verified?.verified, 'Подтверждение отклонено', 403)
+      nextCounter = verified.authenticationInfo.newCounter
+    } else {
+      ensure(
+        !key &&
+          localPassword &&
+          challenge === null &&
+          (await verifyPassword(password.parse(req.body.password), user.password)),
+        'Неверное подтверждение',
+        403,
+      )
+    }
+    return () => {
+      ensure(user.credential === store.user(u.id).credential, 'Условия изменились', 409)
+      if (key && nextCounter !== undefined) {
+        const saved = JSON.parse(user.credential!)
+        store.run(
+          'UPDATE users SET credential=? WHERE id=?',
+          JSON.stringify({ ...saved, counter: nextCounter }),
+          u.id,
+        )
+      }
+      // An expired or consumed challenge must roll back all writes.
+      store.proof(u.sid, code)
+      store.run('DELETE FROM challenges WHERE id=?', code)
+    }
+  }
+  const deliveryAction = z.object({ intent: id, cmd: ownerCommand })
+  app.post('/api/projects/:project/delivery/confirm', async (req, res) => {
+    const { pid, a, u } = access(req)
+    personal(a)
+    limit('delivery:' + u.id)
+    const { intent, cmd } = deliveryAction.parse(req.body)
+    const options = await confirmationOptions(u)
+    res.json({
+      ...store.challenge(u.sid, {
+        op: 'delivery',
+        pid,
+        intent,
+        digest: hash(JSON.stringify(cmd)),
+        challenge: options?.challenge ?? null,
+      }),
+      options,
+    })
+  })
+  app.post('/api/projects/:project/delivery', async (req, res) => {
+    const { pid, a, u } = access(req)
+    personal(a)
+    ensure(!req.get('authorization'), 'Только в личной сессии', 403)
+    const { intent, cmd } = deliveryAction.parse(req.body)
+    const digest = hash(JSON.stringify(cmd))
+    const request = { delivery: digest }
+    const prior = store.get<{ request: string; result: string }>(
+      'SELECT request,result FROM receipts WHERE project=? AND user=? AND intent=?',
+      pid,
+      a.user,
+      intent,
+    )
+    if (prior) {
+      ensure(JSON.parse(prior.request).delivery === digest, 'Намерение уже использовано', 409)
+      return res.json(JSON.parse(prior.result))
+    }
+    let commitProof: (() => void) | undefined
+    if (!['pause', 'cancel', 'revoke', 'drain'].includes(cmd.op)) {
+      limit('delivery-verify:' + u.id)
+      const code = id.parse(req.body.code)
+      const proof = store.proof(u.sid, code)
+      ensure(
+        proof.op === 'delivery' &&
+          proof.pid === pid &&
+          proof.intent === intent &&
+          proof.digest === digest,
+        'Условия не совпадают',
+        403,
+      )
+      commitProof = await authenticate(req, u, proof.challenge, code)
+    }
+    res.json(
+      store.tx(() => {
+        const current = access(req)
+        personal(current.a)
+        ensure(current.u.sid === u.sid, 'Изменилась сессия', 403)
+        return store.once(pid, a, intent, request, () => {
+          commitProof?.()
+          return control(store, store.read(pid), a, cmd, Date.now())
+        })
+      }),
+    )
+  })
+  app.get('/api/projects/:project/delivery/:release/frame/:width', (req, res) => {
+    const { pid } = access(req)
+    const release = z.coerce.number().int().positive().parse(req.params.release)
+    const width = z.enum(['390', '1280']).parse(req.params.width)
+    const run = readRun(store, pid, release)
+    ensure(run, 'Нет сборки', 404)
+    res.set('Content-Security-Policy', "sandbox; default-src 'none'")
+    res.type('image/jpeg').send(frame(store, run, width === '390' ? 390 : 1280))
+  })
+  app.get('/api/projects/:project/delivery/:release/output', (req, res) => {
+    const { pid, a } = access(req)
+    personal(a)
+    const release = z.coerce.number().int().positive().parse(req.params.release)
+    const run = readRun(store, pid, release)
+    ensure(run, 'Нет сборки', 404)
+    // Never serve generated code as a page under the studio origin.
+    res.set('Content-Disposition', 'attachment; filename="BAAG-R' + release + '.html.txt"')
+    res.set('Content-Security-Policy', "sandbox; default-src 'none'")
+    res.type('text/plain').send(artifact(store, run))
+  })
   app.get('/api/projects/:project/releases/:number/export', (req, res) => {
     const { pid, a } = access(req)
     personal(a)
@@ -390,16 +537,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       c = find(p.candidates, body.candidate)
     ready(p, c)
     ensure(body.review === c.review, 'Проверка обновилась', 409)
-    const key = credential(store.user(u.id))
-    ensure(key || localPassword, 'Зарегистрируйте ключ в настройках', 403)
-    const options = key
-      ? await generateAuthenticationOptions({
-          rpID,
-          userVerification: 'required',
-          allowCredentials: [{ id: key.id, transports: key.transports }],
-          timeout: 300000,
-        })
-      : undefined
+    const options = await confirmationOptions(u)
     res.json({
       ...store.challenge(u.sid, { op: 'publish', ...body, pid, challenge: options?.challenge ?? null }),
       options,
@@ -462,30 +600,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       'Условия не совпадают',
       403,
     )
-    const user = store.user(u.id)
-    const key = credential(user)
-    let nextCounter: number | undefined
-    if (key && proof.challenge) {
-      const verified = await verifyAuthenticationResponse({
-        credential: key,
-        response: req.body.response,
-        expectedChallenge: proof.challenge,
-        expectedOrigin: origin,
-        expectedRPID: rpID,
-        requireUserVerification: true,
-      }).catch(() => null)
-      ensure(verified?.verified, 'Подтверждение отклонено', 403)
-      nextCounter = verified.authenticationInfo.newCounter
-    } else {
-      ensure(
-        !key &&
-          localPassword &&
-          proof.challenge === null &&
-          (await verifyPassword(password.parse(req.body.password), user.password)),
-        'Неверное подтверждение',
-        403,
-      )
-    }
+    const commitProof = await authenticate(req, u, proof.challenge, code)
     const receipt = store.tx(() => {
       const current = access(req)
       personal(current.a)
@@ -493,24 +608,11 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       return store.once(pid, a, body.intent, request, () => {
         const p = store.read(pid),
           c = find(p.candidates, body.candidate)
-        ensure(
-          user.credential === store.user(u.id).credential && c.review === body.review,
-          'Условия изменились',
-          409,
-        )
+        ensure(c.review === body.review, 'Условия изменились', 409)
         const result = publish(p, c, a, body.intent, Date.now())
-        if (key && nextCounter !== undefined) {
-          const saved = JSON.parse(user.credential!)
-          store.run(
-            'UPDATE users SET credential=? WHERE id=?',
-            JSON.stringify({ ...saved, counter: nextCounter }),
-            u.id,
-          )
-        }
+        reconcile(store, p, result.time)
+        commitProof()
         store.save(p)
-        // Recheck at the write boundary. An expired proof rolls back all writes.
-        store.proof(u.sid, code)
-        store.run('DELETE FROM challenges WHERE id=?', code)
         return result
       })
     })

@@ -1,0 +1,229 @@
+import { generateKeyPairSync, randomInt, sign } from 'node:crypto'
+import { mkdir, readFile, writeFile, lstat, rm, link } from 'node:fs/promises'
+import { join } from 'node:path'
+import { homedir } from 'node:os'
+import { setTimeout as wait } from 'node:timers/promises'
+import { id, uid } from '../graph.ts'
+import { hash } from '../store.ts'
+import { protocol } from '../delivery/plan.ts'
+import { bytes, profile, type Command, type Reply } from '../delivery/protocol.ts'
+import type { Profile } from '../delivery/dispatch.ts'
+import { perform, probe } from './harness.ts'
+import { pathToFileURL } from 'node:url'
+
+export function identity() {
+  const pair = generateKeyPairSync('ed25519')
+  const key = pair.publicKey.export({ format: 'der', type: 'spki' }).toString('base64')
+  return {
+    key,
+    privateKey: pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+    code: String(randomInt(100000000)).padStart(8, '0'),
+  }
+}
+export function signer(
+  origin: string,
+  project: string,
+  credentials: ReturnType<typeof identity>,
+  session = uid(),
+) {
+  const runner = hash(credentials.key)
+  return (message: Command, time = Date.now()) => {
+    const fields = { version: protocol, project, runner, session, nonce: uid(), time, message } as const
+    return {
+      ...fields,
+      signature: sign(null, bytes(origin, fields), credentials.privateKey).toString('base64'),
+    }
+  }
+}
+export function pairing(credentials: ReturnType<typeof identity>, worker: Profile): Command {
+  return { op: 'join', profile: worker, key: credentials.key, codeHash: hash(credentials.code) }
+}
+class HttpFailure extends Error {
+  status: number
+  constructor(status: number) {
+    super('Studio returned HTTP ' + status)
+    this.status = status
+  }
+}
+export function connect(origin: string, project: string, credentials: ReturnType<typeof identity>) {
+  const packet = signer(origin, project, credentials)
+  return async (message: Command) => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const res = await fetch(origin + '/api/runner', {
+          method: 'POST',
+          redirect: 'error',
+          headers: { Origin: origin, 'Content-Type': 'application/json' },
+          body: JSON.stringify(packet(message)),
+          signal: AbortSignal.timeout(6000),
+        })
+        if (!res.ok) {
+          await res.body?.cancel()
+          throw new HttpFailure(res.status)
+        }
+        return (await res.json()) as Reply
+      } catch (e) {
+        if (attempt === 3 || (e instanceof HttpFailure && e.status < 500)) throw e
+        await wait(attempt * 500)
+      }
+    }
+  }
+}
+async function stored<T>(path: string, make: () => T): Promise<T> {
+  const temporary = path + '.' + uid()
+  await writeFile(temporary, JSON.stringify(make()), { flag: 'wx', mode: 0o600 })
+  try {
+    await link(temporary, path)
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
+  } finally {
+    await rm(temporary, { force: true })
+  }
+  const stat = await lstat(path)
+  if (!stat.isFile() || (stat.mode & 0o077) !== 0) throw Error('Use a private file for runner state')
+  return JSON.parse(await readFile(path, 'utf8')) as T
+}
+export async function work(
+  send: ReturnType<typeof connect>,
+  worker: Profile,
+  lease: string,
+  signal: AbortSignal,
+) {
+  const start = await send({ op: 'start', lease })
+  if (!start.input || start.status !== 'active' || start.lease !== lease)
+    throw Error('Invalid assignment')
+  console.log('Started', start.input.phase)
+  const stop = new AbortController()
+  let deadline: ReturnType<typeof setTimeout>
+  function extend(expires: number) {
+    clearTimeout(deadline)
+    deadline = setTimeout(() => stop.abort(), Math.max(0, expires - Date.now() - 3000))
+  }
+  extend(start.expires!)
+  let renewing: Promise<void> | undefined
+  const timer = setInterval(() => {
+    if (renewing) return
+    renewing = send({ op: 'renew', lease })
+      .then((r) => extend(r.expires!))
+      .catch(() => stop.abort())
+      .finally(() => {
+        renewing = undefined
+      })
+  }, 15000)
+  try {
+    const result = await perform(
+      worker.harness,
+      worker.version,
+      worker.model,
+      start.input,
+      AbortSignal.any([stop.signal, signal]),
+    )
+    clearInterval(timer)
+    await renewing
+    try {
+      const receipt = await send({ op: 'finish', lease, ...result })
+      console.log(result.failure ?? 'Finished', receipt.receipt)
+    } catch (e) {
+      if (!result.clean || !(e instanceof HttpFailure) || e.status !== 409) throw e
+      await send({ op: 'clean', lease })
+      console.log('Stopped and cleaned')
+    }
+  } finally {
+    clearInterval(timer)
+    clearTimeout(deadline!)
+  }
+}
+
+export async function main(args: string[], signal: AbortSignal) {
+  const harness = profile.shape.harness.parse(args[0])
+  if (args[1] === '--check') {
+    console.log(harness, await probe(harness))
+    return
+  }
+  const url = new URL(args[1])
+  const project = id.parse(url.searchParams.get('project'))
+  if (
+    url.username ||
+    url.password ||
+    url.hostname !== 'localhost' ||
+    !['http:', 'https:'].includes(url.protocol)
+  )
+    throw Error('Use the studio URL on localhost or a local tunnel')
+  const dir = process.env.BAAG_RUNNER_DIR || join(homedir(), '.local', 'state', 'baag')
+  await mkdir(dir, { mode: 0o700, recursive: true })
+  const stat = await lstat(dir)
+  if (!stat.isDirectory() || stat.mode & 0o077) throw Error('Use a private runner directory')
+  const machine = await stored(join(dir, 'machine.json'), uid)
+  const name = args[2] ?? harness
+  const model = harness === 'pi' || harness === 'claude' ? process.env.BAAG_RUNNER_MODEL : undefined
+  const worker = profile.parse({
+    harness,
+    name,
+    machine,
+    version: await probe(harness),
+    ...(model ? { model } : {}),
+  })
+  const path = join(dir, hash(JSON.stringify([url.origin, project, worker])) + '.json')
+  const credentials = await stored(path, identity)
+  const send = connect(url.origin, project, credentials)
+  async function register() {
+    try {
+      return await send(pairing(credentials, worker))
+    } catch (e) {
+      if (e instanceof HttpFailure && e.status === 410) {
+        // Only retire an expired, never admitted request. Revocation is final.
+        await rm(path, { force: true })
+        throw e
+      }
+      throw e
+    }
+  }
+  const request = await register()
+  console.log('BAAG', url.origin, 'project', project, 'runner', name)
+  console.log('Fingerprint', hash(credentials.key))
+  if (request.status === 'pending') console.log('Pairing code', credentials.code)
+  let checked = Date.now()
+  let last = ''
+  while (!signal.aborted) {
+    try {
+      if (Date.now() - checked >= 6 * 60 * 60 * 1000) {
+        if ((await probe(harness)) !== worker.version) throw new HttpFailure(412)
+        checked = Date.now()
+      }
+      const reply = await send({ op: 'poll', profile: worker })
+      if (last !== reply.status) console.log(reply.status)
+      last = reply.status
+      if (reply.status === 'offer' && reply.lease && !signal.aborted)
+        await work(send, worker, reply.lease, signal)
+      else await wait(reply.status === 'pending' ? 2500 : 4500, undefined, { signal })
+    } catch (e) {
+      if (signal.aborted) break
+      if (e instanceof HttpFailure && e.status === 410) await rm(path, { force: true })
+      if (e instanceof HttpFailure && e.status !== 409) throw e
+      if (e instanceof HttpFailure && last !== 'offer') throw e
+      console.error('Waiting to reconcile with the studio')
+      await wait(5000)
+    }
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const stop = new AbortController()
+  for (const s of ['SIGINT', 'SIGTERM']) process.once(s, () => stop.abort())
+  try {
+    await main(process.argv.slice(2), stop.signal)
+  } catch (e) {
+    console.error(
+      e instanceof HttpFailure
+        ? e.status === 410
+          ? 'Pairing expired. Run the same command again.'
+          : e.status === 403
+            ? 'Runner revoked. Use a new runner name to request a new identity.'
+            : e.status === 409
+              ? 'Active session or changed profile. Check the existing process before restarting.'
+              : e.message
+        : 'Check runner dependencies, profile and URL. Usage: npm run runner -- pi|claude|local|browser <project URL> [name]',
+    )
+    process.exitCode = 1
+  }
+}

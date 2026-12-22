@@ -1,3 +1,4 @@
+import { deliveryBrowser } from './delivery-browser.ts'
 import { semanticReview } from './semantic.ts'
 import { tours } from './tours.ts'
 import { onboarding } from './onboarding.ts'
@@ -20,6 +21,7 @@ const button = (name: string) => page.getByRole('button', { name, exact: true })
 const click = async (name: string) => button(name).click()
 const shot = (name: string) => page.screenshot({ path: 'test-results/' + name + '.png' })
 try {
+  await deliveryBrowser(browser)
   await semanticReview(browser)
   await tours(browser)
   await onboarding(browser)

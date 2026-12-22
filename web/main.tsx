@@ -2,10 +2,11 @@ import { msg, languages, switchLanguage, locale, type Language } from './i18n.ts
 import { Tour } from './tour.tsx'
 import { ProjectSwitch } from './projects.tsx'
 import { Expectations } from './brief.tsx'
-import { useState, useMemo, useEffect, useRef, type ReactNode } from 'react'
+import { lazy, Suspense, useState, useMemo, useEffect, useRef, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Waypoints,
+  Workflow,
   Languages,
   CirclePlay,
   GitBranch,
@@ -111,10 +112,12 @@ const blank = (): Me => ({
   localPassword: false,
 })
 const invite = new URLSearchParams(location.hash.slice(1)).get('invite') ?? undefined
+const Delivery = lazy(() => import('./delivery.tsx'))
 const nav = {
   graph: [msg('Specification'), Waypoints],
   branches: [msg('Branches'), GitBranch],
   releases: [msg('Releases'), GitPullRequest],
+  delivery: [msg('Implementation'), Workflow],
   history: [msg('Activity'), History],
   connect: [msg('Connections'), Cable],
   settings: [msg('Settings'), Settings2],
@@ -350,6 +353,8 @@ function App() {
     info(false)
     show(next)
     const url = new URL(location.href)
+    if (next === 'delivery') url.searchParams.set('view', 'delivery')
+    else url.searchParams.delete('view')
     if (next === 'connect') url.searchParams.set('setup', setup ?? url.searchParams.get('setup') ?? 'mcp')
     else url.searchParams.delete('setup')
     history.replaceState(null, '', url)
@@ -425,6 +430,7 @@ function App() {
       else if (pid) throw new Error(msg('No access to project'))
       else open('project', msg('My project'))
       if (pid && params.has('setup')) go('connect', params.get('setup'))
+      else if (pid && params.get('view') === 'delivery') go('delivery')
       else if (pid && checkRequested) open('checks')
     } catch (err: any) {
       setError(err.message)
@@ -1281,6 +1287,11 @@ function App() {
                 ))}
               </>
             )}
+            {page === 'delivery' && work && (
+              <Suspense fallback={<p>{msg('Please wait…')}</p>}>
+                <Delivery key={p.id} work={work} me={me} settings={() => go('settings')} />
+              </Suspense>
+            )}
             {page === 'releases' && (
               <>
                 <p>
@@ -1356,6 +1367,11 @@ function App() {
                   {...{ work, me, run, busy }}
                   reload={() => load(p.id)}
                   settings={() => go('settings')}
+                  runners={
+                    <Suspense fallback={<small>{msg('Please wait…')}</small>}>
+                      <Delivery work={work} me={me} settings={() => go('settings')} onlyRunners />
+                    </Suspense>
+                  }
                 />
               ) : (
                 <SetupIntro first={!!me.first} logged={!!me.user} start={connectFirst} />
@@ -1402,6 +1418,7 @@ function App() {
           />
           <h4>{msg('Project')}</h4>
           {(Object.keys(nav) as Page[]).map((k) => {
+            if (k === 'delivery' && !work) return null
             const [title, Icon] = nav[k]
             return (
               <button key={k} className={'nav ' + (k === page ? 'on' : '')} onClick={() => go(k)}>

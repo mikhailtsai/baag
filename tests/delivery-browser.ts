@@ -1,0 +1,122 @@
+import assert from 'node:assert/strict'
+import type { Browser } from 'playwright-core'
+import { fixture } from './fixture.ts'
+import { uid } from '../src/graph.ts'
+import { studio } from '../src/studio.ts'
+import { apply, publish, ref } from '../src/workflow.ts'
+import { connect, identity, pairing, work } from '../src/runner/client.ts'
+import { inspectSite } from '../src/runner/verify.ts'
+import { readRun } from '../src/delivery/control.ts'
+import type { Profile } from '../src/delivery/dispatch.ts'
+
+export async function deliveryBrowser(browser: Browser) {
+  const f = await fixture(true)
+  const page = await browser.newPage({ viewport: { width: 1340, height: 970 }, locale: 'en-US' })
+  page.setDefaultTimeout(6000)
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).first().click()
+  const shot = (name: string) => page.screenshot({ path: 'test-results/' + name + '.png' })
+  const password = uid()
+  const confirm = async (name: string, code?: string) => {
+    const d = page.locator('dialog')
+    if (code) await d.getByLabel('Pairing code').fill(code)
+    await d.getByLabel('Account password').fill(password)
+    const result = page.waitForResponse(
+      (r) => r.url().endsWith('/delivery') && r.request().method() === 'POST',
+    )
+    await d.getByRole('button', { name, exact: true }).click()
+    assert.equal((await result).status(), 200)
+    await d.waitFor({ state: 'hidden' })
+  }
+  try {
+    const post = async (path: string, data: unknown) => {
+      const res = await page.request.post(f.origin + '/api/' + path, {
+        data,
+        headers: { Origin: f.origin },
+      })
+      assert.ok(res.ok())
+      return res.json()
+    }
+    await post('login', { name: 'operator', password })
+    const { id } = await post('projects', { name: 'Forma Studio', graph: studio() })
+    const p = f.store.read(id)
+    const actor = { name: 'operator', user: 'operator', channel: 'web', role: 'owner' } as const
+    apply(p, { op: 'build', base: 0, name: 'Test', branches: [ref(p.branches[0])] }, actor)
+    publish(p, p.candidates[0], actor, uid(), Date.now())
+    f.store.save(p)
+    const machine = uid()
+    function runner(harness: Profile['harness'], name: string) {
+      const creds = identity()
+      const send = connect(f.origin, id, creds)
+      const profile: Profile = { name, machine, harness, version: '1' }
+      return { profile, send, creds, poll: () => send({ op: 'poll', profile }) }
+    }
+    const local = runner('local', 'Workshop')
+    const test = runner('browser', 'Chromium')
+    for (const w of [local, test]) await w.send(pairing(w.creds, w.profile))
+    const url = f.origin + '/?project=' + id + '&view=delivery'
+    await page.goto(url)
+    await page.locator('.buildCounts').waitFor()
+    await shot('implementation')
+    for (const w of [local, test]) {
+      const row = page.locator('.worker').filter({ hasText: w.profile.name })
+      await row.getByRole('button', { name: 'Connect runner' }).click()
+      await confirm('Connect runner', w.creds.code)
+      await row.getByRole('button', { name: 'Stop new tasks' }).waitFor()
+      assert.equal((await w.poll()).status, 'idle')
+    }
+    await click('Refresh')
+    await page.getByLabel('Build with').selectOption('local')
+    await click('Start work')
+    await confirm('Start work')
+    const run = readRun(f.store, p.id)!
+    for (const job of run.jobs) {
+      if (job.id === 'verify') break
+      const { lease } = await local.poll()
+      assert.ok(lease)
+      await work(local.send, local.profile, lease, new AbortController().signal)
+    }
+    const { lease } = await test.poll()
+    assert.ok(lease)
+    const { input } = await test.send({ op: 'start', lease })
+    assert.ok(input?.phase === 'verify')
+    const result = await inspectSite(browser, input)
+    assert.ok(result.checks)
+    assert.equal(result.checks.length, run.plan.checks.length)
+    await test.send({ op: 'finish', lease, clean: true, output: result })
+    await click('Refresh')
+    await page.getByRole('link', { name: 'Download source' }).waitFor()
+    const file = await page.request.get(f.origin + '/api/projects/' + id + '/delivery/1/output')
+    assert.ok(file.headers()['content-type'].startsWith('text/plain'))
+    assert.match(file.headers()['content-disposition'], /attachment/)
+    assert.equal(await file.text(), input.html)
+    await page.goto(url + '&lang=ru')
+    await page.getByRole('link', { name: 'Скачать исходник' }).waitFor()
+    const image = page.locator('.proof img')
+    await image.evaluate((img: HTMLImageElement) => img.decode())
+    assert.equal(await image.evaluate((img: HTMLImageElement) => img.naturalWidth), 1280)
+    await image.evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' }))
+    await shot('implementation-complete')
+    await click('Телефон')
+    await image.evaluate((img: HTMLImageElement) => img.decode())
+    assert.equal(await image.evaluate((img: HTMLImageElement) => img.naturalWidth), 390)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.locator('.task summary').first().click()
+    for (const selector of ['.delivery', '.fleet', '.document'])
+      assert.ok(
+        await page.locator(selector).evaluate((e) => e.scrollWidth <= e.clientWidth + 1),
+        selector,
+      )
+    await shot('implementation-phone')
+    assert.deepEqual(errors, [])
+    console.log('OK: linked runners, signed work, browser evidence, plain-text download and bilingual UI')
+  } catch (e) {
+    await shot('implementation-error')
+    if (errors.length) console.log(errors)
+    throw e
+  } finally {
+    await page.close()
+    f.close()
+  }
+}

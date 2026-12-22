@@ -1,0 +1,202 @@
+.delivery {
+  container-type: inline-size;
+  gap: 20px;
+}
+.delivery .spread {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.delivery .flow {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.delivery .flow input {
+  width: auto;
+  flex-shrink: 0;
+}
+.delivery .buildIntro {
+  padding: 24px;
+  background: #f1f4ff;
+  border: 1px solid #dae3fc;
+  border-radius: 15px;
+  color: #3043ae;
+  gap: 12px;
+}
+.delivery .buildIntro h2 {
+  font-size: 23px;
+  line-height: 1.25;
+  letter-spacing: -0.035em;
+}
+.delivery .buildIntro p {
+  color: #39496d;
+  max-width: 66ch;
+}
+.delivery progress {
+  width: 100%;
+  height: 8px;
+  accent-color: #394dcc;
+}
+.buildCounts,
+.requires {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.buildCounts {
+  border-block: 1px solid #d8e1fa;
+  padding: 14px 0;
+  margin: 4px 0;
+}
+.buildCounts b {
+  display: block;
+  letter-spacing: -0.04em;
+  font-size: 26px;
+  line-height: 1.2;
+}
+.buildCounts small {
+  display: block;
+  margin-top: 3px;
+  color: #43557b;
+}
+.delivery svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+.delivery .task > summary {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  gap: 10px;
+}
+.delivery .task > summary small {
+  margin: 0;
+}
+.delivery .task b {
+  font-weight: 610;
+}
+.delivery .task small,
+.worker small,
+.delivery .spread small {
+  display: block;
+}
+.delivery .task > summary span small {
+  margin-top: 2px;
+}
+.delivery .step {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: #f0f3ff;
+  color: #4455be;
+}
+.delivery .task .job {
+  color: #556488;
+  font-size: 12px;
+}
+.delivery .task .job:is(.ready, .done) {
+  color: #127052;
+}
+.delivery .task .job:is(.missing, .offline, .stopped, .limit) {
+  color: #a15615;
+}
+.delivery details > :not(summary) {
+  margin-top: 12px;
+}
+.delivery .requires {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.requires > div {
+  border-radius: 10px;
+  background: #f5f7fc;
+  padding: 13px;
+  display: grid;
+  gap: 7px;
+}
+.requires span {
+  color: var(--muted);
+}
+.delivery .worker {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.delivery .commandLine {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 10px;
+  background: #edf1f8;
+  padding: 8px;
+}
+.delivery code,
+.orderForm code {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.65;
+  flex: 1;
+}
+.commandLine code {
+  background: transparent;
+}
+.orderForm p {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+@container (max-width:560px) {
+  .delivery .panel,
+  .delivery .buildIntro {
+    padding: 16px;
+  }
+  .delivery .worker .flow {
+    grid-column: 2;
+  }
+  .delivery .task > summary {
+    grid-template-columns: auto auto minmax(0, 1fr);
+    gap: 6px;
+  }
+  .delivery .task > summary .job {
+    grid-column: 3;
+  }
+  .delivery .requires {
+    grid-template-columns: 1fr;
+  }
+  .buildCounts {
+    gap: 8px;
+  }
+  .buildCounts small {
+    font-size: 11px;
+  }
+  .delivery .task {
+    padding: 12px 10px;
+  }
+  .delivery .buildIntro h2 {
+    font-size: 20px;
+  }
+}
+.delivery .proof img {
+  max-width: 100%;
+  height: auto;
+  align-self: center;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.delivery .buildIntro summary {
+  color: #3043ae;
+}
+.deliveryEvents .spread {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.deliveryEvents b {
+  font-size: 13px;
+}

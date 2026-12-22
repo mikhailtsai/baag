@@ -50,6 +50,14 @@ export class Store {
  CREATE TABLE IF NOT EXISTS keys(token TEXT PRIMARY KEY,project TEXT REFERENCES projects,user TEXT REFERENCES users,scope TEXT,expires INTEGER);
  CREATE TABLE IF NOT EXISTS receipts(project TEXT,user TEXT,intent TEXT,request TEXT,result TEXT,PRIMARY KEY(project,user,intent));
  CREATE TABLE IF NOT EXISTS challenges(id TEXT PRIMARY KEY,sid TEXT,data TEXT,expires INTEGER);
+ CREATE TABLE IF NOT EXISTS runner_keys(id TEXT PRIMARY KEY,project TEXT NOT NULL REFERENCES projects,body TEXT NOT NULL);
+ CREATE INDEX IF NOT EXISTS runner_scope ON runner_keys(project);
+ CREATE TABLE IF NOT EXISTS runner_nonces(id TEXT PRIMARY KEY,expires INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS runner_slots(machine TEXT PRIMARY KEY,project TEXT NOT NULL REFERENCES projects,runner TEXT NOT NULL,lease TEXT UNIQUE NOT NULL,expires INTEGER NOT NULL,started INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS delivery_runs(id TEXT PRIMARY KEY,project TEXT NOT NULL REFERENCES projects,release INTEGER NOT NULL,body TEXT NOT NULL,UNIQUE(project,release));
+ CREATE TABLE IF NOT EXISTS delivery_results(lease TEXT PRIMARY KEY,runner TEXT NOT NULL,run TEXT NOT NULL REFERENCES delivery_runs,job TEXT NOT NULL,request TEXT NOT NULL,receipt TEXT NOT NULL,output TEXT);
+ CREATE INDEX IF NOT EXISTS delivery_outputs ON delivery_results(run,job);
+ CREATE TABLE IF NOT EXISTS delivery_log(project TEXT NOT NULL REFERENCES projects,time INTEGER NOT NULL,actor TEXT NOT NULL,action TEXT NOT NULL,subject TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS evaluations(id TEXT PRIMARY KEY,project TEXT,author TEXT,branch TEXT,revision INTEGER,source TEXT,target TEXT,provider TEXT,status TEXT,result TEXT,time INTEGER);
  `)
     if (

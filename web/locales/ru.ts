@@ -1,4 +1,130 @@
 export default {
+  'Pairing requested': 'Запрос на подключение',
+  'Pairing rejected': 'Ошибка сопряжения',
+  'Task offered': 'Задача предложена',
+  'Task started': 'Задача начата',
+  'Assignment expired': 'Срок назначения истёк',
+  'Recent runner activity': 'Последние события исполнения',
+  'Show changed requirements': 'Показать изменённые требования',
+  'Tested build': 'Проверенная сборка',
+  Phone: 'Телефон',
+  Desktop: 'Компьютер',
+  'First scenario after the action': 'Первый сценарий после действия',
+  'Screenshot from the browser runner. Only the listed scenarios were tested.':
+    'Снимок сделан при проверке в браузере. Проверены только перечисленные сценарии.',
+  'Starting state': 'Исходное состояние',
+  Interaction: 'Действие',
+  'Unexpected result': 'Результат отличается',
+  'Page overflow': 'Страница не помещается',
+  'Pause to change the assigned machines or allow retries. Existing attempts still count.':
+    'Приостановите работу, чтобы изменить состав машин или разрешить повторы. Начатые попытки сохранятся.',
+  Implementation: 'Реализация',
+  'Last checked': 'Проверено',
+  Refresh: 'Обновить',
+  'No release yet': 'Пока нет релизов',
+  'Release a specification to preview its work plan. You can connect runners now.':
+    'После выпуска спецификации здесь появится план работ. Исполнителей можно подключить заранее.',
+  'Build history': 'История сборок',
+  'Download source': 'Скачать исходник',
+  'The source downloads as plain text. Inspect it before running it in isolation. Passing the scenarios does not establish safety.':
+    'Исходник скачивается как текст. Изучите его перед запуском в изоляции. Прохождение сценариев не гарантирует безопасность.',
+  'Maximum task starts': 'Максимум запусков задач',
+  'The example uses the declared cases and sends no model requests.':
+    'Пример использует заявленные сценарии без обращений к моделям.',
+  'These machines may send specification contents to the selected CLI provider. Your account’s rates and quotas apply separately from Studio model limits.':
+    'Эти машины могут передать содержание спецификации провайдеру выбранного клиента. Действуют тарифы и квоты вашей учётной записи, отдельно от лимитов моделей студии.',
+  'Preview only': 'Предварительный план',
+  'What would it take to build this release?': 'Что нужно для реализации релиза',
+  'The release saved your specification. No work has started. This plan covers one offline web page and a browser check. Production is outside this run.':
+    'Релиз зафиксировал спецификацию. Работы не запущены. План охватывает одну автономную веб-страницу и проверку в браузере. Выкладка в рабочую среду не входит в запуск.',
+  'First release items': 'Элементов в первом релизе',
+  'Changes since release': 'Изменений с релиза',
+  'Product areas': 'Областей продукта',
+  'Changes since the last tested build': 'Изменений с последней проверенной сборки',
+  'No previous verified build for comparison': 'Нет проверенной сборки для сравнения',
+  'Tasks completed': 'Задач выполнено',
+  'Starts used': 'Использовано запусков',
+  'Work plan': 'План работ',
+  'Cross-area links': 'Связей между областями',
+  'Assemble the application': 'Собрать приложение',
+  'Test scenarios at two screen widths': 'Проверить сценарии на двух ширинах экрана',
+  'Prepare requirements': 'Подготовить требования',
+  'Depends on': 'Предыдущие шаги',
+  'Examples without a testable outcome': 'Примеров без проверяемого результата',
+  'This profile requires 1–128 test cases. Add a choice and its expected result to an example, or review the scope.':
+    'Для этого профиля нужно от 1 до 128 проверочных случаев. Задайте в примере варианты действий с результатами или уточните объём.',
+  'Local build': 'Локальная сборка',
+  'Build with': 'Исполнитель сборки',
+  'This builds an interactive example from declared cases. It cannot confirm the rest of the product.':
+    'Интерактивный пример собирается из проверочных случаев. Остальная логика продукта остаётся неподтверждённой.',
+  'The coding assistant creates one HTML application. Browser checks cover only the declared outcomes.':
+    'Помощник создаст HTML-приложение. Браузер проверит только заявленные результаты.',
+  'Allow up to three starts per task': 'Разрешить до трёх запусков каждой задачи',
+  'Runner providers receive project data and may charge your account. Studio limits do not apply.':
+    'Провайдеры исполнителей получат данные проекта и могут списать средства. Лимиты студии здесь не действуют.',
+  'Connect and select at least one runner below.':
+    'Подключите и выберите хотя бы одного исполнителя ниже.',
+  'Active work will stop. Started attempts still count.':
+    'Текущая работа остановится. Начатые попытки учитываются.',
+  'Cancel this run permanently for this release?': 'Окончательно остановить работу над этим релизом?',
+  'Offline example': 'Локальный пример',
+  'Browser check': 'Проверка в браузере',
+  'In progress': 'В работе',
+  Paused: 'Приостановлено',
+  'Browser checks passed': 'Проверки в браузере пройдены',
+  Cancelled: 'Отменено',
+  'Newer release': 'Вышел новый релиз',
+  Offline: 'Нет связи',
+  Busy: 'Занято',
+  Available: 'Доступно',
+  'No runner': 'Нет исполнителя',
+  Queued: 'В очереди',
+  Working: 'Выполняется',
+  'Awaiting start': 'Ожидает старта',
+  'Waiting for input': 'Ждёт результата предыдущего шага',
+  'Retry scheduled': 'Ожидает повтора',
+  'Requires attention': 'Требуется вмешательство',
+  'Start limit reached': 'Исчерпан лимит запусков',
+  'Start work': 'Запустить работу',
+  'Resume work': 'Продолжить работу',
+  Pause: 'Приостановить',
+  'Cancel run': 'Отменить выполнение',
+  'Connect runner': 'Подключить исполнителя',
+  'Stop new tasks': 'Не брать новые задачи',
+  'Enable runner': 'Разрешить работу',
+  'Confirm cleanup': 'Подтвердить очистку',
+  'Revoke access': 'Отозвать доступ',
+  'Tool failed': 'Ошибка инструмента',
+  'Time limit': 'Истекло время',
+  'Invalid output': 'Неподходящий результат',
+  'Lease expired': 'Истекло назначение',
+  'Browser check failed': 'Ошибка проверки в браузере',
+  'Cleanup required': 'Требуется очистка',
+  Draining: 'Завершает работу',
+  'The pairing code did not match. Check the terminal and try again.':
+    'Код не совпадает. Проверьте его в терминале и повторите попытку.',
+  'Match the full fingerprint in the terminal before entering the code. This machine can receive selected project data after you start work.':
+    'Сверьте весь отпечаток с терминалом перед вводом кода. Машина сможет получить выбранные данные проекта после запуска работ.',
+  'Pairing code': 'Код подключения',
+  'First stop the process and remove the temporary environment on that machine. Confirm only after you have inspected it.':
+    'Сначала остановите процесс и удалите временную среду на машине. Подтвердите только после личной проверки.',
+  'This authorizes one local build through browser verification. It does not authorize production deployment.':
+    'Разрешение действует на одну локальную сборку до проверки в браузере. Выкладка в рабочую среду не разрешается.',
+  'Register a passkey in Settings': 'Зарегистрировать ключ доступа в настройках',
+  'Copy command': 'Скопировать команду',
+  'Waiting for your confirmation until': 'Ожидает подтверждения до',
+  'Connect a machine': 'Подключить машину',
+  'Run from the repository on the machine that will do the work. Use a separate terminal for each runner. Leave it running.':
+    'Выполните команду из репозитория на машине исполнителя. Для каждого исполнителя откройте отдельный терминал и оставьте его запущенным.',
+  'Runner type': 'Тип исполнителя',
+  'Build the offline verifier once. It needs Docker.':
+    'Один раз соберите образ проверки без доступа к сети. Нужен Docker.',
+  'Install the official CLI and sign in directly on that machine. The studio never asks for its key.':
+    'Установите официальный клиент и войдите в него на машине. Студия не запрашивает его ключ.',
+  'The example renders the specification’s scenarios without a model.':
+    'Пример воспроизводит сценарии спецификации без модели.',
+  'Compare the fingerprint, then enter the eight digits shown in the terminal. The code expires after ten minutes.':
+    'Сверьте отпечаток и введите восемь цифр из терминала. Код действует десять минут.',
   'Changes since the return of RC-': 'Что изменилось после возврата RC-',
   'Owner feedback': 'Замечание владельца',
   'The requirements are unchanged. Check the owner’s feedback before deciding.':
@@ -247,10 +373,6 @@ export default {
   Revoke: 'Отозвать',
   'Task runners': 'Исполнители задач',
   'In development': 'В разработке',
-  'This installation only releases specifications. Connecting machines, transferring keys, and running tasks are unavailable.':
-    'На этой установке выпускаются только версии спецификации. Подключение машин, передача ключей и запуск задач пока недоступны.',
-  'The owner will link a machine to the project, verify its capabilities, and restrict environments. The orchestrator will show unmet requirements before assigning work.':
-    'По проекту владелец свяжет машину с проектом, подтвердит её возможности и ограничит среды. Оркестратор покажет незакрытые требования до назначения работы.',
   'Personal confirmation': 'Личное подтверждение',
   'Passkey linked.': 'Ключ привязан.',
   'Password test mode.': 'Тестовый режим с паролем.',

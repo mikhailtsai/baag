@@ -1,0 +1,116 @@
+import { z } from 'zod'
+import { id } from '../graph.ts'
+import { engines, protocol, type Case } from './plan.ts'
+import { failures, type Profile, type Finding } from './dispatch.ts'
+import type { Graph } from '../graph.ts'
+
+const printable = z
+  .string()
+  .trim()
+  .min(1)
+  .max(90)
+  .regex(/^[^\p{C}]+$/u)
+export const profile = z
+  .object({
+    name: printable,
+    harness: z.enum([...engines, 'browser']),
+    machine: id,
+    version: printable,
+    model: printable.optional(),
+  })
+  .strict()
+export const fingerprint = z.string().regex(/^[a-f0-9]{64}$/)
+export const packet = z
+  .object({
+    version: z.literal(protocol),
+    project: id,
+    runner: fingerprint,
+    session: id,
+    nonce: z.uuid(),
+    time: z.number().int().positive(),
+    signature: z.string().max(128),
+    message: z.unknown(),
+  })
+  .strict()
+export type Packet = z.infer<typeof packet>
+export function bytes(origin: string, p: Omit<Packet, 'signature'>) {
+  return Buffer.from(
+    JSON.stringify([origin, p.version, p.project, p.runner, p.session, p.nonce, p.time, p.message]),
+  )
+}
+export const finding = z
+  .object({
+    key: id,
+    width: z.union([z.literal(1280), z.literal(390)]),
+    reason: z.enum(['initial', 'action', 'outcome', 'layout']),
+  })
+  .strict()
+export const command = z.discriminatedUnion('op', [
+  z.object({ op: z.literal('join'), key: z.string().max(200), profile, codeHash: fingerprint }).strict(),
+  z.object({ op: z.literal('poll'), profile }).strict(),
+  z.object({ op: z.literal('start'), lease: id }).strict(),
+  z.object({ op: z.literal('renew'), lease: id }).strict(),
+  z
+    .object({
+      op: z.literal('finish'),
+      lease: id,
+      clean: z.boolean(),
+      output: z.unknown().optional(),
+      failure: z.enum(failures).optional(),
+      finding: finding.optional(),
+    })
+    .strict(),
+  z.object({ op: z.literal('clean'), lease: id }).strict(),
+])
+export type Command = z.infer<typeof command>
+export const ownerCommand = z.discriminatedUnion('op', [
+  z.object({ op: z.literal('admit'), runner: fingerprint, code: z.string().regex(/^\d{8}$/) }).strict(),
+  z
+    .object({
+      op: z.enum(['drain', 'enable', 'revoke', 'clear']),
+      runner: fingerprint,
+      lease: id.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal('launch'),
+      plan: fingerprint,
+      engine: z.enum(engines),
+      assigned: z.array(fingerprint).max(32),
+      maxStarts: z.number().int().min(1).max(5000),
+      consent: z.literal(true),
+    })
+    .strict(),
+  z
+    .object({
+      op: z.enum(['pause', 'resume', 'cancel']),
+      run: id,
+      revision: z.number().positive().int(),
+      assigned: z.array(fingerprint).max(32).optional(),
+      maxStarts: z.number().int().positive().max(5000).optional(),
+    })
+    .strict(),
+])
+export type Control = z.infer<typeof ownerCommand>
+export type Input =
+  | { phase: 'design'; name: string; area: string; items: Graph }
+  | {
+      phase: 'build'
+      name: string
+      lang: string
+      checks: Case[]
+      briefs: string[]
+      removed: string[]
+      repair?: { finding: Finding; previous: string }
+    }
+  | { phase: 'verify'; checks: Case[]; html: string }
+export type Reply = {
+  status: string
+  lease?: string
+  expires?: number
+  input?: Input
+  profile?: Profile
+  receipt?: string
+}
+export const outputLimit = 600000

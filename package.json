@@ -9,7 +9,12 @@
   "scripts": {
     "build": "npm run spec && tsc --noEmit && vite build",
     "start": "node src/server.ts",
+    "rehearse": "node scripts/rehearse.ts",
+    "runner": "node src/runner/client.ts",
+    "runner:browser": "docker build --target verifier -t baag-verifier:local .",
     "test": "node --test tests/*.test.ts",
+    "test:runner": "node tests/runner-loop.ts",
+    "test:harness": "node tests/cli.ts",
     "test:browser": "node tests/browser.ts",
     "release:docs": "node scripts/release-docs.ts",
     "spec": "node scripts/check-spec.ts"
