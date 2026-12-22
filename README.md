@@ -28,7 +28,9 @@ Before building a candidate, select branches and choose **Try before building**.
 
 ## Build, check and install locally
 
-Open **Implementation** to preview the work for a released specification. The plan groups requirements by area, shows changes and identifies missing runners. Releasing a specification alone never starts work.
+Open **Implementation** to preview the work for a released specification. The plan groups requirements by area, shows changes and identifies missing runners. Manual mode leaves work on hold until the owner authorizes it.
+
+To go from approval to a verified static website, [configure automatic delivery](docs/automatic-delivery.md) before the first release. Select development and browser runners, backups and a dedicated website or GitLab Pages target. Once the owner approves the specification, the server handles the plan, build, browser checks, installation and publication. Track blocked steps and retry deployment from **Implementation**.
 
 Use **Connections → Runners** to pair [Pi](https://github.com/earendil-works/pi), [Claude Code](https://code.claude.com/docs/en/headless), or the model-free example builder. A separate browser runner checks the result in a disposable Docker container. The owner chooses the machines and authorizes the run. [Runner setup and limits](docs/delivery/local.md) covers local accounts, optional remote machines, retries, and isolation.
 

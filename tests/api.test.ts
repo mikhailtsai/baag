@@ -1,3 +1,4 @@
+import { maintainAutomation } from '../src/delivery/automation.ts'
 import { compileBaag } from '../scripts/baag.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -74,6 +75,47 @@ test('credentials, expired challenge, session binding, replay, receipt and concu
   assert.deepEqual(await owner(url + 'publish', request), a)
   assert.equal(f.store.read(id).releases.length, 1)
   await owner(url + 'publish', { ...request, review: 2 }, 409)
+})
+test('automatic delivery requires a new release proof after setup and queues once on concurrent approval', async (t) => {
+  const f = await fixture()
+  t.after(f.close)
+  const { owner, url, id, password, identity } = await setup(f)
+  const old = await owner(url + 'confirm', identity)
+  assert.equal(old.automation.enabled, false)
+  const action = async (cmd: unknown) => {
+    const intent = uid()
+    const { code } = await owner(url + 'delivery/confirm', { intent, cmd })
+    await owner(url + 'delivery', { intent, cmd, code, password })
+  }
+  const admit = async (harness: 'local' | 'browser') => {
+    const key = workerIdentity(),
+      send = connect(f.origin, id, key)
+    const profile = { name: harness, version: '1', machine: uid(), harness }
+    await send(pairing(key, profile))
+    await action({ op: 'admit', runner: hash(key.key), code: key.code })
+    await send({ op: 'poll', profile })
+    return hash(key.key)
+  }
+  const origin = 'http://127.0.0.1:7411'
+  f.store.website = { project: id, origin }
+  const settings = {
+    builders: [await admit('local')],
+    browsers: [await admit('browser')],
+    instructions: '',
+    destination: { kind: 'studio', origin },
+  }
+  await action({ op: 'automate', revision: 0, consent: true, settings })
+  await owner(url + 'publish', { ...identity, code: old.code, password }, 409)
+  assert.equal(f.store.read(id).releases.length, 0)
+  const proof = await owner(url + 'confirm', identity)
+  assert.equal(proof.automation.origin, origin)
+  const request = { ...identity, code: proof.code, password }
+  const receipts = await Promise.all([owner(url + 'publish', request), owner(url + 'publish', request)])
+  assert.deepEqual(receipts[0], receipts[1])
+  maintainAutomation(f.store, Date.now())
+  maintainAutomation(f.store, Date.now())
+  assert.equal(f.store.all('SELECT * FROM delivery_runs WHERE project=?', id).length, 1)
+  assert.equal((await owner(url + 'delivery')).automation.cycle.stage, 'build')
 })
 test('WebAuthn required if password confirmation is off', async (t) => {
   const f = await fixture(false)

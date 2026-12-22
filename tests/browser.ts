@@ -1,3 +1,4 @@
+import { automaticBrowser } from './automation-browser.ts'
 import { deliveryBrowser } from './delivery-browser.ts'
 import { semanticReview } from './semantic.ts'
 import { tours } from './tours.ts'
@@ -21,6 +22,7 @@ const button = (name: string) => page.getByRole('button', { name, exact: true })
 const click = async (name: string) => button(name).click()
 const shot = (name: string) => page.screenshot({ path: 'test-results/' + name + '.png' })
 try {
+  await automaticBrowser(browser)
   await deliveryBrowser(browser)
   await semanticReview(browser)
   await tours(browser)
@@ -127,7 +129,9 @@ try {
   assert.equal(await mock.locator('form output').textContent(), 'No refund')
   await amount.fill('120')
   assert.equal(await mock.locator('form output').textContent(), '')
-  await mock.getByRole('button', { name: 'Рассчитать' }).click()
+  const calculate = mock.getByRole('button', { name: 'Рассчитать' })
+  await calculate.evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' }))
+  await calculate.click()
   assert.equal(await mock.locator('form output').textContent(), 'Return one credit')
   await shot('before-rc')
   await click('Собрать и проверить')

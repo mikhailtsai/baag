@@ -309,3 +309,56 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.automation .roleGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.roleGrid > div {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  background: #f5f7fc;
+  padding: 14px;
+  border-radius: 10px;
+  font-size: 0.9rem;
+}
+.roleGrid .ready span {
+  color: #087456;
+}
+.roleGrid .missing span,
+.roleGrid .offline span {
+  color: #8a4200;
+}
+.automation .cycleState {
+  padding: 14px;
+  border-radius: 10px;
+  background: #f3f6ff;
+}
+.automation :is(a, small, span, strong, .flow, .stack) {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.automation .stack {
+  gap: 12px;
+}
+.automation select,
+.automation textarea {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+@container (max-width:590px) {
+  .automation .roleGrid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+  }
+  .roleGrid > div {
+    grid-template-columns: 1fr auto;
+    gap: 4px;
+    padding: 10px 12px;
+  }
+  .roleGrid small {
+    grid-column: 1/-1;
+  }
+}

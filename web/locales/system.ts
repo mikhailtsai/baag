@@ -4,6 +4,9 @@ import { locale } from '../i18n.ts'
 // messages. Project titles, author text and discussion bodies are never keys.
 const english = new Map(
   Object.entries({
+    'Сначала остановите автоматическую поставку': 'Turn off automatic delivery first',
+    'Настройки поставки изменились': 'Delivery settings changed. Check the settings again.',
+    'Проверьте исполнителей и адрес поставки': 'Check the selected runners and deployment target',
     'Репозиторий не совпадает с поручением': 'The runner repository differs from the approved source',
     'Файлы не совпадают с разрешённым списком': 'Files differ from the allowed list',
     'Нужен статический сайт в public/': 'A static site under public/ is required',

@@ -47,7 +47,7 @@ for(const b of document.querySelectorAll('button[data-case]')) b.onclick=()=>{
 
 // Reference target for an installation without a model. Uses only authored
 // examples, with all authored strings treated as text and no external assets.
-export function example(input: Exclude<Input, { phase: 'verify' }>) {
+export function example(input: Exclude<Input, { phase: 'verify' | 'deploy' }>) {
   if (input.phase === 'design') return input.area + ' · ' + input.items.length
   const ru = input.lang === 'ru'
   const esc = (s: string) =>
@@ -122,7 +122,7 @@ export function example(input: Exclude<Input, { phase: 'verify' }>) {
     '</script></html>'
   )
 }
-export function prompt(input: Exclude<Input, { phase: 'verify' }>) {
+export function prompt(input: Exclude<Input, { phase: 'verify' | 'deploy' }>) {
   const goal =
     input.phase === 'design'
       ? 'Design one area of an offline browser product. Return a concise implementation brief under 6000 characters in the product language. Refer to exact item IDs. Cover user-visible effects, state, exceptions, rules, deletion and cross-area requirements. If a business choice cannot be inferred and changes the implementation, reply ONLY with one JSON object {"clarification":{"item":"exact input item ID","question":"plain question in product language, up to 160 characters"}}. Otherwise return the brief. No executable code.'

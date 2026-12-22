@@ -308,11 +308,33 @@ export function ReleaseDialog({
               {msg('» · version')} {r.rev}
             </small>
           ))}
-          <small>
-            {msg(
-              'BAAG will save a new version and close the included branches. No tasks, external delivery, or charges.',
-            )}{' '}
-          </small>
+          {proof?.automation?.enabled ? (
+            <div className="notice warning deliveryNotice">
+              <strong>
+                {msg('Automatic delivery')} ·{' '}
+                {proof.automation.engine === 'local'
+                  ? msg('Local rules and examples')
+                  : proof.automation.engine}
+              </strong>
+              <p>
+                {msg(
+                  'Approval starts work and publishes verified files at the configured address. Coding providers may charge your account.',
+                )}
+              </p>
+              <b>{proof.automation.origin}</b>
+              {Object.values(proof.automation.roles).some((s) => s === 'offline' || s === 'missing') && (
+                <p>{msg('One or more runners are unavailable. The affected step will wait.')}</p>
+              )}
+            </div>
+          ) : (
+            <small>
+              {proof
+                ? msg(
+                    'BAAG will save a new version and close the included branches. No tasks, external delivery, or charges.',
+                  )
+                : msg('Check the delivery settings before signing.')}
+            </small>
+          )}
         </div>
         {uncertain ? (
           <p>
@@ -488,7 +510,7 @@ export function Report({
               </>
             )}
             {msg(
-              'The decision includes any future features described in this version. It does not start development or publish code.',
+              'The release includes future features. The confirmation shows whether approval starts automatic delivery.',
             )}{' '}
           </p>
         </div>

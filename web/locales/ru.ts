@@ -1,4 +1,87 @@
 export default {
+  'Last deployment. Current status unknown.': 'Последний деплой. Текущее состояние неизвестно.',
+  'Set BAAG_RUNNER_INSTRUCTIONS on this machine for optional coding instructions. The owner and coding provider can read them. Never include secrets.':
+    'В BAAG_RUNNER_INSTRUCTIONS на этой машине можно задать инструкции для разработки. Их увидят владелец и провайдер модели. Не указывайте секреты.',
+  'Replace runner': 'Заменить раннер',
+  'Runner instructions': 'Инструкции раннера',
+  'This runner will take the same role for this and future releases. The source and destination stay fixed. Provider charges may apply.':
+    'Раннер получит ту же роль для этого и будущих релизов. Исходники и адрес назначения сохранятся. Возможны расходы у провайдера.',
+  'The local builder publishes a demonstration of the examples in your specification. Choose Pi or Claude Code to generate an implementation.':
+    'Локальный сборщик опубликует демонстрацию примеров из спецификации. Для генерации реализации выберите Pi или Claude Code.',
+  'Preparing the work plan': 'Подготовка плана',
+  'Build and browser tests': 'Сборка и проверка в браузере',
+  'Checking the installed copy': 'Проверка установленной копии',
+  'Production deployment': 'Выкладка в рабочую среду',
+  'Verifying the website': 'Сверка опубликованных файлов',
+  'Deployment verified': 'Публикация проверена',
+  'Automation stopped': 'Автоматическая поставка остановлена',
+  'Waiting for an approved builder.': 'Ожидаем разрешённого сборщика.',
+  'Waiting for an available browser.': 'Ожидаем свободный браузер.',
+  'Waiting for the selected DevOps runner.': 'Ожидаем выбранный DevOps-раннер.',
+  'GitLab denied deployment (403). Check the project role and protected branch rules.':
+    'GitLab запретил деплой (403). Проверьте роль в проекте и права на запись в защищённую ветку.',
+  'GitLab rejected the token (401). Replace it on the DevOps machine.':
+    'GitLab отклонил токен (401). Замените его на машине DevOps.',
+  'GitLab rejected the write. Check the project, branch and token permissions.':
+    'GitLab отклонил запись. Проверьте проект, ветку и права токена.',
+  'Could not confirm the GitLab request. The runner will check the remote file before writing.':
+    'Нет подтверждения от GitLab. Перед записью раннер сверит удалённый файл.',
+  'The deployment project contains a different or newer package. Check the target.':
+    'В проекте деплоя уже есть другой или более новый пакет. Проверьте назначение.',
+  'The release is not visible at the product address. Check the pipeline and site.':
+    'По адресу продукта нет нужной версии. Проверьте пайплайн и сайт.',
+  'Check the DevOps configuration, file permissions and local token.':
+    'Проверьте настройки DevOps, права файла и токен на машине.',
+  'Installation was not verified. Check the browser and the last installation result.':
+    'Установка не подтверждена. Проверьте браузер и итог последней установки.',
+  'The target changed. Automatic deployment cannot overwrite it.':
+    'Цель изменилась. Автоматическая перезапись заблокирована.',
+  'Add 1–128 test cases in a new release.': 'В новом релизе укажите от 1 до 128 проверяемых сценариев.',
+  'Check the installation, available capacity and package integrity.':
+    'Проверьте установку, доступность ресурсов и целостность пакета.',
+  'The runner stopped responding. Check the machine and confirm cleanup.':
+    'Раннер перестал отвечать. Проверьте машину и подтвердите очистку.',
+  Development: 'Разработка',
+  'Browser tests': 'Проверка в браузере',
+  Deployment: 'Деплой',
+  'Each future release you approve starts work, browser checks and deployment without further prompts.':
+    'Каждый следующий релиз после вашего утверждения запускает работу, проверки и деплой без дополнительных подтверждений.',
+  'Visitors can read every published file. Up to three starts per task. Coding providers can receive project content and charge your account.':
+    'Посетители смогут прочитать все опубликованные файлы. На задачу даётся до трёх попыток. Провайдеры агентов могут получать содержимое проекта и списывать средства.',
+  'Automatic delivery': 'Автоматическая поставка',
+  'On release': 'При выпуске релиза',
+  'Manual mode': 'Ручной режим',
+  'Next attempt': 'Следующая попытка',
+  'Retry this step with the same verified build. No new development tasks.':
+    'Повторить этот этап с уже проверенной сборкой. Задачи разработки повторяться не будут.',
+  'Retry this step': 'Повторить этап',
+  'Turn off automation': 'Отключить автопоставку',
+  'Stop future automatic work and pending deployment. An external request already sent may still complete. Published files stay online.':
+    'Остановить автоматическую работу и ожидающий деплой. Уже отправленный запрос может завершиться. Опубликованный сайт останется доступен.',
+  'Builder instructions': 'Инструкции для разработки',
+  'Set up delivery on release': 'Настроить поставку при выпуске релиза',
+  'Pair runners below, then select who can process future releases. A busy or offline runner can rejoin later.':
+    'Подключите раннеры ниже и выберите, кому поручить следующие релизы. Занятый или отключённый раннер сможет присоединиться позже.',
+  'Build runner': 'Сборщик',
+  'Select a runner': 'Выберите раннер',
+  'Optional project conventions. Never include credentials.':
+    'Правила проекта, если нужны. Не вставляйте ключи и пароли.',
+  'Test runner': 'Раннер для проверок',
+  'Backup runners': 'Резервные раннеры',
+  'Deployment target': 'Куда публиковать',
+  'Select a target': 'Выберите назначение',
+  'Connect a DevOps runner or set up a separate product website on the server.':
+    'Подключите DevOps-раннер или настройте на сервере отдельный адрес сайта продукта.',
+  'Enable automatic delivery': 'Включить автопоставку',
+  'Put the GitLab target and private token file path in a local configuration. Use a dedicated deployment project. The token stays on this machine.':
+    'В локальной конфигурации укажите отдельный проект деплоя GitLab и путь к закрытому файлу с токеном. Токен остаётся на этой машине.',
+  'Approval starts work and publishes verified files at the configured address. Coding providers may charge your account.':
+    'Утверждение запустит работу и публикацию проверенных файлов по указанному адресу. Провайдеры агентов могут списать средства.',
+  'One or more runners are unavailable. The affected step will wait.':
+    'Часть раннеров недоступна. Соответствующий этап будет ждать.',
+  'Check the delivery settings before signing.': 'Перед подписью проверьте условия поставки.',
+  'The release includes future features. The confirmation shows whether approval starts automatic delivery.':
+    'Релиз охватывает и будущие функции. Перед подписью вы увидите, запустит ли утверждение автоматическую поставку.',
   'The coding assistant can edit only the selected files. Browser checks cover the declared outcomes.':
     'Агент может изменить только выбранные файлы. Браузер проверяет описанные в примерах результаты.',
   'Package verification failed. Do not use this build.':

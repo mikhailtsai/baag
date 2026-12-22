@@ -395,6 +395,8 @@ function installedFixture() {
       const cli = task.phase === 'verify' ? browser : compiler
       const lease = cli.poll().lease!
       const input = cli.send({ op: 'start', lease }).input!
+      assert.notEqual(input.phase, 'deploy')
+      if (input.phase === 'deploy') throw Error('Unapproved deployment')
       cli.send({
         op: 'finish',
         lease,

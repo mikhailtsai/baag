@@ -87,7 +87,7 @@ export function websiteStatus(db: Store, pid: string, now: number) {
     }
   }
 }
-function publicFiles(item: ReturnType<typeof live>) {
+export function publicFiles(item: ReturnType<typeof live>) {
   return item.run.repository
     ? webFiles(inspectBundle(JSON.parse(item.html), item.run.repository))
     : [{ path: 'public/index.html', text: item.html }]

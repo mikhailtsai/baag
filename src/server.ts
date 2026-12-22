@@ -1,3 +1,4 @@
+import { maintainAutomation } from './delivery/automation.ts'
 import { startWebsite } from './website.ts'
 import { readFileSync } from 'node:fs'
 import { createServer as https } from 'node:https'
@@ -32,9 +33,15 @@ purge(store, Date.now())
 const cleanup = setInterval(() => purge(store, Date.now()), 3600000)
 cleanup.unref()
 maintainSites(store, Date.now())
-const sweep = setInterval(() => maintainSites(store, Date.now()), 5000)
-sweep.unref()
 const stopSite = startWebsite(store, url)
+const maintain = () => {
+  const now = Date.now()
+  maintainSites(store, now)
+  maintainAutomation(store, now)
+}
+maintainAutomation(store, Date.now())
+const sweep = setInterval(maintain, 3000)
+sweep.unref()
 server.listen(Number(process.env.PORT || 7410), process.env.BAAG_BIND ?? '127.0.0.1', () =>
   console.log('BAAG · ' + origin),
 )

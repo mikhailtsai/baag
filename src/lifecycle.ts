@@ -39,6 +39,7 @@ export function transition(
     409,
   )
   if (!restore) {
+    store.run('DELETE FROM delivery_policy WHERE project=?', pid)
     store.run('DELETE FROM keys WHERE project=?', pid)
     store.run('DELETE FROM invites WHERE project=?', pid)
     store.run('DELETE FROM quotes WHERE project=?', pid)
@@ -110,6 +111,7 @@ export function purge(store: Store, now: number) {
         'installation_events',
         'installations',
         'websites',
+        'delivery_policy',
         'imports',
         'runner_keys',
         'delivery_runs',

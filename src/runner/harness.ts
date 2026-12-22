@@ -1,3 +1,4 @@
+import { deployGitlab, deployTarget } from './gitlab.ts'
 import { readRepository, applyChanges, repositoryPackage } from './repository.ts'
 import { files } from '../delivery/repository.ts'
 import { spawn } from 'node:child_process'
@@ -125,6 +126,10 @@ export function sandbox(name: string, image = browserImage) {
 export async function probe(harness: Harness) {
   const cwd = await mkdtemp(join(tmpdir(), 'baag-probe-'))
   try {
+    if (harness === 'devops') {
+      deployTarget()
+      return 'GitLab Files API v4 · BAAG 1'
+    }
     if (harness !== 'browser' && process.env.BAAG_REPOSITORY) {
       const { source } = readRepository()
       if (source.adapter) {
@@ -191,7 +196,10 @@ export async function perform(
   let browserRunning = false
   try {
     signal.throwIfAborted()
-    if (input.phase === 'verify') {
+    if (input.phase === 'deploy') {
+      if (harness !== 'devops') throw Error('Different runner required')
+      Object.assign(result, await deployGitlab(input, signal))
+    } else if (input.phase === 'verify') {
       if (harness !== 'browser' || !version.startsWith('sha256:')) throw Error('Wrong runner')
       browserRunning = true
       const raw = await execute('docker', sandbox(container, version), cwd, JSON.stringify(input), signal)

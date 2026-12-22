@@ -16,3 +16,5 @@ playwright-report/
 *.pem
 *.key
 baag-repository.json
+baag-deploy.json
+gitlab.token

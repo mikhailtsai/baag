@@ -1,3 +1,4 @@
+import { automationStatus, queueRelease } from './delivery/automation.ts'
 import { studioOrigin } from './origin.ts'
 import { languageSchema } from './languages.ts'
 import { inspect } from './inspect-api.ts'
@@ -645,8 +646,16 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     ready(p, c)
     ensure(body.review === c.review, 'Проверка обновилась', 409)
     const options = await confirmationOptions(u)
+    const automation = automationStatus(store, pid, false, Date.now())
     res.json({
-      ...store.challenge(u.sid, { op: 'publish', ...body, pid, challenge: options?.challenge ?? null }),
+      ...store.challenge(u.sid, {
+        op: 'publish',
+        ...body,
+        pid,
+        policyRevision: automation.revision,
+        challenge: options?.challenge ?? null,
+      }),
+      automation,
       options,
     })
   })
@@ -718,6 +727,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
         ensure(c.review === body.review, 'Условия изменились', 409)
         const result = publish(p, c, a, body.intent, Date.now())
         reconcile(store, p, result.time)
+        queueRelease(store, p, a, Number(proof.policyRevision ?? 0), result.time)
         commitProof()
         store.save(p)
         return result

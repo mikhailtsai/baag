@@ -1,3 +1,4 @@
+import type { GitlabTarget } from './protocol.ts'
 import type { Manifest, Scope } from './repository.ts'
 import { uid, ensure } from '../graph.ts'
 import type { Plan, Task, Harness, Engine } from './plan.ts'
@@ -16,6 +17,13 @@ export const failures = [
   'interrupted',
   'sensitive',
   'clarification',
+  'gitlabAuth',
+  'gitlabDenied',
+  'gitlabRejected',
+  'gitlabUnavailable',
+  'gitlabConflict',
+  'siteUnconfirmed',
+  'deployConfig',
 ] as const
 export type Failure = (typeof failures)[number]
 export type Profile = {
@@ -23,8 +31,10 @@ export type Profile = {
   harness: Harness
   machine: string
   repository?: Manifest
+  target?: GitlabTarget
   version: string
   model?: string
+  guidance?: string
   resources?: string[]
 }
 export type Runner = Profile & {
@@ -72,6 +82,7 @@ export type Run = {
   id: string
   plan: Plan
   reviewedPlan?: string
+  instructions?: string
   repository?: Scope
   engine: Engine
   jobs: Job[]

@@ -229,15 +229,30 @@ try {
   const poll = () => send({ op: 'poll', profile })
   await poll()
   await until(() => state().runners.every((r) => r.online))
-  const plan = state().plan!
+  const address = 'https://lessons.test:7411'
   op({
-    op: 'launch',
-    engine: 'local',
-    assigned: pool.map((r) => r.id),
-    maxStarts: plan.tasks.length,
-    plan: plan.id,
+    op: 'automate',
+    revision: 0,
     consent: true,
+    settings: {
+      builders: [pool.find((r) => r.harness === 'local')!.id],
+      browsers: [pool.find((r) => r.harness === 'browser')!.id],
+      destination: { kind: 'studio', origin: address },
+      instructions: '',
+    },
   })
+  assert.equal(state().run, undefined)
+  assert.equal(
+    JSON.parse(
+      docker(
+        ['exec', '-i', server, 'node', '.data/host-operator.ts'],
+        JSON.stringify({ id, op: 'release' }),
+      ),
+    ).release,
+    1,
+  )
+  // No owner commands from here through verified publication.
+  await until(() => !!state().jobs)
   await until(() => state().jobs!.find((j) => j.id === 'build')?.status === 'done')
   // Restart the studio before the browser obtains the first assignment.
   docker(['restart', '-t', '1', server])
@@ -253,34 +268,18 @@ try {
   assert.equal(first.run?.state, 'verified')
   assert.equal(first.history.length, 1)
   const pkg = first.site.proposal!
-  op({
-    op: 'install',
-    observer: pool.find((r) => r.harness === 'browser')!.id,
-    plan: pkg.plan,
-    digest: pkg.digest,
-    revision: first.site.revision,
-    until: Date.now() + 300000,
-    recover: true,
-  })
-  await verify()
-  assert.equal(state().site.state, 'confirmed')
-  assert.equal(state().site.current?.digest, pkg.digest)
   const site = (path = '/') =>
     remote(
       `const r=await fetch(process.env.BAAG_SITE_ORIGIN+${JSON.stringify(path)})
     console.log(r.status,r.headers.get('set-cookie')===null,r.headers.get('x-baag-site')??'-')`,
       '',
     )
-  const address = 'https://lessons.test:7411'
   assert.equal(site(), '404 true -')
-  const before = state()
-  op({
-    op: 'publishSite',
-    origin: address,
-    revision: before.website!.revision,
-    stage: before.site.revision,
-    digest: pkg.digest,
-  })
+  await until(() => state().site.state === 'checking')
+  await verify()
+  assert.equal(state().site.state, 'confirmed')
+  assert.equal(state().site.current?.digest, pkg.digest)
+  await until(() => state().automation.cycle?.stage === 'live')
   const published = state().website!
   assert.equal(site(), '200 true ' + published.current!.digest)
   for (const url of ['/api/health', '/mcp', '/.data/baag.sqlite']) assert.equal(site(url), '404 true -')
@@ -298,7 +297,9 @@ try {
   op({ op: 'unpublishSite', origin: address, revision: published.revision, digest: published.withdraw! })
   assert.equal(site(), '404 true -')
   assert.equal(state().site.state, 'confirmed')
-  console.log('OK: separate HTTPS site, closed by default, observed via HTTPS and withdrawn by owner')
+  console.log(
+    'OK: automatic delivery after R1 with the UI closed, verified at its own HTTPS origin, then withdrawn by owner',
+  )
   console.log(
     'OK: private TLS studio, separate CLI builder, independent client, restart, two isolated checks, one confirmed release',
   )

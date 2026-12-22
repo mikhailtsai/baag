@@ -11,14 +11,46 @@ const printable = z
   .min(1)
   .max(90)
   .regex(/^[^\p{C}]+$/u)
+const secureOrigin = z
+  .string()
+  .max(300)
+  .refine((value) => {
+    try {
+      const u = new URL(value)
+      return (
+        u.origin === value &&
+        (u.protocol === 'https:' ||
+          (u.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(u.hostname)))
+      )
+    } catch {
+      return false
+    }
+  })
+export const gitlabTarget = z
+  .object({
+    host: secureOrigin,
+    project: z.number().int().positive().safe(),
+    branch: z
+      .string()
+      .min(1)
+      .max(120)
+      .regex(/^[a-zA-Z0-9_][a-zA-Z0-9_.\/-]*$/)
+      .refine((v) => !v.includes('..')),
+    origin: secureOrigin,
+  })
+  .strict()
+  .refine((v) => new URL(v.host).hostname !== new URL(v.origin).hostname)
+export type GitlabTarget = z.infer<typeof gitlabTarget>
 export const profile = z
   .object({
     name: printable,
-    harness: z.enum([...engines, 'browser']),
+    harness: z.enum([...engines, 'browser', 'devops']),
+    target: gitlabTarget.optional(),
     machine: id,
     repository: manifest.optional(),
     version: printable,
     model: printable.optional(),
+    guidance: z.string().trim().min(1).max(2000).optional(),
     resources: z
       .array(id)
       .min(1)
@@ -83,7 +115,48 @@ export const siteCommand = z
   })
   .strict()
 export type SiteCommand = z.infer<typeof siteCommand>
+const assignedRole = z
+  .array(fingerprint)
+  .min(1)
+  .max(12)
+  .refine((v) => new Set(v).size === v.length)
+export const automationSettings = z
+  .object({
+    builders: assignedRole,
+    browsers: assignedRole,
+    destination: z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('studio'), origin: secureOrigin }).strict(),
+      z.object({ kind: z.literal('gitlab'), runner: fingerprint, target: gitlabTarget }).strict(),
+    ]),
+    instructions: z.string().trim().max(2000),
+  })
+  .strict()
+export type AutomationSettings = z.infer<typeof automationSettings>
 export const ownerCommand = z.discriminatedUnion('op', [
+  z
+    .object({
+      op: z.literal('replaceRunner'),
+      revision: z.number().int().positive(),
+      release: z.number().int().positive(),
+      from: fingerprint,
+      to: fingerprint,
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal('automate'),
+      revision: z.number().int().nonnegative(),
+      settings: automationSettings,
+      consent: z.literal(true),
+    })
+    .strict(),
+  z
+    .object({
+      op: z.enum(['stopAutomation', 'retryDelivery']),
+      revision: z.number().int().positive(),
+      release: z.number().int().nonnegative(),
+    })
+    .strict(),
   siteCommand,
   z
     .object({
@@ -141,9 +214,11 @@ export type RuleInput = {
   samples: { key: string; input: number }[]
 }
 export type Input =
-  | { phase: 'design'; name: string; area: string; items: Graph }
+  | { phase: 'design'; name: string; area: string; items: Graph; instructions?: string }
+  | { phase: 'deploy'; target: GitlabTarget; bundle: PublishedBundle }
   | {
       phase: 'build'
+      instructions?: string
       repository?: Scope
       name: string
       lang: string
@@ -154,6 +229,14 @@ export type Input =
       repair?: { finding: Finding; previous: string }
     }
   | { phase: 'verify'; checks: Case[]; html: string; repository?: boolean }
+export type PublishedBundle = {
+  format: 'baag-site-1'
+  project: string
+  release: number
+  run: string
+  digest: string
+  files: { path: string; text: string }[]
+}
 export type Reply = {
   status: string
   lease?: string

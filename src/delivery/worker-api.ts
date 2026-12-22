@@ -1,3 +1,4 @@
+import { deployWork } from './automation.ts'
 import { occupied, reserveMachine } from './resources.ts'
 import { reserveStarts, debit } from './usage.ts'
 import { reviewPlan, requireReview } from './review.ts'
@@ -41,6 +42,7 @@ function input(store: Store, p: Project, r: Run, j: Job): Input {
   if (task.phase === 'build')
     return {
       phase: 'build',
+      ...(r.instructions ? { instructions: r.instructions } : {}),
       ...(r.repository ? { repository: r.repository } : {}),
       name: r.plan.name,
       lang: r.plan.language,
@@ -53,7 +55,13 @@ function input(store: Store, p: Project, r: Run, j: Job): Input {
     }
   const scope = new Set(task.items)
   const items = releaseGraph(p, r.plan.release).filter((n) => scope.has(n.id))
-  return { phase: 'design', name: r.plan.name, area: task.area!, items }
+  return {
+    phase: 'design',
+    ...(r.instructions ? { instructions: r.instructions } : {}),
+    name: r.plan.name,
+    area: task.area!,
+    items,
+  }
 }
 const clarification = z
   .object({ clarification: z.object({ item: itemId, question: title }).strict() })
@@ -126,7 +134,9 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
     )
     if (c.op === 'join' && !r) {
       ensure(
-        c.profile.harness !== 'browser' || !c.profile.repository,
+        (!c.profile.guidance || c.profile.harness === 'pi' || c.profile.harness === 'claude') &&
+          (c.profile.harness === 'devops') === !!c.profile.target &&
+          (!['browser', 'devops'].includes(c.profile.harness) || !c.profile.repository),
         'Репозиторий не совпадает с поручением',
         409,
       )
@@ -156,7 +166,7 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
     }
     ensure(r && r.phase !== 'revoked', 'Доступ отозван', 403)
     if (c.op === 'poll' || c.op === 'join') {
-      const { name, machine, harness, version, model, resources, repository } = r
+      const { name, machine, harness, version, model, resources, repository, target, guidance } = r
       ensure(
         equal(c.profile, {
           name,
@@ -164,7 +174,9 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
           harness,
           version,
           ...(model ? { model } : {}),
+          ...(guidance ? { guidance } : {}),
           ...(resources ? { resources } : {}),
+          ...(target ? { target } : {}),
           ...(repository ? { repository } : {}),
         }),
         'Профиль изменился. Подключите заново.',
@@ -206,6 +218,7 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
       store.run('DELETE FROM runner_slots WHERE runner=? AND lease=? AND expires<=?', r.id, c.lease, now)
       return { status: 'clean' }
     }
+    if (r.harness === 'devops') return deployWork(store, p, r, c, now)
     const inspection = observe(store, p, r, c, now)
     if (inspection) return inspection
     if (c.op === 'poll') {

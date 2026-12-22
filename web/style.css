@@ -842,6 +842,11 @@ form {
 .notice svg {
   margin-top: 1px;
 }
+.notice.deliveryNotice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
 .notice.danger {
   background: #ffeded;
   color: #a02338;

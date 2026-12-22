@@ -74,6 +74,7 @@ export class Store {
  CREATE TABLE IF NOT EXISTS imports(user TEXT NOT NULL REFERENCES users,digest TEXT NOT NULL,project TEXT NOT NULL REFERENCES projects,PRIMARY KEY(user,digest));
  CREATE TABLE IF NOT EXISTS installations(project TEXT PRIMARY KEY REFERENCES projects, body TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS installed_packages(project TEXT NOT NULL REFERENCES projects,run TEXT NOT NULL REFERENCES delivery_runs,body TEXT NOT NULL,PRIMARY KEY(project,run));
+ CREATE TABLE IF NOT EXISTS delivery_policy(project TEXT PRIMARY KEY REFERENCES projects, body TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS websites(project TEXT PRIMARY KEY REFERENCES projects,revision INTEGER NOT NULL,origin TEXT NOT NULL,current TEXT,previous TEXT,changed INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS installation_events(project TEXT NOT NULL REFERENCES projects,time INTEGER NOT NULL,operation TEXT NOT NULL,state TEXT NOT NULL,body TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS delivery_log(project TEXT NOT NULL REFERENCES projects,time INTEGER NOT NULL,actor TEXT NOT NULL,action TEXT NOT NULL,subject TEXT NOT NULL);

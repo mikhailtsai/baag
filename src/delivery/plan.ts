@@ -6,7 +6,7 @@ import { hash } from '../store.ts'
 
 export const engines = ['pi', 'claude', 'local'] as const
 export type Engine = (typeof engines)[number]
-export type Harness = Engine | 'browser'
+export type Harness = Engine | 'browser' | 'devops'
 export type Phase = 'design' | 'build' | 'verify'
 export type Task = { id: string; phase: Phase; requires: string[]; items: string[]; area?: string }
 export type Case = {

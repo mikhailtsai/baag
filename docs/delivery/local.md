@@ -2,6 +2,8 @@
 
 [Русский](local.ru.md) · [Installation](../../README.md#run-locally) · [Target architecture](runners.md)
 
+These instructions describe manual mode. To start the entire cycle when the owner approves a release, configure [automatic delivery](../automatic-delivery.md).
+
 Use this profile on a trusted development installation. Without a Git selection it produces **one self-contained HTML application**. For a multi-file product see [repository builds](../repository.md). A [separate visitor website](../self-hosted.md#optional-website-for-visitors) is optional. It leaves your checkout, production credentials and deployed services alone. A specification release remains an immutable snapshot. A separate owner decision authorizes work on the current release.
 
 ## Choose a result

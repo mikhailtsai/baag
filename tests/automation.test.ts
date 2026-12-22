@@ -1,0 +1,482 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { createServer, type RequestListener } from 'node:http'
+import { once } from 'node:events'
+import { uid } from '../src/graph.ts'
+import { hash, Store } from '../src/store.ts'
+import { apply, initialize, publish, ref } from '../src/workflow.ts'
+import { studio } from '../src/studio.ts'
+import { control, readRun, status } from '../src/delivery/control.ts'
+import { resetAccount } from '../src/recovery.ts'
+import { maintainAutomation, queueRelease } from '../src/delivery/automation.ts'
+import { receive } from '../src/delivery/worker-api.ts'
+import { identity, pairing, signer } from '../src/runner/client.ts'
+import { perform, probe } from '../src/runner/harness.ts'
+import { deployGitlab } from '../src/runner/gitlab.ts'
+import { example } from '../src/runner/site.ts'
+import { assets } from '../src/delivery/publication.ts'
+import type { Profile } from '../src/delivery/dispatch.ts'
+import type { AutomationSettings, Command, Control, GitlabTarget } from '../src/delivery/protocol.ts'
+
+function setup(file = ':memory:') {
+  let db = new Store(file),
+    now = Date.now()
+  const a = { channel: 'web', role: 'owner', name: 'Owner', user: uid() } as const
+  const p = initialize('Lessons', studio(), a)
+  const pid = p.id,
+    origin = 'http://localhost:7410'
+  db.save(p)
+  db.run('INSERT INTO users VALUES(?,?,?,NULL)', a.user, a.name, 'unused')
+  db.run('INSERT INTO members VALUES(?,?,?)', pid, a.user, 'owner')
+  const act = (cmd: Control) => db.tx(() => control(db, p, a, cmd, now))
+  const state = () => db.tx(() => status(db, p, true, now))
+  const tick = (ms = 1) => maintainAutomation(db, (now += ms))
+  const worker = (kind: Profile['harness'], target?: GitlabTarget) => {
+    const cred = identity(),
+      sign = signer(origin, pid, cred)
+    const profile = {
+      machine: uid(),
+      harness: kind,
+      name: kind,
+      version: '1',
+      ...(target ? { target } : {}),
+    }
+    const send = (cmd: Command) => receive(db, origin, sign(cmd, now), now)
+    const id = hash(cred.key),
+      poll = () => send({ op: 'poll', profile })
+    send(pairing(cred, profile))
+    act({ op: 'admit', runner: id, code: cred.code })
+    poll()
+    const start = () => {
+      const lease = poll().lease!
+      assert.ok(lease, kind + ': no lease')
+      const input = send({ op: 'start', lease }).input!
+      return {
+        lease,
+        input,
+        finish: (output: unknown) => send({ op: 'finish', lease, clean: true, output }),
+      }
+    }
+    return { id, send, poll, start }
+  }
+  const builder = worker('local'),
+    browser = worker('browser')
+  const local = { kind: 'studio' as const, origin: 'http://127.0.0.1:7411' }
+  db.website = { project: pid, origin: local.origin }
+  const settings: AutomationSettings = {
+    instructions: 'Use Spanish labels',
+    builders: [builder.id],
+    browsers: [browser.id],
+    destination: local,
+  }
+  const enable = (s = settings) =>
+    act({ op: 'automate', consent: true, revision: state().automation.revision, settings: s })
+  const release = () =>
+    db.tx(() => {
+      const base = p.releases.length
+      if (base) {
+        apply(p, { op: 'branch', name: 'Next', base }, a)
+        apply(
+          p,
+          {
+            op: 'patch',
+            branch: ref(p.branches.at(-1)!),
+            item: 'refund',
+            fields: { title: 'Policy ' + base },
+            note: 'Next',
+          },
+          a,
+        )
+      }
+      apply(p, { op: 'build', name: 'Lesson', base, branches: [ref(p.branches.at(-1)!)] }, a)
+      publish(p, p.candidates.at(-1)!, a, uid(), now)
+      queueRelease(db, p, a, status(db, p, true, now).automation.revision, now)
+      db.save(p)
+    })
+  const build = () => {
+    tick()
+    for (const task of state().plan!.tasks) {
+      const { input, finish } = (task.phase === 'verify' ? browser : builder).start()
+      if (input.phase === 'verify') {
+        finish({
+          digest: hash(input.html),
+          checks: input.checks.map((c) => ({ key: c.key, observed: c.expected })),
+        })
+      } else {
+        assert.ok(input.phase !== 'deploy')
+        assert.equal(input.instructions, settings.instructions)
+        finish(example(input))
+      }
+    }
+    tick()
+  }
+  const install = () => {
+    const { input, finish } = browser.start()
+    assert.equal(input.phase, 'verify')
+    finish({
+      digest: hash(input.html),
+      checks: input.checks.map((c) => ({ key: c.key, observed: c.expected })),
+    })
+    tick()
+  }
+  return {
+    get db() {
+      return db
+    },
+    p,
+    owner: a,
+    worker,
+    act,
+    tick,
+    release,
+    enable,
+    settings,
+    build,
+    install,
+    state,
+    builder,
+    browser,
+    restart: () => {
+      const site = db.website
+      db.db.close()
+      db = new Store(file)
+      db.website = site
+    },
+    time: () => now,
+  }
+}
+test('owner enables before R1, the job survives restarts, publishes only after two checks and reports live only after observation', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'cycle-')),
+    f = setup(join(root, 'data.sqlite'))
+  t.after(() => {
+    f.db.db.close()
+    rmSync(root, { recursive: true, force: true })
+  })
+  assert.throws(() => f.enable({ ...f.settings, browsers: [f.builder.id] }))
+  assert.throws(() =>
+    control(
+      f.db,
+      f.p,
+      { ...f.owner, channel: 'mcp' },
+      { op: 'automate', revision: 0, settings: f.settings, consent: true },
+      f.time(),
+    ),
+  )
+  f.enable()
+  assert.equal(f.state().automation.enabled, true)
+  f.release()
+  f.restart()
+  f.tick()
+  f.restart()
+  f.build()
+  assert.equal(assets(f.db), undefined)
+  assert.equal(f.state().site.state, 'checking')
+  f.restart()
+  f.install()
+  const web = assets(f.db)!
+  assert.equal(web.release, 1)
+  assert.equal(f.state().automation.cycle?.stage, 'observe')
+  f.db.website!.observation = { revision: web.revision, time: f.time(), ok: true }
+  f.tick()
+  assert.equal(f.state().automation.cycle?.stage, 'live')
+  assert.equal(f.state().history.length, 1)
+  f.release()
+  f.build()
+  assert.equal(assets(f.db)?.release, 1)
+  f.install()
+  assert.equal(assets(f.db)?.release, 2)
+  assert.equal(f.state().history.length, 2)
+  assert.equal(f.state().website?.previous?.release, 1)
+})
+test('failure on the installed copy keeps the last good website and retry does not repeat development', (t) => {
+  const f = setup()
+  t.after(() => f.db.db.close())
+  f.enable()
+  f.release()
+  f.build()
+  f.install()
+  const web = assets(f.db)!
+  f.db.website!.observation = { revision: web.revision, time: f.time(), ok: true }
+  f.tick()
+  assert.ok(f.state().automation.observed)
+  f.release()
+  f.build()
+  const { lease } = f.browser.start()
+  f.browser.send({ op: 'finish', lease, clean: true, failure: 'test' })
+  f.install() // Verify the recovered previous installation.
+  assert.equal(f.state().site.state, 'restored')
+  assert.equal(f.state().automation.cycle?.reason, 'installationFailed')
+  assert.equal(assets(f.db)?.release, 1)
+  f.act({ op: 'retryDelivery', release: 2, revision: 1 })
+  f.tick()
+  f.install()
+  assert.equal(assets(f.db)?.release, 2)
+  assert.deepEqual(
+    f.state().jobs?.map((j) => j.attempts),
+    [1, 1, 1],
+  )
+})
+test('a browser removed from rotation at release can return to its approved role without a new order', (t) => {
+  const f = setup()
+  t.after(() => f.db.db.close())
+  f.enable()
+  f.act({ op: 'drain', runner: f.browser.id })
+  f.release()
+  f.tick()
+  const running = f.state().run!
+  assert.ok(!running.assigned.includes(f.browser.id))
+  f.act({ op: 'enable', runner: f.browser.id })
+  f.tick()
+  assert.ok(f.state().run?.assigned.includes(f.browser.id))
+  f.build()
+  f.install()
+  assert.equal(assets(f.db)?.release, 1)
+  assert.equal(f.state().history.length, 1)
+})
+test('only future releases are authorized and stopping prevents further assignments', (t) => {
+  const f = setup()
+  t.after(() => f.db.db.close())
+  f.release()
+  f.enable()
+  f.tick()
+  assert.equal(readRun(f.db, f.p.id), undefined)
+  f.release()
+  f.tick(50000)
+  f.tick()
+  assert.equal(f.state().automation.cycle?.reason, 'needBuilder')
+  f.act({ op: 'stopAutomation', release: 2, revision: 1 })
+  assert.equal(f.builder.poll().status, 'idle')
+  assert.equal(f.state().run?.state, 'paused')
+  f.release()
+  f.tick()
+  assert.equal(readRun(f.db, f.p.id, 3), undefined)
+})
+
+test('only an owner can replace a missing runner, account recovery invalidates active leases and future authorization', async (t) => {
+  const f = setup()
+  t.after(() => f.db.db.close())
+  f.enable()
+  f.release()
+  f.tick()
+  const replacement = f.worker('local')
+  f.act({ op: 'revoke', runner: f.builder.id })
+  f.tick()
+  const status = f.state().automation
+  assert.equal(status.roles.build, 'missing')
+  assert.equal(status.cycle?.reason, 'needBuilder')
+  const pair = { from: f.builder.id, to: replacement.id }
+  assert.deepEqual(status.replacements, [pair])
+  const cmd = { op: 'replaceRunner' as const, revision: 1, release: 1, ...pair }
+  assert.throws(() => f.act({ ...cmd, to: f.browser.id }))
+  assert.throws(() => control(f.db, f.p, { ...f.owner, role: 'editor' }, cmd, f.time()))
+  f.act(cmd)
+  assert.throws(() => f.act(cmd))
+  const started = replacement.start()
+  assert.equal(started.input.phase, 'design')
+  await resetAccount(f.db, f.owner.name, uid())
+  assert.equal(f.state().automation.enabled, false)
+  assert.equal(f.state().run?.state, 'paused')
+  assert.throws(() => started.finish('stale'))
+  assert.equal(replacement.poll().status, 'idle')
+})
+test('when planning is unavailable a release waits without losing the order or granting work to an unselected runner', (t) => {
+  const prior = process.env.BAAG_PLANNING
+  const f = setup()
+  t.after(() => {
+    f.db.db.close()
+    if (prior === undefined) delete process.env.BAAG_PLANNING
+    else process.env.BAAG_PLANNING = prior
+  })
+  const standby = f.worker('local'),
+    extra = f.worker('local')
+  f.enable({ ...f.settings, builders: [f.builder.id, standby.id] })
+  process.env.BAAG_PLANNING = 'off'
+  f.release()
+  f.tick()
+  assert.equal(f.state().automation.cycle?.reason, 'plannerUnavailable')
+  assert.equal(standby.poll().status, 'idle')
+  f.act({ op: 'drain', runner: f.builder.id })
+  process.env.BAAG_PLANNING = 'local'
+  f.tick()
+  assert.equal(extra.poll().status, 'idle')
+  assert.equal(standby.start().input.phase, 'design')
+})
+async function endpoint(handler: RequestListener) {
+  const server = createServer(handler)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const address = server.address()
+  assert.ok(address && typeof address !== 'string')
+  return {
+    port: address.port,
+    close() {
+      server.close()
+      server.closeAllConnections()
+    },
+  }
+}
+test('GitLab 403 resumes only deployment, lost acknowledgement and stale site never duplicate a commit', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'baag-gitlab-'))
+  const f = setup()
+  const prior = process.env.BAAG_DEPLOY_CONFIG
+  const token = uid(),
+    tokenFile = join(root, 'token')
+  let denied = true,
+    stored = '',
+    serving = false,
+    commits = 0,
+    leaked = false
+  const api = await endpoint(async (req, res) => {
+    assert.equal(req.headers['private-token'], token)
+    if (denied) {
+      res.writeHead(403).end('private error ' + token)
+      return
+    }
+    if (req.method === 'GET') {
+      if (!stored) {
+        res.writeHead(404).end()
+        return
+      }
+      res.end(
+        JSON.stringify({
+          content: Buffer.from(stored).toString('base64'),
+          last_commit_id: 'f'.repeat(40),
+          encoding: 'base64',
+        }),
+      )
+      return
+    }
+    assert.equal(req.url, '/api/v4/projects/123/repository/files/baag-release.json')
+    let data = ''
+    for await (const chunk of req) data += chunk
+    const body = JSON.parse(data)
+    assert.equal(body.branch, 'release')
+    if (stored) assert.equal(body.last_commit_id, 'f'.repeat(40))
+    commits++
+    stored = body.content
+    const dir = join(root, 'build' + commits)
+    mkdirSync(dir)
+    writeFileSync(join(dir, 'baag-release.json'), stored)
+    execFileSync(process.execPath, [resolve('examples/gitlab-pages/publish.mjs')], {
+      cwd: dir,
+      env: { BAAG_PROJECT: f.p.id },
+    })
+    if (commits === 1) req.socket.destroy()
+    else res.writeHead(200).end()
+  })
+  const product = await endpoint((req, res) => {
+    if (req.headers['private-token']) leaked = true
+    if (!serving) {
+      res.writeHead(404).end()
+      return
+    }
+    res.end(
+      readFileSync(
+        join(root, 'build' + commits, 'public', req.url === '/' ? 'index.html' : 'baag-version.json'),
+      ),
+    )
+  })
+  t.after(() => {
+    api.close()
+    product.close()
+    f.db.db.close()
+    if (prior === undefined) delete process.env.BAAG_DEPLOY_CONFIG
+    else process.env.BAAG_DEPLOY_CONFIG = prior
+    rmSync(root, { recursive: true, force: true })
+  })
+  const target = {
+    host: 'http://localhost:' + api.port,
+    origin: 'http://127.0.0.1:' + product.port,
+    project: 123,
+    branch: 'release',
+  }
+  process.env.BAAG_DEPLOY_CONFIG = join(root, 'config.json')
+  writeFileSync(process.env.BAAG_DEPLOY_CONFIG, JSON.stringify({ tokenFile, target }))
+  writeFileSync(tokenFile, token, { mode: 0o600 })
+  let devops = f.worker('devops', target)
+  const outsider = f.worker('devops', target)
+  const check = () =>
+    execFileSync(process.execPath, ['src/runner/client.ts', 'devops', '--check'], {
+      encoding: 'utf8',
+      stdio: 'pipe',
+    })
+  assert.ok(!check().includes(token))
+  f.enable({ ...f.settings, destination: { kind: 'gitlab', runner: devops.id, target } })
+  f.release()
+  f.build()
+  assert.equal(devops.poll().status, 'idle')
+  f.install()
+  assert.equal(outsider.poll().status, 'idle')
+  const send = async () => {
+    const { lease, input } = devops.start()
+    assert.equal(input.phase, 'deploy')
+    const result = await perform(
+      'devops',
+      await probe('devops'),
+      undefined,
+      input,
+      AbortSignal.timeout(10000),
+    )
+    const packet = { op: 'finish' as const, lease, ...result }
+    const receipt = devops.send(packet)
+    assert.deepEqual(devops.send(packet), receipt)
+    assert.ok(!JSON.stringify(f.state()).includes(token))
+    return f.state().automation.cycle
+  }
+  assert.equal((await send())?.reason, 'gitlabDenied')
+  assert.equal(commits, 0)
+  denied = false
+  f.tick(60001)
+  assert.equal((await send())?.reason, 'gitlabUnavailable')
+  assert.equal(commits, 1)
+  f.tick(300001)
+  assert.equal((await send())?.reason, 'siteUnconfirmed')
+  assert.equal(commits, 1)
+  assert.equal(devops.poll().status, 'idle')
+  const wrong = f.worker('devops', { ...target, project: 999 })
+  const change = {
+    op: 'replaceRunner' as const,
+    from: devops.id,
+    to: outsider.id,
+    revision: 1,
+    release: 1,
+  }
+  assert.throws(() => f.act({ ...change, to: wrong.id }))
+  f.act(change)
+  assert.equal(devops.poll().status, 'idle')
+  devops = outsider
+  assert.equal((await send())?.reason, 'siteUnconfirmed')
+  f.act({ op: 'retryDelivery', revision: 2, release: 1 })
+  serving = true
+  assert.equal((await send())?.stage, 'live')
+  assert.equal(commits, 1)
+  assert.equal(leaked, false)
+  assert.deepEqual(
+    f.state().jobs?.map((j) => j.attempts),
+    [1, 1, 1],
+  )
+  f.builder.poll()
+  f.browser.poll()
+  f.release()
+  f.build()
+  f.install()
+  assert.equal((await send())?.stage, 'live')
+  assert.equal(commits, 2)
+  assert.equal(f.state().automation.observed, true)
+  const bundle = JSON.parse(stored)
+  const dry = { phase: 'deploy' as const, target, bundle }
+  assert.deepEqual(
+    await deployGitlab({ ...dry, target: { ...target, branch: 'other' } }, AbortSignal.timeout(2000)),
+    { failure: 'deployConfig' },
+  )
+  const foreign = JSON.stringify({ ...bundle, project: uid() })
+  stored = foreign
+  assert.deepEqual(await deployGitlab(dry, AbortSignal.timeout(2000)), { failure: 'gitlabConflict' })
+  assert.equal(commits, 2)
+  f.tick(86400001)
+  assert.equal(f.state().automation.observed, false)
+})

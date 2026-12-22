@@ -4,6 +4,8 @@
 
 Use a trusted operator account. These examples use the loopback setup. See [private HTTPS hosting](self-hosted.md) for access across machines and an optional product origin. The installation administrator owns provider settings. A project owner controls releases, work orders, runner access, the local target and project retirement. A machine operator can read the database and its secrets. Restrict that role accordingly.
 
+For a single approval from specification release through verified publication, set up [automatic delivery](automatic-delivery.md) first. The following steps describe the default manual mode. Account recovery revokes that owner’s automatic permissions and pauses outstanding automated builds. Check pending external requests and existing publications independently.
+
 ## From a change to a working local copy
 
 1. Start a project from **Forma Studio**. In the candidate dialog select the branch revisions, choose **Try before building** and enter 120 and 119 minutes. In a later release compare the current draft with its base. A changed or closed branch invalidates the old link. A preview is read-only.
@@ -25,11 +27,11 @@ The **Implementation** page also offers personal bookings when the installed rel
 | Package or criteria changed | Compare the plan, artifact and local compiler with the release. A changed package cannot be trusted just by retrying. Remove it from local use and build a reviewed replacement from a new release if necessary. |
 | Confirmed, but a regression was found | **Roll back installation** tests the previous package again. **Remove from local use** closes access. Both preserve specification history and personal booking records. Neither reverses business operations. |
 
-The target holds one active copy per project. Replacing it reserves a possible recovery check in advance. The log shows the last 20 target events. The MCP tool `delivery` reports `localInstallation`, optional `usage` and separate `production` status. External production remains unknown.
+The target holds one active copy per project. Replacing it reserves a possible recovery check in advance. The log shows the last 20 target events. The MCP tool `delivery` reports `localInstallation`, optional `usage` and separate `production` status. For automatic delivery, `production` is `observed` only with fresh evidence from the configured website. Otherwise it is `unknown`.
 
 ## Planning and review
 
-`BAAG_PLANNING` controls local planning on the server. Set it in the environment or Compose `.env` and restart the service. The default `local` runs a fixed planner and a separate, read-only structural review in the same process. The reviewer checks area membership, dependencies, removals, cross-area links, allowed task fields, browser expectations and the plan fingerprint against the release. It makes no semantic judgment about business requirements. The owner must still authorize the work.
+`BAAG_PLANNING` controls local planning on the server. Set it in the environment or Compose `.env` and restart the service. The default `local` runs a fixed planner and a separate, read-only structural review in the same process. The reviewer checks area membership, dependencies, removals, cross-area links, allowed task fields, browser expectations and the plan fingerprint against the release. It makes no semantic judgment about business requirements. The owner grants permission per order or through the automatic delivery settings.
 
 `preview` shows the plan with review unavailable. `off` disables planning as well. Both withhold new assignments and starts, including previously offered work. Already started attempts can finish and release their resources. The specification, history and existing installation remain accessible. To stop a particular work order use the project pause or cancellation controls. MCP exposes the reason in `delivery.planReview`.
 

@@ -1,3 +1,4 @@
+import { automationStatus, configure, ownsCycle, stopForManualAction } from './automation.ts'
 import { website, publishWebsite, publicationFiles } from './publication.ts'
 import { artifact } from './results.ts'
 import { changedPaths, inspectBundle, sourceKey } from './repository.ts'
@@ -6,7 +7,7 @@ import { occupied } from './resources.ts'
 import { releaseStarts, usage } from './usage.ts'
 import { transition } from '../lifecycle.ts'
 import { settleSite, siteStatus, switchSite, withdraw } from './installation.ts'
-import { ensure, uid } from '../graph.ts'
+import { equal, ensure, uid } from '../graph.ts'
 import { hash, type Store } from '../store.ts'
 import { personal, type Agent, type Project } from '../workflow.ts'
 import {
@@ -120,49 +121,76 @@ function confirmFleet(assigned: string[], available: Runner[], engine: Engine, s
   )
   return builders[0]?.repository
 }
+export function launchOrder(
+  store: Store,
+  p: Project,
+  owner: string,
+  op: Extract<Control, { op: 'launch' }>,
+  now: number,
+  instructions?: string,
+) {
+  const run = reconcile(store, p, now)
+  const pool = fleet(store, p.id)
+  ensure(p.releases.length > (p.importedThrough ?? 0), 'Нужен собственный релиз этой установки', 409)
+  const plan = preview(store, p)
+  const reviewed = requireReview(p, plan)
+  ensure(plan && plan.id === op.plan && (!run || run.plan.release !== plan.release), 'Обновите план', 409)
+  ensure(plan.checks.length > 0 && plan.checks.length <= 128, 'Нужно от 1 до 128 проверяемых вариантов')
+  ensure(
+    op.maxStarts === plan.tasks.length || op.maxStarts === 3 * plan.tasks.length,
+    'Недопустимое число попыток',
+  )
+  const source = confirmFleet(op.assigned, pool, op.engine, op.source)
+  const r: Run = {
+    id: uid(),
+    state: 'running',
+    owner: owner,
+    started: now,
+    changed: now,
+    engine: op.engine,
+    reviewedPlan: reviewed.plan,
+    ...(instructions ? { instructions } : {}),
+    ...(source ? { repository: { source, project: p.id, release: plan.release, plan: plan.id } } : {}),
+    plan,
+    revision: 1,
+    assigned: op.assigned,
+    maxStarts: op.maxStarts,
+    jobs: plan.tasks.map((t) => ({ id: t.id, attempts: 0, generation: 0 })),
+  }
+  store.run('INSERT INTO delivery_runs VALUES(?,?,?,?)', r.id, p.id, plan.release, JSON.stringify(r))
+  log(store, p.id, now, owner, 'launch', r.id)
+  return { id: r.id }
+}
 export function control(store: Store, p: Project, a: Agent, op: Control, now: number) {
   personal(a)
   if ('name' in op) return transition(store, p, a.name, op, now)
   store.active(p.id)
+  if ('settings' in op || 'release' in op) return configure(store, p, a, op, now)
+  if (ownsCycle(store, p.id) && !('runner' in op)) {
+    if (
+      op.op === 'cancel' ||
+      op.op === 'withdraw' ||
+      op.op === 'unpublishSite' ||
+      op.op === 'revertSite' ||
+      op.op === 'rollback'
+    )
+      stopForManualAction(store, p, now)
+    else if (op.op !== 'pause' && op.op !== 'resume')
+      ensure(false, 'Сначала остановите автоматическую поставку', 409)
+    else if (op.op === 'resume')
+      ensure(
+        !op.assigned ||
+          equal([...op.assigned].sort(), [...(readRun(store, p.id)?.assigned ?? [])].sort()),
+        'Сначала остановите автоматическую поставку',
+        409,
+      )
+  }
   if ('origin' in op) return publishWebsite(store, p, a.name, op, now)
   const pool = fleet(store, p.id)
   const run = reconcile(store, p, now)
   if (op.op === 'withdraw') return withdraw(store, p.id, a.name, op.revision, op.digest, now)
   if ('observer' in op) return switchSite(store, p, a.name, op, run, pool, now)
-  if (op.op === 'launch') {
-    ensure(p.releases.length > (p.importedThrough ?? 0), 'Нужен собственный релиз этой установки', 409)
-    const plan = preview(store, p)
-    const reviewed = requireReview(p, plan)
-    ensure(
-      plan && plan.id === op.plan && (!run || run.plan.release !== plan.release),
-      'Обновите план',
-      409,
-    )
-    ensure(plan.checks.length > 0 && plan.checks.length <= 128, 'Нужно от 1 до 128 проверяемых вариантов')
-    ensure(
-      op.maxStarts === plan.tasks.length || op.maxStarts === 3 * plan.tasks.length,
-      'Недопустимое число попыток',
-    )
-    const source = confirmFleet(op.assigned, pool, op.engine, op.source)
-    const r: Run = {
-      id: uid(),
-      state: 'running',
-      owner: a.name,
-      started: now,
-      changed: now,
-      engine: op.engine,
-      reviewedPlan: reviewed.plan,
-      ...(source ? { repository: { source, project: p.id, release: plan.release, plan: plan.id } } : {}),
-      plan,
-      revision: 1,
-      assigned: op.assigned,
-      maxStarts: op.maxStarts,
-      jobs: plan.tasks.map((t) => ({ id: t.id, attempts: 0, generation: 0 })),
-    }
-    store.run('INSERT INTO delivery_runs VALUES(?,?,?,?)', r.id, p.id, plan.release, JSON.stringify(r))
-    log(store, p.id, now, a.name, 'launch', r.id)
-    return { id: r.id }
-  }
+  if (op.op === 'launch') return launchOrder(store, p, a.name, op, now)
   if ('runner' in op) {
     const r = pool.find((n) => n.id === op.runner)
     ensure(r, 'Исполнитель не найден', 404)
@@ -280,7 +308,9 @@ export function status(store: Store, p: Project, owner: boolean, now: number) {
             name: r.name,
             version: r.version,
             model: r.model,
+            guidance: r.guidance,
             resources: r.resources,
+            target: r.target,
             repository: r.repository,
             source: r.repository && sourceKey(r.repository),
             harness: r.harness,
@@ -342,6 +372,7 @@ export function status(store: Store, p: Project, owner: boolean, now: number) {
   )
   return {
     now,
+    automation: automationStatus(store, p.id, owner, now),
     compare,
     candidate: p.releases.at(-1)?.candidate,
     planReview: reviewPlan(p, plan, run?.reviewedPlan),

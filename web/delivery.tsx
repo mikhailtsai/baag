@@ -16,6 +16,7 @@ import {
 import { msg, type Message } from './i18n.ts'
 import { api, when, workspace, type Workspace, type Me } from './api.ts'
 import type { Manifest } from '../src/delivery/repository.ts'
+import { Automation, automationLabel, cycleActive } from './automation.tsx'
 import { Bookings } from './bookings.tsx'
 import { RichText } from './text.tsx'
 import { Dialog } from './ui.tsx'
@@ -26,12 +27,17 @@ import type { Control } from '../src/delivery/protocol.ts'
 import './delivery.css'
 
 const labels: Record<Harness, string> = {
+  devops: 'DevOps · GitLab',
   pi: 'Pi',
   claude: 'Claude Code',
   local: msg('Local rules and examples'),
   browser: msg('Browser check'),
 }
 const terms: Record<string, Message> = {
+  replaceRunner: 'Replace runner',
+  automate: 'Enable automatic delivery',
+  stopAutomation: 'Turn off automation',
+  retryDelivery: 'Retry this step',
   plannerUnavailable: 'Planner unavailable. Specifications and history are still available.',
   reviewUnavailable: 'Plan review unavailable. Preview is available. No new tasks can start.',
   rejected: 'Plan rejected. The release, tasks or checks do not match.',
@@ -113,7 +119,8 @@ const terms: Record<string, Message> = {
   interrupted: 'Interrupted',
   draining: 'Draining',
 }
-const title = (code: string) => (Object.hasOwn(terms, code) ? msg(terms[code]) : code)
+const title = (code: string) =>
+  Object.hasOwn(terms, code) ? msg(terms[code]) : (automationLabel(code) ?? code)
 type Request = { cmd: Control; text: string }
 function Confirmation({
   request,
@@ -447,6 +454,16 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
             <small>
               {r.version} {r.model} · {r.id.slice(0, 12)}
             </small>
+            {r.guidance && (
+              <small>
+                {msg('Runner instructions')} · {r.guidance}
+              </small>
+            )}
+            {r.target && (
+              <small>
+                {r.target.host} · #{r.target.project} · {r.target.branch} → {r.target.origin}
+              </small>
+            )}
             {r.repository && <Files source={r.repository} />}
             {r.resources && (
               <small>
@@ -488,6 +505,16 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
                       (r.model ?? '') +
                       '\n' +
                       (r.resources?.join(', ') ?? '') +
+                      (r.target
+                        ? '\n' +
+                          r.target.host +
+                          ' · #' +
+                          r.target.project +
+                          ' · ' +
+                          r.target.branch +
+                          ' → ' +
+                          r.target.origin
+                        : '') +
                       (r.repository
                         ? '\nGit · ' +
                           r.repository.name +
@@ -559,7 +586,35 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
               </option>
             ))}
           </select>
-          {kind === 'browser' ? (
+          {kind === 'devops' ? (
+            <>
+              <p>
+                {msg(
+                  'Put the GitLab target and private token file path in a local configuration. Use a dedicated deployment project. The token stays on this machine.',
+                )}
+              </p>
+              <pre className="repoMeta">
+                {JSON.stringify(
+                  {
+                    target: {
+                      host: 'https://gitlab.example.org',
+                      project: 123,
+                      branch: 'main',
+                      origin: 'https://lessons.example.net',
+                    },
+                    tokenFile: '/srv/baag/gitlab.token',
+                  },
+                  null,
+                  2,
+                )}
+              </pre>
+              <Command
+                value={
+                  'export BAAG_DEPLOY_CONFIG="$HOME/baag-deploy.json"\nnpm run runner -- devops --check'
+                }
+              />
+            </>
+          ) : kind === 'browser' ? (
             <>
               <p>{msg('Build the offline verifier once. It needs Docker.')}</p>
               <Command value="npm run runner:browser" />
@@ -568,12 +623,15 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
             <small>
               {msg(
                 'Install the official CLI and sign in directly on that machine. The studio never asks for its key.',
+              )}{' '}
+              {msg(
+                'Set BAAG_RUNNER_INSTRUCTIONS on this machine for optional coding instructions. The owner and coding provider can read them. Never include secrets.',
               )}
             </small>
           ) : (
             <small>{msg('The example renders the specification’s scenarios without a model.')}</small>
           )}
-          {kind !== 'browser' && (
+          {kind !== 'browser' && kind !== 'devops' && (
             <>
               <label className="flow">
                 <input type="checkbox" checked={repository} onChange={(e) => attach(e.target.checked)} />
@@ -618,9 +676,11 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
           {valid ? (
             <Command
               value={
-                (repository && kind !== 'browser'
-                  ? 'BAAG_REPOSITORY="$HOME/baag-repository.json" '
-                  : '') +
+                (kind === 'devops'
+                  ? 'BAAG_DEPLOY_CONFIG="$HOME/baag-deploy.json" '
+                  : repository && kind !== 'browser'
+                    ? 'BAAG_REPOSITORY="$HOME/baag-repository.json" '
+                    : '') +
                 (resources.length ? 'BAAG_RUNNER_RESOURCES=' + resources.join(',') + ' ' : '') +
                 'npm run runner -- ' +
                 kind +
@@ -705,6 +765,7 @@ function Website({ data, work, ask }: { data: Status; work: Workspace; ask: Ask 
   const names = (files: NonNullable<Status['publicationFiles']>) =>
     files.map((f) => f.path + ' · ' + f.bytes + ' B').join('\n')
   const canPublish =
+    !cycleActive(data) &&
     data.publicationFiles &&
     installed &&
     installed.release === work.p.releases.length &&
@@ -921,7 +982,7 @@ function Installation({ data, work, ask }: { data: Status; work: Workspace; ask:
           ?.graph.some((n) => n.table?.cancellation) && (
           <Bookings key={revision} url={url + '/records'} />
         )}
-      {owner && !site.until && (
+      {owner && !site.until && !cycleActive(data) && (
         <>
           {proposal && current?.run !== proposal.run && (
             <p>
@@ -1110,7 +1171,9 @@ function Order({
   const repository = run?.repository ?? (source ? sources.get(source) : undefined)
   const selectable = data.runners.filter(
     (r) =>
-      r.phase === 'ready' && ((r.harness === engine && r.source === source) || r.harness === 'browser'),
+      r.phase === 'ready' &&
+      (!cycleActive(data) || run?.assigned.includes(r.id)) &&
+      ((r.harness === engine && r.source === source) || r.harness === 'browser'),
   )
   const needed = data.capacity
     .filter((c) => c.harness === engine || c.harness === 'browser')
@@ -1170,7 +1233,11 @@ function Order({
   const imported = plan.release <= (work.p.importedThrough ?? 0)
   const missingSource = !!source && !assigned.some((r) => r.harness === engine && r.source === source)
   const capped = imported || !plan.checks.length || plan.checks.length > 128
-  const configure = owner && data.planReview.state === 'checked' && (!run || run.state === 'paused')
+  const configure =
+    owner &&
+    (!cycleActive(data) || run?.state === 'paused') &&
+    data.planReview.state === 'checked' &&
+    (!run || run.state === 'paused')
   const active = run && (run.state === 'running' || run.state === 'paused')
   const scope = plan.tasks.length - 2
   const [width, size] = useState(1280)
@@ -1187,7 +1254,7 @@ function Order({
           <span className="pill">{run ? title(run.state) : msg('Preview only')}</span>
         </div>
         <h2>{run ? labels[engine] : msg('What would it take to build this release?')}</h2>
-        {!run && (
+        {!run && !cycleActive(data) && (
           <p>
             {msg(
               'The specification is released. Review the plan and choose who can build and test the site. Installation and publication each require a separate decision.',
@@ -1452,7 +1519,7 @@ function Order({
       </section>
       <section className="panel stack">
         <h2>{msg('Local build')}</h2>
-        {!run && (
+        {!run && !cycleActive(data) && (
           <label>
             {msg('Build with')}
             <select
@@ -1468,7 +1535,7 @@ function Order({
             </select>
           </label>
         )}
-        {!run && owner && (sources.size > 0 || source) && (
+        {!run && !cycleActive(data) && owner && (sources.size > 0 || source) && (
           <label>
             {msg('Build source')}
             <select value={selectedSource} onChange={(e) => selectSource(e.target.value)}>
@@ -1565,6 +1632,7 @@ function Order({
               <label key={r.id} className="flow">
                 <input
                   type="checkbox"
+                  disabled={cycleActive(data)}
                   checked={!excluded.includes(r.id)}
                   onChange={(e) =>
                     exclude(e.target.checked ? excluded.filter((id) => id !== r.id) : [...excluded, r.id])
@@ -1740,6 +1808,7 @@ export default function Delivery({
       )}
       {data && (onlyRunners || data.candidate === latest) && (
         <>
+          <Automation key={data.automation.revision} data={data} owner={owner} ask={ask} label={title} />
           {!onlyRunners &&
             data.planReview.state !== 'noRelease' &&
             data.planReview.state !== 'checked' && (

@@ -1,3 +1,4 @@
+import { deployTarget, checkDeployConfig } from './gitlab.ts'
 import { readRepository } from './repository.ts'
 import { equal } from '../graph.ts'
 import { studioOrigin } from '../origin.ts'
@@ -97,6 +98,14 @@ export async function work(
     throw Error('Invalid assignment')
   if (start.input.phase === 'build' && !equal(start.input.repository?.source, worker.repository))
     throw Error('Repository selection changed')
+  if (
+    start.input.phase === 'deploy' &&
+    (!equal(worker.target, start.input.target) || worker.harness !== 'devops')
+  )
+    throw Error('Deployment target changed')
+  if (worker.guidance && (start.input.phase === 'design' || start.input.phase === 'build')) {
+    start.input.instructions = [start.input.instructions, worker.guidance].filter(Boolean).join('\n')
+  }
   console.log('Started', start.input.phase)
   const stop = new AbortController()
   let deadline: ReturnType<typeof setTimeout>
@@ -142,6 +151,7 @@ export async function work(
 export async function main(args: string[], signal: AbortSignal) {
   const harness = profile.shape.harness.parse(args[0])
   if (args[1] === '--check') {
+    if (harness === 'devops') checkDeployConfig()
     console.log(harness, await probe(harness))
     return
   }
@@ -157,14 +167,20 @@ export async function main(args: string[], signal: AbortSignal) {
   const name = args[2] ?? harness
   const model = harness === 'pi' || harness === 'claude' ? process.env.BAAG_RUNNER_MODEL : undefined
   const repository =
-    process.env.BAAG_REPOSITORY && harness !== 'browser' ? readRepository().source : undefined
+    process.env.BAAG_REPOSITORY && harness !== 'browser' && harness !== 'devops'
+      ? readRepository().source
+      : undefined
   const worker = profile.parse({
     harness,
     name,
     machine,
     ...(repository ? { repository } : {}),
     version: await probe(harness),
+    ...(harness === 'devops' ? { target: deployTarget() } : {}),
     ...(model ? { model } : {}),
+    ...((harness === 'pi' || harness === 'claude') && process.env.BAAG_RUNNER_INSTRUCTIONS
+      ? { guidance: process.env.BAAG_RUNNER_INSTRUCTIONS }
+      : {}),
     ...(process.env.BAAG_RUNNER_RESOURCES
       ? {
           resources: process.env.BAAG_RUNNER_RESOURCES.split(',')
@@ -191,6 +207,14 @@ export async function main(args: string[], signal: AbortSignal) {
   const request = await register()
   console.log('BAAG', url.origin, 'project', project, 'runner', name)
   console.log('Fingerprint', hash(credentials.key))
+  if (worker.target)
+    console.log(
+      'GitLab',
+      worker.target.host,
+      worker.target.project,
+      worker.target.branch,
+      worker.target.origin,
+    )
   if (repository)
     console.log('Repository', repository.name, repository.base, repository.files.length, 'files')
   if (request.status === 'pending') console.log('Pairing code', credentials.code)
@@ -234,7 +258,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
             : e.status === 409
               ? 'Active session or changed profile. Check the existing process before restarting.'
               : e.message
-        : 'Check runner dependencies, profile and URL. Usage: npm run runner -- pi|claude|local|browser <project URL> [name]',
+        : 'Check runner dependencies, profile and URL. Usage: npm run runner -- pi|claude|local|browser|devops <project URL> [name]',
     )
     process.exitCode = 1
   }
