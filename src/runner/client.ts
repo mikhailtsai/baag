@@ -162,6 +162,13 @@ export async function main(args: string[], signal: AbortSignal) {
     machine,
     version: await probe(harness),
     ...(model ? { model } : {}),
+    ...(process.env.BAAG_RUNNER_RESOURCES
+      ? {
+          resources: process.env.BAAG_RUNNER_RESOURCES.split(',')
+            .map((x) => x.trim())
+            .sort(),
+        }
+      : {}),
   })
   const path = join(dir, hash(JSON.stringify([url.origin, project, worker])) + '.json')
   const credentials = await stored(path, identity)

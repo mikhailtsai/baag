@@ -54,9 +54,22 @@ export class Store {
  CREATE INDEX IF NOT EXISTS runner_scope ON runner_keys(project);
  CREATE TABLE IF NOT EXISTS runner_nonces(id TEXT PRIMARY KEY,expires INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS runner_slots(machine TEXT PRIMARY KEY,project TEXT NOT NULL REFERENCES projects,runner TEXT NOT NULL,lease TEXT UNIQUE NOT NULL,expires INTEGER NOT NULL,started INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS resource_slots(project TEXT NOT NULL REFERENCES projects,name TEXT NOT NULL,lease TEXT NOT NULL REFERENCES runner_slots(lease) ON DELETE CASCADE,PRIMARY KEY(project,name));
  CREATE TABLE IF NOT EXISTS delivery_runs(id TEXT PRIMARY KEY,project TEXT NOT NULL REFERENCES projects,release INTEGER NOT NULL,body TEXT NOT NULL,UNIQUE(project,release));
  CREATE TABLE IF NOT EXISTS delivery_results(lease TEXT PRIMARY KEY,runner TEXT NOT NULL,run TEXT NOT NULL REFERENCES delivery_runs,job TEXT NOT NULL,request TEXT NOT NULL,receipt TEXT NOT NULL,output TEXT);
  CREATE INDEX IF NOT EXISTS delivery_outputs ON delivery_results(run,job);
+ CREATE TABLE IF NOT EXISTS allocations(project TEXT NOT NULL REFERENCES projects,sequence INTEGER NOT NULL,event TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(project,sequence),UNIQUE(project,event));
+ CREATE TABLE IF NOT EXISTS start_ledger(project TEXT NOT NULL REFERENCES projects,operation TEXT PRIMARY KEY,time INTEGER NOT NULL,expires INTEGER NOT NULL,held INTEGER NOT NULL,used INTEGER NOT NULL);
+ CREATE INDEX IF NOT EXISTS starts_by_period ON start_ledger(project,time);
+ CREATE TABLE IF NOT EXISTS reservations(id TEXT PRIMARY KEY, project TEXT NOT NULL REFERENCES projects, user TEXT NOT NULL REFERENCES users, rule TEXT NOT NULL, starts INTEGER NOT NULL, result TEXT, created INTEGER NOT NULL);
+ CREATE INDEX IF NOT EXISTS bookings_by_user ON reservations(project,user,created);
+ CREATE TABLE IF NOT EXISTS quotes(id TEXT PRIMARY KEY,project TEXT NOT NULL REFERENCES projects,user TEXT NOT NULL REFERENCES users,booking TEXT NOT NULL REFERENCES reservations,expires INTEGER NOT NULL,body TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS lifecycle(project TEXT PRIMARY KEY REFERENCES projects, state TEXT NOT NULL, revision INTEGER NOT NULL, deadline INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS tombstones(project TEXT PRIMARY KEY, purged INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS imports(user TEXT NOT NULL REFERENCES users,digest TEXT NOT NULL,project TEXT NOT NULL REFERENCES projects,PRIMARY KEY(user,digest));
+ CREATE TABLE IF NOT EXISTS installations(project TEXT PRIMARY KEY REFERENCES projects, body TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS installed_packages(project TEXT NOT NULL REFERENCES projects,run TEXT NOT NULL REFERENCES delivery_runs,body TEXT NOT NULL,PRIMARY KEY(project,run));
+ CREATE TABLE IF NOT EXISTS installation_events(project TEXT NOT NULL REFERENCES projects,time INTEGER NOT NULL,operation TEXT NOT NULL,state TEXT NOT NULL,body TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS delivery_log(project TEXT NOT NULL REFERENCES projects,time INTEGER NOT NULL,actor TEXT NOT NULL,action TEXT NOT NULL,subject TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS evaluations(id TEXT PRIMARY KEY,project TEXT,author TEXT,branch TEXT,revision INTEGER,source TEXT,target TEXT,provider TEXT,status TEXT,result TEXT,time INTEGER);
  `)
@@ -108,6 +121,17 @@ export class Store {
       Date.now(),
     )
   }
+  lifecycle(project: string) {
+    return (
+      this.get<{ state: 'active' | 'archived' | 'closing'; revision: number; deadline: number }>(
+        'SELECT state,revision,deadline FROM lifecycle WHERE project=?',
+        project,
+      ) ?? { state: 'active' as const, revision: 0, deadline: 0 }
+    )
+  }
+  active(pid: string) {
+    ensure(this.lifecycle(pid).state === 'active', 'Проект закрыт', 409)
+  }
   agent(project: string, user: string, channel: Agent['channel'] = 'web', write = true): Agent {
     const m = this.get<{ name: string; role: Role }>(
       'SELECT name,role FROM members JOIN users ON id=user WHERE project=? AND user=?',
@@ -115,6 +139,7 @@ export class Store {
       user,
     )
     ensure(m, 'Нет доступа к проекту', 403)
+    if (channel !== 'web' || m.role !== 'owner') this.active(project)
     return { user, channel, name: m.name, role: write ? m.role : 'viewer' }
   }
   read(project: string): Project {
@@ -123,6 +148,8 @@ export class Store {
     return unpack(JSON.parse(row.body))
   }
   save(p: Project) {
+    this.active(p.id)
+    ensure(!this.get('SELECT project FROM tombstones WHERE project=?', p.id), 'Проект удалён', 410)
     const body = JSON.stringify(pack(p))
     ensure(Buffer.byteLength(body) <= 64 * 1024 * 1024, 'Лимит локального проекта 64 МиБ', 413)
     this.run(
@@ -175,6 +202,7 @@ export class Store {
     return result
   }
   act(pid: string, a: Agent, intent: string, cmd: Action) {
+    this.active(pid)
     ensure(a.role !== 'viewer', 'Только чтение', 403)
     if (['answer', 'return', 'discuss', 'request', 'language', 'strict', 'signoff'].includes(cmd.op)) {
       ensure(a.channel === 'web', 'Личное решение недоступно агенту', 403)

@@ -83,7 +83,13 @@ export function ProjectSwitch({
               >
                 <span>
                   {p.name}
-                  <small>{roles[p.role]}</small>
+                  <small>
+                    {p.state === 'archived'
+                      ? msg('Archived')
+                      : p.state === 'closing'
+                        ? msg('Pending deletion')
+                        : roles[p.role]}
+                  </small>
                 </span>
                 {current === p.id && <Check />}
               </button>

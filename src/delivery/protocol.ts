@@ -17,6 +17,12 @@ export const profile = z
     machine: id,
     version: printable,
     model: printable.optional(),
+    resources: z
+      .array(id)
+      .min(1)
+      .max(8)
+      .refine((a) => a.length === new Set(a).size)
+      .optional(),
   })
   .strict()
 export const fingerprint = z.string().regex(/^[a-f0-9]{64}$/)
@@ -63,7 +69,30 @@ export const command = z.discriminatedUnion('op', [
   z.object({ op: z.literal('clean'), lease: id }).strict(),
 ])
 export type Command = z.infer<typeof command>
+export const siteCommand = z
+  .object({
+    op: z.enum(['install', 'rollback', 'observe']),
+    revision: z.number().int().min(0),
+    plan: fingerprint,
+    digest: fingerprint,
+    observer: fingerprint,
+    until: z.number().int().positive(),
+    recover: z.literal(true),
+  })
+  .strict()
+export type SiteCommand = z.infer<typeof siteCommand>
 export const ownerCommand = z.discriminatedUnion('op', [
+  siteCommand,
+  z
+    .object({
+      op: z.enum(['closeProject', 'archiveProject', 'restoreProject']),
+      revision: z.number().int().min(0),
+      name: z.string().min(1).max(160),
+    })
+    .strict(),
+  z
+    .object({ op: z.literal('withdraw'), revision: z.number().int().positive(), digest: fingerprint })
+    .strict(),
   z.object({ op: z.literal('admit'), runner: fingerprint, code: z.string().regex(/^\d{8}$/) }).strict(),
   z
     .object({
@@ -93,6 +122,12 @@ export const ownerCommand = z.discriminatedUnion('op', [
     .strict(),
 ])
 export type Control = z.infer<typeof ownerCommand>
+export type RuleInput = {
+  id: string
+  title: string
+  table: NonNullable<Graph[number]['table']>
+  samples: { key: string; input: number }[]
+}
 export type Input =
   | { phase: 'design'; name: string; area: string; items: Graph }
   | {
@@ -100,6 +135,7 @@ export type Input =
       name: string
       lang: string
       checks: Case[]
+      rules?: RuleInput[]
       briefs: string[]
       removed: string[]
       repair?: { finding: Finding; previous: string }

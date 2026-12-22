@@ -149,6 +149,7 @@ export function Changes({
                         {r.min == null ? '−∞' : r.min + (r.lower ? ' ≤' : ' <')} x{' '}
                         {r.max == null ? '+∞' : (r.upper ? '≤ ' : '< ') + r.max} {n.table?.unit} →{' '}
                         {r.result}
+                        {n.table?.cancellation?.creditRow === r.id && ' · ' + msg('Return one credit')}
                       </div>
                     ))}
                   </div>

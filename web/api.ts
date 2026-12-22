@@ -7,11 +7,12 @@ import type { configured, compare } from '../src/models.ts'
 export type Me = {
   first?: boolean
   user?: { id: string; name: string; passkey: boolean }
-  projects: { id: string; name: string; role: Role }[]
+  projects: { id: string; name: string; role: Role; state?: 'active' | 'archived' | 'closing' }[]
   origin: string
   localPassword: boolean
 }
 export type Workspace = {
+  lifecycle: { state: 'active' | 'archived' | 'closing'; revision: number; deadline: number }
   p: Project
   role: Role
   members: { user: string; role: Role; name: string }[]

@@ -2,7 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { graphSchema, validate } from '../src/graph.ts'
 import { acceptance } from '../src/delivery/plan.ts'
 import { probe, perform } from '../src/runner/harness.ts'
-import { example } from '../src/runner/site.ts'
+import { example, executableRules } from '../src/runner/site.ts'
 import { hash } from '../src/store.ts'
 import { languageSchema } from '../src/languages.ts'
 
@@ -19,6 +19,7 @@ const html = example({
     typeof data.name === 'string' ? data.name : (graph.find((n) => n.kind === 'goal')?.title ?? 'BAAG'),
   lang: languageSchema.parse(language),
   checks,
+  rules: executableRules(graph, checks),
   briefs: [],
   removed: [],
 })

@@ -1,0 +1,163 @@
+import { backup, DatabaseSync } from 'node:sqlite'
+import { statSync, chmodSync, linkSync, mkdtempSync, rmSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { ensure, validate } from './graph.ts'
+import { unpack } from './snapshots.ts'
+import { Store, passwordHash, type User } from './store.ts'
+import { releaseGraph, type Project } from './workflow.ts'
+
+function verify(db: DatabaseSync) {
+  ensure(
+    db.prepare('PRAGMA quick_check').get()?.quick_check === 'ok' &&
+      !db.prepare('PRAGMA foreign_key_check').get(),
+    'Invalid database',
+  )
+  let releases = 0
+  for (const { body } of db.prepare('SELECT body FROM projects').iterate()) {
+    const p: Project = unpack(JSON.parse(String(body)))
+    for (const [i, r] of p.releases.entries()) {
+      ensure(
+        i + 1 === r.num && p.candidates.find((c) => c.id === r.candidate)?.published === r.num,
+        'Invalid release chain',
+      )
+      ensure(!validate(releaseGraph(p, r.num)).length, 'Invalid release graph')
+      releases++
+    }
+  }
+  return releases
+}
+async function exclusive(destination: string, fn: (path: string) => Promise<unknown>) {
+  const root = mkdtempSync(join(dirname(destination), '.baag-copy-'))
+  const file = join(root, 'copy.sqlite')
+  try {
+    const result = await fn(file)
+    chmodSync(file, 0o600)
+    // New name only. No replace, even on a race or if a symlink exists.
+    linkSync(file, destination)
+    return result
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+}
+export function snapshot(source: string, destination: string) {
+  return exclusive(destination, async (file) => {
+    const src = new DatabaseSync(source, { readOnly: true })
+    try {
+      await backup(src, file)
+    } finally {
+      src.close()
+    }
+    const db = new DatabaseSync(file, { readOnly: true })
+    try {
+      return { releases: verify(db) }
+    } finally {
+      db.close()
+    }
+  })
+}
+// Recover into a new closed installation. Get identities and deletion state
+// from a separate current authority, never from the old content snapshot.
+export function recover(source: string, authority: string, destination: string) {
+  return exclusive(destination, async (file) => {
+    const a = statSync(source),
+      b = statSync(authority)
+    ensure(a.dev !== b.dev || a.ino !== b.ino, 'Use a separate current authority')
+    const old = new DatabaseSync(source, { readOnly: true })
+    const current = new DatabaseSync(authority, { readOnly: true })
+    const fresh = new Store(file)
+    const started = Date.now()
+    let restored = 0,
+      skipped = 0,
+      missing = 0,
+      unconfirmed = 0
+    try {
+      old.exec('BEGIN')
+      current.exec('BEGIN')
+      const oldId = old.prepare('SELECT owner FROM platform').get()?.owner
+      ensure(
+        oldId && oldId === current.prepare('SELECT owner FROM platform').get()?.owner,
+        'Authority mismatch',
+      )
+      ensure(current.prepare('PRAGMA quick_check').get()?.quick_check === 'ok', 'Invalid authority')
+      const owner = current.prepare('SELECT * FROM users WHERE id=?')
+      const authorized = current.prepare("SELECT user FROM members WHERE project=? AND role='owner'")
+      const policy = current.prepare('SELECT state,deadline FROM lifecycle WHERE project=?')
+      const tombstone = current.prepare('SELECT purged FROM tombstones WHERE project=?')
+      const copyOwner = (id: string) => {
+        const u = owner.get(id) as unknown as User
+        ensure(u, 'Missing owner')
+        fresh.db
+          .prepare('INSERT OR IGNORE INTO users VALUES(?,?,?,?)')
+          .run(u.id, u.name, u.password, u.credential)
+      }
+      fresh.tx(() => {
+        copyOwner(String(oldId))
+        fresh.run('INSERT INTO platform(singleton,owner) VALUES(1,?)', String(oldId))
+        for (const row of current.prepare('SELECT * FROM tombstones').iterate())
+          fresh.run('INSERT INTO tombstones VALUES(?,?)', String(row.project), Number(row.purged))
+        const seen = new Set<string>()
+        for (const row of old.prepare('SELECT id,body FROM projects').iterate()) {
+          const id = String(row.id)
+          const life = policy.get(id)
+          const account = authorized.get(id)?.user
+          if (!account || life?.state === 'closing' || tombstone.get(id)) {
+            skipped++
+            continue
+          }
+          const p: Project = unpack(JSON.parse(String(row.body)))
+          ensure(p.id === id, 'Project mismatch')
+          seen.add(id)
+          for (const c of p.candidates) if (!c.published) c.stale = true
+          p.models = { revision: 1, disabled: [], limit: 0, mcpCompare: false }
+          p.importedThrough = p.releases.length
+          copyOwner(String(account))
+          fresh.save(p)
+          fresh.run('INSERT INTO members VALUES(?,?,?)', id, String(account), 'owner')
+          fresh.run("INSERT INTO lifecycle VALUES(?,'archived',1,0)", id)
+          const outstanding = old
+            .prepare(
+              "SELECT count(*) n FROM delivery_runs WHERE project=? AND json_extract(body,'$.state') IN ('running','paused')",
+            )
+            .get(id)
+          unconfirmed += Number(outstanding?.n ?? 0)
+          fresh.run("INSERT INTO delivery_log VALUES(?,?,'system','recovered',?)", id, started, id)
+          restored++
+        }
+        for (const r of current.prepare('SELECT id FROM projects').iterate())
+          if (!seen.has(String(r.id)) && policy.get(r.id)?.state !== 'closing') missing++
+      })
+      const releases = verify(fresh.db)
+      fresh.db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+      return { restored, releases, skipped, missing, unconfirmed, elapsedMs: Date.now() - started }
+    } finally {
+      fresh.db.close()
+      current.close()
+      old.close()
+    }
+  })
+}
+
+// Operator-only, run offline. The new password arrives on stdin, not in argv.
+export async function resetAccount(store: Store, login: string, password: string) {
+  ensure(password.length >= 12 && password.length <= 256, 'Invalid password length')
+  const hashed = await passwordHash(password)
+  store.tx(() => {
+    const u = store.get<{ id: string }>('SELECT id FROM users WHERE name=?', login)
+    ensure(u, 'Account unavailable')
+    store.run('DELETE FROM challenges WHERE sid IN (SELECT sid FROM sessions WHERE user=?)', u.id)
+    store.run('DELETE FROM sessions WHERE user=?', u.id)
+    store.run('DELETE FROM keys WHERE user=?', u.id)
+    store.run('DELETE FROM invites WHERE name=? COLLATE NOCASE', login)
+    store.run('UPDATE users SET password=?,credential=NULL WHERE id=?', hashed, u.id)
+    for (const { project } of store.all<{ project: string }>(
+      'SELECT project FROM members WHERE user=?',
+      u.id,
+    ))
+      store.run(
+        "INSERT INTO delivery_log VALUES(?,?,'system','accountRecovery',?)",
+        project,
+        Date.now(),
+        u.id,
+      )
+  })
+}

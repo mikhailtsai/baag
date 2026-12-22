@@ -62,6 +62,7 @@ export function studio(): Graph {
   )
   refund.table = {
     unit: 'min',
+    cancellation: { creditRow: 'early' },
     rows: [
       { id: 'late', min: null, lower: false, max: 120, upper: false, result: 'No refund' },
       { id: 'early', min: 120, lower: true, max: null, upper: false, result: 'Return one credit' },

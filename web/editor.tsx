@@ -55,7 +55,9 @@ export function Editor({
     return () => window.removeEventListener('beforeunload', warn)
   }, [])
   function rows(next: Band[]) {
-    update({ table: next.length ? { unit: n.table?.unit ?? msg('min'), rows: next } : undefined })
+    update({
+      table: next.length ? { ...n.table, unit: n.table?.unit ?? msg('min'), rows: next } : undefined,
+    })
   }
   const rules = graph.filter((i) => i.table)
   return (
@@ -146,6 +148,27 @@ export function Editor({
                 <small>
                   {msg('Leave the outer bound empty for an open-ended interval. Cover all numbers.')}{' '}
                 </small>
+                <label>
+                  {msg('Cancellation in minutes')}
+                  <select
+                    value={n.table.cancellation?.creditRow ?? ''}
+                    onChange={(e) =>
+                      update({
+                        table: {
+                          ...n.table!,
+                          cancellation: e.target.value ? { creditRow: e.target.value } : undefined,
+                        },
+                      })
+                    }
+                  >
+                    <option value="">{msg('No balance changes')}</option>
+                    {n.table.rows.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {msg('Return one credit')} · {r.result}
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 {n.table.rows.map((r, i) => {
                   const change = (d: Partial<Band>) =>
                     rows(n.table!.rows.map((b) => (b.id === r.id ? { ...b, ...d } : b)))

@@ -1,4 +1,112 @@
 export default {
+  'Shared resources': 'Общие ресурсы',
+  'Optional exclusive resources for this project. Enter up to eight names separated by commas. Never enter credentials.':
+    'Монопольные ресурсы проекта. До восьми имён через запятую. Не вводите ключи и пароли.',
+  'Use letters A–Z, numbers, a hyphen or an underscore.':
+    'Используйте латинские буквы, цифры, дефис или подчёркивание.',
+  'Runner allowance': 'Лимит запусков раннеров',
+  'Included starts': 'Лимит запусков',
+  'Reserved starts': 'Зарезервировано',
+  'Concurrent slots': 'Занято мест',
+  'Remaining starts': 'Осталось запусков',
+  'Runner allowance exhausted': 'Лимит запусков исчерпан',
+  'Service period ended': 'Закончился период обслуживания',
+  'All execution slots are busy': 'Все места исполнения заняты',
+  '80% of runner starts used': 'Израсходовано 80% запусков',
+  'This period counts task starts. Model providers bill separately.':
+    'За период учитываются старты задач. Расходы у провайдеров моделей считаются отдельно.',
+  'Account recovered': 'Доступ к учётной записи восстановлен',
+  'Recovered copy': 'Восстановленная копия',
+  'Cancellation in minutes': 'Отмена записи по времени в минутах',
+  'No balance changes': 'Без изменения баланса',
+  'Return one credit': 'Вернуть одно занятие',
+  'My bookings': 'Мои записи',
+  'Credits returned': 'Возвращено занятий',
+  'Event time': 'Начало занятия',
+  'Create booking': 'Добавить запись',
+  'Check cancellation': 'Условия отмены',
+  'Confirm cancellation': 'Подтвердить отмену',
+  'Cancelled booking': 'Запись отменена',
+  'Cancel decision': 'Оставить запись',
+  'This local ledger uses the installed rule and server time. No messages or payments.':
+    'При подтверждении сервер применяет установленное правило к текущему времени. Сообщений и платежей нет.',
+  'Last 100 bookings': 'Последние 100 записей',
+  'Show my bookings': 'Показать мои записи',
+  'Outside the authorized pool': 'Нет допуска',
+  'Requires clarification': 'Нужно уточнить требование',
+  'Sensitive output withheld': 'Результат изолирован из-за защищённых данных',
+  'Open the question': 'Открыть вопрос',
+  'A runner may open a new branch with a business question. You retain control of the answer.':
+    'Раннер может открыть отдельную ветку с вопросом о бизнес-правиле. Решение остаётся за вами.',
+  'Local project data': 'Данные проекта',
+  'Download history': 'Скачать историю',
+  'Archive project': 'Архивировать проект',
+  'Schedule deletion': 'Запланировать удаление',
+  'Restore project': 'Восстановить проект',
+  'Archived project': 'Проект в архиве',
+  'Pending deletion': 'Ожидает удаления',
+  'Type the project name to schedule deletion': 'Для удаления введите название проекта',
+  'This removes the project in 30 days. You can restore it until then. External backups are separate.':
+    'Через 30 дней проект будет удалён. До этого срока его можно восстановить. Внешние резервные копии хранятся отдельно.',
+  'Archiving closes access for the team, removes the local installation, cancels paused work and revokes invites, MCP tokens and runners. Download history first.':
+    'Архивирование закроет проект для команды, снимет локальную публикацию, отменит приостановленную работу и отзовёт приглашения, токены MCP и доступ раннеров. Сначала сохраните историю.',
+  'A restored project keeps its history. You must reconnect clients and runners. External model calls start with a zero budget.':
+    'После восстановления история сохранится. Клиенты и раннеры подключаются заново. Лимит внешних моделей будет нулевым.',
+  'Restore before': 'Восстановить до',
+  'Released snapshots and draft revisions, without credentials, review decisions or runner permissions. The file may contain private business data.':
+    'Снимки релизов и версии черновиков без учётных данных, решений проверки и прав раннеров. Файл может содержать конфиденциальные сведения о бизнесе.',
+  'Import history into a new project. The original language is preserved. Repeating an import opens the same copy.':
+    'История откроется в новом проекте на исходном языке. При повторном импорте откроется та же копия.',
+  'Imported history requires a new owner-approved release to start work.':
+    'Для запуска работ по перенесённой истории нужен новый релиз с утверждением владельца.',
+  Archived: 'В архиве',
+  'Try before building': 'Попробовать до сборки',
+  'Preview selected branches': 'Посмотреть выбранные ветки',
+  'Draft prototype': 'Прототип черновика',
+  'Changes to screens': 'Изменения экранов',
+  'No interactive cases for this selection. Use 1–128 examples with explicit outcomes.':
+    'Для показа нужен хотя бы один вариант с явным результатом. Поддерживается до 128 вариантов.',
+  'Compare with R': 'Сравнить с R',
+  'Scenarios affected': 'Затронуто вариантов',
+  'This prototype uses explicit rules and examples. It does not create a release candidate or perform real operations.':
+    'Прототип работает по правилам и примерам. Можно пробовать без создания кандидата и реальных операций.',
+  'Open separately': 'Открыть отдельно',
+  'Working draft': 'Черновая версия',
+  'Preview issues': 'Замечания к черновику',
+  'Local installation': 'Локальная установка',
+  'Install locally': 'Установить локально',
+  'Recheck installation': 'Проверить установку',
+  'Roll back installation': 'Вернуть прошлую версию',
+  'Remove from local use': 'Снять с публикации',
+  'Awaiting browser evidence': 'Ожидается результат браузера',
+  'Checking recovery': 'Проверяется восстановление',
+  'Confirmed locally': 'Подтверждено локально',
+  'Recovery confirmed': 'Возврат подтверждён',
+  'No installed package': 'Нет установленной версии',
+  'Observation expired': 'Нужна свежая проверка',
+  'Installation unconfirmed': 'Установка не подтверждена',
+  'Open application': 'Открыть приложение',
+  'Installed package': 'Установленный пакет',
+  'Release in use': 'Установленная версия',
+  'Latest specification': 'Текущая спецификация',
+  'Installation history': 'История установки',
+  'Browser for the installation': 'Браузер для проверки установки',
+  'Connect a free browser runner to check the installed copy.':
+    'Для проверки установленной копии нужен свободный браузерный раннер.',
+  'Only project members can open this app. A browser checks the installed copy before it becomes available.':
+    'Приложение увидят участники проекта после проверки установленной копии в браузере.',
+  'Generated code is distributed to the owner as a text file. It only runs inside the isolated browser check.':
+    'Код от модели доступен владельцу как текст. Его запускает только изолированный браузер.',
+  'Authorize this local operation for five minutes. A failed replacement restores the previous package. Up to two browser checks.':
+    'Разрешите операцию в локальной среде на пять минут. При сбое замены система вернёт предыдущий пакет. До двух проверок в браузере.',
+  'This disconnects the local address. Release history and build evidence remain available.':
+    'Локальный адрес перестанет открываться. История релизов и результаты сборки сохранятся.',
+  'The live package differs from the approved specification.':
+    'Установленная версия отличается от утверждённой спецификации.',
+  Observation: 'Наблюдение',
+  'Package or criteria changed': 'Изменился пакет или критерии проверки',
+  'Runner access revoked': 'Доступ раннера отозван',
+  'Local rules and examples': 'Правила и примеры без модели',
   'Examples outside the browser check': 'Примеры вне браузерной проверки',
   'Read these examples separately. Add explicit choices, numeric samples or table assertions to a draft for automatic checks.':
     'Эти примеры требуют отдельной проверки. Для автоматической проверки добавьте в черновик варианты выбора, числовые примеры или ожидания для ячеек таблицы.',

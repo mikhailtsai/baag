@@ -1,0 +1,38 @@
+import { applyAllocation } from '../src/delivery/usage.ts'
+import { readFileSync } from 'node:fs'
+import { Store } from '../src/store.ts'
+import { snapshot, recover, resetAccount } from '../src/recovery.ts'
+import { existsSync } from 'node:fs'
+process.umask(0o077)
+const [op, ...args] = process.argv.slice(2)
+try {
+  if (op === 'allocation' && args.length === 3 && existsSync(args[0])) {
+    const store = new Store(args[0])
+    try {
+      console.log(applyAllocation(store, args[1], JSON.parse(readFileSync(args[2], 'utf8')), Date.now()))
+    } finally {
+      store.db.close()
+    }
+  } else if (op === 'snapshot' && args.length === 2) console.log(await snapshot(args[0], args[1]))
+  else if (op === 'recover' && args.length === 3) console.log(await recover(args[0], args[1], args[2]))
+  else if (op === 'reset-account' && args.length === 2 && existsSync(args[0]) && !process.stdin.isTTY) {
+    let input = ''
+    process.stdin.setEncoding('utf8')
+    for await (const chunk of process.stdin) {
+      input += chunk
+      if (input.length > 260) throw Error()
+    }
+    const store = new Store(args[0])
+    try {
+      await resetAccount(store, args[1], input.replace(/\r?\n$/, ''))
+    } finally {
+      store.db.close()
+    }
+    console.log('Account reset. Register a new passkey.')
+  } else throw Error()
+} catch {
+  console.error(
+    'Maintenance failed. Check database paths, the current authority and a new output name. See docs/operations.md.',
+  )
+  process.exitCode = 1
+}

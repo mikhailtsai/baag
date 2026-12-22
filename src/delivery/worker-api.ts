@@ -1,9 +1,13 @@
+import { occupied, reserveMachine } from './resources.ts'
+import { reserveStarts, debit } from './usage.ts'
+import { observe } from './installation.ts'
+import { executableRules } from '../runner/site.ts'
 import { createPublicKey, verify } from 'node:crypto'
 import { z } from 'zod'
-import { equal, ensure, uid } from '../graph.ts'
-import { releaseGraph, type Project } from '../workflow.ts'
+import { equal, ensure, uid, id as itemId, title } from '../graph.ts'
+import { apply, ref, releaseGraph, type Project, type Agent } from '../workflow.ts'
 import { hash, type Store } from '../store.ts'
-import { fleet, log, reconcile, saveRun, saveRunner, slots } from './control.ts'
+import { fleet, log, reconcile, saveRun, saveRunner } from './control.ts'
 import {
   begin,
   blockers,
@@ -19,33 +23,11 @@ import {
   type Job,
   type Run,
 } from './dispatch.ts'
-import { bytes, command, outputLimit, packet, type Reply, type Input } from './protocol.ts'
+import { bytes, command, packet, type Reply, type Input } from './protocol.ts'
 
-function output(store: Store, run: Run, id: string) {
-  const previous = store.get<{ output: string }>(
-    'SELECT output FROM delivery_results WHERE run=? AND job=? AND output IS NOT NULL ORDER BY rowid DESC LIMIT 1',
-    run.id,
-    id,
-  )
-  ensure(
-    previous &&
-      hash(previous.output) ===
-        (run.jobs.find((j) => j.id === id)?.result?.digest ??
-          run.jobs.find((j) => j.id === id)?.previous),
-    'Нет подтверждённого результата',
-    409,
-  )
-  return previous.output
-}
-export function artifact(store: Store, run: Run) {
-  ensure(run.state === 'verified', 'Сначала нужна проверка', 409)
-  return output(store, run, 'build')
-}
-export function frame(store: Store, run: Run, width: 390 | 1280) {
-  ensure(run.state === 'verified' && run.jobs.at(-1)?.result?.images, 'Нет снимка', 404)
-  const { frames } = JSON.parse(output(store, run, 'verify'))
-  return Buffer.from(frames[width === 390 ? 1 : 0], 'base64')
-}
+import { output, validateOutput } from './results.ts'
+export { artifact, frame } from './results.ts'
+
 function input(store: Store, p: Project, r: Run, j: Job): Input {
   const task = r.plan.tasks.find((t) => t.id === j.id)!
   if (task.phase === 'verify')
@@ -57,6 +39,7 @@ function input(store: Store, p: Project, r: Run, j: Job): Input {
       lang: r.plan.language,
       repair:
         j.previous && j.finding ? { finding: j.finding, previous: output(store, r, j.id) } : undefined,
+      rules: executableRules(releaseGraph(p, r.plan.release), r.plan.checks),
       briefs: task.requires.map((id) => output(store, r, id)),
       checks: r.plan.checks,
       removed: r.plan.removed.map((c) => c.title),
@@ -65,40 +48,36 @@ function input(store: Store, p: Project, r: Run, j: Job): Input {
   const items = releaseGraph(p, r.plan.release).filter((n) => scope.has(n.id))
   return { phase: 'design', name: r.plan.name, area: task.area!, items }
 }
-function validateOutput(run: Run, job: Job, value: unknown) {
-  if (job.id === 'verify') {
-    const build = run.jobs.find((j) => j.id === 'build')!
-    const proof = z
-      .object({
-        digest: z.string(),
-        frames: z.array(z.string().min(8).max(200000).base64().startsWith('/9j/')).length(2).optional(),
-        checks: z.array(z.object({ key: z.string(), observed: z.string() }).strict()),
-      })
-      .strict()
-      .parse(value)
-    ensure(
-      proof.digest === build.result?.digest &&
-        equal(
-          proof.checks,
-          run.plan.checks.map((c) => ({ key: c.key, observed: c.expected })),
-        ),
-      'Проверка не совпадает с заданием',
-      409,
-    )
-    return JSON.stringify(proof)
+const clarification = z
+  .object({ clarification: z.object({ item: itemId, question: title }).strict() })
+  .strict()
+function questionFor(store: Store, p: Project, run: Run, j: Job, data: unknown) {
+  const task = run.plan.tasks.find((t) => t.id === j.id)!
+  if (task.phase !== 'design' || run.engine === 'local' || typeof data !== 'string') return
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(data)
+  } catch {
+    return
   }
-  const data = z
-    .string()
-    .trim()
-    .min(1)
-    .max(job.id === 'build' ? outputLimit : 8000)
-    .parse(value)
-  if (job.id === 'build')
-    ensure(
-      data.toLowerCase().startsWith('<!doctype html>') && data.toLowerCase().endsWith('</html>'),
-      'Нужен автономный HTML',
-    )
-  return data
+  if (!parsed || typeof parsed !== 'object' || !('clarification' in parsed)) return
+  const { item, question } = clarification.parse(parsed).clarification
+  ensure(task.items.includes(item), 'Вопрос вне области задачи', 409)
+  const agent: Agent = { user: run.id, name: 'BAAG · ' + run.engine, role: 'editor', channel: 'web' }
+  const base = run.plan.release
+  const id = apply(
+    p,
+    {
+      op: 'branch',
+      name: 'R' + base + ' · ' + item + ' · ' + (p.language === 'en' ? 'Clarification' : 'Уточнение'),
+      base,
+    },
+    agent,
+  )
+  const branch = p.branches.at(-1)!
+  apply(p, { op: 'question', branch: ref(branch), item, body: question }, agent)
+  store.save(p)
+  return { branch: id, item, body: question }
 }
 function verifyIdentity(key: string, signature: string, data: Buffer) {
   try {
@@ -119,6 +98,7 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
   ensure(Math.abs(now - time) < 30000, 'Проверьте часы машины', 401)
   const c = command.parse(envelope.message)
   return store.tx(() => {
+    store.active(pid)
     const lookup = store.get<{ body: string }>(
       'SELECT body FROM runner_keys WHERE project=? AND id=?',
       pid,
@@ -164,9 +144,16 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
     }
     ensure(r && r.phase !== 'revoked', 'Доступ отозван', 403)
     if (c.op === 'poll' || c.op === 'join') {
-      const { name, machine, harness, version, model } = r
+      const { name, machine, harness, version, model, resources } = r
       ensure(
-        equal(c.profile, { name, machine, harness, version, ...(model ? { model } : {}) }),
+        equal(c.profile, {
+          name,
+          machine,
+          harness,
+          version,
+          ...(model ? { model } : {}),
+          ...(resources ? { resources } : {}),
+        }),
         'Профиль изменился. Подключите заново.',
         409,
       )
@@ -206,6 +193,8 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
       store.run('DELETE FROM runner_slots WHERE runner=? AND lease=? AND expires<=?', r.id, c.lease, now)
       return { status: 'clean' }
     }
+    const inspection = observe(store, p, r, c, now)
+    if (inspection) return inspection
     if (c.op === 'poll') {
       if (!run || run.state !== 'running' || r.phase !== 'ready' || !run.assigned.includes(r.id))
         return { status: 'idle' }
@@ -217,7 +206,7 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
           expires: existing.expires,
         }
       const pool = fleet(store, pid)
-      const busy = new Set(slots(store).map((s) => s.machine))
+      const busy = occupied(store, pid)
       if (availability(r.harness, pool, busy, now, run.assigned).first !== r.id) return { status: 'idle' }
       const j = run.jobs.find(
         (j, i) =>
@@ -226,7 +215,8 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
       )
       if (!j) return { status: 'idle' }
       const l = offer(j, r, now)
-      store.run('INSERT INTO runner_slots VALUES(?,?,?,?,?,0)', r.machine, pid, r.id, l.id, l.expires)
+      if (!reserveStarts(store, pid, l.id, 1, now, l.expires)) return { status: 'idle' }
+      reserveMachine(store, pid, r, l)
       saveRunner(store, pid, r)
       saveRun(store, pid, run, now)
       log(store, pid, now, r.name, 'offer', j.id)
@@ -245,7 +235,10 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
     )
     if (c.op === 'start' || c.op === 'renew') {
       if (c.op === 'start') {
-        if (l.started === undefined) log(store, pid, now, r.name, 'start', job.id)
+        if (l.started === undefined) {
+          debit(store, pid, l.id, now)
+          log(store, pid, now, r.name, 'start', job.id)
+        }
         begin(job, now)
       } else {
         ensure(l.started !== undefined, 'Не подтверждено', 409)
@@ -276,7 +269,19 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
     const receipt = uid()
     if (c.clean) store.run('DELETE FROM runner_slots WHERE lease=?', l.id)
     else store.run('UPDATE runner_slots SET expires=? WHERE lease=?', now, l.id)
-    const value = c.failure || !c.clean ? undefined : validateOutput(run, job, c.output)
+    const marker = process.env.BAAG_BLOCKED_OUTPUT
+    const sensitive =
+      c.failure === 'sensitive' ||
+      !!(
+        marker &&
+        marker.length >= 8 &&
+        c.output !== undefined &&
+        JSON.stringify(c.output).includes(marker)
+      )
+    const question =
+      !sensitive && c.clean && !c.failure ? questionFor(store, p, run, job, c.output) : undefined
+    const value =
+      c.failure || !c.clean || sensitive || question ? undefined : validateOutput(run, job, c.output)
     if (value !== undefined) {
       job.result = {
         runner: r.id,
@@ -292,7 +297,13 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
       delete job.failedRunner
       if (run.jobs.every((j) => j.result)) run.state = 'verified'
     } else {
-      fail(job, c.clean ? c.failure! : 'cleanup', now)
+      fail(
+        job,
+        !c.clean ? 'cleanup' : sensitive ? 'sensitive' : question ? 'clarification' : c.failure!,
+        now,
+      )
+      if (sensitive || question) job.held = true
+      if (question) job.question = question
       // A failing acceptance case invalidates the build, not its design inputs.
       // Preserve the evidence, budget, previous source and attempt numbers.
       if (c.clean && c.finding) {

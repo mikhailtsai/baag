@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { msg, type Message } from './i18n.ts'
 import { api, when, workspace, type Workspace, type Me } from './api.ts'
+import { Bookings } from './bookings.tsx'
 import { RichText } from './text.tsx'
 import { Dialog } from './ui.tsx'
 import { uid } from '../src/graph.ts'
@@ -26,10 +27,35 @@ import './delivery.css'
 const labels: Record<Harness, string> = {
   pi: 'Pi',
   claude: 'Claude Code',
-  local: msg('Offline example'),
+  local: msg('Local rules and examples'),
   browser: msg('Browser check'),
 }
 const terms: Record<string, Message> = {
+  install: 'Install locally',
+  rollback: 'Roll back installation',
+  observe: 'Recheck installation',
+  withdraw: 'Remove from local use',
+  checking: 'Awaiting browser evidence',
+  recovering: 'Checking recovery',
+  confirmed: 'Confirmed locally',
+  restored: 'Recovery confirmed',
+  unknown: 'Installation unconfirmed',
+  stale: 'Observation expired',
+  empty: 'No installed package',
+  drift: 'Package or criteria changed',
+  revoked: 'Runner access revoked',
+  closeProject: 'Schedule deletion',
+  archiveProject: 'Archive project',
+  restoreProject: 'Restore project',
+  unauthorized: 'Outside the authorized pool',
+  sensitive: 'Sensitive output withheld',
+  clarification: 'Requires clarification',
+  emptyBudget: 'Runner allowance exhausted',
+  periodEnded: 'Service period ended',
+  parallelLimit: 'All execution slots are busy',
+  quotaWarning: '80% of runner starts used',
+  accountRecovery: 'Account recovered',
+  recovered: 'Recovered copy',
   initial: 'Starting state',
   action: 'Interaction',
   outcome: 'Unexpected result',
@@ -213,6 +239,131 @@ function Confirmation({
     </Dialog>
   )
 }
+export function ProjectMaintenance({
+  work,
+  me,
+  settings,
+}: {
+  work: Workspace
+  me: Me
+  settings: () => void
+}) {
+  const [pending, ask] = useState<Request>()
+  const [name, enter] = useState('')
+  const {
+    p,
+    lifecycle: { state, revision, deadline },
+  } = work
+  const base = 'projects/' + p.id
+  function request(op: 'archiveProject' | 'closeProject' | 'restoreProject', text: string) {
+    ask({ cmd: { op, revision, name: p.name }, text: p.name + '\n' + text })
+  }
+  return (
+    <section className="panel stack projectMaintenance">
+      <h2>
+        {state === 'active'
+          ? msg('Local project data')
+          : state === 'archived'
+            ? msg('Archived project')
+            : msg('Pending deletion')}{' '}
+        · {p.name}
+      </h2>
+      {state !== 'closing' ? (
+        <>
+          <p>
+            {msg(
+              'Released snapshots and draft revisions, without credentials, review decisions or runner permissions. The file may contain private business data.',
+            )}
+          </p>
+          <div>
+            <a className="btn" href={'/api/' + base + '/history'} download>
+              <Download size={16} />
+              {msg('Download history')}
+            </a>
+          </div>
+        </>
+      ) : (
+        <p>
+          {msg('Restore before')} · {when(deadline)}
+        </p>
+      )}
+      {state === 'active' ? (
+        <div>
+          <button
+            type="button"
+            className="btn"
+            onClick={() =>
+              request(
+                'archiveProject',
+                msg(
+                  'Archiving closes access for the team, removes the local installation, cancels paused work and revokes invites, MCP tokens and runners. Download history first.',
+                ),
+              )
+            }
+          >
+            {title('archiveProject')}
+          </button>
+        </div>
+      ) : (
+        <div>
+          <button
+            className="btn primary"
+            type="button"
+            onClick={() =>
+              request(
+                'restoreProject',
+                msg(
+                  'A restored project keeps its history. You must reconnect clients and runners. External model calls start with a zero budget.',
+                ),
+              )
+            }
+          >
+            {title('restoreProject')}
+          </button>
+        </div>
+      )}
+      {state === 'archived' && (
+        <details>
+          <summary>{title('closeProject')}</summary>
+          <p>
+            {msg(
+              'This removes the project in 30 days. You can restore it until then. External backups are separate.',
+            )}
+          </p>
+          <label>
+            {msg('Type the project name to schedule deletion')}
+            <input value={name} onChange={(e) => enter(e.target.value)} />
+          </label>
+          <button
+            type="button"
+            disabled={name !== p.name}
+            className="btn"
+            onClick={() =>
+              request(
+                'closeProject',
+                msg(
+                  'This removes the project in 30 days. You can restore it until then. External backups are separate.',
+                ),
+              )
+            }
+          >
+            {title('closeProject')}
+          </button>
+        </details>
+      )}
+      {pending && (
+        <Confirmation
+          path={base + '/delivery'}
+          request={pending}
+          me={me}
+          close={() => ask(undefined)}
+          done={() => location.assign('/?project=' + p.id)}
+          settings={settings}
+        />
+      )}
+    </section>
+  )
+}
 function Command({ value }: { value: string }) {
   const [copied, set] = useState(false)
   return (
@@ -236,6 +387,12 @@ function Command({ value }: { value: string }) {
 type Ask = (r: Request) => void
 function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask }) {
   const [kind, choose] = useState<Harness>('pi')
+  const [names, type] = useState('')
+  const resources = names.trim() ? names.split(',').map((n) => n.trim()) : []
+  const valid =
+    resources.length <= 8 &&
+    new Set(resources).size === resources.length &&
+    resources.every((n) => /^[A-Za-z0-9_-]{1,80}$/.test(n))
   return (
     <section className="panel stack fleet">
       <h2>{msg('Runners')}</h2>
@@ -249,6 +406,11 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
             <small>
               {r.version} {r.model} · {r.id.slice(0, 12)}
             </small>
+            {r.resources && (
+              <small>
+                {msg('Shared resources')} · {r.resources.join(', ')}
+              </small>
+            )}
             {r.phase === 'pending' ? (
               <small>
                 {msg('Waiting for your confirmation until')} {when(r.expires)}
@@ -274,7 +436,16 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
                 onClick={() =>
                   ask({
                     cmd: { op: 'admit', runner: r.id, code: '' },
-                    text: r.name + ' · ' + labels[r.harness] + ' · ' + r.version + ' ' + (r.model ?? ''),
+                    text:
+                      r.name +
+                      ' · ' +
+                      labels[r.harness] +
+                      ' · ' +
+                      r.version +
+                      ' ' +
+                      (r.model ?? '') +
+                      '\n' +
+                      (r.resources?.join(', ') ?? ''),
                   })
                 }
               >
@@ -351,9 +522,31 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
           ) : (
             <small>{msg('The example renders the specification’s scenarios without a model.')}</small>
           )}
-          <Command
-            value={'npm run runner -- ' + kind + " '" + location.origin + '/?project=' + project + "'"}
-          />
+          <label>
+            {msg('Shared resources')}
+            <input placeholder="gpu-1, design" value={names} onChange={(e) => type(e.target.value)} />
+          </label>
+          <small>
+            {msg(
+              'Optional exclusive resources for this project. Enter up to eight names separated by commas. Never enter credentials.',
+            )}
+          </small>
+          {valid ? (
+            <Command
+              value={
+                (resources.length ? 'BAAG_RUNNER_RESOURCES=' + resources.join(',') + ' ' : '') +
+                'npm run runner -- ' +
+                kind +
+                " '" +
+                location.origin +
+                '/?project=' +
+                project +
+                "'"
+              }
+            />
+          ) : (
+            <p role="alert">{msg('Use letters A–Z, numbers, a hyphen or an underscore.')}</p>
+          )}
           <small>
             {msg(
               'Compare the fingerprint, then enter the eight digits shown in the terminal. The code expires after ten minutes.',
@@ -417,6 +610,173 @@ function Uncovered({ p, plan }: { p: Workspace['p']; plan: NonNullable<Status['p
     </details>
   )
 }
+function Installation({ data, work, ask }: { data: Status; work: Workspace; ask: Ask }) {
+  const { site, plan } = data
+  const { state, current, proposal, previous, revision } = site
+  const [machine, choose] = useState('')
+  const owner = work.role === 'owner'
+  const ready = state === 'confirmed' || state === 'restored'
+  const free = data.runners.filter(
+    (r) => r.phase === 'ready' && r.online && !r.busy && r.harness === 'browser',
+  )
+  const browser = free.find((r) => r.id === machine) ?? free[0]
+  if (!current && !proposal && !site.history.length) return null
+  const url = 'projects/' + work.p.id + '/live'
+  const action = (op: 'install' | 'observe' | 'rollback', pkg: NonNullable<typeof current>) => (
+    <button
+      type="button"
+      className={'btn ' + (op === 'install' ? 'primary' : '')}
+      disabled={!browser}
+      onClick={() =>
+        ask({
+          cmd: {
+            op,
+            revision,
+            digest: pkg.digest,
+            plan: pkg.plan,
+            observer: browser.id,
+            until: data.now + 300000,
+            recover: true,
+          },
+          text: [
+            work.p.name + ' · R' + pkg.release,
+            browser.name + ' · ' + browser.id.slice(0, 12),
+            pkg.digest,
+            msg(
+              'Authorize this local operation for five minutes. A failed replacement restores the previous package. Up to two browser checks.',
+            ),
+            pkg.interactive
+              ? msg(
+                  'Only project members can open this app. A browser checks the installed copy before it becomes available.',
+                )
+              : msg(
+                  'Generated code is distributed to the owner as a text file. It only runs inside the isolated browser check.',
+                ),
+          ].join('\n'),
+        })
+      }
+    >
+      {title(op)} · R{pkg.release}
+    </button>
+  )
+  return (
+    <section className="panel stack installation">
+      <div className="spread">
+        <h2>{msg('Local installation')}</h2>
+        <span className="pill">{title(state)}</span>
+      </div>
+      <div className="spread">
+        <span>
+          {msg('Latest specification')} · R{plan?.release}
+        </span>
+        {current && (
+          <strong>
+            {msg('Release in use')} · R{current.release}
+          </strong>
+        )}
+      </div>
+      {site.seen && (
+        <small>
+          {msg('Observation')} · {when(site.seen)} · {current?.digest.slice(0, 16)}
+        </small>
+      )}
+      {site.reason && <small className="notice warning">{title(site.reason)}</small>}
+      {current && current.release !== plan?.release && (
+        <p>{msg('The live package differs from the approved specification.')}</p>
+      )}
+      {ready && current && (current.interactive || owner) && (
+        <div>
+          <a className="btn primary" href={'/api/' + url} target="_blank" rel="noopener noreferrer">
+            {current.interactive ? msg('Open application') : msg('Installed package')} <ArrowRight />
+          </a>
+        </div>
+      )}
+      {ready &&
+        current?.interactive &&
+        work.role !== 'viewer' &&
+        work.p.candidates
+          .find((c) => c.id === work.p.releases[current.release - 1]?.candidate)
+          ?.graph.some((n) => n.table?.cancellation) && (
+          <Bookings key={revision} url={url + '/records'} />
+        )}
+      {owner && !site.until && (
+        <>
+          {proposal && current?.run !== proposal.run && (
+            <p>
+              {proposal.interactive
+                ? msg(
+                    'Only project members can open this app. A browser checks the installed copy before it becomes available.',
+                  )
+                : msg(
+                    'Generated code is distributed to the owner as a text file. It only runs inside the isolated browser check.',
+                  )}
+            </p>
+          )}
+          {(current || proposal) &&
+            (browser ? (
+              <label>
+                {msg('Browser for the installation')}
+                <select value={browser.id} onChange={(e) => choose(e.target.value)}>
+                  {free.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name} · {r.id.slice(0, 8)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <small>{msg('Connect a free browser runner to check the installed copy.')}</small>
+            ))}
+          <div className="flow wrap">
+            {proposal &&
+              current?.run !== proposal.run &&
+              (!current || ready) &&
+              action('install', proposal)}
+            {current && action('observe', current)}
+            {previous && ready && action('rollback', previous)}
+            {current && (
+              <button
+                type="button"
+                className="subtle"
+                onClick={() =>
+                  ask({
+                    cmd: { op: 'withdraw', revision, digest: current.digest },
+                    text:
+                      work.p.name +
+                      ' · R' +
+                      current.release +
+                      '\n' +
+                      msg(
+                        'This disconnects the local address. Release history and build evidence remain available.',
+                      ),
+                  })
+                }
+              >
+                {title('withdraw')}
+              </button>
+            )}
+          </div>
+        </>
+      )}
+      {!!site.history.length && (
+        <details>
+          <summary>{msg('Installation history')}</summary>
+          {site.history.map((e, i) => (
+            <div key={i} className="spread">
+              <span>
+                {e.release && 'R' + e.release + ' · '}
+                {title(e.state)}
+              </span>
+              <small>
+                {when(e.time)} · {e.operation.slice(0, 8)}
+              </small>
+            </div>
+          ))}
+        </details>
+      )}
+    </section>
+  )
+}
 function Order({ data, work, ask }: { data: Status; work: Workspace; ask: Ask }) {
   const plan = data.plan!
   const { jobs, run } = data
@@ -449,7 +809,8 @@ function Order({ data, work, ask }: { data: Status; work: Workspace; ask: Ask })
       : msg(
           'These machines may send specification contents to the selected CLI provider. Your account’s rates and quotas apply separately from Studio model limits.',
         ))
-  const capped = !plan.checks.length || plan.checks.length > 128
+  const imported = plan.release <= (work.p.importedThrough ?? 0)
+  const capped = imported || !plan.checks.length || plan.checks.length > 128
   const configure = owner && (!run || run.state === 'paused')
   const active = run && (run.state === 'running' || run.state === 'paused')
   const scope = plan.tasks.length - 2
@@ -524,6 +885,59 @@ function Order({ data, work, ask }: { data: Status; work: Workspace; ask: Ask })
           </details>
         )}
       </section>
+      {data.usage && (
+        <section className="panel stack allowance">
+          <div className="spread">
+            <h2>
+              {msg('Runner allowance')} · {data.usage.name}
+            </h2>
+            <small>
+              {when(data.usage.from)} – {when(data.usage.until)}
+            </small>
+          </div>
+          <progress max={Math.max(1, data.usage.included)} value={data.usage.used} />
+          <div className="spread">
+            <b>
+              {msg('Starts used')} · {data.usage.used} / {data.usage.included}
+            </b>
+            <small>
+              {msg('Reserved starts')} · {data.usage.held}
+            </small>
+            <small>
+              {msg('Remaining starts')} · {data.usage.remaining}
+            </small>
+            <small>
+              {msg('Concurrent slots')} · {data.usage.inUse} / {data.usage.parallel}
+            </small>
+          </div>
+          {data.usage.cause ? (
+            <p className="notice warning">{title(data.usage.cause)}</p>
+          ) : (
+            data.usage.used >= data.usage.included * 0.8 && <small>{title('quotaWarning')}</small>
+          )}
+          <small>{msg('This period counts task starts. Model providers bill separately.')}</small>
+        </section>
+      )}
+      <Installation data={data} work={work} ask={ask} />
+      {jobs?.map(
+        (j) =>
+          j.question && (
+            <section key={j.id} className="panel stack">
+              <h2>
+                {title('clarification')} · {j.question.item}
+              </h2>
+              <p>{j.question.body}</p>
+              <a
+                className="textBtn"
+                href={
+                  '/?project=' + work.p.id + '&branch=' + j.question.branch + '#item=' + j.question.item
+                }
+              >
+                {msg('Open the question')}
+              </a>
+            </section>
+          ),
+      )}
       {plan.uncovered.length > 0 && <Uncovered p={work.p} plan={plan} />}
       {run?.state === 'verified' && jobs?.at(-1)?.images && (
         <section className="panel stack proof">
@@ -624,7 +1038,12 @@ function Order({ data, work, ask }: { data: Status; work: Workspace; ask: Ask })
             </p>
           ) : null,
         )}
-        {capped && (
+        {imported && (
+          <p className="notice warning">
+            {msg('Imported history requires a new owner-approved release to start work.')}
+          </p>
+        )}
+        {capped && !imported && (
           <p className="notice warning">
             {msg(
               'This profile requires 1–128 test cases. Add a choice and its expected result to an example, or review the scope.',
@@ -689,6 +1108,13 @@ function Order({ data, work, ask }: { data: Status; work: Workspace; ask: Ask })
             <small>
               {msg('Maximum task starts')} · {maximum}
             </small>
+            {engine !== 'local' && (
+              <small>
+                {msg(
+                  'A runner may open a new branch with a business question. You retain control of the answer.',
+                )}
+              </small>
+            )}
             {engine !== 'local' && (
               <p className="notice warning">
                 {msg(

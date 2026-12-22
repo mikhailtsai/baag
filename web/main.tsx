@@ -1,4 +1,5 @@
 import { msg, languages, switchLanguage, locale, type Language } from './i18n.ts'
+import { DraftPrototype } from './prototype.tsx'
 import { Tour } from './tour.tsx'
 import { ProjectSwitch } from './projects.tsx'
 import { Expectations } from './brief.tsx'
@@ -112,6 +113,9 @@ const blank = (): Me => ({
   localPassword: false,
 })
 const invite = new URLSearchParams(location.hash.slice(1)).get('invite') ?? undefined
+const ProjectMaintenance = lazy(() =>
+  import('./delivery.tsx').then((m) => ({ default: m.ProjectMaintenance })),
+)
 const Delivery = lazy(() => import('./delivery.tsx'))
 const nav = {
   graph: [msg('Specification'), Waypoints],
@@ -189,6 +193,7 @@ function App() {
   const [branchChoice, choose] = useState<string[]>([])
   const [draftText, setText] = useState('')
   const [imported, loadGraph] = useState<Graph>()
+  const [bundle, loadHistory] = useState<unknown>()
   const [template, setTemplate] = useState('empty')
   const defaultName = template === 'studio' ? studioName : msg('My project')
   const [question, ask] = useState('')
@@ -371,7 +376,14 @@ function App() {
     return data
   }
   async function enter(pid: string, requested?: string, restore = false) {
-    const { p } = await load(pid)
+    const { p, lifecycle } = await load(pid)
+    if (lifecycle.state !== 'active') {
+      history.replaceState(null, '', '/?project=' + pid)
+      show('settings')
+      setSide(false)
+      close()
+      return
+    }
     const key =
       requested ??
       p.releases.at(-1)?.candidate ??
@@ -502,6 +514,7 @@ function App() {
   function startProject(connect: boolean) {
     viaMcp(connect)
     loadGraph(undefined)
+    loadHistory(undefined)
     setTemplate('empty')
     setProjectLanguage(locale)
     open(me.user ? 'project' : 'account', msg('My project'))
@@ -510,7 +523,10 @@ function App() {
     startProject(page === 'connect')
   }
   async function create(name: string, graph: Graph) {
-    const r = await api('projects', { name, graph, language: projectLanguage })
+    const r =
+      template === 'import' && bundle
+        ? await api('transfer', { name, history: bundle })
+        : await api('projects', { name, graph, language: projectLanguage })
     await refresh()
     await enter(r.id)
   }
@@ -635,6 +651,7 @@ function App() {
               setText(e.target.value === 'studio' ? studioName : msg('My project'))
             setTemplate(e.target.value)
             loadGraph(undefined)
+            loadHistory(undefined)
           }}
         >
           <option value="empty">{msg('Empty project')}</option>
@@ -646,6 +663,7 @@ function App() {
         {msg('Project language')}
         <select
           aria-label={msg('Project language')}
+          disabled={!!bundle}
           value={projectLanguage}
           onChange={(e) => setProjectLanguage(e.target.value as Language)}
         >
@@ -666,16 +684,27 @@ function App() {
           accept=".json"
           onChange={(e) => {
             const f = e.target.files?.[0]
+            loadHistory(undefined)
             loadGraph(undefined)
             if (f)
               void run(async () => {
                 const data = JSON.parse(await f.text())
-                loadGraph(graphSchema.parse(data.graph ?? data))
+                if (data?.contents?.format === 'baag-history-1') {
+                  loadHistory(data)
+                  setProjectLanguage(data.contents.language === 'ru' ? 'ru' : 'en')
+                  loadGraph([])
+                } else loadGraph(graphSchema.parse(data.graph ?? data))
               })
           }}
         />
       )}
-      <small>{msg('The initial contents will be saved on a separate branch. No releases yet.')}</small>
+      <small>
+        {bundle
+          ? msg(
+              'Import history into a new project. The original language is preserved. Repeating an import opens the same copy.',
+            )
+          : msg('The initial contents will be saved on a separate branch. No releases yet.')}
+      </small>
     </>
   )
   if (!init)
@@ -741,663 +770,693 @@ function App() {
       )}
     </>
   )
-  const appPage = (
-    <>
-      <div className="toolbar">
-        <div className="crumbs">
+  const maintenance = work && owner && (
+    <Suspense fallback={<p>{msg('Please wait…')}</p>}>
+      <ProjectMaintenance key={p.id} work={work} me={me} settings={() => go('settings')} />
+    </Suspense>
+  )
+  const appPage =
+    work && work.lifecycle.state !== 'active' ? (
+      <>
+        <div className="toolbar">
           <button className="icon mobile" aria-label={msg('Menu')} onClick={() => setSide(true)}>
             <Menu />
           </button>
-          <span>{p.name}</span>
-          <ChevronRight size={15} />
-          <strong>{nav[page][0]}</strong>
+          {p.name}
         </div>
-        <div className="flow">
-          {visiting ? (
-            <>
-              {me.first && page !== 'connect' ? (
-                <button className="btn setupLink" onClick={connectFirst}>
-                  <Cable />
-                  {msg('Start with MCP')}{' '}
-                </button>
-              ) : (
-                <span className="demo">{msg('View only')}</span>
-              )}
-              <button className="btn primary" onClick={start}>
-                {me.first || me.user ? msg('Get started') : msg('Sign in')}
-                <ArrowRight />
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                className="icon"
-                title={msg('Export snapshot')}
-                aria-label={msg('Export snapshot')}
-                onClick={() => open('export')}
-              >
-                <Download />
-              </button>
-              {owner &&
-                page === 'graph' &&
-                candidate &&
-                !candidate.published &&
-                !candidate.rejection &&
-                !candidate.stale && (
-                  <button
-                    className="btn"
-                    onClick={() => {
-                      if (mode !== 'report') switchMode('report')
-                      else document.getElementById('owner-decision')?.focus()
-                    }}
-                  >
-                    {mode === 'report' ? msg('Go to decision') : msg('Candidate overview')}
-                    <ArrowRight />
-                  </button>
-                )}
-              {write &&
-                ((page === 'graph' && !candidate) || page === 'branches' || page === 'releases') && (
-                  <button className="btn primary" onClick={build}>
-                    <GitPullRequest />
-                    {msg('Build candidate|action')}{' '}
-                  </button>
-                )}
-            </>
-          )}
+        <div className="scroll">
+          <div className="document">{maintenance}</div>
         </div>
-      </div>
-      {!modal && <Message error={error} />}
-      {page === 'graph' && (
-        <>
-          <div className="workhead">
-            <div>
-              <div className="flow">
-                {visiting && !candidate ? (
-                  <span className="version">
-                    <BookOpen />
-                    <b>{name}</b>
-                  </span>
-                ) : (
-                  <button
-                    className="version"
-                    title={msg('Select version')}
-                    onClick={() => open('versions')}
-                  >
-                    <GitBranch />
-                    <b>{name}</b>
-                    <ChevronDown />
-                  </button>
-                )}
-                <span className="pill">{status}</span>
-              </div>
-              <small>
-                {words(graph.length, msg('item'), msg('items'), msg('items|many'))}
-                <span className="dot">·</span>
-                {words(
-                  graph.reduce((n, i) => n + i.links.length, 0),
-                  msg('link'),
-                  msg('links'),
-                  msg('links|many'),
-                )}
-              </small>
-            </div>
-            <div className="flow">
-              <div className="tabs">
-                {!!graph.length && (
-                  <button
-                    className={mode === 'tour' ? 'on' : ''}
-                    onClick={tourView}
-                    aria-label={msg('Scenarios')}
-                    title={msg('Try scenarios')}
-                  >
-                    <CirclePlay />
-                    <span>{msg('Scenarios')}</span>
-                  </button>
-                )}
-                {large && (
-                  <button className={mode === 'read' ? 'on' : ''} onClick={() => read(current?.id ?? '')}>
-                    <BookOpen />
-                    {msg('Read')}{' '}
-                  </button>
-                )}
-                {candidate && (
-                  <button
-                    className={mode === 'report' ? 'on' : ''}
-                    onClick={() => switchMode('report')}
-                    title={msg('Presentation')}
-                  >
-                    <BookOpen />
-                    {msg('Overview')}{' '}
-                  </button>
-                )}
-                <button className={mode === 'map' ? 'on' : ''} onClick={mapView}>
-                  <Network />
-                  {msg('Map')}{' '}
-                </button>
-                <button className={mode === 'list' ? 'on' : ''} onClick={() => switchMode('list')}>
-                  <List />
-                  {msg('List')}{' '}
-                </button>
-                <button
-                  data-compare
-                  aria-label={msg('Compare')}
-                  className={mode === 'changes' ? 'on' : ''}
-                  title={msg('Compare')}
-                  onClick={() => switchMode('changes')}
-                >
-                  <GitCompareArrows />
-                </button>
-              </div>
-              <button className="btn" onClick={() => open('checks')} title={msg('Specification checks')}>
-                {alerts ? <AlertTriangle className="orange" /> : <CheckCircle2 className="green" />}
-                <span className="wideText">{msg('Checks')}</span>
-                {alerts || null}
-              </button>
-            </div>
+      </>
+    ) : (
+      <>
+        <div className="toolbar">
+          <div className="crumbs">
+            <button className="icon mobile" aria-label={msg('Menu')} onClick={() => setSide(true)}>
+              <Menu />
+            </button>
+            <span>{p.name}</span>
+            <ChevronRight size={15} />
+            <strong>{nav[page][0]}</strong>
           </div>
-
-          <div className="stage">
-            {mode === 'tour' ? (
-              <Tour
-                key={locationKey}
-                before={before}
-                graph={graph}
-                at={
-                  candidate
-                    ? {
-                        type: candidate.published ? 'release' : 'candidate',
-                        id: candidate.id,
-                        rev: candidate.published ?? candidate.review,
-                      }
-                    : { type: 'branch', id: branch!.id, rev: version || branch!.versions.length }
-                }
-                current={
-                  candidate
-                    ? candidate.published
-                      ? candidate.published === p.releases.length
-                      : !candidate.stale && !candidate.rejection
-                    : !!editable
-                }
-                role={work?.role}
-                discussions={p.discussions ?? []}
-                busy={busy}
-                open={(id) => {
-                  if (large) read(id)
-                  else {
-                    select(id)
-                    display('map')
-                    info(true)
-                    if (!version) setRoute(id)
-                  }
-                }}
-                finish={() => (candidate ? switchMode('report') : large ? read('') : mapView())}
-                send={(action, success) =>
-                  run(() =>
-                    change(action, (id, w) => {
-                      success()
-                      if (action.op === 'request') {
-                        if (action.at.type === 'candidate') view(id, w.p, 'report')
-                        else {
-                          view(id, w.p, large ? 'read' : 'map')
-                          select(action.item)
-                          if (!large) info(true)
-                          setRoute(action.item, !large, true)
-                        }
-                      } else toast(action.op === 'discuss' ? msg('Question sent') : msg('Saved'))
-                    }),
-                  )
-                }
-              />
-            ) : mode === 'read' ? (
-              <Library
-                key={locationKey}
-                {...{ graph, current, name: p.name }}
-                pick={(id) => read(id)}
-                add={editable ? () => edit() : undefined}
-                actions={
-                  editable ? (
-                    <button className="btn primary" onClick={() => edit(current)}>
-                      <SquarePen />
-                      {msg('Edit|action')}{' '}
-                    </button>
-                  ) : undefined
-                }
-                onTour={tourView}
-                onMap={mapView}
-                discussion={discussion}
-              />
-            ) : mode === 'report' && candidate ? (
-              <div className="scroll">
-                <Report
-                  key={candidate.id}
-                  onChecks={() => open('checks')}
-                  onTour={tourView}
-                  preview={visiting}
-                  c={candidate}
-                  p={p}
-                  open={(k) => {
-                    if (large) read(k)
-                    else {
-                      display('list')
-                      pick(k)
-                    }
-                  }}
-                  exportRelease={() =>
-                    run(async () => {
-                      const r = await api(base + '/releases/' + candidate.published + '/export')
-                      download(r, 'R' + r.release + '.json')
-                    })
-                  }
-                  owner={owner}
-                  write={!!write}
-                  reject={(reason) => open('return', reason)}
-                  recheck={() => run(() => change({ op: 'recheck', candidate: candidate.id }))}
-                  publish={() => open(me.user?.passkey || me.localPassword ? 'confirm' : 'passkey')}
-                  copy={() =>
-                    run(async () => {
-                      await navigator.clipboard.writeText(
-                        location.origin + location.pathname + location.search,
-                      )
-                      toast(msg('Link copied'))
-                    })
-                  }
-                />
-              </div>
-            ) : mode === 'changes' ? (
-              <div className="scroll">
-                <div className="document">
-                  <Changes before={before} after={graph} />
-                </div>
-              </div>
+          <div className="flow">
+            {visiting ? (
+              <>
+                {me.first && page !== 'connect' ? (
+                  <button className="btn setupLink" onClick={connectFirst}>
+                    <Cable />
+                    {msg('Start with MCP')}{' '}
+                  </button>
+                ) : (
+                  <span className="demo">{msg('View only')}</span>
+                )}
+                <button className="btn primary" onClick={start}>
+                  {me.first || me.user ? msg('Get started') : msg('Sign in')}
+                  <ArrowRight />
+                </button>
+              </>
             ) : (
               <>
-                <div className={'graphZone ' + mode + (large ? ' large' : '')}>
-                  <div className="tools">
-                    <div className="search">
-                      <Search />
-                      <input
-                        placeholder={msg('Find item')}
-                        aria-label={msg('Find item')}
-                        value={filter}
-                        onChange={(e) => search(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Escape') search('')
-                          if (e.key === 'Enter' && filter.trim() && present.length) {
-                            pick(present[0].id)
-                            if (mode === 'map') search('')
+                <button
+                  className="icon"
+                  title={msg('Export snapshot')}
+                  aria-label={msg('Export snapshot')}
+                  onClick={() => open('export')}
+                >
+                  <Download />
+                </button>
+                {owner &&
+                  page === 'graph' &&
+                  candidate &&
+                  !candidate.published &&
+                  !candidate.rejection &&
+                  !candidate.stale && (
+                    <button
+                      className="btn"
+                      onClick={() => {
+                        if (mode !== 'report') switchMode('report')
+                        else document.getElementById('owner-decision')?.focus()
+                      }}
+                    >
+                      {mode === 'report' ? msg('Go to decision') : msg('Candidate overview')}
+                      <ArrowRight />
+                    </button>
+                  )}
+                {write &&
+                  ((page === 'graph' && !candidate) || page === 'branches' || page === 'releases') && (
+                    <button className="btn primary" onClick={build}>
+                      <GitPullRequest />
+                      {msg('Build candidate|action')}{' '}
+                    </button>
+                  )}
+              </>
+            )}
+          </div>
+        </div>
+        {!modal && <Message error={error} />}
+        {page === 'graph' && (
+          <>
+            <div className="workhead">
+              <div>
+                <div className="flow">
+                  {visiting && !candidate ? (
+                    <span className="version">
+                      <BookOpen />
+                      <b>{name}</b>
+                    </span>
+                  ) : (
+                    <button
+                      className="version"
+                      title={msg('Select version')}
+                      onClick={() => open('versions')}
+                    >
+                      <GitBranch />
+                      <b>{name}</b>
+                      <ChevronDown />
+                    </button>
+                  )}
+                  <span className="pill">{status}</span>
+                </div>
+                <small>
+                  {words(graph.length, msg('item'), msg('items'), msg('items|many'))}
+                  <span className="dot">·</span>
+                  {words(
+                    graph.reduce((n, i) => n + i.links.length, 0),
+                    msg('link'),
+                    msg('links'),
+                    msg('links|many'),
+                  )}
+                </small>
+              </div>
+              <div className="flow">
+                <div className="tabs">
+                  {!!graph.length && (
+                    <button
+                      className={mode === 'tour' ? 'on' : ''}
+                      onClick={tourView}
+                      aria-label={msg('Scenarios')}
+                      title={msg('Try scenarios')}
+                    >
+                      <CirclePlay />
+                      <span>{msg('Scenarios')}</span>
+                    </button>
+                  )}
+                  {large && (
+                    <button
+                      className={mode === 'read' ? 'on' : ''}
+                      onClick={() => read(current?.id ?? '')}
+                    >
+                      <BookOpen />
+                      {msg('Read')}{' '}
+                    </button>
+                  )}
+                  {candidate && (
+                    <button
+                      className={mode === 'report' ? 'on' : ''}
+                      onClick={() => switchMode('report')}
+                      title={msg('Presentation')}
+                    >
+                      <BookOpen />
+                      {msg('Overview')}{' '}
+                    </button>
+                  )}
+                  <button className={mode === 'map' ? 'on' : ''} onClick={mapView}>
+                    <Network />
+                    {msg('Map')}{' '}
+                  </button>
+                  <button className={mode === 'list' ? 'on' : ''} onClick={() => switchMode('list')}>
+                    <List />
+                    {msg('List')}{' '}
+                  </button>
+                  <button
+                    data-compare
+                    aria-label={msg('Compare')}
+                    className={mode === 'changes' ? 'on' : ''}
+                    title={msg('Compare')}
+                    onClick={() => switchMode('changes')}
+                  >
+                    <GitCompareArrows />
+                  </button>
+                </div>
+                <button
+                  className="btn"
+                  onClick={() => open('checks')}
+                  title={msg('Specification checks')}
+                >
+                  {alerts ? <AlertTriangle className="orange" /> : <CheckCircle2 className="green" />}
+                  <span className="wideText">{msg('Checks')}</span>
+                  {alerts || null}
+                </button>
+              </div>
+            </div>
+
+            <div className="stage">
+              {mode === 'tour' ? (
+                <Tour
+                  key={locationKey}
+                  before={before}
+                  graph={graph}
+                  at={
+                    candidate
+                      ? {
+                          type: candidate.published ? 'release' : 'candidate',
+                          id: candidate.id,
+                          rev: candidate.published ?? candidate.review,
+                        }
+                      : { type: 'branch', id: branch!.id, rev: version || branch!.versions.length }
+                  }
+                  current={
+                    candidate
+                      ? candidate.published
+                        ? candidate.published === p.releases.length
+                        : !candidate.stale && !candidate.rejection
+                      : !!editable
+                  }
+                  role={work?.role}
+                  discussions={p.discussions ?? []}
+                  busy={busy}
+                  open={(id) => {
+                    if (large) read(id)
+                    else {
+                      select(id)
+                      display('map')
+                      info(true)
+                      if (!version) setRoute(id)
+                    }
+                  }}
+                  finish={() => (candidate ? switchMode('report') : large ? read('') : mapView())}
+                  send={(action, success) =>
+                    run(() =>
+                      change(action, (id, w) => {
+                        success()
+                        if (action.op === 'request') {
+                          if (action.at.type === 'candidate') view(id, w.p, 'report')
+                          else {
+                            view(id, w.p, large ? 'read' : 'map')
+                            select(action.item)
+                            if (!large) info(true)
+                            setRoute(action.item, !large, true)
                           }
-                        }}
-                      />
-                      {filter && (
-                        <button className="icon" aria-label={msg('Clear')} onClick={() => search('')}>
-                          <X />
+                        } else toast(action.op === 'discuss' ? msg('Question sent') : msg('Saved'))
+                      }),
+                    )
+                  }
+                />
+              ) : mode === 'read' ? (
+                <Library
+                  key={locationKey}
+                  {...{ graph, current, name: p.name }}
+                  pick={(id) => read(id)}
+                  add={editable ? () => edit() : undefined}
+                  actions={
+                    editable ? (
+                      <button className="btn primary" onClick={() => edit(current)}>
+                        <SquarePen />
+                        {msg('Edit|action')}{' '}
+                      </button>
+                    ) : undefined
+                  }
+                  onTour={tourView}
+                  onMap={mapView}
+                  discussion={discussion}
+                />
+              ) : mode === 'report' && candidate ? (
+                <div className="scroll">
+                  <Report
+                    key={candidate.id}
+                    onChecks={() => open('checks')}
+                    onTour={tourView}
+                    preview={visiting}
+                    c={candidate}
+                    p={p}
+                    open={(k) => {
+                      if (large) read(k)
+                      else {
+                        display('list')
+                        pick(k)
+                      }
+                    }}
+                    exportRelease={() =>
+                      run(async () => {
+                        const r = await api(base + '/releases/' + candidate.published + '/export')
+                        download(r, 'R' + r.release + '.json')
+                      })
+                    }
+                    owner={owner}
+                    write={!!write}
+                    reject={(reason) => open('return', reason)}
+                    recheck={() => run(() => change({ op: 'recheck', candidate: candidate.id }))}
+                    publish={() => open(me.user?.passkey || me.localPassword ? 'confirm' : 'passkey')}
+                    copy={() =>
+                      run(async () => {
+                        await navigator.clipboard.writeText(
+                          location.origin + location.pathname + location.search,
+                        )
+                        toast(msg('Link copied'))
+                      })
+                    }
+                  />
+                </div>
+              ) : mode === 'changes' ? (
+                <div className="scroll">
+                  <div className="document">
+                    <Changes before={before} after={graph} />
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className={'graphZone ' + mode + (large ? ' large' : '')}>
+                    <div className="tools">
+                      <div className="search">
+                        <Search />
+                        <input
+                          placeholder={msg('Find item')}
+                          aria-label={msg('Find item')}
+                          value={filter}
+                          onChange={(e) => search(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape') search('')
+                            if (e.key === 'Enter' && filter.trim() && present.length) {
+                              pick(present[0].id)
+                              if (mode === 'map') search('')
+                            }
+                          }}
+                        />
+                        {filter && (
+                          <button className="icon" aria-label={msg('Clear')} onClick={() => search('')}>
+                            <X />
+                          </button>
+                        )}
+                        {filter && mode === 'map' && (
+                          <div className="results">
+                            {!present.length && <small>{msg('No results')}</small>}
+                            {present.map((n) => (
+                              <Row
+                                key={n.id}
+                                n={n}
+                                onClick={() => {
+                                  pick(n.id)
+                                  search('')
+                                }}
+                              />
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      {editable ? (
+                        <button className="btn" onClick={() => edit()}>
+                          <Plus />
+                          {msg('Item')}{' '}
                         </button>
-                      )}
-                      {filter && mode === 'map' && (
-                        <div className="results">
-                          {!present.length && <small>{msg('No results')}</small>}
-                          {present.map((n) => (
-                            <Row
-                              key={n.id}
-                              n={n}
-                              onClick={() => {
-                                pick(n.id)
-                                search('')
-                              }}
-                            />
-                          ))}
-                        </div>
+                      ) : (
+                        write && (
+                          <button className="btn" onClick={newBranch}>
+                            <GitBranch />
+                            {msg('New branch')}{' '}
+                          </button>
+                        )
                       )}
                     </div>
-                    {editable ? (
-                      <button className="btn" onClick={() => edit()}>
-                        <Plus />
-                        {msg('Item')}{' '}
-                      </button>
+                    {!graph.length ? (
+                      <Empty>
+                        <h2>{msg('Start with a goal')}</h2>
+                        <p>
+                          {msg(
+                            'Describe what should change for your customer. Then add a process and participants.',
+                          )}{' '}
+                        </p>
+                        {editable && (
+                          <button className="btn primary" onClick={() => open('process')}>
+                            <Plus />
+                            {msg('Describe a process')}{' '}
+                          </button>
+                        )}
+                      </Empty>
+                    ) : mode === 'map' ? (
+                      <GraphMap graph={graph} selected={current?.id} pick={pick} />
                     ) : (
-                      write && (
-                        <button className="btn" onClick={newBranch}>
-                          <GitBranch />
-                          {msg('New branch')}{' '}
-                        </button>
-                      )
+                      <div className="scroll items">
+                        {present.map((n) => (
+                          <div key={n.id} className={focus === n.id ? 'chosen' : ''}>
+                            <Row
+                              n={n}
+                              extra={labels[n.kind] + ' · ' + n.text.slice(0, 125)}
+                              onClick={() => pick(n.id)}
+                            />
+                          </div>
+                        ))}
+                        {!present.length && <Empty>{msg('No results')}</Empty>}
+                      </div>
                     )}
                   </div>
-                  {!graph.length ? (
+                  {current && (
+                    <aside className={'inspector ' + (mobileInfo ? 'visible' : '')} key={current.id}>
+                      <div className="spread">
+                        <Tag kind={current.kind} />
+                        <div className="flow">
+                          {editable && (
+                            <button
+                              className="icon"
+                              title={msg('Edit|action')}
+                              aria-label={msg('Edit|action')}
+                              onClick={() => edit(current)}
+                            >
+                              <SquarePen />
+                            </button>
+                          )}
+                          <button
+                            className="icon"
+                            title={msg('Close item')}
+                            aria-label={msg('Close item')}
+                            onClick={() => {
+                              pick('')
+                            }}
+                          >
+                            <X />
+                          </button>
+                        </div>
+                      </div>
+                      <h2>{current.title}</h2>
+                      {current.context && (
+                        <small className="context">
+                          <FileStack />
+                          {current.context}
+                        </small>
+                      )}
+                      {large ? (
+                        <>
+                          <button className="subtle readFull" onClick={() => read(current.id)}>
+                            <BookOpen />
+                            {msg('Read more ·')} {current.id}
+                          </button>
+                          <RichText text={summaryText(current.text)} pick={(id) => read(id)} />
+                        </>
+                      ) : (
+                        <p className="bodyText">{current.text || msg('No description')}</p>
+                      )}
+                      {current.table && (
+                        <section>
+                          <h4>
+                            {msg('Conditions ·')} {current.table.unit}
+                          </h4>
+                          <div className="bands">
+                            {current.table.rows.map((r, i) => (
+                              <div key={i}>
+                                <b>{interval(r)}</b>
+                                <span>{r.result}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </section>
+                      )}
+                      <Expectations item={current} />
+                      {current.sample && (
+                        <section className="callout">
+                          {current.sample.input} → {current.sample.expected}
+                        </section>
+                      )}
+                      <section className="links">
+                        <h4>{msg('Links')}</h4>
+                        {current.links.map((l, i) => {
+                          const n = graph.find((x) => x.id === l.to)
+                          return n ? (
+                            <Row
+                              key={i}
+                              n={n}
+                              extra={'→ ' + relations[l.type]}
+                              onClick={() => pick(n.id)}
+                            />
+                          ) : (
+                            <small key={i}>
+                              {msg('Missing item ·')} {l.to}
+                            </small>
+                          )
+                        })}
+                        {graph.map((n) =>
+                          n.links
+                            .filter((l) => l.to === current.id)
+                            .map((l, i) => (
+                              <Row
+                                key={n.id + i}
+                                n={n}
+                                extra={'← ' + relations[l.type]}
+                                onClick={() => pick(n.id)}
+                              />
+                            )),
+                        )}
+                        {!current.links.length &&
+                          !graph.some((n) => n.links.some((l) => l.to === current.id)) && (
+                            <small>{msg('No links')}</small>
+                          )}
+                      </section>
+                      {current.source && (
+                        <small>
+                          {msg('Source ·')} {current.source}
+                        </small>
+                      )}
+                      {discussion}
+                    </aside>
+                  )}
+                </>
+              )}
+            </div>
+          </>
+        )}
+        {page !== 'graph' && (
+          <div key={page} className="scroll">
+            <div className="document">
+              <div className="spread">
+                <h1>{nav[page][0]}</h1>
+                {page === 'branches' && !viewer && (
+                  <button className="btn primary" onClick={newBranch}>
+                    <Plus />
+                    {msg('New branch')}{' '}
+                  </button>
+                )}
+              </div>
+              {page === 'branches' && (
+                <>
+                  <p>{msg('Draft edits leave the current release unchanged.')}</p>
+                  {p.branches.toReversed().map((b) => (
+                    <section className="panel stack" key={b.id}>
+                      <div className="spread">
+                        <button className="textBtn" onClick={() => view(b.id)}>
+                          <GitBranch />
+                          {b.name}
+                          <ChevronRight />
+                        </button>
+                        <span className="pill">
+                          {
+                            { open: msg('Draft'), released: msg('Released'), archived: msg('Archive') }[
+                              b.state
+                            ]
+                          }
+                        </span>
+                      </div>
+                      <small>
+                        {msg('Based on R')}
+                        {b.base} · v{b.versions.length} · {head(b).author} · {when(head(b).time)}
+                      </small>
+                      {head(b)
+                        .questions.filter((q) => !q.answer)
+                        .map((q) => (
+                          <div className="callout spread" key={q.id}>
+                            <span>{q.body}</span>
+                            {owner && b.state === 'open' && (
+                              <button
+                                className="subtle"
+                                onClick={() => {
+                                  view(b.id)
+                                  ask(q.id)
+                                  open('answer')
+                                }}
+                              >
+                                {msg('Reply')}{' '}
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      {b.state !== 'released' && write && (
+                        <div className="flow wrap">
+                          {b.base !== p.releases.length && (
+                            <button
+                              className="btn"
+                              onClick={() =>
+                                run(() =>
+                                  change({ op: 'rebase', base: p.releases.length, branch: ref(b) }),
+                                )
+                              }
+                            >
+                              {msg('Update to R')}
+                              {p.releases.length}
+                            </button>
+                          )}
+                          <button
+                            className="subtle"
+                            onClick={() => run(() => change({ op: 'archive', branch: ref(b) }))}
+                          >
+                            {b.state === 'open' ? msg('Archive|action') : msg('Reopen')}
+                          </button>
+                        </div>
+                      )}
+                    </section>
+                  ))}
+                </>
+              )}
+              {page === 'delivery' && work && (
+                <Suspense fallback={<p>{msg('Please wait…')}</p>}>
+                  <Delivery
+                    key={p.id}
+                    work={work}
+                    me={me}
+                    settings={() => go('settings')}
+                    onSnapshot={setWork}
+                  />
+                </Suspense>
+              )}
+              {page === 'releases' && (
+                <>
+                  <p>
+                    {msg(
+                      'Each release preserves a snapshot of the specification. Restoring creates a branch that requires review and approval.',
+                    )}{' '}
+                  </p>
+                  {!p.candidates.length && (
                     <Empty>
-                      <h2>{msg('Start with a goal')}</h2>
-                      <p>
-                        {msg(
-                          'Describe what should change for your customer. Then add a process and participants.',
-                        )}{' '}
-                      </p>
-                      {editable && (
-                        <button className="btn primary" onClick={() => open('process')}>
-                          <Plus />
-                          {msg('Describe a process')}{' '}
+                      <p>{msg('No candidates yet')}</p>
+                      {visiting && (
+                        <button className="btn" onClick={start}>
+                          {msg('Get started')}{' '}
                         </button>
                       )}
                     </Empty>
-                  ) : mode === 'map' ? (
-                    <GraphMap graph={graph} selected={current?.id} pick={pick} />
-                  ) : (
-                    <div className="scroll items">
-                      {present.map((n) => (
-                        <div key={n.id} className={focus === n.id ? 'chosen' : ''}>
-                          <Row
-                            n={n}
-                            extra={labels[n.kind] + ' · ' + n.text.slice(0, 125)}
-                            onClick={() => pick(n.id)}
-                          />
-                        </div>
-                      ))}
-                      {!present.length && <Empty>{msg('No results')}</Empty>}
-                    </div>
                   )}
-                </div>
-                {current && (
-                  <aside className={'inspector ' + (mobileInfo ? 'visible' : '')} key={current.id}>
-                    <div className="spread">
-                      <Tag kind={current.kind} />
-                      <div className="flow">
-                        {editable && (
-                          <button
-                            className="icon"
-                            title={msg('Edit|action')}
-                            aria-label={msg('Edit|action')}
-                            onClick={() => edit(current)}
-                          >
-                            <SquarePen />
-                          </button>
-                        )}
-                        <button
-                          className="icon"
-                          title={msg('Close item')}
-                          aria-label={msg('Close item')}
-                          onClick={() => {
-                            pick('')
-                          }}
-                        >
-                          <X />
+                  {p.candidates.toReversed().map((c) => (
+                    <section key={c.id} className="panel stack">
+                      <div className="spread">
+                        <button className="textBtn" onClick={() => view(c.id)}>
+                          <GitPullRequest />
+                          {c.published ? 'R' + c.published : 'RC-' + c.num} · {c.name}
+                          <ChevronRight />
                         </button>
+                        <span className="pill">{stateOf(c, p)}</span>
                       </div>
-                    </div>
-                    <h2>{current.title}</h2>
-                    {current.context && (
-                      <small className="context">
-                        <FileStack />
-                        {current.context}
-                      </small>
-                    )}
-                    {large ? (
-                      <>
-                        <button className="subtle readFull" onClick={() => read(current.id)}>
-                          <BookOpen />
-                          {msg('Read more ·')} {current.id}
-                        </button>
-                        <RichText text={summaryText(current.text)} pick={(id) => read(id)} />
-                      </>
-                    ) : (
-                      <p className="bodyText">{current.text || msg('No description')}</p>
-                    )}
-                    {current.table && (
-                      <section>
-                        <h4>
-                          {msg('Conditions ·')} {current.table.unit}
-                        </h4>
-                        <div className="bands">
-                          {current.table.rows.map((r, i) => (
-                            <div key={i}>
-                              <b>{interval(r)}</b>
-                              <span>{r.result}</span>
-                            </div>
-                          ))}
-                        </div>
-                      </section>
-                    )}
-                    <Expectations item={current} />
-                    {current.sample && (
-                      <section className="callout">
-                        {current.sample.input} → {current.sample.expected}
-                      </section>
-                    )}
-                    <section className="links">
-                      <h4>{msg('Links')}</h4>
-                      {current.links.map((l, i) => {
-                        const n = graph.find((x) => x.id === l.to)
-                        return n ? (
-                          <Row
-                            key={i}
-                            n={n}
-                            extra={'→ ' + relations[l.type]}
-                            onClick={() => pick(n.id)}
-                          />
-                        ) : (
-                          <small key={i}>
-                            {msg('Missing item ·')} {l.to}
-                          </small>
-                        )
-                      })}
-                      {graph.map((n) =>
-                        n.links
-                          .filter((l) => l.to === current.id)
-                          .map((l, i) => (
-                            <Row
-                              key={n.id + i}
-                              n={n}
-                              extra={'← ' + relations[l.type]}
-                              onClick={() => pick(n.id)}
-                            />
-                          )),
-                      )}
-                      {!current.links.length &&
-                        !graph.some((n) => n.links.some((l) => l.to === current.id)) && (
-                          <small>{msg('No links')}</small>
-                        )}
-                    </section>
-                    {current.source && (
                       <small>
-                        {msg('Source ·')} {current.source}
+                        {c.author} · {when(c.time)} {msg('· Review #')}
+                        {c.review}
                       </small>
-                    )}
-                    {discussion}
-                  </aside>
-                )}
-              </>
-            )}
-          </div>
-        </>
-      )}
-      {page !== 'graph' && (
-        <div key={page} className="scroll">
-          <div className="document">
-            <div className="spread">
-              <h1>{nav[page][0]}</h1>
-              {page === 'branches' && !viewer && (
-                <button className="btn primary" onClick={newBranch}>
-                  <Plus />
-                  {msg('New branch')}{' '}
-                </button>
-              )}
-            </div>
-            {page === 'branches' && (
-              <>
-                <p>{msg('Draft edits leave the current release unchanged.')}</p>
-                {p.branches.toReversed().map((b) => (
-                  <section className="panel stack" key={b.id}>
-                    <div className="spread">
-                      <button className="textBtn" onClick={() => view(b.id)}>
-                        <GitBranch />
-                        {b.name}
-                        <ChevronRight />
-                      </button>
-                      <span className="pill">
-                        {
-                          { open: msg('Draft'), released: msg('Released'), archived: msg('Archive') }[
-                            b.state
-                          ]
-                        }
-                      </span>
-                    </div>
-                    <small>
-                      {msg('Based on R')}
-                      {b.base} · v{b.versions.length} · {head(b).author} · {when(head(b).time)}
-                    </small>
-                    {head(b)
-                      .questions.filter((q) => !q.answer)
-                      .map((q) => (
-                        <div className="callout spread" key={q.id}>
-                          <span>{q.body}</span>
-                          {owner && b.state === 'open' && (
-                            <button
-                              className="subtle"
-                              onClick={() => {
-                                view(b.id)
-                                ask(q.id)
-                                open('answer')
-                              }}
-                            >
-                              {msg('Reply')}{' '}
-                            </button>
-                          )}
-                        </div>
-                      ))}
-                    {b.state !== 'released' && write && (
-                      <div className="flow wrap">
-                        {b.base !== p.releases.length && (
-                          <button
-                            className="btn"
-                            onClick={() =>
-                              run(() => change({ op: 'rebase', base: p.releases.length, branch: ref(b) }))
-                            }
-                          >
-                            {msg('Update to R')}
-                            {p.releases.length}
-                          </button>
-                        )}
+                      {!!c.published && write && c.published < p.releases.length && (
                         <button
                           className="subtle"
-                          onClick={() => run(() => change({ op: 'archive', branch: ref(b) }))}
+                          onClick={() =>
+                            run(() =>
+                              change(
+                                {
+                                  op: 'branch',
+                                  name: msg('Restore R') + c.published,
+                                  base: p.releases.length,
+                                  from: c.published,
+                                },
+                                (id, w) => view(id, w.p),
+                              ),
+                            )
+                          }
                         >
-                          {b.state === 'open' ? msg('Archive|action') : msg('Reopen')}
+                          <RotateCcw />
+                          {msg('Restore through a branch')}{' '}
                         </button>
-                      </div>
-                    )}
-                  </section>
-                ))}
-              </>
-            )}
-            {page === 'delivery' && work && (
-              <Suspense fallback={<p>{msg('Please wait…')}</p>}>
-                <Delivery
-                  key={p.id}
-                  work={work}
-                  me={me}
-                  settings={() => go('settings')}
-                  onSnapshot={setWork}
-                />
-              </Suspense>
-            )}
-            {page === 'releases' && (
-              <>
-                <p>
-                  {msg(
-                    'Each release preserves a snapshot of the specification. Restoring creates a branch that requires review and approval.',
-                  )}{' '}
-                </p>
-                {!p.candidates.length && (
-                  <Empty>
-                    <p>{msg('No candidates yet')}</p>
-                    {visiting && (
-                      <button className="btn" onClick={start}>
-                        {msg('Get started')}{' '}
-                      </button>
-                    )}
-                  </Empty>
-                )}
-                {p.candidates.toReversed().map((c) => (
-                  <section key={c.id} className="panel stack">
-                    <div className="spread">
-                      <button className="textBtn" onClick={() => view(c.id)}>
-                        <GitPullRequest />
-                        {c.published ? 'R' + c.published : 'RC-' + c.num} · {c.name}
-                        <ChevronRight />
-                      </button>
-                      <span className="pill">{stateOf(c, p)}</span>
+                      )}
+                    </section>
+                  ))}
+                </>
+              )}
+              {page === 'history' &&
+                p.events.map((e, i) => (
+                  <div className="event" key={i}>
+                    <History />
+                    <div>
+                      {e.what}
+                      <small>
+                        {e.actor} · {when(e.time)}
+                      </small>
                     </div>
-                    <small>
-                      {c.author} · {when(c.time)} {msg('· Review #')}
-                      {c.review}
-                    </small>
-                    {!!c.published && write && c.published < p.releases.length && (
-                      <button
-                        className="subtle"
-                        onClick={() =>
-                          run(() =>
-                            change(
-                              {
-                                op: 'branch',
-                                name: msg('Restore R') + c.published,
-                                base: p.releases.length,
-                                from: c.published,
-                              },
-                              (id, w) => view(id, w.p),
-                            ),
-                          )
-                        }
-                      >
-                        <RotateCcw />
-                        {msg('Restore through a branch')}{' '}
-                      </button>
-                    )}
-                  </section>
-                ))}
-              </>
-            )}
-            {page === 'history' &&
-              p.events.map((e, i) => (
-                <div className="event" key={i}>
-                  <History />
-                  <div>
-                    {e.what}
-                    <small>
-                      {e.actor} · {when(e.time)}
-                    </small>
                   </div>
-                </div>
-              ))}
-            {page === 'connect' &&
-              (work ? (
-                <Connections
-                  key={p.id}
-                  {...{ work, me, run, busy }}
-                  reload={() => load(p.id)}
-                  settings={() => go('settings')}
-                  runners={
-                    <Suspense fallback={<small>{msg('Please wait…')}</small>}>
-                      <Delivery work={work} me={me} settings={() => go('settings')} onlyRunners />
-                    </Suspense>
-                  }
-                />
-              ) : (
-                <SetupIntro first={!!me.first} logged={!!me.user} start={connectFirst} />
-              ))}
-            {page === 'settings' &&
-              (work ? (
-                <Settings {...{ work, me, run, busy, refresh }} reload={() => load(p.id)} />
-              ) : (
-                <Empty>
-                  <p>{msg('Sign in to invite people and confirm releases.')}</p>
-                  <button className="btn" onClick={start}>
-                    {msg('Get started')}{' '}
-                  </button>
-                </Empty>
-              ))}
+                ))}
+              {page === 'connect' &&
+                (work ? (
+                  <Connections
+                    key={p.id}
+                    {...{ work, me, run, busy }}
+                    reload={() => load(p.id)}
+                    settings={() => go('settings')}
+                    runners={
+                      <Suspense fallback={<small>{msg('Please wait…')}</small>}>
+                        <Delivery work={work} me={me} settings={() => go('settings')} onlyRunners />
+                      </Suspense>
+                    }
+                  />
+                ) : (
+                  <SetupIntro first={!!me.first} logged={!!me.user} start={connectFirst} />
+                ))}
+              {page === 'settings' &&
+                (work ? (
+                  <>
+                    <Settings {...{ work, me, run, busy, refresh }} reload={() => load(p.id)} />
+                    {maintenance}
+                  </>
+                ) : (
+                  <Empty>
+                    <p>{msg('Sign in to invite people and confirm releases.')}</p>
+                    <button className="btn" onClick={start}>
+                      {msg('Get started')}{' '}
+                    </button>
+                  </Empty>
+                ))}
+            </div>
           </div>
-        </div>
-      )}
-    </>
-  )
+        )}
+      </>
+    )
   return (
     <>
       <div className="shell">
@@ -1661,6 +1720,17 @@ function App() {
                 {b.name} · v{b.versions.length} {b.base !== p.releases.length && msg('· Update base')}
               </label>
             ))}
+            {!!branchChoice.length && (
+              <DraftPrototype
+                key={JSON.stringify([
+                  p.releases.length,
+                  active.filter((b) => branchChoice.includes(b.id)).map(ref),
+                ])}
+                project={p.id}
+                base={p.releases.length}
+                branches={active.filter((b) => branchChoice.includes(b.id)).map(ref)}
+              />
+            )}
           </>,
           msg('Build and check'),
           !branchChoice.length,

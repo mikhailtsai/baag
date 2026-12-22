@@ -1,3 +1,4 @@
+import { draftReport, selection } from './prototype.ts'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import type { Request, Response } from 'express'
@@ -121,6 +122,27 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
     },
   )
   srv.registerTool(
+    'preview',
+    {
+      description:
+        'Preview 1–32 exact open branch revisions before building an RC. Returns pinned prototype links, changed screens and affected outcomes. No candidate, approval or model calls. Only explicit examples are interactive.',
+      inputSchema: selection.shape,
+    },
+    ({ base, branches }) => {
+      const report = draftReport(store.read(access().project), base, branches)
+      return reply({
+        ...report,
+        issues: report.issues.slice(0, 20),
+        issueCount: report.issues.length,
+        screens: report.screens.slice(0, 20),
+        affected: report.affected.slice(0, 20),
+        affectedCount: report.affected.length,
+        beforeUrl: report.beforeUrl && origin + report.beforeUrl,
+        afterUrl: report.afterUrl && origin + report.afterUrl,
+      })
+    },
+  )
+  srv.registerTool(
     'delivery',
     {
       description:
@@ -132,7 +154,9 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
     },
     ({ offset, limit }) => {
       const p = store.read(access().project)
-      const { plan, run, jobs, capacity } = store.tx(() => deliveryStatus(store, p, false, Date.now()))
+      const { plan, run, jobs, capacity, site, usage } = store.tx(() =>
+        deliveryStatus(store, p, false, Date.now()),
+      )
       const nodes = new Map(releaseGraph(p).map((n) => [n.id, n]))
       const page = <T>(items: T[]) => ({
         total: items.length,
@@ -144,11 +168,13 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
         limit,
         run,
         capacity,
+        usage,
         ...(plan && {
           changes: page(plan.changes),
           verifiedBaseline: plan.verified ?? null,
           sinceVerified: plan.difference && page(plan.difference),
           production: 'unknown',
+          localInstallation: site,
           tasks: page(
             plan.tasks.map((t, i) => ({
               id: t.id,

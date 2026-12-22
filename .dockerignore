@@ -11,3 +11,4 @@
 !scripts/
 !spec/approved/R*.json
 !spec/approved/R*.md
+!spec/proposals/local-profile.json

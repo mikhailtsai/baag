@@ -6,7 +6,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { fixture } from './fixture.ts'
-import { uid } from '../src/graph.ts'
+import { readFileSync } from 'node:fs'
+import { readArtifact } from '../scripts/artifact.ts'
+import { graphSchema, uid } from '../src/graph.ts'
 import { studio } from '../src/studio.ts'
 import { initialize, apply, publish, ref } from '../src/workflow.ts'
 import { control, status, readRun } from '../src/delivery/control.ts'
@@ -16,7 +18,14 @@ import { perform } from '../src/runner/harness.ts'
 const f = await fixture()
 const dir = await mkdtemp(join(tmpdir(), 'baag-loop-'))
 const owner = { name: 'Test', user: uid(), role: 'owner', channel: 'web' } as const
-const p = initialize('Test', studio(), owner)
+const profile = process.env.BAAG_TEST_PROFILE === '1'
+const graph = profile
+  ? graphSchema.parse([
+      ...readArtifact('spec/approved/R3.json').graph,
+      ...JSON.parse(readFileSync('spec/proposals/local-profile.json', 'utf8')).items,
+    ])
+  : studio()
+const p = initialize('Test', graph, owner)
 apply(p, { op: 'build', name: 'Synthetic', base: 0, branches: [ref(p.branches[0])] }, owner)
 publish(p, p.candidates[0], owner, uid(), Date.now())
 f.store.save(p)
@@ -35,7 +44,7 @@ const terminals = ['local', 'browser'].map((harness) => {
   return { child, exit, code: () => text.match(/Pairing code (\d{8})/)?.[1], harness }
 })
 async function until(predicate: () => boolean) {
-  for (let i = 0; i < 300; i++) {
+  for (let i = 0; i < (profile ? 600 : 300); i++) {
     if (terminals.some((t) => t.child.exitCode !== null)) throw Error('Runner quit unexpectedly')
     if (predicate()) return
     await wait(200)
@@ -53,6 +62,11 @@ try {
   await until(() => state().runners.every((r) => r.online))
   const { plan, runners } = state()
   assert.ok(plan)
+  if (profile) {
+    assert.equal(plan.checks.length, 39)
+    assert.equal(plan.tasks.length, 12)
+  }
+  console.log('Tasks', plan.tasks.length, 'cases', plan.checks.length)
   f.store.tx(() =>
     control(
       f.store,
@@ -71,6 +85,28 @@ try {
   )
   await until(() => state().run?.state === 'verified')
   const html = artifact(f.store, readRun(f.store, p.id)!)
+  const site = state().site
+  const pkg = site.proposal!
+  f.store.tx(() =>
+    control(
+      f.store,
+      p,
+      owner,
+      {
+        op: 'install',
+        observer: runners.find((r) => r.harness === 'browser')!.id,
+        plan: pkg.plan,
+        digest: pkg.digest,
+        revision: site.revision,
+        recover: true,
+        until: Date.now() + 300000,
+      },
+      Date.now(),
+    ),
+  )
+  await until(() => state().site.state === 'confirmed')
+  assert.equal(state().site.current?.digest, pkg.digest)
+  console.log('OK: fresh browser assignment observed the installed package')
   const checks = plan.checks.map((c, i) => (i ? c : { ...c, expected: 'Intentional mismatch' }))
   const version = runners.find((r) => r.harness === 'browser')!.version
   const negative = await perform(

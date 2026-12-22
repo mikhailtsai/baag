@@ -88,6 +88,7 @@ export type Release = {
   mode: 'spec'
 }
 export type Project = {
+  importedThrough?: number
   strict?: boolean
   language?: Language
   discussions?: Discussion[]
@@ -262,6 +263,28 @@ function checks(p: Project, refs: Reference[], g: Graph) {
   )
   return [...questions, ...validate(g)]
 }
+// Preview and freeze must see the same ordered branch heads and the same base.
+export function assemble(p: Project, base: number, refs: Reference[]) {
+  ensure(base === p.releases.length, 'Сначала обновите основу или откройте ветки', 409)
+  ensure(
+    refs.length > 0 && refs.length <= 32 && new Set(refs.map((r) => r.id)).size === refs.length,
+    'Ветка указана дважды',
+  )
+  const branches = refs.map((r) => exact(p, r))
+  ensure(
+    branches.every((b) => b.base === base && b.state === 'open'),
+    'Сначала обновите основу или откройте ветки',
+    409,
+  )
+  const old = releaseGraph(p)
+  const graph = merge(
+    old,
+    branches.map((b) => head(b).graph),
+  )
+  const changes = diff(old, graph)
+  ensure(changes.length, 'Нет изменений относительно текущего релиза')
+  return { branches, graph, changes, issues: checks(p, refs, graph) }
+}
 export function personal(a: Agent) {
   ensure(a.channel === 'web' && a.role === 'owner', 'Нужно личное действие владельца в интерфейсе', 403)
 }
@@ -392,19 +415,7 @@ export function apply(p: Project, x: Action, a: Agent): string {
     return done(id, local('Branch created «', 'Создана ветка «') + x.name + '». ' + note)
   }
   if (x.op === 'build') {
-    ensure(new Set(x.branches.map((r) => r.id)).size === x.branches.length, 'Ветка указана дважды')
-    const branches = x.branches.map((r) => exact(p, r))
-    ensure(
-      branches.every((b) => b.base === base && b.state === 'open'),
-      'Сначала обновите основу или откройте ветки',
-      409,
-    )
-    const old = releaseGraph(p)
-    const graph = merge(
-      old,
-      branches.map((b) => head(b).graph),
-    )
-    ensure(diff(old, graph).length, 'Нет изменений относительно текущего релиза')
+    const { graph, branches, issues } = assemble(p, base, x.branches)
     if (x.presentation) checkSources(x.presentation, graph)
     const c: Candidate = {
       ...(x.presentation ? { presentation: x.presentation } : {}),
@@ -414,7 +425,7 @@ export function apply(p: Project, x: Action, a: Agent): string {
       base,
       refs: x.branches,
       graph,
-      issues: checks(p, x.branches, graph),
+      issues,
       author: actor,
       time: Date.now(),
       stale: false,

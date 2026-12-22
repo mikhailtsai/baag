@@ -1225,3 +1225,24 @@ form .bands input:last-of-type {
   padding-bottom: 6px;
   border-bottom: 1px solid var(--line);
 }
+dialog:has(.draftPrototype iframe) {
+  width: min(calc(100% - 28px), 1040px);
+}
+.draftPrototype {
+  display: grid;
+  gap: 12px;
+  margin: 12px 0 0;
+  min-width: 0;
+}
+.draftPrototype .spread,
+.draftPrototype .flow {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.draftPrototype iframe {
+  max-width: 100%;
+  height: 46dvh;
+  justify-self: center;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}

@@ -22,7 +22,9 @@ docker compose up -d --build --wait
 4. Connect your client under **Connections → MCP agent**. Store the token privately. Ask the agent to call `versions`, review the current specification, and propose a change on a branch. You can also edit in the browser. Paid models are optional.
 5. Use **Scenarios** to try the requirements. Check the candidate overview and complete comparison. Only the owner can approve, with a personal passkey. Approval freezes the specification and closes included branches.
 
-## Build and check an offline application
+Before building a candidate, select branches and choose **Try before building**. Compare the working draft and its base at phone and desktop widths. The MCP tool `preview` provides project links for the same revisions.
+
+## Build, check and install locally
 
 Open **Implementation** to preview the work for a released specification. The plan groups requirements by area, shows changes and identifies missing runners. Releasing a specification alone never starts work.
 
@@ -36,7 +38,9 @@ npm run runner:browser
 npm run rehearse -- spec/approved/R3.json /tmp/baag-r3.html ru
 ```
 
-This local target creates a single web page. A passing report covers the specified inputs and outcomes. General repository modification, production deployment, and hosted service remain outside this build.
+For a checked build, an owner can authorize a separate installation. A browser runner verifies the installed copy before it opens to the team. Try **Local rules and examples** with Forma Studio to book and cancel a class and check the local credit balance. Generated agent source remains an owner-only text download. General repository modification, external production deployment and a hosted service remain outside this build.
+
+[Operating guide](docs/operations.md) covers the private target, recovery, project history, resource reservations and usage limits. The [proposed local profile](docs/local-profile.ru.md) and [implementation coverage](docs/quality/implementation.md) track the requirements in Russian.
 
 ## Review a change with a decision model
 

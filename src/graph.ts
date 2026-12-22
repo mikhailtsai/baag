@@ -74,7 +74,13 @@ export const band = z
     result: title,
   })
   .strict()
-export const tableSchema = z.object({ unit: title, rows: z.array(band).min(1).max(50) }).strict()
+export const tableSchema = z
+  .object({
+    unit: title,
+    rows: z.array(band).min(1).max(50),
+    cancellation: z.object({ creditRow: id }).strict().optional(),
+  })
+  .strict()
 const assertion = z.object({ rule: id, row: title, column: title, expected: title }).strict()
 export const nodeSchema = z
   .object({
@@ -376,6 +382,14 @@ export function validate(g: Graph): Issue[] {
     }
     if (n.table) {
       if (n.kind !== 'rule') issue('Таблица условий относится только к правилу')
+      if (new Set(n.table.rows.map((row) => row.id)).size !== n.table.rows.length)
+        issue('Повторяющийся идентификатор интервала')
+      if (
+        n.table.cancellation &&
+        (!['min', 'мин'].includes(n.table.unit) ||
+          !n.table.rows.some((r) => r.id === n.table!.cancellation!.creditRow))
+      )
+        issue('Выберите интервал возврата и единицу min или мин')
       const problem = checkBands(n.table.rows)
       if (problem) issue(problem)
       for (const row of n.table.rows) {

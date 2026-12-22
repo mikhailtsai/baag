@@ -157,6 +157,11 @@ export async function probe(harness: Harness) {
     await rm(cwd, { recursive: true, force: true })
   }
 }
+function toolSecretIn(value: string) {
+  return [process.env.ANTHROPIC_API_KEY, process.env.BAAG_BLOCKED_OUTPUT].some(
+    (s) => s && s.length >= 8 && value.includes(s),
+  )
+}
 export type Result = { clean: boolean; output?: unknown; failure?: Failure; finding?: Finding }
 export async function perform(
   harness: Harness,
@@ -184,7 +189,8 @@ export async function perform(
     } else if (harness === 'local') result.output = example(input)
     else if (harness === 'pi' || harness === 'claude') {
       const value = await execute(harness, argumentsFor(harness, model), cwd, prompt(input), signal)
-      if (
+      if (toolSecretIn(value)) result.failure = 'sensitive'
+      else if (
         !value ||
         (input.phase === 'design'
           ? value.length > 8000

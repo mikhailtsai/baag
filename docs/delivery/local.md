@@ -29,7 +29,7 @@ The last command reads an exported graph, validates it, exercises its declared s
 ## Pair a machine
 
 1. Open [Connections → Runners](http://localhost:7410/?setup=runners) in your own project. Set up a passkey under **Settings**. Run `npm ci` in a trusted clone on each machine. Linux, Node.js 24 and Docker are the tested environment.
-2. Choose **Offline example**, **Pi** or **Claude Code**. Copy the exact command from the page. Leave that terminal open. For a second instance, add a unique name as the last argument.
+2. Choose **Local rules and examples**, **Pi** or **Claude Code**. Copy the exact command from the page. Leave that terminal open. For a second instance, add a unique name as the last argument.
 3. Compare the project, name, client version, configured model and full fingerprint with the terminal. Enter the eight-digit pairing code and confirm using your own passkey. The request expires after ten minutes or five incorrect codes. A code cannot start a job. The first authenticated poll after acceptance makes the runner visible as online.
 4. Build the verifier once with `npm run runner:browser`. Pair **Browser check** from another terminal. A second machine can run it. For a second trusted host, use a private tunnel to the same localhost origin, with the same port on both ends. For example, run `ssh -N -L 127.0.0.1:7410:127.0.0.1:7410 user@studio-host` from that host. Check that the tunnel is up and the host key and installation are correct. Keep the studio bound to loopback.
 5. Each process owns an Ed25519 identity. The default private directory is `~/.local/state/baag`. Keep `BAAG_RUNNER_DIR` identical for runners sharing a machine. Never copy a running identity into an image. Each machine ID has one shared slot across projects in this installation. Separate state directories on the same host cannot be discovered automatically. Machine identity and client self-tests rely on a trusted operator.
@@ -51,6 +51,12 @@ Model requests use that client's account and policy. The JEV and drafting quotas
 2. Select the builder and machines. A missing browser can join later. Pause and resume with the newly assigned machine. A connected machine outside the authorized set cannot claim work. Only the owner can authorize or expand the scope. A newer release supersedes an unfinished run without authorizing the next one.
 3. By default each task may start once. Optionally authorize up to three starts per task. A browser failure identifies the case, viewport width and failed step. A correction receives the previous source and diagnostic. Repeated failures can require a different machine. Pause to change machines or increase the one-start policy. Cancellation ends the run for that release.
 4. Chromium checks the visible action and expected result at 1280 and 390 pixels. The check runs as a non-root user in a disposable container with no network or host mounts and a read-only root. The verifier has time, CPU, memory and process limits. The first tested case can include screenshots. The result carries the digest of the tested source. **Download source** returns plain text. Inspect and isolate generated code before running it. A passing check covers these inputs only. It does not certify general conformance, safety or readiness for production.
+
+## Install after verification
+
+Choose **Install locally** and a browser machine. Confirm the package and time window. The copy opens only after an additional browser check. For a first trial use the Forma Studio rules example and check cancellation at both sides of the refund boundary. The [operator guide](../operations.md) covers the difference between a built-in page and generated source, recovery, named resources, attempts and project retirement.
+
+Pi and Claude Code can return one structured design question tied to a requirement from their assigned area. BAAG creates a branch with that question, blocks dependent work and preserves the release. Resolve the business choice in a new version. Independent areas can finish.
 
 ## When work stops
 

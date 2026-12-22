@@ -54,6 +54,20 @@ function delta(before: Graph, after: Graph) {
   }))
 }
 
+// The compact store orders object fields differently from a fresh graph.
+// Preserve array order and make object order irrelevant to the signed scope.
+export function stableJson(value: unknown) {
+  return JSON.stringify(value, (_, v) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(
+          Object.keys(v)
+            .sort()
+            .map((key) => [key, v[key]]),
+        )
+      : v,
+  )
+}
+
 // Reconstruct only from frozen inputs. A preview is not a work order.
 export function releasePlan(p: Project, release = p.releases.length, verified?: number) {
   ensure(release > 0 && release <= p.releases.length, 'Сначала выпустите спецификацию', 409)
@@ -113,7 +127,7 @@ export function releasePlan(p: Project, release = p.releases.length, verified?: 
     removed,
   }
   const plan = {
-    id: hash(JSON.stringify(facts)),
+    id: hash(stableJson(facts)),
     name: facts.name,
     language: facts.language,
     release,

@@ -1,6 +1,10 @@
 import { languageSchema } from './languages.ts'
 import { inspect } from './inspect-api.ts'
 import { isAdmin, routing, updatePlatform } from './providers.ts'
+import { historyBundle, importHistory } from './transfer.ts'
+import { prototype, draftReport, selection } from './prototype.ts'
+import { recordCommand, recordAction, records } from './delivery/records.ts'
+import { live } from './delivery/installation.ts'
 import { released } from './artifact.ts'
 import { pack } from './snapshots.ts'
 import express, { type Request, type Response, type NextFunction } from 'express'
@@ -75,6 +79,17 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       return res.sendStatus(403)
     next()
   })
+  app.post(
+    '/api/transfer',
+    (req, _res, next) => {
+      requireUser(req)
+      next()
+    },
+    express.json({ limit: '32mb' }),
+    (req, res) => {
+      res.json(importHistory(store, requireUser(req).id, req.body))
+    },
+  )
   app.use(express.json({ limit: '3mb' }))
   function session(req: Request) {
     const key = req
@@ -93,7 +108,20 @@ export function createApp(store: Store, origin: string, localPassword = false) {
   const access = (req: Request) => {
     const u = requireUser(req),
       pid = id.parse(req.params.project)
-    return { pid, u, a: store.agent(pid, u.id) }
+    const a = store.agent(pid, u.id)
+    const life = store.lifecycle(pid)
+    if (life.state !== 'active') {
+      const base = '/api/projects/:project'
+      const route = req.route.path
+      const allowed =
+        (req.method === 'GET' &&
+          (route === base || (life.state === 'archived' && route === base + '/history'))) ||
+        (req.method === 'POST' &&
+          [base + '/delivery', base + '/delivery/confirm'].includes(route) &&
+          ['restoreProject', 'closeProject'].includes(req.body?.cmd?.op))
+      ensure(allowed && a.role === 'owner', 'Проект закрыт', 409)
+    }
+    return { pid, u, a }
   }
   const first = () => !store.get('SELECT id FROM users LIMIT 1')
   const throttled = new Map<string, { start: number; n: number }>()
@@ -112,7 +140,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     res.json({
       user: { id: s.id, name: s.name, passkey: !!store.user(s.id).credential },
       projects: store.all(
-        'SELECT id,name,role FROM projects JOIN members ON project=id WHERE user=? ORDER BY projects.rowid DESC',
+        "SELECT id,name,role,COALESCE(state,'active') AS state FROM projects JOIN members ON members.project=id LEFT JOIN lifecycle ON lifecycle.project=id WHERE user=? AND (role='owner' OR COALESCE(state,'active')='active') ORDER BY projects.rowid DESC",
         s.id,
       ),
       localPassword,
@@ -126,6 +154,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     const digest = prev ? prev.password : await passwordHash(body.password)
     if (prev) ensure(await verifyPassword(body.password, digest), 'Не удалось войти', 401)
     const key = store.tx(() => {
+      if (prev) ensure(store.user(prev.id).password === digest, 'Войдите заново', 401)
       const invite =
         body.invite &&
         store.get<{ name: string; role: Role; project: string }>(
@@ -191,6 +220,20 @@ export function createApp(store: Store, origin: string, localPassword = false) {
   })
   app.get('/api/projects/:project', (req, res) => {
     const { pid, a, u } = access(req)
+    const lifecycle = store.lifecycle(pid)
+    if (lifecycle.state !== 'active') {
+      const { name, language } = store.read(pid)
+      return res.json({
+        p: { id: pid, name, language, branches: [], candidates: [], releases: [], events: [] },
+        lifecycle,
+        role: a.role,
+        members: [],
+        keys: [],
+        evaluations: [],
+        calls: 0,
+        quotas: {},
+      })
+    }
     const p = store.read(pid)
     const members = store.all(
       'SELECT user,role,name FROM members JOIN users ON id=user WHERE project=?',
@@ -224,6 +267,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       models.localDraft = false
     }
     res.json({
+      lifecycle,
       models,
       tasks,
       platform: admin ? config : undefined,
@@ -376,6 +420,58 @@ export function createApp(store: Store, origin: string, localPassword = false) {
         })
       }),
     )
+  })
+  app.get('/api/projects/:project/history', (req, res) => {
+    const { pid, a } = access(req)
+    personal(a)
+    res.set('Content-Disposition', 'attachment; filename="baag-history.json"')
+    res.json(historyBundle(store.read(pid)))
+  })
+  app.post('/api/projects/:project/preview', (req, res) => {
+    const { pid } = access(req)
+    const { base, branches } = selection.parse(req.body)
+    res.json(draftReport(store.read(pid), base, branches))
+  })
+  app.get('/api/projects/:project/prototype', (req, res) => {
+    const { pid } = access(req)
+    const html = prototype(store.read(pid), req.query)
+    res.set(
+      'Content-Security-Policy',
+      "sandbox allow-scripts; default-src 'none'; base-uri 'none'; script-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'self'; style-src 'unsafe-inline'",
+    )
+    res.type('html').send(html)
+  })
+  app.get('/api/projects/:project/live/records', (req, res) => {
+    const { pid, a } = access(req)
+    res.json(store.tx(() => records(store, store.read(pid), a, Date.now())))
+  })
+  app.post('/api/projects/:project/live/records', (req, res) => {
+    const { pid, a } = access(req)
+    ensure(a.role !== 'viewer' && !req.get('authorization'), 'Только чтение', 403)
+    const { intent, cmd } = z.object({ intent: id, cmd: recordCommand }).strict().parse(req.body)
+    res.json(
+      store.tx(() =>
+        store.once(pid, a, intent, { records: cmd }, () =>
+          recordAction(store, store.read(pid), a, cmd, Date.now()),
+        ),
+      ),
+    )
+  })
+  app.get('/api/projects/:project/live', (req, res) => {
+    const { pid, a } = access(req)
+    const { ref, html, revision } = store.tx(() => live(store, store.read(pid), Date.now()))
+    res.set('X-BAAG-Revision', String(revision))
+    res.set('X-BAAG-Package', ref.digest)
+    if (!ref.interactive) {
+      personal(a)
+      res.set('Content-Disposition', 'attachment; filename="package-r' + ref.release + '.html.txt"')
+      return res.type('text/plain').send(html)
+    }
+    res.set(
+      'Content-Security-Policy',
+      "sandbox allow-scripts; default-src 'none'; base-uri 'none'; script-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'; style-src 'unsafe-inline'",
+    )
+    return res.type('html').send(html)
   })
   app.get('/api/projects/:project/delivery/:release/frame/:width', (req, res) => {
     const { pid } = access(req)

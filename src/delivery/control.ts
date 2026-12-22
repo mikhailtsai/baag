@@ -1,9 +1,14 @@
+import { occupied } from './resources.ts'
+import { releaseStarts, usage } from './usage.ts'
+import { transition } from '../lifecycle.ts'
+import { settleSite, siteStatus, switchSite, withdraw } from './installation.ts'
 import { ensure, uid } from '../graph.ts'
 import { hash, type Store } from '../store.ts'
 import { personal, type Agent, type Project } from '../workflow.ts'
 import {
   alive,
   availability,
+  isOccupied,
   fail,
   blockers,
   required,
@@ -58,6 +63,7 @@ export function slots(store: Store) {
 export function interrupt(store: Store, job: Job, now: number) {
   const l = job.lease
   if (!l) return
+  releaseStarts(store, l.id)
   if (l.started === undefined) store.run('DELETE FROM runner_slots WHERE lease=?', l.id)
   else store.run('UPDATE runner_slots SET expires=? WHERE lease=?', now, l.id)
   fail(job, 'interrupted', now)
@@ -66,6 +72,7 @@ export function interrupt(store: Store, job: Job, now: number) {
 // explicit inspection by the owner) can release a quarantined slot.
 export function reconcile(store: Store, p: Project, now: number) {
   store.run('DELETE FROM runner_slots WHERE started=0 AND expires<=?', now)
+  settleSite(store, p.id, now)
   const run = readRun(store, p.id)
   if (!run || (run.state !== 'running' && run.state !== 'paused')) return run
   let changed = false
@@ -102,9 +109,14 @@ function confirmFleet(assigned: string[], available: Runner[], engine: Engine) {
 }
 export function control(store: Store, p: Project, a: Agent, op: Control, now: number) {
   personal(a)
+  if ('name' in op) return transition(store, p, a.name, op, now)
+  store.active(p.id)
   const pool = fleet(store, p.id)
   const run = reconcile(store, p, now)
+  if (op.op === 'withdraw') return withdraw(store, p.id, a.name, op.revision, op.digest, now)
+  if ('observer' in op) return switchSite(store, p, a.name, op, run, pool, now)
   if (op.op === 'launch') {
+    ensure(p.releases.length > (p.importedThrough ?? 0), 'Нужен собственный релиз этой установки', 409)
     const plan = preview(store, p)
     ensure(
       plan && plan.id === op.plan && (!run || run.plan.release !== plan.release),
@@ -165,6 +177,7 @@ export function control(store: Store, p: Project, a: Agent, op: Control, now: nu
         409,
       )
       r.phase = op.op === 'drain' ? 'draining' : op.op === 'enable' ? 'ready' : 'revoked'
+      if (r.phase === 'revoked') settleSite(store, p.id, now, r.id)
       if (run && r.phase !== 'ready') {
         for (const j of run.jobs)
           if (j.lease?.runner === r.id && (r.phase === 'revoked' || j.lease.started === undefined))
@@ -190,6 +203,7 @@ export function control(store: Store, p: Project, a: Agent, op: Control, now: nu
       'Нет приостановленного цикла',
       409,
     )
+    ensure(!run.jobs.some((j) => j.question), 'Сначала уточните требование в новой версии', 409)
     const assigned = op.assigned ?? run.assigned
     confirmFleet(assigned, pool, run.engine)
     if (op.maxStarts !== undefined) {
@@ -233,7 +247,7 @@ export function status(store: Store, p: Project, owner: boolean, now: number) {
   const plan = run?.plan ?? preview(store, p)
   const pool = fleet(store, p.id)
   const records = slots(store)
-  const busy = new Set(records.map((s) => s.machine))
+  const busy = occupied(store, p.id)
   const capacity = (['pi', 'claude', 'local', 'browser'] as const).map((harness) => {
     const { count, online, free, status } = availability(harness, pool, busy, now, run?.assigned)
     return { harness, count, online, free, status }
@@ -248,12 +262,13 @@ export function status(store: Store, p: Project, owner: boolean, now: number) {
             name: r.name,
             version: r.version,
             model: r.model,
+            resources: r.resources,
             harness: r.harness,
             phase: r.phase,
             seen: r.seen,
             expires: r.expires,
             online: alive(r, now),
-            busy: busy.has(r.machine),
+            busy: isOccupied(r, busy),
             quarantine: slot && slot.expires <= now ? slot.lease : undefined,
           },
         ]
@@ -266,6 +281,7 @@ export function status(store: Store, p: Project, owner: boolean, now: number) {
     status: blockers(run, j, run.plan.tasks[i], now),
     harness: required(run.plan.tasks[i], run.engine),
     failure: j.failure,
+    question: j.question,
     finding: j.finding,
     retryAt: j.retryAt,
     until: j.lease?.expires,
@@ -285,6 +301,8 @@ export function status(store: Store, p: Project, owner: boolean, now: number) {
   )
   return {
     now,
+    site: siteStatus(store, p, now, run),
+    usage: usage(store, p.id, now),
     plan,
     runners,
     capacity,

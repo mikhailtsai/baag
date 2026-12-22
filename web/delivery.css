@@ -222,3 +222,47 @@
 .manualEvidence article > div {
   padding: 10px 0;
 }
+.installation {
+  border-color: #cbdad9;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.installation label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  min-width: 0;
+}
+.installation select {
+  max-width: 100%;
+  width: 100%;
+}
+.installation .btn {
+  white-space: normal;
+}
+.installation .pill {
+  white-space: normal;
+  background: #e7f5f0;
+  color: #146753;
+}
+.orderForm p {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.bookingPanel form {
+  padding: 10px 0;
+}
+.bookingPanel form input {
+  width: 100%;
+  min-width: 0;
+}
+.booking {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+  display: grid;
+  gap: 6px;
+}
+.booking .textBtn {
+  justify-self: start;
+}

@@ -8,6 +8,7 @@ import { hash } from '../src/store.ts'
 import { fixture } from './fixture.ts'
 import { studio } from '../src/studio.ts'
 import { uid } from '../src/graph.ts'
+import { purge, recoveryWindow } from '../src/lifecycle.ts'
 import { ref } from '../src/workflow.ts'
 
 function browser(origin: string) {
@@ -188,8 +189,8 @@ test('MCP reads only released by default, allows explicit drafts, never approves
     assert.deepEqual(
       list.tools.map((i) => i.name).sort(),
       scope === 'read'
-        ? ['delivery', 'read_spec', 'review', 'versions']
-        : ['delivery', 'prepare', 'read_spec', 'review', 'versions'],
+        ? ['delivery', 'preview', 'read_spec', 'review', 'versions']
+        : ['delivery', 'prepare', 'preview', 'read_spec', 'review', 'versions'],
     )
     async function call(name: string, args: Record<string, unknown> = {}) {
       const result = await c.callTool({ name, arguments: args })
@@ -203,6 +204,12 @@ test('MCP reads only released by default, allows explicit drafts, never approves
     assert.equal(delivery.release, 0)
     assert.equal(delivery.run, undefined)
     assert.equal(delivery.runners, undefined)
+    const size = f.store.read(id).candidates.length
+    const prototype = await call('preview', { base: 0, branches: cmd.branches })
+    assert.equal(prototype.checks, 2)
+    assert.ok(prototype.afterUrl.startsWith(f.origin + '/api/projects/' + id + '/prototype'))
+    assert.equal(prototype.beforeUrl, null)
+    assert.equal(f.store.read(id).candidates.length, size)
     if (scope === 'write') {
       const link = await call('prepare', { change: cmd, intent: uid() })
       assert.equal(link.url, f.origin + '/?project=' + id + '&candidate=' + link.id)
@@ -661,4 +668,95 @@ test('installation routes apply across projects and bind consent to the selected
   const owned = 'projects/' + (await invited('projects', { name: 'My project', graph: [] })).id + '/'
   assert.equal((await invited(owned)).platform, undefined)
   await invited(owned + 'providers', { op: 'budget', revision, limit: 5 }, 403)
+})
+
+test('history transfer is atomic, detects corruption and repeated imports and never creates a local approval or carries rights', async (t) => {
+  const f = await fixture()
+  t.after(f.close)
+  const { owner, url, id, identity, password } = await setup(f)
+  await owner(url + 'publish', {
+    ...identity,
+    password,
+    code: (await owner(url + 'confirm', identity)).code,
+  })
+  await owner(url + 'change', { intent: uid(), cmd: { op: 'branch', base: 1, name: 'Pending' } })
+  const { token } = await owner(url + 'connect', { op: 'key', scope: 'write' })
+  const history = await owner(url + 'history')
+  assert.equal(history.contents.releases.length, 1)
+  assert.equal(history.contents.drafts.length, 1)
+  assert.ok(!JSON.stringify(history).includes(token))
+  assert.ok(!JSON.stringify(history).includes(identity.intent))
+  const broken = structuredClone(history)
+  broken.contents.releases[0].graph[0].title = 'Modified in transit'
+  await owner('transfer', { name: 'Other', history: broken }, 400)
+  assert.equal((await owner('me')).projects.length, 1)
+  const copy = await owner('transfer', { name: 'Copy', history })
+  assert.notEqual(copy.id, id)
+  const again = await owner('transfer', { name: 'Another copy', history })
+  assert.equal(again.id, copy.id)
+  assert.equal(again.repeated, true)
+  const target = 'projects/' + copy.id
+  const clone = await owner(target)
+  assert.equal(clone.p.importedThrough, 1)
+  assert.deepEqual(clone.p.candidates[0].graph, f.store.read(id).candidates[0].graph)
+  assert.notEqual(clone.p.releases[0].intent, identity.intent)
+  assert.equal(clone.keys.length, 0)
+  assert.equal(clone.members.length, 1)
+  const report = await owner(target + '/delivery')
+  assert.equal(report.run, undefined)
+  const request = {
+    intent: uid(),
+    cmd: {
+      op: 'launch',
+      engine: 'local',
+      plan: report.plan.id,
+      assigned: [],
+      maxStarts: 3,
+      consent: true,
+    },
+  }
+  await owner(
+    target + '/delivery',
+    { ...request, password, code: (await owner(target + '/delivery/confirm', request)).code },
+    409,
+  )
+  assert.equal((await owner(target + '/history')).digest, history.digest)
+})
+
+test('retirement stops writes, invalidates credentials and old approvals, allows recovery until the deadline and then purges', async (t) => {
+  const f = await fixture()
+  t.after(f.close)
+  const { owner, url, id, identity, password, cmd } = await setup(f)
+  await owner(url + 'connect', { op: 'key', scope: 'write' })
+  const old = await owner(url + 'confirm', identity)
+  const manage = async (op: string, revision: number, status = 200, name = 'Test') => {
+    const intent = uid(),
+      cmd = { op, revision, name }
+    const { code } = await owner(url + 'delivery/confirm', { intent, cmd })
+    return owner(url + 'delivery', { intent, cmd, code, password }, status)
+  }
+  await manage('archiveProject', 0, 409, 'Different')
+  await manage('archiveProject', 0)
+  assert.equal(f.store.lifecycle(id).state, 'archived')
+  assert.equal(f.store.get('SELECT * FROM keys WHERE project=?', id), undefined)
+  assert.equal((await owner(url + '?compact=1')).p.branches.length, 0)
+  await owner(url + 'change', { intent: uid(), cmd }, 409)
+  await owner(url + 'connect', { op: 'key', scope: 'write' }, 409)
+  await owner(url + 'history')
+  await manage('closeProject', 1)
+  await owner(url + 'history', undefined, 409)
+  const deadline = f.store.lifecycle(id).deadline
+  assert.ok(deadline > Date.now() + recoveryWindow - 10000)
+  purge(f.store, deadline - 1)
+  await manage('restoreProject', 2)
+  assert.equal((await owner(url)).p.candidates[0].stale, true)
+  await owner(url + 'publish', { ...identity, code: old.code, password }, 409)
+  assert.equal((await owner(url)).p.models.limit, 0)
+  await manage('archiveProject', 3)
+  await manage('closeProject', 4)
+  const previous = f.store.read(id)
+  purge(f.store, f.store.lifecycle(id).deadline)
+  assert.equal((await owner('me')).projects.length, 0)
+  assert.throws(() => f.store.save(previous))
+  assert.equal(f.store.get('SELECT * FROM projects WHERE id=?', id), undefined)
 })

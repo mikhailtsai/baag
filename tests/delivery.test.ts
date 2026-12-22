@@ -7,6 +7,8 @@ import { Store, hash } from '../src/store.ts'
 import { apply, initialize, ref, publish, type Agent } from '../src/workflow.ts'
 import { releasePlan, validatePlan, type Harness } from '../src/delivery/plan.ts'
 import { control, status, readRun } from '../src/delivery/control.ts'
+import { applyAllocation } from '../src/delivery/usage.ts'
+import { records, recordAction } from '../src/delivery/records.ts'
 import { artifact, receive } from '../src/delivery/worker-api.ts'
 import { matches, type Profile } from '../src/delivery/dispatch.ts'
 import type { Control, Command } from '../src/delivery/protocol.ts'
@@ -21,15 +23,26 @@ function project(graph = studio()) {
   publish(p, p.candidates[0], owner, uid(), Date.now())
   return p
 }
-function fixture() {
+function fixture(graph = studio()) {
   const store = new Store(':memory:')
-  const p = project()
+  const p = project(graph)
   store.save(p)
   let now = Date.now()
   const act = (cmd: Control, a = owner) => store.tx(() => control(store, p, a, cmd, now))
   const state = () => store.tx(() => status(store, p, true, now))
-  function worker(harness: Harness = 'local', machine: string = uid(), auto = true) {
-    const profile: Profile = { machine, name: harness, harness, version: '1' }
+  function worker(
+    harness: Harness = 'local',
+    machine: string = uid(),
+    auto = true,
+    resources?: string[],
+  ) {
+    const profile: Profile = {
+      machine,
+      name: harness,
+      harness,
+      version: '1',
+      ...(resources ? { resources } : {}),
+    }
     const key = identity()
     const id = hash(key.key)
     const sign = signer(origin, p.id, key)
@@ -329,4 +342,349 @@ test('lease admission truth table includes clock rollback, exact expiry and ever
         if (valid) accepted++
       }
   assert.equal(accepted, 4)
+})
+function installedFixture() {
+  const f = fixture()
+  const compiler = f.worker()
+  const browser = f.worker('browser')
+  function build() {
+    f.start([compiler.id, browser.id])
+    for (const task of f.state().plan!.tasks) {
+      const cli = task.phase === 'verify' ? browser : compiler
+      const lease = cli.poll().lease!
+      const input = cli.send({ op: 'start', lease }).input!
+      cli.send({
+        op: 'finish',
+        lease,
+        clean: true,
+        output:
+          input.phase === 'verify'
+            ? {
+                digest: hash(input.html),
+                checks: input.checks.map((c) => ({ key: c.key, observed: c.expected })),
+              }
+            : example(input),
+      })
+    }
+  }
+  function next() {
+    const p = f.p
+    const base = p.releases.length
+    apply(p, { op: 'branch', name: 'Next', base }, owner)
+    const b = p.branches.at(-1)!
+    apply(
+      p,
+      { op: 'patch', branch: ref(b), item: 'refund', fields: { title: 'Policy ' + base }, note: 'Edit' },
+      owner,
+    )
+    apply(p, { op: 'build', base, name: 'Next', branches: [ref(b)] }, owner)
+    publish(p, p.candidates.at(-1)!, owner, uid(), Date.now())
+    f.store.save(p)
+    build()
+  }
+  function cmd(op: 'install' | 'observe' | 'rollback' = 'install') {
+    const s = f.state().site
+    const { plan, digest } = (op === 'install' ? s.proposal : op === 'observe' ? s.current : s.previous)!
+    return {
+      op,
+      revision: s.revision,
+      observer: browser.id,
+      until: f.now() + 300000,
+      plan,
+      digest,
+      recover: true,
+    } as const
+  }
+  function inspect(fail = false) {
+    const lease = browser.poll().lease!
+    const input = browser.send({ op: 'start', lease }).input!
+    assert.ok(input.phase === 'verify')
+    const proof = {
+      digest: hash(input.html),
+      checks: input.checks.map((c) => ({ key: c.key, observed: c.expected })),
+    }
+    const finish: Command = fail
+      ? { op: 'finish', lease, clean: true, failure: 'test' }
+      : { op: 'finish', lease, clean: true, output: proof }
+    assert.throws(() =>
+      browser.send({ op: 'finish', lease, clean: true, output: { ...proof, digest: 'other' } }),
+    )
+    const receipt = browser.send(finish)
+    assert.deepEqual(browser.send(finish), receipt)
+  }
+  build()
+  return { ...f, compiler, browser, cmd, inspect, next }
+}
+test('a release cannot publish on its own and the same installation command cannot replace a newer one', (t) => {
+  const f = installedFixture()
+  t.after(() => f.store.db.close())
+  const request = f.cmd()
+  assert.equal(f.state().site.state, 'empty')
+  assert.throws(() => f.act(request, { ...owner, channel: 'mcp' }))
+  assert.throws(() => f.act({ ...request, until: f.now() }))
+  assert.throws(() => f.act({ ...request, digest: hash('other') }))
+  assert.throws(() => f.act({ ...request, observer: f.compiler.id }))
+  assert.equal(f.state().site.history.length, 0)
+  f.act(request)
+  assert.equal(f.state().site.state, 'checking')
+  assert.throws(() => f.act(request))
+  f.inspect()
+  assert.equal(f.state().site.state, 'confirmed')
+  assert.throws(() => f.act(request))
+  f.next()
+  assert.equal(f.state().site.current?.release, 1)
+  f.act(f.cmd())
+  f.inspect(true)
+  assert.equal(f.state().site.state, 'recovering')
+  assert.equal(f.state().site.current?.release, 1)
+  f.inspect()
+  assert.equal(f.state().site.state, 'restored')
+  assert.equal(f.state().site.current?.release, 1)
+  assert.equal(f.state().plan!.release, 2)
+  f.act(f.cmd())
+  f.inspect()
+  assert.equal(f.state().site.current?.release, 2)
+  f.act(f.cmd('rollback'))
+  f.inspect()
+  assert.equal(f.state().site.current?.release, 1)
+  assert.equal(f.state().site.state, 'restored')
+  assert.equal(f.state().history.length, 2)
+})
+test('lost post-install response restores the safe pointer without claiming health, and the late runner cannot mark it live', (t) => {
+  const f = installedFixture()
+  t.after(() => f.store.db.close())
+  f.act(f.cmd())
+  f.inspect()
+  f.next()
+  f.act(f.cmd())
+  const lease = f.browser.poll().lease!
+  f.browser.send({ op: 'start', lease })
+  f.tick(60001)
+  assert.equal(f.state().site.state, 'unknown')
+  assert.equal(f.state().site.current?.release, 1)
+  assert.throws(() => f.browser.send({ op: 'finish', lease, clean: true, failure: 'lost' }))
+  assert.throws(() => f.act(f.cmd()))
+  f.browser.send({ op: 'clean', lease })
+  f.browser.poll()
+  f.act(f.cmd('observe'))
+  f.inspect()
+  assert.equal(f.state().site.state, 'confirmed')
+  f.tick(86400000)
+  assert.equal(f.state().site.state, 'stale')
+  f.store.run("UPDATE installed_packages SET body='drift'")
+  assert.equal(f.state().site.state, 'unknown')
+  assert.equal(f.state().site.reason, 'drift')
+  const s = f.state().site
+  f.act({ op: 'withdraw', revision: s.revision, digest: s.current!.digest })
+  assert.equal(f.state().site.state, 'empty')
+})
+test('local status and application both close if stored criteria drift but the bytes still match', (t) => {
+  const f = installedFixture()
+  t.after(() => f.store.db.close())
+  f.act(f.cmd())
+  f.inspect()
+  assert.equal(f.state().site.state, 'confirmed')
+  f.store.run(
+    "UPDATE delivery_runs SET body=json_set(body,'$.plan.checks[0].expected','unreviewed term')",
+  )
+  assert.throws(() => records(f.store, f.p, owner, f.now()))
+  const site = f.state().site
+  assert.equal(site.reason, 'drift')
+  assert.equal(site.state, 'unknown')
+  assert.equal(site.history[0].reason, 'drift')
+  assert.equal(f.state().site.revision, site.revision)
+  assert.throws(() => f.act(f.cmd('observe')))
+})
+
+test('a substitute browser, a wrong key or a revoked observer cannot continue a publication', (t) => {
+  const f = installedFixture()
+  t.after(() => f.store.db.close())
+  const spare = f.worker('browser')
+  f.act(f.cmd())
+  assert.equal(spare.poll().status, 'idle')
+  const lease = f.browser.poll().lease!
+  assert.throws(() => spare.send({ op: 'start', lease }))
+  f.act({ op: 'revoke', runner: f.browser.id })
+  assert.equal(f.state().site.state, 'empty')
+  assert.throws(() => f.browser.send({ op: 'start', lease }))
+})
+
+test('a design question can only target a scoped item, creates one draft on replay, and never becomes the brief', (t) => {
+  const f = fixture()
+  t.after(() => f.store.db.close())
+  const w = f.worker('pi')
+  const plan = f.state().plan!
+  f.act({
+    op: 'launch',
+    assigned: [w.id],
+    engine: 'pi',
+    plan: plan.id,
+    maxStarts: plan.tasks.length,
+    consent: true,
+  })
+  const lease = w.poll().lease!
+  w.send({ op: 'start', lease })
+  const ask = (item: string) =>
+    w.send({
+      op: 'finish',
+      lease,
+      clean: true,
+      output: JSON.stringify({
+        clarification: { item, question: 'Should a delayed confirmation change the refund?' },
+      }),
+    })
+  assert.throws(() => ask('absent'))
+  assert.deepEqual(ask('refund'), ask('refund'))
+  const project = f.store.read(f.p.id)
+  assert.equal(project.branches.length, 2)
+  const b = project.branches.at(-1)!
+  assert.equal(b.versions.at(-1)?.questions[0].item, 'refund')
+  assert.deepEqual(b.versions.at(-1)?.graph, project.candidates[0].graph)
+  assert.equal(project.releases.length, 1)
+  assert.equal(f.state().jobs![0].question?.branch, b.id)
+  assert.equal(w.poll().status, 'idle')
+})
+test('a configured secret marker cannot leak into results, audit or retries', (t) => {
+  const f = fixture()
+  t.after(() => f.store.db.close())
+  const save = process.env.BAAG_BLOCKED_OUTPUT
+  const marker = uid()
+  process.env.BAAG_BLOCKED_OUTPUT = marker
+  t.after(() => {
+    if (save === undefined) delete process.env.BAAG_BLOCKED_OUTPUT
+    else process.env.BAAG_BLOCKED_OUTPUT = save
+  })
+  const w = f.worker()
+  f.start([w.id])
+  const lease = w.poll().lease!
+  w.send({ op: 'start', lease })
+  w.send({ op: 'finish', lease, clean: true, output: 'example ' + marker })
+  assert.equal(f.state().jobs![0].failure, 'sensitive')
+  assert.equal(w.poll().status, 'idle')
+  for (const table of ['delivery_results', 'delivery_runs', 'delivery_log', 'projects'])
+    assert.ok(!JSON.stringify(f.store.all('SELECT * FROM ' + table)).includes(marker))
+})
+test('AC52 checks the boundary again at confirmation, isolates accounts and rejects a quote after a switch', (t) => {
+  const f = installedFixture()
+  t.after(() => f.store.db.close())
+  f.store.run("INSERT INTO users VALUES(?,?,'x',NULL)", owner.user, owner.name)
+  f.act(f.cmd())
+  f.inspect()
+  const revision = f.state().site.revision
+  const act = (c: Parameters<typeof recordAction>[3], a = owner) =>
+    f.store.tx(() => recordAction(f.store, f.p, a, c, f.now()))
+  const booking = act({ op: 'book', rule: 'refund', starts: f.now() + 120 * 60000, revision }).id!
+  const first = act({ op: 'quote', booking })
+  assert.equal(first.terms?.credit, 1)
+  f.tick(60000)
+  assert.throws(() => act({ op: 'confirm', booking, quote: first.quote! }))
+  const second = act({ op: 'quote', booking })
+  assert.equal(second.terms?.credit, 0)
+  assert.throws(() => act({ op: 'quote', booking }, { ...owner, user: uid() }))
+  assert.throws(() => act({ op: 'confirm', booking, quote: second.quote! }, { ...owner, role: 'viewer' }))
+  assert.equal(act({ op: 'confirm', booking, quote: second.quote! }).final?.credit, 0)
+  const next = act({ op: 'book', rule: 'refund', starts: f.now() + 180 * 60000, revision }).id!
+  const q = act({ op: 'quote', booking: next }).quote!
+  f.browser.poll()
+  f.act(f.cmd('observe'))
+  f.inspect()
+  assert.throws(() => act({ op: 'confirm', booking: next, quote: q }))
+  const current = act({ op: 'quote', booking: next }).quote!
+  for (let i = 0; i < 2; i++)
+    assert.equal(act({ op: 'confirm', booking: next, quote: current }).final?.credit, 1)
+  assert.equal(records(f.store, f.p, owner, f.now()).balance, 1)
+})
+test('AC44 project allocation covers simultaneous offers, retries, repeated events and late service updates', (t) => {
+  const f = fixture()
+  t.after(() => f.store.db.close())
+  const p = f.p
+  const before = {
+    event: uid(),
+    sequence: 1,
+    from: f.now() - 1,
+    until: f.now() + 86400000,
+    name: 'Test',
+    included: 1,
+    parallel: 1,
+  }
+  const apply = (data: unknown) => applyAllocation(f.store, p.id, data, f.now())
+  assert.equal(apply(before), 'applied')
+  const w = f.worker(),
+    b = f.worker('browser')
+  f.start([w.id, b.id])
+  const offer = w.poll()
+  assert.equal(f.state().usage!.held, 1)
+  assert.throws(() => apply({ ...before, event: uid(), sequence: 2, included: 3 }))
+  const lease = offer.lease!
+  for (let i = 0; i < 2; i++) w.send({ op: 'start', lease })
+  assert.equal(f.state().usage!.used, 1)
+  assert.equal(f.state().usage!.held, 0)
+  const result = { op: 'finish', lease, clean: true, output: 'brief' } as const
+  assert.deepEqual(w.send(result), w.send(result))
+  assert.equal(w.poll().status, 'idle')
+  assert.equal(f.state().usage!.cause, 'emptyBudget')
+  assert.equal(f.state().events.filter((e) => e.action === 'emptyBudget').length, 1)
+  assert.equal(apply({ ...before, event: uid(), sequence: 3, included: 3 }), 'applied')
+  assert.equal(apply(before), 'duplicate')
+  assert.throws(() => apply({ ...before, event: uid(), sequence: 2 }))
+  assert.throws(() => apply({ ...before, included: 4 }))
+  assert.equal(f.state().usage!.remaining, 2)
+  assert.equal(w.poll().status, 'offer')
+  f.tick(15001)
+  assert.equal(f.state().usage!.remaining, 2)
+  assert.equal(f.state().usage!.held, 0)
+})
+test('an installation cannot use the last start if its rollback would be left unverified', (t) => {
+  const f = installedFixture()
+  t.after(() => f.store.db.close())
+  f.act(f.cmd())
+  f.inspect()
+  f.next()
+  const from = f.now() + 1
+  f.tick(1)
+  const policy = {
+    event: uid(),
+    sequence: 1,
+    from,
+    until: from + 86400000,
+    name: 'Safety',
+    included: 1,
+    parallel: 1,
+  }
+  applyAllocation(f.store, f.p.id, policy, f.now())
+  assert.throws(() => f.act(f.cmd()))
+  assert.equal(f.state().site.current?.release, 1)
+  assert.equal(f.state().usage!.held, 0)
+  applyAllocation(f.store, f.p.id, { ...policy, event: uid(), sequence: 2, included: 2 }, f.now())
+  f.act(f.cmd())
+  assert.equal(f.state().usage!.held, 2)
+  f.inspect(true)
+  assert.equal(f.state().usage!.held, 1)
+  f.inspect()
+  assert.equal(f.state().usage!.used, 2)
+  assert.equal(f.state().site.state, 'restored')
+})
+
+test('AC27 and AC50 shared named capacity is all or nothing across machines and held through quarantine', (t) => {
+  const f = fixture(readArtifact('spec/approved/R3.json').graph)
+  t.after(() => f.store.db.close())
+  const a = f.worker('local', uid(), true, ['chrome', 'storage'])
+  const b = f.worker('local', uid(), true, ['storage', 'gpu'])
+  const c = f.worker('local', uid(), true, ['gpu'])
+  f.start([a.id, b.id, c.id])
+  const first = a.poll()
+  assert.ok(first.lease)
+  a.send({ op: 'start', lease: first.lease })
+  assert.equal(b.poll().status, 'idle')
+  assert.throws(() => b.send({ op: 'poll', profile: { ...b.profile, resources: ['other'] } }))
+  const third = c.poll()
+  assert.equal(third.status, 'offer')
+  assert.equal(f.store.all('select * from resource_slots').length, 3)
+  f.tick(60001)
+  assert.equal(b.poll().status, 'idle')
+  assert.equal(f.store.all('select * from resource_slots').length, 2)
+  a.send({ op: 'clean', lease: first.lease })
+  assert.equal(f.store.all('select * from resource_slots').length, 0)
+  assert.equal(b.poll().status, 'offer')
+  assert.equal(f.store.all('select * from resource_slots').length, 2)
 })

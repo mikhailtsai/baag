@@ -5,9 +5,26 @@ export const offerMs = 15_000,
   offlineMs = 45_000,
   leaseMs = 60_000,
   maxWorkMs = 600_000
-export const failures = ['tool', 'invalid', 'timeout', 'lost', 'test', 'cleanup', 'interrupted'] as const
+export const failures = [
+  'tool',
+  'invalid',
+  'timeout',
+  'lost',
+  'test',
+  'cleanup',
+  'interrupted',
+  'sensitive',
+  'clarification',
+] as const
 export type Failure = (typeof failures)[number]
-export type Profile = { name: string; harness: Harness; machine: string; version: string; model?: string }
+export type Profile = {
+  name: string
+  harness: Harness
+  machine: string
+  version: string
+  model?: string
+  resources?: string[]
+}
 export type Runner = Profile & {
   id: string
   key: string
@@ -47,6 +64,7 @@ export type Job = {
   failedRunner?: string
   retryAt?: number
   held?: boolean
+  question?: { branch: string; item: string; body: string }
 }
 export type Run = {
   id: string
@@ -67,6 +85,9 @@ export const alive = (runner: Runner, now: number) =>
 export function accepting(runner: Runner, now: number) {
   return runner.phase === 'ready' && alive(runner, now) && now < runner.probed + 86400000
 }
+export function isOccupied(r: Profile, busy: Set<string>) {
+  return busy.has(r.machine) || !!r.resources?.some((name) => busy.has('@' + name))
+}
 export function availability(
   harness: Harness,
   fleet: Runner[],
@@ -83,7 +104,7 @@ export function availability(
   )
   const capable = known.filter((r) => accepting(r, now))
   const free = capable
-    .filter((r) => !busy.has(r.machine))
+    .filter((r) => !isOccupied(r, busy))
     .sort((a, b) => a.used - b.used || a.id.localeCompare(b.id))
   return {
     count: known.length,
@@ -91,7 +112,9 @@ export function availability(
     free: free.length,
     first: free[0]?.id,
     status: !known.length
-      ? ('missing' as const)
+      ? fleet.some((r) => r.harness === harness && r.phase !== 'pending')
+        ? ('unauthorized' as const)
+        : ('missing' as const)
       : !capable.length
         ? ('offline' as const)
         : !free.length
@@ -156,7 +179,7 @@ export function blockers(run: Run, job: Job, task: Task, now: number) {
   if (job.result) return 'done'
   if (job.lease) return job.lease.started === undefined ? 'offered' : 'working'
   if (run.state !== 'running') return run.state
-  if (run.jobs.some((j) => j.held)) return 'stopped'
+  if (job.held) return 'stopped'
   if (!task.requires.every((id) => run.jobs.some((j) => j.id === id && j.result))) return 'waiting'
   if (job.attempts && run.maxStarts === run.jobs.length) return 'limit'
   if (job.retryAt && job.retryAt > now) return 'backoff'
