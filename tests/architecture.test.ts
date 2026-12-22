@@ -29,7 +29,11 @@ test('the English architecture is an independent R4 revision with stable referen
   assert.deepEqual(validate(graph), [])
   const guide = presentationSchema.parse(proposal.presentation)
   checkSources(guide, graph)
-  assert.ok(guide.topics.every((t) => t.stage === 'planned'))
+  assert.deepEqual(
+    guide.topics.map((t) => t.stage),
+    ['available', 'available', 'available', 'available', 'available', 'planned'],
+  )
+  assert.match(guide.topics.at(-1)!.outcome, /Automatic creation and merging are outside/)
   const doc = readFileSync('docs/model/refactoring.md', 'utf8')
   for (const n of updates) {
     const [path, anchor] = n.source.split('#')

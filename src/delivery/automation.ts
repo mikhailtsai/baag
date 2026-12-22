@@ -221,6 +221,14 @@ export function automationStatus(db: Store, pid: string, owner: boolean, now: nu
       retryAt: cycle.retryAt,
       attempts: cycle.job?.attempts,
       agent: cycle.job?.agent,
+      history: cycle.job?.history?.map(({ agent, runner, ended, generation, digest, failure }) => ({
+        agent,
+        runner: owner ? pool.find((r) => r.id === runner)?.name : undefined,
+        ended,
+        generation,
+        digest,
+        failure,
+      })),
       working: !!cycle.job?.lease,
       observed: observed && matching ? latest?.at : observed && web ? web.observed : cycle.observed,
       digest: cycle.digest,
@@ -397,7 +405,7 @@ export function configure(
           409,
         )
       if (c.job && c.stage === 'deploy')
-        c.job = { id: 'deploy', attempts: 0, generation: c.job.generation }
+        c.job = { id: 'deploy', attempts: 0, generation: c.job.generation, history: c.job.history }
       delete c.reason
       delete c.retryAt
       if (c.stage === 'install' && op.op === 'retryDelivery') {

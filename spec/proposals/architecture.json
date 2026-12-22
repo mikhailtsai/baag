@@ -6101,12 +6101,12 @@
     }
   ],
   "presentation": {
-    "overview": "Keep one self-hosted studio. Start with a specification, request a reviewed backlog or authorize execution. Five modules separate those decisions. Existing installations keep their history and need explicit approval for any new recipients or grants.",
+    "overview": "Approve the Spanish school’s new exercise once. Choose how far BAAG may go after that decision. The self-hosted studio can keep just the specification, prepare a backlog, verify a build or deliver it to a selected address.",
     "topics": [
       {
         "title": "Approve a release without starting a job",
         "outcome": "An owner approves one revision. Planning can proceed without machines. Execution needs its own mandate.",
-        "example": "With Backlog only, tasks start in new. The owner can see the independent review. No runner starts.",
+        "example": "With manual preparation, the school owner sees new tasks, the result of a separate review and a button to accept the plan. No machine is required.",
         "items": [
           "ARCH",
           "baag-specs",
@@ -6117,12 +6117,12 @@
           "S59",
           "BX03"
         ],
-        "stage": "planned"
+        "stage": "available"
       },
       {
         "title": "Keep an assignment while a machine is offline",
         "outcome": "Select an agent version first. Choose a machine at dispatch. A wait retains the assignment and its reason.",
-        "example": "Developer is eligible but both dev runners are offline. No reservation or start is charged.",
+        "example": "The Developer profile is pinned to version 1. Its machine is offline. The task waits without charging a start. Another machine with the same tag receives nothing.",
         "items": [
           "baag-tasks",
           "baag-agents",
@@ -6132,12 +6132,12 @@
           "S33",
           "BX07"
         ],
-        "stage": "planned"
+        "stage": "available"
       },
       {
         "title": "Verify the task and the live product separately",
-        "outcome": "Independent review checks the required commit. Deployment requires a separate observation of the actual target.",
-        "example": "A developer supplies a merge request. The owner sees a report pending acceptance and the last confirmed live build.",
+        "outcome": "A submitted build waits for an independent browser check. The product address gets its own check after publication.",
+        "example": "An exercise shows the expected answer but never saves progress. The application test detects the missing server action and blocks delivery.",
         "items": [
           "S36",
           "S60",
@@ -6146,12 +6146,12 @@
           "S41",
           "X10"
         ],
-        "stage": "planned"
+        "stage": "available"
       },
       {
         "title": "Keep the evidence and review access",
-        "outcome": "Previous releases, reports and links stay readable. The owner reviews each new agent and machine combination.",
-        "example": "A legacy runner reconnects. Without a new assignment and current grants it cannot create a merge request.",
+        "outcome": "A new handoff requires approved machine identities and agent versions. Instructions, skills and access can be reviewed before assigning work.",
+        "example": "The operator adds a new skill version. The active assignment keeps its original pin. A revoked version can no longer start a task.",
         "items": [
           "AG2",
           "AX2",
@@ -6160,11 +6160,11 @@
           "AG1",
           "AX1"
         ],
-        "stage": "planned"
+        "stage": "available"
       },
       {
         "title": "Publish the verified version and preserve progress",
-        "stage": "planned",
+        "stage": "available",
         "outcome": "Owner authorization fixes the destination. A separate observation confirms delivery. A compatible service upgrade keeps visitor progress.",
         "example": "GitLab denies a write. The operator restores the missing permission. Only publication retries, using the same build. A lost reply requires reconciliation.",
         "items": [
@@ -6177,8 +6177,19 @@
           "PT05",
           "PT06"
         ]
+      },
+      {
+        "title": "What still needs a separate workflow",
+        "outcome": "The repository adapter prepares a checked package. The operator can import it into a local branch. Reports may reference a merge request. Automatic creation and merging are outside this release.",
+        "example": "A reviewer checks the base commit and approved files before sharing the proposed change in GitLab.",
+        "items": [
+          "BG09",
+          "BG10",
+          "BX10"
+        ],
+        "stage": "planned"
       }
     ],
-    "consideration": "This proposal incorporates all four earlier drafts. Use this branch alone. Adopting the split requires review of recipients and permissions. A specification release does not upgrade the installation. Prototypes and monitoring remain future extensions."
+    "consideration": "Use this combined branch alone. The installed software and the approved specification have separate version numbers. Existing permissions stay in place. Check the actual delivery policy on the confirmation screen. Dedicated prototype and monitoring services remain future work."
   }
 }

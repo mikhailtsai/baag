@@ -1,3 +1,4 @@
+import { lookupProfile, roleAllowed, selectRole } from './agents.ts'
 import { inspectApplication } from '../product/contract.ts'
 import { inspectBundle } from './repository.ts'
 import { reserveMachine } from './resources.ts'
@@ -21,7 +22,6 @@ type Package = {
   service?: boolean
   repository?: boolean
 }
-import { lookupProfile, roleAllowed, selectRole } from './agents.ts'
 type Site = {
   agents?: Run['agents']
   id: string

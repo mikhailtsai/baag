@@ -427,7 +427,30 @@ test('GitLab 403 resumes only deployment, lost acknowledgement and stale site ne
       stdio: 'pipe',
     })
   assert.ok(!check().includes(token))
-  f.enable({ ...f.settings, destination: { kind: 'gitlab', runner: devops.id, target } })
+  const refs = [
+    { key: 'build', revision: 1 },
+    { key: 'verify', revision: 1 },
+    { key: 'publish', revision: 1 },
+  ]
+  for (const [i, agent] of refs.entries()) {
+    f.act({
+      op: 'saveAgent',
+      revision: 0,
+      profile: {
+        key: agent.key,
+        label: agent.key,
+        priority: 10,
+        areas: [],
+        skills: [],
+        instructions: '',
+        tags: [],
+        machines: [[f.builder.id], [f.browser.id], [devops.id, outsider.id]][i],
+        client: i === 0 ? 'local' : i === 1 ? 'browser' : 'devops',
+        operations: i === 0 ? ['build', 'design'] : i === 1 ? ['verify'] : ['deploy'],
+      },
+    })
+  }
+  f.enable({ ...f.settings, agents: refs, destination: { kind: 'gitlab', runner: devops.id, target } })
   f.release()
   f.build()
   assert.equal(devops.poll().status, 'idle')
@@ -450,6 +473,7 @@ test('GitLab 403 resumes only deployment, lost acknowledgement and stale site ne
     return f.state().automation.cycle
   }
   assert.equal((await send())?.reason, 'gitlabDenied')
+  assert.deepEqual(f.state().automation.cycle?.agent, refs[2])
   assert.equal(commits, 0)
   denied = false
   f.tick(60001)
@@ -476,6 +500,12 @@ test('GitLab 403 resumes only deployment, lost acknowledgement and stale site ne
   serving = true
   assert.equal((await send())?.stage, 'live')
   assert.equal(commits, 1)
+  const trace = f.state().automation.cycle?.history
+  assert.deepEqual(
+    trace?.map((h) => h.failure),
+    ['gitlabDenied', 'gitlabUnavailable', 'siteUnconfirmed', 'siteUnconfirmed', undefined],
+  )
+  assert.ok(trace?.at(-1)?.digest)
   assert.equal(leaked, false)
   assert.deepEqual(
     f.state().jobs?.map((j) => j.attempts),

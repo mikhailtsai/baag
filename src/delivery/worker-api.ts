@@ -1,3 +1,4 @@
+import { lookupProfile, agentBusy, redeem, recipients, agentInstructions } from './agents.ts'
 import { websiteOrigin } from '../origin.ts'
 import { deployWork } from './automation.ts'
 import { occupied, reserveMachine } from './resources.ts'
@@ -32,7 +33,6 @@ import { bytes, command, packet, type Reply, type Input } from './protocol.ts'
 import { priorApplication, output, validateOutput } from './results.ts'
 export { artifact, frame } from './results.ts'
 
-import { lookupProfile, agentBusy, redeem, recipients, agentInstructions } from './agents.ts'
 function input(store: Store, p: Project, r: Run, j: Job): Input {
   const instructions = agentInstructions(store, p.id, r, j.agent)
   const task = r.plan.tasks.find((t) => t.id === j.id)!

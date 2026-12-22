@@ -1,3 +1,5 @@
+import { resolveSkills } from './skills.ts'
+import type { InstalledSkill } from '../delivery/protocol.ts'
 import { activate, serviceTarget } from './service.ts'
 import { inspectApplication, sameShape } from '../product/contract.ts'
 import { serviceExample, servicePrompt } from './application.ts'
@@ -223,8 +225,6 @@ function toolSecretIn(value: string) {
     (s) => s && s.length >= 8 && value.includes(s),
   )
 }
-import { resolveSkills } from './skills.ts'
-import type { InstalledSkill } from '../delivery/protocol.ts'
 export type Result = { clean: boolean; output?: unknown; failure?: Failure; finding?: Finding }
 export async function prepareAttempt() {
   const cwd = await mkdtemp(join(tmpdir(), 'baag-work-'))

@@ -209,6 +209,21 @@ export function Automation({
             )}
             {c.observed && <small>{when(c.observed)}</small>}
           </div>
+          {!!c.history?.length && (
+            <details>
+              <summary>
+                {msg('Deployment')} · {msg('Attempt history')} · {c.history.length}
+              </summary>
+              {c.history.map((h) => (
+                <div className="teamRow" key={h.generation}>
+                  <small>
+                    {when(h.ended)} · {h.agent && describeRef(h.agent)} {h.runner}
+                  </small>
+                  {h.failure ? label(h.failure) : <code>{h.digest}</code>}
+                </div>
+              ))}
+            </details>
+          )}
           {warning && (
             <div className="notice warning deliveryNotice">
               {warning}
