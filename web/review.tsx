@@ -24,11 +24,22 @@ import {
 } from 'lucide-react'
 import { type Graph, type Issue, diff, impact, uid } from '../src/graph.ts'
 import { relations } from './terms.ts'
-import { type Candidate, type Project, type Release, releaseGraph } from '../src/workflow.ts'
+import { InspectionNotice } from './inspection.tsx'
+import { type Candidate, type Project, type Release, releaseGraph, blocked } from '../src/workflow.ts'
 import { api, when, words, type Me } from './api.ts'
 import { Dialog, Message, Tag } from './ui.tsx'
 
-export function Checks({ issues, g, pick }: { issues: Issue[]; g: Graph; pick: (id: string) => void }) {
+export function Checks({
+  issues,
+  g,
+  pick,
+  semantic,
+}: {
+  semantic?: boolean
+  issues: Issue[]
+  g: Graph
+  pick: (id: string) => void
+}) {
   return (
     <div className="stack">
       <div className={'notice ' + (issues.length ? 'warning' : 'success')}>
@@ -49,11 +60,13 @@ export function Checks({ issues, g, pick }: { issues: Issue[]; g: Graph; pick: (
           </button>
         )
       })}
-      <small>
-        {msg(
-          'These checks cannot establish completeness. Review free-text conditions and exceptions separately.',
-        )}{' '}
-      </small>
+      {!semantic && (
+        <small>
+          {msg(
+            'These checks cannot establish completeness. Review free-text conditions and exceptions separately.',
+          )}{' '}
+        </small>
+      )}
     </div>
   )
 }
@@ -319,6 +332,7 @@ export function ReleaseDialog({
   )
 }
 export function Report({
+  onChecks,
   onTour,
   preview,
   c,
@@ -341,10 +355,12 @@ export function Report({
   recheck: () => void
   publish: () => void
   preview: boolean
+  onChecks: () => void
   onTour: () => void
   exportRelease: () => void
   copy: () => void
 }) {
+  const needsReview = blocked(p, c)
   const from = releaseGraph(p, c.base)
   const base = reviewBase(p, c)
   const report = useMemo(() => summary(base.graph, c.graph), [base.graph, c.graph])
@@ -454,6 +470,9 @@ export function Report({
           {msg('This candidate is out of date. Build a new one from the latest branch versions.')}
         </p>
       )}
+      {!preview && (active || c.rounds?.length || c.signoff) ? (
+        <InspectionNotice p={p} c={c} open={onChecks} />
+      ) : null}
       {c.issues.length > 0 && <Checks issues={c.issues} g={c.graph} pick={open} />}
       <div className="decisionGrid">
         <div className="guideColumn">
@@ -707,6 +726,8 @@ export function Report({
           <p>
             {c.issues.length ? (
               msg('Resolve outstanding issues first.')
+            ) : needsReview ? (
+              msg('Semantic review needed')
             ) : (
               <>
                 {msg('You are accepting the entire description of «')}
@@ -723,7 +744,7 @@ export function Report({
               <Undo2 />
               {msg('Return with feedback')}{' '}
             </button>
-            <button className="btn primary" onClick={publish} disabled={!!c.issues.length}>
+            <button className="btn primary" onClick={publish} disabled={!!c.issues.length || needsReview}>
               <ShieldCheck />
               {msg('Approve release')}{' '}
             </button>

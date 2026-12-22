@@ -1,6 +1,7 @@
 import { languageSchema, type Language } from './languages.ts'
 import { presentationSchema, checkSources, type Presentation } from './presentation.ts'
 import type { ModelSettings } from './integrations.ts'
+import { inspectionPlan, inspectionStatus, type Reviewable } from './inspection.ts'
 import { z } from 'zod'
 import {
   id,
@@ -23,7 +24,7 @@ export interface Agent {
   channel: 'web' | 'mcp'
   name: string
 }
-export type Revision = {
+export type Revision = Pick<Reviewable, 'rounds'> & {
   base: number
   graph: Graph
   author: string
@@ -59,7 +60,7 @@ export type Advice = {
   branch: string
   revision: number
 }
-export type Candidate = {
+export type Candidate = Reviewable & {
   presentation?: Presentation
   advice?: Advice[]
   id: string
@@ -85,6 +86,7 @@ export type Release = {
   mode: 'spec'
 }
 export type Project = {
+  strict?: boolean
   language?: Language
   discussions?: Discussion[]
   models?: ModelSettings
@@ -167,6 +169,15 @@ export const preparation = z.union([
 ])
 export const action = z.discriminatedUnion('op', [
   ...preparation.options,
+  z.object({ op: z.literal('strict'), previous: z.boolean(), enabled: z.boolean() }).strict(),
+  z
+    .object({
+      op: z.literal('signoff'),
+      candidate: id,
+      review: z.number().int().positive(),
+      reason: comment,
+    })
+    .strict(),
   z.object({ op: z.literal('language'), language: languageSchema }).strict(),
   z
     .object({
@@ -185,14 +196,16 @@ export const action = z.discriminatedUnion('op', [
   z.object({ op: z.literal('return'), candidate: id, reason: title }).strict(),
 ])
 export type Action = z.infer<typeof action>
-export const stateOf = (c: Candidate) =>
+export const stateOf = (c: Candidate, p?: Project) =>
   c.published
     ? 'Выпущен'
     : c.stale
       ? 'Устарел'
       : c.rejection || c.issues.length
         ? 'На доработке'
-        : 'Готов к решению'
+        : p && blocked(p, c)
+          ? 'Нужна смысловая проверка'
+          : 'Готов к решению'
 export const fresh = (c: Candidate) => !c.stale && !c.published && !c.rejection
 export function find<T extends { id: string }>(a: T[], id: string) {
   const item = a.find((i) => i.id === id)
@@ -268,6 +281,34 @@ export function apply(p: Project, x: Action, a: Agent): string {
     return id
   }
   if ('base' in x) ensure(x.base === base, 'Изменилась текущая версия. Обновите данные.', 409)
+  if (x.op === 'strict') {
+    personal(a)
+    ensure(
+      !!p.strict === x.previous && x.previous !== x.enabled,
+      'Настройки изменились. Обновите страницу.',
+      409,
+    )
+    p.strict = x.enabled
+    for (const c of p.candidates.filter(fresh)) {
+      c.strict = p.strict
+      delete c.signoff
+      c.review++
+    }
+    return done(
+      p.id,
+      local('Mandatory semantic review', 'Обязательная смысловая проверка') +
+        ' · ' +
+        (p.strict ? local('on', 'включена') : local('off', 'выключена')),
+    )
+  }
+  if (x.op === 'signoff') {
+    personal(a)
+    const c = find(p.candidates, x.candidate)
+    ensure(fresh(c) && c.review === x.review && blocked(p, c), 'Кандидат закрыт или устарел', 409)
+    c.signoff = { author: a.name, time: Date.now(), reason: x.reason }
+    c.review++
+    return done(c.id, local('Manual semantic review', 'Личная проверка смысла') + ' · RC-' + c.num)
+  }
   if (x.op === 'language') {
     personal(a)
     p.language = x.language
@@ -374,6 +415,11 @@ export function apply(p: Project, x: Action, a: Agent): string {
       stale: false,
       review: 1,
     }
+    if (p.strict) c.strict = true
+    // Never transfer evidence across a merge or a change to the reviewed revision.
+    const source = head(branches[0])
+    if (branches.length === 1 && source.rounds && source.base === base && equal(source.graph, graph))
+      c.rounds = structuredClone(source.rounds)
     p.candidates.push(c)
     return done(c.id, local('Built RC-', 'Собран RC-') + c.num + ' «' + x.name + '»')
   }
@@ -465,6 +511,10 @@ export function apply(p: Project, x: Action, a: Agent): string {
   return done(b.id, b.name + ' · v' + b.versions.length + ' · ' + v.note)
 }
 
+export function blocked(p: Project, c: Candidate) {
+  if (!(fresh(c) ? p.strict : c.strict) || c.signoff) return false
+  return inspectionStatus(inspectionPlan(releaseGraph(p, c.base), c.graph), c).needsReview
+}
 export function ready(p: Project, c: Candidate) {
   ensure(
     fresh(c) && c.base === p.releases.length && c.issues.length === 0,
@@ -476,6 +526,7 @@ export function ready(p: Project, c: Candidate) {
     'Нужна новая проверка',
     409,
   )
+  ensure(!blocked(p, c), 'Нужна смысловая проверка владельца', 409)
 }
 export function publish(p: Project, c: Candidate, a: Agent, intent: string, time: number) {
   personal(a)

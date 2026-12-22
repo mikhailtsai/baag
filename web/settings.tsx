@@ -61,7 +61,7 @@ export function Advisor({
   const allowed =
     model &&
     !work.policy?.disabled.includes(decision ? (model.provider as 'jev' | 'gemini' | 'local') : 'llm')
-  const budget = model?.local || work.models.limit > work.calls
+  const budget = model?.local || (work.quotas[job]?.remaining ?? 0) > 0
   return (
     <Dialog title={msg('Model assistant')} close={close}>
       <form

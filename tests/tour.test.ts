@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { readArtifact, releaseDocument } from '../scripts/artifact.ts'
 import { graphSchema, uid, validate } from '../src/graph.ts'
 import { studio } from '../src/studio.ts'
-import { scenarios, tryNumber } from '../src/tour.ts'
+import { scenarios, tourGroups, tryNumber } from '../src/tour.ts'
 import { apply, initialize, head, ref, publish, preparation, ready, type Agent } from '../src/workflow.ts'
 import { released } from '../src/artifact.ts'
 import { pack, unpack } from '../src/snapshots.ts'
@@ -154,4 +154,33 @@ test('a request from the current release opens a new branch and leaves R1 untouc
   assert.deepEqual(p.branches[0], before.branches[0])
   assert.deepEqual(p.candidates, before.candidates)
   assert.deepEqual(p.releases, before.releases)
+})
+
+test('a later release starts with new scenarios or scenarios backed by a changed rule', () => {
+  const graph = studio()
+  const raw = graphSchema.parse([
+    ...graph,
+    {
+      id: 'demo',
+      kind: 'example',
+      title: 'Choose',
+      text: 'Try',
+      links: [{ type: 'tests', to: 'refund' }],
+      choices: [
+        { label: 'A', source: 'refund', outcome: 'A' },
+        { label: 'B', source: 'refund', outcome: 'B' },
+      ],
+    },
+  ])
+  const next = graphSchema.parse([...raw, { ...raw.at(-1)!, id: 'new' }])
+  const groups = tourGroups(raw, next, scenarios(next))
+  assert.deepEqual(
+    groups.updates.map((v) => v.item.id),
+    ['new'],
+  )
+  assert.equal(groups.other[0].item.id, 'demo')
+  assert.ok(groups.processes.length)
+  next.find((n) => n.id === 'refund')!.text = 'Changed'
+  assert.equal(tourGroups(raw, next, scenarios(next)).updates[0].item.id, 'demo')
+  assert.equal(tourGroups([], next, scenarios(next)).updates.length, 0)
 })

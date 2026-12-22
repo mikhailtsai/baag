@@ -58,7 +58,7 @@ export function interpret(raw: unknown, local: boolean) {
   const label = result[best] >= 0.8 && result[best] - result[keys[1]] >= 0.25 ? best : 'neutral'
   return { label, scores: result, rubric }
 }
-export async function post(url: string, input: unknown, key?: string) {
+export async function post(url: string, input: unknown, key?: string, goSession?: string) {
   const target = new URL(url)
   ensure(
     target.protocol === 'https:' || (!key && target.protocol === 'http:'),
@@ -67,7 +67,11 @@ export async function post(url: string, input: unknown, key?: string) {
   )
   const r = await fetch(target, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', ...(key ? { authorization: 'Bearer ' + key } : {}) },
+    headers: {
+      'content-type': 'application/json',
+      ...(goSession ? { 'user-agent': 'baag-spec-editor/0.1.0', 'x-opencode-session': goSession } : {}),
+      ...(key ? { authorization: 'Bearer ' + key } : {}),
+    },
     body: JSON.stringify(input),
     redirect: 'error',
     signal: AbortSignal.timeout(30000),

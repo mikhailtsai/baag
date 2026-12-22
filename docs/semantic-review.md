@@ -1,0 +1,35 @@
+# Review changes before approving a release
+
+[Setup](../README.md#review-a-change-with-a-decision-model) · [MCP](mcp.md) · [Правила и примеры на русском](specification/semantic-review.md)
+
+## Try the boundary case
+
+1. Create a project from **Forma Studio**. On the first draft change “at least two hours” in **Class credit refund** to “at least three hours”. Leave the table and tested examples at 119 and 120 minutes.
+2. Open **Checks**. The table still agrees with its examples. A separate question compares the wording to the actual table result at 120 minutes, also displayed as two hours.
+3. Read the question locally, or use **Review batch** as the owner. Expand **Exact inputs and questions**, check the destination and send one batch. This is the only step in this workflow that contacts the decision provider.
+4. Open a finding to see the two inputs, the score and the source items. A model can miss a conflict. Decide the policy first. If three hours is correct, update the table, expectations and boundary examples together. If two hours is correct, restore the wording.
+5. Review the new revision. Build the candidate, check the full scope and decide personally whether to release it.
+
+When a base release exists, **Scenarios → In this version** starts with the new or changed examples and scenarios that use a changed rule. The other scenarios and processes stay in the selector.
+
+## What each result means
+
+| Finding | Owner action | Strict review |
+| --- | --- | --- |
+| Possible conflict | Compare the two requirements for the same situation. | Holds the candidate. |
+| Missing outcome | Define what happens on failure or repeat, or explain why it does not apply. | Warning. |
+| Uncertain result | Inspect the source or revisit the question. | Holds a nonvisual question. |
+| Prototype suggested | Try the interaction with the owner before settling the design. | Advisory. No prototype or design is generated. |
+| Unchecked | Check the next batch. Oversized inputs require manual review or a smaller change. | An incomplete pass holds the candidate. |
+
+**Project review policy** controls whether review is advisory or strict. Only the owner can record a manual rationale on a blocked candidate. This resolves the semantic hold for that snapshot, preserves the findings and leaves release approval to a separate action. An open owner question or a formal error still prevents release.
+
+## Data, limits and history
+
+BAAG builds a plan from the difference against the base release. On the first version it covers the proposed graph. Questions use changed items and selected linked requirements. An individual packet contains up to 18 questions and 24,000 UTF-16 code units of source material. Each question includes its own input, instructions and allowed answers. The owner can inspect the packet before sending. Text may itself contain private data. Notes, credentials, file contents, account fields and chat history are never added to the packet.
+
+A valid response must match the question set and its choices. The lower of confidence, when supplied, and the winning probability must reach 0.80. The two highest probabilities must differ by at least 0.25. These are triage thresholds. They do not guarantee accuracy. A declined call, a malformed reply or a reply for a stale revision adds no evidence. BAAG never retries automatically. Later rounds cover pending questions first, then revisit uncertain results. Findings are tied to the reviewed revision. An identical single branch can pass its rounds to a candidate. A merge requires fresh evidence.
+
+The installation administrator chooses a shared lifetime allowance per project or separate daily allowances per provider and model in every project. Daily mode denies unlisted routes. Reassigning a job does not reset the counters. A project lifetime cap and an explicit server `MODEL_CALL_LIMIT` remain hard ceilings. Local models are excluded. The counters track attempts reserved by this installation, independent of provider charges, subscription quotas and requests made directly by a chat client.
+
+An MCP client calls `review` with a branch and revision or a candidate ID. It reads `semantic.checks.items`, uses `read_spec` for the referenced items, and passes `semantic.ownerUrl` to the owner. The agent can propose edits. It cannot send batches, change policy, record a manual review or release a specification.

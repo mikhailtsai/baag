@@ -29,6 +29,8 @@ export type Workspace = {
     lastUsed: number | null
   }[]
   calls: number
+  dailyLimits: boolean
+  quotas: Partial<Record<Job, ReturnType<typeof import('../src/integrations.ts').allowance>>>
   evaluations: {
     id: string
     branch: string

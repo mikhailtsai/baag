@@ -209,3 +209,16 @@
     grid-template-columns: 1fr;
   }
 }
+.quotaRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 94px;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  padding-block: 5px;
+  overflow-wrap: anywhere;
+}
+.dailyUsage progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--blue);
+}

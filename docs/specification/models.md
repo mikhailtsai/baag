@@ -22,6 +22,8 @@
 
 У каждого проекта свой счётчик и ограничение внешних попыток в пределах установки. Выбор модели в клиенте MCP и программы, с которыми работают раннеры, независимы. Назначение модели не даёт права передавать данные или принимать решение о выпуске. Вывод модели и задача связываются с исходной ревизией, при этом исходный файл изображения не сохраняется в проекте.
 
+[Проверка ветки и кандидата](semantic-review.md) охватывает согласованность требований, исходы ошибок, повторные действия и необходимость показа интерфейса. Владелец разрешает каждый пакет отдельно. Сводка доступна через MCP. Строгий режим регулирует переход к личному решению владельца. Одиночное сравнение в карточке остаётся подсказкой.
+
 ## Контракт сравнения двух утверждений
 
 1. Автор в открытой ветке выбирает исходное описание A и проверяемое B. Интерфейс показывает оба текста целиком, направление, модель и место обработки. Автор сверяет участников, единицы и условия. Классификатор видит только описания. Совпадающий заголовок не гарантирует одинаковый контекст.
@@ -54,7 +56,8 @@
 ## Реализации контракта
 
 - Для работы без сетевого поставщика используется [многоязычная модель логического следования MiniLM](https://huggingface.co/MoritzLaurer/multilingual-MiniLMv2-L6-mnli-xnli) в [формате ONNX](https://huggingface.co/onnx-community/multilingual-MiniLMv2-L6-mnli-xnli-ONNX). Её вход — два текста, без произвольных команд.
-- [Gemini Decision 2](https://docs.cloud.google.com/gemini/platform/models/capabilities/decisions/developer-guide) получает один вопрос типа `choice` и два описания в `input`. У [TypeSafe Jev](https://api.typesafe.ai/docs) используется поле `state` по [схеме API](https://api.typesafe.ai/openapi.json). Доступ к этим поставщикам необязателен.
+- [Gemini Decision 2](https://docs.cloud.google.com/gemini/platform/models/capabilities/decisions/developer-guide) при сравнении пары получает один вопрос типа `choice` и два описания в `input`. У [TypeSafe Jev](https://api.typesafe.ai/docs) используется поле `state` по [схеме API](https://api.typesafe.ai/openapi.json). Доступ к этим поставщикам необязателен.
 - Локальный генератор использует [Qwen3 1.7B](https://huggingface.co/Qwen/Qwen3-1.7B-GGUF) и [сервер llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md). У генератора нет инструментов записи, доступа к базе проекта и полномочий на выпуск.
+- Для текстовых черновиков DeepSeek V4.1 Flash доступен через [OpenCode Go](https://opencode.ai/docs/console/go/). Каждый запрос начинает отдельную сессию. Автоматического перехода на другой тариф или поставщика нет.
 - Для черновиков и изображений каталог установки включает [модели OpenCode](https://opencode.ai/docs/console/models/), [OpenAI Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra), [Gemini Flash](https://docs.cloud.google.com/gemini/platform/models/gemini/3-5-flash) и [OpenRouter](https://openrouter.ai/openai/gpt-6.3-astra) через [Responses API](https://openrouter.ai/docs/api_reference/responses/overview). Наличие ключа и доступ к конкретной модели проверяют отдельно.
 - Уровни рассуждения и входные данные зависят от выбранной модели. Сверяйте [передачу изображений в OpenAI](https://developers.openai.com/api/docs/guides/images-vision), [настройки Gemini](https://docs.cloud.google.com/gemini/platform/models/capabilities/thinking) и поддержку [изображений](https://openrouter.ai/docs/guides/overview/multimodal/image-understanding) и [рассуждения](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens) в OpenRouter. Для собственного локального сервера владелец явно указывает поддерживаемые возможности.

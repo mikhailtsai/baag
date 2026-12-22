@@ -47,8 +47,9 @@ export const relations: Record<Relation, string> =
         shows: 'Shows',
         ref: 'Related to',
       }
-export function candidateState(c: Candidate) {
-  if (locale === 'ru') return stateOf(c)
+export function candidateState(c: Candidate, p?: import('../src/workflow.ts').Project) {
+  if (locale === 'ru') return stateOf(c, p)
+  if (p && stateOf(c, p) === 'Нужна смысловая проверка') return 'Semantic review needed'
   return c.published
     ? 'Released'
     : c.stale

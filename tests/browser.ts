@@ -1,3 +1,4 @@
+import { semanticReview } from './semantic.ts'
 import { tours } from './tours.ts'
 import { onboarding } from './onboarding.ts'
 import assert from 'node:assert/strict'
@@ -19,6 +20,7 @@ const button = (name: string) => page.getByRole('button', { name, exact: true })
 const click = async (name: string) => button(name).click()
 const shot = (name: string) => page.screenshot({ path: 'test-results/' + name + '.png' })
 try {
+  await semanticReview(browser)
   await tours(browser)
   await onboarding(browser)
   const session = await page.context().newCDPSession(page)
@@ -157,7 +159,7 @@ try {
   await page.locator('dialog textarea').first().fill('Заказ выдан')
   await click('Создать описание')
   await page.locator('.node').nth(5).waitFor()
-  await page.getByTitle('Проверить структуру').click()
+  await page.getByTitle('Проверка спецификации').click()
   await page.locator('dialog').getByText('Описание не заполнено', { exact: false }).waitFor()
   await click('Закрыть')
   await page.locator('.project').click()

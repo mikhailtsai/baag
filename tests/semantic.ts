@@ -1,0 +1,162 @@
+import assert from 'node:assert/strict'
+import type { Browser } from 'playwright-core'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { fixture } from './fixture.ts'
+import { uid } from '../src/graph.ts'
+import { assign, simulated } from './decision-fixture.ts'
+
+export async function semanticReview(browser: Browser) {
+  const f = await fixture(false)
+  const page = await browser.newPage({ viewport: { width: 1360, height: 960 }, locale: 'ru-RU' })
+  const client = new Client({ name: 'BAAG review test', version: '1' })
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.setDefaultTimeout(5000)
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const click = (name: string) => button(name).click()
+  const shot = (name: string) => page.screenshot({ path: 'test-results/' + name + '.png' })
+  const fits = async (selector: string) =>
+    assert.ok(await page.locator(selector).evaluate((e) => e.scrollWidth <= e.clientWidth + 1))
+  const realFetch = globalThis.fetch
+  let calls = 0
+  globalThis.fetch = async (url, opts) => {
+    const dest = new URL(url instanceof Request ? url.url : url)
+    if (dest.origin === f.origin) return realFetch(url, opts)
+    assert.equal(dest.href, 'https://api.typesafe.ai/v1/systemone')
+    const body = JSON.parse(String(opts?.body))
+    assert.match(body.state, /hola/)
+    assert.doesNotMatch(JSON.stringify(body), /Мой испанский|fixture-only|privacy-test/)
+    calls++
+    return Response.json(simulated(body.questions))
+  }
+  try {
+    await page.goto(f.origin)
+    await click('Начать с MCP')
+    await page.getByLabel('Логин').fill('owner')
+    await page.getByLabel('Пароль').fill(uid())
+    await page.getByLabel('Название проекта').fill('Мой испанский')
+    await click('Создать проект')
+    await button('Создать токен').waitFor()
+    const pending = page.waitForResponse((r) => r.url().endsWith('/connect'))
+    await click('Создать токен')
+    const { token } = await (await pending).json()
+    await click('Токен сохранён')
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(f.origin + '/mcp'), {
+        requestInit: { headers: { authorization: 'Bearer ' + token } },
+      }),
+    )
+    async function call(name: string, args: Record<string, unknown> = {}) {
+      const r = await client.callTool({ name, arguments: args })
+      const data = (r.content as { text: string }[])[0].text
+      assert.ok(!r.isError, data.slice(0, 200))
+      return JSON.parse(data)
+    }
+    const v = await call('versions')
+    assign(f.store, f.store.get<{ owner: string }>('SELECT owner FROM platform')!.owner)
+    await page.reload()
+    await click('Модели')
+    await page.getByLabel('Суточные лимиты для каждой модели в каждом проекте').check()
+    const quota = (name: string) => page.locator('.quotaRow').filter({ hasText: name }).locator('input')
+    await quota('JEV').fill('200')
+    await quota('DeepSeek').fill('100')
+    await click('Сохранить суточные лимиты')
+    await page.getByText('Осталось 200 / 200').waitFor()
+    await page.getByText('Осталось 100 / 100').waitFor()
+    await page.locator('.quotas').evaluate((e) => e.scrollIntoView({ block: 'center' }))
+    await shot('model-quotas')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await fits('.modelPage')
+    await page.setViewportSize({ width: 1360, height: 960 })
+    const action = (change: unknown) => call('prepare', { intent: uid(), change })
+    const items = [
+      ['g', 'goal', 'Запомнить приветствия', 'uses', 'p'],
+      ['student', 'actor', 'Ученик', 'acts', 's'],
+      ['p', 'process', 'Упражнение с переводом', 'contains', 's'],
+      ['s', 'step', 'Выбрать перевод слова hola'],
+      ['screen', 'screen', 'Сразу показать результат и баллы', 'shows', 's'],
+      ['ex', 'example', 'Как перевести hola?', 'tests', 's'],
+    ].map(([id, kind, title, type, to]) => ({
+      id,
+      kind,
+      title,
+      text:
+        id === 'screen'
+          ? 'За правильный ответ ученик получает два балла.'
+          : id === 's'
+            ? 'За правильный ответ ученик получает один балл.'
+            : title,
+      source: 'privacy-test',
+      links: type ? [{ type, to }] : [],
+      ...(id === 'ex'
+        ? {
+            choices: [
+              { label: 'Привет', outcome: 'Верно, +1 балл.', source: 's' },
+              { label: 'Пока', outcome: 'Попробуйте ещё раз.', source: 's' },
+            ],
+          }
+        : {}),
+    }))
+    const { head } = await action({
+      op: 'save',
+      branch: { id: v.initialDraft.branch, rev: 1 },
+      items,
+      remove: [],
+      note: 'Добавить приветствие',
+    })
+    const review = await call('review', { branch: head.id, revision: head.rev })
+    assert.deepEqual(review.issues.items, [])
+    assert.equal(review.semantic.checked, 0)
+    await page.goto(review.semantic.ownerUrl)
+    await click('Проверить изменения')
+    await page.getByText('Что будет отправлено').click()
+    const preview = await page.locator('.sendReview pre').innerText()
+    assert.match(preview, /hola/)
+    assert.doesNotMatch(preview, /privacy-test/)
+    assert.equal(calls, 0)
+    await click('Отправить один пакет')
+    await page.locator('.probe.conflict').first().waitFor()
+    assert.equal(calls, 1)
+    await page.getByText('Правила проверки проекта').click()
+    await click('Включить строгий режим')
+    await page.getByText('Строгий режим', { exact: true }).waitFor()
+    const rc = await action({ op: 'build', name: 'Первое упражнение', base: 0, branches: [head] })
+    const current = await call('review', { candidate: rc.id })
+    assert.ok(current.semantic.blocked && current.semantic.strict && current.semantic.warnings)
+    assert.equal(current.semantic.checks.items[0].verdict, 'conflict')
+    assert.equal(current.semantic.prototype, 'prototype')
+    assert.equal(current.semantic.remaining, 0)
+    assert.deepEqual(current.semantic.screenEvidence.items, ['screen'])
+    await page.goto(current.semantic.ownerUrl)
+    await page.locator('.probe.conflict summary').first().click()
+    assert.ok(await button('Утвердить релиз').isDisabled())
+    await shot('semantics')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await fits('dialog')
+    await fits('.inspection')
+    await shot('semantic-phone')
+    await page.getByText('Зафиксировать ручную проверку').click()
+    await page
+      .getByLabel('Обоснование решения')
+      .fill('Результат виден сразу. За повтор балл не начисляем.')
+    await click('Сохранить проверку без выпуска')
+    await page.locator('.inspection .success').waitFor()
+    assert.equal((await call('review', { candidate: rc.id })).semantic.blocked, false)
+    assert.equal(f.store.read(v.id).releases.length, 0)
+    assert.equal(calls, 1)
+    assert.deepEqual(errors, [])
+    console.log(
+      'OK: daily quotas, MCP to owner review, disclosure, strict mode, manual resolution on mobile',
+    )
+  } catch (e) {
+    await shot('semantic-error')
+    if (errors.length) console.log(errors)
+    throw e
+  } finally {
+    globalThis.fetch = realFetch
+    await client.close()
+    await page.close()
+    f.close()
+  }
+}

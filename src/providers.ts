@@ -34,6 +34,17 @@ export type Provider = {
 }
 export type Route = Assignment & { name: string; host: string; local: boolean; key: string }
 const rev = z.number().int().nonnegative()
+const daily = z
+  .array(
+    z
+      .object({
+        provider: id,
+        model: modelName,
+        limit: rev.max(1000000),
+      })
+      .strict(),
+  )
+  .max(64)
 const localInput = z
   .object({
     name: z.string().trim().min(1).max(48),
@@ -44,6 +55,7 @@ const localInput = z
   })
   .strict()
 export const operation = z.discriminatedUnion('op', [
+  z.object({ op: z.literal('daily'), revision: rev, limits: daily }).strict(),
   z
     .object({
       op: z.literal('budget'),
@@ -81,6 +93,7 @@ export const operation = z.discriminatedUnion('op', [
 type Local = z.infer<typeof localInput> & { id: string }
 type State = {
   limit?: number
+  daily?: z.infer<typeof daily>
   stored: Partial<Record<Vendor, { secret: string; project?: string }>>
   locals: Local[]
   disabled: string[]
@@ -98,7 +111,10 @@ const astra: Effort[] = [...normal, 'xhigh', 'max']
 const multimodal: Job[] = ['draft', 'vision']
 const profiles = (v: Vendor): Profile[] => {
   const models: Record<Vendor, Profile[]> = {
-    opencode: [{ model: 'gpt-6.3-astra', jobs: multimodal, levels: astra }],
+    opencode: [
+      { model: 'gpt-6.3-astra', jobs: multimodal, levels: astra },
+      { model: 'deepseek-v4.1-flash', jobs: ['draft'], levels: [] },
+    ],
     openai: [
       { model: 'gpt-6.3-astra', jobs: multimodal, levels: astra },
       { model: 'gpt-5-mini', jobs: multimodal, levels: ['minimal', ...normal] },
@@ -223,7 +239,13 @@ function selected(providers: Provider[], job: Job, a: Assignment) {
 export function ceiling(store: Store) {
   const { data } = read(store)
   const cap = process.env.MODEL_CALL_LIMIT?.trim() ? configured().limit : null
-  return { limit: Math.min(data.limit ?? cap ?? 0, cap ?? 1000000), cap }
+  // In daily mode this is the largest optional project cap accepted by
+  // the settings form. Only an explicit project/server cap limits all-time use.
+  return {
+    limit: data.daily ? (cap ?? 1000000) : Math.min(data.limit ?? cap ?? 0, cap ?? 1000000),
+    cap,
+    daily: data.daily,
+  }
 }
 export function routing(store: Store) {
   const { revision, data } = read(store)
@@ -293,10 +315,26 @@ export function updatePlatform(store: Store, a: Agent, raw: unknown) {
     const { revision, data } = read(store)
     ensure(op.revision === revision, 'Настройки изменились. Обновите страницу.', 409)
     const providers = catalog(data)
-    if (op.op === 'budget') {
+    if (op.op === 'daily') {
+      const seen = new Set<string>()
+      for (const { provider, model } of op.limits) {
+        ensure(
+          providers.some(
+            (v) => v.id === provider && !v.local && v.profiles.some((p) => p.model === model),
+          ),
+          'Проверьте назначение модели',
+        )
+        const key = provider + '|' + model
+        ensure(!seen.has(key), 'Модель указана дважды')
+        seen.add(key)
+      }
+      data.daily = op.limits
+      delete data.limit
+    } else if (op.op === 'budget') {
       const { cap } = ceiling(store)
       ensure(cap === null || op.limit <= cap, 'Выше предела, заданного на сервере')
       data.limit = op.limit
+      delete data.daily
     } else if (op.op === 'connect') {
       ensure(
         op.provider === 'gemini' ? !!op.project : !op.project,
@@ -351,7 +389,9 @@ export function updatePlatform(store: Store, a: Agent, raw: unknown) {
           ? op.details.name
           : op.op === 'budget'
             ? String(op.limit)
-            : op.provider,
+            : op.op === 'daily'
+              ? JSON.stringify(op.limits)
+              : op.provider,
     )
   })
 }

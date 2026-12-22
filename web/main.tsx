@@ -2,7 +2,7 @@ import { msg, languages, switchLanguage, locale, type Language } from './i18n.ts
 import { Tour } from './tour.tsx'
 import { ProjectSwitch } from './projects.tsx'
 import { Expectations } from './brief.tsx'
-import { useState, useEffect, useRef, type ReactNode } from 'react'
+import { useState, useMemo, useEffect, useRef, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Waypoints,
@@ -45,6 +45,8 @@ import { candidateState as stateOf } from './terms.ts'
 import { studio, studioName } from '../src/studio.ts'
 import { workspace as fetchWorkspace, api, when, words, type Workspace, type Me } from './api.ts'
 import { Brand, Dialog, Tag, Empty, Row, roles, Message, interval } from './ui.tsx'
+import { Inspection } from './inspection.tsx'
+import { inspectionStatus, inspectionPlan } from '../src/inspection.ts'
 import { Checks, Changes, Report, ReleaseDialog } from './review.tsx'
 import { Process } from './process.tsx'
 import { Editor } from './editor.tsx'
@@ -58,6 +60,7 @@ import { Advisor, Settings } from './settings.tsx'
 document.documentElement.lang = locale
 document.title = 'BAAG · ' + msg('Specification')
 const params = new URLSearchParams(location.search)
+const checkRequested = new URLSearchParams(location.hash.slice(1)).get('view') === 'checks'
 // Old public links can only open the small, read-only example.
 const example = !params.has('project') && params.has('example')
 const publicReview = example && params.get('review') === '1'
@@ -209,6 +212,16 @@ function App() {
       .filter((q) => !q.answer)
       .map((q) => ({ id: q.item, message: msg('Question for owner ·') + ' ' + q.body })),
   ]
+  const evidence = candidate ?? revision
+  const attention = useMemo(() => {
+    if (!evidence || (!evidence.rounds?.length && !p.strict)) return 0
+    const s = inspectionStatus(inspectionPlan(before, graph), evidence)
+    return (
+      s.conflicts + s.warnings + s.uncertain || (p.strict && s.needsReview && !candidate?.signoff ? 1 : 0)
+    )
+  }, [p, candidate, evidence])
+  const hasSemantic = !!(work && (candidate || branch) && !version && graph.length > 0)
+  const alerts = (candidate?.issues.length ?? issues.length) + attention
   const active = p.branches.filter((b) => b.state === 'open')
   const owner = work?.role === 'owner',
     write = work && work.role !== 'viewer'
@@ -224,7 +237,7 @@ function App() {
   const status = visiting
     ? msg('Preview')
     : candidate
-      ? stateOf(candidate)
+      ? stateOf(candidate, p)
       : version
         ? msg('Version') + ' ' + version
         : branch?.state === 'archived'
@@ -412,6 +425,7 @@ function App() {
       else if (pid) throw new Error(msg('No access to project'))
       else open('project', msg('My project'))
       if (pid && params.has('setup')) go('connect', params.get('setup'))
+      else if (pid && checkRequested) open('checks')
     } catch (err: any) {
       setError(err.message)
     } finally {
@@ -438,6 +452,24 @@ function App() {
     window.addEventListener('focus', reload)
     return () => window.removeEventListener('focus', reload)
   }, [p.id, modal])
+  // Refresh counters at the UTC boundary without replacing an open draft.
+  useEffect(() => {
+    const reset = Object.values(work?.quotas ?? {}).find((q) => q?.reset)?.reset
+    if (!reset || !work) return
+    const timer = setTimeout(
+      () => {
+        void fetchWorkspace(base)
+          .then((next) =>
+            setWork((current) =>
+              current === work ? { ...current, quotas: next.quotas, calls: next.calls } : current,
+            ),
+          )
+          .catch(() => {})
+      },
+      Math.max(1000, reset - Date.now() + 250),
+    )
+    return () => clearTimeout(timer)
+  }, [work])
   async function run(fn: () => Promise<unknown>) {
     if (lock.current) return
     lock.current = true
@@ -850,14 +882,10 @@ function App() {
                   <GitCompareArrows />
                 </button>
               </div>
-              <button className="btn" onClick={() => open('checks')} title={msg('Check structure')}>
-                {issues.length ? (
-                  <AlertTriangle className="orange" />
-                ) : (
-                  <CheckCircle2 className="green" />
-                )}
+              <button className="btn" onClick={() => open('checks')} title={msg('Specification checks')}>
+                {alerts ? <AlertTriangle className="orange" /> : <CheckCircle2 className="green" />}
                 <span className="wideText">{msg('Checks')}</span>
-                {issues.length || null}
+                {alerts || null}
               </button>
             </div>
           </div>
@@ -866,6 +894,7 @@ function App() {
             {mode === 'tour' ? (
               <Tour
                 key={locationKey}
+                before={before}
                 graph={graph}
                 at={
                   candidate
@@ -935,6 +964,7 @@ function App() {
               <div className="scroll">
                 <Report
                   key={candidate.id}
+                  onChecks={() => open('checks')}
                   onTour={tourView}
                   preview={visiting}
                   c={candidate}
@@ -1276,7 +1306,7 @@ function App() {
                         {c.published ? 'R' + c.published : 'RC-' + c.num} · {c.name}
                         <ChevronRight />
                       </button>
-                      <span className="pill">{stateOf(c)}</span>
+                      <span className="pill">{stateOf(c, p)}</span>
                     </div>
                     <small>
                       {c.author} · {when(c.time)} {msg('· Review #')}
@@ -1613,8 +1643,9 @@ function App() {
           !branchChoice.length,
         )}
       {modal === 'checks' && (
-        <Dialog title={msg('Specification checks')} close={close}>
+        <Dialog title={msg('Specification checks')} close={close} wide>
           <Checks
+            semantic={hasSemantic}
             issues={candidate?.issues ?? issues}
             g={graph}
             pick={(k) => {
@@ -1626,6 +1657,29 @@ function App() {
               }
             }}
           />
+          {work && hasSemantic && (
+            <Inspection
+              work={work}
+              c={candidate}
+              b={branch}
+              reload={() => load(p.id)}
+              key={
+                locationKey +
+                '|' +
+                work.tasks.decision?.key +
+                '|' +
+                (candidate?.review ?? branch!.versions.length)
+              }
+              pick={(k) => {
+                close()
+                if (large) read(k)
+                else {
+                  display('list')
+                  pick(k)
+                }
+              }}
+            />
+          )}
         </Dialog>
       )}
       {modal === 'versions' && (

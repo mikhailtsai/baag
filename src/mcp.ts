@@ -5,8 +5,9 @@ import { z } from 'zod'
 import { Store, hash } from './store.ts'
 import { routing } from './providers.ts'
 import { evaluateModel, routes, policy } from './integrations.ts'
+import { inspectionPlan, inspectionStatus } from './inspection.ts'
 import { summary, reviewBase } from './review.ts'
-import { preparation, ref, releaseGraph, find, stateOf } from './workflow.ts'
+import { preparation, ref, releaseGraph, find, stateOf, blocked } from './workflow.ts'
 import { lookup } from './search.ts'
 import { id, ensure, kinds, validate, type Graph } from './graph.ts'
 
@@ -50,11 +51,21 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
       return reply({
         scope: registered.a.role === 'viewer' ? 'read' : 'write',
         compareLocal: canCompare(p),
-        next: p.releases.length
-          ? 'Read the published release. For a new change, prepare a branch from current.'
-          : open.length === 1
-            ? 'No release. Read the initial draft with the supplied branch and revision.'
-            : 'No release. Select a draft explicitly or create a branch.',
+        semanticReview: {
+          strict: !!p.strict,
+          via: 'review',
+          externalCalls: 'Owner consent in the web UI only.',
+        },
+        drafting:
+          'Ask about the main actor, success, failure and retry. Save a small connected process, add boundary examples and choices. Inspect review.semantic before building. Never guess unresolved business policy.',
+        next:
+          open.length === 1 && p.releases.length
+            ? 'Check the open branch and its revision first. Continue it only for the same change.'
+            : p.releases.length
+              ? 'Read the published release. For a new change, prepare a branch from current.'
+              : open.length === 1
+                ? 'No release. Read the initial draft with the supplied branch and revision.'
+                : 'No release. Select a draft explicitly or create a branch.',
         initialDraft:
           !p.releases.length && open.length === 1
             ? { branch: open[0].id, revision: open[0].versions.length, limit: 20 }
@@ -78,7 +89,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
           id: c.id,
           name: c.name,
           base: c.base,
-          status: stateOf(c),
+          status: stateOf(c, p),
           issues: c.issues.length,
           url: link(p.id, 'candidate', c.id),
         })),
@@ -156,7 +167,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
     'review',
     {
       description:
-        'Inspect a pinned draft before building, or a candidate before sending its web URL to the owner. Returns issues, changes and impact without the full graph. Never approves.',
+        'Inspect a pinned draft before building, or a candidate before sending its web URL to the owner. Returns formal issues, semantic checks by priority, prototype advice, changes and impact without the full graph. Share semantic.ownerUrl for personal review. Never contacts a provider or approves.',
       inputSchema: {
         branch: id.optional(),
         revision: z.number().int().positive().optional(),
@@ -188,6 +199,13 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
       ]
       const initial = reviewBase(p, { base, refs })
       const report = summary(initial.graph, graph)
+      const plan = inspectionPlan(releaseGraph(p, base), graph)
+      const subject = c ?? revisions[0].v
+      const review = inspectionStatus(plan, subject)
+      const checks = review.results.toSorted((a, b) => priority(a.verdict) - priority(b.verdict))
+      function priority(v?: string) {
+        return v === 'conflict' ? 0 : v === 'missing' ? 1 : v === 'uncertain' ? 2 : !v ? 3 : 4
+      }
       const slice = <T>(items: T[]) => ({
         total: items.length,
         items: items.slice(offset, offset + limit),
@@ -199,7 +217,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
         offset,
         limit,
         url: c ? link(p.id, 'candidate', c.id) : link(p.id, 'branch', branch!),
-        status: c ? stateOf(c) : 'Черновик',
+        status: c ? stateOf(c, p) : 'Черновик',
         current: base === p.releases.length && revisions.every((r) => r.active),
         review: c?.review,
         returned: c?.rejection,
@@ -207,6 +225,26 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
         questions: slice(questions),
         discussions: slice((p.discussions ?? []).filter((t) => t.at.id === (candidate ?? branch))),
         coverage: report.coverage,
+        semantic: {
+          strict: c?.strict ?? !!p.strict,
+          blocked: c ? blocked(p, c) : !!p.strict && review.needsReview,
+          signoff: c?.signoff,
+          rounds: subject.rounds?.length ?? 0,
+          model: subject.rounds?.at(-1)?.model,
+          total: review.total,
+          checked: review.checked,
+          conflicts: review.conflicts,
+          warnings: review.warnings,
+          uncertain: review.uncertain,
+          remaining: review.remaining,
+          manual: review.oversized,
+          prototype: review.prototype,
+          screenEvidence: slice(plan.screens),
+          checks: slice(checks),
+          guidance:
+            'Use item and other with read_spec. Review conflicts, failure and repeat cases with the owner. Prototype means try a mock, skip means no mock suggested. Unchecked or uncertain is not approval. No external call is made by review.',
+          ownerUrl: link(p.id, c ? 'candidate' : 'branch', c?.id ?? branch!) + '#view=checks',
+        },
         comparisons: c?.advice,
         presentation: c?.presentation,
         size: graph.length,
@@ -219,7 +257,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
         before: slice(report.paths.before),
         after: slice(report.paths.after),
         limits:
-          'Formal checks only. Review free text, exceptions and impact. Only the owner can approve in the UI.',
+          'Formal checks cover explicit constraints. Semantic findings are advice on the reported scope. Only the owner can approve in the UI.',
       })
     },
   )
@@ -266,7 +304,12 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
           ...result,
           url: link(project, candidate ? 'candidate' : 'branch', result.id),
           ...(current
-            ? { status: stateOf(current), issues: current.issues.length, review: current.review }
+            ? {
+                status: stateOf(current, p),
+                semanticBlocked: blocked(p, current),
+                issues: current.issues.length,
+                review: current.review,
+              }
             : { head: ref(find(p.branches, result.id)) }),
         })
       },

@@ -4,6 +4,10 @@ import { locale } from '../i18n.ts'
 // messages. Project titles, author text and discussion bodies are never keys.
 const english = new Map(
   Object.entries({
+    'Нужна смысловая проверка владельца': 'The owner needs to review the semantic checks.',
+    'Нет вопросов для проверки': 'There are no pending questions.',
+    'Проверьте назначение модели': 'Check the assigned model.',
+    'Модель указана дважды': 'The model is listed twice.',
     'Нужно не менее 10 символов': 'Use at least 10 characters',
     'Войдите заново': 'Sign in again',
     'Слишком много попыток. Повторите через минуту.': 'Too many attempts. Try again in a minute.',

@@ -1,4 +1,4 @@
-import { evaluate, indexCells, type Graph, type Item } from './graph.ts'
+import { diff, evaluate, indexCells, type Graph, type Item } from './graph.ts'
 import { journeys } from './review.ts'
 
 export type Option = {
@@ -58,14 +58,12 @@ export function scenarios(graph: Graph): Scene[] {
         const value = matches?.length === 1 ? matches[0] : ''
         if (!groups.has(key))
           groups.set(key, { kind: 'table', item, title: check.row, prompt: item.title, options: [] })
-        groups
-          .get(key)!
-          .options.push({
-            label: check.column,
-            outcome: value,
-            source,
-            mismatch: value !== check.expected,
-          })
+        groups.get(key)!.options.push({
+          label: check.column,
+          outcome: value,
+          source,
+          mismatch: value !== check.expected,
+        })
       }
       scenes.push(...groups.values())
     }
@@ -90,6 +88,21 @@ export function scenarios(graph: Graph): Scene[] {
     }
   return scenes
 }
+// Start a new version with the scenarios the owner needs to try again.
+export function tourGroups(before: Graph, graph: Graph, all: Scene[]) {
+  const changed = new Set(before.length ? diff(before, graph).map((c) => c.id) : [])
+  const updates: Scene[] = [],
+    other: Scene[] = [],
+    processes: Scene[] = []
+  for (const scene of all) {
+    if (scene.kind === 'process') processes.push(scene)
+    else if (changed.has(scene.item.id) || scene.options.some((o) => changed.has(o.source.id)))
+      updates.push(scene)
+    else other.push(scene)
+  }
+  return { updates, other, processes }
+}
+
 export function tryNumber(scene: Scene, input: string) {
   const table = scene.item.table
   if (!table || !input.trim() || !Number.isFinite(Number(input))) return

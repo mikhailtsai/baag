@@ -24,6 +24,14 @@ docker compose up -d --build --wait
 
 The current build supports specification editing and review. The approved requirements also cover future planning, runners, deployment, and hosted service. Releasing a specification here does not start those services.
 
+## Review a change with a decision model
+
+Open **Checks** on a draft or candidate. BAAG prepares questions locally, including comparisons between a rule and its tested boundaries, missing failure and retry outcomes, and whether a prototype could help. An MCP client can read the findings with `review` and share `semantic.ownerUrl`. Only the owner can preview and send a batch in the browser.
+
+In [Connections → Models](http://localhost:7410/?setup=models), the installation administrator can assign [JEV](https://api.typesafe.ai/docs) or Gemini Decision to checks, and DeepSeek V4.1 Flash through [OpenCode Go](https://opencode.ai/docs/console/go/) to drafts. External calls start disabled on a fresh installation. Optional daily limits apply **per project, provider and model**, reset at **00:00 UTC** and include connection tests and failed attempts. A batch costs one attempt. Provider billing and subscription limits apply separately.
+
+Review is advisory by default. The owner can require a semantic review in **Checks → Project review policy**. A strict candidate with conflicts or incomplete evidence needs further work or a recorded personal review. Formal issues still block release. [Review workflow and examples](docs/semantic-review.md).
+
 ## Explore a large map
 
 **Link overview** keeps every item visible, shows a subset of short links within each area, and draws one curve per connected pair of areas. Zoom in to explore an area. Hover over a point or select it to see all its incoming and outgoing links. Use **Direct links** to hide the background connections or **All links** to show every relationship. **Whole project** clears the selection and fits the map back into view.

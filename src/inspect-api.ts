@@ -1,0 +1,121 @@
+import { z } from 'zod'
+import { id, ensure, Problem } from './graph.ts'
+import { hash, type Store } from './store.ts'
+import { routing } from './providers.ts'
+import { policy, reserveCall } from './integrations.ts'
+import { find, fresh, head, personal, releaseGraph, logEvent, type Agent } from './workflow.ts'
+import {
+  inspectionPlan,
+  inspectionStatus,
+  inspectionRubric,
+  batch,
+  type Reviewable,
+} from './inspection.ts'
+import { decide } from './decision.ts'
+
+export const requestSchema = z
+  .object({
+    intent: id,
+    consent: z.literal(true),
+    routeKey: id,
+    disclosure: id,
+    type: z.enum(['branch', 'candidate']),
+    id,
+    revision: z.number().int().positive(),
+    round: z.number().int().nonnegative(),
+  })
+  .strict()
+const inFlight = new Set<string>()
+export async function inspect(store: Store, pid: string, access: () => Agent, raw: unknown) {
+  const body = requestSchema.parse(raw)
+  const a = access()
+  personal(a)
+  function pinned() {
+    const p = store.read(pid)
+    const task = routing(store).tasks.decision
+    ensure(
+      task &&
+        task.key === body.routeKey &&
+        (task.provider === 'jev' || task.provider === 'gemini') &&
+        !policy(p).disabled.includes(task.provider),
+      'Назначение изменилось. Проверьте модель и адресата заново.',
+      409,
+    )
+    const c = body.type === 'candidate' ? find(p.candidates, body.id) : undefined
+    const b = c ? undefined : find(p.branches, body.id)
+    ensure(
+      c
+        ? fresh(c) && c.review === body.revision
+        : b!.state === 'open' && b!.versions.length === body.revision,
+      'Изменилась версия ветки',
+      409,
+    )
+    const target = c ?? head(b!)
+    ensure(
+      target.base === p.releases.length && (target.rounds?.length ?? 0) === body.round,
+      'Нужна новая проверка',
+      409,
+    )
+    const plan = inspectionPlan(releaseGraph(p, target.base), target.graph)
+    const next = inspectionStatus(plan, target).next
+    ensure(next.length > 0, 'Нет вопросов для проверки')
+    const packet = batch(plan, next)
+    ensure(hash(JSON.stringify(packet)) === body.disclosure, 'Нужна новая проверка', 409)
+    return { p, task, c, target: target as Reviewable, packet }
+  }
+  const { p, task, packet } = pinned()
+  const key = pid + ':' + body.type + ':' + body.id
+  ensure(!inFlight.has(key), 'Запрос уже принят. Откройте журнал моделей.', 409)
+  reserveCall(
+    store,
+    p,
+    a,
+    task,
+    'decision',
+    body.intent,
+    { branch: body.id, revision: body.revision, source: '', target: '' },
+    'inspection',
+  )
+  inFlight.add(key)
+  try {
+    const result = await decide(store, task, packet)
+    store.tx(() => {
+      const user = access()
+      personal(user)
+      ensure(user.user === a.user, 'Изменилась сессия', 403)
+      const { p, target, c } = pinned()
+      target.rounds ??= []
+      target.rounds.push({
+        provider: task.provider,
+        model: result.model ?? task.model,
+        rubric: inspectionRubric,
+        author: a.name,
+        time: Date.now(),
+        answers: result.answers,
+      })
+      // A release challenge issued before these results is no longer valid.
+      if (c) {
+        delete c.signoff
+        c.review++
+      }
+      logEvent(
+        p,
+        a.name,
+        (p.language === 'en' ? 'Semantic review' : 'Смысловая проверка') +
+          ' · ' +
+          task.model +
+          ' · ' +
+          result.answers.length,
+      )
+      store.save(p)
+      store.run("UPDATE evaluations SET status='ok' WHERE id=?", body.intent)
+    })
+    return { run: body.intent }
+  } catch (error) {
+    store.run("UPDATE evaluations SET status='failed' WHERE id=? AND status='pending'", body.intent)
+    if (error instanceof Problem) throw error
+    throw new Problem('Нет достоверного ответа. Проверьте настройки модели или продолжите вручную.', 502)
+  } finally {
+    inFlight.delete(key)
+  }
+}

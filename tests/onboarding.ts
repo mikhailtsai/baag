@@ -111,9 +111,10 @@ export async function onboarding(browser: Browser) {
       const saved = p.waitForResponse((r) => r.url().endsWith('/models'))
       await p.getByLabel('Разрешить локальное сравнение', { exact: false }).click()
       assert.equal((await saved).status(), 200)
-      await p.waitForFunction(
-        () => document.querySelector<HTMLInputElement>('.panel .check input')?.checked,
-      )
+      await p
+        .getByLabel('Разрешить локальное сравнение', { exact: false })
+        .and(p.locator(':checked'))
+        .waitFor()
       assert.ok((await client.listTools()).tools.some((t) => t.name === 'compare_local'))
     }
     const action = (change: unknown) => call('prepare', { intent: uid(), change })

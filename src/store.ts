@@ -168,7 +168,7 @@ export class Store {
   }
   act(pid: string, a: Agent, intent: string, cmd: Action) {
     ensure(a.role !== 'viewer', 'Только чтение', 403)
-    if (['answer', 'return', 'discuss', 'request', 'language'].includes(cmd.op)) {
+    if (['answer', 'return', 'discuss', 'request', 'language', 'strict', 'signoff'].includes(cmd.op)) {
       ensure(a.channel === 'web', 'Личное решение недоступно агенту', 403)
       ensure(a.role === 'owner', 'Только владелец', 403)
     }

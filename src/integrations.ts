@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { ensure, id, Problem } from './graph.ts'
 import { configured, providers } from './models.ts'
-import { jobs, routing, ceiling, type Job } from './providers.ts'
+import { jobs, routing, ceiling, type Route, type Job } from './providers.ts'
 import { infer, imageData, sampleImage } from './inference.ts'
 import { find, head, logEvent, personal, ref, type Agent, type Project } from './workflow.ts'
 import type { Store } from './store.ts'
@@ -46,7 +46,7 @@ export function setPolicy(store: Store, pid: string, a: Agent, data: unknown) {
       'Изменены настройки моделей · MCP ' +
         (settings.mcpCompare ? 'с локальным сравнением' : 'без сравнения') +
         ' · лимит ' +
-        routes(store, p).limit +
+        (settings.limit ?? 'по настройкам установки') +
         ' · отключены ' +
         (settings.disabled.join(', ') || '—'),
     )
@@ -58,6 +58,82 @@ export function countExternal(store: Store, pid: string) {
     "SELECT count(*) n FROM evaluations WHERE project=? AND provider NOT IN ('local','draft-local')",
     pid,
   )!.n
+}
+// A request is charged when reserved, even on timeout or provider failure.
+// A shared model assigned to multiple jobs has one counter in this project.
+export function allowance(
+  store: Store,
+  p: Project,
+  task: Pick<Route, 'provider' | 'model'>,
+  now = Date.now(),
+) {
+  const { daily, cap, limit } = ceiling(store)
+  const total = countExternal(store, p.id)
+  const projectCap = policy(p).limit
+  if (!daily) {
+    const lifetime = Math.min(limit, projectCap ?? limit)
+    return {
+      used: total,
+      limit: lifetime,
+      remaining: Math.max(0, lifetime - total),
+      reset: null,
+      lifetime,
+    }
+  }
+  const lifetime = projectCap === null ? cap : Math.min(cap ?? projectCap, projectCap)
+  const start = Math.floor(now / 86400000) * 86400000
+  const max = daily.find((d) => d.provider === task.provider && d.model === task.model)?.limit ?? 0
+  const used = store.get<{ n: number }>(
+    `SELECT count(*) n FROM evaluations
+    WHERE project=? AND provider=? AND time>=? AND time<? AND json_extract(assignment,'$.model')=?`,
+    p.id,
+    task.provider,
+    start,
+    start + 86400000,
+    task.model,
+  )!.n
+  return {
+    used,
+    limit: max,
+    remaining: Math.max(0, Math.min(max - used, (lifetime ?? Infinity) - total)),
+    reset: start + 86400000,
+    lifetime,
+  }
+}
+export function reserveCall(
+  store: Store,
+  p: Project,
+  a: Agent,
+  task: Route,
+  job: Job,
+  run: string,
+  record: { branch: string; revision: number; source: string; target: string },
+  purpose = 'assistant',
+) {
+  const route = task.local ? (job === 'decision' ? 'local' : 'draft-local') : task.provider
+  store.tx(() => {
+    const now = Date.now()
+    ensure(
+      !store.get('SELECT id FROM evaluations WHERE id=?', run),
+      'Запрос уже принят. Откройте журнал моделей.',
+      409,
+    )
+    if (!task.local) ensure(allowance(store, p, task, now).remaining > 0, 'Лимит вызовов исчерпан', 429)
+    store.run(
+      'INSERT INTO evaluations(id,project,author,branch,revision,source,target,provider,status,time,assignment) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+      run,
+      p.id,
+      a.name + (a.channel === 'mcp' ? ' · MCP' : ''),
+      record.branch,
+      record.revision,
+      record.source,
+      record.target,
+      route,
+      'pending',
+      now,
+      JSON.stringify({ job, provider: task.name, model: task.model, effort: task.effort, purpose }),
+    )
+  })
 }
 const common = { intent: id, consent: z.literal(true) }
 const description = {
@@ -130,28 +206,11 @@ export async function evaluateModel(
     } else ensure(!body.target, 'Лишнее описание')
   }
   const run = body.intent
-  const route = task.local ? (job === 'decision' ? 'local' : 'draft-local') : task.provider
-  store.tx(() => {
-    ensure(
-      !store.get('SELECT id FROM evaluations WHERE id=?', run),
-      'Запрос уже принят. Откройте журнал моделей.',
-      409,
-    )
-    if (!task.local) ensure(countExternal(store, pid) < cfg.limit, 'Лимит вызовов исчерпан', 429)
-    store.run(
-      'INSERT INTO evaluations(id,project,author,branch,revision,source,target,provider,status,time,assignment) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-      run,
-      pid,
-      a.name + (a.channel === 'mcp' ? ' · MCP' : ''),
-      probe ? '' : body.branch,
-      probe ? 0 : body.revision,
-      probe ? '' : body.source,
-      probe || job !== 'decision' ? '' : body.target!,
-      route,
-      'pending',
-      Date.now(),
-      JSON.stringify({ job, provider: task.name, model: task.model, effort: task.effort }),
-    )
+  reserveCall(store, p, a, task, job, run, {
+    branch: probe ? '' : body.branch,
+    revision: probe ? 0 : body.revision,
+    source: probe ? '' : body.source,
+    target: probe || job !== 'decision' ? '' : body.target!,
   })
   try {
     const result = await infer(store, task, job, source, target, p.language)

@@ -1,4 +1,5 @@
 import { languageSchema } from './languages.ts'
+import { inspect } from './inspect-api.ts'
 import { isAdmin, routing, updatePlatform } from './providers.ts'
 import { released } from './artifact.ts'
 import { pack } from './snapshots.ts'
@@ -24,7 +25,15 @@ import {
 } from './workflow.ts'
 import { credential, Store, hash, passwordHash, secret, verifyPassword, type User } from './store.ts'
 import { configured } from './models.ts'
-import { evaluation, evaluateModel, countExternal, routes, setPolicy, policy } from './integrations.ts'
+import {
+  evaluation,
+  evaluateModel,
+  allowance,
+  countExternal,
+  routes,
+  setPolicy,
+  policy,
+} from './integrations.ts'
 import { mcp } from './mcp.ts'
 
 const loginName = z
@@ -231,6 +240,14 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       keys,
       evaluations,
       calls: countExternal(store, pid),
+      dailyLimits: owner && !!config.daily,
+      quotas: owner
+        ? Object.fromEntries(
+            Object.entries(tasks).flatMap(([job, t]) =>
+              t && !t.local ? [[job, allowance(store, p, t)]] : [],
+            ),
+          )
+        : {},
     })
   })
   app.get('/api/projects/:project/releases/:number/export', (req, res) => {
@@ -508,6 +525,10 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     const { pid, a } = access(req)
     setPolicy(store, pid, a, req.body)
     res.json({ ok: true })
+  })
+  app.post('/api/projects/:project/inspect', async (req, res) => {
+    const { pid } = access(req)
+    res.json(await inspect(store, pid, () => access(req).a, req.body))
   })
   app.post('/api/projects/:project/evaluate', async (req, res) => {
     const { pid, a } = access(req)

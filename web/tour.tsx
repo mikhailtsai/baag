@@ -13,7 +13,7 @@ import {
 } from 'lucide-react'
 import type { Graph } from '../src/graph.ts'
 import type { Action, Discussion, Role } from '../src/workflow.ts'
-import { scenarios, tryNumber, type Scene } from '../src/tour.ts'
+import { scenarios, tourGroups, tryNumber, type Scene } from '../src/tour.ts'
 import { companion } from './companion.ts'
 import { firstEdition } from './edition.ts'
 import { msg } from './i18n.ts'
@@ -22,6 +22,7 @@ import { RichText } from './text.tsx'
 import './tour.css'
 
 type Props = {
+  before: Graph
   graph: Graph
   at: Discussion['at']
   current: boolean
@@ -303,6 +304,7 @@ export function Tour(props: Props) {
   const { graph, at, finish } = props
   const [pin] = useState(at)
   const [snapshot] = useState(graph)
+  const [base] = useState(props.before)
   const [first, edition] = useState<boolean>()
   const [index, step] = useState(0)
   const panel = useRef<HTMLDivElement>(null)
@@ -319,19 +321,38 @@ export function Tour(props: Props) {
       live = false
     }
   }, [snapshot])
-  const scenes = useMemo(() => {
+  const { scenes, sections } = useMemo(() => {
     const all = scenarios(snapshot)
-    return first ? firstEdition(snapshot, all) : all
-  }, [snapshot, first])
+    const groups = tourGroups(base, snapshot, all)
+    if (first) {
+      const edition = firstEdition(snapshot, all)
+      groups.updates = []
+      groups.other = edition.slice(0, 3)
+      groups.processes = edition.slice(3)
+    }
+    const scenes: Scene[] = []
+    const sections: { label: string; items: Scene[]; start: number; end: number }[] = []
+    function add(label: string, items: Scene[]) {
+      if (!items.length) return
+      const start = scenes.length
+      for (const scene of items) scenes.push(scene)
+      sections.push({ label, items, start, end: scenes.length })
+    }
+    add(msg('In this version'), groups.updates)
+    add(msg('Guided tour'), groups.other)
+    add(msg('All processes'), groups.processes)
+    return { scenes, sections }
+  }, [snapshot, base, first])
   function go(i: number) {
     step(i)
     panel.current?.scrollTo(0, 0)
   }
   if (first === undefined) return <p className="tourLoading">{msg('Please wait…')}</p>
   const scene = scenes[index]
-  const guided = first ? 3 : scenes.findIndex((s) => s.kind === 'process')
-  const offset = guided > 0 && index >= guided ? guided : 0
-  const total = guided > 0 && index < guided ? guided : scenes.length
+  const active = sections.findIndex((s) => index < s.end)
+  const section = sections[active]
+  const offset = section?.start ?? 0
+  const total = section?.end ?? 0
   const options = (items: Scene[], start = 0) =>
     items.map((s, i) => (
       <option key={i} value={i + start}>
@@ -358,28 +379,25 @@ export function Tour(props: Props) {
         <header>
           <div className="tourCaption">
             <CirclePlay size={18} />
-            {msg('Guided tour')}
+            {section.label}
           </div>
           <select
             aria-label={msg('Choose a scenario')}
             value={index}
             onChange={(e) => go(Number(e.target.value))}
           >
-            {guided > 0 ? (
-              <>
-                <optgroup label={msg('Guided tour')}>{options(scenes.slice(0, guided))}</optgroup>
-                <optgroup label={msg('All processes')}>{options(scenes.slice(guided), guided)}</optgroup>
-              </>
-            ) : (
-              options(scenes)
-            )}
+            {sections.map((s) => (
+              <optgroup key={s.start} label={s.label}>
+                {options(s.items, s.start)}
+              </optgroup>
+            ))}
           </select>
         </header>
         <section className="tourPanel">
           <div className="tourProgress">
             <span>
-              {offset ? msg('Process') : msg('Scenario')} {index + 1 - offset} {msg('of')}{' '}
-              {total - offset}
+              {scene.kind === 'process' ? msg('Process') : msg('Scenario')} {index + 1 - offset}{' '}
+              {msg('of')} {total - offset}
             </span>
             <progress value={index + 1 - offset} max={total - offset} />
             {scene.planned && <b>{msg('Planned')}</b>}
@@ -388,11 +406,17 @@ export function Tour(props: Props) {
             <nav className="tourNavigation">
               <button
                 className="subtle"
-                onClick={() => (index === offset && offset ? go(0) : index ? go(index - 1) : finish())}
+                onClick={() =>
+                  index === offset && offset
+                    ? go(sections[active - 1].start)
+                    : index
+                      ? go(index - 1)
+                      : finish()
+                }
               >
                 <ArrowLeft />
                 {index === offset && offset
-                  ? msg('Guided tour')
+                  ? sections[active - 1].label
                   : index
                     ? msg('Previous scenario')
                     : msg('Return to the specification')}
@@ -407,15 +431,15 @@ export function Tour(props: Props) {
                   {total < scenes.length ? (
                     <button className="subtle" onClick={() => go(total)}>
                       <BookOpen />
-                      {msg('All processes')}
+                      {sections[active + 1].label}
                     </button>
                   ) : (
                     <button className="subtle" onClick={() => go(0)}>
                       <RotateCcw />
-                      {msg('Guided tour')}
+                      {sections[0].label}
                     </button>
                   )}
-                  {index > 0 && (
+                  {(index > 0 || sections.length > 1) && (
                     <button className="btn primary" onClick={finish}>
                       {msg('Return to overview')}
                       <ArrowRight />

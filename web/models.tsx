@@ -67,7 +67,8 @@ export function modelTitle(model: string) {
     'qwen3-1.7b-local': 'Qwen3 1.7B',
     'gemini-decision-2': 'Gemini Decision 2',
     'gemini-3.5-flash': 'Gemini 3.5 Flash',
-    'jev-latest': 'Jev (latest)',
+    'jev-latest': 'JEV (latest)',
+    'deepseek-v4.1-flash': 'DeepSeek V4.1 Flash · Go',
     'gpt-6.3-astra': 'GPT-6.3 Astra',
     'gpt-5-mini': 'GPT-5 mini',
   }
@@ -449,7 +450,30 @@ export function Models({ work, run, busy, reload }: Common) {
   const [error, fail] = useState('')
   const config = work.platform
   const policy = work.policy!
-  const [cap, setCap] = useState(String(config?.limit ?? 0))
+  const [cap, setCap] = useState(String(config?.daily ? 0 : (config?.limit ?? 0)))
+  const [daily, setDaily] = useState(!!config?.daily)
+  const [limits, setLimits] = useState<Record<string, string>>({})
+  const external =
+    config?.providers
+      .filter((v) => v.enabled && !v.local)
+      .flatMap((v) => v.profiles.map((m) => ({ provider: v.id, name: v.name, model: m.model }))) ?? []
+  const amount = (provider: string, model: string) =>
+    limits[provider + '|' + model] ??
+    String(config?.daily?.find((d) => d.provider === provider && d.model === model)?.limit ?? 0)
+  const counters = tasks.flatMap((job) => {
+    const task = work.tasks[job],
+      quota = work.quotas[job]
+    return task &&
+      quota &&
+      !tasks.some(
+        (k) =>
+          tasks.indexOf(k) < tasks.indexOf(job) &&
+          work.tasks[k]?.provider === task.provider &&
+          work.tasks[k]?.model === task.model,
+      )
+      ? [{ task, quota }]
+      : []
+  })
   const [limit, setLimit] = useState(policy.limit?.toString() ?? '')
   const url = 'projects/' + work.p.id + '/'
   const waiting = busy || sending
@@ -586,7 +610,7 @@ export function Models({ work, run, busy, reload }: Common) {
                     providers={config.providers}
                     save={save}
                     busy={waiting}
-                    limited={!!task && !task.local && work.calls >= work.models.limit}
+                    limited={!!task && !task.local && (work.quotas[job]?.remaining ?? 0) <= 0}
                     blocked={
                       !!task &&
                       policy.disabled.includes(
@@ -629,6 +653,55 @@ export function Models({ work, run, busy, reload }: Common) {
       <section className="panel stack">
         <h3>{msg('External calls')}</h3>
         {config && (
+          <label className="check">
+            <input type="checkbox" checked={daily} onChange={(e) => setDaily(e.target.checked)} />
+            {msg('Daily limits per model and project')}
+          </label>
+        )}
+        {config && daily && (
+          <form
+            className="stack quotas"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void save({
+                op: 'daily',
+                limits: external.map(({ provider, model }) => ({
+                  provider,
+                  model,
+                  limit: Number(amount(provider, model)),
+                })),
+              }).catch((e) => fail(e.message))
+            }}
+          >
+            <small>
+              {msg(
+                'Reset at 00:00 UTC. One batch counts as one attempt, including tests and failures. Unlisted models get zero.',
+              )}
+            </small>
+            {external.map(({ provider, name, model }) => (
+              <label className="quotaRow" key={provider + '|' + model}>
+                <span>
+                  {modelTitle(model)}
+                  <small>{name}</small>
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  max={1000000}
+                  required
+                  value={amount(provider, model)}
+                  onChange={(e) => setLimits({ ...limits, [provider + '|' + model]: e.target.value })}
+                />
+              </label>
+            ))}
+            <div>
+              <button className="btn" disabled={waiting}>
+                {msg('Save daily limits')}
+              </button>
+            </div>
+          </form>
+        )}
+        {config && !daily && (
           <form
             onSubmit={(e) => {
               e.preventDefault()
@@ -670,7 +743,7 @@ export function Models({ work, run, busy, reload }: Common) {
         >
           <div className="limitForm">
             <label>
-              {msg('Project limit')}{' '}
+              {work.dailyLimits ? msg('Optional lifetime cap for this project') : msg('Project limit')}{' '}
               <input
                 type="number"
                 value={limit}
@@ -685,10 +758,37 @@ export function Models({ work, run, busy, reload }: Common) {
             </button>
           </div>
         </form>
-        <small>
-          {msg('Used')} {work.calls} {msg('of')} {work.models.limit}{' '}
-          {msg('over the project lifetime. Every attempt counts, including tests and errors.')}{' '}
-        </small>
+        {counters.some((c) => c.quota.reset) ? (
+          <div className="stack">
+            {counters.map(({ task, quota }) => (
+              <div className="dailyUsage" key={task.model + task.provider}>
+                <div className="spread wrap">
+                  <b>{modelTitle(task.model)}</b>
+                  <span>
+                    {msg('Remaining')} {quota.remaining} / {quota.limit}
+                  </span>
+                </div>
+                <progress max={quota.limit || 1} value={quota.used} />
+                <small>
+                  {msg('Used')} {quota.used} · {msg('Next reset')} {when(quota.reset!)}{' '}
+                  {msg('in your time zone')}
+                </small>
+              </div>
+            ))}
+            {counters[0].quota.lifetime !== null && (
+              <small>
+                {msg('Lifetime cap')} · {work.calls} / {counters[0].quota.lifetime}
+              </small>
+            )}
+          </div>
+        ) : work.dailyLimits ? (
+          <small>{msg('Assign an external model to see its daily counter.')}</small>
+        ) : (
+          <small>
+            {msg('Used')} {work.calls} {msg('of')} {work.models.limit}{' '}
+            {msg('over the project lifetime. Every attempt counts, including tests and errors.')}{' '}
+          </small>
+        )}
         {policy.disabled.length > 0 && (
           <div className="spread wrap">
             <small>
