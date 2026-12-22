@@ -8,10 +8,10 @@
 
 ## Первый запуск с GitHub
 
-Установите Git и Docker с Compose. Эта инструкция относится к ветке с локальным редактором.
+Установите Git и Docker с Compose.
 
 ```sh
-git clone --branch codex/local-studio https://github.com/mikhailtsai/baag.git
+git clone https://github.com/mikhailtsai/baag.git
 cd baag
 docker compose up -d --build --wait
 docker compose ps

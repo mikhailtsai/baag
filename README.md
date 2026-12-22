@@ -11,7 +11,7 @@ BAAG is a local, open-source specification editor. Describe a business as connec
 Install Git and Docker with Compose. Run the following commands from a terminal.
 
 ```sh
-git clone --branch codex/local-studio https://github.com/mikhailtsai/baag.git
+git clone https://github.com/mikhailtsai/baag.git
 cd baag
 docker compose up -d --build --wait
 ```

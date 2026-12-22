@@ -10,10 +10,10 @@ BAAG — проект открытой платформы, где владеле
 
 ## Запуск на своём компьютере
 
-Нужны Git и Docker с Compose. Команды ниже берут ветку локальной реализации. На компьютере не нужны Node.js, Python, учётная запись облака BAAG или платные ключи.
+Нужны Git и Docker с Compose. На компьютере не нужны Node.js, Python, учётная запись облака BAAG или платные ключи.
 
 ```sh
-git clone --branch codex/local-studio https://github.com/mikhailtsai/baag.git
+git clone https://github.com/mikhailtsai/baag.git
 cd baag
 docker compose up -d --build --wait
 ```
