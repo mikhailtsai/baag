@@ -1,4 +1,19 @@
 export default {
+  'Planner unavailable. Specifications and history are still available.':
+    'Планировщик недоступен. Можно работать со спецификацией и историей.',
+  'Plan review unavailable. Preview is available. No new tasks can start.':
+    'Проверка плана недоступна. План можно изучить. Начало новых задач приостановлено.',
+  'Plan rejected. The release, tasks or checks do not match.':
+    'План отклонён. Есть расхождения с релизом, задачами или проверками.',
+  'Release or scope changed': 'Изменился релиз или состав поручения',
+  'Area or build coverage changed': 'Изменился состав областей или сборки',
+  'Invalid task dependencies': 'Некорректные зависимости задач',
+  'Missing or unexpected removals': 'Не совпадает список удалений',
+  'Test coverage changed': 'Изменилось покрытие проверками',
+  'Plan fingerprint changed': 'Изменился отпечаток плана',
+  'Checked against release': 'Сверено с релизом',
+  'Covered requirements': 'Требований в плане',
+  Removals: 'Удалений',
   'Shared resources': 'Общие ресурсы',
   'Optional exclusive resources for this project. Enter up to eight names separated by commas. Never enter credentials.':
     'Монопольные ресурсы проекта. До восьми имён через запятую. Не вводите ключи и пароли.',

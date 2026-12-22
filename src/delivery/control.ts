@@ -1,3 +1,4 @@
+import { planningMode, reviewPlan, requireReview } from './review.ts'
 import { occupied } from './resources.ts'
 import { releaseStarts, usage } from './usage.ts'
 import { transition } from '../lifecycle.ts'
@@ -49,6 +50,7 @@ export function saveRun(store: Store, pid: string, r: Run, now: number) {
   store.run('UPDATE delivery_runs SET body=? WHERE project=? AND id=?', JSON.stringify(r), pid, r.id)
 }
 export function preview(store: Store, p: Project) {
+  if (planningMode() === 'off') return
   const prior = store.get<{ release: number }>(
     "SELECT release FROM delivery_runs WHERE project=? AND release<? AND json_extract(body,'$.state')='verified' ORDER BY release DESC LIMIT 1",
     p.id,
@@ -118,6 +120,7 @@ export function control(store: Store, p: Project, a: Agent, op: Control, now: nu
   if (op.op === 'launch') {
     ensure(p.releases.length > (p.importedThrough ?? 0), 'Нужен собственный релиз этой установки', 409)
     const plan = preview(store, p)
+    const reviewed = requireReview(p, plan)
     ensure(
       plan && plan.id === op.plan && (!run || run.plan.release !== plan.release),
       'Обновите план',
@@ -136,6 +139,7 @@ export function control(store: Store, p: Project, a: Agent, op: Control, now: nu
       started: now,
       changed: now,
       engine: op.engine,
+      reviewedPlan: reviewed.plan,
       plan,
       revision: 1,
       assigned: op.assigned,
@@ -204,6 +208,7 @@ export function control(store: Store, p: Project, a: Agent, op: Control, now: nu
       409,
     )
     ensure(!run.jobs.some((j) => j.question), 'Сначала уточните требование в новой версии', 409)
+    requireReview(p, run.plan, run.reviewedPlan)
     const assigned = op.assigned ?? run.assigned
     confirmFleet(assigned, pool, run.engine)
     if (op.maxStarts !== undefined) {
@@ -301,6 +306,8 @@ export function status(store: Store, p: Project, owner: boolean, now: number) {
   )
   return {
     now,
+    candidate: p.releases.at(-1)?.candidate,
+    planReview: reviewPlan(p, plan, run?.reviewedPlan),
     site: siteStatus(store, p, now, run),
     usage: usage(store, p.id, now),
     plan,

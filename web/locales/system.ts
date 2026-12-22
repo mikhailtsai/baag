@@ -4,6 +4,9 @@ import { locale } from '../i18n.ts'
 // messages. Project titles, author text and discussion bodies are never keys.
 const english = new Map(
   Object.entries({
+    'Планировщик недоступен': 'Planner unavailable',
+    'Проверка плана недоступна': 'Plan review unavailable',
+    'План не прошёл проверку': 'Plan rejected',
     'Недостаточно резерва на поставку и восстановление':
       'Insufficient time, capacity or budget for installation and recovery',
     'Резерв истёк': 'The reservation expired',

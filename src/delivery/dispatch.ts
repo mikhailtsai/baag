@@ -69,6 +69,7 @@ export type Job = {
 export type Run = {
   id: string
   plan: Plan
+  reviewedPlan?: string
   engine: Engine
   jobs: Job[]
   state: 'running' | 'paused' | 'cancelled' | 'verified' | 'superseded'

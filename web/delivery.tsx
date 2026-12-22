@@ -31,6 +31,15 @@ const labels: Record<Harness, string> = {
   browser: msg('Browser check'),
 }
 const terms: Record<string, Message> = {
+  plannerUnavailable: 'Planner unavailable. Specifications and history are still available.',
+  reviewUnavailable: 'Plan review unavailable. Preview is available. No new tasks can start.',
+  rejected: 'Plan rejected. The release, tasks or checks do not match.',
+  source: 'Release or scope changed',
+  scope: 'Area or build coverage changed',
+  dependencies: 'Invalid task dependencies',
+  removals: 'Missing or unexpected removals',
+  criteria: 'Test coverage changed',
+  fingerprint: 'Plan fingerprint changed',
   install: 'Install locally',
   rollback: 'Roll back installation',
   observe: 'Recheck installation',
@@ -611,7 +620,8 @@ function Uncovered({ p, plan }: { p: Workspace['p']; plan: NonNullable<Status['p
   )
 }
 function Installation({ data, work, ask }: { data: Status; work: Workspace; ask: Ask }) {
-  const { site, plan } = data
+  const { site } = data
+  const latestRelease = work.p.releases.length
   const { state, current, proposal, previous, revision } = site
   const [machine, choose] = useState('')
   const owner = work.role === 'owner'
@@ -667,7 +677,7 @@ function Installation({ data, work, ask }: { data: Status; work: Workspace; ask:
       </div>
       <div className="spread">
         <span>
-          {msg('Latest specification')} · R{plan?.release}
+          {msg('Latest specification')} · R{latestRelease}
         </span>
         {current && (
           <strong>
@@ -681,7 +691,7 @@ function Installation({ data, work, ask }: { data: Status; work: Workspace; ask:
         </small>
       )}
       {site.reason && <small className="notice warning">{title(site.reason)}</small>}
-      {current && current.release !== plan?.release && (
+      {current && current.release !== latestRelease && (
         <p>{msg('The live package differs from the approved specification.')}</p>
       )}
       {ready && current && (current.interactive || owner) && (
@@ -811,7 +821,7 @@ function Order({ data, work, ask }: { data: Status; work: Workspace; ask: Ask })
         ))
   const imported = plan.release <= (work.p.importedThrough ?? 0)
   const capped = imported || !plan.checks.length || plan.checks.length > 128
-  const configure = owner && (!run || run.state === 'paused')
+  const configure = owner && data.planReview.state === 'checked' && (!run || run.state === 'paused')
   const active = run && (run.state === 'running' || run.state === 'paused')
   const scope = plan.tasks.length - 2
   const [width, size] = useState(1280)
@@ -976,6 +986,12 @@ function Order({ data, work, ask }: { data: Status; work: Workspace; ask: Ask })
             {msg('Cross-area links')} · {plan.cross.length}
           </small>
         </div>
+        {data.planReview.state === 'checked' && (
+          <small>
+            {msg('Checked against release')} · {msg('Covered requirements')} {data.planReview.covered} ·{' '}
+            {msg('Removals')} {data.planReview.removals} · {msg('Test cases')} {data.planReview.checks}
+          </small>
+        )}
         {plan.tasks.map((t, i) => {
           const j = jobs?.[i]
           const h = t.phase === 'verify' ? 'browser' : engine
@@ -1225,12 +1241,12 @@ export default function Delivery({
       if (current !== request.current) return
       // An owner may have published in another session. Only fetch the full
       // snapshot on a version change, never on ordinary runner heartbeats.
-      if (onSnapshot && next.plan && next.plan.candidate !== latest) {
+      if (onSnapshot && next.candidate !== latest) {
         const refreshed = await workspace(base)
         if (current !== request.current) return
         ask(undefined)
         onSnapshot(refreshed)
-        if (refreshed.p.releases.at(-1)?.candidate !== next.plan.candidate) return
+        if (refreshed.p.releases.at(-1)?.candidate !== next.candidate) return
       }
       update(next)
       problem('')
@@ -1263,9 +1279,19 @@ export default function Delivery({
           {error}
         </p>
       )}
-      {data && (onlyRunners || data.plan?.candidate === latest) && (
+      {data && (onlyRunners || data.candidate === latest) && (
         <>
-          {onlyRunners ? null : !data.plan ? (
+          {!onlyRunners &&
+            data.planReview.state !== 'noRelease' &&
+            data.planReview.state !== 'checked' && (
+              <p role="status" className="notice warning">
+                {title(data.planReview.state)}{' '}
+                {data.planReview.state === 'rejected' && title(data.planReview.issue)}
+              </p>
+            )}
+          {onlyRunners ? null : !data.plan && data.candidate ? (
+            <Installation data={data} work={work} ask={ask} />
+          ) : !data.plan ? (
             <section className="callout stack">
               <h2>{msg('No release yet')}</h2>
               <p>

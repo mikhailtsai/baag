@@ -27,6 +27,12 @@ The **Implementation** page also offers personal bookings when the installed rel
 
 The target holds one active copy per project. Replacing it reserves a possible recovery check in advance. The log shows the last 20 target events. The MCP tool `delivery` reports `localInstallation`, optional `usage` and separate `production` status. External production remains unknown.
 
+## Planning and review
+
+`BAAG_PLANNING` controls local planning on the server. Set it in the environment or Compose `.env` and restart the service. The default `local` runs a fixed planner and a separate, read-only structural review in the same process. The reviewer checks area membership, dependencies, removals, cross-area links, allowed task fields, browser expectations and the plan fingerprint against the release. It makes no semantic judgment about business requirements. The owner must still authorize the work.
+
+`preview` shows the plan with review unavailable. `off` disables planning as well. Both withhold new assignments and starts, including previously offered work. Already started attempts can finish and release their resources. The specification, history and existing installation remain accessible. To stop a particular work order use the project pause or cancellation controls. MCP exposes the reason in `delivery.planReview`.
+
 ## Runner capacity and allowance
 
 One machine identity occupies one slot across the installation. To reserve shared resources within a project, start the runner with `BAAG_RUNNER_RESOURCES=browser-profile,gpu` before the pairing command. Up to eight distinct names are allowed. All named resources travel with that runner's slot. Use the same spelling on every participating machine. A quarantine retains the slot and its names until cleanup. Separate projects do not share named locks. The operator must map names to real resources. Never put credentials in a resource name.

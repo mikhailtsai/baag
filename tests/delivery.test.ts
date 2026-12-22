@@ -688,3 +688,72 @@ test('AC27 and AC50 shared named capacity is all or nothing across machines and 
   assert.equal(b.poll().status, 'offer')
   assert.equal(f.store.all('select * from resource_slots').length, 2)
 })
+
+test('AC49 planner and reviewer outages are distinct and withhold both offers and unstarted work', (t) => {
+  const old = process.env.BAAG_PLANNING
+  const f = fixture()
+  t.after(() => {
+    if (old === undefined) delete process.env.BAAG_PLANNING
+    else process.env.BAAG_PLANNING = old
+    f.store.db.close()
+  })
+  const w = f.worker()
+  const plan = f.state().plan!
+  const launch = {
+    op: 'launch',
+    engine: 'local',
+    assigned: [w.id],
+    plan: plan.id,
+    maxStarts: plan.tasks.length,
+    consent: true,
+  } as const
+  const tryLaunch = () => f.act({ ...launch, assigned: [...launch.assigned] })
+  process.env.BAAG_PLANNING = 'off'
+  assert.equal(f.state().planReview.state, 'plannerUnavailable')
+  assert.equal(f.state().plan, undefined)
+  assert.throws(tryLaunch, /Планировщик недоступен/)
+  assert.equal(w.poll().status, 'idle')
+  assert.equal(f.store.read(f.p.id).releases.length, 1)
+  process.env.BAAG_PLANNING = 'preview'
+  assert.equal(f.state().plan!.id, plan.id)
+  assert.equal(f.state().planReview.state, 'reviewUnavailable')
+  assert.throws(tryLaunch, /Проверка плана недоступна/)
+  assert.equal(f.state().run, undefined)
+  assert.equal(w.poll().status, 'idle')
+  process.env.BAAG_PLANNING = 'local'
+  tryLaunch()
+  const lease = w.poll().lease!
+  process.env.BAAG_PLANNING = 'preview'
+  assert.equal(w.poll().status, 'idle')
+  assert.throws(() => w.send({ op: 'start', lease }), /Проверка плана недоступна/)
+  assert.equal(f.state().jobs![0].attempts, 0)
+  process.env.BAAG_PLANNING = 'local'
+  assert.equal(w.send({ op: 'start', lease }).status, 'active')
+  process.env.BAAG_PLANNING = 'off'
+  assert.equal(w.send({ op: 'finish', lease, clean: true, output: 'ok' }).status, 'received')
+  assert.equal(w.poll().status, 'idle')
+  process.env.BAAG_PLANNING = 'local'
+  assert.equal(w.poll().status, 'offer')
+})
+
+test('AC21 changes to removed scope, cross-area links, cases or added task rights prevent assignment', (t) => {
+  const f = fixture()
+  t.after(() => f.store.db.close())
+  const w = f.worker()
+  f.start([w.id])
+  const original = readRun(f.store, f.p.id)!
+  const corrupt = (edit: (plan: typeof original.plan) => void, issue: string) => {
+    const copy = structuredClone(original)
+    edit(copy.plan)
+    f.store.run('UPDATE delivery_runs SET body=? WHERE id=?', JSON.stringify(copy), copy.id)
+    assert.deepEqual(f.state().planReview, { state: 'rejected', issue })
+    assert.equal(w.poll().status, 'idle')
+    assert.equal(f.store.get('SELECT lease FROM runner_slots'), undefined)
+  }
+  corrupt((p) => p.removed.push({ id: 'extra', title: 'Extra', kind: 'removed' }), 'removals')
+  corrupt((p) => p.cross.push({ from: 'unknown', type: 'ref', to: 'refund' }), 'scope')
+  corrupt((p) => (p.checks[0].expected = 'unreviewed'), 'criteria')
+  corrupt((p) => Object.assign(p.tasks[0], { permission: 'extra' }), 'scope')
+  corrupt((p) => p.tasks[0].requires.push('build'), 'dependencies')
+  corrupt((p) => (p.id = uid()), 'source')
+})

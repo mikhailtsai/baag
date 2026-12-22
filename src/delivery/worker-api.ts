@@ -1,5 +1,6 @@
 import { occupied, reserveMachine } from './resources.ts'
 import { reserveStarts, debit } from './usage.ts'
+import { reviewPlan, requireReview } from './review.ts'
 import { observe } from './installation.ts'
 import { executableRules } from '../runner/site.ts'
 import { createPublicKey, verify } from 'node:crypto'
@@ -198,6 +199,7 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
     if (c.op === 'poll') {
       if (!run || run.state !== 'running' || r.phase !== 'ready' || !run.assigned.includes(r.id))
         return { status: 'idle' }
+      if (reviewPlan(p, run.plan, run.reviewedPlan).state !== 'checked') return { status: 'idle' }
       const existing = run.jobs.find((j) => j.lease?.runner === r.id)?.lease
       if (existing)
         return {
@@ -236,6 +238,7 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
     if (c.op === 'start' || c.op === 'renew') {
       if (c.op === 'start') {
         if (l.started === undefined) {
+          requireReview(p, run.plan, run.reviewedPlan)
           debit(store, pid, l.id, now)
           log(store, pid, now, r.name, 'start', job.id)
         }

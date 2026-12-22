@@ -69,7 +69,24 @@ export async function deliveryBrowser(browser: Browser) {
       await row.getByRole('button', { name: 'Stop new tasks' }).waitFor()
       assert.equal((await w.poll()).status, 'idle')
     }
+    const priorMode = process.env.BAAG_PLANNING
+    try {
+      for (const [mode, reason] of [
+        ['off', 'Planner unavailable.'],
+        ['preview', 'Plan review unavailable.'],
+      ]) {
+        process.env.BAAG_PLANNING = mode
+        await click('Refresh')
+        await page.locator('.delivery').getByText(reason, { exact: false }).waitFor()
+        assert.equal(await page.getByRole('button', { name: 'Start work' }).count(), 0)
+        assert.equal(await page.getByLabel('Build with').count(), mode === 'off' ? 0 : 1)
+      }
+    } finally {
+      if (priorMode === undefined) delete process.env.BAAG_PLANNING
+      else process.env.BAAG_PLANNING = priorMode
+    }
     await click('Refresh')
+    await page.getByText('Checked against release', { exact: false }).waitFor()
     await page.getByLabel('Build with').selectOption('local')
     await click('Start work')
     await confirm('Start work')
@@ -227,6 +244,27 @@ export async function deliveryBrowser(browser: Browser) {
       const result = await client.callTool({ name: 'delivery', arguments: { offset: 2, limit: 2 } })
       assert.ok(!result.isError)
       const report = JSON.parse((result.content as { text: string }[])[0].text)
+      assert.equal(report.planReview.state, 'checked')
+      assert.equal(report.planReview.covered, 360)
+      assert.equal(report.planReview.checks, 19)
+      const priorMode = process.env.BAAG_PLANNING
+      try {
+        process.env.BAAG_PLANNING = 'preview'
+        const limited = await client.callTool({ name: 'delivery', arguments: {} })
+        const state = JSON.parse((limited.content as { text: string }[])[0].text)
+        assert.equal(state.planReview.state, 'reviewUnavailable')
+        assert.equal(state.tasks.total, 12)
+        process.env.BAAG_PLANNING = 'off'
+        const offline = await client.callTool({ name: 'delivery', arguments: {} })
+        const standby = JSON.parse((offline.content as { text: string }[])[0].text)
+        assert.equal(standby.planReview.state, 'plannerUnavailable')
+        assert.equal(standby.tasks, undefined)
+        assert.equal(standby.release, 1)
+        assert.equal(standby.localInstallation.state, 'empty')
+      } finally {
+        if (priorMode === undefined) delete process.env.BAAG_PLANNING
+        else process.env.BAAG_PLANNING = priorMode
+      }
       assert.equal(report.checks.total, 19)
       assert.equal(report.uncovered.total, 66)
       assert.equal(report.uncovered.items.length, 2)
