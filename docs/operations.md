@@ -4,6 +4,8 @@
 
 Use a trusted operator account. These examples use the loopback setup. See [private HTTPS hosting](self-hosted.md) for access across machines and an optional product origin. The installation administrator owns provider settings. A project owner controls releases, work orders, runner access, the local target and project retirement. A machine operator can read the database and its secrets. Restrict that role accordingly.
 
+The optional [application server](product-service.md) has a separate database and control socket. Include it in your [backup and restore procedure](product-service.md#back-up-and-recover). Removing a local installation or rolling it back does not replace the deployed server. Restore a matching pair of snapshots before restarting automation.
+
 For a single approval from specification release through verified publication, set up [automatic delivery](automatic-delivery.md) first. The following steps describe the default manual mode. Account recovery revokes that owner’s automatic permissions and pauses outstanding automated builds. Check pending external requests and existing publications independently.
 
 ## From a change to a working local copy

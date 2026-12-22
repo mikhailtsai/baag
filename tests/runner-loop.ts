@@ -31,7 +31,7 @@ const graph = profile
       ...readArtifact('spec/approved/R3.json').graph,
       ...JSON.parse(readFileSync('spec/proposals/local-profile.json', 'utf8')).items,
       ...(selfHosted
-        ? ['self-hosted', 'automatic-delivery'].flatMap(
+        ? ['self-hosted', 'automatic-delivery', 'product-service'].flatMap(
             (name) => JSON.parse(readFileSync('spec/proposals/' + name + '.json', 'utf8')).items,
           )
         : []),
@@ -75,7 +75,7 @@ try {
   const { plan, runners } = state()
   assert.ok(plan)
   if (profile) {
-    assert.equal(plan.checks.length, selfHosted ? 65 : 39)
+    assert.equal(plan.checks.length, selfHosted ? 77 : 39)
     assert.equal(plan.tasks.length, 12)
   }
   console.log('Tasks', plan.tasks.length, 'cases', plan.checks.length)

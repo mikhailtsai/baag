@@ -1,3 +1,6 @@
+import { activate, serviceTarget } from './service.ts'
+import { inspectApplication, sameShape } from '../product/contract.ts'
+import { serviceExample, servicePrompt } from './application.ts'
 import { deployGitlab, deployTarget } from './gitlab.ts'
 import { readRepository, applyChanges, repositoryPackage } from './repository.ts'
 import { files } from '../delivery/repository.ts'
@@ -127,6 +130,11 @@ export async function probe(harness: Harness) {
   const cwd = await mkdtemp(join(tmpdir(), 'baag-probe-'))
   try {
     if (harness === 'devops') {
+      if (process.env.BAAG_PRODUCT_SOCKET) {
+        if (process.env.BAAG_DEPLOY_CONFIG) throw Error('Choose only one deployment target')
+        await serviceTarget()
+        return 'BAAG service 1'
+      }
       deployTarget()
       return 'GitLab Files API v4 · BAAG 1'
     }
@@ -157,15 +165,17 @@ export async function probe(harness: Harness) {
       const checks = [
         { item: 'a', title: 'Demo', label: 'Click', expected: 'Done', source: 'a', key: 'case-1' },
       ]
-      const html = example({ phase: 'build', name: 'Probe', lang: 'en', checks, briefs: [], removed: [] })
+      const html = JSON.stringify(
+        serviceExample({ phase: 'build', name: 'Probe', lang: 'en', checks, briefs: [], removed: [] }),
+      )
       const result = await execute(
         'docker',
         sandbox('baag-probe-' + randomUUID(), image),
         cwd,
-        JSON.stringify({ phase: 'verify', checks, html }),
+        JSON.stringify({ phase: 'verify', checks, html, service: true }),
         signal,
       )
-      if (JSON.parse(result).checks?.[0]?.observed !== 'Done') throw Error('Browser probe failed')
+      if (JSON.parse(result).service?.[0]?.result !== 'Done') throw Error('Browser probe failed')
       return image
     }
     const version = await execute(harness, ['--version'], cwd, '', signal)
@@ -198,7 +208,12 @@ export async function perform(
     signal.throwIfAborted()
     if (input.phase === 'deploy') {
       if (harness !== 'devops') throw Error('Different runner required')
-      Object.assign(result, await deployGitlab(input, signal))
+      Object.assign(
+        result,
+        'service' in input
+          ? await activate(input.target, input.bundle, signal)
+          : await deployGitlab(input, signal),
+      )
     } else if (input.phase === 'verify') {
       if (harness !== 'browser' || !version.startsWith('sha256:')) throw Error('Wrong runner')
       browserRunning = true
@@ -209,6 +224,23 @@ export async function perform(
         result.failure = 'test'
         result.finding = report.finding
       } else result.output = report
+    } else if (input.phase === 'build' && input.service) {
+      if (input.repository || harness === 'browser' || harness === 'devops')
+        throw Error('Different runner required')
+      const raw =
+        harness === 'local'
+          ? JSON.stringify(serviceExample(input))
+          : await execute(harness, argumentsFor(harness, model), cwd, servicePrompt(input), signal)
+      if (toolSecretIn(raw)) return { failure: 'sensitive', clean: true }
+      let app
+      try {
+        app = inspectApplication(raw, input.checks)
+      } catch {
+        return { failure: 'invalid', clean: true }
+      }
+      if (input.service.previous && !sameShape(JSON.parse(input.service.previous).initial, app.initial))
+        return { failure: 'schemaConflict', clean: true }
+      result.output = app
     } else if (input.phase === 'build' && input.repository) {
       const scope = input.repository
       const { contents } = readRepository(scope.source)

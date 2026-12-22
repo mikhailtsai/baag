@@ -1,4 +1,29 @@
 export default {
+  'No recent confirmation from the product. Check the application server and its DevOps runner.':
+    'Нет свежего подтверждения от продукта. Проверьте сервер приложения и его DevOps-раннер.',
+  'Update and pair the build and browser runners with application support.':
+    'Обновите и подключите раннеры разработки и проверки с поддержкой серверных приложений.',
+  'Application server': 'Сервер приложения',
+  'This update would remove a field or change its type. Preserve existing data fields in the next release.':
+    'Обновление удаляет поле или меняет его тип. Сохраните прежние поля данных в следующем релизе.',
+  'The product version or installation changed. Compare the running version before deploying.':
+    'Версия продукта или установка изменилась. Перед деплоем сверьте работающую версию.',
+  'Server actions did not match the approved examples. Check the application logic.':
+    'Действия на сервере расходятся с утверждёнными примерами. Проверьте логику приложения.',
+  'This runs server logic with private per-browser storage. Up to three starts per task. Coding providers receive project contents and previous source and may charge your account.':
+    'Сервер выполнит логику приложения с отдельными данными каждого браузера. До трёх запусков на задачу. Провайдеры разработки получают материалы проекта и предыдущий код. Возможны расходы.',
+  'Progress is stored separately for each browser. Keep the product service and its database running.':
+    'Прогресс сохраняется отдельно для каждого браузера. Оставьте сервис продукта и базу данных запущенными.',
+  'Use a builder without a Git selection for a server application.':
+    'Для серверного приложения выберите сборщик без привязки к Git.',
+  'The app runs at its own address with a private SQLite database. Each visitor keeps their own progress in this browser.':
+    'Приложение получит отдельный адрес и базу SQLite. Каждый посетитель сохраняет свой прогресс в этом браузере.',
+  'Run the product separately from the studio. Keep the private control socket on the DevOps machine. The browser address below is for a local installation.':
+    'Запустите приложение отдельно от студии. Закрытый сокет управления оставьте на машине DevOps. Пример ниже рассчитан на локальную установку.',
+  'Set a dedicated HTTPS origin and a trusted certificate for the application server.':
+    'Для сервера приложения укажите отдельный адрес HTTPS и доверенный сертификат.',
+  'Install the latest browser verifier with npm run runner:browser and pair it before enabling delivery.':
+    'Соберите актуальный образ командой npm run runner:browser и подключите браузерный раннер до включения поставки.',
   'Last deployment. Current status unknown.': 'Последний деплой. Текущее состояние неизвестно.',
   'Set BAAG_RUNNER_INSTRUCTIONS on this machine for optional coding instructions. The owner and coding provider can read them. Never include secrets.':
     'В BAAG_RUNNER_INSTRUCTIONS на этой машине можно задать инструкции для разработки. Их увидят владелец и провайдер модели. Не указывайте секреты.',

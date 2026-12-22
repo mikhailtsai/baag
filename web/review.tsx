@@ -321,7 +321,10 @@ export function ReleaseDialog({
                   'Approval starts work and publishes verified files at the configured address. Coding providers may charge your account.',
                 )}
               </p>
-              <b>{proof.automation.origin}</b>
+              <b>
+                {proof.automation.kind === 'service' && msg('Application server') + ' · '}
+                {proof.automation.origin}
+              </b>
               {Object.values(proof.automation.roles).some((s) => s === 'offline' || s === 'missing') && (
                 <p>{msg('One or more runners are unavailable. The affected step will wait.')}</p>
               )}

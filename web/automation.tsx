@@ -16,6 +16,13 @@ const stages: Record<string, Message> = {
   stopped: 'Automation stopped',
 }
 const problems: Record<string, Message> = {
+  serviceUnavailable:
+    'No recent confirmation from the product. Check the application server and its DevOps runner.',
+  schemaConflict:
+    'This update would remove a field or change its type. Preserve existing data fields in the next release.',
+  serviceConflict:
+    'The product version or installation changed. Compare the running version before deploying.',
+  serviceCheck: 'Server actions did not match the approved examples. Check the application logic.',
   needBuilder: 'Waiting for an approved builder.',
   needBrowser: 'Waiting for an available browser.',
   needPublisher: 'Waiting for the selected DevOps runner.',
@@ -42,7 +49,8 @@ export function automationLabel(value: string) {
   const label = problems[value] ?? stages[value]
   return label ? msg(label) : undefined
 }
-function targetLabel(t: NonNullable<Machine['target']>) {
+export function targetLabel(t: NonNullable<Machine['target']>) {
+  if ('service' in t) return msg('Application server') + ' · ' + t.origin + ' · ' + t.service
   return t.host + ' · #' + t.project + ' · ' + t.branch + ' → ' + t.origin
 }
 export function Automation({
@@ -74,12 +82,17 @@ export function Automation({
     target === 'studio' && a.builtIn
       ? { kind: 'studio', origin: a.builtIn }
       : publisher?.target
-        ? { kind: 'gitlab', runner: publisher.id, target: publisher.target }
+        ? 'service' in publisher.target
+          ? { kind: 'service', runner: publisher.id, target: publisher.target }
+          : { kind: 'gitlab', runner: publisher.id, target: publisher.target }
         : undefined
   const compatible = builds.filter(
     (r) => r.harness === selected?.harness && r.source === selected?.source && r.id !== builder,
   )
   const backups = [...compatible, ...browsers.filter((r) => r.id !== browser)]
+  const outdated =
+    destination?.kind === 'service' &&
+    [selected, tester, ...backups.filter((r) => extras.includes(r.id))].some((r) => r && !r.app)
   const roles = [
     { icon: Box, name: msg('Development'), key: 'build', detail: a.settings?.builders },
     { icon: Monitor, name: msg('Browser tests'), key: 'verify', detail: a.settings?.browsers },
@@ -87,7 +100,10 @@ export function Automation({
       icon: CloudUpload,
       name: msg('Deployment'),
       key: 'deploy',
-      detail: a.settings?.destination.kind === 'gitlab' ? [a.settings.destination.runner] : undefined,
+      detail:
+        a.settings && a.settings.destination.kind !== 'studio'
+          ? [a.settings.destination.runner]
+          : undefined,
     },
   ] as const
   const describe = (r: Machine) =>
@@ -133,9 +149,13 @@ export function Automation({
             .join('\n'),
         settings.instructions,
         destination.kind === 'studio' ? destination.origin : targetLabel(destination.target),
-        msg(
-          'Visitors can read every published file. Up to three starts per task. Coding providers can receive project content and charge your account.',
-        ),
+        destination.kind === 'service'
+          ? msg(
+              'This runs server logic with private per-browser storage. Up to three starts per task. Coding providers receive project contents and previous source and may charge your account.',
+            )
+          : msg(
+              'Visitors can read every published file. Up to three starts per task. Coding providers can receive project content and charge your account.',
+            ),
       ]
         .filter(Boolean)
         .join('\n\n'),
@@ -168,6 +188,14 @@ export function Automation({
         <p className="notice warning">
           {msg(
             'The local builder publishes a demonstration of the examples in your specification. Choose Pi or Claude Code to generate an implementation.',
+          )}
+        </p>
+      )}
+      {a.kind === 'service' && (
+        <p>
+          {msg('Application server')} ·{' '}
+          {msg(
+            'Progress is stored separately for each browser. Keep the product service and its database running.',
           )}
         </p>
       )}
@@ -379,7 +407,8 @@ export function Automation({
                 {a.builtIn && <option value="studio">{a.builtIn}</option>}
                 {publishers.map((r) => (
                   <option key={r.id} value={r.id}>
-                    {r.name} · {r.target!.origin}
+                    {r.name} · {'service' in r.target! ? msg('Application server') : 'GitLab'} ·{' '}
+                    {r.target!.origin}
                   </option>
                 ))}
               </select>
@@ -390,9 +419,26 @@ export function Automation({
               </p>
             )}
             {publisher?.target && <small>{targetLabel(publisher.target)}</small>}
+            {destination?.kind === 'service' && (
+              <p className="notice deliveryNotice">
+                {selected?.repository
+                  ? msg('Use a builder without a Git selection for a server application.')
+                  : outdated
+                    ? msg('Update and pair the build and browser runners with application support.')
+                    : msg(
+                        'The app runs at its own address with a private SQLite database. Each visitor keeps their own progress in this browser.',
+                      )}
+              </p>
+            )}
             <button
               className="btn primary"
-              disabled={!selected || !tester || !destination}
+              disabled={
+                !selected ||
+                !tester ||
+                !destination ||
+                outdated ||
+                !!(selected.repository && destination.kind === 'service')
+              }
               onClick={approve}
             >
               {msg('Enable automatic delivery')}

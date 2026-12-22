@@ -15,3 +15,4 @@
 !spec/proposals/self-hosted.json
 !examples/gitlab-pages/publish.mjs
 !spec/proposals/automatic-delivery.json
+!spec/proposals/product-service.json

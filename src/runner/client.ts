@@ -1,7 +1,8 @@
+import { serviceTarget, readHealth } from './service.ts'
 import { deployTarget, checkDeployConfig } from './gitlab.ts'
 import { readRepository } from './repository.ts'
 import { equal } from '../graph.ts'
-import { studioOrigin } from '../origin.ts'
+import { studioOrigin, websiteOrigin } from '../origin.ts'
 import { generateKeyPairSync, randomInt, sign } from 'node:crypto'
 import { mkdir, readFile, writeFile, lstat, rm, link } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -151,7 +152,7 @@ export async function work(
 export async function main(args: string[], signal: AbortSignal) {
   const harness = profile.shape.harness.parse(args[0])
   if (args[1] === '--check') {
-    if (harness === 'devops') checkDeployConfig()
+    if (harness === 'devops' && !process.env.BAAG_PRODUCT_SOCKET) checkDeployConfig()
     console.log(harness, await probe(harness))
     return
   }
@@ -176,7 +177,10 @@ export async function main(args: string[], signal: AbortSignal) {
     machine,
     ...(repository ? { repository } : {}),
     version: await probe(harness),
-    ...(harness === 'devops' ? { target: deployTarget() } : {}),
+    ...(!repository && harness !== 'devops' ? { app: true } : {}),
+    ...(harness === 'devops'
+      ? { target: process.env.BAAG_PRODUCT_SOCKET ? await serviceTarget() : deployTarget() }
+      : {}),
     ...(model ? { model } : {}),
     ...((harness === 'pi' || harness === 'claude') && process.env.BAAG_RUNNER_INSTRUCTIONS
       ? { guidance: process.env.BAAG_RUNNER_INSTRUCTIONS }
@@ -189,6 +193,10 @@ export async function main(args: string[], signal: AbortSignal) {
         }
       : {}),
   })
+  if (worker.target && 'service' in worker.target) {
+    if (worker.target.projectId !== project) throw Error('Wrong project')
+    websiteOrigin(worker.target.origin, url)
+  }
   const path = join(dir, hash(JSON.stringify([url.origin, project, worker])) + '.json')
   const credentials = await stored(path, identity)
   const send = connect(url.origin, project, credentials)
@@ -207,7 +215,9 @@ export async function main(args: string[], signal: AbortSignal) {
   const request = await register()
   console.log('BAAG', url.origin, 'project', project, 'runner', name)
   console.log('Fingerprint', hash(credentials.key))
-  if (worker.target)
+  if (worker.target && 'service' in worker.target)
+    console.log('Product service', worker.target.origin, worker.target.service)
+  else if (worker.target)
     console.log(
       'GitLab',
       worker.target.host,
@@ -220,13 +230,23 @@ export async function main(args: string[], signal: AbortSignal) {
   if (request.status === 'pending') console.log('Pairing code', credentials.code)
   let checked = Date.now()
   let last = ''
+  let checkAt = 0
   while (!signal.aborted) {
     try {
       if (Date.now() - checked >= 6 * 60 * 60 * 1000) {
         if ((await probe(harness)) !== worker.version) throw new HttpFailure(412)
         checked = Date.now()
       }
-      const reply = await send({ op: 'poll', profile: worker })
+      const observation =
+        worker.target && 'service' in worker.target && Date.now() >= checkAt
+          ? await readHealth(worker.target)
+          : undefined
+      if (observation !== undefined) checkAt = Date.now() + 15000
+      const reply = await send({
+        op: 'poll',
+        profile: worker,
+        ...(observation !== undefined ? { observation } : {}),
+      })
       if (last !== reply.status) console.log(reply.status)
       last = reply.status
       if (reply.status === 'offer' && reply.lease && !signal.aborted)

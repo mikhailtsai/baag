@@ -1,0 +1,12 @@
+# Overlay for a dedicated product hostname. Set BAAG_PRODUCT_PORT as well.
+services:
+  product:
+    ports: !override
+      - "${BAAG_PRODUCT_BIND:?Set the product interface}:${BAAG_PRODUCT_PORT:-7420}:7420"
+    environment:
+      BAAG_PRODUCT_ORIGIN: "${BAAG_PRODUCT_ORIGIN:?Set the public HTTPS origin}"
+      BAAG_PRODUCT_CERT: /run/secrets/product.crt
+      BAAG_PRODUCT_KEY: /run/secrets/product.key
+    volumes:
+      - "${BAAG_PRODUCT_CERT:?Set the certificate path}:/run/secrets/product.crt:ro"
+      - "${BAAG_PRODUCT_KEY:?Set the key path}:/run/secrets/product.key:ro"

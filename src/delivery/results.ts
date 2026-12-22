@@ -1,3 +1,4 @@
+import { inspectApplication, sameShape } from '../product/contract.ts'
 import { inspectBundle } from './repository.ts'
 import { stableJson } from './plan.ts'
 import { z } from 'zod'
@@ -31,12 +32,31 @@ export function frame(store: Store, run: Run, width: 390 | 1280) {
   const { frames } = JSON.parse(output(store, run, 'verify'))
   return Buffer.from(frames[width === 390 ? 1 : 0], 'base64')
 }
-export function validateOutput(run: Run, job: Job, value: unknown) {
+export function priorApplication(db: Store, run: Run) {
+  if (!run.service?.base) return
+  const row = db.get<{ body: string }>(
+    'SELECT body FROM delivery_runs WHERE id=? AND project=?',
+    run.service.base,
+    run.service.target.projectId,
+  )
+  ensure(row, 'Нет подтверждённого результата', 409)
+  const previous = JSON.parse(row.body) as Run
+  ensure(
+    previous.service?.target.service === run.service.target.service,
+    'Пакет или критерии изменились',
+    409,
+  )
+  return artifact(db, previous)
+}
+export function validateOutput(run: Run, job: Job, value: unknown, store?: Store) {
   if (job.id === 'verify') {
     const build = run.jobs.find((j) => j.id === 'build')!
     const proof = z
       .object({
         digest: z.string(),
+        service: z
+          .array(z.object({ key: z.string(), revision: z.literal(1), result: z.string() }).strict())
+          .optional(),
         frames: z.array(z.string().min(8).max(200000).base64().startsWith('/9j/')).length(2).optional(),
         checks: z.array(z.object({ key: z.string(), observed: z.string() }).strict()),
       })
@@ -44,6 +64,12 @@ export function validateOutput(run: Run, job: Job, value: unknown) {
       .parse(value)
     ensure(
       proof.digest === build.result?.digest &&
+        (run.service
+          ? equal(
+              proof.service,
+              run.plan.checks.map((c) => ({ key: c.key, revision: 1, result: c.expected })),
+            )
+          : !proof.service) &&
         equal(
           proof.checks,
           run.plan.checks.map((c) => ({ key: c.key, observed: c.expected })),
@@ -52,6 +78,13 @@ export function validateOutput(run: Run, job: Job, value: unknown) {
       409,
     )
     return JSON.stringify(proof)
+  }
+  if (run.service && job.id === 'build') {
+    const app = inspectApplication(value, run.plan.checks)
+    const prior = store && priorApplication(store, run)
+    if (prior)
+      ensure(sameShape(JSON.parse(prior).initial, app.initial), 'Пакет или критерии изменились', 409)
+    return stableJson(app)
   }
   if (run.repository && job.id === 'build') {
     const bundle = inspectBundle(typeof value === 'string' ? JSON.parse(value) : value, run.repository)

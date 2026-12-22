@@ -19,7 +19,7 @@ import { occupied, reserveMachine } from './resources.ts'
 import { reserveStarts, debit, usage } from './usage.ts'
 import { siteStatus, switchSite, live } from './installation.ts'
 import { publicFiles, publishWebsite, websiteStatus } from './publication.ts'
-import type { AutomationSettings, Control, Command, Reply, PublishedBundle } from './protocol.ts'
+import type { AutomationSettings, Control, Command, Reply, Input } from './protocol.ts'
 import type { Engine } from './plan.ts'
 
 type Cycle = {
@@ -51,7 +51,7 @@ export function ownsCycle(db: Store, pid: string) {
 }
 function bound(db: Store, pid: string, config: AutomationSettings) {
   const d = config.destination
-  return d.kind === 'gitlab' || (db.website?.project === pid && db.website.origin === d.origin)
+  return d.kind !== 'studio' || (db.website?.project === pid && db.website.origin === d.origin)
 }
 function authorized(db: Store, pid: string, policy: Policy) {
   return !!db.get(
@@ -86,18 +86,39 @@ export function automationStatus(db: Store, pid: string, owner: boolean, now: nu
   const builtIn = db.website?.project === pid ? db.website.origin : undefined
   const web = d?.kind === 'studio' ? websiteStatus(db, pid, now) : undefined
   const recent = cycle?.observed && cycle.observed <= now && now - cycle.observed < 86400000
+  const probe =
+    d?.kind === 'service'
+      ? pool.find((r) => r.id === d.runner && r.phase !== 'revoked')?.serviceSeen
+      : undefined
+  const latest = probe && probe.at > (cycle?.observed ?? 0) ? probe : undefined
+  const matching =
+    latest?.result &&
+    'run' in latest.result &&
+    latest.result.run === cycle?.run &&
+    latest.result.digest === cycle?.digest &&
+    latest.result.release === cycle?.release
+  const fresh = (time?: number) => time !== undefined && time <= now && now - time < 90000
   const observed =
     cycle?.stage === 'live' &&
-    (d?.kind === 'gitlab'
-      ? !!recent
-      : web?.state === 'serving' && web.current?.run === cycle.run && web.revision === cycle.webRevision)
+    (d?.kind === 'service'
+      ? latest
+        ? !!matching && fresh(latest.at)
+        : fresh(cycle.observed)
+      : d?.kind === 'gitlab'
+        ? !!recent
+        : web?.state === 'serving' &&
+          web.current?.run === cycle.run &&
+          web.revision === cycle.webRevision)
+  if (cycle?.stage === 'live' && d?.kind === 'service' && !observed) {
+    cycle.reason = latest?.result && !matching ? 'serviceConflict' : 'serviceUnavailable'
+  }
   const runner = pool.find((r) => r.id === settings?.builders[0])
   const replacements =
     owner && settings && cycle?.reason && active(cycle) && !cycle.job?.lease
       ? [
           ...(cycle.stage === 'plan' || cycle.stage === 'build' ? settings.builders : []),
           ...(cycle.stage !== 'deploy' ? settings.browsers : []),
-          ...(cycle.stage === 'deploy' && d?.kind === 'gitlab' ? [d.runner] : []),
+          ...(cycle.stage === 'deploy' && d && d.kind !== 'studio' ? [d.runner] : []),
         ].flatMap((from) => {
           const prior = pool.find((r) => r.id === from)
           if (!prior || db.get('SELECT runner FROM runner_slots WHERE runner=?', from)) return []
@@ -107,6 +128,7 @@ export function automationStatus(db: Store, pid: string, owner: boolean, now: nu
                 r.id !== from &&
                 r.phase === 'ready' &&
                 r.harness === prior.harness &&
+                (d?.kind !== 'service' || r.harness === 'devops' || r.app) &&
                 equal(r.repository, prior.repository) &&
                 equal(r.target, prior.target) &&
                 !settings.builders.includes(r.id) &&
@@ -126,14 +148,14 @@ export function automationStatus(db: Store, pid: string, owner: boolean, now: nu
     enabled: !!settings,
     settings: owner ? settings : undefined,
     builtIn,
-    origin: d?.kind === 'gitlab' ? d.target.origin : d?.origin,
+    origin: d && d.kind !== 'studio' ? d.target.origin : d?.origin,
     engine: runner?.harness,
     kind: d?.kind,
     roles: {
       build: role(settings?.builders, 'builders'),
       verify: role(settings?.browsers, 'browsers'),
       deploy:
-        d?.kind === 'gitlab'
+        d && d.kind !== 'studio'
           ? role([d.runner], 'publishers')
           : builtIn && (!d || d.origin === builtIn)
             ? 'ready'
@@ -148,7 +170,7 @@ export function automationStatus(db: Store, pid: string, owner: boolean, now: nu
       retryAt: cycle.retryAt,
       attempts: cycle.job?.attempts,
       working: !!cycle.job?.lease,
-      observed: observed && web ? web.observed : cycle.observed,
+      observed: observed && matching ? latest?.at : observed && web ? web.observed : cycle.observed,
       digest: cycle.digest,
     },
   }
@@ -207,6 +229,7 @@ function replaceRunner(
       from !== to &&
       next.phase === 'ready' &&
       prior.harness === next.harness &&
+      (d.kind !== 'service' || next.harness === 'devops' || next.app) &&
       equal(prior.repository, next.repository) &&
       equal(prior.target, next.target) &&
       !s.builders.includes(to) &&
@@ -230,7 +253,7 @@ function replaceRunner(
     }
   } else {
     ensure(
-      c.stage === 'deploy' && d.kind === 'gitlab' && d.runner === from && equal(d.target, next.target),
+      c.stage === 'deploy' && d.kind !== 'studio' && d.runner === from && equal(d.target, next.target),
       'Состав исполнителей изменился',
       409,
     )
@@ -259,6 +282,10 @@ export function configure(
       first &&
         first.harness !== 'browser' &&
         first.harness !== 'devops' &&
+        (d.kind !== 'service' ||
+          (!first.repository &&
+            d.target.projectId === p.id &&
+            [...s.builders, ...s.browsers].every((id) => pool.some((r) => r.id === id && r.app)))) &&
         s.builders.every((id) =>
           pool.some(
             (r) =>
@@ -406,6 +433,7 @@ function advance(
       },
       now,
       s.instructions,
+      s.destination.kind === 'service' ? s.destination.target : undefined,
     ).id
     c.stage = 'build'
     return
@@ -564,7 +592,7 @@ export function maintainAutomation(db: Store, now: number) {
   }
 }
 
-// DevOps receives only the public tree. The credential and API calls stay on that machine.
+// Grant only the payload for this runner and destination. Never send application logic to Pages.
 export function deployWork(db: Store, p: Project, r: Runner, cmd: Command, now: number): Reply {
   const policy = read(db, p.id),
     c = policy.cycle,
@@ -576,7 +604,8 @@ export function deployWork(db: Store, p: Project, r: Runner, cmd: Command, now: 
     !c.digest ||
     !c.run ||
     c.release !== p.releases.length ||
-    d?.kind !== 'gitlab' ||
+    !d ||
+    d.kind === 'studio' ||
     d.runner !== r.id ||
     !equal(d.target, r.target) ||
     !authorized(db, p.id, policy)
@@ -639,14 +668,31 @@ export function deployWork(db: Store, p: Project, r: Runner, cmd: Command, now: 
     'Назначение недействительно',
     409,
   )
-  const bundle: PublishedBundle = {
-    format: 'baag-site-1',
-    run: c.run,
-    project: p.id,
-    release: c.release,
-    digest: c.digest,
-    files: publicFiles(installed),
-  }
+  const identity = { run: c.run, project: p.id, release: c.release, digest: c.digest }
+  ensure(
+    d.kind === 'service' ? equal(d.target, installed.run.service?.target) : !installed.run.service,
+    'Пакет или критерии изменились',
+    409,
+  )
+  const payload: Extract<Input, { phase: 'deploy' }> =
+    d.kind === 'service'
+      ? {
+          phase: 'deploy',
+          service: true,
+          target: d.target,
+          bundle: {
+            format: 'baag-service-1',
+            ...identity,
+            artifact: installed.html,
+            base: installed.run.service!.base,
+            checks: installed.run.plan.checks.map(({ key, expected }) => ({ key, expected })),
+          },
+        }
+      : {
+          phase: 'deploy',
+          target: d.target,
+          bundle: { format: 'baag-site-1', ...identity, files: publicFiles(installed) },
+        }
   if (cmd.op === 'start' || cmd.op === 'renew') {
     if (cmd.op === 'start') {
       ensure(
@@ -665,7 +711,7 @@ export function deployWork(db: Store, p: Project, r: Runner, cmd: Command, now: 
       status: 'active',
       lease: lease.id,
       expires: lease.expires,
-      input: cmd.op === 'start' ? { phase: 'deploy', target: d.target, bundle } : undefined,
+      input: cmd.op === 'start' ? payload : undefined,
     }
   }
   ensure(
@@ -689,7 +735,7 @@ export function deployWork(db: Store, p: Project, r: Runner, cmd: Command, now: 
       c.retryAt = now + (j.attempts === 1 ? 60000 : 300000)
   } else {
     ensure(
-      equal(cmd.output, { observed: hash(JSON.stringify(bundle)) }),
+      equal(cmd.output, { observed: hash(JSON.stringify(payload.bundle)) }),
       'Пакет или критерии изменились',
       409,
     )
@@ -699,13 +745,14 @@ export function deployWork(db: Store, p: Project, r: Runner, cmd: Command, now: 
     delete c.reason
   }
   db.run(
-    'INSERT INTO delivery_results VALUES(?,?,?,?,?,?,NULL)',
+    "INSERT INTO delivery_results VALUES(?,?,?,?,?,?,NULLIF(?,''))",
     lease.id,
     r.id,
     c.run,
     'deploy',
     hash(JSON.stringify(cmd)),
     receipt,
+    c.observed && d.kind === 'service' ? JSON.stringify({ digest: c.digest, at: c.observed }) : '',
   )
   log(db, p.id, now, r.name, c.reason ?? 'live', 'R' + c.release)
   save(db, p.id, policy)

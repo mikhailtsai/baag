@@ -20,9 +20,9 @@ import { deployGitlab } from '../src/runner/gitlab.ts'
 import { example } from '../src/runner/site.ts'
 import { assets } from '../src/delivery/publication.ts'
 import type { Profile } from '../src/delivery/dispatch.ts'
-import type { AutomationSettings, Command, Control, GitlabTarget } from '../src/delivery/protocol.ts'
+import type { AutomationSettings, Command, Control } from '../src/delivery/protocol.ts'
 
-function setup(file = ':memory:') {
+function setup(file = ':memory:', apps = false) {
   let db = new Store(file),
     now = Date.now()
   const a = { channel: 'web', role: 'owner', name: 'Owner', user: uid() } as const
@@ -35,7 +35,7 @@ function setup(file = ':memory:') {
   const act = (cmd: Control) => db.tx(() => control(db, p, a, cmd, now))
   const state = () => db.tx(() => status(db, p, true, now))
   const tick = (ms = 1) => maintainAutomation(db, (now += ms))
-  const worker = (kind: Profile['harness'], target?: GitlabTarget) => {
+  const worker = (kind: Profile['harness'], target?: Profile['target']) => {
     const cred = identity(),
       sign = signer(origin, pid, cred)
     const profile = {
@@ -43,6 +43,7 @@ function setup(file = ':memory:') {
       harness: kind,
       name: kind,
       version: '1',
+      ...(apps && kind !== 'devops' ? { app: true as const } : {}),
       ...(target ? { target } : {}),
     }
     const send = (cmd: Command) => receive(db, origin, sign(cmd, now), now)
@@ -149,6 +150,23 @@ function setup(file = ':memory:') {
     time: () => now,
   }
 }
+test('application delivery requires a matching project, actual destination and compatible runners', (t) => {
+  for (const compatible of [false, true]) {
+    const f = setup(':memory:', compatible)
+    t.after(() => f.db.db.close())
+    const target = { projectId: f.p.id, service: uid(), origin: 'http://127.0.0.1:7420' }
+    assert.throws(() => f.worker('devops', { ...target, projectId: uid() }))
+    assert.throws(() => f.worker('devops', { ...target, origin: 'https://other.project.test' }))
+    const dev = f.worker('devops', target)
+    const s = { ...f.settings, destination: { kind: 'service' as const, runner: dev.id, target } }
+    assert.throws(() =>
+      f.enable({ ...s, destination: { ...s.destination, target: { ...target, service: uid() } } }),
+    )
+    if (!compatible) assert.throws(() => f.enable(s))
+    else f.enable(s)
+    assert.equal(f.state().automation.enabled, compatible)
+  }
+})
 test('owner enables before R1, the job survives restarts, publishes only after two checks and reports live only after observation', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'cycle-')),
     f = setup(join(root, 'data.sqlite'))

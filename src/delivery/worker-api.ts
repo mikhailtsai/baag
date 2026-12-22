@@ -1,3 +1,4 @@
+import { websiteOrigin } from '../origin.ts'
 import { deployWork } from './automation.ts'
 import { occupied, reserveMachine } from './resources.ts'
 import { reserveStarts, debit } from './usage.ts'
@@ -27,7 +28,7 @@ import {
 } from './dispatch.ts'
 import { bytes, command, packet, type Reply, type Input } from './protocol.ts'
 
-import { output, validateOutput } from './results.ts'
+import { priorApplication, output, validateOutput } from './results.ts'
 export { artifact, frame } from './results.ts'
 
 function input(store: Store, p: Project, r: Run, j: Job): Input {
@@ -35,6 +36,7 @@ function input(store: Store, p: Project, r: Run, j: Job): Input {
   if (task.phase === 'verify')
     return {
       phase: 'verify',
+      ...(r.service ? { service: true } : {}),
       checks: r.plan.checks,
       html: output(store, r, 'build'),
       ...(r.repository ? { repository: true } : {}),
@@ -42,6 +44,7 @@ function input(store: Store, p: Project, r: Run, j: Job): Input {
   if (task.phase === 'build')
     return {
       phase: 'build',
+      ...(r.service ? { service: { previous: priorApplication(store, r) } } : {}),
       ...(r.instructions ? { instructions: r.instructions } : {}),
       ...(r.repository ? { repository: r.repository } : {}),
       name: r.plan.name,
@@ -133,9 +136,12 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
       409,
     )
     if (c.op === 'join' && !r) {
+      if (c.profile.target && 'service' in c.profile.target)
+        websiteOrigin(c.profile.target.origin, new URL(origin))
       ensure(
         (!c.profile.guidance || c.profile.harness === 'pi' || c.profile.harness === 'claude') &&
           (c.profile.harness === 'devops') === !!c.profile.target &&
+          (!c.profile.target || !('service' in c.profile.target) || c.profile.target.projectId === pid) &&
           (!['browser', 'devops'].includes(c.profile.harness) || !c.profile.repository),
         'Репозиторий не совпадает с поручением',
         409,
@@ -166,7 +172,7 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
     }
     ensure(r && r.phase !== 'revoked', 'Доступ отозван', 403)
     if (c.op === 'poll' || c.op === 'join') {
-      const { name, machine, harness, version, model, resources, repository, target, guidance } = r
+      const { name, machine, harness, version, model, resources, repository, target, guidance, app } = r
       ensure(
         equal(c.profile, {
           name,
@@ -175,6 +181,7 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
           version,
           ...(model ? { model } : {}),
           ...(guidance ? { guidance } : {}),
+          ...(app ? { app } : {}),
           ...(resources ? { resources } : {}),
           ...(target ? { target } : {}),
           ...(repository ? { repository } : {}),
@@ -212,7 +219,17 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
     const p = store.read(pid)
     const run = reconcile(store, p, now)
     r.seen = now
-    if (c.op === 'poll') r.probed = now
+    if (c.op === 'poll') {
+      r.probed = now
+      if (c.observation !== undefined) {
+        ensure(
+          r.harness === 'devops' && r.target && 'service' in r.target,
+          'Назначение недействительно',
+          409,
+        )
+        r.serviceSeen = { at: now, result: c.observation }
+      }
+    }
     saveRunner(store, pid, r)
     if (c.op === 'clean') {
       store.run('DELETE FROM runner_slots WHERE runner=? AND lease=? AND expires<=?', r.id, c.lease, now)
@@ -309,7 +326,9 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
     const question =
       !sensitive && c.clean && !c.failure ? questionFor(store, p, run, job, c.output) : undefined
     const value =
-      c.failure || !c.clean || sensitive || question ? undefined : validateOutput(run, job, c.output)
+      c.failure || !c.clean || sensitive || question
+        ? undefined
+        : validateOutput(run, job, c.output, store)
     if (value !== undefined) {
       job.result = {
         runner: r.id,

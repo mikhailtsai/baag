@@ -1,3 +1,4 @@
+import type { ServiceTarget, Observation } from '../product/contract.ts'
 import type { GitlabTarget } from './protocol.ts'
 import type { Manifest, Scope } from './repository.ts'
 import { uid, ensure } from '../graph.ts'
@@ -17,6 +18,9 @@ export const failures = [
   'interrupted',
   'sensitive',
   'clarification',
+  'schemaConflict',
+  'serviceConflict',
+  'serviceCheck',
   'gitlabAuth',
   'gitlabDenied',
   'gitlabRejected',
@@ -31,9 +35,10 @@ export type Profile = {
   harness: Harness
   machine: string
   repository?: Manifest
-  target?: GitlabTarget
+  target?: GitlabTarget | ServiceTarget
   version: string
   model?: string
+  app?: true
   guidance?: string
   resources?: string[]
 }
@@ -45,6 +50,7 @@ export type Runner = Profile & {
   codeHash?: string
   attempts: number
   session: string
+  serviceSeen?: { at: number; result: Observation }
   seen: number
   probed: number
   used: number
@@ -83,6 +89,7 @@ export type Run = {
   plan: Plan
   reviewedPlan?: string
   instructions?: string
+  service?: { target: ServiceTarget; base: string | null }
   repository?: Scope
   engine: Engine
   jobs: Job[]

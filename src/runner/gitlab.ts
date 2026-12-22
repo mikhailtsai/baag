@@ -87,6 +87,7 @@ export async function deployGitlab(
   input: Extract<Input, { phase: 'deploy' }>,
   signal: AbortSignal,
 ): Promise<{ failure: Failure } | { output: { observed: string } }> {
+  if ('service' in input) return { failure: 'deployConfig' }
   const b = input.bundle
   let key: string
   let target

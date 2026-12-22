@@ -99,21 +99,27 @@ test('self-hosted proposal works on R3 and alongside the local profile without c
   }
 })
 
-test('automatic delivery is a standalone proposal and adds 12 cases to the full self-hosted graph', () => {
-  const proposed = JSON.parse(readFileSync('spec/proposals/automatic-delivery.json', 'utf8'))
-  const additions = graphSchema.parse(proposed.items)
-  const doc = readFileSync('docs/automatic-delivery.ru.md', 'utf8')
-  const selfHosted = JSON.parse(readFileSync('spec/proposals/self-hosted.json', 'utf8'))
-  assert.equal(proposed.base, base.release)
-  assert.equal(additions.length, 12)
-  for (const start of [base.graph, [...graph, ...selfHosted.items]]) {
-    const whole = graphSchema.parse([...start, ...additions])
-    assert.deepEqual(validate(whole), [])
-    assert.equal(acceptance(whole).length, acceptance(start).length + 12)
-  }
-  for (const n of additions) {
-    assert.ok(doc.includes(n.id + '. ' + n.title) && doc.includes(n.text))
-    assert.ok(doc.includes('id="' + n.source!.split('#')[1] + '"'))
-    for (const c of n.choices ?? []) assert.ok(doc.includes(c.label) && doc.includes(c.outcome))
-  }
-})
+for (const [index, key] of ['automatic-delivery', 'product-service'].entries()) {
+  test(key + ' is a standalone proposal and adds 12 cases to the combined self-hosted graph', () => {
+    const proposed = JSON.parse(readFileSync('spec/proposals/' + key + '.json', 'utf8'))
+    const additions = graphSchema.parse(proposed.items)
+    const doc = readFileSync('docs/' + key + '.ru.md', 'utf8')
+    const before = ['self-hosted', 'automatic-delivery']
+      .slice(0, index + 1)
+      .flatMap((name) => JSON.parse(readFileSync('spec/proposals/' + name + '.json', 'utf8')).items)
+    assert.equal(proposed.base, base.release)
+    assert.equal(additions.length, 12)
+    const combined = [...graph, ...before]
+    for (const start of [base.graph, combined]) {
+      const whole = graphSchema.parse([...start, ...additions])
+      assert.deepEqual(validate(whole), [])
+      assert.equal(acceptance(whole).length, acceptance(start).length + 12)
+      if (start === combined) assert.equal(acceptance(whole).length, index === 0 ? 65 : 77)
+    }
+    for (const n of additions) {
+      assert.ok(doc.includes(n.id + '. ' + n.title) && doc.includes(n.text))
+      assert.ok(doc.includes('id="' + n.source!.split('#')[1] + '"'))
+      for (const c of n.choices ?? []) assert.ok(doc.includes(c.label) && doc.includes(c.outcome))
+    }
+  })
+}

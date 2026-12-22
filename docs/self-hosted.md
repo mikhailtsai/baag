@@ -46,6 +46,8 @@ From a second computer open the exact origin. Sign in as `owner`, create the pro
 
 ## Optional website for visitors
 
+For saved progress, use a [dedicated application server](product-service.md) with its own deployment runner, storage and backup. The static target below is independent of the application server.
+
 The product listener serves static assets from **one project**. Every visitor who can reach that address can read those files and run their scripts without a BAAG account. Use a dedicated, clean hostname without unrelated cookies, secrets, service workers or other applications. Never include sensitive examples, notes or credentials in published files. If you need to inspect individual builds before publication, use manual mode. The server has no studio API, MCP or booking routes on that listener. Running generated scripts can still affect visitors. Use reviewed content and appropriate network controls.
 
 Set `BAAG_SITE_PROJECT` to the value of `project` in the project URL. Pick **one** configuration.
@@ -74,7 +76,7 @@ npm run test:hosts
 npm run test:self-hosted
 ```
 
-The host test builds a fresh local image by default. To test an existing image, set `BAAG_TEST_IMAGE` to its tag or digest. The combined specification test runs all 65 example outcomes from R3 and three proposals through a synthetic Git project, one build and two browser checks.
+The host test builds a fresh local image by default. To test an existing image, set `BAAG_TEST_IMAGE` to its tag or digest. The combined specification test runs all 77 example outcomes from R3 and four proposals through a synthetic Git project, one build and two browser checks.
 
 The host test uses Docker and OpenSSL (`BAAG_TEST_OPENSSL` can point at the executable). It creates its own private network and temporary certificate. Three isolated containers exercise studio, builder and test client communication, a studio restart after the release, automatic installation, publication and independent site checks. The test driver launches disposable offline Chromium processes. One Docker host cannot test physical host failures. For real machines repeat setup, restart the studio between build and verification, confirm that one work order remains and test the site from a separate client.
 

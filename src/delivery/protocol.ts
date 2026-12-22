@@ -1,3 +1,9 @@
+import {
+  target as productTarget,
+  observation,
+  type ServiceTarget,
+  type Deployment,
+} from '../product/contract.ts'
 import { manifest, type Scope } from './repository.ts'
 import { z } from 'zod'
 import { id } from '../graph.ts'
@@ -45,11 +51,12 @@ export const profile = z
   .object({
     name: printable,
     harness: z.enum([...engines, 'browser', 'devops']),
-    target: gitlabTarget.optional(),
+    target: z.union([gitlabTarget, productTarget]).optional(),
     machine: id,
     repository: manifest.optional(),
     version: printable,
     model: printable.optional(),
+    app: z.literal(true).optional(),
     guidance: z.string().trim().min(1).max(2000).optional(),
     resources: z
       .array(id)
@@ -87,7 +94,7 @@ export const finding = z
   .strict()
 export const command = z.discriminatedUnion('op', [
   z.object({ op: z.literal('join'), key: z.string().max(200), profile, codeHash: fingerprint }).strict(),
-  z.object({ op: z.literal('poll'), profile }).strict(),
+  z.object({ op: z.literal('poll'), profile, observation: observation.optional() }).strict(),
   z.object({ op: z.literal('start'), lease: id }).strict(),
   z.object({ op: z.literal('renew'), lease: id }).strict(),
   z
@@ -126,6 +133,7 @@ export const automationSettings = z
     browsers: assignedRole,
     destination: z.discriminatedUnion('kind', [
       z.object({ kind: z.literal('studio'), origin: secureOrigin }).strict(),
+      z.object({ kind: z.literal('service'), runner: fingerprint, target: productTarget }).strict(),
       z.object({ kind: z.literal('gitlab'), runner: fingerprint, target: gitlabTarget }).strict(),
     ]),
     instructions: z.string().trim().max(2000),
@@ -216,9 +224,11 @@ export type RuleInput = {
 export type Input =
   | { phase: 'design'; name: string; area: string; items: Graph; instructions?: string }
   | { phase: 'deploy'; target: GitlabTarget; bundle: PublishedBundle }
+  | { phase: 'deploy'; service: true; target: ServiceTarget; bundle: Deployment }
   | {
       phase: 'build'
       instructions?: string
+      service?: { previous?: string }
       repository?: Scope
       name: string
       lang: string
@@ -228,7 +238,7 @@ export type Input =
       removed: string[]
       repair?: { finding: Finding; previous: string }
     }
-  | { phase: 'verify'; checks: Case[]; html: string; repository?: boolean }
+  | { phase: 'verify'; checks: Case[]; html: string; repository?: boolean; service?: boolean }
 export type PublishedBundle = {
   format: 'baag-site-1'
   project: string

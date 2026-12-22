@@ -1,0 +1,36 @@
+# One independent stack and private data directory per product.
+services:
+  product:
+    build:
+      context: .
+      target: product
+    init: true
+    user: "${BAAG_PRODUCT_USER:-1000:1000}"
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 384m
+    cpus: 1
+    pids_limit: 64
+    ports:
+      - "127.0.0.1:${BAAG_PRODUCT_PORT:-7420}:7420"
+    environment:
+      BAAG_PRODUCT_ORIGIN: "http://127.0.0.1:${BAAG_PRODUCT_PORT:-7420}"
+      BAAG_PRODUCT_PROJECT: "${BAAG_PRODUCT_PROJECT:?Set the project UUID}"
+      BAAG_PRODUCT_PORT: "7420"
+      BAAG_PRODUCT_BIND: 0.0.0.0
+      BAAG_PRODUCT_SOCKET: /product/control.sock
+      BAAG_PRODUCT_DB: /product/product.sqlite
+    volumes:
+      - type: bind
+        source: "${BAAG_PRODUCT_DIR:?Set a private absolute product directory}"
+        target: /product
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('node:http').request({socketPath:'/product/control.sock',method:'POST'},r=>process.exit(r.statusCode===200?0:1)).end(JSON.stringify({op:'target'}))"]
+      interval: 20s
+      timeout: 4s
+      start_period: 6s
+      start_interval: 1s

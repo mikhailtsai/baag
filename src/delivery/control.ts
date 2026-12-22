@@ -128,6 +128,7 @@ export function launchOrder(
   op: Extract<Control, { op: 'launch' }>,
   now: number,
   instructions?: string,
+  target?: NonNullable<Run['service']>['target'],
 ) {
   const run = reconcile(store, p, now)
   const pool = fleet(store, p.id)
@@ -141,7 +142,18 @@ export function launchOrder(
     'Недопустимое число попыток',
   )
   const source = confirmFleet(op.assigned, pool, op.engine, op.source)
+  const previous =
+    target &&
+    store.get<{ id: string }>(
+      `SELECT r.id FROM delivery_runs r
+       JOIN delivery_results receipt ON receipt.run=r.id
+       WHERE r.project=? AND receipt.job='deploy' AND receipt.output IS NOT NULL
+         AND json_extract(r.body,'$.service.target.service')=? ORDER BY r.release DESC LIMIT 1`,
+      p.id,
+      target.service,
+    )
   const r: Run = {
+    ...(target ? { service: { target, base: previous?.id ?? null } } : {}),
     id: uid(),
     state: 'running',
     owner: owner,
@@ -308,6 +320,7 @@ export function status(store: Store, p: Project, owner: boolean, now: number) {
             name: r.name,
             version: r.version,
             model: r.model,
+            app: r.app,
             guidance: r.guidance,
             resources: r.resources,
             target: r.target,
@@ -394,6 +407,7 @@ export function status(store: Store, p: Project, owner: boolean, now: number) {
       owner: run.owner,
       maxStarts: run.maxStarts,
       assigned: owner ? run.assigned : [],
+      service: !!run.service,
       repository: owner ? run.repository?.source : undefined,
       source: run.repository && sourceKey(run.repository.source),
       base: run.repository?.source.base,

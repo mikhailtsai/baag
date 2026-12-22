@@ -1,4 +1,4 @@
-# From release approval to a verified website
+# From release approval to a verified deployment
 
 [Русский](automatic-delivery.ru.md) · [Installation](../README.md) · [Runner setup](delivery/local.md) · [Recovery](operations.md)
 
@@ -8,7 +8,7 @@
 
 1. [Start the studio](self-hosted.md), create a project, register the owner’s passkey and invite editors or viewers. Configure optional studio models under **Connections → Models**. Coding clients use their own accounts on their own machines. Their charges are independent of the studio’s model limits.
 2. Under **Connections → Runners**, copy the project URL. On each trusted machine install the same BAAG revision with `npm ci`. Pair each [runner](delivery/local.md#pair-a-machine) by checking its profile, fingerprint and code. Use separate accounts or machines for code generation and deployment.
-3. Choose one target. For a first trial use the [built-in website](self-hosted.md#optional-website-for-visitors) on a separate test hostname. For GitLab prepare the deployment project below. A green role shows local availability. GitLab evaluates write permission at deployment.
+3. Choose one target. For server-side actions with per-browser progress, set up the [application server](product-service.md). For a first trial use the [built-in website](self-hosted.md#optional-website-for-visitors) on a separate test hostname. For GitLab prepare the deployment project below. A green role shows local availability. GitLab evaluates write permission at deployment.
 4. In **Automatic delivery → Set up delivery on release**, choose a builder, browser and destination. Add compatible backups and coding instructions if needed. Check the source scope, recipients, provider costs and the public address. Confirm as the owner. Existing releases stay untouched.
 5. Write the specification in the UI or via MCP. Add 1–128 executable outcomes, such as the examples in **Forma Studio**. Review the candidate and address at approval. A change in delivery settings invalidates an outstanding signature request. Open **Implementation** to see the release, stage, missing roles, errors and observation time.
 
@@ -16,7 +16,8 @@
 | --- | --- | --- |
 | Development | `pi` or `claude` with an authenticated client, optionally [selected Git files](repository.md) | Receives project data, optional source files and instructions. CLI tools are disabled. The `local` builder reproduces examples for rehearsal. |
 | Browser tests | Build `npm run runner:browser` once and start `npm run runner -- browser "$PROJECT_URL" verifier` | Uses disposable Chromium in Docker with networking disabled. Checks the build and then the installed copy in separate assignments. |
-| Deployment | Built-in product listener or `devops` with the configuration below | Publishes public assets only. A DevOps machine has its own GitLab credential and checks the target before each attempt. |
+| Application deployment | `devops` with a [private product socket](product-service.md) | Receives the checked application and expected outcomes. Keeps deployment access local. |
+| Static deployment | Built-in product listener or `devops` with the configuration below | Publishes public assets only. A DevOps machine has its own GitLab credential and checks the target before each attempt. |
 
 Optional `BAAG_RUNNER_INSTRUCTIONS` contains plain text for Pi or Claude Code, up to 2,000 characters. Set it before pairing. The owner and the coding provider can read it. A changed profile requires a new pairing. Never put secrets into instructions, examples, build inputs or public files. Use `BAAG_RUNNER_RESOURCES` to name exclusive shared resources. The operator must represent shared hardware consistently across projects.
 
@@ -63,4 +64,4 @@ For GitLab, the runner reads `baag-release.json` via the [Repository Files API](
 
 The scheduler retries GitLab authentication failures, 403, transient transport errors and missing website confirmation after one minute and then five minutes. After that the owner can retry the step. A deployment retry leaves completed development tasks intact. GitLab evidence expires after 24 hours. Built-in observations expire after 90 seconds. Historical observations are timestamped. Check visitor access independently.
 
-This profile delivers static web artifacts. Rolling back an external Pages site, managing application servers, merging product source, database changes, ongoing monitoring and business side effects remain operator responsibilities. Browser examples cover declared outcomes only. For independent checks run `npm test`, `npm run test:browser`, `npm run test:hosts` and `npm run test:self-hosted`. The GitLab test exercises a local API substitute and the real packaging script. Test a disposable project on your GitLab instance before relying on it.
+The built-in website and GitLab paths deliver static web artifacts. Rolling back an external Pages site, managing application servers, merging product source, database changes, ongoing monitoring and business side effects remain operator responsibilities. Browser examples cover declared outcomes only. For independent checks run `npm test`, `npm run test:browser`, `npm run test:hosts` and `npm run test:self-hosted`. The GitLab test exercises a local API substitute and the real packaging script. Test a disposable project on your GitLab instance before relying on it.

@@ -88,6 +88,7 @@ export function websiteStatus(db: Store, pid: string, now: number) {
   }
 }
 export function publicFiles(item: ReturnType<typeof live>) {
+  ensure(!item.run.service, 'Пакет или критерии изменились', 409)
   return item.run.repository
     ? webFiles(inspectBundle(JSON.parse(item.html), item.run.repository))
     : [{ path: 'public/index.html', text: item.html }]

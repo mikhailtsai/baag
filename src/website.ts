@@ -1,33 +1,13 @@
 import { createServer, get, type RequestListener } from 'node:http'
 import { createServer as tls, get as getTLS } from 'node:https'
 import { readFileSync } from 'node:fs'
-import { ensure, id } from './graph.ts'
-import { studioOrigin } from './origin.ts'
+import { id } from './graph.ts'
+import { websiteOrigin } from './origin.ts'
 import { assets } from './delivery/publication.ts'
 import type { Store } from './store.ts'
 import { sitePolicy, typeOf } from './site-policy.ts'
 
-export function websiteOrigin(value: string, studio: URL) {
-  const target = new URL(value)
-  if (studio.hostname === 'localhost' && target.hostname === '127.0.0.1') {
-    ensure(
-      target.origin === value && target.protocol === 'http:',
-      'Use a loopback HTTP address for a local product',
-    )
-  } else {
-    studioOrigin(value)
-    ensure(
-      studio.protocol === 'https:' &&
-        target.protocol === 'https:' &&
-        target.hostname !== 'localhost' &&
-        target.hostname !== studio.hostname &&
-        !target.hostname.endsWith('.' + studio.hostname) &&
-        !studio.hostname.endsWith('.' + target.hostname),
-      'Use separate private DNS names for studio and site',
-    )
-  }
-  return target
-}
+export { websiteOrigin }
 // No studio routes, parsers, account data or authentication cookies on this listener.
 export function websiteHandler(db: Store, target: URL): RequestListener {
   return (req, res) => {

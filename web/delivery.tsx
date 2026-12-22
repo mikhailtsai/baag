@@ -16,7 +16,7 @@ import {
 import { msg, type Message } from './i18n.ts'
 import { api, when, workspace, type Workspace, type Me } from './api.ts'
 import type { Manifest } from '../src/delivery/repository.ts'
-import { Automation, automationLabel, cycleActive } from './automation.tsx'
+import { targetLabel, Automation, automationLabel, cycleActive } from './automation.tsx'
 import { Bookings } from './bookings.tsx'
 import { RichText } from './text.tsx'
 import { Dialog } from './ui.tsx'
@@ -434,6 +434,8 @@ function Files({ source, changed }: { source: Manifest; changed?: string[] }) {
 }
 function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask }) {
   const [kind, choose] = useState<Harness>('pi')
+  const [service, setService] = useState(false)
+  const localService = kind === 'devops' && service
   const [names, type] = useState('')
   const [repository, attach] = useState(false)
   const resources = names.trim() ? names.split(',').map((n) => n.trim()) : []
@@ -449,7 +451,8 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
           <Server />
           <div>
             <strong>
-              {r.name} · {labels[r.harness]}
+              {r.name} ·{' '}
+              {r.target && 'service' in r.target ? msg('Application server') : labels[r.harness]}
             </strong>
             <small>
               {r.version} {r.model} · {r.id.slice(0, 12)}
@@ -459,11 +462,7 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
                 {msg('Runner instructions')} · {r.guidance}
               </small>
             )}
-            {r.target && (
-              <small>
-                {r.target.host} · #{r.target.project} · {r.target.branch} → {r.target.origin}
-              </small>
-            )}
+            {r.target && <small>{targetLabel(r.target)}</small>}
             {r.repository && <Files source={r.repository} />}
             {r.resources && (
               <small>
@@ -498,23 +497,16 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
                     text:
                       r.name +
                       ' · ' +
-                      labels[r.harness] +
+                      (r.target && 'service' in r.target
+                        ? msg('Application server')
+                        : labels[r.harness]) +
                       ' · ' +
                       r.version +
                       ' ' +
                       (r.model ?? '') +
                       '\n' +
                       (r.resources?.join(', ') ?? '') +
-                      (r.target
-                        ? '\n' +
-                          r.target.host +
-                          ' · #' +
-                          r.target.project +
-                          ' · ' +
-                          r.target.branch +
-                          ' → ' +
-                          r.target.origin
-                        : '') +
+                      (r.target ? '\n' + targetLabel(r.target) : '') +
                       (r.repository
                         ? '\nGit · ' +
                           r.repository.name +
@@ -577,16 +569,52 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
           </p>
           <select
             aria-label={msg('Runner type')}
-            value={kind}
-            onChange={(e) => choose(e.target.value as Harness)}
+            value={localService ? 'service' : kind}
+            onChange={(e) => {
+              setService(e.target.value === 'service')
+              choose(e.target.value === 'service' ? 'devops' : (e.target.value as Harness))
+            }}
           >
             {(Object.keys(labels) as Harness[]).map((k) => (
               <option key={k} value={k}>
                 {labels[k]}
               </option>
             ))}
+            <option value="service">DevOps · {msg('Application server')}</option>
           </select>
-          {kind === 'devops' ? (
+          {localService ? (
+            <>
+              <p>
+                {msg(
+                  'Run the product separately from the studio. Keep the private control socket on the DevOps machine. The browser address below is for a local installation.',
+                )}
+              </p>
+              {location.hostname === 'localhost' ? (
+                <Command
+                  value={
+                    'export BAAG_PRODUCT_PROJECT=' +
+                    project +
+                    '\nexport BAAG_PRODUCT_USER="$(id -u):$(id -g)"\nexport BAAG_PRODUCT_DIR="$HOME/.local/state/baag-product-' +
+                    project.slice(0, 8) +
+                    '"\nmkdir -p -m 700 "$BAAG_PRODUCT_DIR"\ndocker compose -p baag-product-' +
+                    project.slice(0, 8) +
+                    ' -f compose.product.yaml up -d --build --wait'
+                  }
+                />
+              ) : (
+                <p>
+                  {msg(
+                    'Set a dedicated HTTPS origin and a trusted certificate for the application server.',
+                  )}
+                </p>
+              )}
+              <small>
+                {msg(
+                  'Install the latest browser verifier with npm run runner:browser and pair it before enabling delivery.',
+                )}
+              </small>
+            </>
+          ) : kind === 'devops' ? (
             <>
               <p>
                 {msg(
@@ -676,11 +704,13 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
           {valid ? (
             <Command
               value={
-                (kind === 'devops'
-                  ? 'BAAG_DEPLOY_CONFIG="$HOME/baag-deploy.json" '
-                  : repository && kind !== 'browser'
-                    ? 'BAAG_REPOSITORY="$HOME/baag-repository.json" '
-                    : '') +
+                (localService
+                  ? 'BAAG_PRODUCT_SOCKET="$BAAG_PRODUCT_DIR/control.sock" '
+                  : kind === 'devops'
+                    ? 'BAAG_DEPLOY_CONFIG="$HOME/baag-deploy.json" '
+                    : repository && kind !== 'browser'
+                      ? 'BAAG_REPOSITORY="$HOME/baag-repository.json" '
+                      : '') +
                 (resources.length ? 'BAAG_RUNNER_RESOURCES=' + resources.join(',') + ' ' : '') +
                 'npm run runner -- ' +
                 kind +
