@@ -57,13 +57,13 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
       409,
     )
     const plan = inspectionPlan(releaseGraph(p, target.base), target.graph)
-    const next = inspectionStatus(plan, target).next
+    const { next, followUp } = inspectionStatus(plan, target, task)
     ensure(next.length > 0, 'Нет вопросов для проверки')
-    const packet = batch(plan, next)
+    const packet = batch(plan, next, task.provider, followUp)
     ensure(hash(JSON.stringify(packet)) === body.disclosure, 'Нужна новая проверка', 409)
-    return { p, task, c, target: target as Reviewable, packet }
+    return { p, task, c, target: target as Reviewable, packet, followUp }
   }
-  const { p, task, packet } = pinned()
+  const { p, task, packet, followUp } = pinned()
   const key = pid + ':' + body.type + ':' + body.id
   ensure(!inFlight.has(key), 'Запрос уже принят. Откройте журнал моделей.', 409)
   reserveCall(
@@ -89,6 +89,8 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
         provider: task.provider,
         model: result.model ?? task.model,
         rubric: inspectionRubric,
+        requestedModel: task.model,
+        wording: followUp ? 'clarify-1' : 'focused-1',
         author: a.name,
         time: Date.now(),
         answers: result.answers,

@@ -1,5 +1,7 @@
 import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import type { Probe, Verdict } from '../src/inspection.ts'
 import { uid } from '../src/graph.ts'
 import { studio } from '../src/studio.ts'
 import { hash, Store } from '../src/store.ts'
@@ -41,7 +43,9 @@ function setup(t: TestContext, max = 2) {
       c = p.candidates.at(-1)
     const subject = c ?? head(b)
     const plan = inspectionPlan([], subject.graph)
-    const packet = batch(plan, inspectionStatus(plan, subject).next)
+    const task = routing(store).tasks.decision!
+    const status = inspectionStatus(plan, subject, task)
+    const packet = batch(plan, status.next, task.provider, status.followUp)
     return {
       intent: uid(),
       consent: true,
@@ -307,7 +311,8 @@ test('Gemini Decision receives input and fixed questions, with no TypeSafe crede
       'https://aiplatform.googleapis.com/v1/projects/example/locations/global/decisions',
     )
     const data = JSON.parse(String(opts.body))
-    assert.ok(JSON.parse(data.input).q0.A)
+    assert.ok(JSON.parse(data.input).q0.rule)
+    assert.equal(typeof data.questions.q0.instructions, 'string')
     assert.equal(data.state, undefined)
     assert.equal(new Headers(opts.headers).get('authorization'), 'Bearer google-fixture')
     return Response.json({ ...simulated(data.questions), model: model.model })
@@ -368,4 +373,75 @@ test('a link edit discloses only the newly linked pair and a table edit still ch
   const notes = structuredClone(before)
   notes[0].source = 'private reference'
   assert.deepEqual(inspectionPlan(before, notes).checks, [])
+})
+
+test('JEV review replays the held-out cases and keeps unrelated inputs out of each question', () => {
+  const { cases, packetHash, recorded } = JSON.parse(
+    readFileSync(new URL('./fixtures/jev-review.json', import.meta.url), 'utf8'),
+  ) as { cases: (Omit<Probe, 'item'> & { expected: Verdict })[]; packetHash: string; recorded: unknown }
+  const checks = cases.map(({ kind, a, b }, i) => ({ kind, a, b, item: 'test' + i }))
+  const plan = { checks, screens: [], changed: checks.length }
+  const packet = batch(plan, inspectionStatus(plan, {}).next, 'jev')
+  // A changed question or rubric calls for a new capture, not reuse of old scores.
+  assert.equal(hash(JSON.stringify(packet)), packetHash)
+  const decoded = decode(recorded, packet)
+  assert.deepEqual(
+    decoded.answers.map((a) => a.verdict),
+    cases.map((c) => c.expected),
+  )
+  assert.equal(decoded.answers.filter((a) => a.reason === 'insufficient_evidence').length, 2)
+  for (const [index, check] of checks.entries()) {
+    const { instructions } = packet.questions['q' + index]
+    assert.ok(typeof instructions === 'object')
+    for (const value of [check.a, check.b]) {
+      if (value) assert.ok(!JSON.stringify(packet.state).includes(value))
+      assert.ok(
+        Object.values(instructions.evidence).includes(
+          check.kind === 'visual' && !value ? null : (value ?? ''),
+        ),
+      )
+    }
+    assert.deepEqual(batch(plan, [index], 'jev').questions['q' + index], packet.questions['q' + index])
+  }
+})
+
+test('only a close vote can be rephrased, once per model and revision, with renewed consent', async (t) => {
+  const { store, read, review, request, p } = setup(t, 4)
+  const requests: ReturnType<typeof batch>['questions'][] = []
+  t.mock.method(globalThis, 'fetch', async (_url: URL, opts: RequestInit) => {
+    const q = JSON.parse(String(opts.body)).questions
+    requests.push(q)
+    const r = simulated(q)
+    if (r.answers.q0) {
+      r.answers.q0.choice = 'uncertain'
+      r.answers.q0.probabilities = { consistent: 0, conflict: 0, uncertain: 1 }
+    }
+    r.answers.q1.probabilities = { consistent: 0.45, conflict: 0.55, uncertain: 0 }
+    return Response.json(r)
+  })
+  const original = request()
+  await review(original)
+  const second = request()
+  assert.notEqual(second.disclosure, original.disclosure)
+  await assert.rejects(review({ ...second, disclosure: original.disclosure }))
+  await review(second)
+  assert.deepEqual(Object.keys(requests[1]), ['q1'])
+  const before = requests[0].q1.instructions,
+    after = requests[1].q1.instructions
+  assert.ok(typeof before === 'object' && typeof after === 'object')
+  assert.equal(before.evidence.rule, after.evidence.rule)
+  assert.notEqual(before.question, after.question)
+  const branch = head(read().branches[0])
+  const plan = inspectionPlan([], branch.graph)
+  const status = inspectionStatus(plan, branch, decision)
+  assert.deepEqual(status.next, [])
+  assert.equal(status.needsReview, true)
+  assert.equal(status.results[0].reason, 'insufficient_evidence')
+  assert.equal(status.results[1].reason, 'low_score')
+  assert.deepEqual(
+    inspectionStatus(plan, branch, { provider: 'gemini', model: 'gemini-decision-2' }).next,
+    [1],
+  )
+  await assert.rejects(review(), /Нет вопросов/)
+  assert.equal(allowance(store, p, decision).used, 2)
 })

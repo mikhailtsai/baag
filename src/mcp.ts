@@ -201,7 +201,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
       const report = summary(initial.graph, graph)
       const plan = inspectionPlan(releaseGraph(p, base), graph)
       const subject = c ?? revisions[0].v
-      const review = inspectionStatus(plan, subject)
+      const review = inspectionStatus(plan, subject, routing(store).tasks.decision)
       const checks = review.results.toSorted((a, b) => priority(a.verdict) - priority(b.verdict))
       function priority(v?: string) {
         return v === 'conflict' ? 0 : v === 'missing' ? 1 : v === 'uncertain' ? 2 : !v ? 3 : 4
@@ -236,13 +236,15 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
           conflicts: review.conflicts,
           warnings: review.warnings,
           uncertain: review.uncertain,
+          needsContext: review.needsContext,
+          canClarify: review.canClarify,
           remaining: review.remaining,
           manual: review.oversized,
           prototype: review.prototype,
           screenEvidence: slice(plan.screens),
           checks: slice(checks),
           guidance:
-            'Use item and other with read_spec. Review conflicts, failure and repeat cases with the owner. Prototype means try a mock, skip means no mock suggested. Unchecked or uncertain is not approval. No external call is made by review.',
+            'Use item and other with read_spec. For insufficient_evidence ask the owner for missing context. For low_score the owner can try a different wording if canClarify is positive. Review conflicts, failure and repeat cases with the owner. Prototype means try a mock, skip means no mock suggested. Unchecked or uncertain is not approval. No external call is made by review.',
           ownerUrl: link(p.id, c ? 'candidate' : 'branch', c?.id ?? branch!) + '#view=checks',
         },
         comparisons: c?.advice,

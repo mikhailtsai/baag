@@ -18,7 +18,8 @@ When a base release exists, **Scenarios → In this version** starts with the ne
 | --- | --- | --- |
 | Possible conflict | Compare the two requirements for the same situation. | Holds the candidate. |
 | Missing outcome | Define what happens on failure or repeat, or explain why it does not apply. | Warning. |
-| Uncertain result | Inspect the source or revisit the question. | Holds a nonvisual question. |
+| Low confidence | Check the inputs. After the initial pass you may send a rephrased question. | Holds a nonvisual question. |
+| More context needed | Check the actor, the conditions and the expected outcome. Clarify which case each requirement describes. | Holds a nonvisual question. |
 | Prototype suggested | Try the interaction with the owner before settling the design. | Advisory. No prototype or design is generated. |
 | Unchecked | Check the next batch. Oversized inputs require manual review or a smaller change. | An incomplete pass holds the candidate. |
 
@@ -28,7 +29,9 @@ When a base release exists, **Scenarios → In this version** starts with the ne
 
 BAAG builds a plan from the difference against the base release. On the first version it covers the proposed graph. Questions use changed items and selected linked requirements. An individual packet contains up to 18 questions and 24,000 UTF-16 code units of source material. Each question includes its own input, instructions and allowed answers. The owner can inspect the packet before sending. Text may itself contain private data. Notes, credentials, file contents, account fields and chat history are never added to the packet.
 
-A valid response must match the question set and its choices. The lower of confidence, when supplied, and the winning probability must reach 0.80. The two highest probabilities must differ by at least 0.25. These are triage thresholds. They do not guarantee accuracy. A declined call, a malformed reply or a reply for a stale revision adds no evidence. BAAG never retries automatically. Later rounds cover pending questions first, then revisit uncertain results. Findings are tied to the reviewed revision. An identical single branch can pass its rounds to a candidate. A merge requires fresh evidence.
+A valid response must match the question set and its choices. The lower of confidence, when supplied, and the winning probability must reach 0.80. The two highest probabilities must differ by at least 0.25. These are triage thresholds. They do not guarantee accuracy. A declined call, a malformed reply or a reply for a stale revision adds no evidence. BAAG never retries automatically. Later rounds cover pending questions first. With fresh consent, BAAG can ask about a low-confidence result in different words once per assigned model for that revision. The second phrasing uses the same evidence. A confident selection of “insufficient evidence” calls for clarification in the draft and is excluded from retries. Findings are tied to the reviewed revision. An identical single branch can pass its rounds to a candidate. A merge requires fresh evidence.
+
+For JEV, each [Choice question](https://docs.typesafe.ai/primitives/choice) contains one evidence object. Only the task and instructions for handling quoted text are shared. A visual check, for example, compares the previous and proposed interaction, including additions and removals. Gemini receives named inputs and string instructions. See the [test cases and limitations](quality/decision-review.md).
 
 The installation administrator chooses a shared lifetime allowance per project or separate daily allowances per provider and model in every project. Daily mode denies unlisted routes. Reassigning a job does not reset the counters. A project lifetime cap and an explicit server `MODEL_CALL_LIMIT` remain hard ceilings. Local models are excluded. The counters track attempts reserved by this installation, independent of provider charges, subscription quotas and requests made directly by a chat client.
 

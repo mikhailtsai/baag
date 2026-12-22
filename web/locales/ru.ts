@@ -1,4 +1,14 @@
 export default {
+  'More context needed': 'Не хватает данных',
+  'Check that the inputs refer to the same situation and specify the outcome.':
+    'Уточните, о какой ситуации идёт речь и какой результат ожидается.',
+  'Only low-confidence questions will be rephrased. The evidence stays the same. One new call requires your confirmation.':
+    'Переформулируем только вопросы с низкой уверенностью. Исходные условия останутся прежними. Для одного нового вызова нужно ваше подтверждение.',
+  'A second wording still left open questions. Review the sources or refine the draft.':
+    'После уточнения остались сомнения. Проверьте исходные условия или дополните черновик.',
+  'Review rephrased questions': 'Посмотреть уточнённые вопросы',
+  'Low confidence': 'Низкая уверенность',
+  Rephrased: 'Повтор с уточнением',
   'Scope is the first specification': 'Первая версия спецификации',
   'Check the wording and exceptions too. No automatic review can establish completeness.':
     'Проверьте формулировки и исключения. Полноту описания нужно оценить отдельно.',
@@ -21,7 +31,6 @@ export default {
   'Questions checked': 'Проверено вопросов',
   'Possible conflicts': 'Возможные конфликты',
   'Missing outcomes': 'Пропущенные исходы',
-  'Uncertain results': 'Нет уверенного ответа',
   'Semantic review needed': 'Нужна смысловая проверка',
   'Reviewed by the owner': 'Проверено владельцем',
   'Strict review': 'Строгий режим',
@@ -32,7 +41,6 @@ export default {
   'Too long for automatic review': 'Слишком длинные для автоматической проверки',
   'Checking…': 'Проверяю…',
   'Review batch': 'Проверить изменения',
-  'Revisit uncertain results': 'Перепроверить сомнения',
   'This sends the inputs and questions below to': 'Вопросы и материалы ниже получит',
   'They may contain private text. One attempt is charged even if the request fails.':
     'Текст может содержать закрытые данные. Попытка учитывается даже при ошибке.',

@@ -25,10 +25,18 @@ export async function semanticReview(browser: Browser) {
     if (dest.origin === f.origin) return realFetch(url, opts)
     assert.equal(dest.href, 'https://api.typesafe.ai/v1/systemone')
     const body = JSON.parse(String(opts?.body))
-    assert.match(body.state, /hola/)
+    assert.doesNotMatch(body.state, /hola/)
+    assert.match(JSON.stringify(body.questions), /hola/)
     assert.doesNotMatch(JSON.stringify(body), /Мой испанский|fixture-only|privacy-test/)
     calls++
-    return Response.json(simulated(body.questions))
+    const reply = simulated(body.questions)
+    // An explicit lack of evidence is different from a close vote.
+    if (calls === 1) {
+      reply.answers.q1.choice = 'uncertain'
+      reply.answers.q1.probabilities = { consistent: 0, conflict: 0, uncertain: 1 }
+    } else assert.deepEqual(Object.keys(body.questions), ['q2'])
+    reply.answers.q2.probabilities = { covered: 0.38, missing: 0.62, uncertain: 0, irrelevant: 0 }
+    return Response.json(reply)
   }
   try {
     await page.goto(f.origin)
@@ -118,6 +126,24 @@ export async function semanticReview(browser: Browser) {
     await click('Отправить один пакет')
     await page.locator('.probe.conflict').first().waitFor()
     assert.equal(calls, 1)
+    await page.getByText('Низкая уверенность', { exact: true }).waitFor()
+    await page.getByText('Не хватает данных', { exact: true }).waitFor()
+    const first = (await call('review', { branch: head.id, revision: head.rev })).semantic
+    assert.equal(first.uncertain, 2)
+    assert.equal(first.canClarify, 1)
+    assert.equal(first.needsContext, 1)
+    await click('Посмотреть уточнённые вопросы')
+    await page.getByText('Что будет отправлено').click()
+    const follow = JSON.parse(await page.locator('.sendReview pre').innerText())
+    assert.deepEqual(Object.keys(follow.questions), ['q2'])
+    const a = JSON.parse(preview).questions.q2.instructions
+    const b = follow.questions.q2.instructions
+    assert.deepEqual(a.evidence, b.evidence)
+    assert.notEqual(a.question, b.question)
+    assert.equal(calls, 1)
+    await click('Отправить один пакет')
+    await page.getByText('После уточнения остались сомнения.', { exact: false }).waitFor()
+    assert.equal(calls, 2)
     await page.getByText('Правила проверки проекта').click()
     await click('Включить строгий режим')
     await page.getByText('Строгий режим', { exact: true }).waitFor()
@@ -127,6 +153,9 @@ export async function semanticReview(browser: Browser) {
     assert.equal(current.semantic.checks.items[0].verdict, 'conflict')
     assert.equal(current.semantic.prototype, 'prototype')
     assert.equal(current.semantic.remaining, 0)
+    assert.equal(current.semantic.canClarify, 0)
+    assert.equal(current.semantic.needsContext, 1)
+    assert.equal(current.semantic.rounds, 2)
     assert.deepEqual(current.semantic.screenEvidence.items, ['screen'])
     await page.goto(current.semantic.ownerUrl)
     await page.locator('.probe.conflict summary').first().click()
@@ -144,7 +173,7 @@ export async function semanticReview(browser: Browser) {
     await page.locator('.inspection .success').waitFor()
     assert.equal((await call('review', { candidate: rc.id })).semantic.blocked, false)
     assert.equal(f.store.read(v.id).releases.length, 0)
-    assert.equal(calls, 1)
+    assert.equal(calls, 2)
     assert.deepEqual(errors, [])
     console.log(
       'OK: daily quotas, MCP to owner review, disclosure, strict mode, manual resolution on mobile',

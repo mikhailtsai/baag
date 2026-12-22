@@ -54,7 +54,7 @@ function Summary({ s }: { s: Status }) {
       )}
       {!!s.uncertain && (
         <span>
-          {msg('Uncertain results')} <b>{s.uncertain}</b>
+          {msg('Needs manual review')} <b>{s.uncertain}</b>
         </span>
       )}
       {s.prototype !== 'uncertain' && (
@@ -104,7 +104,7 @@ export function Inspection({
   const { p } = work
   const subject = c ?? head(b!)
   const plan = useMemo(() => inspectionPlan(releaseGraph(p, subject.base), subject.graph), [p, subject])
-  const s = inspectionStatus(plan, subject)
+  const s = inspectionStatus(plan, subject, work.tasks.decision)
   const [confirm, show] = useState(false)
   const [reason, write] = useState('')
   const [busy, setBusy] = useState(false)
@@ -120,7 +120,7 @@ export function Inspection({
     (route.provider === 'jev' || route.provider === 'gemini') &&
     !work.policy?.disabled.includes(route.provider)
   const left = work.quotas.decision?.remaining ?? 0
-  const packet = batch(plan, s.next)
+  const packet = batch(plan, s.next, route?.provider, s.followUp)
   const path = 'projects/' + p.id + '/'
   const revision = c?.review ?? b!.versions.length
   const title = (id: string) =>
@@ -210,6 +210,24 @@ export function Inspection({
           {msg('Too long for automatic review')} · {s.oversized}
         </small>
       )}
+      {!!s.needsContext && (
+        <small>
+          {msg('More context needed')} · {s.needsContext}.{' '}
+          {msg('Check that the inputs refer to the same situation and specify the outcome.')}
+        </small>
+      )}
+      {owner && external && s.followUp && (
+        <small>
+          {msg(
+            'Only low-confidence questions will be rephrased. The evidence stays the same. One new call requires your confirmation.',
+          )}
+        </small>
+      )}
+      {owner && external && !s.next.length && s.uncertain > s.needsContext && (
+        <small>
+          {msg('A second wording still left open questions. Review the sources or refine the draft.')}
+        </small>
+      )}
       {owner &&
         !!s.next.length &&
         (external ? (
@@ -228,7 +246,7 @@ export function Inspection({
                   ? msg('Checking…')
                   : s.remaining > s.oversized
                     ? msg('Review batch')
-                    : msg('Revisit uncertain results')}
+                    : msg('Review rephrased questions')}
               </button>
             )}
             {!left && (
@@ -279,7 +297,7 @@ export function Inspection({
       )}
       {!!rows.length && (
         <div className="inspectionRows">
-          {rows.slice(0, amount).map(({ index, kind, item, other, verdict, score }) => {
+          {rows.slice(0, amount).map(({ index, kind, item, other, verdict, score, reason }) => {
             const check = plan.checks[index]
             return (
               <details key={index} className={'probe ' + (verdict ?? '')}>
@@ -291,7 +309,15 @@ export function Inspection({
                       {other ? ' · ' + title(other) : ''}
                     </small>
                   </span>
-                  <b>{verdict ? outcome[verdict] : msg('Not checked')}</b>
+                  <b>
+                    {reason === 'insufficient_evidence'
+                      ? msg('More context needed')
+                      : reason === 'low_score'
+                        ? msg('Low confidence')
+                        : verdict
+                          ? outcome[verdict]
+                          : msg('Not checked')}
+                  </b>
                 </summary>
                 <div className="stack">
                   {kind === 'visual' && <small>{msg('Before')}</small>}
@@ -302,7 +328,7 @@ export function Inspection({
                       <p>{check.b || '—'}</p>
                     </>
                   )}
-                  {score !== undefined && (
+                  {score !== undefined && reason !== 'insufficient_evidence' && (
                     <small>
                       {msg('Model score')} · {Math.round(score * 100)}%
                     </small>
@@ -334,7 +360,8 @@ export function Inspection({
           </summary>
           {rounds.map((r, i) => (
             <small key={i}>
-              {when(r.time)} · {r.author} · {r.model} · {r.answers.length} · {r.rubric}
+              {when(r.time)} · {r.author} · {r.model} · {r.answers.length} · {r.rubric}{' '}
+              {r.wording === 'clarify-1' && msg('Rephrased')}
             </small>
           ))}
         </details>

@@ -36,9 +36,12 @@ export function decode(raw: unknown, packet: Batch) {
     const best = scores[0][1]
     valid(Object.hasOwn(q.criteria, a.choice) && a.probabilities[a.choice] === best)
     const score = Math.min(best, a.confidence ?? best)
-    const verdict: Verdict =
-      score >= 0.8 && best - scores[1][1] >= 0.25 ? (a.choice as Verdict) : 'uncertain'
-    results.push({ index: Number(key.slice(1)), verdict, score })
+    const confident = score >= 0.8 && best - scores[1][1] >= 0.25
+    const verdict: Verdict = confident ? (a.choice as Verdict) : 'uncertain'
+    const answer: Answer = { index: Number(key.slice(1)), verdict, score }
+    // A confident abstention describes a gap in the evidence, not a weak vote.
+    if (verdict === 'uncertain') answer.reason = confident ? 'insufficient_evidence' : 'low_score'
+    results.push(answer)
   }
   return { model, answers: results }
 }
