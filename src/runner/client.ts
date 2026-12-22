@@ -74,19 +74,29 @@ export function connect(origin: string, project: string, credentials: ReturnType
     }
   }
 }
+class PairingRequired extends Error {}
+const pairedOnly = process.env.BAAG_RUNNER_PAIRED_ONLY === '1'
+
 async function stored<T>(path: string, make: () => T): Promise<T> {
-  const temporary = path + '.' + uid()
-  await writeFile(temporary, JSON.stringify(make()), { flag: 'wx', mode: 0o600 })
-  try {
-    await link(temporary, path)
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
-  } finally {
-    await rm(temporary, { force: true })
+  if (!pairedOnly) {
+    const temporary = path + '.' + uid()
+    await writeFile(temporary, JSON.stringify(make()), { flag: 'wx', mode: 0o600 })
+    try {
+      await link(temporary, path)
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
+    } finally {
+      await rm(temporary, { force: true })
+    }
   }
-  const stat = await lstat(path)
-  if (!stat.isFile() || (stat.mode & 0o077) !== 0) throw Error('Use a private file for runner state')
-  return JSON.parse(await readFile(path, 'utf8')) as T
+  try {
+    const stat = await lstat(path)
+    if (!stat.isFile() || (stat.mode & 0o077) !== 0) throw Error('Use a private file for runner state')
+    return JSON.parse(await readFile(path, 'utf8')) as T
+  } catch (e) {
+    if (pairedOnly) throw new PairingRequired()
+    throw e
+  }
 }
 export async function work(
   send: ReturnType<typeof connect>,
@@ -161,9 +171,12 @@ export async function main(args: string[], signal: AbortSignal) {
   if (url.username || url.password || url.pathname !== '/') throw Error('Use the studio project URL')
   studioOrigin(url.origin)
   const dir = process.env.BAAG_RUNNER_DIR || join(homedir(), '.local', 'state', 'baag')
-  await mkdir(dir, { mode: 0o700, recursive: true })
-  const stat = await lstat(dir)
-  if (!stat.isDirectory() || stat.mode & 0o077) throw Error('Use a private runner directory')
+  if (!pairedOnly) await mkdir(dir, { mode: 0o700, recursive: true })
+  const stat = await lstat(dir).catch(() => undefined)
+  if (!stat?.isDirectory() || stat.mode & 0o077) {
+    if (pairedOnly) throw new PairingRequired()
+    throw Error('Use a private runner directory')
+  }
   const machine = await stored(join(dir, 'machine.json'), uid)
   const name = args[2] ?? harness
   const model = harness === 'pi' || harness === 'claude' ? process.env.BAAG_RUNNER_MODEL : undefined
@@ -212,7 +225,8 @@ export async function main(args: string[], signal: AbortSignal) {
       throw e
     }
   }
-  const request = await register()
+  // An unattended client cannot register, rotate an identity or emit a pairing code.
+  const request = pairedOnly ? undefined : await register()
   console.log('BAAG', url.origin, 'project', project, 'runner', name)
   console.log('Fingerprint', hash(credentials.key))
   if (worker.target && 'service' in worker.target)
@@ -227,7 +241,7 @@ export async function main(args: string[], signal: AbortSignal) {
     )
   if (repository)
     console.log('Repository', repository.name, repository.base, repository.files.length, 'files')
-  if (request.status === 'pending') console.log('Pairing code', credentials.code)
+  if (request?.status === 'pending') console.log('Pairing code', credentials.code)
   let checked = Date.now()
   let last = ''
   let checkAt = 0
@@ -247,6 +261,7 @@ export async function main(args: string[], signal: AbortSignal) {
         profile: worker,
         ...(observation !== undefined ? { observation } : {}),
       })
+      if (pairedOnly && reply.status === 'pending') throw new PairingRequired()
       if (last !== reply.status) console.log(reply.status)
       last = reply.status
       if (reply.status === 'offer' && reply.lease && !signal.aborted)
@@ -254,7 +269,8 @@ export async function main(args: string[], signal: AbortSignal) {
       else await wait(reply.status === 'pending' ? 2500 : 4500, undefined, { signal })
     } catch (e) {
       if (signal.aborted) break
-      if (e instanceof HttpFailure && e.status === 410) await rm(path, { force: true })
+      if (e instanceof PairingRequired) throw e
+      if (!pairedOnly && e instanceof HttpFailure && e.status === 410) await rm(path, { force: true })
       if (e instanceof HttpFailure && e.status !== 409) throw e
       if (e instanceof HttpFailure && last !== 'offer') throw e
       console.error('Waiting to reconcile with the studio')
@@ -269,17 +285,23 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     await main(process.argv.slice(2), stop.signal)
   } catch (e) {
+    const blocked =
+      pairedOnly &&
+      (e instanceof PairingRequired ||
+        (e instanceof HttpFailure && [401, 403, 404, 410, 412].includes(e.status)))
     console.error(
-      e instanceof HttpFailure
-        ? e.status === 410
-          ? 'Pairing expired. Run the same command again.'
-          : e.status === 403
-            ? 'Runner revoked. Use a new runner name to request a new identity.'
-            : e.status === 409
-              ? 'Active session or changed profile. Check the existing process before restarting.'
-              : e.message
-        : 'Check runner dependencies, profile and URL. Usage: npm run runner -- pi|claude|local|browser|devops <project URL> [name]',
+      blocked
+        ? 'No matching authorized runner. Check the project, account and profile. Pair interactively if required.'
+        : e instanceof HttpFailure
+          ? e.status === 410
+            ? 'Pairing expired. Run the same command again.'
+            : e.status === 403
+              ? 'Runner revoked. Use a new runner name to request a new identity.'
+              : e.status === 409
+                ? 'Active session or changed profile. Check the existing process before restarting.'
+                : e.message
+          : 'Check runner dependencies, profile and URL. Usage: npm run runner -- pi|claude|local|browser|devops <project URL> [name]',
     )
-    process.exitCode = 1
+    process.exitCode = blocked ? 77 : 1
   }
 }

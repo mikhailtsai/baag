@@ -2,6 +2,8 @@
 
 [Русский](local.ru.md) · [Installation](../../README.md#run-locally) · [Target architecture](runners.md)
 
+On Linux you can [run an approved profile in the background](services.md) after pairing.
+
 For [application delivery](../product-service.md), rebuild the browser image with `npm run runner:browser`. Pair upgraded builders without a Git selection, pair the new verifier and choose a dedicated DevOps target. A changed profile needs a new pairing.
 
 These instructions describe manual mode. To start the entire cycle when the owner approves a release, configure [automatic delivery](../automatic-delivery.md).

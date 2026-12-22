@@ -61,7 +61,7 @@ npm run runner -- devops "$PROJECT_URL" lessons
 
 1. Compare all three fingerprints, names and codes with the terminals. Check the DevOps origin and instance identifier. Pair each runner in the studio. An upgraded browser image or changed profile requires approval of the new identity. Retire unused identities.
 2. Under **Automatic delivery → Set up delivery on release**, select a compatible builder, browser and the application server. Check who receives source and where visitors will go. Only an owner can opt in. New releases use this configuration.
-3. Describe 1–128 explicit example outcomes. After the owner approves the candidate, the studio can plan, build, check and deploy unattended. Keep the three processes running under your operating system's process supervisor with their own stable identity directories. Restart them after reboot. A suspended laptop cannot accept work.
+3. Describe 1–128 explicit example outcomes. After the owner approves the candidate, the studio can plan, build, check and deploy unattended. Keep the three processes running under a [Linux user service](delivery/services.md) or another supervisor with their own stable identity directories. Restart them after reboot. A suspended laptop cannot accept work.
 4. Check **Implementation** or MCP `delivery`. Open the actual product address, perform one action, reload, then try a separate browser profile. After R2 repeat the first check. Server health verifies identity and reachability from the deployment machine. Also verify access from the visitor network.
 
 ## What is checked

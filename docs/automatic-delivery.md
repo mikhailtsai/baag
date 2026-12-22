@@ -4,6 +4,8 @@
 
 **Automatic delivery starts disabled.** A project owner can authorize a fixed set of runners and a single website before R1. After that, personally approving a specification release also starts delivery. You can close the browser. Keep the studio, runners and deployment infrastructure running. MCP can prepare the release and read progress. It cannot sign or change delivery permissions.
 
+For unattended operation, configure [background runners on Linux](delivery/services.md).
+
 ## Set up before the first release
 
 1. [Start the studio](self-hosted.md), create a project, register the owner’s passkey and invite editors or viewers. Configure optional studio models under **Connections → Models**. Coding clients use their own accounts on their own machines. Their charges are independent of the studio’s model limits.
