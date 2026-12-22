@@ -23,7 +23,7 @@ git archive "$revision" | tar -x -C "$work/$name"
   npm run build
   npm test
   npm ci --ignore-scripts --omit=dev --no-fund --no-audit
-  npm sbom --omit=dev --sbom-format=cyclonedx --sbom-type=application > "$work/components.json"
+  npm sbom --package-lock-only --omit=dev --sbom-format=cyclonedx --sbom-type=application > "$work/components.json"
   node --input-type=module - "$stamp" "$work/components.json" <<'JS'
 import fs from 'node:fs'
 const report=JSON.parse(fs.readFileSync(process.argv[3],'utf8'))

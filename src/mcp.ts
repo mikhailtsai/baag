@@ -9,6 +9,7 @@ import { evaluateModel, routes, policy } from './integrations.ts'
 import { inspectionPlan, inspectionStatus } from './inspection.ts'
 import { summary, reviewBase, returnComparison } from './review.ts'
 import { preparation, ref, releaseGraph, find, stateOf, blocked, fresh } from './workflow.ts'
+import { automationStatus } from './delivery/automation.ts'
 import { status as deliveryStatus } from './delivery/control.ts'
 import { lookup } from './search.ts'
 import { id, ensure, kinds, validate, type Graph } from './graph.ts'
@@ -49,6 +50,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
     },
     () => {
       const p = store.read(access().project)
+      const delivery = automationStatus(store, p.id, false, Date.now())
       const open = p.branches.filter((b) => b.state === 'open')
       const heads = new Map(open.map((b) => [b.id, ref(b)]))
       const rebuilt = new Set(p.candidates.map((c) => c.revises))
@@ -105,9 +107,15 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
           .filter((t) => !t.reply)
           .map(({ id, at, item }) => ({ id, at, item })),
         current: p.releases.length,
-        delivery: p.releases.length
-          ? { via: 'delivery', approval: 'Specification only. Work needs a separate owner decision.' }
-          : undefined,
+        delivery: {
+          via: 'delivery',
+          automatic: delivery.enabled,
+          target: delivery.kind,
+          origin: delivery.origin,
+          approval: delivery.enabled
+            ? 'The next personal owner approval also starts automatic delivery. Check the target, runners and potential provider charges in the studio.'
+            : 'The next approval saves the specification. Work needs a separate owner decision.',
+        },
         releases: p.releases.map(({ num, candidate, time, owner }) => ({ num, candidate, time, owner })),
         branches: p.branches.map((b) => ({ ...ref(b), name: b.name, state: b.state, base: b.base })),
         candidates: p.candidates.map((c) => ({
