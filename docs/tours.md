@@ -13,7 +13,7 @@ Select **Scenarios** in a project or **Try scenarios** in a candidate overview. 
 | Example with choices | Choose an action and inspect its source | The author describes the intended outcome. A link identifies the requirement to check. |
 | Process, step, or plain item | Select a linked step or example | The guide displays written content. Link order alone cannot establish execution order. |
 
-The public example covers class cancellations at Forma Studio. It stays in English across interface languages. Import [BAAG R2](../spec/approved/R2.json) to try three scenarios in Russian. They cover asking a question or requesting changes, submitting feedback on different versions, and choosing the language for new project content. The original [R1 snapshot](../spec/approved/R1.json) has its own introductory guide, including a planned runner scenario. These simulations do not exercise a live product.
+The public example covers class cancellations at Forma Studio. It stays in English across interface languages. Import [BAAG R3](../spec/approved/R3.json) to try seven scenarios in Russian. Three from R2 cover questions, change requests and language choice. Four more cover [semantic checks](semantic-review.md), including a refund threshold, prototype choice, call limits and an owner's response to a conflict. The original [R1 snapshot](../spec/approved/R1.json) has its own introductory guide, including a planned runner scenario. These simulations do not exercise a live product.
 
 ## Write an example
 

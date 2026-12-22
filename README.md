@@ -1,6 +1,6 @@
 # BAAG — Business as a Graph
 
-[Русская версия](README.ru.md) · [Approved specification R2](spec/approved/README.md) · [Product tours](docs/tours.md) · [Apache 2.0](LICENSE)
+[Русская версия](README.ru.md) · [Approved specification R3](spec/approved/README.md) · [Product tours](docs/tours.md) · [Apache 2.0](LICENSE)
 
 BAAG is a local, open-source specification editor. Describe a business as connected goals, processes, people, screens, rules, and examples. Your team or an MCP agent can work on branches. The project owner reviews changes and personally approves a release in the browser.
 

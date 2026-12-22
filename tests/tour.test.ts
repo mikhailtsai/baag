@@ -49,6 +49,31 @@ test('R2 preserves the published review copy and starts with three sourced choic
     ],
   )
 })
+test('R3 matches its review copy and brings the four new choices to the front of the R2 update', () => {
+  const base = readArtifact('spec/approved/R2.json').graph
+  const release = readArtifact('spec/approved/R3.json')
+  const { graph } = release
+  assert.equal(readFileSync('spec/approved/R3.md', 'utf8'), releaseDocument(release))
+  assert.equal(graph.length, 360)
+  assert.equal(
+    graph.reduce((sum, n) => sum + n.links.length, 0),
+    2168,
+  )
+  const { updates, other } = tourGroups(base, graph, scenarios(graph))
+  assert.deepEqual(
+    updates.map((s) => [s.item.id, s.options.map((o) => o.source.id)]),
+    [
+      ['SC1', ['SR1', 'SR1']],
+      ['SC2', ['SR4', 'SR4']],
+      ['SC3', ['SR5', 'SR2']],
+      ['SC4', ['SR6', 'SR3']],
+    ],
+  )
+  assert.deepEqual(
+    other.filter((s) => s.kind === 'choice').map((s) => s.item.id),
+    ['TOUR1', 'TOUR2', 'TOUR3'],
+  )
+})
 test('interface preferences, authored content and project language are independent', () => {
   assert.equal(resolveLocale(null, null, 'de-DE'), 'en')
   assert.equal(resolveLocale(null, null, 'ru-RU'), 'ru')

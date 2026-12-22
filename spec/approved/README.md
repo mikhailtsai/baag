@@ -2,8 +2,17 @@
 
 | Release | Graph | Review copy | Scope |
 | --- | --- | --- | --- |
+| R3 | [JSON](R3.json) | [Markdown](R3.md) | 360 items, 2,168 links, 9 product areas |
 | R2 | [JSON](R2.json) | [Markdown](R2.md) | 350 items, 2,138 links, 9 product areas |
 | R1 | [JSON](R1.json) | [Markdown](R1.md) | 345 items, 2,125 links, 9 product areas |
+
+## Changes in R3
+
+- [SR1–SR3](R3.md#правило-351) describe checks on changes, the data sent with owner consent and the optional strict review policy.
+- [SR4–SR6](R3.md#правило-354) describe prototype suggestions, external call limits and how review evidence follows revisions.
+- [SC1–SC4](R3.md#пример-357) let the owner try a cancellation boundary, a Spanish exercise, a daily allowance and a conflict in a strict review. See the [review guide](../../docs/semantic-review.md).
+
+R3 adds ten items and thirty links. The four existing items with new links are E7, E11, S17 and S20. The exported graph matched the candidate and the published R3 snapshot read through MCP. The local receipt matched the candidate and its review revision.
 
 ## Changes in R2
 
@@ -15,7 +24,7 @@ R2 preserves all R1 items and adds five items and thirteen links. The exported g
 
 ## Using a snapshot
 
-Choose **Import JSON snapshot** during project creation and select R2.json. Open **Scenarios** to try the examples. The project starts as a draft with separate history. Both approved specifications are written in Russian. The editor ships only the English Forma Studio example.
+Choose **Import JSON snapshot** during project creation and select R3.json. Open **Scenarios** to try the examples. The project starts as a draft with separate history. The approved snapshots are in Russian. The editor ships only the English Forma Studio example.
 
 The public files contain the project name, number, format, and graph. Receipts and account data stay with the installation. Add new releases in numerical order through repository review. Preserve earlier versions.
 
