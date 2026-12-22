@@ -1,0 +1,6184 @@
+{
+  "base": 4,
+  "language": "en",
+  "name": "BAAG architecture · From release to acceptance",
+  "supersedes": [
+    "backlog-agents",
+    "self-hosted",
+    "automatic-delivery",
+    "product-service"
+  ],
+  "items": [
+    {
+      "id": "ARCH",
+      "kind": "decision",
+      "title": "BAAG · From a specification to a running product",
+      "text": "The owner describes the product and decides how far this release may go. One self-hosted studio keeps the project, serves the web interface and accepts MCP connections. The studio can build a backlog before any machines connect.\n\n1. [baag-specs](#item=baag-specs) records the exact version the owner approved.\n2. [baag-orchestrator](#item=baag-orchestrator) compares the release with the running product and proposes work.\n3. [baag-tasks](#item=baag-tasks) records readiness, assignments and independent acceptance.\n4. [baag-agents](#item=baag-agents) determines who may do the work.\n5. [baag-runners](#item=baag-runners) determines where that work can run safely.\n\n### Try a change\n\n[Developer has no machine](#item=BX07) · [A legacy runner reconnects](#item=AX2) · [A merge request arrives](#item=BX10)\n\n[Project access](#item=B1) and [operations](#item=B9) serve all five modules. [Prototypes and monitoring](#item=ARCH-FUTURE) are future extensions.\n\n### Deploy and operate\n\n[Register machines](#item=SH02) · [Publish a checked build](#item=AD03) · [Recover a failed deployment](#item=AT05) · [Preserve application data](#item=PT05)",
+      "links": [
+        {
+          "type": "contains",
+          "to": "baag-specs"
+        },
+        {
+          "type": "contains",
+          "to": "baag-tasks"
+        },
+        {
+          "type": "contains",
+          "to": "baag-agents"
+        },
+        {
+          "type": "contains",
+          "to": "baag-runners"
+        },
+        {
+          "type": "contains",
+          "to": "baag-orchestrator"
+        },
+        {
+          "type": "explains",
+          "to": "AG1"
+        },
+        {
+          "type": "explains",
+          "to": "AG2"
+        },
+        {
+          "type": "ref",
+          "to": "B1"
+        },
+        {
+          "type": "ref",
+          "to": "B9"
+        },
+        {
+          "type": "ref",
+          "to": "BX07"
+        },
+        {
+          "type": "ref",
+          "to": "AX2"
+        },
+        {
+          "type": "ref",
+          "to": "BX10"
+        },
+        {
+          "type": "ref",
+          "to": "ARCH-FUTURE"
+        },
+        {
+          "type": "ref",
+          "to": "SH02"
+        },
+        {
+          "type": "ref",
+          "to": "AD03"
+        },
+        {
+          "type": "ref",
+          "to": "AT05"
+        },
+        {
+          "type": "ref",
+          "to": "PT05"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#map"
+    },
+    {
+      "id": "baag-specs",
+      "kind": "context",
+      "title": "baag-specs",
+      "text": "What did the owner approve? A release is an immutable snapshot of the [product model](#item=B2). Authors [prepare changes](#item=B3) and [check the proposal](#item=B4). The [release process](#item=B5) commits the [personal decision](#item=W10) and its delivery event together. [Replaying an event](#item=AC19) never requires a second approval.",
+      "links": [
+        {
+          "type": "contains",
+          "to": "B2"
+        },
+        {
+          "type": "contains",
+          "to": "B3"
+        },
+        {
+          "type": "contains",
+          "to": "B4"
+        },
+        {
+          "type": "contains",
+          "to": "B5"
+        },
+        {
+          "type": "uses",
+          "to": "W10"
+        },
+        {
+          "type": "uses",
+          "to": "O12"
+        },
+        {
+          "type": "uses",
+          "to": "RL3"
+        },
+        {
+          "type": "uses",
+          "to": "C3"
+        },
+        {
+          "type": "uses",
+          "to": "XA1"
+        },
+        {
+          "type": "ref",
+          "to": "AC19"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#map"
+    },
+    {
+      "id": "baag-tasks",
+      "kind": "context",
+      "title": "baag-tasks",
+      "text": "Which obligations are still open? The [backlog](#item=B10) owns plan revisions, task contracts, assignments and evidence. [Readiness](#item=S59) describes the quality of a task. Only a [separate acceptance decision](#item=S60) closes it. [Inspect a merge request](#item=BX10).",
+      "links": [
+        {
+          "type": "contains",
+          "to": "B10"
+        },
+        {
+          "type": "uses",
+          "to": "W28"
+        },
+        {
+          "type": "uses",
+          "to": "O14"
+        },
+        {
+          "type": "uses",
+          "to": "O15"
+        },
+        {
+          "type": "uses",
+          "to": "BO1"
+        },
+        {
+          "type": "uses",
+          "to": "BO3"
+        },
+        {
+          "type": "uses",
+          "to": "BG03"
+        },
+        {
+          "type": "uses",
+          "to": "BG10"
+        },
+        {
+          "type": "uses",
+          "to": "XA2"
+        },
+        {
+          "type": "ref",
+          "to": "BX10"
+        },
+        {
+          "type": "ref",
+          "to": "BE1"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#map"
+    },
+    {
+      "id": "baag-agents",
+      "kind": "context",
+      "title": "baag-agents",
+      "text": "Who may perform a task? The [owner defines an execution profile](#item=W29) with a client, instructions, skills and permitted operations. [Selection](#item=S62) checks the exact version and eligible recipients. An author connected over MCP has a separate identity. [Try revoking a profile](#item=BX06).",
+      "links": [
+        {
+          "type": "contains",
+          "to": "B11"
+        },
+        {
+          "type": "uses",
+          "to": "W29"
+        },
+        {
+          "type": "uses",
+          "to": "BO2"
+        },
+        {
+          "type": "uses",
+          "to": "BG06"
+        },
+        {
+          "type": "uses",
+          "to": "BG09"
+        },
+        {
+          "type": "uses",
+          "to": "XA3"
+        },
+        {
+          "type": "ref",
+          "to": "BX06"
+        },
+        {
+          "type": "ref",
+          "to": "BE2"
+        },
+        {
+          "type": "ref",
+          "to": "S62"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#map"
+    },
+    {
+      "id": "baag-runners",
+      "kind": "context",
+      "title": "baag-runners",
+      "text": "Where can the task run? [Registration](#item=W15) identifies a machine. [Coverage](#item=S32) reports missing capabilities. A [reservation](#item=S33) holds resources for a single [attempt](#item=W17) in a clean workspace. Release depends on confirmed cleanup. [Try an interrupted cleanup](#item=BX08).",
+      "links": [
+        {
+          "type": "contains",
+          "to": "B7"
+        },
+        {
+          "type": "uses",
+          "to": "W15"
+        },
+        {
+          "type": "uses",
+          "to": "W16"
+        },
+        {
+          "type": "uses",
+          "to": "W17"
+        },
+        {
+          "type": "uses",
+          "to": "O16"
+        },
+        {
+          "type": "uses",
+          "to": "O17"
+        },
+        {
+          "type": "uses",
+          "to": "O18"
+        },
+        {
+          "type": "uses",
+          "to": "BG08"
+        },
+        {
+          "type": "uses",
+          "to": "X7"
+        },
+        {
+          "type": "ref",
+          "to": "BE3"
+        },
+        {
+          "type": "ref",
+          "to": "BX08"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#map"
+    },
+    {
+      "id": "baag-orchestrator",
+      "kind": "context",
+      "title": "baag-orchestrator",
+      "text": "What can happen next? [Planning](#item=B6) compares the approved goal with observed conditions and requests independent review. The orchestrator [selects a profile](#item=W30), requests capacity and tracks blockers. [Delivery](#item=B8) needs [independent evidence at the target](#item=S41). [Try an offline machine](#item=BX07).",
+      "links": [
+        {
+          "type": "contains",
+          "to": "B6"
+        },
+        {
+          "type": "contains",
+          "to": "B8"
+        },
+        {
+          "type": "uses",
+          "to": "O13"
+        },
+        {
+          "type": "uses",
+          "to": "W12"
+        },
+        {
+          "type": "uses",
+          "to": "W13"
+        },
+        {
+          "type": "uses",
+          "to": "W14"
+        },
+        {
+          "type": "uses",
+          "to": "W30"
+        },
+        {
+          "type": "uses",
+          "to": "W19"
+        },
+        {
+          "type": "uses",
+          "to": "W20"
+        },
+        {
+          "type": "uses",
+          "to": "XA1"
+        },
+        {
+          "type": "uses",
+          "to": "XA2"
+        },
+        {
+          "type": "uses",
+          "to": "XA3"
+        },
+        {
+          "type": "uses",
+          "to": "X7"
+        },
+        {
+          "type": "uses",
+          "to": "X10"
+        },
+        {
+          "type": "ref",
+          "to": "BX07"
+        },
+        {
+          "type": "ref",
+          "to": "S41"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#map"
+    },
+    {
+      "id": "ARCH-FUTURE",
+      "kind": "decision",
+      "title": "Future extensions · Prototypes and monitoring",
+      "text": "Before approval, baag-prototypes may illustrate a pinned draft revision. After deployment, baag-monitoring may report issues against the observed product revision. Both return feedback to a [change branch](#item=W5). Each proposal needs the usual owner decision. Delivery still requires [immediate verification](#item=S41) even when monitoring is absent. Neither extension is required in the first cycle.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "W5"
+        },
+        {
+          "type": "ref",
+          "to": "W9"
+        },
+        {
+          "type": "ref",
+          "to": "S41"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#map"
+    },
+    {
+      "id": "B1",
+      "kind": "domain",
+      "title": "Projects and access",
+      "text": "Who may act in this project, under which identity and with what authority?",
+      "links": [
+        {
+          "type": "contains",
+          "to": "K1"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#map"
+    },
+    {
+      "id": "B2",
+      "kind": "domain",
+      "title": "Product model",
+      "text": "How do items, links, decisions and versions describe one product consistently?",
+      "links": [
+        {
+          "type": "contains",
+          "to": "K2"
+        },
+        {
+          "type": "contains",
+          "to": "Z2"
+        },
+        {
+          "type": "contains",
+          "to": "W3"
+        },
+        {
+          "type": "contains",
+          "to": "W4"
+        },
+        {
+          "type": "contains",
+          "to": "T2"
+        },
+        {
+          "type": "contains",
+          "to": "T3"
+        },
+        {
+          "type": "contains",
+          "to": "O5"
+        },
+        {
+          "type": "contains",
+          "to": "O6"
+        },
+        {
+          "type": "contains",
+          "to": "S5"
+        },
+        {
+          "type": "contains",
+          "to": "S6"
+        },
+        {
+          "type": "contains",
+          "to": "S7"
+        },
+        {
+          "type": "contains",
+          "to": "S8"
+        },
+        {
+          "type": "contains",
+          "to": "E3"
+        },
+        {
+          "type": "contains",
+          "to": "E6"
+        },
+        {
+          "type": "contains",
+          "to": "X3"
+        },
+        {
+          "type": "contains",
+          "to": "J1"
+        },
+        {
+          "type": "contains",
+          "to": "J2"
+        },
+        {
+          "type": "contains",
+          "to": "G1"
+        },
+        {
+          "type": "contains",
+          "to": "G2"
+        },
+        {
+          "type": "contains",
+          "to": "G3"
+        },
+        {
+          "type": "contains",
+          "to": "G4"
+        },
+        {
+          "type": "contains",
+          "to": "C1"
+        },
+        {
+          "type": "contains",
+          "to": "AC04"
+        },
+        {
+          "type": "contains",
+          "to": "AC05"
+        },
+        {
+          "type": "contains",
+          "to": "AC06"
+        },
+        {
+          "type": "contains",
+          "to": "AC52"
+        },
+        {
+          "type": "contains",
+          "to": "LP07"
+        },
+        {
+          "type": "contains",
+          "to": "LT07"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#map"
+    },
+    {
+      "id": "B3",
+      "kind": "domain",
+      "title": "Collaboration",
+      "text": "How can authors prepare, discuss and reconcile changes without losing work?",
+      "links": [
+        {
+          "type": "contains",
+          "to": "K3"
+        },
+        {
+          "type": "contains",
+          "to": "SH05"
+        },
+        {
+          "type": "contains",
+          "to": "ST05"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#map"
+    },
+    {
+      "id": "B4",
+      "kind": "domain",
+      "title": "Specification quality",
+      "text": "What is missing, contradictory or affected by a change, and what evidence answers each concern?",
+      "links": [
+        {
+          "type": "contains",
+          "to": "K4"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#map"
+    },
+    {
+      "id": "B5",
+      "kind": "domain",
+      "title": "Releases",
+      "text": "Which snapshot did the owner approve and what actions may follow?",
+      "links": [
+        {
+          "type": "contains",
+          "to": "K5"
+        },
+        {
+          "type": "contains",
+          "to": "RL3"
+        },
+        {
+          "type": "contains",
+          "to": "AD01"
+        },
+        {
+          "type": "contains",
+          "to": "AT01"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#control"
+    },
+    {
+      "id": "B6",
+      "kind": "domain",
+      "title": "Planning",
+      "text": "Which obligations remain, who can perform them and how can interrupted work resume?",
+      "links": [
+        {
+          "type": "contains",
+          "to": "K6"
+        },
+        {
+          "type": "contains",
+          "to": "BG07"
+        },
+        {
+          "type": "contains",
+          "to": "BX07"
+        },
+        {
+          "type": "contains",
+          "to": "W12"
+        },
+        {
+          "type": "contains",
+          "to": "W13"
+        },
+        {
+          "type": "contains",
+          "to": "W14"
+        },
+        {
+          "type": "contains",
+          "to": "T9"
+        },
+        {
+          "type": "contains",
+          "to": "O13"
+        },
+        {
+          "type": "contains",
+          "to": "S25"
+        },
+        {
+          "type": "contains",
+          "to": "S28"
+        },
+        {
+          "type": "contains",
+          "to": "S29"
+        },
+        {
+          "type": "contains",
+          "to": "C3"
+        },
+        {
+          "type": "contains",
+          "to": "P2"
+        },
+        {
+          "type": "contains",
+          "to": "P5"
+        },
+        {
+          "type": "contains",
+          "to": "AC19"
+        },
+        {
+          "type": "contains",
+          "to": "AC20"
+        },
+        {
+          "type": "contains",
+          "to": "AC21"
+        },
+        {
+          "type": "contains",
+          "to": "AC22"
+        },
+        {
+          "type": "contains",
+          "to": "AC23"
+        },
+        {
+          "type": "contains",
+          "to": "AC31"
+        },
+        {
+          "type": "contains",
+          "to": "AC32"
+        },
+        {
+          "type": "contains",
+          "to": "AC49"
+        },
+        {
+          "type": "contains",
+          "to": "M4"
+        },
+        {
+          "type": "contains",
+          "to": "ME4"
+        },
+        {
+          "type": "contains",
+          "to": "LP02"
+        },
+        {
+          "type": "contains",
+          "to": "LT02"
+        },
+        {
+          "type": "contains",
+          "to": "SH03"
+        },
+        {
+          "type": "contains",
+          "to": "ST03"
+        },
+        {
+          "type": "contains",
+          "to": "SH04"
+        },
+        {
+          "type": "contains",
+          "to": "ST04"
+        },
+        {
+          "type": "contains",
+          "to": "AD03"
+        },
+        {
+          "type": "contains",
+          "to": "AT03"
+        },
+        {
+          "type": "contains",
+          "to": "PS02"
+        },
+        {
+          "type": "contains",
+          "to": "PT02"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#control"
+    },
+    {
+      "id": "B7",
+      "kind": "domain",
+      "title": "Execution",
+      "text": "Which machines are trusted, what capacity remains and who holds each running attempt?",
+      "links": [
+        {
+          "type": "contains",
+          "to": "K7"
+        },
+        {
+          "type": "contains",
+          "to": "Z7"
+        },
+        {
+          "type": "contains",
+          "to": "W17"
+        },
+        {
+          "type": "contains",
+          "to": "T11"
+        },
+        {
+          "type": "contains",
+          "to": "T12"
+        },
+        {
+          "type": "contains",
+          "to": "T13"
+        },
+        {
+          "type": "contains",
+          "to": "O16"
+        },
+        {
+          "type": "contains",
+          "to": "O17"
+        },
+        {
+          "type": "contains",
+          "to": "O18"
+        },
+        {
+          "type": "contains",
+          "to": "O30"
+        },
+        {
+          "type": "contains",
+          "to": "E17"
+        },
+        {
+          "type": "contains",
+          "to": "X6"
+        },
+        {
+          "type": "contains",
+          "to": "J8"
+        },
+        {
+          "type": "contains",
+          "to": "F2"
+        },
+        {
+          "type": "contains",
+          "to": "F3"
+        },
+        {
+          "type": "contains",
+          "to": "F5"
+        },
+        {
+          "type": "contains",
+          "to": "AC24"
+        },
+        {
+          "type": "contains",
+          "to": "AC25"
+        },
+        {
+          "type": "contains",
+          "to": "AC26"
+        },
+        {
+          "type": "contains",
+          "to": "AC27"
+        },
+        {
+          "type": "contains",
+          "to": "AC28"
+        },
+        {
+          "type": "contains",
+          "to": "AC29"
+        },
+        {
+          "type": "contains",
+          "to": "AC50"
+        },
+        {
+          "type": "contains",
+          "to": "ON5"
+        },
+        {
+          "type": "contains",
+          "to": "LP03"
+        },
+        {
+          "type": "contains",
+          "to": "LT03"
+        },
+        {
+          "type": "contains",
+          "to": "SH02"
+        },
+        {
+          "type": "contains",
+          "to": "ST02"
+        },
+        {
+          "type": "contains",
+          "to": "AD02"
+        },
+        {
+          "type": "contains",
+          "to": "AT02"
+        },
+        {
+          "type": "contains",
+          "to": "PS01"
+        },
+        {
+          "type": "contains",
+          "to": "PT01"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#runners"
+    },
+    {
+      "id": "B8",
+      "kind": "domain",
+      "title": "Delivery",
+      "text": "Which build actually reached the target, who verified it and how can the team recover?",
+      "links": [
+        {
+          "type": "contains",
+          "to": "K8"
+        },
+        {
+          "type": "contains",
+          "to": "BG11"
+        },
+        {
+          "type": "contains",
+          "to": "BX11"
+        },
+        {
+          "type": "contains",
+          "to": "SH06"
+        },
+        {
+          "type": "contains",
+          "to": "ST06"
+        },
+        {
+          "type": "contains",
+          "to": "SH07"
+        },
+        {
+          "type": "contains",
+          "to": "ST07"
+        },
+        {
+          "type": "contains",
+          "to": "AD04"
+        },
+        {
+          "type": "contains",
+          "to": "AT04"
+        },
+        {
+          "type": "contains",
+          "to": "AD05"
+        },
+        {
+          "type": "contains",
+          "to": "AT05"
+        },
+        {
+          "type": "contains",
+          "to": "AD06"
+        },
+        {
+          "type": "contains",
+          "to": "AT06"
+        },
+        {
+          "type": "contains",
+          "to": "PS03"
+        },
+        {
+          "type": "contains",
+          "to": "PT03"
+        },
+        {
+          "type": "contains",
+          "to": "PS04"
+        },
+        {
+          "type": "contains",
+          "to": "PT04"
+        },
+        {
+          "type": "contains",
+          "to": "PS05"
+        },
+        {
+          "type": "contains",
+          "to": "PT05"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#control"
+    },
+    {
+      "id": "B9",
+      "kind": "domain",
+      "title": "Operations",
+      "text": "How can operators install, transfer, restore and account for the system?",
+      "links": [
+        {
+          "type": "contains",
+          "to": "K9"
+        },
+        {
+          "type": "contains",
+          "to": "K10"
+        },
+        {
+          "type": "contains",
+          "to": "SH01"
+        },
+        {
+          "type": "contains",
+          "to": "ST01"
+        },
+        {
+          "type": "contains",
+          "to": "PS06"
+        },
+        {
+          "type": "contains",
+          "to": "PT06"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#map"
+    },
+    {
+      "id": "B10",
+      "kind": "domain",
+      "title": "Backlog and acceptance",
+      "text": "Which tasks are ready, who has each assignment and what evidence closes the task?",
+      "links": [
+        {
+          "type": "contains",
+          "to": "K11"
+        },
+        {
+          "type": "contains",
+          "to": "BO1"
+        },
+        {
+          "type": "contains",
+          "to": "BO3"
+        },
+        {
+          "type": "contains",
+          "to": "BE1"
+        },
+        {
+          "type": "contains",
+          "to": "BG01"
+        },
+        {
+          "type": "contains",
+          "to": "BX01"
+        },
+        {
+          "type": "contains",
+          "to": "BG02"
+        },
+        {
+          "type": "contains",
+          "to": "BX02"
+        },
+        {
+          "type": "contains",
+          "to": "BG03"
+        },
+        {
+          "type": "contains",
+          "to": "BX03"
+        },
+        {
+          "type": "contains",
+          "to": "BG10"
+        },
+        {
+          "type": "contains",
+          "to": "BX10"
+        },
+        {
+          "type": "contains",
+          "to": "BG12"
+        },
+        {
+          "type": "contains",
+          "to": "BX12"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#tasks"
+    },
+    {
+      "id": "B11",
+      "kind": "domain",
+      "title": "Execution agents",
+      "text": "Which role, instructions, skills and grants are allowed for this work?",
+      "links": [
+        {
+          "type": "contains",
+          "to": "K12"
+        },
+        {
+          "type": "contains",
+          "to": "BO2"
+        },
+        {
+          "type": "contains",
+          "to": "BE2"
+        },
+        {
+          "type": "contains",
+          "to": "BG06"
+        },
+        {
+          "type": "contains",
+          "to": "BX06"
+        },
+        {
+          "type": "contains",
+          "to": "BG09"
+        },
+        {
+          "type": "contains",
+          "to": "BX09"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#agents"
+    },
+    {
+      "id": "K2",
+      "kind": "context",
+      "title": "Meaning and versions",
+      "text": "The [product graph](#item=Z2) gives each item a stable identity. [Area groups](#item=ARCH) provide another way to read a version. A release identifies an approved snapshot. Delivery needs separate proof of the running version.",
+      "links": [
+        {
+          "type": "contains",
+          "to": "Z2"
+        },
+        {
+          "type": "contains",
+          "to": "T2"
+        },
+        {
+          "type": "contains",
+          "to": "T3"
+        },
+        {
+          "type": "contains",
+          "to": "O5"
+        },
+        {
+          "type": "contains",
+          "to": "O6"
+        },
+        {
+          "type": "contains",
+          "to": "E3"
+        },
+        {
+          "type": "contains",
+          "to": "E4"
+        },
+        {
+          "type": "contains",
+          "to": "E6"
+        },
+        {
+          "type": "contains",
+          "to": "X3"
+        },
+        {
+          "type": "contains",
+          "to": "J1"
+        },
+        {
+          "type": "contains",
+          "to": "J2"
+        },
+        {
+          "type": "contains",
+          "to": "G1"
+        },
+        {
+          "type": "contains",
+          "to": "G2"
+        },
+        {
+          "type": "contains",
+          "to": "G3"
+        },
+        {
+          "type": "contains",
+          "to": "G4"
+        },
+        {
+          "type": "contains",
+          "to": "C1"
+        },
+        {
+          "type": "contains",
+          "to": "AC04"
+        },
+        {
+          "type": "contains",
+          "to": "AC05"
+        },
+        {
+          "type": "contains",
+          "to": "AC06"
+        },
+        {
+          "type": "contains",
+          "to": "AC52"
+        },
+        {
+          "type": "contains",
+          "to": "AG1"
+        },
+        {
+          "type": "contains",
+          "to": "AX1"
+        }
+      ],
+      "context": "Meaning and versions",
+      "source": "docs/model/refactoring.md#map"
+    },
+    {
+      "id": "K6",
+      "kind": "context",
+      "title": "Delivery mandate",
+      "text": "The [delivery goal](#item=Z6) ties planning to an approved scope and an observed starting point. Readiness and assignment records belong to the [backlog](#item=B10).",
+      "links": [
+        {
+          "type": "contains",
+          "to": "Z6"
+        },
+        {
+          "type": "contains",
+          "to": "T9"
+        },
+        {
+          "type": "contains",
+          "to": "O13"
+        },
+        {
+          "type": "contains",
+          "to": "E14"
+        },
+        {
+          "type": "contains",
+          "to": "J7"
+        },
+        {
+          "type": "contains",
+          "to": "C3"
+        },
+        {
+          "type": "contains",
+          "to": "P1"
+        },
+        {
+          "type": "contains",
+          "to": "P2"
+        },
+        {
+          "type": "contains",
+          "to": "P3"
+        },
+        {
+          "type": "contains",
+          "to": "P4"
+        },
+        {
+          "type": "contains",
+          "to": "P5"
+        },
+        {
+          "type": "contains",
+          "to": "AC19"
+        },
+        {
+          "type": "contains",
+          "to": "AC20"
+        },
+        {
+          "type": "contains",
+          "to": "AC21"
+        },
+        {
+          "type": "contains",
+          "to": "AC22"
+        },
+        {
+          "type": "contains",
+          "to": "AC23"
+        },
+        {
+          "type": "contains",
+          "to": "AC31"
+        },
+        {
+          "type": "contains",
+          "to": "AC32"
+        },
+        {
+          "type": "contains",
+          "to": "AC49"
+        },
+        {
+          "type": "contains",
+          "to": "M4"
+        },
+        {
+          "type": "contains",
+          "to": "ME4"
+        },
+        {
+          "type": "contains",
+          "to": "W30"
+        },
+        {
+          "type": "contains",
+          "to": "XA1"
+        }
+      ],
+      "context": "Delivery mandate",
+      "source": "docs/model/refactoring.md#control"
+    },
+    {
+      "id": "K7",
+      "kind": "context",
+      "title": "Machines and attempts",
+      "text": "A runner is a connected worker. An attempt leases its resources for a limited time. [Capacity](#item=Z7) and the permission to act are separate requirements.",
+      "links": [
+        {
+          "type": "contains",
+          "to": "Z7"
+        },
+        {
+          "type": "contains",
+          "to": "T11"
+        },
+        {
+          "type": "contains",
+          "to": "T12"
+        },
+        {
+          "type": "contains",
+          "to": "T13"
+        },
+        {
+          "type": "contains",
+          "to": "O16"
+        },
+        {
+          "type": "contains",
+          "to": "O17"
+        },
+        {
+          "type": "contains",
+          "to": "O18"
+        },
+        {
+          "type": "contains",
+          "to": "O30"
+        },
+        {
+          "type": "contains",
+          "to": "E16"
+        },
+        {
+          "type": "contains",
+          "to": "E17"
+        },
+        {
+          "type": "contains",
+          "to": "X6"
+        },
+        {
+          "type": "contains",
+          "to": "X7"
+        },
+        {
+          "type": "contains",
+          "to": "J8"
+        },
+        {
+          "type": "contains",
+          "to": "F1"
+        },
+        {
+          "type": "contains",
+          "to": "F2"
+        },
+        {
+          "type": "contains",
+          "to": "F3"
+        },
+        {
+          "type": "contains",
+          "to": "F4"
+        },
+        {
+          "type": "contains",
+          "to": "F5"
+        },
+        {
+          "type": "contains",
+          "to": "AC24"
+        },
+        {
+          "type": "contains",
+          "to": "AC25"
+        },
+        {
+          "type": "contains",
+          "to": "AC26"
+        },
+        {
+          "type": "contains",
+          "to": "AC27"
+        },
+        {
+          "type": "contains",
+          "to": "AC28"
+        },
+        {
+          "type": "contains",
+          "to": "AC29"
+        },
+        {
+          "type": "contains",
+          "to": "AC50"
+        },
+        {
+          "type": "contains",
+          "to": "ON5"
+        },
+        {
+          "type": "contains",
+          "to": "AG2"
+        },
+        {
+          "type": "contains",
+          "to": "AX2"
+        }
+      ],
+      "context": "Machines and attempts",
+      "source": "docs/model/refactoring.md#runners"
+    },
+    {
+      "id": "K11",
+      "kind": "context",
+      "title": "Readiness and acceptance",
+      "text": "A backlog item outlives a single attempt. Readiness, assignment, machine activity and acceptance have separate records.",
+      "links": [
+        {
+          "type": "contains",
+          "to": "Z11"
+        },
+        {
+          "type": "contains",
+          "to": "O14"
+        },
+        {
+          "type": "contains",
+          "to": "O15"
+        },
+        {
+          "type": "contains",
+          "to": "T10"
+        },
+        {
+          "type": "contains",
+          "to": "W28"
+        },
+        {
+          "type": "contains",
+          "to": "XA2"
+        }
+      ],
+      "context": "Readiness and acceptance",
+      "source": "docs/model/refactoring.md#tasks"
+    },
+    {
+      "id": "K12",
+      "kind": "context",
+      "title": "Execution profiles",
+      "text": "An agent revision sets an upper bound on allowed behavior. The mandate, machine and destination further restrict each operation.",
+      "links": [
+        {
+          "type": "contains",
+          "to": "Z12"
+        },
+        {
+          "type": "contains",
+          "to": "W29"
+        },
+        {
+          "type": "contains",
+          "to": "XA3"
+        }
+      ],
+      "context": "Execution profiles",
+      "source": "docs/model/refactoring.md#agents"
+    },
+    {
+      "id": "Z6",
+      "kind": "goal",
+      "title": "A reviewed delivery plan",
+      "text": "The team gets a checked plan without manually managing a queue. Unresolved product choices go back to a specification branch.",
+      "links": [
+        {
+          "type": "uses",
+          "to": "W12"
+        },
+        {
+          "type": "uses",
+          "to": "W13"
+        },
+        {
+          "type": "uses",
+          "to": "W14"
+        },
+        {
+          "type": "uses",
+          "to": "W30"
+        }
+      ],
+      "context": "Delivery mandate",
+      "source": "docs/model/refactoring.md#control"
+    },
+    {
+      "id": "Z11",
+      "kind": "goal",
+      "title": "Trace every obligation to a result",
+      "text": "The team can inspect the backlog without runners and trace a proposal to the final evidence for each task.",
+      "links": [
+        {
+          "type": "uses",
+          "to": "W28"
+        },
+        {
+          "type": "uses",
+          "to": "W13"
+        }
+      ],
+      "context": "Readiness and acceptance",
+      "source": "docs/model/refactoring.md#tasks"
+    },
+    {
+      "id": "Z12",
+      "kind": "goal",
+      "title": "Reproduce an assignment and explain its permissions",
+      "text": "The owner can identify the selected agent revision and the grounds for every allowed operation.",
+      "links": [
+        {
+          "type": "uses",
+          "to": "W29"
+        },
+        {
+          "type": "uses",
+          "to": "W30"
+        }
+      ],
+      "context": "Execution profiles",
+      "source": "docs/model/refactoring.md#agents"
+    },
+    {
+      "id": "T10",
+      "kind": "term",
+      "title": "Plan",
+      "text": "A reviewable revision of the path from the observed starting state to the approved goal.",
+      "links": [
+        {
+          "type": "uses",
+          "to": "O14"
+        },
+        {
+          "type": "uses",
+          "to": "O15"
+        }
+      ],
+      "context": "Readiness and acceptance",
+      "source": "docs/model/refactoring.md#tasks"
+    },
+    {
+      "id": "O14",
+      "kind": "object",
+      "title": "Plan revision",
+      "text": "Keep the release mandate, initial facts, epic, stories, tasks, dependency graph and coverage rationale. A proposal goes through review, then returns for correction or becomes eligible for acceptance under the preparation policy. Changes create a new revision. Preserve the full history.",
+      "links": [
+        {
+          "type": "applies",
+          "to": "BG01"
+        },
+        {
+          "type": "applies",
+          "to": "BG02"
+        },
+        {
+          "type": "applies",
+          "to": "BG03"
+        }
+      ],
+      "context": "Readiness and acceptance",
+      "source": "docs/model/refactoring.md#tasks"
+    },
+    {
+      "id": "O15",
+      "kind": "object",
+      "title": "Task contract",
+      "text": "Keep the plan and task IDs, pinned inputs, criteria, dependencies, resources, permissions, limits and verification method. A task starts in new and can reach ready only after review. Track assignment, dependency waits, resource waits, attempts and acceptance independently. Preserve attempt counts and history.",
+      "links": [
+        {
+          "type": "applies",
+          "to": "BG03"
+        },
+        {
+          "type": "applies",
+          "to": "BG07"
+        },
+        {
+          "type": "applies",
+          "to": "BG10"
+        }
+      ],
+      "context": "Readiness and acceptance",
+      "source": "docs/model/refactoring.md#tasks"
+    },
+    {
+      "id": "H1",
+      "kind": "actor",
+      "title": "Owner",
+      "text": "A person administers a project, approves releases personally and can read safe diagnostics and history. Stored secret values stay hidden.",
+      "links": [
+        {
+          "type": "acts",
+          "to": "S1"
+        },
+        {
+          "type": "acts",
+          "to": "S58"
+        },
+        {
+          "type": "acts",
+          "to": "S3"
+        },
+        {
+          "type": "acts",
+          "to": "S5"
+        },
+        {
+          "type": "acts",
+          "to": "S7"
+        },
+        {
+          "type": "acts",
+          "to": "S9"
+        },
+        {
+          "type": "acts",
+          "to": "S10"
+        },
+        {
+          "type": "acts",
+          "to": "S11"
+        },
+        {
+          "type": "acts",
+          "to": "S13"
+        },
+        {
+          "type": "acts",
+          "to": "S14"
+        },
+        {
+          "type": "acts",
+          "to": "S15"
+        },
+        {
+          "type": "acts",
+          "to": "S19"
+        },
+        {
+          "type": "acts",
+          "to": "S22"
+        },
+        {
+          "type": "acts",
+          "to": "S23"
+        },
+        {
+          "type": "acts",
+          "to": "S29"
+        },
+        {
+          "type": "acts",
+          "to": "S31"
+        },
+        {
+          "type": "acts",
+          "to": "S45"
+        },
+        {
+          "type": "acts",
+          "to": "S46"
+        },
+        {
+          "type": "acts",
+          "to": "S47"
+        },
+        {
+          "type": "acts",
+          "to": "S50"
+        },
+        {
+          "type": "acts",
+          "to": "S53"
+        },
+        {
+          "type": "acts",
+          "to": "S54"
+        },
+        {
+          "type": "acts",
+          "to": "S56"
+        },
+        {
+          "type": "observes",
+          "to": "AC01"
+        },
+        {
+          "type": "observes",
+          "to": "AC07"
+        },
+        {
+          "type": "observes",
+          "to": "AC10"
+        },
+        {
+          "type": "observes",
+          "to": "AC11"
+        },
+        {
+          "type": "observes",
+          "to": "AC13"
+        },
+        {
+          "type": "observes",
+          "to": "AC14"
+        },
+        {
+          "type": "observes",
+          "to": "AC15"
+        },
+        {
+          "type": "observes",
+          "to": "AC16"
+        },
+        {
+          "type": "observes",
+          "to": "AC17"
+        },
+        {
+          "type": "observes",
+          "to": "AC19"
+        },
+        {
+          "type": "observes",
+          "to": "AC22"
+        },
+        {
+          "type": "observes",
+          "to": "AC23"
+        },
+        {
+          "type": "observes",
+          "to": "AC24"
+        },
+        {
+          "type": "observes",
+          "to": "AC25"
+        },
+        {
+          "type": "observes",
+          "to": "AC26"
+        },
+        {
+          "type": "observes",
+          "to": "AC30"
+        },
+        {
+          "type": "observes",
+          "to": "AC31"
+        },
+        {
+          "type": "observes",
+          "to": "AC33"
+        },
+        {
+          "type": "observes",
+          "to": "AC36"
+        },
+        {
+          "type": "observes",
+          "to": "AC37"
+        },
+        {
+          "type": "observes",
+          "to": "AC39"
+        },
+        {
+          "type": "observes",
+          "to": "AC40"
+        },
+        {
+          "type": "observes",
+          "to": "AC41"
+        },
+        {
+          "type": "observes",
+          "to": "AC43"
+        },
+        {
+          "type": "observes",
+          "to": "AC44"
+        },
+        {
+          "type": "observes",
+          "to": "AC45"
+        },
+        {
+          "type": "observes",
+          "to": "AC49"
+        },
+        {
+          "type": "observes",
+          "to": "AC53"
+        },
+        {
+          "type": "observes",
+          "to": "AC54"
+        },
+        {
+          "type": "observes",
+          "to": "AC55"
+        },
+        {
+          "type": "observes",
+          "to": "AC56"
+        },
+        {
+          "type": "observes",
+          "to": "ME1"
+        },
+        {
+          "type": "observes",
+          "to": "ME2"
+        },
+        {
+          "type": "observes",
+          "to": "ME3"
+        },
+        {
+          "type": "observes",
+          "to": "ME5"
+        },
+        {
+          "type": "observes",
+          "to": "ON1"
+        },
+        {
+          "type": "observes",
+          "to": "ON2"
+        },
+        {
+          "type": "observes",
+          "to": "ON3"
+        },
+        {
+          "type": "observes",
+          "to": "ON4"
+        },
+        {
+          "type": "observes",
+          "to": "ON5"
+        },
+        {
+          "type": "observes",
+          "to": "ON6"
+        },
+        {
+          "type": "acts",
+          "to": "S59"
+        },
+        {
+          "type": "acts",
+          "to": "S61"
+        },
+        {
+          "type": "acts",
+          "to": "S30"
+        },
+        {
+          "type": "observes",
+          "to": "AX1"
+        },
+        {
+          "type": "observes",
+          "to": "AX2"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#agents"
+    },
+    {
+      "id": "H5",
+      "kind": "actor",
+      "title": "Studio",
+      "text": "Checks versions, permissions and conditions. Records outcomes and notifications. Only the owner can supply personal consent.",
+      "links": [
+        {
+          "type": "acts",
+          "to": "S2"
+        },
+        {
+          "type": "acts",
+          "to": "S58"
+        },
+        {
+          "type": "acts",
+          "to": "S4"
+        },
+        {
+          "type": "acts",
+          "to": "S6"
+        },
+        {
+          "type": "acts",
+          "to": "S8"
+        },
+        {
+          "type": "acts",
+          "to": "S12"
+        },
+        {
+          "type": "acts",
+          "to": "S16"
+        },
+        {
+          "type": "acts",
+          "to": "S17"
+        },
+        {
+          "type": "acts",
+          "to": "S18"
+        },
+        {
+          "type": "acts",
+          "to": "S20"
+        },
+        {
+          "type": "acts",
+          "to": "S21"
+        },
+        {
+          "type": "acts",
+          "to": "S31"
+        },
+        {
+          "type": "acts",
+          "to": "S36"
+        },
+        {
+          "type": "acts",
+          "to": "S47"
+        },
+        {
+          "type": "acts",
+          "to": "S49"
+        },
+        {
+          "type": "acts",
+          "to": "S51"
+        },
+        {
+          "type": "acts",
+          "to": "S52"
+        },
+        {
+          "type": "acts",
+          "to": "S54"
+        },
+        {
+          "type": "acts",
+          "to": "S55"
+        },
+        {
+          "type": "acts",
+          "to": "S56"
+        },
+        {
+          "type": "acts",
+          "to": "S59"
+        },
+        {
+          "type": "acts",
+          "to": "S60"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#tasks"
+    },
+    {
+      "id": "H6",
+      "kind": "actor",
+      "title": "Orchestrator",
+      "text": "Coordinates the mandate against verified facts. Cannot raise its own limits or expand permissions.",
+      "links": [
+        {
+          "type": "acts",
+          "to": "S24"
+        },
+        {
+          "type": "acts",
+          "to": "S25"
+        },
+        {
+          "type": "acts",
+          "to": "S27"
+        },
+        {
+          "type": "acts",
+          "to": "S28"
+        },
+        {
+          "type": "acts",
+          "to": "S29"
+        },
+        {
+          "type": "acts",
+          "to": "S32"
+        },
+        {
+          "type": "acts",
+          "to": "S33"
+        },
+        {
+          "type": "acts",
+          "to": "S39"
+        },
+        {
+          "type": "acts",
+          "to": "S43"
+        },
+        {
+          "type": "acts",
+          "to": "S62"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#control"
+    },
+    {
+      "id": "H8",
+      "kind": "actor",
+      "title": "Independent reviewer",
+      "text": "Compares a frozen plan, build or observation with independent criteria. Cannot modify the item under review.",
+      "links": [
+        {
+          "type": "acts",
+          "to": "S17"
+        },
+        {
+          "type": "acts",
+          "to": "S25"
+        },
+        {
+          "type": "acts",
+          "to": "S27"
+        },
+        {
+          "type": "acts",
+          "to": "S34"
+        },
+        {
+          "type": "acts",
+          "to": "S35"
+        },
+        {
+          "type": "acts",
+          "to": "S36"
+        },
+        {
+          "type": "acts",
+          "to": "S37"
+        },
+        {
+          "type": "acts",
+          "to": "S38"
+        },
+        {
+          "type": "acts",
+          "to": "S41"
+        },
+        {
+          "type": "acts",
+          "to": "S42"
+        },
+        {
+          "type": "acts",
+          "to": "S43"
+        },
+        {
+          "type": "acts",
+          "to": "S57"
+        },
+        {
+          "type": "observes",
+          "to": "AC20"
+        },
+        {
+          "type": "observes",
+          "to": "AC21"
+        },
+        {
+          "type": "observes",
+          "to": "AC27"
+        },
+        {
+          "type": "observes",
+          "to": "AC28"
+        },
+        {
+          "type": "observes",
+          "to": "AC32"
+        },
+        {
+          "type": "observes",
+          "to": "AC34"
+        },
+        {
+          "type": "observes",
+          "to": "AC35"
+        },
+        {
+          "type": "observes",
+          "to": "AC38"
+        },
+        {
+          "type": "observes",
+          "to": "AC50"
+        },
+        {
+          "type": "observes",
+          "to": "AC51"
+        },
+        {
+          "type": "observes",
+          "to": "AC52"
+        },
+        {
+          "type": "observes",
+          "to": "ME4"
+        },
+        {
+          "type": "acts",
+          "to": "S59"
+        },
+        {
+          "type": "acts",
+          "to": "S60"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#tasks"
+    },
+    {
+      "id": "W28",
+      "kind": "process",
+      "title": "Take a task from readiness to acceptance",
+      "text": "Record the decision for one plan revision. After execution, a separate decision determines whether the result satisfies the contract.",
+      "links": [
+        {
+          "type": "contains",
+          "to": "S59"
+        },
+        {
+          "type": "contains",
+          "to": "S60"
+        },
+        {
+          "type": "ref",
+          "to": "BE1"
+        },
+        {
+          "type": "ref",
+          "to": "BX03"
+        },
+        {
+          "type": "ref",
+          "to": "BX10"
+        }
+      ],
+      "context": "Readiness and acceptance",
+      "source": "docs/model/refactoring.md#tasks"
+    },
+    {
+      "id": "S59",
+      "kind": "step",
+      "title": "Record readiness for the exact reviewed revision",
+      "text": "After [independent review](#item=S27), keep tasks in new until the checked revision is accepted. By default the owner accepts the whole reviewed plan. With automatic preparation enabled, a positive independent verdict suffices. A changed revision requires a fresh review. Backlog only stops here even when tasks are ready. An active execution mandate allows [agent selection](#item=S62).",
+      "links": [
+        {
+          "type": "reads",
+          "to": "O13"
+        },
+        {
+          "type": "reads",
+          "to": "O14"
+        },
+        {
+          "type": "reads",
+          "to": "O15"
+        },
+        {
+          "type": "reads",
+          "to": "O22"
+        },
+        {
+          "type": "changes",
+          "to": "O14"
+        },
+        {
+          "type": "changes",
+          "to": "BO1"
+        },
+        {
+          "type": "applies",
+          "to": "BG02"
+        },
+        {
+          "type": "applies",
+          "to": "BG03"
+        },
+        {
+          "type": "applies",
+          "to": "P3"
+        },
+        {
+          "type": "applies",
+          "to": "P4"
+        },
+        {
+          "type": "next",
+          "to": "S62"
+        }
+      ],
+      "context": "Readiness and acceptance",
+      "source": "docs/model/refactoring.md#tasks"
+    },
+    {
+      "id": "S60",
+      "kind": "step",
+      "title": "Check evidence against the task contract",
+      "text": "Verify the exact output revision in the [attempt report](#item=S36). An independent reviewer accepts it against the recorded criteria or returns a reason for correction or reconciliation. A merge request link is supporting evidence. Continue to [progress review](#item=W14).",
+      "links": [
+        {
+          "type": "reads",
+          "to": "O14"
+        },
+        {
+          "type": "reads",
+          "to": "O15"
+        },
+        {
+          "type": "reads",
+          "to": "BO1"
+        },
+        {
+          "type": "reads",
+          "to": "BO3"
+        },
+        {
+          "type": "reads",
+          "to": "O18"
+        },
+        {
+          "type": "reads",
+          "to": "O22"
+        },
+        {
+          "type": "changes",
+          "to": "BO1"
+        },
+        {
+          "type": "changes",
+          "to": "O22"
+        },
+        {
+          "type": "applies",
+          "to": "BG10"
+        },
+        {
+          "type": "applies",
+          "to": "BG11"
+        },
+        {
+          "type": "applies",
+          "to": "P4"
+        },
+        {
+          "type": "next",
+          "to": "W14"
+        }
+      ],
+      "context": "Readiness and acceptance",
+      "source": "docs/model/refactoring.md#tasks"
+    },
+    {
+      "id": "W29",
+      "kind": "process",
+      "title": "Create or revise an execution profile",
+      "text": "The owner prepares a profile in the [agent registry](#item=BE2). A machine can connect later.",
+      "links": [
+        {
+          "type": "contains",
+          "to": "S61"
+        },
+        {
+          "type": "ref",
+          "to": "BE2"
+        },
+        {
+          "type": "ref",
+          "to": "BX06"
+        },
+        {
+          "type": "ref",
+          "to": "BX09"
+        }
+      ],
+      "context": "Execution profiles",
+      "source": "docs/model/refactoring.md#agents"
+    },
+    {
+      "id": "S61",
+      "kind": "step",
+      "title": "Approve a profile revision and its operations",
+      "text": "Pin the role, client, instructions, skills, recipients and grant references. Show current coverage and missing capabilities. Editing creates a new revision. Revocation blocks new dispatches and prompts reconciliation of active operations. [Selection](#item=S62) checks eligibility again.",
+      "links": [
+        {
+          "type": "reads",
+          "to": "O2"
+        },
+        {
+          "type": "reads",
+          "to": "O16"
+        },
+        {
+          "type": "reads",
+          "to": "O29"
+        },
+        {
+          "type": "changes",
+          "to": "BO2"
+        },
+        {
+          "type": "changes",
+          "to": "O23"
+        },
+        {
+          "type": "applies",
+          "to": "BG06"
+        },
+        {
+          "type": "applies",
+          "to": "BG09"
+        },
+        {
+          "type": "applies",
+          "to": "A4"
+        },
+        {
+          "type": "applies",
+          "to": "AG2"
+        },
+        {
+          "type": "ref",
+          "to": "S62"
+        }
+      ],
+      "context": "Execution profiles",
+      "source": "docs/model/refactoring.md#agents"
+    },
+    {
+      "id": "W30",
+      "kind": "process",
+      "title": "Select an agent and queue eligible work",
+      "text": "With an execution mandate the orchestrator considers ready tasks. Requirements drive selection. The recorded reason for waiting survives restarts.",
+      "links": [
+        {
+          "type": "contains",
+          "to": "S62"
+        },
+        {
+          "type": "ref",
+          "to": "BE1"
+        },
+        {
+          "type": "ref",
+          "to": "BE2"
+        },
+        {
+          "type": "ref",
+          "to": "BX07"
+        }
+      ],
+      "context": "Delivery mandate",
+      "source": "docs/model/refactoring.md#control"
+    },
+    {
+      "id": "S62",
+      "kind": "step",
+      "title": "Assign an agent revision without reserving a machine",
+      "text": "Require ready status and an active execution mandate. Check eligible agents and ask the backlog to record a single assignment for this task revision. Explain a missing profile. While dependencies are open, retain the assignment. Once they pass, request capacity and [check coverage](#item=S32). An offline machine leaves the assignment intact. A revoked profile requires a new selection.",
+      "links": [
+        {
+          "type": "reads",
+          "to": "O13"
+        },
+        {
+          "type": "reads",
+          "to": "O14"
+        },
+        {
+          "type": "reads",
+          "to": "O15"
+        },
+        {
+          "type": "reads",
+          "to": "BO1"
+        },
+        {
+          "type": "reads",
+          "to": "BO2"
+        },
+        {
+          "type": "reads",
+          "to": "O29"
+        },
+        {
+          "type": "changes",
+          "to": "BO3"
+        },
+        {
+          "type": "applies",
+          "to": "BG03"
+        },
+        {
+          "type": "applies",
+          "to": "BG06"
+        },
+        {
+          "type": "applies",
+          "to": "BG07"
+        },
+        {
+          "type": "applies",
+          "to": "BG12"
+        },
+        {
+          "type": "applies",
+          "to": "AG2"
+        },
+        {
+          "type": "next",
+          "to": "S32"
+        }
+      ],
+      "context": "Delivery mandate",
+      "source": "docs/model/refactoring.md#control"
+    },
+    {
+      "id": "XA1",
+      "kind": "exchange",
+      "title": "Release committed",
+      "text": "The studio delivers a project, release number, mandate revision and event ID. Replaying the event finds the same cycle. Execution permission comes from the mandate.",
+      "links": [
+        {
+          "type": "sender",
+          "to": "H5"
+        },
+        {
+          "type": "recipient",
+          "to": "H6"
+        },
+        {
+          "type": "involves",
+          "to": "S21"
+        },
+        {
+          "type": "involves",
+          "to": "S24"
+        },
+        {
+          "type": "uses",
+          "to": "O12"
+        },
+        {
+          "type": "uses",
+          "to": "O13"
+        },
+        {
+          "type": "uses",
+          "to": "C3"
+        },
+        {
+          "type": "uses",
+          "to": "P1"
+        }
+      ],
+      "context": "Delivery mandate",
+      "source": "docs/model/refactoring.md#control"
+    },
+    {
+      "id": "XA2",
+      "kind": "exchange",
+      "title": "Plan proposal and independent verdict",
+      "text": "The planner submits a revision and its basis. The orchestrator sends the frozen revision to an independent reviewer. Store the verdict against that revision. A late verdict cannot change a successor.",
+      "links": [
+        {
+          "type": "sender",
+          "to": "H7"
+        },
+        {
+          "type": "sender",
+          "to": "H8"
+        },
+        {
+          "type": "recipient",
+          "to": "H5"
+        },
+        {
+          "type": "involves",
+          "to": "S26"
+        },
+        {
+          "type": "involves",
+          "to": "S27"
+        },
+        {
+          "type": "involves",
+          "to": "S59"
+        },
+        {
+          "type": "uses",
+          "to": "O14"
+        },
+        {
+          "type": "uses",
+          "to": "O15"
+        },
+        {
+          "type": "uses",
+          "to": "BO1"
+        },
+        {
+          "type": "uses",
+          "to": "BG02"
+        },
+        {
+          "type": "uses",
+          "to": "BG03"
+        }
+      ],
+      "context": "Readiness and acceptance",
+      "source": "docs/model/refactoring.md#tasks"
+    },
+    {
+      "id": "XA3",
+      "kind": "exchange",
+      "title": "Eligible agent query",
+      "text": "The orchestrator asks the registry for profiles matching a project and task revision. Return profile revision IDs, operations, constraints and rejection reasons. Exclude secret values.",
+      "links": [
+        {
+          "type": "sender",
+          "to": "H6"
+        },
+        {
+          "type": "recipient",
+          "to": "H5"
+        },
+        {
+          "type": "involves",
+          "to": "S61"
+        },
+        {
+          "type": "involves",
+          "to": "S62"
+        },
+        {
+          "type": "involves",
+          "to": "S33"
+        },
+        {
+          "type": "uses",
+          "to": "BO2"
+        },
+        {
+          "type": "uses",
+          "to": "BO3"
+        },
+        {
+          "type": "uses",
+          "to": "A4"
+        },
+        {
+          "type": "uses",
+          "to": "BG06"
+        }
+      ],
+      "context": "Execution profiles",
+      "source": "docs/model/refactoring.md#agents"
+    },
+    {
+      "id": "RL3",
+      "kind": "rule",
+      "title": "Commit the owner’s decision",
+      "text": "An agent can prepare a candidate and send a link. The link identifies that candidate and grants no access. The signed-in owner reviews the [presentation](#item=V1), checks the project, base and candidate number and personally selects Approve release.\n\nIn one transaction the studio verifies current owner authority, personal confirmation, the base, membership, report, required materials, presentation and outstanding blockers. It advances the release only if all checks pass. Of two candidates from one base, the second must be rebuilt.\n\nAfter a lost reply, check current access and compare the original intent and exact parameters under C2. Return an existing success receipt even after five minutes or a newer release. Reject changed parameters under the same key. Reconcile an unknown outcome before retrying. Only confirmed absence of an effect permits a fresh commit with every check, including expiry under A2. Reevaluate a race at commit time.\n\nShow the [automation scope](#item=P1), spending limits and capacity risks alongside the report. The owner confirms the scope personally. Specification only is the default. Adding a runner never increases this scope.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "P1"
+        }
+      ],
+      "context": "Owner decision",
+      "source": "docs/model/refactoring.md#control"
+    },
+    {
+      "id": "P1",
+      "kind": "rule",
+      "title": "Start one cycle for each approved release",
+      "text": "Commit exactly one release and one logical cycle per project and release. If the orchestrator is unavailable, retain the approved release and show Pending processing. Reconciliation recovers missed events in release order. Duplicate events return the same cycle.\n\n| Scope | Permitted work |\n| --- | --- |\n| Specification only | Record the release. Stop without tasks, spending or waits for machines. |\n| Backlog only | Save tasks as new and arrange independent review. Apply the [readiness policy](#item=BG03). Stop before dispatch. |\n| Through verification | Include the backlog, build and independent verification in isolation. Production is outside the mandate. |\n| Through deployment | Include verified delivery under the target policy and confirm the actual running revision. |\n\nThe project policy sets a ceiling. Show the effective scope for this candidate. Pauses and reductions take effect immediately. The owner may personally expand the mandate for the current release after reviewing the new conditions. Keep the cycle and its evidence. An expansion never silently changes an older mandate.\n\n### Before an accepted plan\n\nRecord the event and compare snapshots locally. For a planning mandate first persist [backlog items](#item=BG01) without external calls. Independent review is a separate operation with its own limits. Missing planning capacity and missing review capacity have distinct waiting states. Tasks without review stay new.\n\nInventory, planning, review, verification and reconciliation have their own constrained service policies. A service operation can read approved inputs and propose a result. It cannot approve its own work, change the product or write to production. Check model access, budget and deadlines. Preserve a timed-out request as unanswered with its reason. Resume from pinned inputs, earlier objections and evidence without relying on chat history. Only an accepted plan can lead to product execution.",
+      "links": [
+        {
+          "type": "uses",
+          "to": "BG01"
+        },
+        {
+          "type": "uses",
+          "to": "BG03"
+        }
+      ],
+      "context": "Delivery mandate",
+      "source": "docs/model/refactoring.md#control"
+    },
+    {
+      "id": "P3",
+      "kind": "rule",
+      "title": "Decompose obligations and review a frozen plan",
+      "text": "Create one epic per release. Group obligations by user outcome, then create domain stories and tasks. Add a cross-domain check when a single action affects multiple areas, such as a class credit and a booked place.\n\n| Task contract | Required facts |\n| --- | --- |\n| Origin | Project, release, epic, story, plan revision and source rules, steps, examples and constraints |\n| Outcome | Visible change, boundaries, behavior to preserve and evidence per criterion |\n| Inputs and outputs | Source and input revisions, expected artifacts and recipients |\n| Ordering | Dependencies, start conditions, overlapping writes and external effects |\n| Resources | Required capabilities, quantities, exclusive targets, isolation and operation grants |\n| Stop conditions | Timeout, attempt limit, cost ceiling, retry safety and reconciliation method |\n\nCover every obligation with a task, verified previous result, justified documentation change or auditable manual procedure. A required manual outcome remains open until evidence arrives. Check deletions, exceptions, migrations and preserved behavior explicitly.\n\nAn independent reviewer with read-only access checks the frozen proposal against original facts, authorization limits and coverage. Automated checks always run. Review ambiguous changes separately using the primary evidence. The [backlog policy](#item=BG03) records readiness for the reviewed version. Only a positive verdict permits either manual or automatic acceptance.\n\nReject cycles. Order or isolate overlapping writes and recheck the assembled result. New attempts preserve the dependency graph. A missing machine is a capacity shortage. A defective contract requires a corrected plan and a fresh review of the whole revision. Send unresolved business choices to a new branch. Until resolution only safe independent work may proceed.",
+      "links": [
+        {
+          "type": "uses",
+          "to": "BG02"
+        },
+        {
+          "type": "uses",
+          "to": "BG03"
+        }
+      ],
+      "context": "Delivery mandate",
+      "source": "docs/model/refactoring.md#tasks",
+      "notes": [
+        {
+          "title": "How to review a plan",
+          "text": "Independently enumerate the intended changes and the difference from the observed product. For a removal record its old address and what must remain. Trace every task back to a requirement or delivery prerequisite. Check the reviewer identity, pinned inputs and freshness at acceptance time. Renaming a planning attempt does not make it independent. A reviewer records evidence, conclusions and open gaps. Late verdicts stay attached to the old plan.",
+          "source": "docs/model/refactoring.md#tasks"
+        }
+      ]
+    },
+    {
+      "id": "P4",
+      "kind": "rule",
+      "title": "Track execution independently of readiness",
+      "text": "| Record | Transitions |\n| --- | --- |\n| Cycle | Registered → planning → review → authorized work → result verification → scope reached |\n| Plan | Proposed → under review → returned or checked → accepted under the preparation policy. Changes require a new review. |\n| Task | new → ready. Track agent assignment, dependency waits, queue, attempts and acceptance separately. Return a rejected result with a concrete reason. |\n| Attempt | Offered → confirmed → running → reported, failed, cancelled or disconnected. A closed attempt stays closed. |\n\nShow what is blocked, what can continue and what would unblock it. Waiting for resources, decisions, authorization, budget or reconciliation consumes no attempt. Count a confirmed start even if its outcome becomes unknown.\n\nStart the timer at confirmation in a clean workspace. Default limits are ten minutes for planning or review, thirty minutes per ordinary attempt and twenty-four hours of active work per cycle. Delivery has a separate deadline with time for observation and safe shutdown. Waiting pauses active time without extending credentials, the mandate or deployment windows. Resume queued work automatically when eligible.\n\nBy default allow three attempts including the first per logical task, and three plan proposals per mandate. Stop earlier after two consecutive failures with the same cause and no new evidence. Retry safe transient failures after thirty seconds and then two minutes. A new revision or attempt never resets the budget. Stop at the limit with the latest evidence and a recovery condition.\n\nConcurrency, time and paid call limits cover the whole cycle. No monetary limit means no paid operation. An unknown maximum cost requires a new limit. Account for reservations and actual spend separately.",
+      "links": [
+        {
+          "type": "uses",
+          "to": "BG03"
+        },
+        {
+          "type": "uses",
+          "to": "BG07"
+        },
+        {
+          "type": "uses",
+          "to": "BG08"
+        },
+        {
+          "type": "uses",
+          "to": "BG10"
+        }
+      ],
+      "context": "Delivery mandate",
+      "source": "docs/model/refactoring.md#tasks",
+      "notes": [
+        {
+          "title": "Explain a wait",
+          "text": "From one status line the owner can inspect the mandate, plan, task, confirmed start, attempt generation, shared resources, spend and most recent verified outcome. Keep secrets, credential parameters and unrelated projects out of the report.",
+          "source": "docs/model/refactoring.md#tasks"
+        }
+      ]
+    },
+    {
+      "id": "J7",
+      "kind": "decision",
+      "title": "Who accepts the plan?",
+      "text": "An independent reviewer reports on one fixed revision. The backlog applies the [project policy](#item=BG03). The owner may accept the reviewed plan as a unit or enable automatic preparation in advance. Both paths require independent review. Execution requires a mandate.",
+      "links": [
+        {
+          "type": "explains",
+          "to": "P1"
+        },
+        {
+          "type": "explains",
+          "to": "P3"
+        },
+        {
+          "type": "explains",
+          "to": "P4"
+        },
+        {
+          "type": "explains",
+          "to": "S27"
+        },
+        {
+          "type": "explains",
+          "to": "AC49"
+        },
+        {
+          "type": "explains",
+          "to": "BG03"
+        },
+        {
+          "type": "explains",
+          "to": "S59"
+        }
+      ],
+      "context": "Delivery mandate",
+      "source": "docs/model/refactoring.md#tasks"
+    },
+    {
+      "id": "S24",
+      "kind": "step",
+      "title": "Check the release and current mandate",
+      "text": "Create one cycle for the [approved release](#item=S21). A replay returns the current state. A new mandate revision continues the same cycle. Stop at Specification only. Otherwise [compare the goal with observed facts](#item=S25).",
+      "links": [
+        {
+          "type": "reads",
+          "to": "O12"
+        },
+        {
+          "type": "reads",
+          "to": "O13"
+        },
+        {
+          "type": "reads",
+          "to": "O19"
+        },
+        {
+          "type": "changes",
+          "to": "O13"
+        },
+        {
+          "type": "applies",
+          "to": "P1"
+        },
+        {
+          "type": "applies",
+          "to": "C3"
+        },
+        {
+          "type": "next",
+          "to": "S25"
+        }
+      ],
+      "context": "Delivery mandate",
+      "source": "docs/model/refactoring.md#control"
+    },
+    {
+      "id": "S26",
+      "kind": "step",
+      "title": "Propose an epic, stories and linked tasks",
+      "text": "Record changed and outstanding obligations as a plan revision. The backlog saves tasks in new without machines. A retry finds the same cards. Request [independent review](#item=S27). Return unresolved business choices to a [branch](#item=W7).",
+      "links": [
+        {
+          "type": "reads",
+          "to": "O6"
+        },
+        {
+          "type": "reads",
+          "to": "O13"
+        },
+        {
+          "type": "reads",
+          "to": "O22"
+        },
+        {
+          "type": "changes",
+          "to": "O14"
+        },
+        {
+          "type": "changes",
+          "to": "O15"
+        },
+        {
+          "type": "applies",
+          "to": "P2"
+        },
+        {
+          "type": "applies",
+          "to": "P3"
+        },
+        {
+          "type": "next",
+          "to": "S27"
+        },
+        {
+          "type": "next",
+          "to": "W7"
+        },
+        {
+          "type": "changes",
+          "to": "BO1"
+        },
+        {
+          "type": "applies",
+          "to": "BG01"
+        }
+      ],
+      "context": "Delivery mandate",
+      "source": "docs/model/refactoring.md#control"
+    },
+    {
+      "id": "S27",
+      "kind": "step",
+      "title": "Independently review coverage, authority and ordering",
+      "text": "Ask for [coverage](#item=S32) without reserving capacity. A positive verdict goes to the [readiness decision](#item=S59). Return defects for [correction](#item=S26) within limits. Without review the tasks stay new. At the limit, request [progress review](#item=W14).",
+      "links": [
+        {
+          "type": "reads",
+          "to": "O13"
+        },
+        {
+          "type": "reads",
+          "to": "O14"
+        },
+        {
+          "type": "reads",
+          "to": "O15"
+        },
+        {
+          "type": "reads",
+          "to": "O19"
+        },
+        {
+          "type": "reads",
+          "to": "O30"
+        },
+        {
+          "type": "changes",
+          "to": "O14"
+        },
+        {
+          "type": "changes",
+          "to": "O22"
+        },
+        {
+          "type": "applies",
+          "to": "P3"
+        },
+        {
+          "type": "applies",
+          "to": "P4"
+        },
+        {
+          "type": "applies",
+          "to": "F3"
+        },
+        {
+          "type": "next",
+          "to": "S32"
+        },
+        {
+          "type": "next",
+          "to": "S26"
+        },
+        {
+          "type": "next",
+          "to": "W14"
+        },
+        {
+          "type": "applies",
+          "to": "M4"
+        },
+        {
+          "type": "applies",
+          "to": "BG02"
+        },
+        {
+          "type": "next",
+          "to": "S59"
+        }
+      ],
+      "context": "Delivery mandate",
+      "source": "docs/model/refactoring.md#control"
+    },
+    {
+      "id": "E14",
+      "kind": "screen",
+      "title": "Delivery progress",
+      "text": "Show the goal, plan revision, stop conditions and evidence. Owners can pause, resume or personally expand the mandate for the current release. Show the [backlog](#item=BE1) for planning scopes. Distinguish readiness, execution permission and observed deployment. Link to [questions](#item=E8), [coverage](#item=E17) and [access](#item=E15).",
+      "links": [
+        {
+          "type": "visibleTo",
+          "to": "H1"
+        },
+        {
+          "type": "visibleTo",
+          "to": "H2"
+        },
+        {
+          "type": "visibleTo",
+          "to": "H3"
+        },
+        {
+          "type": "shows",
+          "to": "O4"
+        },
+        {
+          "type": "shows",
+          "to": "O12"
+        },
+        {
+          "type": "shows",
+          "to": "O13"
+        },
+        {
+          "type": "shows",
+          "to": "O14"
+        },
+        {
+          "type": "shows",
+          "to": "O15"
+        },
+        {
+          "type": "shows",
+          "to": "O19"
+        },
+        {
+          "type": "shows",
+          "to": "O22"
+        },
+        {
+          "type": "shows",
+          "to": "O27"
+        },
+        {
+          "type": "shows",
+          "to": "O28"
+        },
+        {
+          "type": "shows",
+          "to": "O30"
+        },
+        {
+          "type": "shows",
+          "to": "S24"
+        },
+        {
+          "type": "shows",
+          "to": "S25"
+        },
+        {
+          "type": "shows",
+          "to": "S26"
+        },
+        {
+          "type": "shows",
+          "to": "S27"
+        },
+        {
+          "type": "shows",
+          "to": "S28"
+        },
+        {
+          "type": "shows",
+          "to": "S29"
+        },
+        {
+          "type": "shows",
+          "to": "S52"
+        },
+        {
+          "type": "shows",
+          "to": "S53"
+        },
+        {
+          "type": "opens",
+          "to": "E8"
+        },
+        {
+          "type": "opens",
+          "to": "E17"
+        },
+        {
+          "type": "opens",
+          "to": "E15"
+        },
+        {
+          "type": "opens",
+          "to": "BE1"
+        },
+        {
+          "type": "shows",
+          "to": "S59"
+        },
+        {
+          "type": "shows",
+          "to": "S60"
+        },
+        {
+          "type": "shows",
+          "to": "S62"
+        },
+        {
+          "type": "shows",
+          "to": "BO1"
+        },
+        {
+          "type": "shows",
+          "to": "BO3"
+        },
+        {
+          "type": "shows",
+          "to": "BG12"
+        }
+      ],
+      "context": "Delivery mandate",
+      "source": "docs/model/refactoring.md#control",
+      "notes": [
+        {
+          "title": "A release can lead production",
+          "text": "For a booking studio, R2 changes the refund policy while R1 is still live. A new calculation and screen copy are ready. Browser verification waits for capacity. The owner sees both revisions and the unmet condition. If a later release changes the deadline again, reconcile any write already sent and plan from the observed build. Keep earlier receipts and the original decision in release history.",
+          "source": "docs/model/refactoring.md#control"
+        }
+      ]
+    },
+    {
+      "id": "W15",
+      "kind": "process",
+      "title": "Register, suspend or retire a machine",
+      "text": "A machine requests pairing or service. Verify its identity, prove the permitted capabilities and update [resource availability](#item=Z7).",
+      "links": [
+        {
+          "type": "ref",
+          "to": "E16"
+        },
+        {
+          "type": "ref",
+          "to": "X2"
+        },
+        {
+          "type": "ref",
+          "to": "X6"
+        },
+        {
+          "type": "ref",
+          "to": "AC24"
+        },
+        {
+          "type": "ref",
+          "to": "AC33"
+        },
+        {
+          "type": "contains",
+          "to": "S30"
+        },
+        {
+          "type": "contains",
+          "to": "S31"
+        },
+        {
+          "type": "ref",
+          "to": "BE3"
+        },
+        {
+          "type": "ref",
+          "to": "AX2"
+        }
+      ],
+      "context": "Machines and attempts",
+      "source": "docs/model/refactoring.md#runners",
+      "notes": [
+        {
+          "title": "Upgrading a combined runner profile",
+          "text": "The v0.1.0 profile includes machine and client. In the proposed workflow start at [machine registration](#item=BE3), verify the fingerprint and run a safe probe. Configure an [agent](#item=BE2) separately. [Try an upgrade](#item=AX2).",
+          "source": "docs/model/refactoring.md#runners"
+        }
+      ]
+    },
+    {
+      "id": "E16",
+      "kind": "screen",
+      "title": "Machine connection",
+      "text": "The operator checks the machine and request. The owner confirms the binding, pool, probe and any retirement or revocation. Open [registration](#item=BE3), [coverage](#item=E17) or [incident response](#item=E24). No work is eligible before confirmation.",
+      "links": [
+        {
+          "type": "visibleTo",
+          "to": "H1"
+        },
+        {
+          "type": "visibleTo",
+          "to": "H11"
+        },
+        {
+          "type": "shows",
+          "to": "O4"
+        },
+        {
+          "type": "shows",
+          "to": "O16"
+        },
+        {
+          "type": "shows",
+          "to": "O19"
+        },
+        {
+          "type": "shows",
+          "to": "S30"
+        },
+        {
+          "type": "shows",
+          "to": "S31"
+        },
+        {
+          "type": "opens",
+          "to": "E17"
+        },
+        {
+          "type": "opens",
+          "to": "E24"
+        },
+        {
+          "type": "ref",
+          "to": "ON5"
+        },
+        {
+          "type": "opens",
+          "to": "BE3"
+        },
+        {
+          "type": "shows",
+          "to": "BG04"
+        },
+        {
+          "type": "shows",
+          "to": "BG05"
+        }
+      ],
+      "context": "Machines and attempts",
+      "source": "docs/model/refactoring.md#runners"
+    },
+    {
+      "id": "F1",
+      "kind": "rule",
+      "title": "Enroll and verify a machine",
+      "text": "1. The owner [registers a machine](#item=BE3) with a unique project key and tags. Return a studio address and single-use invitation. Default to an isolated pool without production secrets. The runner opens a trusted outbound connection.\n2. Generate a local key. Redeeming the invitation binds a request to the installation, project and machine record. Show a fingerprint and comparison code. Keep the private key local.\n3. The owner verifies the request, code, fingerprint, project, name and capabilities in the studio. Confirm personally. The invitation lasts ten minutes, works once and grants no work. Rate limit retries and audit refusals.\n4. Probe protocol compatibility, tools, isolation, cleanup and shared resource pools without business data. Exclude unverified capabilities and explain why.\n5. Show online status and resolved shortages. Production requires a separate grant for each project, environment and operation.\n\nReconnect with the same identity and reconcile prior work. Allow one active session per identity. Isolate competing clones pending new pairing. Recheck new versions, profile changes and expanded capabilities. Reconnection cannot reactivate a revoked identity.",
+      "links": [
+        {
+          "type": "uses",
+          "to": "BG04"
+        },
+        {
+          "type": "uses",
+          "to": "BG05"
+        },
+        {
+          "type": "uses",
+          "to": "AG2"
+        }
+      ],
+      "context": "Machines and attempts",
+      "source": "docs/model/refactoring.md#runners"
+    },
+    {
+      "id": "S30",
+      "kind": "step",
+      "title": "Request pairing and display the machine identity",
+      "text": "The owner issues an [invitation](#item=BE3). The runner presents its key and requests a binding. [Check the fingerprint](#item=S31). Quarantine clones and close expired requests.",
+      "links": [
+        {
+          "type": "reads",
+          "to": "O1"
+        },
+        {
+          "type": "reads",
+          "to": "O16"
+        },
+        {
+          "type": "changes",
+          "to": "O16"
+        },
+        {
+          "type": "applies",
+          "to": "F1"
+        },
+        {
+          "type": "applies",
+          "to": "A4"
+        },
+        {
+          "type": "next",
+          "to": "S31"
+        },
+        {
+          "type": "applies",
+          "to": "BG04"
+        }
+      ],
+      "context": "Machines and attempts",
+      "source": "docs/model/refactoring.md#runners"
+    },
+    {
+      "id": "S31",
+      "kind": "step",
+      "title": "Confirm the binding and verify capabilities",
+      "text": "After a successful probe [refresh coverage](#item=W16). Restrict the machine on failure. Drain active work before retirement. Follow the [revocation process](#item=W27) on withdrawal of trust.",
+      "links": [
+        {
+          "type": "reads",
+          "to": "O2"
+        },
+        {
+          "type": "reads",
+          "to": "O4"
+        },
+        {
+          "type": "reads",
+          "to": "O16"
+        },
+        {
+          "type": "reads",
+          "to": "O19"
+        },
+        {
+          "type": "changes",
+          "to": "O4"
+        },
+        {
+          "type": "changes",
+          "to": "O16"
+        },
+        {
+          "type": "changes",
+          "to": "O23"
+        },
+        {
+          "type": "applies",
+          "to": "F1"
+        },
+        {
+          "type": "applies",
+          "to": "F2"
+        },
+        {
+          "type": "applies",
+          "to": "F5"
+        },
+        {
+          "type": "applies",
+          "to": "A2"
+        },
+        {
+          "type": "next",
+          "to": "W16"
+        },
+        {
+          "type": "next",
+          "to": "W27"
+        },
+        {
+          "type": "applies",
+          "to": "BG05"
+        },
+        {
+          "type": "applies",
+          "to": "AG2"
+        }
+      ],
+      "context": "Machines and attempts",
+      "source": "docs/model/refactoring.md#runners"
+    },
+    {
+      "id": "F4",
+      "kind": "rule",
+      "title": "Dispatch and release capacity",
+      "text": "1. A product request requires an accepted plan, a ready task, an assigned agent revision, an active mandate and satisfied dependencies. Service work has its own policy and mandate. Prioritize reconciliation and recovery, rotate projects and select their oldest eligible request. Blocked work cannot stall unrelated tasks.\n2. Recheck requirements, deadlines, agent, machine, grants and budget. Prefer the eligible worker that preserves the most scarce capacity. Break ties by longest idle time, then stable ID. Keep production pools dedicated.\n3. Reserve all resources, exclusive targets and spending capacity atomically. Deduct reservations, active jobs and unclean slots from verified limits. Co-located runners share physical capacity. Failed reservations leave no partial claim.\n4. Attach a unique number, expiry and ownership generation to an offer. Cancel an unconfirmed offer after fifteen seconds. Deliver inputs and count a start only after confirmation and a clean workspace check. Reconcile a lost acknowledgement.\n5. Require renewals and check the project, machine, task, generation and lease before accepting a result. Return the original receipt for identical retries. Reject conflicting data under the same identity.\n6. Close sessions, destroy temporary state and confirm cleanup before releasing resources. Isolate uncertain slots even after task closure.",
+      "links": [
+        {
+          "type": "uses",
+          "to": "BG07"
+        },
+        {
+          "type": "uses",
+          "to": "BG08"
+        },
+        {
+          "type": "uses",
+          "to": "AG2"
+        }
+      ],
+      "context": "Machines and attempts",
+      "source": "docs/model/refactoring.md#runners",
+      "notes": [
+        {
+          "title": "Expiry boundaries",
+          "text": "Studio time governs. Apply the earliest limit. A confirmation must arrive strictly before expiry. An unanswered offer at 12:00:00 expires at 12:00:15 without a start. A heartbeat at 12:01:50 leaves an existing 12:02:00 lease deadline intact. A new result at that deadline can only inform reconciliation. Reading an earlier receipt requires current access.",
+          "source": "docs/model/refactoring.md#runners"
+        }
+      ]
+    },
+    {
+      "id": "W16",
+      "kind": "process",
+      "title": "Check coverage and reserve a machine",
+      "text": "Recompute [capacity](#item=Z7) when a requirement or resource changes. Calculate shortages without reserving. Dispatch only eligible work.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "E17"
+        },
+        {
+          "type": "ref",
+          "to": "X7"
+        },
+        {
+          "type": "ref",
+          "to": "AC25"
+        },
+        {
+          "type": "ref",
+          "to": "AC26"
+        },
+        {
+          "type": "ref",
+          "to": "AC27"
+        },
+        {
+          "type": "ref",
+          "to": "AC50"
+        },
+        {
+          "type": "contains",
+          "to": "S32"
+        },
+        {
+          "type": "contains",
+          "to": "S33"
+        }
+      ],
+      "context": "Machines and attempts",
+      "source": "docs/model/refactoring.md#runners"
+    },
+    {
+      "id": "S32",
+      "kind": "step",
+      "title": "Check the plan or service request against available capacity",
+      "text": "Return a plan estimate to [review](#item=S27) without a reservation. For work, check [assignment](#item=S62), mandate and dependencies. If the machine is unavailable, keep the assignment and [explain the wait](#item=W25). An eligible request can proceed to [reservation](#item=S33).",
+      "links": [
+        {
+          "type": "reads",
+          "to": "O13"
+        },
+        {
+          "type": "reads",
+          "to": "O14"
+        },
+        {
+          "type": "reads",
+          "to": "O15"
+        },
+        {
+          "type": "reads",
+          "to": "O16"
+        },
+        {
+          "type": "reads",
+          "to": "O17"
+        },
+        {
+          "type": "reads",
+          "to": "O19"
+        },
+        {
+          "type": "reads",
+          "to": "O27"
+        },
+        {
+          "type": "changes",
+          "to": "O30"
+        },
+        {
+          "type": "applies",
+          "to": "F2"
+        },
+        {
+          "type": "applies",
+          "to": "F3"
+        },
+        {
+          "type": "applies",
+          "to": "P3"
+        },
+        {
+          "type": "next",
+          "to": "S27"
+        },
+        {
+          "type": "next",
+          "to": "S33"
+        },
+        {
+          "type": "next",
+          "to": "W25"
+        },
+        {
+          "type": "reads",
+          "to": "BO2"
+        },
+        {
+          "type": "reads",
+          "to": "BO3"
+        },
+        {
+          "type": "applies",
+          "to": "BG05"
+        },
+        {
+          "type": "applies",
+          "to": "BG07"
+        }
+      ],
+      "context": "Machines and attempts",
+      "source": "docs/model/refactoring.md#runners"
+    },
+    {
+      "id": "S33",
+      "kind": "step",
+      "title": "Select an allowed machine and reserve resources",
+      "text": "Recheck the mandate, agent, permitted recipients, budget and resources. A complete reservation allows an [offer](#item=W17). On contention wait without a partial reservation. A revoked assignment requires [selection](#item=S62) again. Service operations stay within their own policy.",
+      "links": [
+        {
+          "type": "reads",
+          "to": "O13"
+        },
+        {
+          "type": "reads",
+          "to": "O14"
+        },
+        {
+          "type": "reads",
+          "to": "O15"
+        },
+        {
+          "type": "reads",
+          "to": "O16"
+        },
+        {
+          "type": "reads",
+          "to": "O17"
+        },
+        {
+          "type": "reads",
+          "to": "O19"
+        },
+        {
+          "type": "reads",
+          "to": "O27"
+        },
+        {
+          "type": "reads",
+          "to": "O30"
+        },
+        {
+          "type": "changes",
+          "to": "O17"
+        },
+        {
+          "type": "changes",
+          "to": "O18"
+        },
+        {
+          "type": "changes",
+          "to": "O27"
+        },
+        {
+          "type": "applies",
+          "to": "F4"
+        },
+        {
+          "type": "applies",
+          "to": "C1"
+        },
+        {
+          "type": "applies",
+          "to": "I3"
+        },
+        {
+          "type": "next",
+          "to": "W17"
+        },
+        {
+          "type": "reads",
+          "to": "BO1"
+        },
+        {
+          "type": "reads",
+          "to": "BO2"
+        },
+        {
+          "type": "reads",
+          "to": "BO3"
+        },
+        {
+          "type": "applies",
+          "to": "BG07"
+        },
+        {
+          "type": "applies",
+          "to": "BG08"
+        },
+        {
+          "type": "applies",
+          "to": "AG2"
+        },
+        {
+          "type": "next",
+          "to": "S62"
+        }
+      ],
+      "context": "Machines and attempts",
+      "source": "docs/model/refactoring.md#runners"
+    },
+    {
+      "id": "S34",
+      "kind": "step",
+      "title": "Confirm a clean start and request pinned inputs",
+      "text": "Verify workspace isolation and confirm the start once. Retrieve only the pinned inputs before [execution](#item=S35). Remove expired offers. Reconcile lost acknowledgements.",
+      "links": [
+        {
+          "type": "reads",
+          "to": "O16"
+        },
+        {
+          "type": "reads",
+          "to": "O17"
+        },
+        {
+          "type": "reads",
+          "to": "O18"
+        },
+        {
+          "type": "changes",
+          "to": "O17"
+        },
+        {
+          "type": "changes",
+          "to": "O18"
+        },
+        {
+          "type": "changes",
+          "to": "O27"
+        },
+        {
+          "type": "applies",
+          "to": "F4"
+        },
+        {
+          "type": "applies",
+          "to": "F5"
+        },
+        {
+          "type": "applies",
+          "to": "A4"
+        },
+        {
+          "type": "next",
+          "to": "S35"
+        },
+        {
+          "type": "reads",
+          "to": "BO2"
+        },
+        {
+          "type": "reads",
+          "to": "BO3"
+        },
+        {
+          "type": "applies",
+          "to": "BG08"
+        }
+      ],
+      "context": "Machines and attempts",
+      "source": "docs/model/refactoring.md#runners"
+    },
+    {
+      "id": "S35",
+      "kind": "step",
+      "title": "Verify the generation before an authorized operation",
+      "text": "Check the current generation, permission and target before each operation. Return results to the [attempt handler](#item=S36). An uncertain external effect requires [reconciliation](#item=W20) before retry.",
+      "links": [
+        {
+          "type": "reads",
+          "to": "O13"
+        },
+        {
+          "type": "reads",
+          "to": "O15"
+        },
+        {
+          "type": "reads",
+          "to": "O16"
+        },
+        {
+          "type": "reads",
+          "to": "O17"
+        },
+        {
+          "type": "reads",
+          "to": "O18"
+        },
+        {
+          "type": "reads",
+          "to": "O19"
+        },
+        {
+          "type": "reads",
+          "to": "O20"
+        },
+        {
+          "type": "reads",
+          "to": "O29"
+        },
+        {
+          "type": "changes",
+          "to": "O18"
+        },
+        {
+          "type": "changes",
+          "to": "O29"
+        },
+        {
+          "type": "applies",
+          "to": "A4"
+        },
+        {
+          "type": "applies",
+          "to": "F4"
+        },
+        {
+          "type": "applies",
+          "to": "P4"
+        },
+        {
+          "type": "next",
+          "to": "S36"
+        },
+        {
+          "type": "next",
+          "to": "W20"
+        },
+        {
+          "type": "reads",
+          "to": "BO2"
+        },
+        {
+          "type": "reads",
+          "to": "BO3"
+        },
+        {
+          "type": "applies",
+          "to": "BG09"
+        },
+        {
+          "type": "applies",
+          "to": "AG2"
+        }
+      ],
+      "context": "Machines and attempts",
+      "source": "docs/model/refactoring.md#runners"
+    },
+    {
+      "id": "S36",
+      "kind": "step",
+      "title": "Record the receipt, close grants and confirm cleanup",
+      "text": "Return a report bound to the attempt generation and close grants. Quarantine a slot if cleanup is uncertain. A stale reply cannot finish a later attempt. Send task evidence for [independent acceptance](#item=S60). Return service results to their requesting step.",
+      "links": [
+        {
+          "type": "reads",
+          "to": "O15"
+        },
+        {
+          "type": "reads",
+          "to": "O16"
+        },
+        {
+          "type": "reads",
+          "to": "O17"
+        },
+        {
+          "type": "reads",
+          "to": "O18"
+        },
+        {
+          "type": "reads",
+          "to": "O29"
+        },
+        {
+          "type": "changes",
+          "to": "O17"
+        },
+        {
+          "type": "changes",
+          "to": "O18"
+        },
+        {
+          "type": "changes",
+          "to": "O23"
+        },
+        {
+          "type": "changes",
+          "to": "O29"
+        },
+        {
+          "type": "applies",
+          "to": "F4"
+        },
+        {
+          "type": "applies",
+          "to": "F5"
+        },
+        {
+          "type": "applies",
+          "to": "C2"
+        },
+        {
+          "type": "applies",
+          "to": "P4"
+        },
+        {
+          "type": "applies",
+          "to": "BG08"
+        },
+        {
+          "type": "applies",
+          "to": "BG10"
+        },
+        {
+          "type": "next",
+          "to": "S60"
+        }
+      ],
+      "context": "Machines and attempts",
+      "source": "docs/model/refactoring.md#runners"
+    },
+    {
+      "id": "X7",
+      "kind": "exchange",
+      "title": "Work request and attempt report",
+      "text": "The runner requests eligible work, confirms the generation, renews its lease and returns evidence and a cleanup receipt. Repeated reports use the original receipt. After a lost reply query the current assignment before acting again.",
+      "links": [
+        {
+          "type": "sender",
+          "to": "H9"
+        },
+        {
+          "type": "sender",
+          "to": "H10"
+        },
+        {
+          "type": "sender",
+          "to": "H8"
+        },
+        {
+          "type": "recipient",
+          "to": "H6"
+        },
+        {
+          "type": "involves",
+          "to": "S32"
+        },
+        {
+          "type": "involves",
+          "to": "S33"
+        },
+        {
+          "type": "involves",
+          "to": "S34"
+        },
+        {
+          "type": "involves",
+          "to": "S35"
+        },
+        {
+          "type": "involves",
+          "to": "S36"
+        },
+        {
+          "type": "uses",
+          "to": "O15"
+        },
+        {
+          "type": "uses",
+          "to": "O16"
+        },
+        {
+          "type": "uses",
+          "to": "O17"
+        },
+        {
+          "type": "uses",
+          "to": "O18"
+        },
+        {
+          "type": "uses",
+          "to": "BO2"
+        },
+        {
+          "type": "uses",
+          "to": "BO3"
+        },
+        {
+          "type": "involves",
+          "to": "S60"
+        }
+      ],
+      "context": "Machines and attempts",
+      "source": "docs/model/refactoring.md#runners"
+    },
+    {
+      "id": "E4",
+      "kind": "screen",
+      "title": "Read and search",
+      "text": "Find an item and its area. Inspect the whole graph, a focused area or direct links. Where contexts group areas, switch levels while preserving the selected item and version. Indicate a stale search index. Continue to [authoring](#item=E5) or [editing](#item=E6). Inaccessible references reveal no titles.",
+      "links": [
+        {
+          "type": "visibleTo",
+          "to": "H1"
+        },
+        {
+          "type": "visibleTo",
+          "to": "H2"
+        },
+        {
+          "type": "visibleTo",
+          "to": "H3"
+        },
+        {
+          "type": "shows",
+          "to": "O5"
+        },
+        {
+          "type": "shows",
+          "to": "O6"
+        },
+        {
+          "type": "shows",
+          "to": "O8"
+        },
+        {
+          "type": "shows",
+          "to": "O12"
+        },
+        {
+          "type": "shows",
+          "to": "S5"
+        },
+        {
+          "type": "shows",
+          "to": "S6"
+        },
+        {
+          "type": "opens",
+          "to": "E5"
+        },
+        {
+          "type": "opens",
+          "to": "E6"
+        },
+        {
+          "type": "shows",
+          "to": "AG1"
+        },
+        {
+          "type": "applies",
+          "to": "AG1"
+        }
+      ],
+      "context": "Meaning and versions",
+      "source": "docs/model/refactoring.md#map"
+    },
+    {
+      "id": "AG1",
+      "kind": "rule",
+      "title": "Keep map grouping separate from planning",
+      "text": "A project-level context can contain one or more areas. Group them only through explicit containment. Keep ungrouped areas visible. If membership is ambiguous, show the original areas. Switching views must preserve every item, edge, selection and version. The map cannot change the work plan. Moving a requirement to another domain can affect a subsequent plan.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "ARCH"
+        },
+        {
+          "type": "ref",
+          "to": "LP02"
+        }
+      ],
+      "context": "Meaning and versions",
+      "source": "docs/model/refactoring.md#map"
+    },
+    {
+      "id": "AX1",
+      "kind": "example",
+      "title": "Read a project across a structural change",
+      "text": "An established project has introduced a new level of navigation.",
+      "links": [
+        {
+          "type": "tests",
+          "to": "AG1"
+        }
+      ],
+      "context": "Meaning and versions",
+      "source": "docs/model/refactoring.md#map",
+      "choices": [
+        {
+          "label": "Open the previous release",
+          "outcome": "The original area names, records and links appear exactly as saved.",
+          "source": "AG1"
+        },
+        {
+          "label": "Select a task and switch to areas",
+          "outcome": "The same task stays selected in the same version. All links remain and no work is created.",
+          "source": "AG1"
+        },
+        {
+          "label": "Include an area in two groups",
+          "outcome": "The map keeps the flat area view. No item is duplicated or arbitrarily assigned.",
+          "source": "AG1"
+        }
+      ]
+    },
+    {
+      "id": "AG2",
+      "kind": "rule",
+      "title": "Preserve history and recheck authority during migration",
+      "text": "Accepted results and existing attempts retain their recorded version, worker, expiry and limits. Revocation takes immediate precedence. A legacy connection cannot implicitly create an agent or authorize new work under the split model. Require an owner decision on recipients and grants, a machine probe and an eligible assignment. Reconcile unknown effects before retrying. Restoring an earlier specification through a branch cannot restore revoked access.",
+      "links": [
+        {
+          "type": "uses",
+          "to": "P5"
+        },
+        {
+          "type": "uses",
+          "to": "A4"
+        },
+        {
+          "type": "uses",
+          "to": "RL4"
+        },
+        {
+          "type": "uses",
+          "to": "BG06"
+        },
+        {
+          "type": "uses",
+          "to": "BG11"
+        }
+      ],
+      "context": "Machines and attempts",
+      "source": "docs/model/refactoring.md#runners"
+    },
+    {
+      "id": "AX2",
+      "kind": "example",
+      "title": "Upgrade a legacy runner profile",
+      "text": "A dev runner could open a merge request in an earlier attempt. The installation now configures agents and machines separately.",
+      "links": [
+        {
+          "type": "tests",
+          "to": "AG2"
+        }
+      ],
+      "context": "Machines and attempts",
+      "source": "docs/model/refactoring.md#runners",
+      "choices": [
+        {
+          "label": "The old runner reconnects first",
+          "outcome": "History remains visible. Reconnecting cannot create Developer, grant merge request access or start a job.",
+          "source": "AG2"
+        },
+        {
+          "label": "A merge request acknowledgement was lost",
+          "outcome": "Reconcile the previous intent against the external system before deciding whether another write is safe.",
+          "source": "AG2"
+        },
+        {
+          "label": "The owner approves a profile and the machine passes its probe",
+          "outcome": "An authorized task can proceed after dependency and budget checks. Historical attempts keep their original worker.",
+          "source": "AG2"
+        },
+        {
+          "label": "Restore an older specification after revoking access",
+          "outcome": "A branch can restore the description. The current revocation still blocks the operation.",
+          "source": "AG2"
+        }
+      ]
+    },
+    {
+      "id": "BO1",
+      "kind": "object",
+      "title": "Backlog item",
+      "text": "Keep the card revision, release, obligation, criteria, prerequisites, verdict, readiness, assignment, waiting reason and attempt history. Display dispatch, occupancy and result acceptance separately.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "O15"
+        },
+        {
+          "type": "ref",
+          "to": "O14"
+        },
+        {
+          "type": "ref",
+          "to": "BO3"
+        },
+        {
+          "type": "applies",
+          "to": "BG01"
+        },
+        {
+          "type": "applies",
+          "to": "BG02"
+        },
+        {
+          "type": "applies",
+          "to": "BG03"
+        },
+        {
+          "type": "applies",
+          "to": "BG10"
+        }
+      ],
+      "context": "Readiness and acceptance",
+      "source": "docs/model/refactoring.md#tasks"
+    },
+    {
+      "id": "BO2",
+      "kind": "object",
+      "title": "Execution profile",
+      "text": "An agent has a stable project ID and immutable revisions. Pin role, applicability, client, model, instructions, skill versions, machine restrictions, operations, limits and grant references. Show recipients and allowed data. Execution agents inherit no authority from MCP authors.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "H4"
+        },
+        {
+          "type": "ref",
+          "to": "H6"
+        },
+        {
+          "type": "ref",
+          "to": "O29"
+        },
+        {
+          "type": "applies",
+          "to": "BG06"
+        },
+        {
+          "type": "applies",
+          "to": "BG09"
+        }
+      ],
+      "context": "Execution profiles",
+      "source": "docs/model/refactoring.md#agents"
+    },
+    {
+      "id": "BO3",
+      "kind": "object",
+      "title": "Assignment and capacity request",
+      "text": "Bind the task revision, mandate and agent revision. After dependencies pass, request machine capabilities, data constraints, operation grants and a spending ceiling. Keep resources free until dispatch. Record selection, replacement, refusal and attempt number.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "BO2"
+        },
+        {
+          "type": "ref",
+          "to": "O13"
+        },
+        {
+          "type": "ref",
+          "to": "O16"
+        },
+        {
+          "type": "ref",
+          "to": "O17"
+        },
+        {
+          "type": "ref",
+          "to": "O18"
+        },
+        {
+          "type": "applies",
+          "to": "BG07"
+        },
+        {
+          "type": "applies",
+          "to": "BG08"
+        }
+      ],
+      "context": "Readiness and acceptance",
+      "source": "docs/model/refactoring.md#tasks"
+    },
+    {
+      "id": "BE1",
+      "kind": "screen",
+      "title": "Release backlog",
+      "text": "Show the release goal, readiness counts and blockers first. Trace each requirement to its check, assignment, waiting reason, report, merge request and confirmed revision. Owners may accept the reviewed plan or navigate to a missing agent or machine. Other readers see a safe read-only summary.",
+      "links": [
+        {
+          "type": "visibleTo",
+          "to": "H1"
+        },
+        {
+          "type": "visibleTo",
+          "to": "H2"
+        },
+        {
+          "type": "visibleTo",
+          "to": "H3"
+        },
+        {
+          "type": "shows",
+          "to": "BO1"
+        },
+        {
+          "type": "shows",
+          "to": "BG03"
+        },
+        {
+          "type": "shows",
+          "to": "BG10"
+        },
+        {
+          "type": "shows",
+          "to": "BG11"
+        },
+        {
+          "type": "shows",
+          "to": "BG12"
+        },
+        {
+          "type": "opens",
+          "to": "E14"
+        },
+        {
+          "type": "opens",
+          "to": "BE2"
+        },
+        {
+          "type": "opens",
+          "to": "BE3"
+        }
+      ],
+      "context": "Readiness and acceptance",
+      "source": "docs/model/refactoring.md#tasks"
+    },
+    {
+      "id": "BE2",
+      "kind": "screen",
+      "title": "Project agents",
+      "text": "The owner creates Developer, picks a client, instructions, skills, operations and machine restrictions. Preview eligible and excluded machines with reasons, recipients and the maximum grant. Saving with zero coverage is valid. Changes create new versions. Existing assignments cannot silently gain rights.",
+      "links": [
+        {
+          "type": "visibleTo",
+          "to": "H1"
+        },
+        {
+          "type": "shows",
+          "to": "BO2"
+        },
+        {
+          "type": "shows",
+          "to": "BO3"
+        },
+        {
+          "type": "shows",
+          "to": "BG06"
+        },
+        {
+          "type": "shows",
+          "to": "BG07"
+        },
+        {
+          "type": "shows",
+          "to": "BG09"
+        },
+        {
+          "type": "opens",
+          "to": "BE3"
+        },
+        {
+          "type": "opens",
+          "to": "BE1"
+        }
+      ],
+      "context": "Execution profiles",
+      "source": "docs/model/refactoring.md#agents"
+    },
+    {
+      "id": "BE3",
+      "kind": "screen",
+      "title": "Register and verify a machine",
+      "text": "The owner enters a name and tags, obtains the single-use invitation instructions and checks a fingerprint. Show verified tools, resource limits, probe time, eligible profiles, occupancy and blockers. Draining stops new offers. Revocation stops new access.",
+      "links": [
+        {
+          "type": "visibleTo",
+          "to": "H1"
+        },
+        {
+          "type": "shows",
+          "to": "O16"
+        },
+        {
+          "type": "shows",
+          "to": "O17"
+        },
+        {
+          "type": "shows",
+          "to": "O30"
+        },
+        {
+          "type": "shows",
+          "to": "BG04"
+        },
+        {
+          "type": "shows",
+          "to": "BG05"
+        },
+        {
+          "type": "shows",
+          "to": "BG08"
+        },
+        {
+          "type": "opens",
+          "to": "BE2"
+        },
+        {
+          "type": "opens",
+          "to": "E17"
+        }
+      ],
+      "context": "Machines and attempts",
+      "source": "docs/model/refactoring.md#runners"
+    },
+    {
+      "id": "BG01",
+      "kind": "rule",
+      "title": "Create the backlog before connecting machines",
+      "text": "For a planning mandate, persist the release event and create a plan revision with new tasks covering changes and unfinished obligations. Key a task by project, release, plan revision and task key. A replay finds the existing record. This first local pass starts no agents, sends no external requests, reserves no resources and incurs no charges.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "W13"
+        },
+        {
+          "type": "ref",
+          "to": "O14"
+        },
+        {
+          "type": "ref",
+          "to": "O15"
+        },
+        {
+          "type": "ref",
+          "to": "C3"
+        },
+        {
+          "type": "ref",
+          "to": "AC19"
+        },
+        {
+          "type": "ref",
+          "to": "AC20"
+        },
+        {
+          "type": "ref",
+          "to": "LP02"
+        }
+      ],
+      "context": "Readiness and acceptance",
+      "source": "docs/model/refactoring.md#tasks"
+    },
+    {
+      "id": "BX01",
+      "kind": "example",
+      "title": "A Spanish school releases its first exercise",
+      "text": "The owner approves a conjugation exercise with backlog preparation enabled. No machines are connected.",
+      "choices": [
+        {
+          "label": "The orchestrator is available",
+          "outcome": "One new task specifies how to check the answer. There are no attempts.",
+          "source": "BG01"
+        },
+        {
+          "label": "The studio restarts after approval",
+          "outcome": "The saved intent recovers one plan. Replaying it does not duplicate the task.",
+          "source": "BG01"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "BG01"
+        }
+      ],
+      "context": "Readiness and acceptance",
+      "source": "docs/model/refactoring.md#tasks"
+    },
+    {
+      "id": "BG02",
+      "kind": "rule",
+      "title": "Review task contracts independently",
+      "text": "After freezing a revision, an independent reviewer checks the release, observed inputs and proposed plan. Check every task and total coverage, including removals, dependencies, verification methods and permissions. Authors cannot approve their own proposals. Missing product decisions return to a branch. A revision invalidates earlier readiness. Missing hardware does not prevent review.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "W13"
+        },
+        {
+          "type": "ref",
+          "to": "H7"
+        },
+        {
+          "type": "ref",
+          "to": "H8"
+        },
+        {
+          "type": "ref",
+          "to": "J7"
+        },
+        {
+          "type": "ref",
+          "to": "O15"
+        },
+        {
+          "type": "ref",
+          "to": "AC21"
+        },
+        {
+          "type": "ref",
+          "to": "AC22"
+        }
+      ],
+      "context": "Readiness and acceptance",
+      "source": "docs/model/refactoring.md#tasks"
+    },
+    {
+      "id": "BX02",
+      "kind": "example",
+      "title": "What makes this task ready?",
+      "text": "The learner is expected to answer “hablo”.",
+      "choices": [
+        {
+          "label": "Only the correct answer is specified",
+          "outcome": "The task stays new. The missing feedback for a wrong answer becomes a specification question.",
+          "source": "BG02"
+        },
+        {
+          "label": "Both outcomes are specified and Pi is offline",
+          "outcome": "The reviewer can accept the complete plan. Pi availability is checked separately at dispatch.",
+          "source": "BG02"
+        },
+        {
+          "label": "Change a criterion after review",
+          "outcome": "The old verdict stays with its original revision. The new task needs another review.",
+          "source": "BG02"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "BG02"
+        }
+      ],
+      "context": "Readiness and acceptance",
+      "source": "docs/model/refactoring.md#tasks"
+    },
+    {
+      "id": "BG03",
+      "kind": "rule",
+      "title": "Separate readiness from permission to execute",
+      "text": "Automatic preparation is off by default. After positive review the owner can accept the entire frozen plan. When enabled, the independent verdict can advance tasks to ready. Both paths require a positive result. Execution and deployment have separate grants. Changing defaults cannot expand an existing mandate.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "J7"
+        },
+        {
+          "type": "ref",
+          "to": "W14"
+        },
+        {
+          "type": "ref",
+          "to": "O13"
+        },
+        {
+          "type": "ref",
+          "to": "H1"
+        },
+        {
+          "type": "ref",
+          "to": "LP02"
+        },
+        {
+          "type": "ref",
+          "to": "AC19"
+        }
+      ],
+      "context": "Readiness and acceptance",
+      "source": "docs/model/refactoring.md#tasks"
+    },
+    {
+      "id": "BX03",
+      "kind": "example",
+      "title": "Can the owner close the tab after approval?",
+      "text": "The plan passed review and a machine is idle.",
+      "choices": [
+        {
+          "label": "Automatic preparation is off",
+          "outcome": "Tasks stay new until the owner accepts the checked plan. No background execution starts.",
+          "source": "BG03"
+        },
+        {
+          "label": "Automatic preparation is on with backlog access only",
+          "outcome": "Ready tasks appear. No task inputs are sent to a machine.",
+          "source": "BG03"
+        },
+        {
+          "label": "Authorize work through verification",
+          "outcome": "The build and checks can run. Deployment remains outside the mandate.",
+          "source": "BG03"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "BG03"
+        }
+      ],
+      "context": "Readiness and acceptance",
+      "source": "docs/model/refactoring.md#tasks"
+    },
+    {
+      "id": "BG04",
+      "kind": "rule",
+      "title": "Pair a machine without granting work",
+      "text": "An owner creates a project-unique key and tags. A single-use invitation expires after ten minutes and belongs to one installation, project and machine record. The runner generates its local key. Redemption registers only a pending request. After fingerprint verification and personal confirmation, run a safe probe without project data. Restart with the local key. Revocation blocks dispatch and disputed clones are isolated.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "W15"
+        },
+        {
+          "type": "ref",
+          "to": "E16"
+        },
+        {
+          "type": "ref",
+          "to": "X6"
+        },
+        {
+          "type": "ref",
+          "to": "O16"
+        },
+        {
+          "type": "ref",
+          "to": "AC24"
+        }
+      ],
+      "context": "Machines and attempts",
+      "source": "docs/model/refactoring.md#runners"
+    },
+    {
+      "id": "BX04",
+      "kind": "example",
+      "title": "Who connected as local-dev-runner?",
+      "text": "The owner has created a dev record and received an invitation.",
+      "choices": [
+        {
+          "label": "First connection",
+          "outcome": "Show the fingerprint and claimed capabilities. Withhold work and secrets until confirmation and verification.",
+          "source": "BG04"
+        },
+        {
+          "label": "Reuse an invitation",
+          "outcome": "Reject the binding and preserve the confirmed machine. The owner can revoke a disputed request.",
+          "source": "BG04"
+        },
+        {
+          "label": "Restart with the same key",
+          "outcome": "The known machine proves its identity. It needs no new invitation.",
+          "source": "BG04"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "BG04"
+        }
+      ],
+      "context": "Machines and attempts",
+      "source": "docs/model/refactoring.md#runners"
+    },
+    {
+      "id": "BG05",
+      "kind": "rule",
+      "title": "Distinguish tags from verified capabilities",
+      "text": "A tag restricts a pool. Report client versions, images, skills, isolation and known CPU and memory limits. Record probe time and operator-approved capacity. Show unknown values explicitly. Tags, local files and self-reported capabilities grant no authority. Recheck trusted configuration changes before dispatch.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "O16"
+        },
+        {
+          "type": "ref",
+          "to": "O17"
+        },
+        {
+          "type": "ref",
+          "to": "O30"
+        },
+        {
+          "type": "ref",
+          "to": "W16"
+        },
+        {
+          "type": "ref",
+          "to": "J8"
+        },
+        {
+          "type": "ref",
+          "to": "AC25"
+        },
+        {
+          "type": "ref",
+          "to": "LP03"
+        }
+      ],
+      "context": "Machines and attempts",
+      "source": "docs/model/refactoring.md#runners"
+    },
+    {
+      "id": "BX05",
+      "kind": "example",
+      "title": "Why is an idle runner waiting?",
+      "text": "A task requires verified Chromium and at least 2 GiB of memory.",
+      "choices": [
+        {
+          "label": "A dev tag is present without a browser",
+          "outcome": "Block the start because Chromium is unverified.",
+          "source": "BG05"
+        },
+        {
+          "label": "The browser is verified and the memory limit is unknown",
+          "outcome": "Verify the strict minimum or choose a different machine.",
+          "source": "BG05"
+        },
+        {
+          "label": "All checks pass and the slot is occupied",
+          "outcome": "Wait for capacity without consuming a start.",
+          "source": "BG05"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "BG05"
+        }
+      ],
+      "context": "Machines and attempts",
+      "source": "docs/model/refactoring.md#runners"
+    },
+    {
+      "id": "BG06",
+      "kind": "rule",
+      "title": "Pin an agent revision",
+      "text": "The owner defines Developer with task types, client, model, instructions, approved skill versions, eligible machines, limits and permitted operation references. Verify a discovered skill before use. Pin each assignment to one profile version. Recheck changes and revocations before dispatch and access.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "H6"
+        },
+        {
+          "type": "ref",
+          "to": "H9"
+        },
+        {
+          "type": "ref",
+          "to": "H12"
+        },
+        {
+          "type": "ref",
+          "to": "O15"
+        },
+        {
+          "type": "ref",
+          "to": "O16"
+        },
+        {
+          "type": "ref",
+          "to": "A4"
+        }
+      ],
+      "context": "Execution profiles",
+      "source": "docs/model/refactoring.md#agents"
+    },
+    {
+      "id": "BX06",
+      "kind": "example",
+      "title": "Which version runs?",
+      "text": "Developer revision 3 is assigned.",
+      "choices": [
+        {
+          "label": "A new global skill appears on the host",
+          "outcome": "The new skill stays inactive. The attempt requires the approved set from revision 3.",
+          "source": "BG06"
+        },
+        {
+          "label": "The owner revokes revision 3",
+          "outcome": "The waiting assignment loses eligibility. Record any replacement as a separate decision.",
+          "source": "BG06"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "BG06"
+        }
+      ],
+      "context": "Execution profiles",
+      "source": "docs/model/refactoring.md#agents"
+    },
+    {
+      "id": "BG07",
+      "kind": "rule",
+      "title": "Assign the agent before choosing a machine",
+      "text": "With execution authorized, compare eligible agent revisions by task type, area, operations and owner preference. Persist the assignment separately. Wait for dependencies before queuing required capabilities. Select a specific approved machine at dispatch. A new machine sharing a tag cannot expand the permitted recipients.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "H6"
+        },
+        {
+          "type": "ref",
+          "to": "O13"
+        },
+        {
+          "type": "ref",
+          "to": "O15"
+        },
+        {
+          "type": "ref",
+          "to": "W16"
+        },
+        {
+          "type": "ref",
+          "to": "O30"
+        },
+        {
+          "type": "ref",
+          "to": "AC26"
+        },
+        {
+          "type": "ref",
+          "to": "LP02"
+        }
+      ],
+      "context": "Delivery mandate",
+      "source": "docs/model/refactoring.md#control"
+    },
+    {
+      "id": "BX07",
+      "kind": "example",
+      "title": "Developer is assigned and the machine goes offline",
+      "text": "A ready task has permission to execute and two developers are configured.",
+      "choices": [
+        {
+          "label": "The assigned Developer loses its machine",
+          "outcome": "Keep the assignment and explain the wait. No reservation or attempt is charged.",
+          "source": "BG07"
+        },
+        {
+          "label": "A second approved dev runner becomes available",
+          "outcome": "The same Developer may use it after eligibility is checked again.",
+          "source": "BG07"
+        },
+        {
+          "label": "Only a production publisher is idle",
+          "outcome": "The publisher does not take development work. Independent work can continue.",
+          "source": "BG07"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "BG07"
+        }
+      ],
+      "context": "Delivery mandate",
+      "source": "docs/model/refactoring.md#control"
+    },
+    {
+      "id": "BG08",
+      "kind": "rule",
+      "title": "Isolate each attempt",
+      "text": "Before dispatch recheck revisions, mandate, dependencies and budget. Reserve the machine and shared resources together for a limited term. Create an empty workspace with approved tools. After a clean start is confirmed, count the attempt and provide pinned inputs. Keep earlier files, the runner key and container management outside the job. Release capacity only after cleanup.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "O17"
+        },
+        {
+          "type": "ref",
+          "to": "O18"
+        },
+        {
+          "type": "ref",
+          "to": "W17"
+        },
+        {
+          "type": "ref",
+          "to": "X7"
+        },
+        {
+          "type": "ref",
+          "to": "A4"
+        },
+        {
+          "type": "ref",
+          "to": "AC27"
+        },
+        {
+          "type": "ref",
+          "to": "AC28"
+        },
+        {
+          "type": "ref",
+          "to": "AC29"
+        },
+        {
+          "type": "ref",
+          "to": "LP03"
+        },
+        {
+          "type": "ref",
+          "to": "LP08"
+        }
+      ],
+      "context": "Machines and attempts",
+      "source": "docs/model/refactoring.md#runners"
+    },
+    {
+      "id": "BX08",
+      "kind": "example",
+      "title": "Two runners share one browser slot",
+      "text": "Two runners share one host and the same browser capacity.",
+      "choices": [
+        {
+          "label": "Two requests arrive together",
+          "outcome": "One attempt receives the reservation. The other holds no partial resources and spends no start.",
+          "source": "BG08"
+        },
+        {
+          "label": "Execution stops without cleanup evidence",
+          "outcome": "Quarantine the slot pending reconciliation. No new task can use it.",
+          "source": "BG08"
+        },
+        {
+          "label": "An older attempt reports late",
+          "outcome": "The old generation cannot change the current assignment or free its resources.",
+          "source": "BG08"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "BG08"
+        }
+      ],
+      "context": "Machines and attempts",
+      "source": "docs/model/refactoring.md#runners"
+    },
+    {
+      "id": "BG09",
+      "kind": "rule",
+      "title": "Authorize a specific operation",
+      "text": "The broker checks the current owner, mandate, task, agent, machine and target. Perform the permitted operation or grant a short-lived capability for this attempt. Keep persistent GitLab tokens away from models, task payloads and skills. Separate development and privileged delivery. Revocation blocks new grants. Reconcile uncertain effects.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "H12"
+        },
+        {
+          "type": "ref",
+          "to": "H10"
+        },
+        {
+          "type": "ref",
+          "to": "A4"
+        },
+        {
+          "type": "ref",
+          "to": "O18"
+        },
+        {
+          "type": "ref",
+          "to": "AC30"
+        },
+        {
+          "type": "ref",
+          "to": "AC31"
+        }
+      ],
+      "context": "Execution profiles",
+      "source": "docs/model/refactoring.md#agents"
+    },
+    {
+      "id": "BX09",
+      "kind": "example",
+      "title": "Can a developer deploy?",
+      "text": "Developer may open a merge request in one project.",
+      "choices": [
+        {
+          "label": "Create a merge request for the permitted project",
+          "outcome": "Bind the request to the attempt and exact commit. Return a link and receipt.",
+          "source": "BG09"
+        },
+        {
+          "label": "Instructions request production access",
+          "outcome": "Deny the operation. Task text and skills cannot grant additional permissions.",
+          "source": "BG09"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "BG09"
+        }
+      ],
+      "context": "Execution profiles",
+      "source": "docs/model/refactoring.md#agents"
+    },
+    {
+      "id": "BG10",
+      "kind": "rule",
+      "title": "Separate a report from acceptance",
+      "text": "Agents report the work, artifact links, exact source revision, command results and optional merge request. Verify the attempt and revision. Require an independent check against pinned criteria before accepting a task. Observe the deployed product separately.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "W18"
+        },
+        {
+          "type": "ref",
+          "to": "H8"
+        },
+        {
+          "type": "ref",
+          "to": "O15"
+        },
+        {
+          "type": "ref",
+          "to": "O18"
+        },
+        {
+          "type": "ref",
+          "to": "AC28"
+        },
+        {
+          "type": "ref",
+          "to": "AC30"
+        }
+      ],
+      "context": "Readiness and acceptance",
+      "source": "docs/model/refactoring.md#tasks"
+    },
+    {
+      "id": "BX10",
+      "kind": "example",
+      "title": "Is the lesson ready?",
+      "text": "Developer left a comment and a merge request link.",
+      "choices": [
+        {
+          "label": "The merge request branch changed after review",
+          "outcome": "Evidence belongs to the previous commit. Verify the new revision again.",
+          "source": "BG10"
+        },
+        {
+          "label": "Both outcomes pass on the requested commit",
+          "outcome": "Accept the development task. Show deployment status separately.",
+          "source": "BG10"
+        },
+        {
+          "label": "The reviewer cannot see feedback for a wrong answer",
+          "outcome": "Return the result with a reason. If the rule is ambiguous, open a specification question.",
+          "source": "BG10"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "BG10"
+        }
+      ],
+      "context": "Readiness and acceptance",
+      "source": "docs/model/refactoring.md#tasks"
+    },
+    {
+      "id": "BG11",
+      "kind": "rule",
+      "title": "Distinguish refusal from a lost acknowledgement",
+      "text": "Give each external write a stable intent ID and a pinned destination. On confirmed refusal, explain the missing permission and retry only the affected step after correction and freshness checks. On a lost reply, observe the actual outcome before another write. Return the original receipt for an accepted report. Never resume an obsolete mandate.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "W14"
+        },
+        {
+          "type": "ref",
+          "to": "W20"
+        },
+        {
+          "type": "ref",
+          "to": "AC23"
+        },
+        {
+          "type": "ref",
+          "to": "AC28"
+        },
+        {
+          "type": "ref",
+          "to": "AC31"
+        },
+        {
+          "type": "ref",
+          "to": "C3"
+        }
+      ],
+      "context": "Target state",
+      "source": "docs/model/refactoring.md#control"
+    },
+    {
+      "id": "BX11",
+      "kind": "example",
+      "title": "Why is the site unchanged?",
+      "text": "A verified build is ready to publish through GitLab.",
+      "choices": [
+        {
+          "label": "GitLab confirms a write refusal",
+          "outcome": "Show the project, operation and missing permission. Once corrected retry only publication of the same artifact.",
+          "source": "BG11"
+        },
+        {
+          "label": "The connection drops after the request",
+          "outcome": "Block further writes pending reconciliation. If the commit already exists, observe the deployed version.",
+          "source": "BG11"
+        },
+        {
+          "label": "A newer release arrives",
+          "outcome": "Reconcile the earlier request. Never automatically replay it over the new release.",
+          "source": "BG11"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "BG11"
+        }
+      ],
+      "context": "Target state",
+      "source": "docs/model/refactoring.md#control"
+    },
+    {
+      "id": "BG12",
+      "kind": "rule",
+      "title": "Explain blockers without requiring board maintenance",
+      "text": "Show the plan, readiness, selected agent, missing capability or permission, attempts, evidence and last confirmed result per release. Waiting preserves requirements. Carry open obligations into the next plan. The detailed board is optional. MCP can read status and propose clarification. Machine enrollment, grant decisions and scope expansion remain with the owner.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "E14"
+        },
+        {
+          "type": "ref",
+          "to": "E17"
+        },
+        {
+          "type": "ref",
+          "to": "W14"
+        },
+        {
+          "type": "ref",
+          "to": "O30"
+        },
+        {
+          "type": "ref",
+          "to": "AC20"
+        },
+        {
+          "type": "ref",
+          "to": "AC22"
+        },
+        {
+          "type": "ref",
+          "to": "AC25"
+        }
+      ],
+      "context": "Readiness and acceptance",
+      "source": "docs/model/refactoring.md#tasks"
+    },
+    {
+      "id": "BX12",
+      "kind": "example",
+      "title": "What will the owner see in the morning?",
+      "text": "Development passed acceptance. Publication is unconfirmed.",
+      "choices": [
+        {
+          "label": "There is no approved publisher",
+          "outcome": "Name the missing role and link to setup. Keep the last observed product status.",
+          "source": "BG12"
+        },
+        {
+          "label": "A new release changes a different exercise",
+          "outcome": "Carry the unverified delivery into the new plan. Retain earlier history and evidence.",
+          "source": "BG12"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "BG12"
+        }
+      ],
+      "context": "Readiness and acceptance",
+      "source": "docs/model/refactoring.md#tasks"
+    },
+    {
+      "id": "SH01",
+      "kind": "rule",
+      "title": "Set up a private studio",
+      "text": "Create the first administrator on an empty installation before opening the network endpoint. Pin the host name and verify its certificate from browsers and clients. The owner confirms releases and mandates personally. UI, MCP and signed runner messages share the origin. A single computer may use the local address.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "W21"
+        },
+        {
+          "type": "ref",
+          "to": "AC42"
+        },
+        {
+          "type": "ref",
+          "to": "W1"
+        },
+        {
+          "type": "ref",
+          "to": "X8"
+        }
+      ],
+      "context": "Installation and transfer",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "ST01",
+      "kind": "example",
+      "title": "Who becomes the administrator?",
+      "text": "A team receives the new studio address.",
+      "choices": [
+        {
+          "label": "Expose the private studio before setup",
+          "outcome": "Startup stops. The first network visitor cannot take ownership.",
+          "source": "SH01"
+        },
+        {
+          "label": "Sign in after preparing the account",
+          "outcome": "The owner registers a passkey and can invite the team.",
+          "source": "SH01"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "SH01"
+        }
+      ],
+      "context": "Installation and transfer",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "SH02",
+      "kind": "rule",
+      "title": "Work across machines",
+      "text": "Check each fingerprint and project with the owner. Bind requests to a studio origin and project. A changed machine profile requires new pairing. Keep mandates, leases and results across restarts. Build, browser verification and the installed copy check have separate assignments.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "W15"
+        },
+        {
+          "type": "ref",
+          "to": "W16"
+        },
+        {
+          "type": "ref",
+          "to": "W17"
+        },
+        {
+          "type": "ref",
+          "to": "AC24"
+        },
+        {
+          "type": "ref",
+          "to": "AC48"
+        }
+      ],
+      "context": "Machines and attempts",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "ST02",
+      "kind": "example",
+      "title": "A second machine verifies the lesson",
+      "text": "One workstation built a lesson and a different host has a browser.",
+      "choices": [
+        {
+          "label": "Go offline before verification",
+          "outcome": "The build remains unconfirmed and the owner sees the missing capability.",
+          "source": "SH02"
+        },
+        {
+          "label": "Reconnect after a studio restart",
+          "outcome": "The approved browser gets the verification task. Completed preparation stays complete.",
+          "source": "SH02"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "SH02"
+        }
+      ],
+      "context": "Machines and attempts",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "SH03",
+      "kind": "rule",
+      "title": "Limit repository access",
+      "text": "Pin a Git root, commit, regular text paths and build method. Owner consent covers one source fingerprint. Read only those committed versions. Preserve the index and working tree. With Pi or Claude Code the provider receives the selected files and assignment. The studio and verifier receive the resulting package. A changed base needs fresh consent.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "W14"
+        },
+        {
+          "type": "ref",
+          "to": "W18"
+        },
+        {
+          "type": "ref",
+          "to": "AC30"
+        },
+        {
+          "type": "ref",
+          "to": "AC33"
+        }
+      ],
+      "context": "Delivery mandate",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "ST03",
+      "kind": "example",
+      "title": "Protect private drafts",
+      "text": "The operator selected two lesson files. Local drafts are also present.",
+      "choices": [
+        {
+          "label": "Build from the approved commit",
+          "outcome": "Only the committed versions of those two files enter the job.",
+          "source": "SH03"
+        },
+        {
+          "label": "Change the source commit after consent",
+          "outcome": "Stop the build pending approval for the new base.",
+          "source": "SH03"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "SH03"
+        }
+      ],
+      "context": "Delivery mandate",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "SH04",
+      "kind": "rule",
+      "title": "Bind verified output to a source revision",
+      "text": "Pin selected files to the exact release and plan. If used, an adapter image pinned by ID transforms selected text into site files without network access. An independent browser checks both widths. To create a branch verify the package digest, base commit and paths. Keep checkout, merge and remote push under operator control.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "D2"
+        },
+        {
+          "type": "ref",
+          "to": "W18"
+        },
+        {
+          "type": "ref",
+          "to": "AC34"
+        },
+        {
+          "type": "ref",
+          "to": "AC35"
+        }
+      ],
+      "context": "Delivery mandate",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "ST04",
+      "kind": "example",
+      "title": "Apply a verified lesson",
+      "text": "The checked output is ready and the operator has local edits.",
+      "choices": [
+        {
+          "label": "Create a branch from the package",
+          "outcome": "Put the permitted changes on a new branch. Preserve the current branch, working files and index.",
+          "source": "SH04"
+        },
+        {
+          "label": "Substitute different bytes",
+          "outcome": "Digest verification fails before creating a branch.",
+          "source": "SH04"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "SH04"
+        }
+      ],
+      "context": "Delivery mandate",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "SH05",
+      "kind": "rule",
+      "title": "Review the tested screen",
+      "text": "Show the first verified case on phone and desktop. Include previous frames only for a matching first example, option and label. Feedback opens a specification branch against the original requirement with release, width and digest. Keep release and installation unchanged.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "W5"
+        },
+        {
+          "type": "ref",
+          "to": "W7"
+        },
+        {
+          "type": "ref",
+          "to": "W9"
+        },
+        {
+          "type": "ref",
+          "to": "SR4"
+        },
+        {
+          "type": "ref",
+          "to": "AC22"
+        }
+      ],
+      "context": "Draft changes",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "ST05",
+      "kind": "example",
+      "title": "Improve mobile feedback",
+      "text": "The owner finds the final score hard to see.",
+      "choices": [
+        {
+          "label": "Switch widths before submitting",
+          "outcome": "Preserve the note and use the selected width.",
+          "source": "SH05"
+        },
+        {
+          "label": "Request a screen change",
+          "outcome": "A new branch holds the question for the tested revision. A subsequent release needs approval.",
+          "source": "SH05"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "SH05"
+        }
+      ],
+      "context": "Draft changes",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "SH06",
+      "kind": "rule",
+      "title": "Authorize site publication",
+      "text": "The visitor endpoint starts disabled. Bind one project to a separate origin. For manual publication the owner checks the URL, file list, sizes and verified installation digest for the latest release. Only an explicit grant can expose these files to anyone with network access. Keep sign-in, MCP, records and private sources outside this endpoint.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "D1"
+        },
+        {
+          "type": "ref",
+          "to": "D3"
+        },
+        {
+          "type": "ref",
+          "to": "W19"
+        },
+        {
+          "type": "ref",
+          "to": "AC36"
+        }
+      ],
+      "context": "Target state",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "ST06",
+      "kind": "example",
+      "title": "Separate staging from publication",
+      "text": "The team installed a lesson for review.",
+      "choices": [
+        {
+          "label": "Keep the internal installation",
+          "outcome": "The student address remains unchanged.",
+          "source": "SH06"
+        },
+        {
+          "label": "Approve the visitor origin",
+          "outcome": "Students see the published files. Studio controls and private records stay unavailable.",
+          "source": "SH06"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "SH06"
+        }
+      ],
+      "context": "Target state",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "SH07",
+      "kind": "rule",
+      "title": "Observe and roll back a site",
+      "text": "Fetch each published file over HTTP or HTTPS from the studio host and compare the body. Report stale or absent observations as unknown. Check visitor connectivity independently. Allow rollback or withdrawal of both slots. An origin change requires approval. Archiving withdraws the site and restoring a project leaves it offline.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "D4"
+        },
+        {
+          "type": "ref",
+          "to": "D5"
+        },
+        {
+          "type": "ref",
+          "to": "W20"
+        },
+        {
+          "type": "ref",
+          "to": "W26"
+        },
+        {
+          "type": "ref",
+          "to": "AC37"
+        },
+        {
+          "type": "ref",
+          "to": "AC40"
+        }
+      ],
+      "context": "Target state",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "ST07",
+      "kind": "example",
+      "title": "Roll back a design",
+      "text": "The website shows release two while the team reviews its design.",
+      "choices": [
+        {
+          "label": "Restore the previous site",
+          "outcome": "The website serves release one. The internal installation and specification remain at two.",
+          "source": "SH07"
+        },
+        {
+          "label": "Withdraw the site",
+          "outcome": "Both public versions disappear. Retain release history.",
+          "source": "SH07"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "SH07"
+        }
+      ],
+      "context": "Target state",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "AD01",
+      "kind": "rule",
+      "title": "Authorize future automatic delivery",
+      "text": "Before the first release, pin authorized agents, machines, sources, instructions and one destination. Show recipients, automation scope and potential costs at personal approval. A policy change invalidates pending confirmation. Editors and MCP authors can only prepare a release. With no mandate the owner records only the specification.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "W10"
+        },
+        {
+          "type": "ref",
+          "to": "D1"
+        },
+        {
+          "type": "ref",
+          "to": "W13"
+        },
+        {
+          "type": "ref",
+          "to": "AC33"
+        }
+      ],
+      "context": "Owner decision",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "AT01",
+      "kind": "example",
+      "title": "Does preparing a release start work?",
+      "text": "An MCP author has prepared a candidate.",
+      "choices": [
+        {
+          "label": "Open the preview",
+          "outcome": "No build or publication starts.",
+          "source": "AD01"
+        },
+        {
+          "label": "Approve personally with automatic delivery enabled",
+          "outcome": "Persist the mandate with the release once. Replaying the response creates no duplicate.",
+          "source": "AD01"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "AD01"
+        }
+      ],
+      "context": "Owner decision",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "AD02",
+      "kind": "rule",
+      "title": "Report coverage for every required role",
+      "text": "Show availability for development, independent browser checks and publication. Check grants, machine occupancy and shared resources. Wait for eligible capacity. Use only preapproved substitutes. Project and developer instructions cannot confer deployment rights.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "W15"
+        },
+        {
+          "type": "ref",
+          "to": "W16"
+        },
+        {
+          "type": "ref",
+          "to": "W17"
+        },
+        {
+          "type": "ref",
+          "to": "AC24"
+        },
+        {
+          "type": "ref",
+          "to": "AC33"
+        }
+      ],
+      "context": "Machines and attempts",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "AT02",
+      "kind": "example",
+      "title": "Choose a spare Pi machine",
+      "text": "Development uses Pi with a fixed source selection.",
+      "choices": [
+        {
+          "label": "A permitted spare is free",
+          "outcome": "A compatible runner with the same source can receive the task.",
+          "source": "AD02"
+        },
+        {
+          "label": "Only an unrelated worker connects",
+          "outcome": "Keep waiting. Disclose no task inputs to it.",
+          "source": "AD02"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "AD02"
+        }
+      ],
+      "context": "Machines and attempts",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "AD03",
+      "kind": "rule",
+      "title": "Continue after the owner leaves",
+      "text": "Resume from the persisted stage on restart. Check the plan against the release, dispatch area tasks, assemble and verify in a browser. Check the installed copy separately before publishing static files. A newer release stops old dispatches.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "W13"
+        },
+        {
+          "type": "ref",
+          "to": "W14"
+        },
+        {
+          "type": "ref",
+          "to": "W18"
+        },
+        {
+          "type": "ref",
+          "to": "AC34"
+        },
+        {
+          "type": "ref",
+          "to": "AC35"
+        }
+      ],
+      "context": "Delivery mandate",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "AT03",
+      "kind": "example",
+      "title": "Work after closing the tab",
+      "text": "The studio and runners operate on other machines.",
+      "choices": [
+        {
+          "label": "Close the tab and restart the studio",
+          "outcome": "Resume from the saved stage.",
+          "source": "AD03"
+        },
+        {
+          "label": "Fail the installed copy check",
+          "outcome": "The previous public version remains available.",
+          "source": "AD03"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "AD03"
+        }
+      ],
+      "context": "Delivery mandate",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "AD04",
+      "kind": "rule",
+      "title": "Restrict privileged publication",
+      "text": "Use a separate origin for the built-in site. For GitLab the owner pins a DevOps runner, host, project, branch and product origin. This runner receives only public files and delivery metadata. Its trusted connector reads its local credential. Never pass the token to the studio, model, verifier or website.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "D3"
+        },
+        {
+          "type": "ref",
+          "to": "W19"
+        },
+        {
+          "type": "ref",
+          "to": "AC36"
+        },
+        {
+          "type": "ref",
+          "to": "AC48"
+        }
+      ],
+      "context": "Target state",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "AT04",
+      "kind": "example",
+      "title": "Publish a school site",
+      "text": "The school uses a separate GitLab project.",
+      "choices": [
+        {
+          "label": "A builder requests access",
+          "outcome": "The builder receives neither the token nor write authority.",
+          "source": "AD04"
+        },
+        {
+          "label": "The designated DevOps runner receives work",
+          "outcome": "The connector reads its local credential and calls the pinned API.",
+          "source": "AD04"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "AD04"
+        }
+      ],
+      "context": "Target state",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "AD05",
+      "kind": "rule",
+      "title": "Resume at the failed stage",
+      "text": "Show the affected release, stage, error and next retry. Retry temporary failures, access errors and stale site confirmation after one and five minutes. Then allow an owner retry. Replacing a machine needs personal consent within the same scope. Reconcile the remote package first. Stop on an unrelated or newer version.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "W19"
+        },
+        {
+          "type": "ref",
+          "to": "W20"
+        },
+        {
+          "type": "ref",
+          "to": "D5"
+        },
+        {
+          "type": "ref",
+          "to": "AC38"
+        },
+        {
+          "type": "ref",
+          "to": "AC39"
+        }
+      ],
+      "context": "Target state",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "AT05",
+      "kind": "example",
+      "title": "GitLab denied publication",
+      "text": "GitLab returned 403 while publishing the lesson.",
+      "choices": [
+        {
+          "label": "Restore write permission",
+          "outcome": "Retry delivery of the same verified artifact without rebuilding.",
+          "source": "AD05"
+        },
+        {
+          "label": "Lose the reply after writing",
+          "outcome": "Read the remote package. Do not write a matching version twice.",
+          "source": "AD05"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "AD05"
+        }
+      ],
+      "context": "Target state",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "AD06",
+      "kind": "rule",
+      "title": "Verify the visitor address",
+      "text": "After the GitLab write, check release, digest and file contents at the public address without GitLab credentials. Observe a built-in site separately. Show the time of the latest observation. Unknown or stale evidence cannot prove availability.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "W20"
+        },
+        {
+          "type": "ref",
+          "to": "D4"
+        },
+        {
+          "type": "ref",
+          "to": "AC37"
+        },
+        {
+          "type": "ref",
+          "to": "AC38"
+        }
+      ],
+      "context": "Target state",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "AT06",
+      "kind": "example",
+      "title": "Has the website caught up?",
+      "text": "The build passed but publication may be delayed.",
+      "choices": [
+        {
+          "label": "The site still serves the old lesson",
+          "outcome": "Keep waiting for confirmation.",
+          "source": "AD06"
+        },
+        {
+          "label": "The new version matches the verified package",
+          "outcome": "Show the confirmed release, address and time.",
+          "source": "AD06"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "AD06"
+        }
+      ],
+      "context": "Target state",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "PS01",
+      "kind": "rule",
+      "title": "Bind an application service to one project",
+      "text": "Before release the owner selects an application origin, service instance and DevOps runner. Check service support on builders and verifiers. Exclude static sites and GitLab Pages as service targets. The service operator keeps management keys.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "W10"
+        },
+        {
+          "type": "ref",
+          "to": "W15"
+        },
+        {
+          "type": "ref",
+          "to": "W16"
+        },
+        {
+          "type": "ref",
+          "to": "D1"
+        },
+        {
+          "type": "ref",
+          "to": "AC33"
+        },
+        {
+          "type": "ref",
+          "to": "AC36"
+        }
+      ],
+      "context": "Machines and attempts",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "PT01",
+      "kind": "example",
+      "title": "Select the application target",
+      "text": "A school has a lesson server and a static website.",
+      "choices": [
+        {
+          "label": "Choose another project’s service",
+          "outcome": "Reject the binding without creating a mandate.",
+          "source": "PS01"
+        },
+        {
+          "label": "Choose the pinned service and compatible workers",
+          "outcome": "Show the application address at approval. Only the designated DevOps runner may deploy.",
+          "source": "PS01"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "PS01"
+        }
+      ],
+      "context": "Machines and attempts",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "PS02",
+      "kind": "rule",
+      "title": "Limit service code",
+      "text": "Provide the builder with the specification, instructions and, on upgrade, the previous confirmed package. Withhold visitor records. Run each action in a fresh context with time and memory limits. Expose one visitor state, operation and request fields. The runtime controls persistence.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "W13"
+        },
+        {
+          "type": "ref",
+          "to": "W17"
+        },
+        {
+          "type": "ref",
+          "to": "D2"
+        },
+        {
+          "type": "ref",
+          "to": "AC33"
+        },
+        {
+          "type": "ref",
+          "to": "AC34"
+        }
+      ],
+      "context": "Delivery mandate",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "PT02",
+      "kind": "example",
+      "title": "Answer an exercise",
+      "text": "A student submits an answer.",
+      "choices": [
+        {
+          "label": "The handler times out",
+          "outcome": "Fail the action without recording an attempt or points.",
+          "source": "PS02"
+        },
+        {
+          "label": "The handler returns valid state and an answer",
+          "outcome": "The runtime validates the shape and commits the operation.",
+          "source": "PS02"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "PS02"
+        }
+      ],
+      "context": "Delivery mandate",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "PS03",
+      "kind": "rule",
+      "title": "Verify the path from click to storage",
+      "text": "An independent browser runs each case against a temporary server with empty data. At 390 and 1280 pixels verify initial state, action, request fields, response on screen and the server receipt for the same visitor. Require every expected result and the exact package digest.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "W18"
+        },
+        {
+          "type": "ref",
+          "to": "D2"
+        },
+        {
+          "type": "ref",
+          "to": "AC34"
+        },
+        {
+          "type": "ref",
+          "to": "AC35"
+        }
+      ],
+      "context": "Target state",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "PT03",
+      "kind": "example",
+      "title": "Verify a real action",
+      "text": "The learner should see Correct after submitting.",
+      "choices": [
+        {
+          "label": "Show the message without calling the service",
+          "outcome": "Verification fails and the package stays private.",
+          "source": "PS03"
+        },
+        {
+          "label": "Submit the expected action and render its result",
+          "outcome": "The browser checks the message and test server record.",
+          "source": "PS03"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "PS03"
+        }
+      ],
+      "context": "Target state",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "PS04",
+      "kind": "rule",
+      "title": "Record progress exactly once within the receipt window",
+      "text": "Separate visitors by random browser IDs. Require the active app version and data revision. Commit each change with its receipt. Keep the last 32 receipts per visitor. Return the earlier result for the same request in this window. Reject stale writes.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "W18"
+        },
+        {
+          "type": "ref",
+          "to": "W19"
+        },
+        {
+          "type": "ref",
+          "to": "D4"
+        },
+        {
+          "type": "ref",
+          "to": "AC38"
+        },
+        {
+          "type": "ref",
+          "to": "AC41"
+        },
+        {
+          "type": "ref",
+          "to": "AC52"
+        }
+      ],
+      "context": "Target state",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "PT04",
+      "kind": "example",
+      "title": "Two tabs share a lesson",
+      "text": "A student has the same exercise open twice.",
+      "choices": [
+        {
+          "label": "Replay after losing the response",
+          "outcome": "Return the original receipt and award no duplicate point.",
+          "source": "PS04"
+        },
+        {
+          "label": "Submit a different answer from the stale tab",
+          "outcome": "Reject the write and refresh progress first.",
+          "source": "PS04"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "PS04"
+        }
+      ],
+      "context": "Target state",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "PS05",
+      "kind": "rule",
+      "title": "Preserve progress across upgrades",
+      "text": "Check project, predecessor, package, examples and schema compatibility before switching. Allow new fields with defaults. Hold writes during the trial. Verify address, page, client library and data reads before and after the switch. Without confirmation in 30 seconds or on restart keep the last confirmed version.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "W19"
+        },
+        {
+          "type": "ref",
+          "to": "W20"
+        },
+        {
+          "type": "ref",
+          "to": "D3"
+        },
+        {
+          "type": "ref",
+          "to": "D5"
+        },
+        {
+          "type": "ref",
+          "to": "AC36"
+        },
+        {
+          "type": "ref",
+          "to": "AC37"
+        },
+        {
+          "type": "ref",
+          "to": "AC40"
+        }
+      ],
+      "context": "Target state",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "PT05",
+      "kind": "example",
+      "title": "Add rewards without losing scores",
+      "text": "The current version stores scores. The upgrade introduces rewards.",
+      "choices": [
+        {
+          "label": "Remove the score or change its type",
+          "outcome": "Reject the upgrade. Students stay on the previous version.",
+          "source": "PS05"
+        },
+        {
+          "label": "Add an empty rewards list and confirm",
+          "outcome": "Students retain their scores and see the rewards list.",
+          "source": "PS05"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "PS05"
+        }
+      ],
+      "context": "Target state",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "PS06",
+      "kind": "rule",
+      "title": "Distinguish delivery history from availability",
+      "text": "The assigned DevOps runner continues observing address, release and digest. Failure or missing confirmation for 90 seconds clears the availability indicator. Preserve history. Operators can back up version, progress and receipts separately and verify the copy in a fresh directory.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "W20"
+        },
+        {
+          "type": "ref",
+          "to": "W21"
+        },
+        {
+          "type": "ref",
+          "to": "D4"
+        },
+        {
+          "type": "ref",
+          "to": "D5"
+        },
+        {
+          "type": "ref",
+          "to": "AC37"
+        },
+        {
+          "type": "ref",
+          "to": "AC38"
+        },
+        {
+          "type": "ref",
+          "to": "AC48"
+        },
+        {
+          "type": "ref",
+          "to": "AC51"
+        }
+      ],
+      "context": "Installation and transfer",
+      "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "PT06",
+      "kind": "example",
+      "title": "The service was stopped overnight",
+      "text": "Yesterday’s release passed its checks.",
+      "choices": [
+        {
+          "label": "Read an error at the application address",
+          "outcome": "Report missing current confirmation and keep yesterday’s successful record.",
+          "source": "PS06"
+        },
+        {
+          "label": "Restore and observe the same instance",
+          "outcome": "Restore the availability indicator without another build or release.",
+          "source": "PS06"
+        }
+      ],
+      "links": [
+        {
+          "type": "tests",
+          "to": "PS06"
+        }
+      ],
+      "context": "Installation and transfer",
+      "source": "docs/model/refactoring.md#operations"
+    }
+  ],
+  "presentation": {
+    "overview": "Keep one self-hosted studio. Start with a specification, request a reviewed backlog or authorize execution. Five modules separate those decisions. Existing installations keep their history and need explicit approval for any new recipients or grants.",
+    "topics": [
+      {
+        "title": "Approve a release without starting a job",
+        "outcome": "An owner approves one revision. Planning can proceed without machines. Execution needs its own mandate.",
+        "example": "With Backlog only, tasks start in new. The owner can see the independent review. No runner starts.",
+        "items": [
+          "ARCH",
+          "baag-specs",
+          "baag-orchestrator",
+          "RL3",
+          "P1",
+          "S27",
+          "S59",
+          "BX03"
+        ],
+        "stage": "planned"
+      },
+      {
+        "title": "Keep an assignment while a machine is offline",
+        "outcome": "Select an agent version first. Choose a machine at dispatch. A wait retains the assignment and its reason.",
+        "example": "Developer is eligible but both dev runners are offline. No reservation or start is charged.",
+        "items": [
+          "baag-tasks",
+          "baag-agents",
+          "baag-runners",
+          "S62",
+          "S32",
+          "S33",
+          "BX07"
+        ],
+        "stage": "planned"
+      },
+      {
+        "title": "Verify the task and the live product separately",
+        "outcome": "Independent review checks the required commit. Deployment requires a separate observation of the actual target.",
+        "example": "A developer supplies a merge request. The owner sees a report pending acceptance and the last confirmed live build.",
+        "items": [
+          "S36",
+          "S60",
+          "BG10",
+          "BX10",
+          "S41",
+          "X10"
+        ],
+        "stage": "planned"
+      },
+      {
+        "title": "Keep the evidence and review access",
+        "outcome": "Previous releases, reports and links stay readable. The owner reviews each new agent and machine combination.",
+        "example": "A legacy runner reconnects. Without a new assignment and current grants it cannot create a merge request.",
+        "items": [
+          "AG2",
+          "AX2",
+          "S61",
+          "BG09",
+          "AG1",
+          "AX1"
+        ],
+        "stage": "planned"
+      },
+      {
+        "title": "Publish the verified version and preserve progress",
+        "stage": "planned",
+        "outcome": "Owner authorization fixes the destination. A separate observation confirms delivery. A compatible service upgrade keeps visitor progress.",
+        "example": "GitLab denies a write. The operator restores the missing permission. Only publication retries, using the same build. A lost reply requires reconciliation.",
+        "items": [
+          "SH03",
+          "ST04",
+          "AD04",
+          "AT05",
+          "AD06",
+          "PS03",
+          "PT05",
+          "PT06"
+        ]
+      }
+    ],
+    "consideration": "This proposal incorporates all four earlier drafts. Use this branch alone. Adopting the split requires review of recipients and permissions. A specification release does not upgrade the installation. Prototypes and monitoring remain future extensions."
+  }
+}

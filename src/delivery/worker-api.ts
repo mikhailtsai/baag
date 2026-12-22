@@ -14,6 +14,7 @@ import { fleet, log, reconcile, saveRun, saveRunner } from './control.ts'
 import {
   begin,
   blockers,
+  recordAttempt,
   fail,
   leaseMs,
   matches,
@@ -31,7 +32,9 @@ import { bytes, command, packet, type Reply, type Input } from './protocol.ts'
 import { priorApplication, output, validateOutput } from './results.ts'
 export { artifact, frame } from './results.ts'
 
+import { lookupProfile, agentBusy, redeem, recipients, agentInstructions } from './agents.ts'
 function input(store: Store, p: Project, r: Run, j: Job): Input {
+  const instructions = agentInstructions(store, p.id, r, j.agent)
   const task = r.plan.tasks.find((t) => t.id === j.id)!
   if (task.phase === 'verify')
     return {
@@ -45,7 +48,7 @@ function input(store: Store, p: Project, r: Run, j: Job): Input {
     return {
       phase: 'build',
       ...(r.service ? { service: { previous: priorApplication(store, r) } } : {}),
-      ...(r.instructions ? { instructions: r.instructions } : {}),
+      ...(instructions ? { instructions } : {}),
       ...(r.repository ? { repository: r.repository } : {}),
       name: r.plan.name,
       lang: r.plan.language,
@@ -60,7 +63,7 @@ function input(store: Store, p: Project, r: Run, j: Job): Input {
   const items = releaseGraph(p, r.plan.release).filter((n) => scope.has(n.id))
   return {
     phase: 'design',
-    ...(r.instructions ? { instructions: r.instructions } : {}),
+    ...(instructions ? { instructions } : {}),
     name: r.plan.name,
     area: task.area!,
     items,
@@ -139,7 +142,8 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
       if (c.profile.target && 'service' in c.profile.target)
         websiteOrigin(c.profile.target.origin, new URL(origin))
       ensure(
-        (!c.profile.guidance || c.profile.harness === 'pi' || c.profile.harness === 'claude') &&
+        (!c.profile.installed || ['pi', 'claude'].includes(c.profile.harness)) &&
+          (!c.profile.guidance || c.profile.harness === 'pi' || c.profile.harness === 'claude') &&
           (c.profile.harness === 'devops') === !!c.profile.target &&
           (!c.profile.target || !('service' in c.profile.target) || c.profile.target.projectId === pid) &&
           (!['browser', 'devops'].includes(c.profile.harness) || !c.profile.repository),
@@ -166,6 +170,7 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
         probed: 0,
         used: 0,
       }
+      redeem(store, pid, worker, c.invitation, now)
       store.run('INSERT INTO runner_keys VALUES(?,?,?)', id, pid, JSON.stringify(worker))
       log(store, pid, now, 'system', 'join', id)
       return { status: 'pending', expires: worker.expires }
@@ -173,13 +178,17 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
     ensure(r && r.phase !== 'revoked', 'Доступ отозван', 403)
     if (c.op === 'poll' || c.op === 'join') {
       const { name, machine, harness, version, model, resources, repository, target, guidance, app } = r
+      const { capacity, ...advertised } = c.profile
+      r.capacity = capacity
       ensure(
-        equal(c.profile, {
+        equal(advertised, {
           name,
           machine,
           harness,
           version,
           ...(model ? { model } : {}),
+          ...(r.account ? { account: r.account } : {}),
+          ...(r.installed ? { installed: r.installed } : {}),
           ...(guidance ? { guidance } : {}),
           ...(app ? { app } : {}),
           ...(resources ? { resources } : {}),
@@ -251,11 +260,12 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
         }
       const pool = fleet(store, pid)
       const busy = occupied(store, pid)
-      if (availability(r.harness, pool, busy, now, run.assigned).first !== r.id) return { status: 'idle' }
       const j = run.jobs.find(
         (j, i) =>
           required(run.plan.tasks[i], run.engine) === r.harness &&
-          blockers(run, j, run.plan.tasks[i], now) === 'queued',
+          blockers(run, j, run.plan.tasks[i], now) === 'queued' &&
+          !agentBusy(store, pid, run, i) &&
+          availability(r.harness, pool, busy, now, recipients(store, pid, run, i, pool)).first === r.id,
       )
       if (!j) return { status: 'idle' }
       const l = offer(j, r, now)
@@ -273,6 +283,7 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
       job &&
         l &&
         matches(l, r, c.lease, now) &&
+        recipients(store, pid, run, run.jobs.indexOf(job), [r]).includes(r.id) &&
         store.get('SELECT lease FROM runner_slots WHERE machine=? AND lease=?', r.machine, l.id),
       'Назначение недействительно',
       409,
@@ -295,6 +306,8 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
         status: 'active',
         lease: l.id,
         expires: l.expires,
+        installed:
+          c.op === 'start' && job.agent ? lookupProfile(store, pid, job.agent)?.installed : undefined,
         input: c.op === 'start' ? input(store, p, run, job) : undefined,
       }
     }
@@ -315,13 +328,23 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
     if (c.clean) store.run('DELETE FROM runner_slots WHERE lease=?', l.id)
     else store.run('UPDATE runner_slots SET expires=? WHERE lease=?', now, l.id)
     const marker = process.env.BAAG_BLOCKED_OUTPUT
+    if (c.report) {
+      ensure(
+        !c.failure &&
+          c.clean &&
+          (!c.report.source || (job.id === 'build' && c.report.source === run.repository?.source.base)) &&
+          (!c.report.mergeRequest || !!c.report.source),
+        'The report must match this build and its source revision',
+        409,
+      )
+    }
     const sensitive =
       c.failure === 'sensitive' ||
       !!(
         marker &&
         marker.length >= 8 &&
         c.output !== undefined &&
-        JSON.stringify(c.output).includes(marker)
+        JSON.stringify([c.output, c.report]).includes(marker)
       )
     const question =
       !sensitive && c.clean && !c.failure ? questionFor(store, p, run, job, c.output) : undefined
@@ -336,6 +359,7 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
         time: now,
         images: job.id === 'verify' && !!JSON.parse(value).frames,
       }
+      recordAttempt(job, now, { digest: job.result.digest, report: c.report })
       delete job.lease
       delete job.failure
       delete job.retryAt

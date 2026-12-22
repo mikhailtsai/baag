@@ -1,53 +1,18 @@
+import { AgentSelection, covered, describeRef } from './team.tsx'
+import type { AgentRef } from '../src/delivery/protocol.ts'
 import { useState } from 'react'
 import { Box, Monitor, CloudUpload, ArrowUpRight } from 'lucide-react'
-import { msg, type Message } from './i18n.ts'
+import { msg } from './i18n.ts'
 import { when } from './api.ts'
 import type { Status } from '../src/delivery/control.ts'
 import type { Control, AutomationSettings } from '../src/delivery/protocol.ts'
 
 type Machine = Status['runners'][number]
-const stages: Record<string, Message> = {
-  plan: 'Preparing the work plan',
-  build: 'Build and browser tests',
-  install: 'Checking the installed copy',
-  deploy: 'Production deployment',
-  observe: 'Verifying the website',
-  live: 'Deployment verified',
-  stopped: 'Automation stopped',
-}
-const problems: Record<string, Message> = {
-  serviceUnavailable:
-    'No recent confirmation from the product. Check the application server and its DevOps runner.',
-  schemaConflict:
-    'This update would remove a field or change its type. Preserve existing data fields in the next release.',
-  serviceConflict:
-    'The product version or installation changed. Compare the running version before deploying.',
-  serviceCheck: 'Server actions did not match the approved examples. Check the application logic.',
-  needBuilder: 'Waiting for an approved builder.',
-  needBrowser: 'Waiting for an available browser.',
-  needPublisher: 'Waiting for the selected DevOps runner.',
-  gitlabDenied: 'GitLab denied deployment (403). Check the project role and protected branch rules.',
-  gitlabAuth: 'GitLab rejected the token (401). Replace it on the DevOps machine.',
-  gitlabRejected: 'GitLab rejected the write. Check the project, branch and token permissions.',
-  gitlabUnavailable:
-    'Could not confirm the GitLab request. The runner will check the remote file before writing.',
-  gitlabConflict: 'The deployment project contains a different or newer package. Check the target.',
-  siteUnconfirmed: 'The release is not visible at the product address. Check the pipeline and site.',
-  deployConfig: 'Check the DevOps configuration, file permissions and local token.',
-  installationFailed:
-    'Installation was not verified. Check the browser and the last installation result.',
-  targetChanged: 'The target changed. Automatic deployment cannot overwrite it.',
-  criteria: 'Add 1–128 test cases in a new release.',
-  deliveryBlocked: 'Check the installation, available capacity and package integrity.',
-  lost: 'The runner stopped responding. Check the machine and confirm cleanup.',
-}
+import { stages, automationLabel } from './progress.tsx'
+export { automationLabel }
 export function cycleActive(data: Status) {
   const step = data.automation.cycle?.stage
-  return !!step && step !== 'live' && step !== 'stopped'
-}
-export function automationLabel(value: string) {
-  const label = problems[value] ?? stages[value]
-  return label ? msg(label) : undefined
+  return !!step && step !== 'verified' && step !== 'live' && step !== 'stopped'
 }
 export function targetLabel(t: NonNullable<Machine['target']>) {
   if ('service' in t) return msg('Application server') + ' · ' + t.origin + ' · ' + t.service
@@ -70,6 +35,7 @@ export function Automation({
   const builds = pool.filter((r) => !['browser', 'devops'].includes(r.harness))
   const browsers = pool.filter((r) => r.harness === 'browser')
   const publishers = pool.filter((r) => r.harness === 'devops' && r.target)
+  const [refs, setRefs] = useState<AgentRef[]>([])
   const [builder, chooseBuilder] = useState('')
   const [browser, chooseBrowser] = useState('')
   const [target, chooseTarget] = useState('')
@@ -79,17 +45,24 @@ export function Automation({
   const tester = browsers.find((r) => r.id === browser)
   const publisher = publishers.find((r) => r.id === target)
   const destination: AutomationSettings['destination'] | undefined =
-    target === 'studio' && a.builtIn
-      ? { kind: 'studio', origin: a.builtIn }
-      : publisher?.target
-        ? 'service' in publisher.target
-          ? { kind: 'service', runner: publisher.id, target: publisher.target }
-          : { kind: 'gitlab', runner: publisher.id, target: publisher.target }
-        : undefined
+    target === 'verification'
+      ? { kind: 'verification' }
+      : target === 'studio' && a.builtIn
+        ? { kind: 'studio', origin: a.builtIn }
+        : publisher?.target
+          ? 'service' in publisher.target
+            ? { kind: 'service', runner: publisher.id, target: publisher.target }
+            : { kind: 'gitlab', runner: publisher.id, target: publisher.target }
+          : undefined
   const compatible = builds.filter(
     (r) => r.harness === selected?.harness && r.source === selected?.source && r.id !== builder,
   )
   const backups = [...compatible, ...browsers.filter((r) => r.id !== browser)]
+  const machines = pool.filter(
+    (r) =>
+      [builder, browser, target].includes(r.id) ||
+      backups.some((b) => r.id === b.id && extras.includes(b.id)),
+  )
   const outdated =
     destination?.kind === 'service' &&
     [selected, tester, ...backups.filter((r) => extras.includes(r.id))].some((r) => r && !r.app)
@@ -101,9 +74,7 @@ export function Automation({
       name: msg('Deployment'),
       key: 'deploy',
       detail:
-        a.settings && a.settings.destination.kind !== 'studio'
-          ? [a.settings.destination.runner]
-          : undefined,
+        a.settings && 'runner' in a.settings.destination ? [a.settings.destination.runner] : undefined,
     },
   ] as const
   const describe = (r: Machine) =>
@@ -118,6 +89,7 @@ export function Automation({
   function approve() {
     if (!selected || !tester || !destination) return
     const settings = {
+      ...(refs.length ? { agents: refs } : {}),
       builders: [builder, ...compatible.filter((r) => extras.includes(r.id)).map((r) => r.id)],
       browsers: [
         browser,
@@ -129,9 +101,11 @@ export function Automation({
     ask({
       cmd: { op: 'automate', settings, revision: a.revision, consent: true },
       text: [
-        msg(
-          'Each future release you approve starts work, browser checks and deployment without further prompts.',
-        ),
+        destination.kind === 'verification'
+          ? msg('Approval starts work and browser checks only. Coding providers may charge your account.')
+          : msg(
+              'Each future release you approve starts work, browser checks and deployment without further prompts.',
+            ),
         ...pool
           .filter(
             (r) =>
@@ -147,15 +121,22 @@ export function Automation({
           ]
             .filter(Boolean)
             .join('\n'),
+        ...refs.map(describeRef),
         settings.instructions,
-        destination.kind === 'studio' ? destination.origin : targetLabel(destination.target),
-        destination.kind === 'service'
-          ? msg(
-              'This runs server logic with private per-browser storage. Up to three starts per task. Coding providers receive project contents and previous source and may charge your account.',
-            )
-          : msg(
-              'Visitors can read every published file. Up to three starts per task. Coding providers can receive project content and charge your account.',
-            ),
+        destination.kind === 'verification'
+          ? msg('Through verification only')
+          : destination.kind === 'studio'
+            ? destination.origin
+            : targetLabel(destination.target),
+        destination.kind === 'verification'
+          ? msg('Allow up to three starts per task')
+          : destination.kind === 'service'
+            ? msg(
+                'This runs server logic with private per-browser storage. Up to three starts per task. Coding providers receive project contents and previous source and may charge your account.',
+              )
+            : msg(
+                'Visitors can read every published file. Up to three starts per task. Coding providers can receive project content and charge your account.',
+              ),
       ]
         .filter(Boolean)
         .join('\n\n'),
@@ -176,7 +157,9 @@ export function Automation({
               <Icon size={16} />
               {name}
             </strong>
-            <span>{label(a.roles[key])}</span>
+            <span>
+              {a.roles[key] === 'disabled' ? msg('Through verification only') : label(a.roles[key])}
+            </span>
             {detail?.map((id) => (
               <small key={id}>{data.runners.find((r) => r.id === id)?.name ?? id.slice(0, 8)}</small>
             ))}
@@ -201,9 +184,13 @@ export function Automation({
       )}
       {a.enabled && (
         <p>
-          {msg(
-            'Each future release you approve starts work, browser checks and deployment without further prompts.',
-          )}
+          {a.kind === 'verification'
+            ? msg(
+                'Approval starts work and browser checks only. Coding providers may charge your account.',
+              )
+            : msg(
+                'Each future release you approve starts work, browser checks and deployment without further prompts.',
+              )}
         </p>
       )}
       {c && (
@@ -215,6 +202,11 @@ export function Automation({
                 ? msg('Last deployment. Current status unknown.')
                 : msg(stages[c.stage])}
             </b>
+            {c.agent && (
+              <small>
+                {msg('Deployment')} · {describeRef(c.agent)}
+              </small>
+            )}
             {c.observed && <small>{when(c.observed)}</small>}
           </div>
           {warning && (
@@ -314,6 +306,16 @@ export function Automation({
           >
             {msg('Turn off automation')}
           </button>
+          {a.settings?.agents && (
+            <p>
+              {msg('Agent versions')} · {a.settings.agents.map(describeRef).join(', ')}
+            </p>
+          )}
+          {!!a.unavailable?.length && (
+            <p className="notice warning">
+              {msg('An agent version has been revoked. Choose a replacement before resuming.')}
+            </p>
+          )}
           {a.settings?.instructions && (
             <details>
               <summary>{msg('Builder instructions')}</summary>
@@ -404,6 +406,7 @@ export function Automation({
               {msg('Deployment target')}
               <select value={target} onChange={(e) => chooseTarget(e.target.value)}>
                 <option value="">{msg('Select a target')}</option>
+                <option value="verification">{msg('Through verification only')}</option>
                 {a.builtIn && <option value="studio">{a.builtIn}</option>}
                 {publishers.map((r) => (
                   <option key={r.id} value={r.id}>
@@ -413,7 +416,7 @@ export function Automation({
                 ))}
               </select>
             </label>
-            {!a.builtIn && !publishers.length && (
+            {target !== 'verification' && !a.builtIn && !publishers.length && (
               <p className="notice warning">
                 {msg('Connect a DevOps runner or set up a separate product website on the server.')}
               </p>
@@ -430,9 +433,11 @@ export function Automation({
                       )}
               </p>
             )}
+            <AgentSelection data={data} machines={machines} refs={refs} set={setRefs} />
             <button
               className="btn primary"
               disabled={
+                !covered(data, machines, refs) ||
                 !selected ||
                 !tester ||
                 !destination ||

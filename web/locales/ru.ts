@@ -1,4 +1,108 @@
 export default {
+  'Host account': 'Аккаунт на машине',
+  'Default host access': 'Базовый доступ машины',
+  'For a specific area, allow preparation only and assign the build to another agent.':
+    'Для отдельной области оставьте только подготовку и передайте сборку другому агенту.',
+  'Skills offered by the host': 'Навыки на машине',
+  'Confirm the version and digest with the operator before granting access.':
+    'Перед выдачей доступа сверьте версию и контрольную сумму с оператором.',
+  'Agent concurrency limit reached': 'Лимит одновременных задач агента',
+  'Attempt history': 'История попыток',
+  'Concurrent tasks': 'Одновременных задач',
+  'Reported merge request': 'Запрос на слияние из отчёта',
+  'Assignment preview': 'Предварительные назначения',
+  'Last capability report': 'Последний отчёт о возможностях',
+  'Unknown|capacity': 'Нет данных',
+  'Through verification only': 'Только до проверки',
+  'Build verified, publication disabled': 'Сборка проверена, публикация отключена',
+  'Approval starts work and browser checks only. Coding providers may charge your account.':
+    'Утверждение запускает только разработку и проверки в браузере. Провайдеры могут списать средства.',
+  Revoked: 'Отозвано',
+  'Release backlog': 'Бэклог релиза',
+  'Prepare backlog': 'Подготовить бэклог',
+  'Accept reviewed tasks': 'Принять проверенные задачи',
+  'Prepare a new revision': 'Подготовить новую редакцию',
+  'Set backlog policy': 'Настроить бэклог',
+  'After each release': 'После каждого релиза',
+  'Save specification only': 'Сохранить только спецификацию',
+  'Review, then wait for my acceptance': 'Проверить и ждать моего решения',
+  'Move checked tasks to Ready': 'Переводить проверенные задачи в готовые',
+  'New tasks': 'Новые задачи',
+  'Ready to start': 'Готовы к работе',
+  'Independent check pending': 'Ожидается независимая проверка',
+  'Review complete': 'Проверка завершена',
+  'Review stopped': 'Проверка остановлена',
+  'Backlog history': 'История бэклога',
+  'No machines are required. This setting grants no permission to run tasks.':
+    'Машины не требуются. Эта настройка не разрешает запуск задач.',
+  'The owner will review the backlog after a separate check. No runners will start.':
+    'Владелец примет бэклог после отдельной проверки. Раннеры не запустятся.',
+  'BAAG will prepare tasks and automatically mark them ready after a separate check. No runners will start.':
+    'BAAG подготовит задачи и автоматически переведёт их в готовые после отдельной проверки. Раннеры не запустятся.',
+  'Invite runner': 'Пригласить раннер',
+  'Cancel invitation': 'Отменить приглашение',
+  'Runner key': 'Ключ раннера',
+  'Tags (comma separated)': 'Теги через запятую',
+  'Invitation valid for ten minutes. Verify the fingerprint and enter the pairing code before admission.':
+    'Приглашение действует десять минут. Для допуска сверьте отпечаток и введите код подключения.',
+  'One-time invitation': 'Одноразовое приглашение',
+  'Copy invitation': 'Скопировать приглашение',
+  'Hide invitation': 'Скрыть приглашение',
+  'Paste it at the hidden prompt on the runner machine. It cannot be shown again after closing.':
+    'Вставьте в скрытое поле на машине раннера. После закрытия повторный показ недоступен.',
+  'From the repository on Linux, start an offline example runner in a separate Docker container.':
+    'Из репозитория в Linux запустите в отдельном контейнере Docker локальный раннер для примеров.',
+  'Other clients': 'Другие клиенты',
+  'Choose a client on its trusted host. Use the same project URL.':
+    'Выберите клиент на доверенной машине. Используйте тот же адрес проекта.',
+  'No profile selected': 'Профиль не выбран',
+  'Agent versions': 'Версии агентов',
+  'Revoke agent version': 'Отозвать версию агента',
+  'Save agent version': 'Сохранить версию агента',
+  'Choose agent versions for the selected machines. Every role needs coverage.':
+    'Выберите версии агентов для указанных машин. Нужны исполнители для всех ролей.',
+  'An agent version has been revoked. Choose a replacement before resuming.':
+    'Версия агента отозвана. Перед продолжением выберите замену.',
+  'Submitted for verification': 'На проверке',
+  'Accepted after verification': 'Принято после проверки',
+  'Eligible machines': 'Доступные машины',
+  'Machine limits': 'Лимиты машины',
+  'Task agent': 'Агент задачи',
+  'Versioned execution agents': 'Агенты исполнения',
+  'Edit as new version': 'Изменить в новой версии',
+  'Create agent': 'Создать агента',
+  'Agent key': 'Ключ агента',
+  'Display name': 'Отображаемое имя',
+  'Runner client': 'Клиент раннера',
+  'Priority (1 first)': 'Приоритет (1 — первый)',
+  'Required tags': 'Обязательные теги',
+  'Allowed operations': 'Разрешённые действия',
+  'Prepare area brief': 'Подготовить описание раздела',
+  'Build application': 'Собрать приложение',
+  'Read selected repository files': 'Читать выбранные файлы репозитория',
+  'Machine model (optional)': 'Модель на машине (необязательно)',
+  'Agent instructions': 'Инструкции агента',
+  'Add skill': 'Добавить навык',
+  'Skill key': 'Ключ навыка',
+  'Skill version': 'Версия навыка',
+  'Skill instructions': 'Инструкции навыка',
+  'Remove skill': 'Удалить навык',
+  'Select the exact identities this version may use. Tags narrow that list.':
+    'Укажите конкретные машины для этой версии. Теги дополнительно сужают список.',
+  'Admit a compatible machine to assign this profile.':
+    'Подключите совместимую машину для назначения профиля.',
+  'Keep secrets on the trusted host. Instructions and skills may reach the coding provider.':
+    'Храните секреты на доверенной машине. Провайдер разработки может получить инструкции и навыки.',
+  'Revocation interrupts active work with this version. Existing results remain in history.':
+    'Отзыв прерывает текущие работы с этой версией. Полученные результаты останутся в истории.',
+  'Choose the version, then review its permissions and recipients before launch.':
+    'Выберите версию и перед запуском проверьте права и получателей.',
+  'Limit area briefs to item IDs': 'Ограничить подготовку описаний указанными ID элементов',
+  'No running work will adopt this version automatically.':
+    'Текущие задания не перейдут на эту версию автоматически.',
+  'Selected roles lack an approved agent or machine.':
+    'Для выбранных ролей не хватает одобренного агента или машины.',
+  'Available for verification only': 'Доступно только для проверки',
   'No recent confirmation from the product. Check the application server and its DevOps runner.':
     'Нет свежего подтверждения от продукта. Проверьте сервер приложения и его DevOps-раннер.',
   'Update and pair the build and browser runners with application support.':
@@ -490,6 +594,9 @@ export default {
   Incoming: 'Входящие',
   Outgoing: 'Исходящие',
   'Link display': 'Отображение связей',
+  'Map level': 'Уровень карты',
+  'Area groups': 'Группы областей',
+  'Shared items': 'Общие элементы',
   'Link overview': 'Обзор связей',
   'All links': 'Все связи',
   'Direct links': 'Связи точки',

@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { claimServer } from './process-lock.ts'
-import { schemaVersion, studioId } from './store.ts'
+import { readableSchema, studioId } from './store.ts'
 import { verify } from './recovery.ts'
 import { verifyModelVault } from './providers.ts'
 import { ensure } from './graph.ts'
@@ -24,9 +24,9 @@ export function checkInstallation(file: string) {
   const db = new DatabaseSync(file, { readOnly: true })
   try {
     db.exec('BEGIN')
+    const schema = Number(db.prepare('PRAGMA user_version').get()?.user_version)
     ensure(
-      db.prepare('PRAGMA application_id').get()?.application_id === studioId &&
-        db.prepare('PRAGMA user_version').get()?.user_version === schemaVersion,
+      db.prepare('PRAGMA application_id').get()?.application_id === studioId && readableSchema(schema),
       'Unsupported studio database',
     )
     const releases = verify(db)
@@ -39,7 +39,7 @@ export function checkInstallation(file: string) {
     const modelKeys = verifyModelVault(file, owner?.body ? String(owner.body) : null)
     return {
       version: manifest.version,
-      schema: schemaVersion,
+      schema,
       ownerConfigured: !!owner,
       projects,
       releases,

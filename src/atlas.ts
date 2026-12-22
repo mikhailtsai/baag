@@ -49,6 +49,44 @@ export function areasOf(graph: Graph) {
   }
   return { areas, owner }
 }
+
+// A context above domains gives readers a coarser view. Keep it separate
+// from areasOf: execution plans and per-domain checks use the original areas.
+export function areaGroups(graph: Graph, { areas, owner } = areasOf(graph)): Area[] | undefined {
+  const domains = new Map(areas.filter((a) => a.root).map((a) => [a.root!.id, a]))
+  const grouped = new Map<Area, Area>()
+  const headings = new Set<Item>()
+  const groups: Area[] = []
+  for (const root of graph) {
+    if (root.kind !== 'context' || owner.get(root.id)?.root) continue
+    const children = root.links.flatMap((l) => {
+      const area = l.type === 'contains' && domains.get(l.to)
+      return area ? [area] : []
+    })
+    if (!children.length) continue
+    const group = {
+      root,
+      name: root.title,
+      color: palette[groups.length % palette.length],
+      items: [root],
+    }
+    for (const child of children) {
+      // Ambiguous membership must never duplicate or hide an item.
+      if (grouped.has(child)) return
+      grouped.set(child, group)
+      group.items.push(...child.items)
+    }
+    headings.add(root)
+    groups.push(group)
+  }
+  if (!groups.length) return
+  for (const area of areas) {
+    if (grouped.has(area)) continue
+    const items = area.items.filter((n) => !headings.has(n))
+    if (items.length) groups.push({ ...area, items, color: palette[groups.length % palette.length] })
+  }
+  return groups
+}
 export type Dot = { item: Item; area: Area; x: number; y: number }
 type Space = { w: number; h: number }
 type Edge = { a: Dot; b: Dot; path: string; cross: boolean }
@@ -128,8 +166,10 @@ function overviewPaths(edges: Edge[], centers: Map<Area, { x: number; y: number;
   }
   return { local: tree.map((e) => e.path).join(''), areas: paths.join('') }
 }
-export function atlas(graph: Graph, space: Space = { w: 1104, h: 680 }) {
-  const { areas } = areasOf(graph)
+export function atlas(graph: Graph, space: Space = { w: 1104, h: 680 }, byGroup = true) {
+  const layout = areasOf(graph)
+  const grouped = areaGroups(graph, layout)
+  const areas = byGroup && grouped ? grouped : layout.areas
   const size = areas.length
   const { rows, spacing, columns, rowHeight, header } = grid(Math.max(1, size), space)
   const width = columns * spacing,
@@ -185,6 +225,7 @@ export function atlas(graph: Graph, space: Space = { w: 1104, h: 680 }) {
     height,
     dots,
     groups,
+    hasGroups: !!grouped,
     edges,
     spacing,
     header,

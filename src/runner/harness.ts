@@ -5,8 +5,8 @@ import { deployGitlab, deployTarget } from './gitlab.ts'
 import { readRepository, applyChanges, repositoryPackage } from './repository.ts'
 import { files } from '../delivery/repository.ts'
 import { spawn } from 'node:child_process'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdtemp, rm, mkdir, copyFile, chmod, lstat } from 'node:fs/promises'
+import { tmpdir, homedir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { example, prompt } from './site.ts'
@@ -53,23 +53,54 @@ export function argumentsFor(tool: 'pi' | 'claude', model?: string) {
         ]
   return model ? [...args, '--model', model] : args
 }
-function environment(tool: Tool) {
+async function environment(tool: Tool, cwd: string) {
   const keys = ['PATH', 'HOME', 'USER', 'LANG', 'XDG_CONFIG_HOME', 'XDG_RUNTIME_DIR', 'TMPDIR']
   if (tool === 'pi') keys.push('PI_CODING_AGENT_DIR')
   if (tool === 'claude') keys.push('CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL')
   if (tool === 'docker') keys.push('DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_CONFIG')
   const env = Object.fromEntries(keys.filter((k) => process.env[k]).map((k) => [k, process.env[k]]))
-  if (tool === 'claude') env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1'
+  if (tool === 'docker') return env
+  const home = join(cwd, '.home')
+  const config = join(home, 'config')
+  await mkdir(config, { mode: 0o700, recursive: true })
+  const source =
+    tool === 'pi'
+      ? env.PI_CODING_AGENT_DIR || join(homedir(), '.pi', 'agent')
+      : env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
+  // Only the operator-selected provider files cross into an attempt. No
+  // settings, plugin directories, history or skills from previous jobs.
+  for (const file of tool === 'pi' ? ['auth.json', 'models.json'] : ['.credentials.json']) {
+    const from = join(source, file)
+    const info = await lstat(from).catch((e) => {
+      if (e.code !== 'ENOENT') throw e
+    })
+    if (!info) continue
+    if (!info.isFile() || info.size > 1048576) throw Error('Invalid provider file')
+    const to = join(config, file)
+    await copyFile(from, to)
+    await chmod(to, 0o600)
+  }
+  env.HOME = home
+  env.XDG_CONFIG_HOME = config
+  env.TMPDIR = cwd
+  delete env.XDG_RUNTIME_DIR
+  if (tool === 'pi') env.PI_CODING_AGENT_DIR = config
+  else {
+    env.CLAUDE_CONFIG_DIR = config
+    env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1'
+  }
   return env
 }
 // Do not interpolate task text into arguments, paths, logs or commands.
 async function execute(tool: Tool, args: string[], cwd: string, stdin: string, signal: AbortSignal) {
   signal.throwIfAborted()
+  const env = await environment(tool, cwd)
+  signal.throwIfAborted()
   return new Promise<string>((resolve, reject) => {
     const child = spawn(tool, args, {
       cwd,
       shell: false,
-      env: environment(tool),
+      env,
       stdio: ['pipe', 'pipe', 'ignore'],
       detached: process.platform !== 'win32',
     })
@@ -192,20 +223,58 @@ function toolSecretIn(value: string) {
     (s) => s && s.length >= 8 && value.includes(s),
   )
 }
+import { resolveSkills } from './skills.ts'
+import type { InstalledSkill } from '../delivery/protocol.ts'
 export type Result = { clean: boolean; output?: unknown; failure?: Failure; finding?: Finding }
-export async function perform(
+export async function prepareAttempt() {
+  const cwd = await mkdtemp(join(tmpdir(), 'baag-work-'))
+  let entered = false
+  return {
+    async discard() {
+      if (!entered) await rm(cwd, { recursive: true, force: true })
+    },
+    async run(
+      harness: Harness,
+      version: string,
+      model: string | undefined,
+      input: Input,
+      signal: AbortSignal,
+      installed?: InstalledSkill[],
+    ) {
+      if (entered) throw Error('Workspace already used')
+      entered = true
+      return performIn(cwd, harness, version, model, input, signal, installed)
+    },
+  }
+}
+export async function perform(...args: Parameters<Awaited<ReturnType<typeof prepareAttempt>>['run']>) {
+  return (await prepareAttempt()).run(...args)
+}
+async function performIn(
+  cwd: string,
   harness: Harness,
   version: string,
   model: string | undefined,
   input: Input,
   signal: AbortSignal,
+  installed?: InstalledSkill[],
 ): Promise<Result> {
-  const cwd = await mkdtemp(join(tmpdir(), 'baag-work-'))
   const result: Result = { clean: false }
   const container = 'baag-check-' + randomUUID()
   let browserRunning = false
   try {
     signal.throwIfAborted()
+    if (installed?.length) {
+      if (
+        (harness !== 'pi' && harness !== 'claude') ||
+        (input.phase !== 'design' && input.phase !== 'build')
+      )
+        throw Error('Client does not accept skills')
+      input = {
+        ...input,
+        instructions: [input.instructions, resolveSkills(installed)].filter(Boolean).join('\n\n'),
+      }
+    }
     if (input.phase === 'deploy') {
       if (harness !== 'devops') throw Error('Different runner required')
       Object.assign(

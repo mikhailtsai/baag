@@ -2,9 +2,14 @@
 
 | Release | Graph | Review copy | Scope |
 | --- | --- | --- | --- |
+| R4 | [JSON](R4.json) | [Markdown](R4.md) | 380 items, 2,234 links, 9 product areas |
 | R3 | [JSON](R3.json) | [Markdown](R3.md) | 360 items, 2,168 links, 9 product areas |
 | R2 | [JSON](R2.json) | [Markdown](R2.md) | 350 items, 2,138 links, 9 product areas |
 | R1 | [JSON](R1.json) | [Markdown](R1.md) | 345 items, 2,125 links, 9 product areas |
+
+## Changes in R4
+
+The [local profile](../../docs/local-profile.ru.md) adds ten rules and ten examples covering twenty new outcomes. The graph matches the owner's published version read through MCP. It also matches R3 plus the original local profile, in order. The [next proposal](../../docs/model/refactoring.md) is a separate English revision based on R4.
 
 ## Changes in R3
 
@@ -24,7 +29,7 @@ R2 preserves all R1 items and adds five items and thirteen links. The exported g
 
 ## Using a snapshot
 
-Choose **Import JSON snapshot** during project creation and select R3.json. Open **Scenarios** to try the examples. The project starts as a draft with separate history. The approved snapshots are in Russian. The editor ships only the English Forma Studio example.
+Choose **Import JSON snapshot** during project creation and select R4.json. Open **Scenarios** to try the examples. The project starts as a draft with separate history. The approved snapshots are in Russian. The editor ships only the English Forma Studio example.
 
 The public files contain the project name, number, format, and graph. Receipts and account data stay with the installation. Add new releases in numerical order through repository review. Preserve earlier versions.
 

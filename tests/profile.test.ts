@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
-import { readArtifact } from '../scripts/artifact.ts'
+import { releaseDocument, readArtifact } from '../scripts/artifact.ts'
 import { graphSchema, uid, validate } from '../src/graph.ts'
 import { presentationSchema, checkSources } from '../src/presentation.ts'
 import { acceptance } from '../src/delivery/plan.ts'
@@ -14,7 +14,11 @@ const items = graphSchema.parse(proposal.items)
 const graph = graphSchema.parse([...base.graph, ...items])
 const presentation = presentationSchema.parse(proposal.presentation)
 
-test('proposed local profile extends R3 with ten rules and twenty executable outcomes', () => {
+test('approved R4 matches the public graph, its review copy and all local profile outcomes', () => {
+  const approved = readArtifact('spec/approved/R4.json')
+  assert.equal(approved.release, 4)
+  assert.deepEqual(approved.graph, graph)
+  assert.equal(readFileSync('spec/approved/R4.md', 'utf8'), releaseDocument(approved))
   assert.equal(proposal.base, base.release)
   assert.equal(items.length, 20)
   assert.deepEqual(validate(graph), [])
@@ -123,3 +127,51 @@ for (const [index, key] of ['automatic-delivery', 'product-service'].entries()) 
     }
   })
 }
+
+test('R4 backlog proposal previews 32 outcomes and three screens without a work order', () => {
+  const load = (name: string) => JSON.parse(readFileSync('spec/proposals/' + name + '.json', 'utf8'))
+  const update = load('backlog-agents')
+  assert.equal(update.base, 4)
+  // R4 in the studio is the published R3 graph plus the local profile above.
+  const additions = graphSchema.parse(update.items)
+  const combined = graphSchema.parse([...graph, ...additions])
+  const guide = presentationSchema.parse(update.presentation)
+  checkSources(guide, combined)
+  assert.ok(guide.topics.every((t) => t.stage === 'planned'))
+  assert.deepEqual(validate(combined), [])
+  assert.equal(additions.filter((n) => n.kind === 'rule').length, 12)
+  const doc = readFileSync('docs/delivery/agents.ru.md', 'utf8')
+  for (const n of additions) {
+    assert.ok(doc.includes(n.id + '. ' + n.title) && doc.includes(n.text), n.id)
+    assert.ok(doc.includes('id="' + n.source!.split('#')[1] + '"'), n.source)
+    for (const c of n.choices ?? []) assert.ok(doc.includes(c.label) && doc.includes(c.outcome))
+  }
+
+  const owner = { name: 'Fixture', user: uid(), role: 'owner', channel: 'web' } as const
+  const p = initialize('Fixture', graph, owner, 'ru')
+  apply(p, { op: 'build', base: 0, name: 'Base', branches: [ref(p.branches[0])] }, owner)
+  publish(p, p.candidates[0], owner, uid(), Date.now())
+  apply(p, { op: 'branch', name: update.name, base: 1 }, owner)
+  const branch = p.branches.at(-1)!
+  apply(p, { op: 'save', branch: ref(branch), items: additions, remove: [], note: update.name }, owner)
+  const before = JSON.stringify(p)
+  const report = draftReport(p, 1, [ref(branch)])
+  assert.deepEqual(report.issues, [])
+  assert.equal(report.before, 39)
+  assert.equal(report.checks, 71)
+  assert.equal(report.affected.length, 32)
+  assert.deepEqual(report.screens.map((s) => s.id).sort(), ['BE1', 'BE2', 'BE3'])
+  const params = new URL(report.afterUrl!, 'http://localhost').searchParams
+  const html = prototype(p, Object.fromEntries(params))
+  for (const item of additions.filter((n) => n.kind === 'example')) {
+    assert.ok(html.includes(item.title), item.id)
+  }
+  assert.equal(JSON.stringify(p), before)
+
+  const other = ['self-hosted', 'automatic-delivery', 'product-service'].flatMap(
+    (name) => load(name).items,
+  )
+  const all = graphSchema.parse([...combined, ...other])
+  assert.deepEqual(validate(all), [])
+  assert.equal(acceptance(all).length, 109)
+})

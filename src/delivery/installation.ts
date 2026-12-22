@@ -21,7 +21,9 @@ type Package = {
   service?: boolean
   repository?: boolean
 }
+import { lookupProfile, roleAllowed, selectRole } from './agents.ts'
 type Site = {
+  agents?: Run['agents']
   id: string
   revision: number
   op: SiteCommand['op'] | 'withdraw'
@@ -150,7 +152,12 @@ function reserve(store: Store, pid: string, s: Site, r: Runner, now: number) {
     'Нужен свободный браузер',
     409,
   )
-  s.check = { id: 'verify', attempts: 0, generation: s.revision }
+  s.check = {
+    id: 'verify',
+    agent: selectRole(store, pid, s.agents, r, 'verify'),
+    attempts: 0,
+    generation: s.revision,
+  }
   const l = offer(s.check, r, now)
   l.expires = Math.min(s.until, l.expires)
   reserveMachine(store, pid, r, l)
@@ -185,7 +192,8 @@ export function settleSite(store: Store, pid: string, now: number, revoked?: str
   const s = read(store, pid)
   const l = s?.check?.lease
   if (s && l) {
-    if (revoked === l.runner) revert(store, pid, s, now, 'revoked')
+    if (revoked === l.runner || s.agents?.some((x) => !lookupProfile(store, pid, x)))
+      revert(store, pid, s, now, 'revoked')
     else if (now >= s.until || now >= l.expires || now < s.started) revert(store, pid, s, now, 'timeout')
   }
   return s
@@ -241,7 +249,11 @@ export function switchSite(
   ensure(!old?.check && cmd.revision === (old?.revision ?? 0), 'Обновите состояние поставки', 409)
   ensure(cmd.until > now + 30000 && cmd.until <= now + 600000, 'Окно поставки закрыто', 409)
   const observer = pool.find((r) => r.id === cmd.observer)
-  ensure(observer, 'Нужен свободный браузер', 409)
+  ensure(
+    observer && roleAllowed(store, p.id, run?.agents, observer, 'verify'),
+    'Нужен свободный браузер',
+    409,
+  )
   const target =
     cmd.op === 'install'
       ? run && candidatePackage(run)
@@ -285,6 +297,7 @@ export function switchSite(
     owner,
     op: cmd.op,
     observer: observer.id,
+    agents: run?.agents,
     started: now,
     until: cmd.until,
     state: 'checking',

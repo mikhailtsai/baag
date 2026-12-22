@@ -99,6 +99,10 @@ function inspect(
     return 'fingerprint'
 }
 
+// A backlog cannot be promoted if this installation has no way to check its result.
+export function checksInRange(plan: Plan) {
+  return plan.checks.length > 0 && plan.checks.length <= 128
+}
 export function reviewPlan(p: Project, plan?: Plan, accepted?: string): Review {
   if (!p.releases.length) return { state: 'noRelease' }
   if (planningMode() === 'off' || !plan) return { state: 'plannerUnavailable' }
@@ -117,6 +121,7 @@ export function reviewPlan(p: Project, plan?: Plan, accepted?: string): Review {
   const graph = releaseGraph(p)
   const issue = inspect(p.id, candidate, graph, releaseGraph(p, basis), plan)
   if (issue) return { state: 'rejected', issue }
+  if (!checksInRange(plan)) return { state: 'rejected', issue: 'criteria' }
   return {
     state: 'checked',
     plan: plan.id,

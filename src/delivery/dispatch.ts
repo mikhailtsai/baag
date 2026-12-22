@@ -1,5 +1,5 @@
 import type { ServiceTarget, Observation } from '../product/contract.ts'
-import type { GitlabTarget } from './protocol.ts'
+import type { GitlabTarget, AgentRef, TaskReport, InstalledSkill } from './protocol.ts'
 import type { Manifest, Scope } from './repository.ts'
 import { uid, ensure } from '../graph.ts'
 import type { Plan, Task, Harness, Engine } from './plan.ts'
@@ -37,12 +37,16 @@ export type Profile = {
   repository?: Manifest
   target?: GitlabTarget | ServiceTarget
   version: string
+  account?: string
+  installed?: InstalledSkill[]
   model?: string
   app?: true
+  capacity?: { cpu?: number; memoryMiB?: number }
   guidance?: string
   resources?: string[]
 }
 export type Runner = Profile & {
+  tags?: string[]
   id: string
   key: string
   phase: 'pending' | 'ready' | 'draining' | 'revoked'
@@ -70,7 +74,20 @@ export type Finding = {
   width: 390 | 1280
   reason: 'initial' | 'action' | 'outcome' | 'layout'
 }
+type Attempt = {
+  number: number
+  generation: number
+  agent?: AgentRef
+  runner: string
+  started: number
+  ended: number
+  failure?: Failure
+  digest?: string
+  report?: TaskReport
+}
 export type Job = {
+  history?: Attempt[]
+  agent?: AgentRef
   id: string
   attempts: number
   generation: number
@@ -85,6 +102,7 @@ export type Job = {
   question?: { branch: string; item: string; body: string }
 }
 export type Run = {
+  agents?: AgentRef[]
   id: string
   plan: Plan
   reviewedPlan?: string
@@ -188,8 +206,26 @@ export function begin(job: Job, now: number) {
     l.expires = now + leaseMs
   }
 }
+export function recordAttempt(
+  job: Job,
+  now: number,
+  result: Pick<Attempt, 'failure' | 'digest' | 'report'>,
+) {
+  const l = job.lease
+  if (l?.started === undefined) return
+  ;(job.history ??= []).push({
+    number: job.attempts,
+    generation: l.generation,
+    runner: l.runner,
+    agent: job.agent,
+    started: l.started,
+    ended: now,
+    ...result,
+  })
+}
 export function fail(job: Job, reason: Failure, now: number) {
   if (job.lease?.started !== undefined) {
+    recordAttempt(job, now, { failure: reason })
     job.failedRunner = job.lease.runner
     job.held = job.failure === reason || job.attempts >= 3 || reason === 'cleanup'
     job.failure = reason

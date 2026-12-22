@@ -152,6 +152,18 @@
 .atlasLegend span + span:before {
   background: #4f46df;
 }
+@container (max-width:900px) {
+  .atlasBar.grouped :is(.mapNote, .atlasLegend) {
+    display: none;
+  }
+}
+@container (max-width:630px) {
+  .atlasBar.grouped {
+    height: auto;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}
 @container (max-width:740px) {
   .atlasBar {
     height: 64px;

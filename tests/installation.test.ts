@@ -108,3 +108,27 @@ test('health reports the installed version and checks the database without discl
   f.store.db.exec('ALTER TABLE projects RENAME TO unavailable')
   assert.equal((await fetch(f.origin + '/api/health')).status, 503)
 })
+
+test('read-only checks and restore accept a v1 backup, first startup upgrades it exactly once', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'baag-upgrade-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const file = join(dir, 'legacy.db'),
+    target = join(dir, 'new.db')
+  const old = new Store(file)
+  await provision(old, 'operator', uid())
+  old.db.exec(
+    'DROP TABLE runner_invitations; DROP TABLE agent_profiles; DROP TABLE backlogs; PRAGMA user_version=1',
+  )
+  old.db.close()
+  assert.equal(checkInstallation(file).schema, 1)
+  restoreEmpty(file, target)
+  for (let i = 0; i < 2; i++) {
+    const next = new Store(target)
+    for (const table of ['backlogs', 'agent_profiles', 'runner_invitations'])
+      assert.deepEqual(next.all('SELECT * FROM ' + table), [])
+    next.db.close()
+    assert.equal(checkInstallation(target).schema, 2)
+    assert.ok(checkInstallation(target).ownerConfigured)
+  }
+  assert.equal(checkInstallation(file).schema, 1)
+})

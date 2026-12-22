@@ -1,4 +1,5 @@
 import { automaticBrowser } from './automation-browser.ts'
+import { groupedAtlas } from './atlas.ts'
 import { deliveryBrowser } from './delivery-browser.ts'
 import { semanticReview } from './semantic.ts'
 import { tours } from './tours.ts'
@@ -22,6 +23,7 @@ const button = (name: string) => page.getByRole('button', { name, exact: true })
 const click = async (name: string) => button(name).click()
 const shot = (name: string) => page.screenshot({ path: 'test-results/' + name + '.png' })
 try {
+  await groupedAtlas(browser)
   await automaticBrowser(browser)
   await deliveryBrowser(browser)
   await semanticReview(browser)

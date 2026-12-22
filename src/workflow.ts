@@ -114,6 +114,13 @@ export type Discussion = {
   reply?: { body: string; author: string; time: number }
 }
 export const preparation = z.union([
+  z
+    .object({
+      op: z.literal('consolidate'),
+      branch: reference,
+      sources: z.array(reference).min(1).max(32),
+    })
+    .strict(),
   z.object({ op: z.literal('reply'), discussion: id, body: comment }).strict(),
   z
     .object({
@@ -463,6 +470,64 @@ export function apply(p: Project, x: Action, a: Agent): string {
   const b = exact(p, x.branch)
   ensure(b.state === 'open' || (x.op === 'archive' && b.state === 'archived'), 'Эта ветка закрыта', 409)
   const prev = head(b)
+  if (x.op === 'consolidate') {
+    // Retire only the caller's addition-only drafts, never someone else's
+    // edits, pending decisions, or inputs to an existing candidate.
+    ensure(
+      b.base === base && prev.author === actor && !validate(prev.graph).length,
+      'Check the destination revision first',
+      409,
+    )
+    const items = new Map(prev.graph.map((n) => [n.id, n]))
+    const ids = new Set(x.sources.map((r) => r.id))
+    ensure(!ids.has(b.id) && ids.size === x.sources.length, 'Select distinct source drafts', 409)
+    const sources = x.sources.map((r) => exact(p, r))
+    for (const source of sources) {
+      const old = head(source)
+      ensure(
+        source.state === 'open' &&
+          source.versions.every((v) => v.author === actor) &&
+          !old.questions.length &&
+          !p.candidates.some((c) => c.refs.some((r) => r.id === source.id)) &&
+          !p.discussions?.some((d) => d.at.id === source.id && !d.reply),
+        'Keep drafts with another author, discussions or candidate history open',
+        409,
+      )
+      const changes = diff(releaseGraph(p, source.base), old.graph)
+      ensure(
+        changes.length &&
+          changes.every(({ from, to }) => {
+            if (from || !to) return false
+            const dest = items.get(to.id)
+            return (
+              dest?.kind === to.kind &&
+              to.links.every((l) => dest.links.some((e) => e.type === l.type && e.to === l.to)) &&
+              equal(
+                dest.choices?.map((c) => c.source),
+                to.choices?.map((c) => c.source),
+              ) &&
+              equal(dest.table, to.table) &&
+              equal(dest.sample, to.sample) &&
+              equal(dest.assertions, to.assertions)
+            )
+          }),
+        'Check every added item, link and example in the destination before consolidation',
+        409,
+      )
+    }
+    for (const source of sources) {
+      source.state = 'archived'
+      source.versions.push(
+        revision(
+          head(source).graph,
+          'Consolidated into ' + b.name + ' · v' + x.branch.rev,
+          [],
+          source.base,
+        ),
+      )
+    }
+    return done(b.id, 'Consolidated ' + sources.length + ' drafts into ' + b.name + ' · v' + x.branch.rev)
+  }
   let v: Revision
   if (x.op === 'archive') {
     b.state = b.state === 'open' ? 'archived' : 'open'

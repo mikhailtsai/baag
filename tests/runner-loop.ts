@@ -12,6 +12,8 @@ import { inspectBundle } from '../src/delivery/repository.ts'
 import { fixture } from './fixture.ts'
 import { readFileSync } from 'node:fs'
 import { readArtifact } from '../scripts/artifact.ts'
+import { hash } from '../src/store.ts'
+import { maintainBacklogs } from '../src/delivery/backlog.ts'
 import { graphSchema, uid } from '../src/graph.ts'
 import { studio } from '../src/studio.ts'
 import { initialize, apply, publish, ref } from '../src/workflow.ts'
@@ -28,13 +30,15 @@ const selfHosted = process.env.BAAG_TEST_SELF_HOSTED === '1'
 const profile = selfHosted || process.env.BAAG_TEST_PROFILE === '1'
 const graph = profile
   ? graphSchema.parse([
-      ...readArtifact('spec/approved/R3.json').graph,
-      ...JSON.parse(readFileSync('spec/proposals/local-profile.json', 'utf8')).items,
-      ...(selfHosted
-        ? ['self-hosted', 'automatic-delivery', 'product-service'].flatMap(
-            (name) => JSON.parse(readFileSync('spec/proposals/' + name + '.json', 'utf8')).items,
-          )
-        : []),
+      ...new Map(
+        [
+          ...readArtifact('spec/approved/R3.json').graph,
+          ...JSON.parse(readFileSync('spec/proposals/local-profile.json', 'utf8')).items,
+          ...(selfHosted
+            ? JSON.parse(readFileSync('spec/proposals/architecture.json', 'utf8')).items
+            : []),
+        ].map((n) => [n.id, n]),
+      ).values(),
     ])
   : studio()
 const p = initialize('Test', graph, owner)
@@ -42,15 +46,54 @@ apply(p, { op: 'build', name: 'Synthetic', base: 0, branches: [ref(p.branches[0]
 publish(p, p.candidates[0], owner, uid(), Date.now())
 f.store.save(p)
 const state = () => f.store.tx(() => status(f.store, p, true, Date.now()))
+if (selfHosted) {
+  f.store.tx(() =>
+    control(
+      f.store,
+      p,
+      owner,
+      { op: 'prepareBacklog', candidate: p.releases[0].candidate, revision: 0 },
+      Date.now(),
+    ),
+  )
+  assert.equal(state().runners.length, 0)
+  assert.equal(state().backlog?.ready, undefined)
+  maintainBacklogs(f.store, Date.now())
+  assert.equal(state().backlog?.review?.state, 'checked')
+  const current = state().plan!.id
+  f.store.tx(() =>
+    control(f.store, p, owner, { op: 'acceptBacklog', revision: 1, plan: current }, Date.now()),
+  )
+}
 const terminals = ['local', 'browser'].map((harness) => {
+  const token = hash(uid())
+  if (selfHosted)
+    f.store.tx(() =>
+      control(
+        f.store,
+        p,
+        owner,
+        { op: 'inviteRunner', slug: harness, tags: [harness], digest: hash(token) },
+        Date.now(),
+      ),
+    )
   const child = spawn(
     process.execPath,
     ['src/runner/client.ts', harness, f.origin + '/?project=' + p.id],
-    { env: { ...process.env, BAAG_RUNNER_DIR: dir }, stdio: 'pipe' },
+    {
+      env: {
+        ...process.env,
+        BAAG_RUNNER_DIR: dir,
+        BAAG_RUNNER_TOKEN: selfHosted ? harness + '.' + token : '',
+        BAAG_RUNNER_TOKEN_FILE: '',
+      },
+      stdio: 'pipe',
+    },
   )
   const exit = once(child, 'exit')
   let text = ''
   child.stdout.on('data', (s) => {
+    assert.ok(!s.toString().includes(token))
     text += s
   })
   return { child, exit, code: () => text.match(/Pairing code (\d{8})/)?.[1], harness }
@@ -75,8 +118,37 @@ try {
   const { plan, runners } = state()
   assert.ok(plan)
   if (profile) {
-    assert.equal(plan.checks.length, selfHosted ? 77 : 39)
-    assert.equal(plan.tasks.length, 12)
+    assert.equal(plan.checks.length, selfHosted ? 116 : 39)
+    assert.equal(plan.tasks.length, selfHosted ? 14 : 12)
+  }
+  if (selfHosted) {
+    for (const r of runners) {
+      const verify = r.harness === 'browser'
+      f.store.tx(() =>
+        control(
+          f.store,
+          p,
+          owner,
+          {
+            op: 'saveAgent',
+            revision: 0,
+            profile: {
+              key: r.harness,
+              client: r.harness,
+              label: r.name,
+              priority: 10,
+              skills: [],
+              instructions: '',
+              machines: [r.id],
+              tags: [r.harness],
+              areas: [],
+              operations: verify ? ['verify'] : ['design', 'build', 'repository'],
+            },
+          },
+          Date.now(),
+        ),
+      )
+    }
   }
   console.log('Tasks', plan.tasks.length, 'cases', plan.checks.length)
   f.store.tx(() =>
@@ -88,6 +160,7 @@ try {
         op: 'launch',
         engine: 'local',
         ...(repo ? { source: runners.find((r) => r.harness === 'local')!.source } : {}),
+        ...(selfHosted ? { agents: runners.map((r) => ({ key: r.harness, revision: 1 })) } : {}),
         assigned: runners.map((r) => r.id),
         maxStarts: plan.tasks.length,
         plan: plan.id,

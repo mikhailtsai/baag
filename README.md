@@ -10,6 +10,12 @@ BAAG lets a team describe a product, try its rules and approve changes in one pl
 
 **Delivery is optional.** Connect runners and choose a target before approval to have BAAG build, test and publish a website or a small [application with per-browser progress](docs/product-service.md). The [automatic delivery guide](docs/automatic-delivery.md) covers role assignment, backups and retries. A release with the default settings saves the specification and starts no work.
 
+## Run 0.2.0 from this checkout
+
+Use `./baag up` with Docker Compose, then open [the studio](http://localhost:7410). Keep the named data volume. On an existing 0.1.0 installation, create and verify a [backup](docs/install.md#backup-and-restore) before starting this version. Startup upgrades the database to schema 2. To return to 0.1.0 use its original backup and an empty volume.
+
+Choose **Implementation → Release backlog** to prepare tasks without machines. The [setup guide](docs/delivery/agents.md) walks through a Docker runner, versioned agents, restricted host accounts, browser verification and optional publication. The GitHub download below is the previous packaged version.
+
 ## Run locally
 
 Use a new directory on a Linux host with Docker and a current Compose plugin, curl, GNU tar and sha256sum. The [v0.1.0 distribution](https://github.com/mikhailtsai/baag/releases/tag/v0.1.0) includes the built UI and runtime dependencies. Docker pulls the base image on first use. You can start without installing Node.js or connecting a paid model.
@@ -54,14 +60,14 @@ For an offline rehearsal of an exported example, use a [source checkout](docs/in
 ```sh
 npm ci
 npm run runner:browser
-npm run rehearse -- spec/approved/R3.json /tmp/baag-r3.html ru
+npm run rehearse -- spec/approved/R4.json /tmp/baag-r4.html ru
 ```
 
 For a checked build, an owner can authorize a separate installation. A browser runner verifies the installed copy before it opens to the team. Try **Local rules and examples** with Forma Studio to book and cancel a class and check the local credit balance. Compare verified screens or request a design change on a new specification branch. Generated source is available as an owner-only download.
 
 An operator can attach [selected Git files](docs/repository.md), pin an offline build image and create a review branch in the product repository. An owner can also [publish a static site](docs/self-hosted.md#optional-website-for-visitors), check its status, restore the previous publication or take it offline. This static target serves files only.
 
-[Operating guide](docs/operations.md) covers the private target, recovery, project history, resource reservations and usage limits. The [proposed local profile](docs/local-profile.ru.md) and [implementation coverage](docs/quality/implementation.md) track the requirements in Russian.
+[Operating guide](docs/operations.md) covers the private target, recovery, project history, resource reservations and usage limits. The [R4 local profile](docs/local-profile.ru.md) and [implementation coverage](docs/quality/implementation.md) track the requirements in Russian.
 
 ## Review a change with a decision model
 
@@ -76,6 +82,8 @@ Review is advisory by default. The owner can require a semantic review in **Chec
 **Link overview** keeps every item visible, shows a subset of short links within each area, and draws one curve per connected pair of areas. Zoom in to explore an area. Hover over a point or select it to see all its incoming and outgoing links. Use **Direct links** to hide the background connections or **All links** to show every relationship. **Whole project** clears the selection and fits the map back into view.
 
 ## Development
+
+The [module boundaries](docs/modules.md) explain how the studio and runners work together. The [backlog and agent guide](docs/delivery/agents.md) covers planning before connecting machines. For the released runner workflow, see [runner setup](docs/delivery/local.md).
 
 The repository keeps the [BAAG specification](spec/approved/README.md) as project documentation. The editor loads it only through an explicit JSON import. Working documents in [docs](docs/) can evolve separately. [Product tours and languages](docs/tours.md) explains scenario data, MCP feedback, and localization. Detailed [installation](docs/local.md), [MCP setup](docs/mcp.md), [architecture](docs/architecture.md), and [acceptance criteria](docs/quality/acceptance.md) are currently in Russian.
 

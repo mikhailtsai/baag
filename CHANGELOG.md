@@ -2,6 +2,13 @@
 
 Software versions identify the code that runs a BAAG installation. Each project has its own numbering for the specifications its owner has approved. The [BAAG project history](spec/approved/README.md) tracks those decisions separately.
 
+## 0.2.0 · Local build
+
+- Set a backlog policy independently of runners. Freeze tasks per revision and review their coverage before accepting the plan. Allow automatic work through verification without authorizing publication.
+- Invite a machine, verify its key and select approved identities for each versioned agent. Pin instructions, host account labels, text skills, operations and concurrency. Preview assignments and inspect signed reports, retries and acceptance evidence.
+- Run the offline builder in its own Docker container with a private identity volume. Keep existing deployments and runner permissions through an explicit, owner-controlled transition. Back up the studio before upgrading to database schema 2.
+- Follow the current release from the project status line or MCP. Browse grouped domains and navigate their connections. The [R4 archive](spec/approved/README.md) is separate from the [architecture proposal](docs/model/refactoring.md).
+
 ## [0.1.0](https://github.com/mikhailtsai/baag/releases/tag/v0.1.0) · 2026-12-22
 
 First packaged self-hosted release under the Apache License 2.0.

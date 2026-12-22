@@ -1,3 +1,4 @@
+import { inventory } from './skills.ts'
 import { serviceTarget, readHealth } from './service.ts'
 import { deployTarget, checkDeployConfig } from './gitlab.ts'
 import { readRepository } from './repository.ts'
@@ -13,7 +14,7 @@ import { hash } from '../store.ts'
 import { protocol } from '../delivery/plan.ts'
 import { bytes, profile, type Command, type Reply } from '../delivery/protocol.ts'
 import type { Profile } from '../delivery/dispatch.ts'
-import { perform, probe } from './harness.ts'
+import { prepareAttempt, probe } from './harness.ts'
 import { pathToFileURL } from 'node:url'
 
 export function identity() {
@@ -40,8 +41,18 @@ export function signer(
     }
   }
 }
-export function pairing(credentials: ReturnType<typeof identity>, worker: Profile): Command {
-  return { op: 'join', profile: worker, key: credentials.key, codeHash: hash(credentials.code) }
+export function pairing(
+  credentials: ReturnType<typeof identity>,
+  worker: Profile,
+  invitation?: string,
+): Command {
+  return {
+    op: 'join',
+    ...(invitation ? { invitation } : {}),
+    profile: worker,
+    key: credentials.key,
+    codeHash: hash(credentials.code),
+  }
 }
 class HttpFailure extends Error {
   status: number
@@ -104,6 +115,23 @@ export async function work(
   lease: string,
   signal: AbortSignal,
 ) {
+  // Reserve an empty, private workspace before starting the metered attempt.
+  signal.throwIfAborted()
+  const attempt = await prepareAttempt()
+  try {
+    return await runOffer(send, worker, lease, signal, attempt.run)
+  } finally {
+    await attempt.discard()
+  }
+}
+async function runOffer(
+  send: ReturnType<typeof connect>,
+  worker: Profile,
+  lease: string,
+  signal: AbortSignal,
+  perform: Awaited<ReturnType<typeof prepareAttempt>>['run'],
+) {
+  signal.throwIfAborted()
   const start = await send({ op: 'start', lease })
   if (!start.input || start.status !== 'active' || start.lease !== lease)
     throw Error('Invalid assignment')
@@ -142,11 +170,24 @@ export async function work(
       worker.model,
       start.input,
       AbortSignal.any([stop.signal, signal]),
+      start.installed,
     )
     clearInterval(timer)
     await renewing
     try {
-      const receipt = await send({ op: 'finish', lease, ...result })
+      const input = start.input
+      const report =
+        result.clean && !result.failure && result.output !== undefined && input.phase !== 'deploy'
+          ? input.phase === 'build'
+            ? {
+                summary: 'Build submitted for independent verification.',
+                source: input.repository?.source.base,
+              }
+            : input.phase === 'design'
+              ? { summary: 'Area brief submitted for ' + input.items.length + ' items.' }
+              : { summary: 'Browser verified ' + input.checks.length + ' cases.' }
+          : undefined
+      const receipt = await send({ op: 'finish', lease, ...result, ...(report ? { report } : {}) })
       console.log(result.failure ?? 'Finished', receipt.receipt)
     } catch (e) {
       if (!result.clean || !(e instanceof HttpFailure) || e.status !== 409) throw e
@@ -159,6 +200,23 @@ export async function work(
   }
 }
 
+// These are advisory container limits, never evidence of trust or free capacity.
+export async function limits(root = '/sys/fs/cgroup') {
+  const read = async (name: string) => (await readFile(join(root, name), 'utf8').catch(() => '')).trim()
+  const [quota, period] = (await read('cpu.max')).split(/\s+/).map(Number)
+  const cpu = quota / period
+  const memoryMiB = Math.floor(Number(await read('memory.max')) / 1048576)
+  const value = {
+    ...(Number.isFinite(cpu) && cpu > 0 ? { cpu } : {}),
+    ...(Number.isSafeInteger(memoryMiB) && memoryMiB > 0 ? { memoryMiB } : {}),
+  }
+  return Object.keys(value).length ? value : undefined
+}
+export function invitationParts(value: string) {
+  const parts = /^([a-z][a-z0-9_-]{0,62})\.([0-9a-f]{64})$/.exec(value.trim())
+  if (!parts) throw Error('Invalid invitation format')
+  return { name: parts[1], secret: parts[2] }
+}
 export async function main(args: string[], signal: AbortSignal) {
   const harness = profile.shape.harness.parse(args[0])
   if (args[1] === '--check') {
@@ -178,13 +236,28 @@ export async function main(args: string[], signal: AbortSignal) {
     throw Error('Use a private runner directory')
   }
   const machine = await stored(join(dir, 'machine.json'), uid)
-  const name = args[2] ?? harness
+  const file = process.env.BAAG_RUNNER_TOKEN_FILE
+  const token = pairedOnly
+    ? undefined
+    : file
+      ? await readFile(file, 'utf8')
+      : process.env.BAAG_RUNNER_TOKEN
+  delete process.env.BAAG_RUNNER_TOKEN
+  delete process.env.BAAG_RUNNER_TOKEN_FILE
+  const invitation = token ? invitationParts(token) : undefined
+  if (args[2] && invitation && invitation.name !== args[2])
+    throw Error('Invitation is for another runner')
+  const name = args[2] ?? invitation?.name ?? harness
   const model = harness === 'pi' || harness === 'claude' ? process.env.BAAG_RUNNER_MODEL : undefined
   const repository =
     process.env.BAAG_REPOSITORY && harness !== 'browser' && harness !== 'devops'
       ? readRepository().source
       : undefined
+  const installed = harness === 'pi' || harness === 'claude' ? inventory() : undefined
+  const account = process.env.BAAG_RUNNER_ACCOUNT
   const worker = profile.parse({
+    ...(installed ? { installed } : {}),
+    ...(account ? { account } : {}),
     harness,
     name,
     machine,
@@ -211,11 +284,14 @@ export async function main(args: string[], signal: AbortSignal) {
     websiteOrigin(worker.target.origin, url)
   }
   const path = join(dir, hash(JSON.stringify([url.origin, project, worker])) + '.json')
+  // Preserve existing credentials when limits change or an installation upgrades.
+  const capacity = await limits()
+  if (capacity) worker.capacity = capacity
   const credentials = await stored(path, identity)
   const send = connect(url.origin, project, credentials)
   async function register() {
     try {
-      return await send(pairing(credentials, worker))
+      return await send(pairing(credentials, worker, invitation?.secret))
     } catch (e) {
       if (e instanceof HttpFailure && e.status === 410) {
         // Only retire an expired, never admitted request. Revocation is final.
@@ -296,7 +372,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
           ? e.status === 410
             ? 'Pairing expired. Run the same command again.'
             : e.status === 403
-              ? 'Runner revoked. Use a new runner name to request a new identity.'
+              ? 'Access denied. Check the invitation, project or revoked runner identity.'
               : e.status === 409
                 ? 'Active session or changed profile. Check the existing process before restarting.'
                 : e.message

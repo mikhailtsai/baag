@@ -1,9 +1,13 @@
+import { maintainBacklogs, readBacklog, openBacklog, type Preparation } from './backlog.ts'
+import { eligible } from './matching.ts'
+import { profiles, validateTeam, roleAllowed, lookupProfile, selectRole, assign } from './agents.ts'
 import { ensure, uid, equal } from '../graph.ts'
 import { hash, type Store } from '../store.ts'
 import type { Project, Agent } from '../workflow.ts'
 import { fleet, readRun, reconcile, saveRun, log, launchOrder, preview, interrupt } from './control.ts'
 import {
   availability,
+  recordAttempt,
   accepting,
   begin,
   matches,
@@ -24,7 +28,7 @@ import type { Engine } from './plan.ts'
 
 type Cycle = {
   release: number
-  stage: 'plan' | 'build' | 'install' | 'deploy' | 'observe' | 'live' | 'stopped'
+  stage: 'plan' | 'verified' | 'build' | 'install' | 'deploy' | 'observe' | 'live' | 'stopped'
   run?: string
   reason?: string
   retryAt?: number
@@ -35,7 +39,13 @@ type Cycle = {
   job?: Job
   observed?: number
 }
-type Policy = { revision: number; owner: string; settings?: AutomationSettings; cycle?: Cycle }
+type Policy = {
+  preparation?: Preparation
+  revision: number
+  owner: string
+  settings?: AutomationSettings
+  cycle?: Cycle
+}
 function read(db: Store, pid: string): Policy {
   const row = db.get<{ body: string }>('SELECT body FROM delivery_policy WHERE project=?', pid)
   return row ? JSON.parse(row.body) : { revision: 0, owner: '' }
@@ -44,7 +54,7 @@ function save(db: Store, pid: string, policy: Policy) {
   db.run('INSERT OR REPLACE INTO delivery_policy VALUES(?,?)', pid, JSON.stringify(policy))
 }
 function active(c?: Cycle) {
-  return !!c && c.stage !== 'live' && c.stage !== 'stopped'
+  return !!c && c.stage !== 'verified' && c.stage !== 'live' && c.stage !== 'stopped'
 }
 export function ownsCycle(db: Store, pid: string) {
   return active(read(db, pid).cycle)
@@ -60,11 +70,33 @@ function authorized(db: Store, pid: string, policy: Policy) {
     policy.owner,
   )
 }
+export function setPreparation(
+  db: Store,
+  pid: string,
+  owner: string,
+  op: Extract<Control, { op: 'backlogPolicy' }>,
+) {
+  const policy = read(db, pid)
+  ensure(
+    !policy.settings && !active(policy.cycle) && policy.revision === op.revision,
+    'Refresh delivery settings',
+    409,
+  )
+  policy.preparation = op.mode === 'off' ? undefined : op.mode
+  policy.owner = owner
+  policy.revision++
+  save(db, pid, policy)
+}
 export function automationStatus(db: Store, pid: string, owner: boolean, now: number) {
   const policy = read(db, pid)
   const { settings, cycle } = policy
   const pool = fleet(db, pid)
   const busy = occupied(db, pid)
+  const versions =
+    settings?.agents?.flatMap((ref) => {
+      const profile = lookupProfile(db, pid, ref)
+      return profile ? [profile] : []
+    }) ?? profiles(db, pid).filter((v) => v.revoked === null)
   const role = (ids: string[] | undefined, kind: 'builders' | 'browsers' | 'publishers') => {
     const runners = pool.filter((r) =>
       ids
@@ -73,7 +105,20 @@ export function automationStatus(db: Store, pid: string, owner: boolean, now: nu
           ? r.harness !== 'browser' && r.harness !== 'devops'
           : r.harness === (kind === 'browsers' ? 'browser' : 'devops'),
     )
-    const ready = runners.filter((r) => accepting(r, now))
+    const approved = runners.filter(
+      (r) =>
+        r.phase === 'ready' &&
+        ((!settings?.agents && !r.tags) ||
+          versions.some(
+            (v) =>
+              eligible(v, r) &&
+              v.operations.includes(
+                kind === 'builders' ? 'build' : kind === 'browsers' ? 'verify' : 'deploy',
+              ),
+          )),
+    )
+    if (!approved.length && runners.some((r) => r.phase === 'ready')) return 'noAgent'
+    const ready = approved.filter((r) => accepting(r, now))
     return !runners.some((r) => r.phase === 'ready')
       ? 'missing'
       : !ready.length
@@ -118,7 +163,7 @@ export function automationStatus(db: Store, pid: string, owner: boolean, now: nu
       ? [
           ...(cycle.stage === 'plan' || cycle.stage === 'build' ? settings.builders : []),
           ...(cycle.stage !== 'deploy' ? settings.browsers : []),
-          ...(cycle.stage === 'deploy' && d && d.kind !== 'studio' ? [d.runner] : []),
+          ...(cycle.stage === 'deploy' && d && 'runner' in d ? [d.runner] : []),
         ].flatMap((from) => {
           const prior = pool.find((r) => r.id === from)
           if (!prior || db.get('SELECT runner FROM runner_slots WHERE runner=?', from)) return []
@@ -129,6 +174,8 @@ export function automationStatus(db: Store, pid: string, owner: boolean, now: nu
                 r.phase === 'ready' &&
                 r.harness === prior.harness &&
                 (d?.kind !== 'service' || r.harness === 'devops' || r.app) &&
+                ((!settings.agents && !r.tags) ||
+                  (!!settings.agents && versions.some((a) => eligible(a, r)))) &&
                 equal(r.repository, prior.repository) &&
                 equal(r.target, prior.target) &&
                 !settings.builders.includes(r.id) &&
@@ -146,22 +193,26 @@ export function automationStatus(db: Store, pid: string, owner: boolean, now: nu
     observed,
     replacements,
     enabled: !!settings,
+    preparation: settings ? ('automatic' as const) : policy.preparation,
+    unavailable: settings?.agents?.filter((ref) => !lookupProfile(db, pid, ref)),
     settings: owner ? settings : undefined,
     builtIn,
-    origin: d && d.kind !== 'studio' ? d.target.origin : d?.origin,
+    origin: d && 'target' in d ? d.target.origin : d?.kind === 'studio' ? d.origin : undefined,
     engine: runner?.harness,
     kind: d?.kind,
     roles: {
       build: role(settings?.builders, 'builders'),
       verify: role(settings?.browsers, 'browsers'),
       deploy:
-        d && d.kind !== 'studio'
-          ? role([d.runner], 'publishers')
-          : builtIn && (!d || d.origin === builtIn)
-            ? 'ready'
-            : d
-              ? 'missing'
-              : role(undefined, 'publishers'),
+        d?.kind === 'verification'
+          ? 'disabled'
+          : d && 'runner' in d
+            ? role([d.runner], 'publishers')
+            : builtIn && (!d || d.origin === builtIn)
+              ? 'ready'
+              : d
+                ? 'missing'
+                : role(undefined, 'publishers'),
     },
     cycle: cycle && {
       release: cycle.release,
@@ -169,6 +220,7 @@ export function automationStatus(db: Store, pid: string, owner: boolean, now: nu
       reason: cycle.reason,
       retryAt: cycle.retryAt,
       attempts: cycle.job?.attempts,
+      agent: cycle.job?.agent,
       working: !!cycle.job?.lease,
       observed: observed && matching ? latest?.at : observed && web ? web.observed : cycle.observed,
       digest: cycle.digest,
@@ -248,12 +300,13 @@ function replaceRunner(
     group[group.indexOf(from)] = to
     if (run && run.id === c.run && (run.state === 'running' || run.state === 'paused')) {
       run.assigned = [...run.assigned.filter((id) => id !== from), to]
+      assign(db, p.id, run, fleet(db, p.id))
       run.revision++
       saveRun(db, p.id, run, now)
     }
   } else {
     ensure(
-      c.stage === 'deploy' && d.kind !== 'studio' && d.runner === from && equal(d.target, next.target),
+      c.stage === 'deploy' && 'runner' in d && d.runner === from && equal(d.target, next.target),
       'Состав исполнителей изменился',
       409,
     )
@@ -298,7 +351,7 @@ export function configure(
         s.browsers.every((id) =>
           pool.some((r) => r.id === id && r.phase === 'ready' && r.harness === 'browser'),
         ) &&
-        (d.kind === 'studio'
+        (!('runner' in d)
           ? bound(db, p.id, s)
           : pool.some(
               (r) =>
@@ -311,6 +364,7 @@ export function configure(
       409,
     )
     ensure(!active(c), 'Сначала остановите автоматическую поставку', 409)
+    validateTeam(db, p.id, s, pool)
     policy.settings = s
     policy.owner = a.user
     delete policy.cycle
@@ -332,6 +386,7 @@ export function configure(
       )
       if (op.op === 'replaceRunner') {
         replaceRunner(db, p, c, policy.settings, op.from, op.to, now)
+        validateTeam(db, p.id, policy.settings, fleet(db, p.id))
         log(db, p.id, now, a.name, 'replaceRunner', op.from + ' → ' + op.to)
       } else
         ensure(
@@ -360,12 +415,17 @@ export function configure(
 export function queueRelease(db: Store, p: Project, actor: Agent, revision: number, now: number) {
   const policy = read(db, p.id)
   ensure(policy.revision === revision, 'Настройки поставки изменились', 409)
-  if (!policy.settings) return
+  if (!policy.settings) {
+    if (policy.preparation) openBacklog(db, p, policy.preparation, now)
+    return
+  }
+  if (policy.cycle?.release === p.releases.length) return
   ensure(
     policy.owner === actor.user && authorized(db, p.id, policy),
     'Настройки поставки изменились',
     409,
   )
+  openBacklog(db, p, 'automatic', now)
   retire(db, p.id, policy, now)
   policy.cycle = {
     release: p.releases.length,
@@ -396,6 +456,7 @@ function advance(
   const pool = fleet(db, pid)
   const busy = occupied(db, pid)
   const run = reconcile(db, p, now)
+  if (s.agents?.some((ref) => !lookupProfile(db, pid, ref))) return 'agentUnavailable'
   if (c.stage === 'deploy' && c.job?.lease) {
     const lease = c.job.lease
     if (lease.expires <= now || !pool.some((r) => r.id === lease.runner && r.phase !== 'revoked')) {
@@ -414,6 +475,8 @@ function advance(
     .filter((r) => r.phase === 'ready' && (s.builders.includes(r.id) || s.browsers.includes(r.id)))
     .map((r) => r.id)
   if (c.stage === 'plan') {
+    const backlog = readBacklog(db, p.id, c.release)
+    if (backlog && !backlog.ready) return 'reviewUnavailable'
     if (!plan.checks.length || plan.checks.length > 128) return 'criteria'
     if (run?.plan.release === c.release) return 'source'
     const builder = pool.find((r) => s.builders.includes(r.id) && r.phase === 'ready')
@@ -428,6 +491,7 @@ function advance(
         engine: builder.harness as Engine,
         plan: plan.id,
         assigned: allowed,
+        agents: s.agents,
         source: builder.repository && sourceKey(builder.repository),
         maxStarts: plan.tasks.length * 3,
       },
@@ -466,10 +530,15 @@ function advance(
         return building ? 'needBrowser' : 'needBuilder'
       return usage(db, pid, now)?.cause ?? undefined
     }
+    if (s.destination.kind === 'verification') {
+      c.stage = 'verified'
+      c.digest = run.jobs.find((j) => j.id === 'build')?.result?.digest
+      return
+    }
     c.stage = 'install'
   }
   const d = s.destination
-  if (!bound(db, pid, s)) return 'targetChanged'
+  if (d.kind === 'verification' || !bound(db, pid, s)) return 'targetChanged'
   if (c.stage === 'observe') {
     const web = websiteStatus(db, pid, now)
     if (!web?.current || web.current.run !== run.id || web.revision !== c.webRevision) {
@@ -500,7 +569,13 @@ function advance(
     )
       return 'targetChanged'
     if (!c.installation || site.state === 'stale') {
-      const observer = availability('browser', pool, busy, now, s.browsers).first
+      const observer = availability(
+        'browser',
+        pool.filter((r) => r.harness === 'browser' && roleAllowed(db, pid, s.agents, r, 'verify')),
+        busy,
+        now,
+        s.browsers,
+      ).first
       if (!observer) return 'needBrowser'
       const checkOld =
         !!site.current && (site.current.run === run.id || ['stale', 'unknown'].includes(site.state))
@@ -561,6 +636,7 @@ function advance(
   return usage(db, pid, now)?.cause ?? undefined
 }
 export function maintainAutomation(db: Store, now: number) {
+  maintainBacklogs(db, now)
   for (const { project: pid } of db.all<{ project: string }>(
     "SELECT project FROM delivery_policy WHERE json_extract(body,'$.cycle.stage') IN ('plan','build','install','deploy','observe')",
   )) {
@@ -605,8 +681,9 @@ export function deployWork(db: Store, p: Project, r: Runner, cmd: Command, now: 
     !c.run ||
     c.release !== p.releases.length ||
     !d ||
-    d.kind === 'studio' ||
+    !('runner' in d) ||
     d.runner !== r.id ||
+    !roleAllowed(db, p.id, policy.settings?.agents, r, 'deploy') ||
     !equal(d.target, r.target) ||
     !authorized(db, p.id, policy)
   ) {
@@ -645,6 +722,7 @@ export function deployWork(db: Store, p: Project, r: Runner, cmd: Command, now: 
       reviewPlan(p, installed.run.plan, installed.run.reviewedPlan).state !== 'checked'
     )
       return idle
+    j.agent = selectRole(db, p.id, policy.settings?.agents, r, 'deploy')
     const l = offer(j, r, now)
     if (!reserveStarts(db, p.id, l.id, 1, now, l.expires)) return idle
     reserveMachine(db, p.id, r, l)
@@ -657,6 +735,7 @@ export function deployWork(db: Store, p: Project, r: Runner, cmd: Command, now: 
   const lease = j.lease
   ensure(
     lease &&
+      equal(j.agent, selectRole(db, p.id, policy.settings?.agents, r, 'deploy')) &&
       'lease' in cmd &&
       matches(lease, r, cmd.lease, now) &&
       db.get(
@@ -725,6 +804,11 @@ export function deployWork(db: Store, p: Project, r: Runner, cmd: Command, now: 
   const receipt = uid()
   if (cmd.clean) db.run('DELETE FROM runner_slots WHERE lease=?', lease.id)
   else db.run('UPDATE runner_slots SET expires=? WHERE lease=?', now, lease.id)
+  recordAttempt(
+    j,
+    now,
+    cmd.failure || !cmd.clean ? { failure: cmd.clean ? cmd.failure : 'cleanup' } : { digest: c.digest },
+  )
   delete j.lease
   if (cmd.failure || !cmd.clean) {
     c.reason = j.failure = cmd.clean ? cmd.failure! : 'cleanup'

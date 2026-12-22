@@ -27,7 +27,9 @@ export function credential(u: User): WebAuthnCredential | undefined {
 }
 export type Session = { id: string; sid: string; name: string }
 export const studioId = 0x42414147 // BAAG
-export const schemaVersion = 1
+// A v1 dispatcher must never open a volume with agent-scoped grants.
+export const schemaVersion = 2
+export const readableSchema = (version: unknown) => version === 1 || version === schemaVersion
 
 export class Store {
   db: DatabaseSync
@@ -64,7 +66,7 @@ export class Store {
         'Not a BAAG studio database',
       )
       ensure(
-        version === 0 || version === schemaVersion,
+        version === 0 || readableSchema(version),
         'Unsupported studio schema. Use a matching release.',
       )
       this.db.exec(`
@@ -103,6 +105,9 @@ export class Store {
  CREATE TABLE IF NOT EXISTS installations(project TEXT PRIMARY KEY REFERENCES projects, body TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS installed_packages(project TEXT NOT NULL REFERENCES projects,run TEXT NOT NULL REFERENCES delivery_runs,body TEXT NOT NULL,PRIMARY KEY(project,run));
  CREATE TABLE IF NOT EXISTS delivery_policy(project TEXT PRIMARY KEY REFERENCES projects, body TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS backlogs(project TEXT NOT NULL REFERENCES projects,release INTEGER NOT NULL,revision INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(project,release,revision));
+ CREATE TABLE IF NOT EXISTS agent_profiles(project TEXT NOT NULL REFERENCES projects,agent TEXT NOT NULL,revision INTEGER NOT NULL,body TEXT NOT NULL,revoked INTEGER,PRIMARY KEY(project,agent,revision));
+ CREATE TABLE IF NOT EXISTS runner_invitations(project TEXT NOT NULL REFERENCES projects,slug TEXT NOT NULL,digest TEXT UNIQUE NOT NULL,body TEXT NOT NULL,expires INTEGER NOT NULL,runner TEXT,PRIMARY KEY(project,slug));
  CREATE TABLE IF NOT EXISTS websites(project TEXT PRIMARY KEY REFERENCES projects,revision INTEGER NOT NULL,origin TEXT NOT NULL,current TEXT,previous TEXT,changed INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS installation_events(project TEXT NOT NULL REFERENCES projects,time INTEGER NOT NULL,operation TEXT NOT NULL,state TEXT NOT NULL,body TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS delivery_log(project TEXT NOT NULL REFERENCES projects,time INTEGER NOT NULL,actor TEXT NOT NULL,action TEXT NOT NULL,subject TEXT NOT NULL);
@@ -118,7 +123,7 @@ export class Store {
       if (!columns.some((c) => c.name === 'lastUsed'))
         this.db.exec('ALTER TABLE keys ADD COLUMN lastUsed INTEGER')
       if (id === 0) this.db.exec('PRAGMA application_id=' + studioId)
-      if (version === 0) this.db.exec('PRAGMA user_version=' + schemaVersion)
+      if (version !== schemaVersion) this.db.exec('PRAGMA user_version=' + schemaVersion)
       this.db.exec('COMMIT')
     } catch (error) {
       this.db.close()
@@ -253,6 +258,22 @@ export class Store {
     return this.tx(() =>
       this.once(pid, a, intent, { type: 'change', cmd }, () => {
         const p = this.read(pid)
+        if (cmd.op === 'consolidate') {
+          // Imported snapshots and a matching display name are not authorship.
+          for (const { id } of [cmd.branch, ...cmd.sources]) {
+            ensure(
+              this.get(
+                `SELECT 1 FROM receipts WHERE project=? AND user=?
+              AND json_extract(request,'$.cmd.op')='branch' AND json_extract(result,'$.id')=?`,
+                pid,
+                a.user,
+                id,
+              ),
+              'Only the original author can consolidate these drafts',
+              403,
+            )
+          }
+        }
         const id = apply(p, cmd, a)
         if (cmd.op === 'build') {
           // Freeze the latest relevant pair comparisons with the candidate, including for MCP builds.

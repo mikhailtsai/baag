@@ -1,6 +1,6 @@
 import { msg } from './i18n.ts'
 import { useState, useMemo, useRef, useEffect, useLayoutEffect } from 'react'
-import { Focus, Minus, Plus, Scan, Network, ChevronDown } from 'lucide-react'
+import { Focus, Minus, Plus, Scan, Network, ChevronDown, Layers } from 'lucide-react'
 import { type Graph } from '../src/graph.ts'
 import { labels } from './terms.ts'
 import { atlas, type Dot } from '../src/atlas.ts'
@@ -152,7 +152,8 @@ export function Atlas({
   pick: (id: string) => void
 }) {
   const { box, bar, w, h, width, height, cx, cy } = useFrame()
-  const plan = useMemo(() => atlas(graph, { w, h }), [graph, w, h])
+  const [byGroup, setByGroup] = useState(true)
+  const plan = useMemo(() => atlas(graph, { w, h }, byGroup), [graph, w, h, byGroup])
   const [view, set] = useState(() => middle(plan))
   const [layer, setLayer] = useState<Layer>('overview')
   const [hint, hover] = useState<Dot>()
@@ -339,23 +340,24 @@ export function Atlas({
           )
         })}
         {plan.groups.map(({ area, x, y, labelY }, i) => {
+          const name = !area.root && area.name === 'Общие элементы' ? msg('Shared items') : area.name
           const w = Math.min((plan.spacing - 16) * scale, 238),
             font = clamp(scale * 14, 10.5, 13)
           const shrink = Math.min(1, (plan.header * scale) / 32, w / 82)
           const selectedArea = active?.area === area
           const max = Math.max(3, Math.floor((w - 48) / (0.61 * font)))
-          const split = area.name.lastIndexOf(' ', max)
+          const split = name.lastIndexOf(' ', max)
           const lines =
-            area.name.length > max && split > 0
-              ? [area.name.slice(0, split), shorten(area.name.slice(split + 1), max)]
-              : [shorten(area.name, max)]
+            name.length > max && split > 0
+              ? [name.slice(0, split), shorten(name.slice(split + 1), max)]
+              : [shorten(name, max)]
           return (
             <g
               key={i}
               className="atlasLabel"
               role="button"
               tabIndex={0}
-              aria-label={msg('Zoom in ·') + ' ' + area.name}
+              aria-label={msg('Zoom in ·') + ' ' + name}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault()
@@ -368,7 +370,7 @@ export function Atlas({
               transform={'translate(' + px(x) + ' ' + py(labelY) + ') scale(' + shrink + ')'}
             >
               <title>
-                {area.name} · {area.items.length}
+                {name} · {area.items.length}
               </title>
               <rect
                 x={-w / 2}
@@ -420,7 +422,21 @@ export function Atlas({
           {shorten(hint.item.title, 72)}
         </div>
       )}
-      <div className="atlasBar" ref={bar}>
+      <div className={'atlasBar' + (plan.hasGroups ? ' grouped' : '')} ref={bar}>
+        {plan.hasGroups && (
+          <div className="atlasLayers">
+            <Layers />
+            <select
+              aria-label={msg('Map level')}
+              value={byGroup ? 'groups' : 'areas'}
+              onChange={(e) => setByGroup(e.target.value === 'groups')}
+            >
+              <option value="groups">{msg('Area groups')}</option>
+              <option value="areas">{msg('Areas')}</option>
+            </select>
+            <ChevronDown />
+          </div>
+        )}
         <div className="atlasLayers">
           <Network />
           <select

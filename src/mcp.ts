@@ -11,7 +11,7 @@ import { inspectionPlan, inspectionStatus } from './inspection.ts'
 import { summary, reviewBase, returnComparison } from './review.ts'
 import { preparation, ref, releaseGraph, find, stateOf, blocked, fresh } from './workflow.ts'
 import { automationStatus } from './delivery/automation.ts'
-import { status as deliveryStatus } from './delivery/control.ts'
+import { progress, status as deliveryStatus } from './delivery/control.ts'
 import { lookup } from './search.ts'
 import { id, ensure, kinds, validate, type Graph } from './graph.ts'
 
@@ -110,12 +110,19 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
         current: p.releases.length,
         delivery: {
           via: 'delivery',
+          progress: progress(store, p, Date.now()),
           automatic: delivery.enabled,
+          preparation: delivery.preparation ?? 'off',
           target: delivery.kind,
           origin: delivery.origin,
-          approval: delivery.enabled
-            ? 'The next personal owner approval also starts automatic delivery. Check the target, runners and potential provider charges in the studio.'
-            : 'The next approval saves the specification. Work needs a separate owner decision.',
+          approval:
+            delivery.kind === 'verification'
+              ? 'The next owner approval starts work and verification only. No installation or deployment. Check coding provider charges.'
+              : delivery.enabled
+                ? 'The next personal owner approval also starts automatic delivery. Check the target, runners and potential provider charges in the studio.'
+                : delivery.preparation
+                  ? 'The next approval saves a backlog for independent review. Execution needs a separate owner decision.'
+                  : 'The next approval saves the specification. Work needs a separate owner decision.',
         },
         releases: p.releases.map(({ num, candidate, time, owner }) => ({ num, candidate, time, owner })),
         branches: p.branches.map((b) => ({ ...ref(b), name: b.name, state: b.state, base: b.base })),
@@ -163,9 +170,8 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
     },
     ({ offset, limit }) => {
       const p = store.read(access().project)
-      const { plan, run, jobs, capacity, site, website, usage, planReview, automation } = store.tx(() =>
-        deliveryStatus(store, p, false, Date.now()),
-      )
+      const { backlog, plan, run, jobs, capacity, site, website, usage, planReview, automation } =
+        store.tx(() => deliveryStatus(store, p, false, Date.now()))
       const nodes = new Map(releaseGraph(p).map((n) => [n.id, n]))
       const page = <T>(items: T[]) => ({
         total: items.length,
@@ -179,6 +185,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
         capacity,
         usage,
         planReview,
+        backlog,
         automation,
         production: automation.observed ? 'observed' : 'unknown',
         localInstallation: site,
@@ -200,6 +207,10 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
               requires: t.requires,
               count: t.items.length,
               items: t.items.slice(0, 20),
+              state:
+                jobs?.[i]?.acceptance ??
+                jobs?.[i]?.status ??
+                (backlog?.ready ? 'ready' : backlog ? 'new' : 'preview'),
               job: jobs?.[i],
             })),
           ),
@@ -425,7 +436,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
       'prepare',
       {
         description:
-          'Use versions first. Write project content in its language. Inspect changeRequests and returnedCandidates with review, then work on their latest branch heads. Check sinceReturn after rebuilding. Inspect pendingQuestions with review for the referenced snapshot and use reply for a team answer. A reply never resolves an owner decision. Attach choices to examples with tested sources to create interactive scenarios. Use patch with item, branch {id,rev}, fields and note to preserve other fields. save replaces entire items. Check review before build. For build, include a concise presentation in the owner’s language with real examples and item references. Mark availability only if verified. Use a unique intent per operation and reuse it only for an identical retry. Give the candidate URL to the owner for manual approval.',
+          'Use versions first. Write project content in its language. Inspect changeRequests and returnedCandidates with review, then work on their latest branch heads. Check sinceReturn after rebuilding. Inspect pendingQuestions with review for the referenced snapshot and use reply for a team answer. A reply never resolves an owner decision. Attach choices to examples with tested sources to create interactive scenarios. Use patch with item, branch {id,rev}, fields and note to preserve other fields. save replaces entire items. After checking every source, consolidate can archive your own addition-only drafts already incorporated in a pinned destination branch. It never merges content or approves a release. Check review before build. For build, include a concise presentation in the owner’s language with real examples and item references. Mark availability only if verified. Use a unique intent per operation and reuse it only for an identical retry. Give the candidate URL to the owner for manual approval.',
         inputSchema: { intent: id, change: preparation },
       },
       ({ intent, change }) => {

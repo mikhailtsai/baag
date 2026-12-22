@@ -195,8 +195,9 @@ try {
   await btn('Refresh').click()
   const panel = page.locator('.automation')
   await panel.getByText('Set up delivery on release').click()
-  for (const label of ['Build runner', 'Test runner', 'Deployment target'])
+  for (const label of ['Build runner', 'Test runner'])
     await panel.getByLabel(label).selectOption({ index: 1 })
+  await panel.getByLabel('Deployment target').selectOption('studio')
   await btn('Enable automatic delivery').click()
   await confirm('Enable automatic delivery')
   const policy = (await call('versions')).delivery

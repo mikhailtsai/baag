@@ -41,7 +41,14 @@ import {
   setPolicy,
   policy,
 } from './integrations.ts'
-import { control, readRun, reconcile, status as deliveryStatus } from './delivery/control.ts'
+import {
+  control,
+  fleet,
+  progress,
+  readRun,
+  reconcile,
+  status as deliveryStatus,
+} from './delivery/control.ts'
 import { ownerCommand } from './delivery/protocol.ts'
 import { artifact, frame, receive } from './delivery/worker-api.ts'
 import { mcp } from './mcp.ts'
@@ -312,6 +319,10 @@ export function createApp(store: Store, origin: string, localPassword = false) {
   app.post('/api/runner', (req, res) => {
     if (req.body?.message?.op === 'join') limit('pair')
     res.json(receive(store, origin, req.body))
+  })
+  app.get('/api/projects/:project/delivery/progress', (req, res) => {
+    const { pid } = access(req)
+    res.json(progress(store, store.read(pid), Date.now()) ?? null)
   })
   app.get('/api/projects/:project/delivery', (req, res) => {
     const { pid, a } = access(req)
@@ -656,7 +667,14 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     ready(p, c)
     ensure(body.review === c.review, 'Проверка обновилась', 409)
     const options = await confirmationOptions(u)
-    const automation = automationStatus(store, pid, false, Date.now())
+    const { settings, replacements: _, ...automation } = automationStatus(store, pid, true, Date.now())
+    const recipients = settings
+      ? [
+          ...settings.builders,
+          ...settings.browsers,
+          ...('runner' in settings.destination ? [settings.destination.runner] : []),
+        ]
+      : []
     res.json({
       ...store.challenge(u.sid, {
         op: 'publish',
@@ -665,7 +683,17 @@ export function createApp(store: Store, origin: string, localPassword = false) {
         policyRevision: automation.revision,
         challenge: options?.challenge ?? null,
       }),
-      automation,
+      automation: {
+        ...automation,
+        agents: settings?.agents,
+        recipients: recipients.length
+          ? fleet(store, pid)
+              .filter((r) => recipients.includes(r.id))
+              .map((r) =>
+                [r.name, r.harness, r.model, r.account, r.id.slice(0, 12)].filter(Boolean).join(' · '),
+              )
+          : [],
+      },
       options,
     })
   })

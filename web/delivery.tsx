@@ -25,6 +25,16 @@ import type { Status } from '../src/delivery/control.ts'
 import type { Engine, Harness } from '../src/delivery/plan.ts'
 import type { Control } from '../src/delivery/protocol.ts'
 import './delivery.css'
+import {
+  Agents,
+  AgentSelection,
+  Backlog,
+  Invitation,
+  describeRef,
+  covered,
+  previewAssignments,
+} from './team.tsx'
+import type { AgentRef } from '../src/delivery/protocol.ts'
 
 const labels: Record<Harness, string> = {
   devops: 'DevOps · GitLab',
@@ -34,6 +44,14 @@ const labels: Record<Harness, string> = {
   browser: msg('Browser check'),
 }
 const terms: Record<string, Message> = {
+  agentBusy: 'Agent concurrency limit reached',
+  backlogPolicy: 'Set backlog policy',
+  prepareBacklog: 'Prepare backlog',
+  acceptBacklog: 'Accept reviewed tasks',
+  saveAgent: 'Save agent version',
+  revokeAgent: 'Revoke agent version',
+  inviteRunner: 'Invite runner',
+  cancelInvitation: 'Cancel invitation',
   replaceRunner: 'Replace runner',
   automate: 'Enable automatic delivery',
   stopAutomation: 'Turn off automation',
@@ -121,7 +139,7 @@ const terms: Record<string, Message> = {
 }
 const title = (code: string) =>
   Object.hasOwn(terms, code) ? msg(terms[code]) : (automationLabel(code) ?? code)
-type Request = { cmd: Control; text: string }
+type Request = { cmd: Control; text: string; after?: () => void }
 function Confirmation({
   request,
   me,
@@ -165,6 +183,7 @@ function Confirmation({
         setError(msg('The pairing code did not match. Check the terminal and try again.'))
         return
       }
+      request.after?.()
       done()
     } catch (e) {
       setError((e as Error).message)
@@ -464,6 +483,43 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
             )}
             {r.target && <small>{targetLabel(r.target)}</small>}
             {r.repository && <Files source={r.repository} />}
+            {r.account && (
+              <small>
+                {msg('Host account')} · {r.account}
+              </small>
+            )}
+            {r.installed && (
+              <details>
+                <summary>{msg('Skills offered by the host')}</summary>
+                {r.installed.map((s) => (
+                  <small key={s.key}>
+                    {s.key} @ {s.version} · {s.digest}
+                  </small>
+                ))}
+              </details>
+            )}
+            {r.tags && <small>{r.tags.join(' · ')}</small>}
+            {r.probed > 0 && (
+              <small>
+                {msg('Last capability report')} · {when(r.probed)}
+              </small>
+            )}
+            {!r.capacity && (
+              <small>
+                {msg('Machine limits')} · {msg('Unknown|capacity')}
+              </small>
+            )}
+            {r.capacity && (
+              <small>
+                {msg('Machine limits')} ·{' '}
+                {[
+                  r.capacity.cpu && r.capacity.cpu + ' CPU',
+                  r.capacity.memoryMiB && r.capacity.memoryMiB + ' MiB',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </small>
+            )}
             {r.resources && (
               <small>
                 {msg('Shared resources')} · {r.resources.join(', ')}
@@ -1184,6 +1240,7 @@ function Order({
 }) {
   const plan = data.plan!
   const { jobs, run } = data
+  const [refs, setRefs] = useState<AgentRef[]>(run?.agents ?? [])
   const [choice, select] = useState<Engine>('pi')
   const [excluded, exclude] = useState<string[]>([])
   const [retry, allow] = useState(false)
@@ -1251,6 +1308,7 @@ function Order({
     ' ' +
     maximum +
     '\n' +
+    (refs.length ? refs.map(describeRef).join(', ') + '\n' : '') +
     assigned.map((r) => r.name + ' (' + r.id.slice(0, 12) + ')').join(', ') +
     '\n' +
     (engine === 'local'
@@ -1493,11 +1551,19 @@ function Order({
                   </small>
                 </span>
                 <small className={'job ' + (j?.status ?? cap.status)}>
-                  {j?.status === 'queued' && !cap.free
-                    ? title(cap.status)
-                    : j
-                      ? title(j.status)
-                      : title(cap.status)}
+                  {j?.placement && j.placement !== 'ready'
+                    ? title(j.placement)
+                    : j?.acceptance
+                      ? j.acceptance === 'accepted'
+                        ? msg('Accepted after verification')
+                        : msg('Submitted for verification')
+                      : j
+                        ? title(j.status)
+                        : data.backlog
+                          ? data.backlog.ready
+                            ? msg('Ready to start')
+                            : msg('New tasks')
+                          : title(cap.status)}
                 </small>
               </summary>
               {t.requires.length > 0 && (
@@ -1508,11 +1574,37 @@ function Order({
               )}
               {j && (
                 <p>
+                  {j.agent && msg('Task agent') + ' · ' + describeRef(j.agent) + ' · '}
                   {msg('Starts used')} · {j.attempts} {j.runner} {j.failure && ' · ' + title(j.failure)}{' '}
                   {j.status === 'backoff' && j.retryAt && when(j.retryAt)}
                 </p>
               )}
               {j?.digest && <code>{j.digest}</code>}
+              {!!j?.history?.length && (
+                <details>
+                  <summary>
+                    {msg('Attempt history')} · {j.history.length}
+                  </summary>
+                  {j.history.map((h) => (
+                    <div key={h.generation} className="teamRow">
+                      <b>
+                        #{h.number} · {h.agent && describeRef(h.agent)} {h.runner}
+                      </b>
+                      <small>
+                        {when(h.started)} → {when(h.ended)} {h.failure && title(h.failure)}
+                      </small>
+                      {h.report && <p>{h.report.summary}</p>}
+                      {h.report?.source && <code>{h.report.source}</code>}
+                      {h.report?.mergeRequest && (
+                        <p>
+                          {msg('Reported merge request')} · <code>{h.report.mergeRequest}</code>
+                        </p>
+                      )}
+                      {h.digest && h.digest !== j.digest && <code>{h.digest}</code>}
+                    </div>
+                  ))}
+                </details>
+              )}
               {t.phase === 'verify' ? (
                 plan.checks.map((c) => (
                   <p key={c.key}>
@@ -1671,6 +1763,9 @@ function Order({
                 {r.name} · {labels[r.harness]} · {r.id.slice(0, 12)}
               </label>
             ))}
+            {!cycleActive(data) && (
+              <AgentSelection preview data={data} machines={assigned} refs={refs} set={setRefs} />
+            )}
             {(!run || run.maxStarts === plan.tasks.length) && (
               <label className="flow">
                 <input type="checkbox" checked={retry} onChange={(e) => allow(e.target.checked)} />
@@ -1696,13 +1791,22 @@ function Order({
             )}
             <button
               className="btn primary"
-              disabled={capped || missingSource || !assigned.length}
+              disabled={
+                capped ||
+                missingSource ||
+                !assigned.length ||
+                (!run && !!data.backlog && !data.backlog.ready) ||
+                !covered(data, assigned, refs) ||
+                previewAssignments(data, assigned, refs).some((p) => !p) ||
+                !!(run?.agents && !refs.length)
+              }
               onClick={() =>
                 ask({
                   text: request,
                   cmd: run
                     ? {
                         op: 'resume',
+                        ...(refs.length && !cycleActive(data) ? { agents: refs } : {}),
                         maxStarts: maximum,
                         run: run.id,
                         revision: run.revision,
@@ -1710,6 +1814,7 @@ function Order({
                       }
                     : {
                         op: 'launch',
+                        ...(refs.length ? { agents: refs } : {}),
                         ...(source ? { source } : {}),
                         plan: plan.id,
                         engine,
@@ -1838,6 +1943,18 @@ export default function Delivery({
       )}
       {data && (onlyRunners || data.candidate === latest) && (
         <>
+          {!onlyRunners && (
+            <Backlog
+              key={data.automation.revision}
+              owner={owner}
+              imported={work.p.releases.length <= (work.p.importedThrough ?? 0)}
+              data={data}
+              ask={ask}
+            />
+          )}
+          {owner && onlyRunners && <Invitation data={data} project={work.p.id} ask={ask} />}
+          {owner && onlyRunners && <Fleet data={data} project={work.p.id} ask={ask} />}
+          {owner && onlyRunners && <Agents data={data} ask={ask} />}
           <Automation key={data.automation.revision} data={data} owner={owner} ask={ask} label={title} />
           {!onlyRunners &&
             data.planReview.state !== 'noRelease' &&
@@ -1890,7 +2007,9 @@ export default function Delivery({
               )}
             </section>
           )}
-          {owner && <Fleet data={data} project={work.p.id} ask={ask} />}
+          {owner && !onlyRunners && <Invitation data={data} project={work.p.id} ask={ask} />}
+          {owner && !onlyRunners && <Agents data={data} ask={ask} />}
+          {owner && !onlyRunners && <Fleet data={data} project={work.p.id} ask={ask} />}
           {!!data.events.length && (
             <details className="deliveryEvents">
               <summary>{msg('Recent runner activity')}</summary>

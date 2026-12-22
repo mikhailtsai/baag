@@ -47,6 +47,15 @@ export const gitlabTarget = z
   .strict()
   .refine((v) => new URL(v.host).hostname !== new URL(v.origin).hostname)
 export type GitlabTarget = z.infer<typeof gitlabTarget>
+const skillMetadata = z
+  .object({ key: id, version: printable, digest: z.string().regex(/^[0-9a-f]{64}$/) })
+  .strict()
+const installed = z
+  .array(skillMetadata)
+  .min(1)
+  .max(8)
+  .refine((items) => new Set(items.map((s) => s.key)).size === items.length)
+export type InstalledSkill = z.infer<typeof skillMetadata>
 export const profile = z
   .object({
     name: printable,
@@ -55,8 +64,17 @@ export const profile = z
     machine: id,
     repository: manifest.optional(),
     version: printable,
+    account: id.optional(),
+    installed: installed.optional(),
     model: printable.optional(),
     app: z.literal(true).optional(),
+    capacity: z
+      .object({
+        cpu: z.number().positive().finite().optional(),
+        memoryMiB: z.number().int().positive().safe().optional(),
+      })
+      .strict()
+      .optional(),
     guidance: z.string().trim().min(1).max(2000).optional(),
     resources: z
       .array(id)
@@ -67,6 +85,61 @@ export const profile = z
   })
   .strict()
 export const fingerprint = z.string().regex(/^[a-f0-9]{64}$/)
+const tags = z
+  .array(id)
+  .max(12)
+  .refine((a) => new Set(a).size === a.length)
+const slug = z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/)
+export const agentSchema = z
+  .object({
+    key: slug,
+    label: printable,
+    client: profile.shape.harness,
+    account: id.optional(),
+    installed: installed.optional(),
+    model: printable.optional(),
+    tags,
+    machines: z
+      .array(fingerprint)
+      .max(32)
+      .refine((a) => new Set(a).size === a.length),
+    instructions: z.string().trim().max(4000),
+    skills: z
+      .array(
+        z.object({ key: slug, version: printable, body: z.string().trim().min(1).max(4000) }).strict(),
+      )
+      .max(8)
+      .refine((a) => new Set(a.map((s) => s.key)).size === a.length),
+    operations: z
+      .array(z.enum(['design', 'build', 'verify', 'deploy', 'repository']))
+      .min(1)
+      .max(5)
+      .refine((a) => new Set(a).size === a.length),
+    parallel: z.number().int().min(1).max(32).optional(),
+    priority: z.number().int().min(1).max(100),
+    areas: z.array(id).max(80).default([]),
+  })
+  .strict()
+export type AgentProfile = z.infer<typeof agentSchema>
+export const agentRef = z.object({ key: slug, revision: z.number().int().positive() }).strict()
+export type AgentRef = z.infer<typeof agentRef>
+const agents = z
+  .array(agentRef)
+  .min(1)
+  .max(30)
+  .refine((a) => new Set(a.map((s) => s.key)).size === a.length)
+const revision = z.number().int().nonnegative()
+export const teamCommand = z.discriminatedUnion('op', [
+  z
+    .object({ op: z.literal('backlogPolicy'), revision, mode: z.enum(['off', 'manual', 'automatic']) })
+    .strict(),
+  z.object({ op: z.literal('prepareBacklog'), revision, candidate: id }).strict(),
+  z.object({ op: z.literal('acceptBacklog'), revision, plan: fingerprint }).strict(),
+  z.object({ op: z.literal('saveAgent'), revision, profile: agentSchema }).strict(),
+  z.object({ op: z.literal('revokeAgent'), agent: agentRef }).strict(),
+  z.object({ op: z.literal('inviteRunner'), slug, tags, digest: fingerprint }).strict(),
+  z.object({ op: z.literal('cancelInvitation'), slug, digest: fingerprint }).strict(),
+])
 export const packet = z
   .object({
     version: z.literal(protocol),
@@ -92,8 +165,49 @@ export const finding = z
     reason: z.enum(['initial', 'action', 'outcome', 'layout']),
   })
   .strict()
+// Optional runner-supplied evidence. Never follow a link or interpret it as a pass.
+export const taskReport = z
+  .object({
+    summary: z.string().trim().min(1).max(500),
+    source: z
+      .string()
+      .regex(/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/)
+      .optional(),
+    mergeRequest: z
+      .string()
+      .max(500)
+      .url()
+      .refine((value) => {
+        try {
+          const u = new URL(value)
+          return (
+            u.protocol === 'https:' &&
+            !u.username &&
+            !u.password &&
+            !u.search &&
+            !u.hash &&
+            /^\/[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)+\/(-\/merge_requests|pull)\/[1-9][0-9]*$/.test(
+              u.pathname,
+            )
+          )
+        } catch {
+          return false
+        }
+      })
+      .optional(),
+  })
+  .strict()
+export type TaskReport = z.infer<typeof taskReport>
 export const command = z.discriminatedUnion('op', [
-  z.object({ op: z.literal('join'), key: z.string().max(200), profile, codeHash: fingerprint }).strict(),
+  z
+    .object({
+      op: z.literal('join'),
+      key: z.string().max(200),
+      profile,
+      codeHash: fingerprint,
+      invitation: fingerprint.optional(),
+    })
+    .strict(),
   z.object({ op: z.literal('poll'), profile, observation: observation.optional() }).strict(),
   z.object({ op: z.literal('start'), lease: id }).strict(),
   z.object({ op: z.literal('renew'), lease: id }).strict(),
@@ -103,6 +217,7 @@ export const command = z.discriminatedUnion('op', [
       lease: id,
       clean: z.boolean(),
       output: z.unknown().optional(),
+      report: taskReport.optional(),
       failure: z.enum(failures).optional(),
       finding: finding.optional(),
     })
@@ -129,9 +244,11 @@ const assignedRole = z
   .refine((v) => new Set(v).size === v.length)
 export const automationSettings = z
   .object({
+    agents: agents.optional(),
     builders: assignedRole,
     browsers: assignedRole,
     destination: z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('verification') }).strict(),
       z.object({ kind: z.literal('studio'), origin: secureOrigin }).strict(),
       z.object({ kind: z.literal('service'), runner: fingerprint, target: productTarget }).strict(),
       z.object({ kind: z.literal('gitlab'), runner: fingerprint, target: gitlabTarget }).strict(),
@@ -141,6 +258,7 @@ export const automationSettings = z
   .strict()
 export type AutomationSettings = z.infer<typeof automationSettings>
 export const ownerCommand = z.discriminatedUnion('op', [
+  ...teamCommand.options,
   z
     .object({
       op: z.literal('replaceRunner'),
@@ -196,6 +314,7 @@ export const ownerCommand = z.discriminatedUnion('op', [
   z
     .object({
       op: z.literal('launch'),
+      agents: agents.optional(),
       plan: fingerprint,
       engine: z.enum(engines),
       source: fingerprint.optional(),
@@ -210,6 +329,7 @@ export const ownerCommand = z.discriminatedUnion('op', [
       run: id,
       revision: z.number().positive().int(),
       assigned: z.array(fingerprint).max(32).optional(),
+      agents: agents.optional(),
       maxStarts: z.number().int().positive().max(5000).optional(),
     })
     .strict(),
@@ -251,6 +371,7 @@ export type Reply = {
   status: string
   lease?: string
   expires?: number
+  installed?: InstalledSkill[]
   input?: Input
   profile?: Profile
   receipt?: string

@@ -1,0 +1,230 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import { areaGroups, areasOf, atlas } from '../src/atlas.ts'
+import { acceptance, releasePlan } from '../src/delivery/plan.ts'
+import { diff, graphSchema, merge, uid, validate, type Graph } from '../src/graph.ts'
+import { checkSources, presentationSchema } from '../src/presentation.ts'
+import { draftReport, prototype } from '../src/prototype.ts'
+import { apply, initialize, publish, ref } from '../src/workflow.ts'
+
+const read = (file: string) => JSON.parse(readFileSync('spec/' + file + '.json', 'utf8'))
+const base = graphSchema.parse(read('approved/R4').graph)
+const proposal = read('proposals/architecture')
+const updates = graphSchema.parse(proposal.items)
+const graph = graphSchema.parse([...new Map([...base, ...updates].map((n) => [n.id, n])).values()])
+const item = (id: string) => graph.find((n) => n.id === id)!
+const modules = ['baag-specs', 'baag-tasks', 'baag-agents', 'baag-runners', 'baag-orchestrator']
+
+test('the English architecture is an independent R4 revision with stable references', () => {
+  assert.equal(proposal.base, 4)
+  assert.equal(proposal.language, 'en')
+  assert.doesNotMatch(JSON.stringify(proposal), /\p{Script=Cyrillic}/u)
+  assert.equal(base.length, 380)
+  assert.equal(graph.length, 475)
+  const changes = diff(base, graph)
+  assert.equal(changes.length, updates.length)
+  assert.equal(changes.filter((c) => !c.from).length, 95)
+  assert.ok(changes.every((c) => c.to && (!c.from || c.from.kind === c.to.kind)))
+  assert.deepEqual(validate(graph), [])
+  const guide = presentationSchema.parse(proposal.presentation)
+  checkSources(guide, graph)
+  assert.ok(guide.topics.every((t) => t.stage === 'planned'))
+  const doc = readFileSync('docs/model/refactoring.md', 'utf8')
+  for (const n of updates) {
+    const [path, anchor] = n.source.split('#')
+    assert.equal(path, 'docs/model/refactoring.md')
+    assert.ok(doc.toLowerCase().includes('## ' + anchor + '\n'), n.source)
+    for (const [, target] of JSON.stringify(n).matchAll(/#item=([a-zA-Z0-9_-]+)/g))
+      assert.ok(item(target), n.id + ' → ' + target)
+  }
+  assert.deepEqual(proposal.supersedes, [
+    'backlog-agents',
+    'self-hosted',
+    'automatic-delivery',
+    'product-service',
+  ])
+  const areas = areasOf(graph).owner
+  for (const key of proposal.supersedes) {
+    const older = graphSchema.parse(read('proposals/' + key).items)
+    const reference = areasOf([...base, ...older]).owner
+    for (const n of older) {
+      const next = item(n.id)
+      assert.equal(next.kind, n.kind)
+      assert.deepEqual(
+        next.choices?.map((c) => c.source),
+        n.choices?.map((c) => c.source),
+      )
+      assert.ok(areas.get(n.id)?.root)
+      if (key !== 'backlog-agents')
+        assert.equal(areas.get(n.id)?.root?.id, reference.get(n.id)?.root?.id, n.id)
+      for (const l of n.links)
+        assert.ok(
+          next.links.some((x) => x.to === l.to && x.type === l.type),
+          n.id,
+        )
+    }
+    assert.throws(() => merge(base, [graph, [...base, ...older]]))
+  }
+})
+
+test('area ownership is stable except for explicit backlog transfers', () => {
+  const old = areasOf(base).owner
+  const next = areasOf(graph).owner
+  for (const n of base) {
+    const expected = ['O14', 'O15', 'T10'].includes(n.id) ? 'B10' : old.get(n.id)?.root?.id
+    assert.equal(next.get(n.id)?.root?.id, expected, n.id)
+  }
+  for (const [id, area] of Object.entries({
+    BO1: 'B10',
+    BO2: 'B11',
+    BO3: 'B10',
+    S59: 'B10',
+    S60: 'B10',
+    S61: 'B11',
+    S62: 'B6',
+    S33: 'B7',
+    S41: 'B8',
+  }))
+    assert.equal(next.get(id)?.root?.id, area, id)
+  for (const [id, type, to] of [
+    ['S27', 'next', 'S59'],
+    ['S59', 'next', 'S62'],
+    ['S62', 'changes', 'BO3'],
+    ['S62', 'next', 'S32'],
+    ['S32', 'next', 'S33'],
+    ['S33', 'reads', 'BO3'],
+    ['S33', 'changes', 'O17'],
+    ['S33', 'next', 'W17'],
+    ['S36', 'next', 'S60'],
+    ['S60', 'applies', 'BG10'],
+    ['BX07', 'tests', 'BG07'],
+    ['AX2', 'tests', 'AG2'],
+  ])
+    assert.ok(
+      item(id).links.some((l) => l.type === type && l.to === to),
+      id + ' → ' + to,
+    )
+  assert.ok(!item('S62').links.some((l) => l.type === 'changes' && ['O17', 'O18'].includes(l.to)))
+  assert.ok(!item('S36').links.some((l) => l.type === 'changes' && ['BO1', 'O15'].includes(l.to)))
+})
+
+test('map levels preserve all records and directed links without grouping delivery tasks', () => {
+  assert.equal(areaGroups(base), undefined)
+  const actor = { name: 'Fixture', user: uid(), role: 'owner', channel: 'web' } as const
+  const p = initialize('Fixture', base, actor, 'en')
+  apply(p, { op: 'build', name: 'Baseline', base: 0, branches: [ref(p.branches[0])] }, actor)
+  publish(p, p.candidates[0], actor, uid(), Date.now())
+  apply(p, { op: 'branch', name: proposal.name, base: 1 }, actor)
+  const branch = p.branches.at(-1)!
+  apply(p, { op: 'save', branch: ref(branch), items: updates, remove: [], note: proposal.name }, actor)
+  const report = draftReport(p, 1, [ref(branch)])
+  assert.deepEqual(report.issues, [])
+  assert.equal(report.before, 39)
+  assert.equal(report.checks, 116)
+  assert.equal(report.affected.length, 77)
+  const html = prototype(
+    p,
+    Object.fromEntries(new URL(report.afterUrl!, 'http://localhost').searchParams),
+  )
+  assert.equal(html.split(' data-case=').length - 1, 116)
+  for (const n of updates.filter((n) => n.kind === 'example')) assert.ok(html.includes(n.title), n.id)
+  apply(
+    p,
+    {
+      op: 'build',
+      name: proposal.name,
+      base: 1,
+      branches: [ref(branch)],
+      presentation: proposal.presentation,
+    },
+    actor,
+  )
+  publish(p, p.candidates.at(-1)!, actor, uid(), Date.now())
+  const before = releasePlan(p)
+  const grouped = atlas(graph)
+  const flat = atlas(graph, undefined, false)
+  assert.equal(grouped.hasGroups, true)
+  assert.deepEqual(
+    grouped.groups.slice(0, 5).map((g) => g.area.root?.id),
+    modules,
+  )
+  assert.equal(grouped.groups.length, 8)
+  assert.equal(flat.groups.length, 12)
+  assert.equal(grouped.dots.get('O15')!.area.root!.id, 'baag-tasks')
+  assert.equal(flat.dots.get('O15')!.area.root!.id, 'B10')
+  for (const map of [grouped, flat]) {
+    assert.equal(map.dots.size, graph.length)
+    assert.equal(map.groups.flatMap((g) => g.area.items).length, graph.length)
+    assert.equal(
+      map.edges.length,
+      graph.reduce((s, n) => s + n.links.length, 0),
+    )
+  }
+  assert.deepEqual(before, releasePlan(p))
+  assert.equal(before.tasks.filter((t) => t.phase === 'design').length, flat.groups.length)
+  assert.ok(!before.tasks.some((t) => t.area && modules.includes(t.area)))
+  assert.deepEqual(p.candidates[0].graph, base)
+  // Case numbers are local to a plan. Match the original examples by stable item ID.
+  const existing = new Set(base.map((n) => n.id))
+  const outcomes = (g: Graph) =>
+    acceptance(g)
+      .filter((c) => existing.has(c.item))
+      .map(({ key: _key, ...outcome }) => outcome)
+  assert.deepEqual(outcomes(graph), outcomes(base))
+})
+
+test('explicit group membership works without BAAG IDs and falls back on ambiguity', () => {
+  const graph: Graph = graphSchema.parse([
+    { id: 'front', kind: 'domain', title: 'Shop', text: 'Orders', links: [] },
+    { id: 'stock', kind: 'domain', title: 'Stock', text: 'Warehouse', links: [] },
+    {
+      id: 'sales',
+      kind: 'context',
+      title: 'Sales',
+      text: 'Customer side',
+      links: [{ type: 'contains', to: 'front' }],
+    },
+    {
+      id: 'other',
+      kind: 'context',
+      title: 'Warehouse',
+      text: 'Logistics',
+      links: [{ type: 'uses', to: 'front' }],
+    },
+  ])
+  const saved = structuredClone(graph)
+  assert.deepEqual(
+    areaGroups(graph)?.map((g) => g.name),
+    ['Sales', 'Stock', 'Общие элементы'],
+  )
+  assert.deepEqual(graph, saved)
+  graph[3].links[0].type = 'contains'
+  assert.equal(areaGroups(graph), undefined)
+  assert.equal(atlas(graph).dots.size, 4)
+})
+
+test('consolidation requires pinned, fully represented sources and leaves their history readable', () => {
+  const a = { user: 'editor', name: 'Writer', channel: 'mcp', role: 'editor' } as const
+  const p = initialize('Fixture', base, a, 'en')
+  const dest = p.branches[0]
+  const sources = ['product-service', 'self-hosted'].map((k) => {
+    const part = read('proposals/' + k)
+    apply(p, { op: 'branch', base: 0, name: k }, a)
+    const b = p.branches.at(-1)!
+    apply(p, { op: 'save', branch: ref(b), items: part.items, remove: [], note: 'Draft' }, a)
+    return ref(b)
+  })
+  const retire = () => ({ op: 'consolidate', branch: ref(dest), sources }) as const
+  assert.throws(() => apply(p, retire(), a))
+  apply(p, { op: 'save', branch: ref(dest), items: updates, remove: [], note: 'All' }, a)
+  assert.throws(() => apply(p, { ...retire(), sources: [sources[0], { ...sources[1], rev: 1 }] }, a))
+  assert.throws(() => apply(p, retire(), { ...a, name: 'Another author' }))
+  assert.ok(p.branches.every((b) => b.state === 'open'))
+  apply(p, retire(), a)
+  assert.deepEqual(
+    p.branches.map((b) => b.state),
+    ['open', 'archived', 'archived'],
+  )
+  assert.deepEqual(p.branches[1].versions[1].graph, p.branches[1].versions[2].graph)
+})

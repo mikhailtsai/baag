@@ -1,8 +1,24 @@
-import { automationStatus, configure, ownsCycle, stopForManualAction } from './automation.ts'
+import { readBacklog, propose, acceptBacklog, openBacklog, backlogView } from './backlog.ts'
+import {
+  profiles,
+  invitations,
+  issueInvitation,
+  saveProfile,
+  assign,
+  recipients,
+  agentBusy,
+} from './agents.ts'
+import {
+  setPreparation,
+  automationStatus,
+  configure,
+  ownsCycle,
+  stopForManualAction,
+} from './automation.ts'
 import { website, publishWebsite, publicationFiles } from './publication.ts'
 import { artifact } from './results.ts'
 import { changedPaths, inspectBundle, sourceKey } from './repository.ts'
-import { planningMode, reviewPlan, requireReview } from './review.ts'
+import { reviewPlan, requireReview } from './review.ts'
 import { occupied } from './resources.ts'
 import { releaseStarts, usage } from './usage.ts'
 import { transition } from '../lifecycle.ts'
@@ -21,7 +37,7 @@ import {
   type Runner,
   type Job,
 } from './dispatch.ts'
-import { releasePlan, type Engine } from './plan.ts'
+import { type Engine } from './plan.ts'
 import type { Control } from './protocol.ts'
 
 export function log(store: Store, pid: string, now: number, actor: string, op: string, subject: string) {
@@ -54,13 +70,8 @@ export function saveRun(store: Store, pid: string, r: Run, now: number) {
   store.run('UPDATE delivery_runs SET body=? WHERE project=? AND id=?', JSON.stringify(r), pid, r.id)
 }
 export function preview(store: Store, p: Project) {
-  if (planningMode() === 'off') return
-  const prior = store.get<{ release: number }>(
-    "SELECT release FROM delivery_runs WHERE project=? AND release<? AND json_extract(body,'$.state')='verified' ORDER BY release DESC LIMIT 1",
-    p.id,
-    p.releases.length,
-  )
-  return p.releases.length ? releasePlan(p, p.releases.length, prior?.release) : undefined
+  const b = readBacklog(store, p.id, p.releases.length)
+  return b ? b.plan : propose(store, p)
 }
 export type Slot = { machine: string; runner: string; lease: string; expires: number; started: number }
 export function slots(store: Store) {
@@ -136,11 +147,13 @@ export function launchOrder(
   const plan = preview(store, p)
   const reviewed = requireReview(p, plan)
   ensure(plan && plan.id === op.plan && (!run || run.plan.release !== plan.release), 'Обновите план', 409)
-  ensure(plan.checks.length > 0 && plan.checks.length <= 128, 'Нужно от 1 до 128 проверяемых вариантов')
   ensure(
     op.maxStarts === plan.tasks.length || op.maxStarts === 3 * plan.tasks.length,
     'Недопустимое число попыток',
   )
+  const b = readBacklog(store, p.id, p.releases.length)
+  if (b)
+    ensure(b.ready && b.plan?.id === plan.id, 'Accept the reviewed backlog before starting work', 409)
   const source = confirmFleet(op.assigned, pool, op.engine, op.source)
   const previous =
     target &&
@@ -166,9 +179,11 @@ export function launchOrder(
     plan,
     revision: 1,
     assigned: op.assigned,
+    agents: op.agents,
     maxStarts: op.maxStarts,
     jobs: plan.tasks.map((t) => ({ id: t.id, attempts: 0, generation: 0 })),
   }
+  assign(store, p.id, r, pool)
   store.run('INSERT INTO delivery_runs VALUES(?,?,?,?)', r.id, p.id, plan.release, JSON.stringify(r))
   log(store, p.id, now, owner, 'launch', r.id)
   return { id: r.id }
@@ -178,6 +193,75 @@ export function control(store: Store, p: Project, a: Agent, op: Control, now: nu
   if ('name' in op) return transition(store, p, a.name, op, now)
   store.active(p.id)
   if ('settings' in op || 'release' in op) return configure(store, p, a, op, now)
+  const record = (subject: string) => {
+    log(store, p.id, now, a.name, op.op, subject)
+    return { id: p.id }
+  }
+  if (op.op === 'backlogPolicy') {
+    setPreparation(store, p.id, a.user, op)
+    return record(op.mode)
+  }
+  if (op.op === 'prepareBacklog') {
+    ensure(
+      !ownsCycle(store, p.id) &&
+        op.candidate === p.releases.at(-1)?.candidate &&
+        !readRun(store, p.id, p.releases.length),
+      'Refresh the release before planning',
+      409,
+    )
+    const b = openBacklog(store, p, 'manual', now, op.revision)
+    return record('R' + b.release + ' · v' + b.revision)
+  }
+  if (op.op === 'acceptBacklog') {
+    acceptBacklog(store, p, op.revision, op.plan, a.name, now)
+    return record(op.plan)
+  }
+  if (op.op === 'inviteRunner') {
+    issueInvitation(store, p.id, op, fleet(store, p.id), now)
+    return record(op.slug)
+  }
+  if (op.op === 'cancelInvitation') {
+    ensure(
+      store.run(
+        'DELETE FROM runner_invitations WHERE project=? AND slug=? AND digest=? AND runner IS NULL',
+        p.id,
+        op.slug,
+        op.digest,
+      ).changes === 1,
+      'Invitation no longer active',
+      409,
+    )
+    return record(op.slug)
+  }
+  if (op.op === 'saveAgent') {
+    saveProfile(store, p.id, op, fleet(store, p.id))
+    return record(op.profile.key + ' @ ' + (op.revision + 1))
+  }
+  if (op.op === 'revokeAgent') {
+    const ref = op.agent
+    ensure(
+      store.run(
+        'UPDATE agent_profiles SET revoked=? WHERE project=? AND agent=? AND revision=? AND revoked IS NULL',
+        now,
+        p.id,
+        ref.key,
+        ref.revision,
+      ).changes === 1,
+      'Agent version unavailable',
+      409,
+    )
+    const settings = automationStatus(store, p.id, true, now).settings
+    if (settings?.agents?.some((x) => equal(x, ref))) stopForManualAction(store, p, now)
+    const run = readRun(store, p.id)
+    if (run?.state === 'running' && run.agents?.some((x) => equal(x, ref))) {
+      for (const j of run.jobs) interrupt(store, j, now)
+      run.state = 'paused'
+      run.revision++
+      saveRun(store, p.id, run, now)
+    }
+    settleSite(store, p.id, now)
+    return record(ref.key + ' @ ' + ref.revision)
+  }
   if (ownsCycle(store, p.id) && !('runner' in op)) {
     if (
       op.op === 'cancel' ||
@@ -191,8 +275,9 @@ export function control(store: Store, p: Project, a: Agent, op: Control, now: nu
       ensure(false, 'Сначала остановите автоматическую поставку', 409)
     else if (op.op === 'resume')
       ensure(
-        !op.assigned ||
-          equal([...op.assigned].sort(), [...(readRun(store, p.id)?.assigned ?? [])].sort()),
+        !op.agents &&
+          (!op.assigned ||
+            equal([...op.assigned].sort(), [...(readRun(store, p.id)?.assigned ?? [])].sort())),
         'Сначала остановите автоматическую поставку',
         409,
       )
@@ -289,6 +374,8 @@ export function control(store: Store, p: Project, a: Agent, op: Control, now: nu
         delete j.held
       }
     run.assigned = assigned
+    if (op.agents) run.agents = op.agents
+    assign(store, p.id, run, pool)
     run.state = 'running'
   } else {
     run.state = op.op === 'pause' ? 'paused' : 'cancelled'
@@ -298,6 +385,31 @@ export function control(store: Store, p: Project, a: Agent, op: Control, now: nu
   saveRun(store, p.id, run, now)
   log(store, p.id, now, a.name, op.op, run.id)
   return { id: run.id }
+}
+// A compact read for the project overview. Never include runner names,
+// directions, model choices, invitations or task output.
+export function progress(db: Store, p: Project, now: number) {
+  const release = p.releases.length
+  if (!release) return
+  const run = readRun(db, p.id, release)
+  const b = readBacklog(db, p.id, release)
+  const automation = automationStatus(db, p.id, false, now)
+  const c = automation.cycle?.release === release ? automation.cycle : undefined
+  if (!b && !run && !c) return
+  const stage = c && c.stage !== 'stopped' ? c.stage : (run?.state ?? (b?.ready ? 'ready' : 'new'))
+  return {
+    release,
+    stage,
+    total: run?.jobs.length ?? b?.plan?.tasks.length ?? 0,
+    submitted: run?.jobs.filter((j) => j.result).length ?? 0,
+    accepted: run?.state === 'verified',
+    observed: c?.stage === 'live' && automation.observed,
+    observedAt: c?.observed,
+    issue:
+      c?.reason ??
+      run?.jobs.find((j) => j.held)?.failure ??
+      (b?.review && b.review.state !== 'checked' ? b.review.state : undefined),
+  }
 }
 export function status(store: Store, p: Project, owner: boolean, now: number) {
   const active = reconcile(store, p, now)
@@ -319,6 +431,11 @@ export function status(store: Store, p: Project, owner: boolean, now: number) {
             id: r.id,
             name: r.name,
             version: r.version,
+            tags: r.tags,
+            account: r.account,
+            installed: r.installed,
+            capacity: r.capacity,
+            probed: r.probed,
             model: r.model,
             app: r.app,
             guidance: r.guidance,
@@ -340,6 +457,25 @@ export function status(store: Store, p: Project, owner: boolean, now: number) {
   const jobs = run?.jobs.map((j, i) => ({
     id: j.id,
     phase: run.plan.tasks[i].phase,
+    agent: j.agent,
+    history: j.history?.map(({ runner, report, ...attempt }) => ({
+      ...attempt,
+      runner: owner ? pool.find((r) => r.id === runner)?.name : undefined,
+      report: owner ? report : undefined,
+    })),
+    placement:
+      blockers(run, j, run.plan.tasks[i], now) === 'queued'
+        ? agentBusy(store, p.id, run, i)
+          ? 'agentBusy'
+          : availability(
+              required(run.plan.tasks[i], run.engine),
+              pool,
+              busy,
+              now,
+              recipients(store, p.id, run, i, pool),
+            ).status
+        : undefined,
+    acceptance: j.result ? (run.state === 'verified' ? 'accepted' : 'submitted') : undefined,
     attempts: j.attempts,
     status: blockers(run, j, run.plan.tasks[i], now),
     harness: required(run.plan.tasks[i], run.engine),
@@ -385,6 +521,9 @@ export function status(store: Store, p: Project, owner: boolean, now: number) {
   )
   return {
     now,
+    backlog: backlogView(store, p),
+    agents: owner ? profiles(store, p.id) : [],
+    invitations: owner ? invitations(store, p.id, now) : [],
     automation: automationStatus(store, p.id, owner, now),
     compare,
     candidate: p.releases.at(-1)?.candidate,
@@ -406,6 +545,7 @@ export function status(store: Store, p: Project, owner: boolean, now: number) {
       started: run.started,
       owner: run.owner,
       maxStarts: run.maxStarts,
+      agents: run.agents,
       assigned: owner ? run.assigned : [],
       service: !!run.service,
       repository: owner ? run.repository?.source : undefined,

@@ -54,6 +54,7 @@ import { Checks, Changes, Report, ReleaseDialog } from './review.tsx'
 import { Process } from './process.tsx'
 import { Editor } from './editor.tsx'
 import { lookup } from '../src/search.ts'
+import { ReleaseProgress } from './progress.tsx'
 import { Library, largeGraph } from './library.tsx'
 import { RichText } from './text.tsx'
 import { GraphMap } from './map.tsx'
@@ -855,6 +856,16 @@ function App() {
           </div>
         </div>
         {!modal && <Message error={error} />}
+        {page === 'graph' &&
+          work &&
+          p.releases.length > 0 &&
+          (!candidate || candidate.published === p.releases.length) && (
+            <ReleaseProgress
+              key={p.id + '-' + p.releases.length}
+              project={p.id}
+              open={() => go('delivery')}
+            />
+          )}
         {page === 'graph' && (
           <>
             <div className="workhead">

@@ -459,6 +459,8 @@
   gap: 9px;
 }
 .readingPath button {
+  overflow-wrap: anywhere;
+  min-width: 0;
   font-size: 13px;
   color: var(--blue);
   font-weight: 550;

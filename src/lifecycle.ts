@@ -40,6 +40,8 @@ export function transition(
   )
   if (!restore) {
     store.run('DELETE FROM delivery_policy WHERE project=?', pid)
+    store.run('DELETE FROM runner_invitations WHERE project=?', pid)
+    store.run('UPDATE agent_profiles SET revoked=? WHERE project=? AND revoked IS NULL', now, pid)
     store.run('DELETE FROM keys WHERE project=?', pid)
     store.run('DELETE FROM invites WHERE project=?', pid)
     store.run('DELETE FROM quotes WHERE project=?', pid)
@@ -112,6 +114,9 @@ export function purge(store: Store, now: number) {
         'installations',
         'websites',
         'delivery_policy',
+        'runner_invitations',
+        'agent_profiles',
+        'backlogs',
         'imports',
         'runner_keys',
         'delivery_runs',

@@ -42,6 +42,15 @@ CMD ["node","src/runner/verify.ts"]
 FROM build AS dependencies
 RUN npm prune --omit=dev --no-audit --no-fund
 
+FROM base AS runner
+COPY --from=dependencies /app/node_modules ./node_modules
+COPY package.json ./
+COPY src/ ./src/
+RUN mkdir -p /state/identity && chmod 700 /state/identity && chown -R node:node /state
+ENV BAAG_RUNNER_DIR=/state/identity NODE_ENV=production
+USER node
+ENTRYPOINT ["node","src/runner/client.ts"]
+
 FROM base
 LABEL org.opencontainers.image.source="https://github.com/mikhailtsai/baag" org.opencontainers.image.licenses="Apache-2.0"
 ENV NODE_ENV=production BAAG_BIND=0.0.0.0

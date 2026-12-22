@@ -320,6 +320,10 @@ test('when planning is unavailable a release waits without losing the order or g
   f.act({ op: 'drain', runner: f.builder.id })
   process.env.BAAG_PLANNING = 'local'
   f.tick()
+  assert.ok(f.state().backlog?.plan)
+  assert.equal(f.state().backlog?.ready, undefined)
+  assert.equal(standby.poll().status, 'idle')
+  f.tick()
   assert.equal(extra.poll().status, 'idle')
   assert.equal(standby.start().input.phase, 'design')
 })
@@ -497,4 +501,227 @@ test('GitLab 403 resumes only deployment, lost acknowledgement and stale site ne
   assert.equal(commits, 2)
   f.tick(86400001)
   assert.equal(f.state().automation.observed, false)
+})
+
+test('an owner can prepare and independently accept the backlog before provisioning any capacity', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'baag-review-'))
+  const f = setup(join(root, 'test.sqlite'))
+  t.after(() => {
+    f.db.db.close()
+    rmSync(root, { recursive: true, force: true })
+  })
+  for (const runner of f.state().runners) f.act({ op: 'revoke', runner: runner.id })
+  const mode = { op: 'backlogPolicy', mode: 'manual', revision: 0 } as const
+  for (const actor of [
+    { ...f.owner, role: 'editor' as const },
+    { ...f.owner, channel: 'mcp' as const },
+  ]) {
+    assert.throws(() => control(f.db, f.p, actor, mode, f.time()))
+  }
+  f.act(mode)
+  assert.throws(() => f.act(mode))
+  f.release()
+  const b = f.state().backlog!
+  assert.ok(b.plan)
+  const accept = { op: 'acceptBacklog', plan: b.plan, revision: 1 } as const
+  assert.throws(() => f.act(accept))
+  f.restart()
+  f.tick()
+  assert.equal(f.state().backlog?.review?.state, 'checked')
+  assert.equal(f.state().backlog?.ready, undefined)
+  const next = { op: 'prepareBacklog' as const, revision: 1, candidate: f.state().candidate! }
+  f.act(next)
+  assert.throws(() => f.act(next))
+  f.tick()
+  assert.throws(() => f.act(accept))
+  assert.throws(() => f.act({ ...accept, revision: 2, plan: hash('other') }))
+  f.act({ ...accept, revision: 2 })
+  assert.throws(() => f.act({ ...accept, revision: 2 }))
+  assert.equal(f.state().backlog?.ready?.by, 'Owner')
+  f.act({ ...mode, mode: 'automatic', revision: 1 })
+  f.release()
+  assert.equal(f.state().backlog?.ready, undefined)
+  f.tick()
+  f.restart()
+  const s = f.state()
+  assert.equal(s.backlog?.history.length, 3)
+  assert.equal(s.backlog?.ready?.by, 'local-v1')
+  assert.equal(s.run, undefined)
+  assert.equal(s.runners.length, 0)
+  assert.equal(s.automation.enabled, false)
+})
+
+test('a single-use invitation binds one key, expires, and confers no authority to execute', (t) => {
+  const f = setup()
+  t.after(() => f.db.db.close())
+  const token = hash(uid())
+  const installed = [{ key: 'host', version: '1', digest: hash('Approved skill') }]
+  const slug = 'local-dev-runner'
+  const invite = { op: 'inviteRunner' as const, slug, tags: ['dev'], digest: hash(token) }
+  const origin = 'http://localhost:7410'
+  const join = (secret?: string, name = slug) => {
+    const client = identity(),
+      send = signer(origin, f.p.id, client)
+    const profile = {
+      harness: 'pi' as const,
+      account: 'team-dev',
+      installed,
+      version: '1',
+      name,
+      machine: uid(),
+      capacity: { cpu: 1, memoryMiB: 512 },
+    }
+    const post = (msg: Command) => receive(f.db, origin, send(msg, f.time()), f.time())
+    post(pairing(client, profile, secret))
+    return { id: hash(client.key), code: client.code, post, poll: () => post({ op: 'poll', profile }) }
+  }
+  f.act(invite)
+  assert.throws(() => f.act(invite))
+  assert.throws(() => join())
+  assert.throws(() => join(hash('other')))
+  assert.throws(() => join(token, 'other'))
+  const r = join(token)
+  assert.equal(f.state().invitations.length, 0)
+  assert.throws(() => join(token))
+  assert.equal(r.poll().status, 'pending')
+  f.act({ op: 'admit', runner: r.id, code: r.code })
+  assert.equal(r.poll().status, 'idle')
+  const machine = f.state().runners.find((x) => x.id === r.id)!
+  assert.deepEqual(machine.tags, ['dev'])
+  assert.equal(machine.capacity?.memoryMiB, 512)
+  assert.ok(!JSON.stringify(f.state()).includes(token))
+  f.act({ ...invite, slug: 'expired', digest: hash(hash('long')) })
+  f.tick(600001)
+  assert.throws(() => join(hash('long'), 'expired'))
+  f.release()
+  const plan = f.state().plan!
+  const launch: Control = {
+    op: 'launch',
+    plan: plan.id,
+    engine: 'pi',
+    consent: true,
+    maxStarts: plan.tasks.length,
+    assigned: [r.id],
+  }
+  assert.throws(() => f.act(launch))
+  const profile = {
+    key: 'developer',
+    account: 'team-dev',
+    installed,
+    client: 'pi' as const,
+    label: 'Developer',
+    priority: 10,
+    areas: [],
+    machines: [r.id],
+    tags: ['dev'],
+    operations: ['design' as const, 'build' as const],
+    instructions: 'Allowed instructions',
+    skills: [{ key: 'docs', version: '1', body: 'Only diagrams' }],
+  }
+  const save = { op: 'saveAgent' as const, revision: 0, profile }
+  assert.throws(() => f.act({ ...save, profile: { ...profile, account: 'other' } }))
+  assert.throws(() =>
+    f.act({ ...save, profile: { ...profile, installed: [{ ...installed[0], version: '2' }] } }),
+  )
+  assert.throws(() => f.act({ ...save, profile: { ...profile, tags: ['prod'] } }))
+  assert.throws(() => f.act({ ...save, profile: { ...profile, operations: ['deploy'] } }))
+  f.act(save)
+  assert.throws(() => f.act(save))
+  const ref = { key: profile.key, revision: 1 }
+  assert.throws(() => f.act({ ...launch, agents: [ref] }))
+  const qa = { key: 'tester', revision: 1 }
+  f.act({
+    op: 'saveAgent',
+    revision: 0,
+    profile: {
+      ...profile,
+      key: qa.key,
+      account: undefined,
+      installed: undefined,
+      label: 'Tester',
+      client: 'browser',
+      tags: [],
+      machines: [f.browser.id],
+      operations: ['verify'],
+      instructions: '',
+      skills: [],
+    },
+  })
+  f.act({ ...launch, assigned: [r.id, f.browser.id], agents: [ref, qa] })
+  f.act({ ...save, revision: 1, profile: { ...profile, instructions: 'Future only' } })
+  const before = f.state()
+  assert.deepEqual(before.jobs?.[0].agent, ref)
+  assert.equal(before.jobs?.[0].placement, 'offline')
+  assert.ok(!JSON.stringify(status(f.db, f.p, false, f.time())).includes('Allowed instructions'))
+  const offer = r.poll()
+  assert.equal(offer.status, 'offer')
+  const { input, installed: chosen } = r.post({ op: 'start', lease: offer.lease! })
+  assert.deepEqual(chosen, installed)
+  assert.ok(input?.phase === 'design')
+  assert.match(input.instructions!, /Allowed instructions\n\nSkill docs @ 1\nOnly diagrams/)
+  assert.doesNotMatch(input.instructions!, /Future only/)
+  f.act({ op: 'revokeAgent', agent: ref })
+  assert.equal(f.state().run?.state, 'paused')
+  assert.throws(() => r.post({ op: 'renew', lease: offer.lease! }))
+  assert.equal(r.poll().status, 'idle')
+  const resume = { op: 'resume' as const, run: before.run!.id, revision: f.state().run!.revision }
+  assert.throws(() => f.act(resume))
+  f.act({ ...resume, agents: [{ ...ref, revision: 2 }, qa] })
+  assert.equal(f.state().jobs?.[0].agent?.revision, 2)
+  assert.ok(f.state().runners.find((x) => x.id === r.id)?.quarantine)
+})
+
+test('automation assigns versioned agents before polling and verifies the submitted artifact independently', (t) => {
+  const f = setup()
+  t.after(() => f.db.db.close())
+  const refs = [
+    { key: 'builder', revision: 1 },
+    { key: 'qa', revision: 1 },
+  ]
+  for (const [i, agent] of refs.entries()) {
+    f.act({
+      op: 'saveAgent',
+      revision: 0,
+      profile: {
+        key: agent.key,
+        label: agent.key,
+        priority: 10,
+        areas: [],
+        skills: [],
+        instructions: '',
+        tags: [],
+        machines: [i ? f.browser.id : f.builder.id],
+        client: i ? 'browser' : 'local',
+        operations: i ? ['verify'] : ['build', 'design'],
+      },
+    })
+  }
+  assert.throws(() => f.enable({ ...f.settings, agents: refs.slice(0, 1) }))
+  f.enable({ ...f.settings, agents: refs })
+  f.release()
+  f.tick()
+  assert.equal(f.state().backlog?.ready?.by, 'local-v1')
+  assert.deepEqual(f.state().jobs?.at(-1)?.agent, refs[1])
+  f.build()
+  assert.equal(f.state().jobs?.[0].acceptance, 'accepted')
+  f.install()
+  assert.equal(f.state().automation.cycle?.stage, 'observe')
+})
+
+test('verification-only automation stops before installation or publication without a deployment host', (t) => {
+  const f = setup()
+  t.after(() => f.db.db.close())
+  f.db.website = undefined
+  f.enable({ ...f.settings, destination: { kind: 'verification' } })
+  f.release()
+  f.build()
+  for (let i = 0; i < 3; i++) f.tick()
+  const s = f.state()
+  assert.equal(s.run?.state, 'verified')
+  assert.equal(s.automation.cycle?.stage, 'verified')
+  assert.equal(s.automation.observed, false)
+  assert.equal(s.automation.roles.deploy, 'disabled')
+  assert.equal(s.site.current, undefined)
+  assert.equal(s.website, undefined)
+  assert.equal(f.browser.poll().status, 'idle')
 })

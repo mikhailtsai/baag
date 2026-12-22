@@ -1,6 +1,6 @@
 import { msg } from './i18n.ts'
 import { Preview } from './atlas.tsx'
-import { areasOf } from '../src/atlas.ts'
+import { areaGroups, areasOf } from '../src/atlas.ts'
 import { words } from './api.ts'
 import { Expectations } from './brief.tsx'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -96,12 +96,14 @@ function Entry({
 }
 function Overview({
   graph,
+  headings,
   pick,
   name,
   onMap,
   onTour,
 }: {
   graph: Graph
+  headings: Graph
   pick: Pick
   name: string
   onMap: () => void
@@ -151,7 +153,19 @@ function Overview({
           <Preview graph={graph} />
         </button>
       </header>
-      {baag && (
+      {headings.length > 0 && (
+        <section className="readingPath">
+          <h4>{msg('Area groups')}</h4>
+          <div>
+            {headings.map((n) => (
+              <button key={n.id} onClick={() => pick(n.id)}>
+                {n.title}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+      {baag && !headings.length && (
         <section className="readingPath">
           <h4>{msg('Example journey from idea to release')}</h4>
           <div>
@@ -213,7 +227,17 @@ function Overview({
     </>
   )
 }
-function Connections({ graph, n, pick }: { graph: Graph; n: Item; pick: Pick }) {
+function Connections({
+  graph,
+  n,
+  pick,
+  members,
+}: {
+  graph: Graph
+  n: Item
+  pick: Pick
+  members?: Graph
+}) {
   const groups = new Map<string, Item[]>()
   const seen = new Set<string>()
   const get = (id: string) => graph.find((n) => n.id === id)
@@ -223,12 +247,7 @@ function Connections({ graph, n, pick }: { graph: Graph; n: Item; pick: Pick }) 
     if (!groups.has(title)) groups.set(title, [])
     groups.get(title)!.push(node)
   }
-  if (n.kind === 'domain') {
-    const keys = n.links
-      .map((l) => get(l.to))
-      .filter((t) => t?.kind === 'context')
-      .map((t) => t!.title)
-    const members = graph.filter((t) => keys.includes(t.context))
+  if (n.kind === 'domain' && members) {
     for (const kind of [
       'process',
       'screen',
@@ -306,8 +325,14 @@ export function Library({
   const input = useRef<HTMLInputElement>(null)
   const body = useRef<HTMLElement>(null)
   const areas = graph.filter((n) => n.kind === 'domain')
-  const { owner } = useMemo(() => areasOf(graph), [graph])
+  const layout = useMemo(() => areasOf(graph), [graph])
+  const { owner } = layout
+  const groups = useMemo(
+    () => areaGroups(graph, layout)?.filter((g) => g.root?.kind === 'context') ?? [],
+    [graph, layout],
+  )
   const area = current ? owner.get(current.id) : undefined
+  const group = current && groups.find((g) => g.items.includes(current))
   const matches = useMemo(() => lookup(graph, query, kind), [graph, query, kind])
   const searching = !!query.trim() || !!kind
   const index = current ? matches.findIndex((n) => n.id === current.id) : -1
@@ -465,6 +490,14 @@ export function Library({
               </div>
               <div className="pageTitle">
                 <div className="flow wrap">
+                  {group?.root && group.root !== current && (
+                    <>
+                      <button className="subtle" onClick={() => choose(group.root!.id)}>
+                        {group.name}
+                      </button>
+                      <ChevronRight size={14} />
+                    </>
+                  )}
                   {area?.root && area.root !== current && (
                     <>
                       <button
@@ -522,7 +555,7 @@ export function Library({
                   <small className="origin">{note.source}</small>
                 </details>
               ))}
-              <Connections graph={graph} n={current} pick={choose} />
+              <Connections graph={graph} n={current} pick={choose} members={area?.items} />
               {index !== -1 && (
                 <div className="neighbors">
                   {index > 0 && (
@@ -541,7 +574,14 @@ export function Library({
               )}
             </>
           ) : (
-            <Overview onTour={onTour} onMap={onMap} graph={graph} pick={choose} name={name} />
+            <Overview
+              onTour={onTour}
+              onMap={onMap}
+              graph={graph}
+              headings={groups.map((g) => g.root!)}
+              pick={choose}
+              name={name}
+            />
           )}
         </div>
       </article>

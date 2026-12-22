@@ -9,6 +9,7 @@ import { studio } from '../src/studio.ts'
 import { apply, publish, ref } from '../src/workflow.ts'
 import { connect, identity, pairing, work } from '../src/runner/client.ts'
 import { inspectSite } from '../src/runner/verify.ts'
+import { maintainBacklogs } from '../src/delivery/backlog.ts'
 import { readRun } from '../src/delivery/control.ts'
 import type { Profile } from '../src/delivery/dispatch.ts'
 
@@ -95,6 +96,21 @@ export async function deliveryBrowser(browser: Browser) {
     }
     await click('Refresh')
     await page.getByText('Checked against release', { exact: false }).waitFor()
+    await page.getByLabel('After each release').selectOption('manual')
+    await click('Set backlog policy')
+    await confirm('Set backlog policy')
+    await click('Prepare backlog')
+    await confirm('Prepare backlog')
+    await page.getByText('Independent check pending').waitFor()
+    assert.ok(!readRun(f.store, id))
+    maintainBacklogs(f.store, Date.now())
+    await click('Refresh')
+    await page.getByRole('button', { name: 'Accept reviewed tasks' }).waitFor()
+    await shot('backlog')
+    await click('Accept reviewed tasks')
+    await confirm('Accept reviewed tasks')
+    await page.locator('.teamPanel').getByText('Ready to start', { exact: false }).first().waitFor()
+    assert.ok(!readRun(f.store, id))
     await page.getByLabel('Build with').selectOption('local')
     await page.getByLabel('Build source').selectOption({ index: 1 })
     await click('Start work')

@@ -317,25 +317,52 @@ export function ReleaseDialog({
                   : proof.automation.engine}
               </strong>
               <p>
-                {msg(
-                  'Approval starts work and publishes verified files at the configured address. Coding providers may charge your account.',
-                )}
+                {proof.automation.kind === 'verification'
+                  ? msg(
+                      'Approval starts work and browser checks only. Coding providers may charge your account.',
+                    )
+                  : msg(
+                      'Approval starts work and publishes verified files at the configured address. Coding providers may charge your account.',
+                    )}
               </p>
               <b>
                 {proof.automation.kind === 'service' && msg('Application server') + ' · '}
                 {proof.automation.origin}
               </b>
-              {Object.values(proof.automation.roles).some((s) => s === 'offline' || s === 'missing') && (
-                <p>{msg('One or more runners are unavailable. The affected step will wait.')}</p>
+              {proof.automation.agents && (
+                <small>
+                  {msg('Agent versions')} ·{' '}
+                  {proof.automation.agents
+                    .map((x: { key: string; revision: number }) => x.key + ' v' + x.revision)
+                    .join(', ')}
+                </small>
               )}
+              {proof.automation.recipients?.map((label: string) => (
+                <small key={label}>{label}</small>
+              ))}
+              <small>{msg('Allow up to three starts per task')}</small>
+              {!!proof.automation.unavailable?.length && (
+                <p>{msg('An agent version has been revoked. Choose a replacement before resuming.')}</p>
+              )}
+              {Object.values(proof.automation.roles).some(
+                (s) => s === 'offline' || s === 'missing' || s === 'noAgent',
+              ) && <p>{msg('One or more runners are unavailable. The affected step will wait.')}</p>}
             </div>
           ) : (
             <small>
-              {proof
-                ? msg(
-                    'BAAG will save a new version and close the included branches. No tasks, external delivery, or charges.',
-                  )
-                : msg('Check the delivery settings before signing.')}
+              {proof?.automation?.preparation
+                ? proof.automation.preparation === 'automatic'
+                  ? msg(
+                      'BAAG will prepare tasks and automatically mark them ready after a separate check. No runners will start.',
+                    )
+                  : msg(
+                      'The owner will review the backlog after a separate check. No runners will start.',
+                    )
+                : proof
+                  ? msg(
+                      'BAAG will save a new version and close the included branches. No tasks, external delivery, or charges.',
+                    )
+                  : msg('Check the delivery settings before signing.')}
             </small>
           )}
         </div>

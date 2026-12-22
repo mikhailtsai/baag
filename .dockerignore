@@ -16,3 +16,5 @@
 !examples/gitlab-pages/publish.mjs
 !spec/proposals/automatic-delivery.json
 !spec/proposals/product-service.json
+!spec/proposals/backlog-agents.json
+!spec/proposals/architecture.json
