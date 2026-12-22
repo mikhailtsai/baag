@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { createServer } from 'node:net'
 import { once } from 'node:events'
-import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -17,6 +17,10 @@ import { ref } from '../src/workflow.ts'
 import { automationStatus, maintainAutomation } from '../src/delivery/automation.ts'
 import { readRun } from '../src/delivery/control.ts'
 
+assert.ok(
+  existsSync('dist/index.html'),
+  'The studio UI is missing. Run npm run build before test:product.',
+)
 const dir = mkdtempSync(join(tmpdir(), 'baag-check-'))
 const data = join(dir, 'data')
 mkdirSync(data, { mode: 0o700 })
@@ -171,7 +175,7 @@ try {
   assert.equal((await fetch(origin)).status, 404)
   workers.push(worker('devops', 'School API'), worker('browser', 'Chromium'), worker('local', 'Workshop'))
   await until(() => workers.every((w) => !!w.code()))
-  await page.goto(project + '&view=delivery')
+  assert.equal((await page.goto(project + '&view=delivery'))?.status(), 200, 'Studio delivery page')
   for (const w of workers) {
     await page
       .locator('.worker')
