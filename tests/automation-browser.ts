@@ -101,6 +101,8 @@ export async function automaticBrowser(browser: Browser) {
     await btn('Enable automatic delivery').click()
     await confirm('Enable automatic delivery')
     await panel.getByText('On release', { exact: true }).waitFor()
+    assert.equal(await page.getByRole('heading', { name: 'Release backlog', exact: true }).count(), 1)
+    assert.equal(await page.getByLabel('After each release').count(), 0)
     assert.equal(automationStatus(f.store, id, true, Date.now()).cycle, undefined)
     const { id: candidate } = await post(base + 'change', {
       intent: uid(),

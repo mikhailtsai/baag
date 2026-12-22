@@ -1945,7 +1945,7 @@ export default function Delivery({
         <>
           {!onlyRunners && (
             <Backlog
-              key={data.automation.revision}
+              key={'backlog-' + data.automation.revision}
               owner={owner}
               imported={work.p.releases.length <= (work.p.importedThrough ?? 0)}
               data={data}
@@ -1955,7 +1955,13 @@ export default function Delivery({
           {owner && onlyRunners && <Invitation data={data} project={work.p.id} ask={ask} />}
           {owner && onlyRunners && <Fleet data={data} project={work.p.id} ask={ask} />}
           {owner && onlyRunners && <Agents data={data} ask={ask} />}
-          <Automation key={data.automation.revision} data={data} owner={owner} ask={ask} label={title} />
+          <Automation
+            key={'automation-' + data.automation.revision}
+            data={data}
+            owner={owner}
+            ask={ask}
+            label={title}
+          />
           {!onlyRunners &&
             data.planReview.state !== 'noRelease' &&
             data.planReview.state !== 'checked' && (
