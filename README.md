@@ -1,6 +1,6 @@
 # BAAG — Business as a Graph
 
-[Русская версия](README.ru.md) · [Download v0.1.0](https://github.com/mikhailtsai/baag/releases/tag/v0.1.0) · [Installation and backups](docs/install.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
+[Русская версия](README.ru.md) · [Download v0.1.0](https://github.com/mikhailtsai/baag/releases/tag/v0.1.0) · [Installation and backups](docs/install.md) · [BAAG specification R5](spec/approved/README.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
 
 BAAG lets a team describe a product, try its rules and approve changes in one place. Connect goals, processes, screens, decisions and examples in a versioned graph. Work in the browser or ask an MCP agent to prepare a branch and send a review link. The project owner signs the release in the browser.
 
