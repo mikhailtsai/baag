@@ -12,7 +12,7 @@ import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
 import { setTimeout as wait } from 'node:timers/promises'
 import { uid } from '../src/graph.ts'
-import { importRepository, testAuthenticator } from './history-browser.ts'
+import { byId, importRepository, readGraph, testAuthenticator } from './history-browser.ts'
 import { studio } from '../src/studio.ts'
 import manifest from '../package.json' with { type: 'json' }
 
@@ -232,7 +232,7 @@ try {
   cmd('restore', backup)
   cmd('up')
   assert.equal((await call('versions')).current, 1)
-  assert.deepEqual((await call('read_spec', { release: 1 })).graph, studio())
+  assert.deepEqual(await readGraph(call, { release: 1 }), byId(studio()))
   console.log(
     'OK: backup, damaged archive rejection, overwrite protection, recovery into empty storage and preserved MCP history',
   )

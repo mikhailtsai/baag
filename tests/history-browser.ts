@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Browser, Page } from 'playwright-core'
-import { uid } from '../src/graph.ts'
+import { uid, type Graph, type Item } from '../src/graph.ts'
 import { readArtifact } from '../scripts/artifact.ts'
 
 export async function testAuthenticator(page: Page) {
@@ -20,6 +20,31 @@ export async function testAuthenticator(page: Page) {
     },
   })
 }
+
+type Call = (name: string, args?: Record<string, unknown>) => Promise<any>
+// MCP never returns a whole graph at once. As an agent does, read every area
+// page by page and then the cards that belong to no area.
+export async function readGraph(call: Call, version: Record<string, unknown>): Promise<Graph> {
+  async function pages<T>(args: Record<string, unknown>) {
+    const items: T[] = []
+    let next: Record<string, unknown> | undefined = { ...version, ...args, limit: 60 }
+    while (next) {
+      const page: { items: T[]; next?: Record<string, unknown> } = await call('read_spec', next)
+      items.push(...page.items)
+      next = page.next
+    }
+    return items
+  }
+  const index = await pages<{ id: string; kind: string }>({})
+  const cards = new Map<string, Item>()
+  for (const area of index.filter((n) => n.kind === 'domain'))
+    for (const n of await pages<Item>({ area: area.id })) cards.set(n.id, n)
+  for (const { id } of index)
+    if (!cards.has(id)) cards.set(id, (await call('read_spec', { ...version, item: id })).item)
+  assert.equal(cards.size, index.length)
+  return byId([...cards.values()])
+}
+export const byId = (g: Graph) => g.toSorted((a, b) => (a.id < b.id ? -1 : 1))
 
 // Only use a newly created, isolated studio. All accounts and releases here
 // are disposable. Exercise the exact archive shipped with this checkout.
@@ -76,8 +101,8 @@ export async function importRepository(browser: Browser, origin: string, cwd: st
     assert.equal(v.delivery.automatic, false)
     assert.equal(v.delivery.preparation, 'off')
     const branch = { id: v.initialDraft.branch, rev: v.initialDraft.revision }
-    const draft = await call('read_spec', { branch: branch.id, revision: branch.rev })
-    assert.deepEqual(draft.graph, source.graph)
+    const graph = byId(source.graph)
+    assert.deepEqual(await readGraph(call, { branch: branch.id, revision: branch.rev }), graph)
     await button('Settings').click()
     await page.getByLabel('Account password').fill(password)
     await button('Link passkey').click()
@@ -120,7 +145,7 @@ export async function importRepository(browser: Browser, origin: string, cwd: st
     const checked = await call('versions')
     assert.equal(checked.current, 1)
     assert.ok(checked.branches.every((b: { state: string }) => b.state === 'released'))
-    assert.deepEqual((await call('read_spec', { release: 1 })).graph, source.graph)
+    assert.deepEqual(await readGraph(call, { release: 1 }), graph)
     assert.ok(!(await call('delivery')).run)
     const opened = await action({ op: 'branch', base: 1, name: 'Isolated continuation' })
     const saved = await action({
@@ -133,7 +158,7 @@ export async function importRepository(browser: Browser, origin: string, cwd: st
     const changed = await call('review', { branch: saved.head.id, revision: saved.head.rev })
     assert.equal(changed.changes.total, 1)
     assert.equal(changed.changes.items[0].id, 'ARCH')
-    assert.deepEqual((await call('read_spec', { release: 1 })).graph, source.graph)
+    assert.deepEqual(await readGraph(call, { release: 1 }), graph)
     assert.deepEqual(errors, [])
     console.log(
       'OK: clean R5.json import, map, scenarios, RC-2 to local R1, exact graph, independent MCP continuation',
