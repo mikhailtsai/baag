@@ -1,4 +1,4 @@
-import { areasOf } from '../atlas.ts'
+import { scopeOf } from './scope.ts'
 import { diff, equal, Problem, type Graph } from '../graph.ts'
 import { releaseGraph, type Project } from '../workflow.ts'
 import { hash } from '../store.ts'
@@ -35,22 +35,17 @@ function inspect(
 ): Finding | undefined {
   const { tasks, checks, removed, language, name, release, verified } = plan
   try {
-    validatePlan(graph, tasks, checks)
+    validatePlan(graph, tasks, checks, plan.scopeVersion ?? 1)
   } catch (e) {
     if (!(e instanceof Problem)) throw e
     return 'dependencies'
   }
-  const areas = graph.some((n) => n.kind === 'domain' || n.context)
-    ? areasOf(graph).areas.filter((a) => a.items.length)
-    : [{ items: graph, root: undefined, name }]
-  if (plan.total !== graph.length || areas.length !== tasks.length - 2) return 'scope'
-  const groups = new Map<string, number>()
-  for (const [i, a] of areas.entries()) {
-    const area = language !== 'ru' && !a.root && a.name === 'Общие элементы' ? 'Shared items' : a.name
-    const ids = a.items.map((item) => item.id)
-    if (!equal(tasks[i], { id: 'area-' + (i + 1), phase: 'design', items: ids, area, requires: [] }))
+  if (plan.scopeVersion !== undefined && plan.scopeVersion !== 2) return 'scope'
+  const { briefs, owned: groups } = scopeOf(graph, name, language, plan.scopeVersion ?? 1)
+  if (plan.total !== graph.length || briefs.length !== tasks.length - 2) return 'scope'
+  for (const [i, brief] of briefs.entries()) {
+    if (!equal(tasks[i], { id: 'area-' + (i + 1), phase: 'design', ...brief, requires: [] }))
       return 'scope'
-    for (const id of ids) groups.set(id, i)
   }
   const cross = graph.flatMap((n) =>
     n.links.filter((l) => groups.get(n.id) !== groups.get(l.to)).map((l) => ({ from: n.id, ...l })),
@@ -82,6 +77,7 @@ function inspect(
   if (
     hash(
       stableJson({
+        ...(plan.scopeVersion ? { scopeVersion: plan.scopeVersion } : {}),
         version: protocol,
         project,
         candidate,

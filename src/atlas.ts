@@ -12,7 +12,13 @@ const palette = [
   '#1c8bb3',
   '#65748a',
 ]
-export type Area = { root?: Item; name: string; color: string; items: Graph }
+export type Area = {
+  root?: Item
+  name: string
+  color: string
+  items: Graph
+  bucket?: 'actor' | 'decision' | 'context' | 'other'
+}
 
 // Contexts are part of the specification. Grouping is a view, never an inferred edge.
 export function areasOf(graph: Graph) {
@@ -169,7 +175,29 @@ function overviewPaths(edges: Edge[], centers: Map<Area, { x: number; y: number;
 export function atlas(graph: Graph, space: Space = { w: 1104, h: 680 }, byGroup = true) {
   const layout = areasOf(graph)
   const grouped = areaGroups(graph, layout)
-  const areas = byGroup && grouped ? grouped : layout.areas
+  // The full graph must keep even unattached nodes. When a project has a
+  // module level, make the non-domain groups explicit in both projections.
+  const areas: Area[] = !grouped
+    ? layout.areas
+    : (byGroup ? grouped : layout.areas).flatMap((area) => {
+        if (area.root) return [area]
+        const buckets = new Map<string, Area>()
+        for (const item of area.items) {
+          const bucket =
+            item.kind === 'actor' || item.kind === 'decision' || item.kind === 'context'
+              ? item.kind
+              : 'other'
+          if (!buckets.has(bucket))
+            buckets.set(bucket, {
+              bucket,
+              name: bucket,
+              color: palette[(layout.areas.length + buckets.size) % palette.length],
+              items: [],
+            })
+          buckets.get(bucket)!.items.push(item)
+        }
+        return [...buckets.values()]
+      })
   const size = areas.length
   const { rows, spacing, columns, rowHeight, header } = grid(Math.max(1, size), space)
   const width = columns * spacing,

@@ -137,9 +137,16 @@ export function Changes({
                     {msg('Context ·')} {n.context}
                   </div>
                 )}
+                {n.module && (
+                  <div>
+                    {msg(n.module.layer === 'product' ? 'Product modules' : 'Platform modules')} ·{' '}
+                    {n.module.summary}
+                  </div>
+                )}
                 {n.links.map((l, j) => (
                   <div key={j}>
-                    {relations[l.type]} → {graph.find((v) => v.id === l.to)?.title ?? l.to}
+                    {relations[l.type]}
+                    {l.label && ' · ' + l.label} → {graph.find((v) => v.id === l.to)?.title ?? l.to}
                   </div>
                 ))}
                 {n.table && (

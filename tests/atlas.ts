@@ -22,7 +22,7 @@ export async function checkAtlas(page: Page) {
         bottom = bounds('.atlasBar').top
       const controls = bounds('.atlasZoom')
       if (
-        Math.abs(zone.top - svg.top) > 1 ||
+        Math.abs(top - svg.top) > 1 ||
         Math.abs(zone.bottom - svg.bottom) > 1 ||
         Math.abs(zone.width - svg.width) > 1 ||
         controls.right > zone.right + 1
@@ -141,14 +141,91 @@ export async function groupedAtlas(browser: Browser) {
     assert.equal(await page.getByLabel('Map level').count(), 0)
     await page.goto(draft + '#item=ARCH')
     const reading = page.locator('.readingPage')
-    await reading.getByRole('button', { name: 'baag-tasks', exact: true }).first().click()
-    await reading.getByRole('heading', { name: 'baag-tasks', exact: true }).waitFor()
+    await reading.locator('.inlineLink').filter({ hasText: 'Tasks' }).first().click()
+    await reading.getByRole('heading', { name: 'Tasks', exact: true }).waitFor()
     await reading.locator('.inlineLink').filter({ hasText: 'backlog' }).click()
     await reading.getByRole('heading', { name: 'Backlog and acceptance' }).waitFor()
     await reading.getByRole('button', { name: 'Project overview' }).click()
-    assert.equal(await reading.locator('.readingPath button').count(), 5)
-    await page.goto(draft + '#view=map')
+    assert.equal(await reading.locator('.readingPath button').count(), 8)
+    assert.equal(await reading.locator('.transferPreview>span').count(), 5)
+    await reading.getByRole('button', { name: 'Architecture', exact: true }).click()
+    await page.locator('.mapFlow').waitFor()
     await page.reload()
+    const choose = async (key: string, name: string) => {
+      const drop = page.locator('.mapTabs select')
+      if (await drop.isVisible()) await drop.selectOption(key)
+      else await page.locator('.mapTabs').getByRole('button', { name, exact: true }).click()
+    }
+    const fitted = async () => {
+      const result = await page
+        .locator('.explorePage')
+        .evaluate((el) => el.scrollWidth <= el.clientWidth + 1)
+      assert.ok(result, 'No horizontal scrolling in the selected map view')
+    }
+    const diagram = page.locator('.mapFlow')
+    await diagram.waitFor()
+    assert.equal(await page.locator('.blueprint .mapBlock').count(), 8)
+    assert.equal(await diagram.locator('svg text').count(), 5)
+    for (const width of [1380, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 })
+      await fitted()
+      await page.waitForFunction(() => {
+        const root = document.querySelector('.mapFlow')!
+        const targets = root.querySelectorAll('button')
+        return [...root.querySelectorAll<SVGPathElement>('path[marker-end]')].every((p, i) => {
+          const end = p.getPointAtLength(p.getTotalLength())
+          const pt = new DOMPoint(end.x, end.y).matrixTransform(p.getScreenCTM()!)
+          const box = targets[i + 1].getBoundingClientRect()
+          return (
+            pt.x >= box.left - 8 &&
+            pt.x <= box.right &&
+            pt.y >= box.top - 8 &&
+            pt.y <= box.bottom &&
+            (pt.y < box.top || pt.x < box.left)
+          )
+        })
+      })
+      await page.screenshot({ path: 'test-results/architecture-' + width + '.png' })
+      await choose('processes', 'Processes')
+      const path = page.getByLabel('Process or scenario')
+      await path.selectOption('AX3:3')
+      assert.equal(await page.locator('.stepEntry').last().getAttribute('class'), 'stepEntry')
+      assert.equal(await page.locator('[data-step]').last().getAttribute('data-step'), 'S32')
+      assert.equal(await page.locator('[data-step="S33"]').count(), 0)
+      await fitted()
+      await path.selectOption('AX3:6')
+      assert.equal(await page.locator('[data-step]').last().getAttribute('data-step'), 'S42')
+      await path.selectOption('W16')
+      await page.locator('.outcomes').first().waitFor()
+      await choose('participants', 'Participants')
+      await page.locator('.lensSelect select').selectOption('H6')
+      await page
+        .locator('.connectionSet')
+        .getByText('Assign an agent revision without reserving a machine')
+        .waitFor()
+      await fitted()
+      await choose('data', 'Data')
+      await page.locator('.lensSelect select').selectOption('BO3')
+      await page
+        .locator('.connectionSet')
+        .getByText('Assign an agent revision without reserving a machine')
+        .waitFor()
+      await fitted()
+      await choose('dependencies', 'Dependencies')
+      await page.locator('.lensSelect select').selectOption('BG07')
+      await page.locator('.impactList summary').first().click()
+      await page.locator('.impactPath').first().waitFor()
+      await fitted()
+      await choose('architecture', 'Architecture')
+    }
+    await page.setViewportSize({ width: 1380, height: 870 })
+    await page.locator('[data-module="baag-delivery"]').click()
+    await page.locator('.inspector').getByText('Delivery', { exact: true }).first().waitFor()
+    await choose('graph', 'Full graph')
+    await page.locator('[data-node="baag-delivery"][aria-current]').waitFor()
+    await page.reload()
+    await page.locator('[data-node="baag-delivery"][aria-current]').waitFor()
+    await page.getByRole('button', { name: 'Close item' }).click()
     const level = page.getByLabel('Map level')
     await level.waitFor()
     assert.equal(await level.inputValue(), 'groups')
@@ -182,10 +259,10 @@ export async function groupedAtlas(browser: Browser) {
             )
           })
         })
-        assert.equal(await labels.count(), value === 'groups' ? 8 : 12)
-        assert.equal(await page.locator('.atlasPoint').count(), 475)
+        assert.equal(await labels.count(), value === 'groups' ? 10 : 14)
+        assert.equal(await page.locator('.atlasPoint').count(), 482)
         if (value === 'groups') {
-          assert.ok((await labels.allTextContents()).some((s) => s.includes('baag-tasks')))
+          assert.ok((await labels.allTextContents()).some((s) => s.includes('Tasks')))
           if (width === 1380 || width === 390)
             await page.screenshot({ path: 'test-results/area-groups-' + width + '.png' })
         }
@@ -196,6 +273,26 @@ export async function groupedAtlas(browser: Browser) {
     await level.selectOption('groups')
     await page.locator('[data-node="B10"][aria-current]').waitFor()
     assert.equal(new URL(page.url()).searchParams.get('branch'), branch.id)
+    apply(
+      p,
+      {
+        op: 'build',
+        base: 1,
+        name: change.name,
+        branches: [ref(branch)],
+        presentation: change.presentation,
+      },
+      actor,
+    )
+    f.store.save(p)
+    const frozen = root + '&candidate=' + p.candidates.at(-1)!.id
+    await page.goto(frozen + '#view=map&lens=architecture')
+    await page.locator('.mapFlow').waitFor()
+    await page.getByRole('button', { name: 'Candidate overview', exact: true }).first().waitFor()
+    await page.goto(frozen + '#view=map&lens=processes')
+    await page.reload()
+    await page.locator('[data-step="S41"]').waitFor()
+    assert.equal(new URL(page.url()).searchParams.get('candidate'), p.candidates.at(-1)!.id)
     assert.deepEqual(errors, [])
   } finally {
     await page.close()

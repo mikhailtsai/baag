@@ -62,14 +62,14 @@ export function Brand() {
     </div>
   )
 }
-export function Tag({ kind, iconOnly }: { kind: Kind; iconOnly?: boolean }) {
+export function Tag({ kind, iconOnly, module }: { kind: Kind; iconOnly?: boolean; module?: boolean }) {
   const Icon = Icons[kind]
   return (
     <span className={'tag ' + colors[kind]}>
       <span>
         <Icon size={15} />
       </span>
-      {!iconOnly && labels[kind]}
+      {!iconOnly && (module ? msg('Module') : labels[kind])}
     </span>
   )
 }

@@ -3,6 +3,9 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { areaGroups, areasOf, atlas } from '../src/atlas.ts'
 import { acceptance, releasePlan } from '../src/delivery/plan.ts'
+import { reviewPlan } from '../src/delivery/review.ts'
+import { scopeOf } from '../src/delivery/scope.ts'
+import { dependants, explore } from '../src/explorer.ts'
 import { diff, graphSchema, merge, uid, validate, type Graph } from '../src/graph.ts'
 import { checkSources, presentationSchema } from '../src/presentation.ts'
 import { draftReport, prototype } from '../src/prototype.ts'
@@ -14,24 +17,33 @@ const proposal = read('proposals/architecture')
 const updates = graphSchema.parse(proposal.items)
 const graph = graphSchema.parse([...new Map([...base, ...updates].map((n) => [n.id, n])).values()])
 const item = (id: string) => graph.find((n) => n.id === id)!
-const modules = ['baag-specs', 'baag-tasks', 'baag-agents', 'baag-runners', 'baag-orchestrator']
+const modules = [
+  'baag-specs',
+  'baag-tasks',
+  'baag-agents',
+  'baag-runners',
+  'baag-orchestrator',
+  'baag-delivery',
+  'baag-access',
+  'baag-operations',
+]
 
 test('the English architecture is an independent R4 revision with stable references', () => {
   assert.equal(proposal.base, 4)
   assert.equal(proposal.language, 'en')
   assert.doesNotMatch(JSON.stringify(proposal), /\p{Script=Cyrillic}/u)
   assert.equal(base.length, 380)
-  assert.equal(graph.length, 475)
+  assert.equal(graph.length, 482)
   const changes = diff(base, graph)
   assert.equal(changes.length, updates.length)
-  assert.equal(changes.filter((c) => !c.from).length, 95)
+  assert.equal(changes.filter((c) => !c.from).length, 102)
   assert.ok(changes.every((c) => c.to && (!c.from || c.from.kind === c.to.kind)))
   assert.deepEqual(validate(graph), [])
   const guide = presentationSchema.parse(proposal.presentation)
   checkSources(guide, graph)
   assert.deepEqual(
     guide.topics.map((t) => t.stage),
-    ['available', 'available', 'available', 'available', 'available', 'planned'],
+    ['available', 'available', 'available', 'available', 'available', 'available', 'planned'],
   )
   assert.match(guide.topics.at(-1)!.outcome, /Automatic creation and merging are outside/)
   const doc = readFileSync('docs/model/refactoring.md', 'utf8')
@@ -125,13 +137,13 @@ test('map levels preserve all records and directed links without grouping delive
   const report = draftReport(p, 1, [ref(branch)])
   assert.deepEqual(report.issues, [])
   assert.equal(report.before, 39)
-  assert.equal(report.checks, 116)
-  assert.equal(report.affected.length, 77)
+  assert.equal(report.checks, 126)
+  assert.equal(report.affected.length, 87)
   const html = prototype(
     p,
     Object.fromEntries(new URL(report.afterUrl!, 'http://localhost').searchParams),
   )
-  assert.equal(html.split(' data-case=').length - 1, 116)
+  assert.equal(html.split(' data-case=').length - 1, 126)
   for (const n of updates.filter((n) => n.kind === 'example')) assert.ok(html.includes(n.title), n.id)
   apply(
     p,
@@ -150,11 +162,17 @@ test('map levels preserve all records and directed links without grouping delive
   const flat = atlas(graph, undefined, false)
   assert.equal(grouped.hasGroups, true)
   assert.deepEqual(
-    grouped.groups.slice(0, 5).map((g) => g.area.root?.id),
+    grouped.groups.slice(0, 8).map((g) => g.area.root?.id),
     modules,
   )
-  assert.equal(grouped.groups.length, 8)
-  assert.equal(flat.groups.length, 12)
+  assert.deepEqual(
+    grouped.groups.slice(8).map((g) => [g.area.bucket, g.area.items.length]),
+    [
+      ['actor', 16],
+      ['decision', 2],
+    ],
+  )
+  assert.equal(flat.groups.length, 14)
   assert.equal(grouped.dots.get('O15')!.area.root!.id, 'baag-tasks')
   assert.equal(flat.dots.get('O15')!.area.root!.id, 'B10')
   for (const map of [grouped, flat]) {
@@ -166,7 +184,22 @@ test('map levels preserve all records and directed links without grouping delive
     )
   }
   assert.deepEqual(before, releasePlan(p))
-  assert.equal(before.tasks.filter((t) => t.phase === 'design').length, flat.groups.length)
+  const briefs = before.tasks.filter((t) => t.phase === 'design')
+  assert.equal(briefs.length, 11)
+  assert.equal(before.tasks.length, 13)
+  assert.equal(before.scopeVersion, 2)
+  assert.equal(reviewPlan(p, before).state, 'checked')
+  for (const id of ['H1', 'ARCH', 'baag-specs']) {
+    assert.ok(briefs.find((t) => t.items.includes('B5'))!.context?.includes(id))
+    assert.ok(briefs.every((t) => !t.items.includes(id)))
+  }
+  const tampered = structuredClone(before)
+  tampered.tasks.find((t) => t.items.includes('B5'))!.context!.pop()
+  assert.deepEqual(reviewPlan(p, tampered), { state: 'rejected', issue: 'scope' })
+  const legacy = releasePlan(p, 2, undefined, 1)
+  assert.equal(legacy.scopeVersion, undefined)
+  assert.equal(legacy.tasks.length, 14)
+  assert.equal(reviewPlan(p, legacy).state, 'checked')
   assert.ok(!before.tasks.some((t) => t.area && modules.includes(t.area)))
   assert.deepEqual(p.candidates[0].graph, base)
   // Case numbers are local to a plan. Match the original examples by stable item ID.
@@ -176,6 +209,80 @@ test('map levels preserve all records and directed links without grouping delive
       .filter((c) => existing.has(c.item))
       .map(({ key: _key, ...outcome }) => outcome)
   assert.deepEqual(outcomes(graph), outcomes(base))
+})
+
+test('the architecture and scenario paths use declared edges, including alternative outcomes', () => {
+  const saved = structuredClone(graph)
+  const v = explore(graph)
+  assert.equal(v.product.length, 6)
+  assert.deepEqual(
+    v.platform.map((n) => n.id),
+    ['baag-access', 'baag-operations'],
+  )
+  assert.equal(v.owner('S41')?.id, 'baag-delivery')
+  assert.equal(v.owner('H1'), undefined)
+  assert.equal(v.transfers.length, 5)
+  assert.ok(v.transfers.every((t) => t.label))
+  assert.equal(v.routes.length, 7)
+  assert.deepEqual(
+    v.routes.map((r) => r.steps?.at(-1)?.id),
+    ['S41', 'S24', 'S27', 'S32', 'S38', 'S40', 'S42'],
+  )
+  assert.deepEqual(graph, saved)
+  const example = saved.find((n) => n.id === 'AX3')!
+  example.choices![0].path = ['S27', 'S33']
+  assert.ok(validate(saved).some((issue) => issue.id === 'AX3' && issue.message.includes('S27 → S33')))
+  assert.equal(explore(saved).routes[0].steps, undefined)
+  example.choices![0].path = ['S27', 'S59']
+  example.links = example.links.filter((l) => l.to !== 'S59')
+  assert.ok(validate(saved).some((issue) => issue.id === 'AX3' && issue.other === 'S59'))
+  assert.equal(explore(saved).routes[0].steps, undefined)
+})
+
+test('project references give context in both directions and keep unassigned work visible', () => {
+  const g = graphSchema.parse([
+    {
+      id: 'orders',
+      kind: 'domain',
+      title: 'Orders',
+      text: 'Manage orders',
+      links: [{ type: 'contains', to: 'check' }],
+    },
+    {
+      id: 'check',
+      kind: 'step',
+      title: 'Check',
+      text: 'Check order',
+      links: [{ type: 'uses', to: 'policy' }],
+    },
+    {
+      id: 'policy',
+      kind: 'decision',
+      title: 'Limit',
+      text: 'One per day',
+      links: [{ type: 'uses', to: 'check' }],
+    },
+    {
+      id: 'buyer',
+      kind: 'actor',
+      title: 'Buyer',
+      text: 'Customer',
+      links: [{ type: 'acts', to: 'check' }],
+    },
+    { id: 'tip', kind: 'rule', title: 'Tip', text: 'See policy', links: [{ type: 'ref', to: 'check' }] },
+    { id: 'terms', kind: 'context', title: 'Glossary', text: 'Special vocabulary', links: [] },
+  ])
+  const v = explore(g)
+  const hit = dependants(v, 'policy')
+  assert.deepEqual([...hit.keys()], ['check', 'orders', 'buyer'])
+  assert.equal(hit.get('buyer')?.hops, 2)
+  const s = scopeOf(g, 'Store', 'en', 2)
+  assert.deepEqual(s.briefs, [
+    { area: 'Orders', items: ['orders', 'check'], context: ['policy', 'buyer'] },
+    { area: 'Unassigned requirements', items: ['tip', 'terms'] },
+  ])
+  assert.equal(s.owned.has('buyer'), false)
+  assert.equal(scopeOf(g.slice(1), 'Store', 'en', 2).shared.size, 0)
 })
 
 test('explicit group membership works without BAAG IDs and falls back on ambiguity', () => {
@@ -197,7 +304,9 @@ test('explicit group membership works without BAAG IDs and falls back on ambigui
       links: [{ type: 'uses', to: 'front' }],
     },
   ])
+  graph[2].module = { layer: 'product', summary: 'Take orders' }
   const saved = structuredClone(graph)
+  assert.equal(explore(graph).owner('front')?.id, 'sales')
   assert.deepEqual(
     areaGroups(graph)?.map((g) => g.name),
     ['Sales', 'Stock', 'Общие элементы'],
@@ -205,6 +314,10 @@ test('explicit group membership works without BAAG IDs and falls back on ambigui
   assert.deepEqual(graph, saved)
   graph[3].links[0].type = 'contains'
   assert.equal(areaGroups(graph), undefined)
+  assert.deepEqual(
+    explore(graph).ungrouped.map((n) => n.id),
+    ['front', 'stock'],
+  )
   assert.equal(atlas(graph).dots.size, 4)
 })
 

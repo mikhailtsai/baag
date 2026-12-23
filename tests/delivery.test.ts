@@ -109,12 +109,16 @@ test('owner commits to one repository revision and one list of files across buil
   assert.ok(builder.poll().lease)
   f.store.db.close()
 })
-test('R3 dry plan covers every item exactly once, rejects cycles and retains the distinction between unknown and empty', () => {
+test('R3 plan owns every domain item once and supplies shared actors as context, rejecting dependency cycles', () => {
   const p = project(readArtifact('spec/approved/R3.json').graph)
   const plan = releasePlan(p)
   const tasks = plan.tasks
   assert.equal(plan.total, 360)
-  assert.equal(tasks.slice(0, -2).flatMap((t) => t.items).length, 360)
+  const briefs = tasks.slice(0, -2)
+  const owned = briefs.flatMap((t) => t.items)
+  assert.equal(owned.length, 344)
+  assert.equal(new Set(owned).size, 344)
+  assert.equal(new Set([...owned, ...briefs.flatMap((t) => t.context ?? [])]).size, 360)
   assert.ok(plan.cross.length > 100)
   assert.equal(plan.difference, undefined)
   assert.ok(plan.checks.length >= 14)

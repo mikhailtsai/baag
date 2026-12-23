@@ -1,4 +1,4 @@
-import { areasOf } from '../atlas.ts'
+import { scopeOf, type ScopeVersion } from './scope.ts'
 import { diff, ensure, type Graph } from '../graph.ts'
 import { scenarios } from '../tour.ts'
 import { releaseGraph, type Project } from '../workflow.ts'
@@ -8,7 +8,14 @@ export const engines = ['pi', 'claude', 'local'] as const
 export type Engine = (typeof engines)[number]
 export type Harness = Engine | 'browser' | 'devops'
 export type Phase = 'design' | 'build' | 'verify'
-export type Task = { id: string; phase: Phase; requires: string[]; items: string[]; area?: string }
+export type Task = {
+  id: string
+  phase: Phase
+  requires: string[]
+  items: string[]
+  area?: string
+  context?: string[]
+}
 export type Case = {
   key: string
   item: string
@@ -69,7 +76,12 @@ export function stableJson(value: unknown) {
 }
 
 // Reconstruct only from frozen inputs. A preview is not a work order.
-export function releasePlan(p: Project, release = p.releases.length, verified?: number) {
+export function releasePlan(
+  p: Project,
+  release = p.releases.length,
+  verified?: number,
+  scopeVersion: ScopeVersion = 2,
+) {
   ensure(release > 0 && release <= p.releases.length, 'Сначала выпустите спецификацию', 409)
   ensure(verified === undefined || (verified > 0 && verified < release), 'Неверная основа проверки', 409)
   const graph = releaseGraph(p, release)
@@ -79,24 +91,9 @@ export function releasePlan(p: Project, release = p.releases.length, verified?: 
   const checks = acceptance(graph)
   const exercised = new Set(checks.map((c) => c.sample ?? c.item))
   const tasks: Task[] = []
-  const ru = (p.language ?? 'ru') === 'ru'
-  const groups = graph.some((n) => n.kind === 'domain' || n.context)
-    ? areasOf(graph).areas
-    : [{ name: p.name, items: graph, root: undefined }]
-  const groupOf = new Map<string, string>()
-  for (const group of groups) {
-    if (!group.items.length) continue
-    const id = 'area-' + (tasks.length + 1)
-    const items = group.items.map((i) => i.id)
-    for (const item of items) groupOf.set(item, id)
-    tasks.push({
-      id,
-      phase: 'design',
-      requires: [],
-      items,
-      area: !ru && !group.root && group.name === 'Общие элементы' ? 'Shared items' : group.name,
-    })
-  }
+  const { briefs, owned: groupOf } = scopeOf(graph, p.name, p.language ?? 'ru', scopeVersion)
+  for (const brief of briefs)
+    tasks.push({ id: 'area-' + (tasks.length + 1), phase: 'design', requires: [], ...brief })
   const cross = graph.flatMap((n) =>
     n.links.filter((l) => groupOf.get(l.to) !== groupOf.get(n.id)).map((l) => ({ from: n.id, ...l })),
   )
@@ -114,6 +111,7 @@ export function releasePlan(p: Project, release = p.releases.length, verified?: 
     items: [...new Set(checks.flatMap((c) => [c.sample ?? c.item, c.source]))],
   })
   const facts = {
+    ...(scopeVersion === 2 ? { scopeVersion } : {}),
     version: protocol,
     project: p.id,
     name: p.name,
@@ -127,6 +125,7 @@ export function releasePlan(p: Project, release = p.releases.length, verified?: 
     removed,
   }
   const plan = {
+    ...(scopeVersion === 2 ? { scopeVersion } : {}),
     id: hash(stableJson(facts)),
     name: facts.name,
     language: facts.language,
@@ -142,16 +141,22 @@ export function releasePlan(p: Project, release = p.releases.length, verified?: 
     cross,
     uncovered: graph.filter((n) => n.kind === 'example' && !exercised.has(n.id)).map((n) => n.id),
   }
-  validatePlan(graph, tasks, checks)
+  validatePlan(graph, tasks, checks, scopeVersion)
   return plan
 }
 export type Plan = ReturnType<typeof releasePlan>
 
 // Independent structural review. The small local target has one writer per area,
 // one assembler and a separate browser check. Order is a topological certificate.
-export function validatePlan(graph: Graph, tasks: Task[], checks: Case[]) {
+export function validatePlan(
+  graph: Graph,
+  tasks: Task[],
+  checks: Case[],
+  scopeVersion: ScopeVersion = 2,
+) {
   const items = new Set(graph.map((n) => n.id))
   const covered = new Set<string>()
+  const { shared } = scopeOf(graph, '', 'en', scopeVersion)
   const visited = new Set<string>()
   const build = tasks.at(-2)
   const verify = tasks.at(-1)
@@ -169,8 +174,13 @@ export function validatePlan(graph: Graph, tasks: Task[], checks: Case[]) {
     )
     if (t !== build && t !== verify) {
       ensure(t.phase === 'design' && t.items.length && !t.requires.length, 'Некорректная область')
+      ensure(
+        !t.context ||
+          (new Set(t.context).size === t.context.length && t.context.every((id) => shared.has(id))),
+        'Invalid task context',
+      )
       for (const id of t.items) {
-        ensure(!covered.has(id), 'Повтор элемента плана')
+        ensure(!covered.has(id) && !shared.has(id), 'Повтор элемента плана')
         covered.add(id)
       }
     } else {
@@ -184,7 +194,7 @@ export function validatePlan(graph: Graph, tasks: Task[], checks: Case[]) {
     visited.add(t.id)
   }
   ensure(
-    covered.size === items.size &&
+    covered.size + shared.size === items.size &&
       new Set(build.items).size === items.size &&
       checks.every((c) => verify.items.includes(c.sample ?? c.item) && verify.items.includes(c.source)),
     'Не все требования покрыты',

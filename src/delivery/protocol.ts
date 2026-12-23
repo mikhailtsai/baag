@@ -342,7 +342,7 @@ export type RuleInput = {
   samples: { key: string; input: number }[]
 }
 export type Input =
-  | { phase: 'design'; name: string; area: string; items: Graph; instructions?: string }
+  | { phase: 'design'; name: string; area: string; items: Graph; context?: Graph; instructions?: string }
   | { phase: 'deploy'; target: GitlabTarget; bundle: PublishedBundle }
   | { phase: 'deploy'; service: true; target: ServiceTarget; bundle: Deployment }
   | {

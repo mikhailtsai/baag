@@ -1,5 +1,6 @@
 import { msg } from './i18n.ts'
 import { Preview } from './atlas.tsx'
+import { explore } from '../src/explorer.ts'
 import { areaGroups, areasOf } from '../src/atlas.ts'
 import { words } from './api.ts'
 import { Expectations } from './brief.tsx'
@@ -111,6 +112,7 @@ function Overview({
 }) {
   const { areas } = useMemo(() => areasOf(graph), [graph])
   const groups = areas.filter((a) => a.root)
+  const transfers = useMemo(() => (graph.some((n) => n.module) ? explore(graph).transfers : []), [graph])
   const byId = new Map(graph.map((n) => [n.id, n]))
   const route = [
     ['W5', msg('Change branch')],
@@ -132,11 +134,15 @@ function Overview({
           </div>
           <h1>{baag && name === 'BAAG' ? 'Business as a Graph' : name}</h1>
           <p>
-            {groups.length
-              ? msg(
-                  'Start with a product area. Choose a process and follow its links to steps, rules, and examples.',
-                )
-              : msg('Choose an item below. Follow links at the end of its description to related items.')}
+            {headings.length
+              ? msg('Explore responsibilities, follow the processes or inspect dependencies on the map.')
+              : groups.length
+                ? msg(
+                    'Start with a product area. Choose a process and follow its links to steps, rules, and examples.',
+                  )
+                : msg(
+                    'Choose an item below. Follow links at the end of its description to related items.',
+                  )}
           </p>
           <div className="flow wrap">
             <button className="btn primary" onClick={onTour}>
@@ -149,16 +155,35 @@ function Overview({
             </button>
           </div>
         </div>
-        <button className="mapPreview" onClick={onMap} aria-label={msg('Show the full project graph')}>
-          <Preview graph={graph} />
+        <button
+          className="mapPreview"
+          onClick={onMap}
+          aria-label={transfers.length ? msg('Architecture') : msg('Show the full project graph')}
+        >
+          {transfers.length ? (
+            <span className="transferPreview">
+              {transfers.slice(0, 5).map(({ source, target, label }) => (
+                <span key={source.id + '-' + target.id}>
+                  <span>{source.title}</span>
+                  <small>
+                    {label}
+                    <ArrowRight />
+                  </small>
+                  <span>{target.title}</span>
+                </span>
+              ))}
+            </span>
+          ) : (
+            <Preview graph={graph} />
+          )}
         </button>
       </header>
       {headings.length > 0 && (
         <section className="readingPath">
-          <h4>{msg('Area groups')}</h4>
+          <h4>{msg('Modules')}</h4>
           <div>
             {headings.map((n) => (
-              <button key={n.id} onClick={() => pick(n.id)}>
+              <button key={n.id} onClick={() => pick(n.id)} title={n.module?.summary}>
                 {n.title}
               </button>
             ))}
@@ -274,7 +299,7 @@ function Connections({
         : l.type === 'contains' && target
           ? categories[target.kind]
           : relations[l.type]
-    add(label, target)
+    add(l.label ? label + ' · ' + l.label : label, target)
   }
   for (const t of graph) for (const edge of t.links) if (edge.to === n.id) add(inverse[edge.type], t)
   if (!groups.size) return null
@@ -510,7 +535,7 @@ export function Library({
                       <ChevronRight size={14} />
                     </>
                   )}
-                  <Tag kind={current.kind} />
+                  <Tag kind={current.kind} module={!!current.module} />
                   {code(current) && <small>{current.id}</small>}
                   {current.context && <small>· {current.context}</small>}
                 </div>

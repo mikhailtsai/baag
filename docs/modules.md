@@ -2,21 +2,26 @@
 
 [English graph and migration guide](model/refactoring.md) · [Русский](architecture.md#модули-baag) · [Backlog and agent setup](delivery/agents.md) · [Current installation](install.md) · [Current delivery](automatic-delivery.md)
 
-**Self-hosted architecture in 0.2.0.** The studio ships as a modular monolith in a single repository. A single container with persistent storage serves the UI and MCP, lets owners publish specifications and prepares a backlog. Operators can add runners on the same computer or on other machines. The module names describe ownership. They do not require five installations, databases or network APIs.
+**Self-hosted architecture in 0.2.0.** The studio ships as a modular monolith in a single repository. A single container with persistent storage serves the UI and MCP, lets owners publish specifications and prepares a backlog. Operators can add runners on the same computer or on other machines. Eight modules share the studio. Six coordinate product work and two provide access and operations. Each owns a specific set of decisions.
 
 ```mermaid
 flowchart TB
     P["baag-prototypes"] -.->|Draft feedback| S["baag-specs"]
     M["baag-monitoring"] -.->|Findings and proposals| S
     S -->|Approved release| O["baag-orchestrator"]
-    O <-->|Plan and status| T["baag-tasks"]
-    O <-->|Profiles and grants| A["baag-agents"]
-    O <-->|Requests and reports| R["baag-runners"]
+    O -->|Plan| T["baag-tasks"]
+    O -->|Eligibility| A["baag-agents"]
+    O -->|Capacity| R["baag-runners"]
+    O -->|Package check| D["baag-delivery"]
+    subgraph Platform
+        X["baag-access"]
+        Y["baag-operations"]
+    end
 ```
 
-Dashed connections mark future extensions. Arrows describe information flow. A release can be stored and reviewed even when execution is disabled.
+The solid arrows show requests and events from the [project map](model/refactoring.md#map). Read **Processes** for the order of steps and alternative outcomes. Dashed connections mark future extensions. A release can be stored and reviewed even when execution is disabled.
 
-## Five responsibilities
+## Eight responsibilities
 
 | Module | Decisions and data it owns |
 | --- | --- |
@@ -24,7 +29,12 @@ Dashed connections mark future extensions. Arrows describe information flow. A r
 | `baag-tasks` | Plan revisions, epics, stories, tasks, dependencies, acceptance criteria, review decisions, assignments, comments and evidence links. Validates task transitions and retains their history between attempts. |
 | `baag-agents` | Versioned execution profiles, including role, client, instructions, approved skills, eligible machines, operations and references to access grants. The MCP author and the execution agent are separate identities. |
 | `baag-runners` | The studio's machine registry and zero or more connected workers. Tracks verified capabilities, reservations, attempts and cleanup. Each attempt gets its own disposable workspace. |
-| `baag-orchestrator` | The release workflow. Proposes a plan, arranges independent review, selects agents, queues eligible work and requests capacity. Coordinates retries, publication and confirmation at the target. |
+| `baag-orchestrator` | Planning and coordination. Enforces the owner's limit, requests independent review, selects agents, queues eligible work and decides when to resume. |
+| `baag-delivery` | Package identity, target policy, installation, publication receipts, verification at the target and recovery. Determines what is actually live. |
+| `baag-access` | Project membership, sessions, scoped connections, consent and the authority to act. The owner alone can approve a release. |
+| `baag-operations` | Installation health, provider setup, usage limits, backup, restoration and operational alerts. |
+
+The distinction matters during recovery. Delivery determines whether a target refused a write or lost the reply. The orchestrator can retry a confirmed refusal once access is fixed. An unknown result requires reconciliation first.
 
 Each module changes its own records through explicit operations. The studio supplies shared project access, provider configuration, credential mediation, limits and audit. UI and MCP use the same authorization rules. A runner reports the result of an attempt. Only an independent decision against the required evidence can close a task.
 

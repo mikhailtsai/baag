@@ -60,13 +60,16 @@ function input(store: Store, p: Project, r: Run, j: Job): Input {
       removed: r.plan.removed.map((c) => c.title),
     }
   const scope = new Set(task.items)
-  const items = releaseGraph(p, r.plan.release).filter((n) => scope.has(n.id))
+  const graph = releaseGraph(p, r.plan.release)
+  const items = graph.filter((n) => scope.has(n.id))
+  const context = new Set(task.context)
   return {
     phase: 'design',
     ...(instructions ? { instructions } : {}),
     name: r.plan.name,
     area: task.area!,
     items,
+    ...(context.size ? { context: graph.filter((n) => context.has(n.id)) } : {}),
   }
 }
 const clarification = z

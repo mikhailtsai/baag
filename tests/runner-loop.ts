@@ -118,8 +118,8 @@ try {
   const { plan, runners } = state()
   assert.ok(plan)
   if (profile) {
-    assert.equal(plan.checks.length, selfHosted ? 116 : 39)
-    assert.equal(plan.tasks.length, selfHosted ? 14 : 12)
+    assert.equal(plan.checks.length, selfHosted ? 126 : 39)
+    assert.equal(plan.tasks.length, selfHosted ? 13 : 11)
   }
   if (selfHosted) {
     for (const r of runners) {

@@ -314,13 +314,14 @@ export async function deliveryBrowser(browser: Browser) {
       assert.equal(report.planReview.state, 'checked')
       assert.equal(report.planReview.covered, 360)
       assert.equal(report.planReview.checks, 19)
+      assert.ok(report.tasks.items.every((t: { contextCount?: number }) => !!t.contextCount))
       const priorMode = process.env.BAAG_PLANNING
       try {
         process.env.BAAG_PLANNING = 'preview'
         const limited = await client.callTool({ name: 'delivery', arguments: {} })
         const state = JSON.parse((limited.content as { text: string }[])[0].text)
         assert.equal(state.planReview.state, 'reviewUnavailable')
-        assert.equal(state.tasks.total, 12)
+        assert.equal(state.tasks.total, 11)
         process.env.BAAG_PLANNING = 'off'
         const offline = await client.callTool({ name: 'delivery', arguments: {} })
         const standby = JSON.parse((offline.content as { text: string }[])[0].text)

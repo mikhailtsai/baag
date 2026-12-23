@@ -72,23 +72,18 @@ export function Preview({ graph }: { graph: Graph }) {
 function useFrame() {
   const box = useRef<SVGSVGElement>(null)
   const bar = useRef<HTMLDivElement>(null)
-  const [frame, resize] = useState({ width: 1000, height: 650, top: 70, bottom: 70 })
+  const [frame, resize] = useState({ width: 1000, height: 650, bottom: 70 })
   useLayoutEffect(() => {
     const el = box.current!,
       footer = bar.current!
-    const toolbar = el.closest('.graphZone')?.querySelector<HTMLElement>('.tools')
     function measure() {
       const next = {
         width: el.clientWidth,
         height: el.clientHeight,
-        top: toolbar?.offsetHeight ?? 0,
         bottom: footer.offsetHeight,
       }
       resize((prev) =>
-        prev.width === next.width &&
-        prev.height === next.height &&
-        prev.top === next.top &&
-        prev.bottom === next.bottom
+        prev.width === next.width && prev.height === next.height && prev.bottom === next.bottom
           ? prev
           : next,
       )
@@ -96,14 +91,13 @@ function useFrame() {
     const observer = new ResizeObserver(measure)
     observer.observe(el)
     observer.observe(footer)
-    if (toolbar) observer.observe(toolbar)
     measure()
     return () => observer.disconnect()
   }, [])
-  const { width, height, top, bottom } = frame
+  const { width, height, bottom } = frame
   const w = Math.max(1, width - 24),
-    h = Math.max(1, height - top - bottom)
-  return { box, bar, w, h, width, height, cx: width / 2, cy: (height + top - bottom) / 2 }
+    h = Math.max(1, height - bottom)
+  return { box, bar, w, h, width, height, cx: width / 2, cy: h / 2 }
 }
 
 type Marker = { dot: Dot; x: number; y: number; r: number; lit: boolean; title?: string }
@@ -340,7 +334,16 @@ export function Atlas({
           )
         })}
         {plan.groups.map(({ area, x, y, labelY }, i) => {
-          const name = !area.root && area.name === 'Общие элементы' ? msg('Shared items') : area.name
+          const name = area.bucket
+            ? {
+                actor: msg('Participants'),
+                decision: msg('Project decisions'),
+                context: msg('Modules'),
+                other: msg('Unassigned items'),
+              }[area.bucket]
+            : !area.root && area.name === 'Общие элементы'
+              ? msg('Shared items')
+              : area.name
           const w = Math.min((plan.spacing - 16) * scale, 238),
             font = clamp(scale * 14, 10.5, 13)
           const shrink = Math.min(1, (plan.header * scale) / 32, w / 82)

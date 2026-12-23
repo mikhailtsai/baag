@@ -58,6 +58,7 @@ import { ReleaseProgress } from './progress.tsx'
 import { Library, largeGraph } from './library.tsx'
 import { RichText } from './text.tsx'
 import { GraphMap } from './map.tsx'
+import { MapReader, MapTabs, requestedLens, type Lens } from './explorer.tsx'
 import { Connections, SetupIntro } from './connections.tsx'
 import { Advisor, Settings } from './settings.tsx'
 
@@ -77,10 +78,12 @@ if (example && params.get('example') === 'baag') {
 const selectedItem = () => new URLSearchParams(location.hash.slice(1)).get('item')
 const tourRequested = () => new URLSearchParams(location.hash.slice(1)).get('view') === 'tour'
 const mapRequested = () => new URLSearchParams(location.hash.slice(1)).get('view') === 'map'
-function setRoute(id: string, map = false, replace = false, tour = false) {
+function setRoute(id: string, map = false, replace = false, tour = false, lens?: Lens) {
   const hash = new URLSearchParams()
   if (id) hash.set('item', id)
   if (map) hash.set('view', 'map')
+  // An item on the map without a lens has always linked to its full graph.
+  if (map && lens && !(id && lens === 'graph')) hash.set('lens', lens)
   if (tour) hash.set('view', 'tour')
   const url = new URL(location.href)
   url.hash = hash.toString()
@@ -186,6 +189,7 @@ function App() {
   const [side, setSide] = useState(false),
     [mobileInfo, info] = useState(false)
   const [focus, select] = useState(() => selectedItem() ?? 'refund')
+  const [mapLens, showLens] = useState<Lens | undefined>(requestedLens)
   const [filter, search] = useState('')
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('')
@@ -215,6 +219,7 @@ function App() {
   const graph = candidate?.graph ?? revision?.graph ?? []
   const before = releaseGraph(p, candidate?.base ?? revision?.base ?? branch?.base)
   const large = largeGraph(graph)
+  const lens = mapLens ?? (graph.some((n) => n.module) ? 'architecture' : 'graph')
   const current = graph.find((n) => n.id === focus)
   const issues = [
     ...validate(graph),
@@ -280,7 +285,14 @@ function App() {
     display('map')
     info(false)
     if (!large && !current) select(graph[0]?.id ?? '')
-    if ((large || mode === 'tour') && !version) setRoute(current?.id ?? '', true)
+    const overview =
+      current?.module ||
+      (!current && graph.some((n) => n.module)) ||
+      (current?.kind === 'decision' &&
+        current.links.some((l) => l.type === 'contains' && graph.some((n) => n.id === l.to && n.module)))
+    const view = overview ? 'architecture' : current && large ? 'graph' : mapLens
+    showLens(view)
+    if ((large || mode === 'tour') && !version) setRoute(current?.id ?? '', true, false, false, view)
   }
   function tourView() {
     display('tour')
@@ -295,6 +307,7 @@ function App() {
   }
   useEffect(() => {
     function follow() {
+      showLens(requestedLens() ?? (mapRequested() && selectedItem() ? 'graph' : undefined))
       const url = new URLSearchParams(location.search)
       if (
         (url.get('project') ?? '') !== (work?.p.id ?? '') ||
@@ -327,13 +340,14 @@ function App() {
   function pick(id: string) {
     select(id)
     info(!!id)
-    if (large && mode === 'map' && !version) setRoute(id, true, true)
+    if ((large || mapLens) && mode === 'map' && !version) setRoute(id, true, true, false, lens)
   }
   function view(id: string, pj = p, next?: Mode) {
     const cand = pj.candidates.some((c) => c.id === id)
     show('graph')
 
     locate(id)
+    showLens(undefined)
     search('')
     setVersion(0)
     info(false)
@@ -395,6 +409,7 @@ function App() {
       throw new Problem(msg('Version not found'))
     const route = restore ? selectedItem() : null
     const onMap = restore && mapRequested()
+    const routeLens = onMap ? requestedLens() : undefined
     const onTour = restore && tourRequested()
     setSide(false)
     const published = p.candidates.find((c) => c.id === key)
@@ -409,16 +424,18 @@ function App() {
       return
     }
     if (onMap && !route) {
+      showLens(routeLens)
       select('')
       display('map')
-      setRoute('', true, true)
+      setRoute('', true, true, false, routeLens)
     }
     if (route) {
       const snapshot = published?.graph ?? p.branches.find((b) => b.id === key)?.versions.at(-1)?.graph
       if (snapshot?.some((n) => n.id === route)) {
         select(route)
         display(onMap || !largeGraph(snapshot) ? 'map' : 'read')
-        setRoute(route, onMap, true)
+        showLens(routeLens ?? (onMap ? 'graph' : undefined))
+        setRoute(route, onMap, true, false, routeLens)
       } else setError(msg('Item not found in this version'))
     }
   }
@@ -563,7 +580,7 @@ function App() {
           if (mode === 'read') setRoute(n.id, false, true)
           else {
             info(true)
-            if (mode === 'map' && large) setRoute(n.id, true, true)
+            if (mode === 'map' && large) setRoute(n.id, true, true, false, lens)
           }
           toast(msg('Branch saved'))
         },
@@ -1079,6 +1096,16 @@ function App() {
                 <>
                   <div className={'graphZone ' + mode + (large ? ' large' : '')}>
                     <div className="tools">
+                      {mode === 'map' && graph.length > 0 && (
+                        <MapTabs
+                          value={lens}
+                          change={(key) => {
+                            showLens(key)
+                            search('')
+                            if (!version) setRoute(current?.id ?? '', true, true, false, key)
+                          }}
+                        />
+                      )}
                       <div className="search">
                         <Search />
                         <input
@@ -1144,6 +1171,14 @@ function App() {
                           </button>
                         )}
                       </Empty>
+                    ) : mode === 'map' && lens !== 'graph' ? (
+                      <MapReader
+                        key={locationKey + '-' + version}
+                        graph={graph}
+                        lens={lens}
+                        selected={current?.id}
+                        pick={pick}
+                      />
                     ) : mode === 'map' ? (
                       <GraphMap graph={graph} selected={current?.id} pick={pick} />
                     ) : (
@@ -1164,7 +1199,7 @@ function App() {
                   {current && (
                     <aside className={'inspector ' + (mobileInfo ? 'visible' : '')} key={current.id}>
                       <div className="spread">
-                        <Tag kind={current.kind} />
+                        <Tag kind={current.kind} module={!!current.module} />
                         <div className="flow">
                           {editable && (
                             <button
@@ -1235,7 +1270,7 @@ function App() {
                             <Row
                               key={i}
                               n={n}
-                              extra={'→ ' + relations[l.type]}
+                              extra={'→ ' + (l.label ?? relations[l.type])}
                               onClick={() => pick(n.id)}
                             />
                           ) : (

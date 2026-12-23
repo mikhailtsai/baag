@@ -16,6 +16,8 @@ Use **Implementation → Release backlog** to set the first three modes. Use **A
 
 ## Try it with a school exercise
 
+In new plans each domain owns its work items. Referenced project participants, decisions and module descriptions appear as **Read-only context**. They cannot qualify an agent for an area. Unassigned requirements stay visible in a separate brief. Previously accepted plans retain their original scope and fingerprint.
+
 1. Start the [studio](../install.md). Choose an English or Russian interface independently of the project's content language. Add a rule for retrying an exercise and specify the points before and after the retry as a concrete example.
 2. Set the backlog policy to manual, approve the specification and inspect the tasks. A local plan creates an area brief per product area, a build and a browser check. The brief includes the rules and examples in its area. The build depends on the briefs and the check depends on the exact output.
 3. Inspect coverage, explicit cases, removals and dependencies. Click **Accept reviewed tasks**. With zero runners, the work is ready and costs zero execution starts. A new plan revision resets acceptance. The previous revision remains in history.

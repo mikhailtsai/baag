@@ -13,7 +13,7 @@
       "id": "ARCH",
       "kind": "decision",
       "title": "BAAG · From a specification to a running product",
-      "text": "The owner describes the product and decides how far this release may go. One self-hosted studio keeps the project, serves the web interface and accepts MCP connections. The studio can build a backlog before any machines connect.\n\n1. [baag-specs](#item=baag-specs) records the exact version the owner approved.\n2. [baag-orchestrator](#item=baag-orchestrator) compares the release with the running product and proposes work.\n3. [baag-tasks](#item=baag-tasks) records readiness, assignments and independent acceptance.\n4. [baag-agents](#item=baag-agents) determines who may do the work.\n5. [baag-runners](#item=baag-runners) determines where that work can run safely.\n\n### Try a change\n\n[Developer has no machine](#item=BX07) · [A legacy runner reconnects](#item=AX2) · [A merge request arrives](#item=BX10)\n\n[Project access](#item=B1) and [operations](#item=B9) serve all five modules. [Prototypes and monitoring](#item=ARCH-FUTURE) are future extensions.\n\n### Deploy and operate\n\n[Register machines](#item=SH02) · [Publish a checked build](#item=AD03) · [Recover a failed deployment](#item=AT05) · [Preserve application data](#item=PT05)",
+      "text": "Start with a release. The owner decides which work may follow, up to a specific target. Take the [release path](#item=AX3) to see where the cycle can stop.\n\n### Product\n- [Specifications](#item=baag-specs) owns the version the owner approved.\n- [Orchestration](#item=baag-orchestrator) coordinates work within the approved limit.\n- [Tasks](#item=baag-tasks) records readiness, assignments and independent acceptance.\n- [Agents](#item=baag-agents) determines who is eligible.\n- [Runners](#item=baag-runners) determines where an isolated attempt can run.\n- [Delivery](#item=baag-delivery) checks what reached users.\n\n### Platform\n[Projects and access](#item=baag-access) controls identities and authority. [Operations](#item=baag-operations) maintains the installation. These responsibilities live in the same studio.\n\n### Try a change\n[Missing machine](#item=BX07) · [Reconnect a legacy runner](#item=AX2) · [A merge request arrives](#item=BX10) · [A deployment is denied](#item=AT05) · [Recover application data](#item=PT05)\n\n[Prototypes and monitoring](#item=ARCH-FUTURE) remain future work.",
       "links": [
         {
           "type": "contains",
@@ -82,6 +82,30 @@
         {
           "type": "ref",
           "to": "PT05"
+        },
+        {
+          "type": "contains",
+          "to": "baag-delivery"
+        },
+        {
+          "type": "contains",
+          "to": "baag-access"
+        },
+        {
+          "type": "contains",
+          "to": "baag-operations"
+        },
+        {
+          "type": "ref",
+          "to": "AX3"
+        },
+        {
+          "type": "explains",
+          "to": "AG3"
+        },
+        {
+          "type": "explains",
+          "to": "AG4"
         }
       ],
       "context": "Project-wide",
@@ -90,7 +114,7 @@
     {
       "id": "baag-specs",
       "kind": "context",
-      "title": "baag-specs",
+      "title": "Specifications",
       "text": "What did the owner approve? A release is an immutable snapshot of the [product model](#item=B2). Authors [prepare changes](#item=B3) and [check the proposal](#item=B4). The [release process](#item=B5) commits the [personal decision](#item=W10) and its delivery event together. [Replaying an event](#item=AC19) never requires a second approval.",
       "links": [
         {
@@ -132,15 +156,24 @@
         {
           "type": "ref",
           "to": "AC19"
+        },
+        {
+          "type": "uses",
+          "to": "baag-orchestrator",
+          "label": "Release"
         }
       ],
       "context": "Project-wide",
-      "source": "docs/model/refactoring.md#map"
+      "source": "docs/model/refactoring.md#map",
+      "module": {
+        "summary": "What was approved?",
+        "layer": "product"
+      }
     },
     {
       "id": "baag-tasks",
       "kind": "context",
-      "title": "baag-tasks",
+      "title": "Tasks",
       "text": "Which obligations are still open? The [backlog](#item=B10) owns plan revisions, task contracts, assignments and evidence. [Readiness](#item=S59) describes the quality of a task. Only a [separate acceptance decision](#item=S60) closes it. [Inspect a merge request](#item=BX10).",
       "links": [
         {
@@ -189,12 +222,16 @@
         }
       ],
       "context": "Project-wide",
-      "source": "docs/model/refactoring.md#map"
+      "source": "docs/model/refactoring.md#map",
+      "module": {
+        "summary": "What work is accepted?",
+        "layer": "product"
+      }
     },
     {
       "id": "baag-agents",
       "kind": "context",
-      "title": "baag-agents",
+      "title": "Agents",
       "text": "Who may perform a task? The [owner defines an execution profile](#item=W29) with a client, instructions, skills and permitted operations. [Selection](#item=S62) checks the exact version and eligible recipients. An author connected over MCP has a separate identity. [Try revoking a profile](#item=BX06).",
       "links": [
         {
@@ -235,12 +272,16 @@
         }
       ],
       "context": "Project-wide",
-      "source": "docs/model/refactoring.md#map"
+      "source": "docs/model/refactoring.md#map",
+      "module": {
+        "summary": "Who can do the work?",
+        "layer": "product"
+      }
     },
     {
       "id": "baag-runners",
       "kind": "context",
-      "title": "baag-runners",
+      "title": "Runners",
       "text": "Where can the task run? [Registration](#item=W15) identifies a machine. [Coverage](#item=S32) reports missing capabilities. A [reservation](#item=S33) holds resources for a single [attempt](#item=W17) in a clean workspace. Release depends on confirmed cleanup. [Try an interrupted cleanup](#item=BX08).",
       "links": [
         {
@@ -289,21 +330,21 @@
         }
       ],
       "context": "Project-wide",
-      "source": "docs/model/refactoring.md#map"
+      "source": "docs/model/refactoring.md#map",
+      "module": {
+        "summary": "Where can it run?",
+        "layer": "product"
+      }
     },
     {
       "id": "baag-orchestrator",
       "kind": "context",
-      "title": "baag-orchestrator",
-      "text": "What can happen next? [Planning](#item=B6) compares the approved goal with observed conditions and requests independent review. The orchestrator [selects a profile](#item=W30), requests capacity and tracks blockers. [Delivery](#item=B8) needs [independent evidence at the target](#item=S41). [Try an offline machine](#item=BX07).",
+      "title": "Orchestration",
+      "text": "The [planner](#item=B6) compares the approved goal with the observed product. After independent review the orchestrator [assigns a profile](#item=S62) and requests capacity. The [delivery module](#item=baag-delivery) checks the target. Try an [offline machine](#item=BX07).",
       "links": [
         {
           "type": "contains",
           "to": "B6"
-        },
-        {
-          "type": "contains",
-          "to": "B8"
         },
         {
           "type": "uses",
@@ -360,10 +401,34 @@
         {
           "type": "ref",
           "to": "S41"
+        },
+        {
+          "type": "uses",
+          "to": "baag-tasks",
+          "label": "Plan"
+        },
+        {
+          "type": "uses",
+          "to": "baag-agents",
+          "label": "Eligibility"
+        },
+        {
+          "type": "uses",
+          "to": "baag-runners",
+          "label": "Capacity"
+        },
+        {
+          "type": "uses",
+          "to": "baag-delivery",
+          "label": "Package check"
         }
       ],
       "context": "Project-wide",
-      "source": "docs/model/refactoring.md#map"
+      "source": "docs/model/refactoring.md#map",
+      "module": {
+        "summary": "What happens next?",
+        "layer": "product"
+      }
     },
     {
       "id": "ARCH-FUTURE",
@@ -2443,7 +2508,8 @@
         },
         {
           "type": "next",
-          "to": "S32"
+          "to": "S32",
+          "label": "Check capacity for the assignment"
         }
       ],
       "context": "Delivery mandate",
@@ -2859,15 +2925,18 @@
         },
         {
           "type": "next",
-          "to": "S32"
+          "to": "S32",
+          "label": "Request an estimate"
         },
         {
           "type": "next",
-          "to": "S26"
+          "to": "S26",
+          "label": "Revise the plan"
         },
         {
           "type": "next",
-          "to": "W14"
+          "to": "W14",
+          "label": "Escalate a blocker"
         },
         {
           "type": "applies",
@@ -2879,7 +2948,8 @@
         },
         {
           "type": "next",
-          "to": "S59"
+          "to": "S59",
+          "label": "Review passes"
         }
       ],
       "context": "Delivery mandate",
@@ -3394,15 +3464,18 @@
         },
         {
           "type": "next",
-          "to": "S27"
+          "to": "S27",
+          "label": "Return the estimate"
         },
         {
           "type": "next",
-          "to": "S33"
+          "to": "S33",
+          "label": "Eligible dispatch"
         },
         {
           "type": "next",
-          "to": "W25"
+          "to": "W25",
+          "label": "Capacity unavailable"
         },
         {
           "type": "reads",
@@ -3884,7 +3957,7 @@
       "id": "AG1",
       "kind": "rule",
       "title": "Keep map grouping separate from planning",
-      "text": "A project-level context can contain one or more areas. Group them only through explicit containment. Keep ungrouped areas visible. If membership is ambiguous, show the original areas. Switching views must preserve every item, edge, selection and version. The map cannot change the work plan. Moving a requirement to another domain can affect a subsequent plan.",
+      "text": "Use the title for people and the immutable identifier for references. An explicit project context contains its domains. Distinguish product modules and platform modules from ungrouped domains, participants and project decisions. If a domain has multiple parents, keep the flat domain view. Architecture, processes, participants, data, dependencies and the full graph read the same snapshot. Preserve the selection and every typed link across views. Viewing a map never changes assignments or launches work.",
       "links": [
         {
           "type": "ref",
@@ -6098,11 +6171,997 @@
       ],
       "context": "Installation and transfer",
       "source": "docs/model/refactoring.md#operations"
+    },
+    {
+      "id": "baag-delivery",
+      "kind": "context",
+      "title": "Delivery",
+      "text": "Combine the [accepted results](#item=S60) into a package, verify it, publish only within the agreed scope, then [observe the actual version](#item=S41). After a lost reply [reconcile](#item=S42) before retrying. A task receipt cannot prove availability.",
+      "links": [
+        {
+          "type": "contains",
+          "to": "B8"
+        },
+        {
+          "type": "uses",
+          "to": "W18"
+        },
+        {
+          "type": "uses",
+          "to": "W19"
+        },
+        {
+          "type": "uses",
+          "to": "W20"
+        },
+        {
+          "type": "uses",
+          "to": "S60"
+        },
+        {
+          "type": "uses",
+          "to": "S41"
+        },
+        {
+          "type": "uses",
+          "to": "S42"
+        },
+        {
+          "type": "uses",
+          "to": "O20"
+        },
+        {
+          "type": "uses",
+          "to": "O21"
+        },
+        {
+          "type": "uses",
+          "to": "O22"
+        },
+        {
+          "type": "uses",
+          "to": "X9"
+        },
+        {
+          "type": "uses",
+          "to": "X10"
+        },
+        {
+          "type": "uses",
+          "to": "AT05"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#map",
+      "module": {
+        "summary": "What is live?",
+        "layer": "product"
+      }
+    },
+    {
+      "id": "baag-access",
+      "kind": "context",
+      "title": "Projects and access",
+      "text": "Authenticate clients, manage [project membership](#item=O2) and require a [personal decision](#item=X2) for a release. [An operation grant](#item=X8) is specific to its purpose. Revoke unsafe access and contain a compromise without erasing evidence.",
+      "links": [
+        {
+          "type": "contains",
+          "to": "B1"
+        },
+        {
+          "type": "uses",
+          "to": "O1"
+        },
+        {
+          "type": "uses",
+          "to": "O2"
+        },
+        {
+          "type": "uses",
+          "to": "O3"
+        },
+        {
+          "type": "uses",
+          "to": "O4"
+        },
+        {
+          "type": "uses",
+          "to": "O23"
+        },
+        {
+          "type": "uses",
+          "to": "O29"
+        },
+        {
+          "type": "uses",
+          "to": "W1"
+        },
+        {
+          "type": "uses",
+          "to": "W2"
+        },
+        {
+          "type": "uses",
+          "to": "W27"
+        },
+        {
+          "type": "uses",
+          "to": "X1"
+        },
+        {
+          "type": "uses",
+          "to": "X2"
+        },
+        {
+          "type": "uses",
+          "to": "X8"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#map",
+      "module": {
+        "summary": "Who may act?",
+        "layer": "platform"
+      }
+    },
+    {
+      "id": "baag-operations",
+      "kind": "context",
+      "title": "Operations",
+      "text": "Install, update, transfer and [restore a studio](#item=W23). Keep local limits, notifications and [availability](#item=PS06) visible. A self-hosted installation works independently of any future cloud subscription or billing flows.",
+      "links": [
+        {
+          "type": "contains",
+          "to": "B9"
+        },
+        {
+          "type": "uses",
+          "to": "W21"
+        },
+        {
+          "type": "uses",
+          "to": "W22"
+        },
+        {
+          "type": "uses",
+          "to": "W23"
+        },
+        {
+          "type": "uses",
+          "to": "W25"
+        },
+        {
+          "type": "uses",
+          "to": "W26"
+        },
+        {
+          "type": "uses",
+          "to": "SH01"
+        },
+        {
+          "type": "uses",
+          "to": "PS06"
+        },
+        {
+          "type": "uses",
+          "to": "LP08"
+        },
+        {
+          "type": "uses",
+          "to": "LP09"
+        },
+        {
+          "type": "uses",
+          "to": "LP10"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#map",
+      "module": {
+        "summary": "How do we keep it running?",
+        "layer": "platform"
+      }
+    },
+    {
+      "id": "H2",
+      "kind": "actor",
+      "title": "Editor",
+      "text": "A person prepares changes and checks. Cannot change access, machine assignments or the current release.",
+      "links": [
+        {
+          "type": "acts",
+          "to": "S1"
+        },
+        {
+          "type": "acts",
+          "to": "S5"
+        },
+        {
+          "type": "acts",
+          "to": "S7"
+        },
+        {
+          "type": "acts",
+          "to": "S9"
+        },
+        {
+          "type": "acts",
+          "to": "S10"
+        },
+        {
+          "type": "acts",
+          "to": "S11"
+        },
+        {
+          "type": "acts",
+          "to": "S13"
+        },
+        {
+          "type": "acts",
+          "to": "S14"
+        },
+        {
+          "type": "acts",
+          "to": "S15"
+        },
+        {
+          "type": "acts",
+          "to": "S22"
+        },
+        {
+          "type": "acts",
+          "to": "S23"
+        },
+        {
+          "type": "acts",
+          "to": "S53"
+        },
+        {
+          "type": "observes",
+          "to": "AC02"
+        },
+        {
+          "type": "observes",
+          "to": "AC03"
+        },
+        {
+          "type": "observes",
+          "to": "AC04"
+        },
+        {
+          "type": "observes",
+          "to": "AC05"
+        },
+        {
+          "type": "observes",
+          "to": "AC06"
+        },
+        {
+          "type": "observes",
+          "to": "AC08"
+        },
+        {
+          "type": "observes",
+          "to": "AC09"
+        },
+        {
+          "type": "observes",
+          "to": "AC12"
+        },
+        {
+          "type": "observes",
+          "to": "AC18"
+        },
+        {
+          "type": "observes",
+          "to": "AC54"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#map"
+    },
+    {
+      "id": "H3",
+      "kind": "actor",
+      "title": "Viewer",
+      "text": "A person reads available versions and safe summaries without editing.",
+      "links": [
+        {
+          "type": "acts",
+          "to": "S1"
+        },
+        {
+          "type": "acts",
+          "to": "S5"
+        },
+        {
+          "type": "acts",
+          "to": "S11"
+        },
+        {
+          "type": "acts",
+          "to": "S22"
+        },
+        {
+          "type": "acts",
+          "to": "S53"
+        },
+        {
+          "type": "observes",
+          "to": "AC18"
+        },
+        {
+          "type": "observes",
+          "to": "AC55"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#map"
+    },
+    {
+      "id": "H4",
+      "kind": "actor",
+      "title": "Authoring agent",
+      "text": "A delegated client, including an embedded assistant. Its user, connection and operation scope limit what it can prepare. It cannot approve decisions.",
+      "links": [
+        {
+          "type": "acts",
+          "to": "S5"
+        },
+        {
+          "type": "acts",
+          "to": "S7"
+        },
+        {
+          "type": "acts",
+          "to": "S9"
+        },
+        {
+          "type": "acts",
+          "to": "S10"
+        },
+        {
+          "type": "acts",
+          "to": "S11"
+        },
+        {
+          "type": "acts",
+          "to": "S12"
+        },
+        {
+          "type": "acts",
+          "to": "S13"
+        },
+        {
+          "type": "acts",
+          "to": "S15"
+        },
+        {
+          "type": "acts",
+          "to": "S22"
+        },
+        {
+          "type": "acts",
+          "to": "S23"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#map"
+    },
+    {
+      "id": "H7",
+      "kind": "actor",
+      "title": "Planner",
+      "text": "Works from authorized inputs and returns a proposed plan, findings and assumptions. Cannot approve its own plan.",
+      "links": [
+        {
+          "type": "acts",
+          "to": "S26"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#map"
+    },
+    {
+      "id": "H9",
+      "kind": "actor",
+      "title": "Task runner",
+      "text": "Executes an isolated attempt with assigned inputs. Cannot grant itself production access.",
+      "links": [
+        {
+          "type": "acts",
+          "to": "S30"
+        },
+        {
+          "type": "acts",
+          "to": "S34"
+        },
+        {
+          "type": "acts",
+          "to": "S35"
+        },
+        {
+          "type": "acts",
+          "to": "S36"
+        },
+        {
+          "type": "acts",
+          "to": "S37"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#map"
+    },
+    {
+      "id": "H10",
+      "kind": "actor",
+      "title": "Publisher",
+      "text": "Performs a fixed operation on an authorized target. Cannot accept its own result.",
+      "links": [
+        {
+          "type": "acts",
+          "to": "S30"
+        },
+        {
+          "type": "acts",
+          "to": "S34"
+        },
+        {
+          "type": "acts",
+          "to": "S35"
+        },
+        {
+          "type": "acts",
+          "to": "S36"
+        },
+        {
+          "type": "acts",
+          "to": "S40"
+        },
+        {
+          "type": "acts",
+          "to": "S43"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#map"
+    },
+    {
+      "id": "H11",
+      "kind": "actor",
+      "title": "Installation operator",
+      "text": "Maintains the host, storage and installation. This does not confer project ownership.",
+      "links": [
+        {
+          "type": "acts",
+          "to": "S30"
+        },
+        {
+          "type": "acts",
+          "to": "S44"
+        },
+        {
+          "type": "acts",
+          "to": "S45"
+        },
+        {
+          "type": "acts",
+          "to": "S48"
+        },
+        {
+          "type": "acts",
+          "to": "S49"
+        },
+        {
+          "type": "acts",
+          "to": "S53"
+        },
+        {
+          "type": "acts",
+          "to": "S57"
+        },
+        {
+          "type": "observes",
+          "to": "AC24"
+        },
+        {
+          "type": "observes",
+          "to": "AC29"
+        },
+        {
+          "type": "observes",
+          "to": "AC42"
+        },
+        {
+          "type": "observes",
+          "to": "AC46"
+        },
+        {
+          "type": "observes",
+          "to": "AC47"
+        },
+        {
+          "type": "observes",
+          "to": "AC48"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#map"
+    },
+    {
+      "id": "H12",
+      "kind": "actor",
+      "title": "Access broker",
+      "text": "Verifies an assignment, then performs an authorized operation or grants temporary access. Withholds long-lived secrets from the task.",
+      "links": [
+        {
+          "type": "acts",
+          "to": "S35"
+        },
+        {
+          "type": "acts",
+          "to": "S40"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#map"
+    },
+    {
+      "id": "H13",
+      "kind": "actor",
+      "title": "Billing system",
+      "text": "Confirms subscription and usage outside the studio. Grants no project roles.",
+      "links": [
+        {
+          "type": "acts",
+          "to": "S50"
+        },
+        {
+          "type": "acts",
+          "to": "S51"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#map"
+    },
+    {
+      "id": "H14",
+      "kind": "actor",
+      "title": "Target system",
+      "text": "Maintains the installed state, executes authorized operations and provides observations.",
+      "links": [
+        {
+          "type": "acts",
+          "to": "S40"
+        },
+        {
+          "type": "acts",
+          "to": "S41"
+        },
+        {
+          "type": "acts",
+          "to": "S42"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#map"
+    },
+    {
+      "id": "H15",
+      "kind": "actor",
+      "title": "Identity provider",
+      "text": "Confirms identity or a credential. Cannot assign a project role or approve a release.",
+      "links": [
+        {
+          "type": "acts",
+          "to": "S1"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#map"
+    },
+    {
+      "id": "H16",
+      "kind": "actor",
+      "title": "Model provider",
+      "text": "Processes permitted inputs within the agreed limits. Cannot decide on behalf of the owner.",
+      "links": [
+        {
+          "type": "acts",
+          "to": "S12"
+        }
+      ],
+      "context": "Project-wide",
+      "source": "docs/model/refactoring.md#map"
+    },
+    {
+      "id": "AG3",
+      "kind": "rule",
+      "title": "Follow authored transitions",
+      "text": "An example may describe a specific sequence of steps for each outcome. Every named step must be linked by the example. Follow a next link directly or to a process containing the specified next step. Never derive the next step from item order. Check both directions of a dependency and distinguish references from requirements. Scenario routes show intended behavior without executing it.",
+      "links": [
+        {
+          "type": "uses",
+          "to": "AG1"
+        },
+        {
+          "type": "ref",
+          "to": "S32"
+        },
+        {
+          "type": "ref",
+          "to": "S62"
+        }
+      ],
+      "context": "Meaning and versions",
+      "source": "docs/model/refactoring.md#map"
+    },
+    {
+      "id": "AX3",
+      "kind": "example",
+      "title": "From approval to a verified release",
+      "text": "A school adds an exercise. Follow one reviewed task under different mandates and failure conditions.",
+      "links": [
+        {
+          "type": "tests",
+          "to": "AG3"
+        },
+        {
+          "type": "uses",
+          "to": "S19",
+          "label": "Owner chooses the scope"
+        },
+        {
+          "type": "uses",
+          "to": "S20",
+          "label": "Check authority and approval"
+        },
+        {
+          "type": "uses",
+          "to": "S21",
+          "label": "Commit the release"
+        },
+        {
+          "type": "uses",
+          "to": "S24",
+          "label": "Check the release mandate"
+        },
+        {
+          "type": "uses",
+          "to": "S25",
+          "label": "Compare the goal with the running version"
+        },
+        {
+          "type": "uses",
+          "to": "S26",
+          "label": "Create tasks in new"
+        },
+        {
+          "type": "uses",
+          "to": "S27",
+          "label": "Review the plan independently"
+        },
+        {
+          "type": "uses",
+          "to": "S59",
+          "label": "Record readiness for this revision"
+        },
+        {
+          "type": "uses",
+          "to": "S62",
+          "label": "Assign Developer"
+        },
+        {
+          "type": "uses",
+          "to": "S32",
+          "label": "Check machine availability"
+        },
+        {
+          "type": "uses",
+          "to": "S33",
+          "label": "Reserve an eligible machine"
+        },
+        {
+          "type": "uses",
+          "to": "S34",
+          "label": "Start clean"
+        },
+        {
+          "type": "uses",
+          "to": "S35",
+          "label": "Check the operation grant"
+        },
+        {
+          "type": "uses",
+          "to": "S36",
+          "label": "Report evidence and clean up"
+        },
+        {
+          "type": "uses",
+          "to": "S60",
+          "label": "Accept the exact task result"
+        },
+        {
+          "type": "uses",
+          "to": "S28",
+          "label": "Review remaining work"
+        },
+        {
+          "type": "uses",
+          "to": "S37",
+          "label": "Assemble the package"
+        },
+        {
+          "type": "uses",
+          "to": "S38",
+          "label": "Verify the package"
+        },
+        {
+          "type": "uses",
+          "to": "S39",
+          "label": "Check the target and authority"
+        },
+        {
+          "type": "uses",
+          "to": "S40",
+          "label": "Request publication"
+        },
+        {
+          "type": "uses",
+          "to": "S41",
+          "label": "Observe the live version"
+        },
+        {
+          "type": "uses",
+          "to": "S42",
+          "label": "Reconcile the target version"
+        },
+        {
+          "type": "ref",
+          "to": "XA1"
+        },
+        {
+          "type": "ref",
+          "to": "XA3"
+        },
+        {
+          "type": "ref",
+          "to": "BX07"
+        },
+        {
+          "type": "ref",
+          "to": "AT05"
+        }
+      ],
+      "context": "Meaning and versions",
+      "source": "docs/model/refactoring.md#map",
+      "choices": [
+        {
+          "label": "Deliver and verify the target",
+          "outcome": "The target independently confirms the expected version. Students can open the exercise.",
+          "source": "AG3",
+          "path": [
+            "S19",
+            "S20",
+            "S21",
+            "S24",
+            "S25",
+            "S26",
+            "S27",
+            "S59",
+            "S62",
+            "S32",
+            "S33",
+            "S34",
+            "S35",
+            "S36",
+            "S60",
+            "S28",
+            "S37",
+            "S38",
+            "S39",
+            "S40",
+            "S41"
+          ]
+        },
+        {
+          "label": "Save the specification only",
+          "outcome": "The approved release is saved. The cycle stops before planning and no runner starts.",
+          "source": "AG3",
+          "path": [
+            "S19",
+            "S20",
+            "S21",
+            "S24"
+          ]
+        },
+        {
+          "label": "Wait for plan acceptance",
+          "outcome": "The tasks remain new until the owner accepts the reviewed plan. No machine is reserved.",
+          "source": "AG3",
+          "path": [
+            "S19",
+            "S20",
+            "S21",
+            "S24",
+            "S25",
+            "S26",
+            "S27"
+          ]
+        },
+        {
+          "label": "Developer has no available machine",
+          "outcome": "Keep the assignment. Wait for an eligible machine and check it again before reserving resources. No attempt has started.",
+          "source": "AG3",
+          "path": [
+            "S19",
+            "S20",
+            "S21",
+            "S24",
+            "S25",
+            "S26",
+            "S27",
+            "S59",
+            "S62",
+            "S32"
+          ]
+        },
+        {
+          "label": "Verify without publishing",
+          "outcome": "The build passed. The agreed scope ends here and production is unchanged.",
+          "source": "AG3",
+          "path": [
+            "S19",
+            "S20",
+            "S21",
+            "S24",
+            "S25",
+            "S26",
+            "S27",
+            "S59",
+            "S62",
+            "S32",
+            "S33",
+            "S34",
+            "S35",
+            "S36",
+            "S60",
+            "S28",
+            "S37",
+            "S38"
+          ]
+        },
+        {
+          "label": "GitLab denies publication",
+          "outcome": "Repair the missing write permission and retry delivery of the same verified package. Do not rebuild.",
+          "source": "AG3",
+          "path": [
+            "S19",
+            "S20",
+            "S21",
+            "S24",
+            "S25",
+            "S26",
+            "S27",
+            "S59",
+            "S62",
+            "S32",
+            "S33",
+            "S34",
+            "S35",
+            "S36",
+            "S60",
+            "S28",
+            "S37",
+            "S38",
+            "S39",
+            "S40"
+          ]
+        },
+        {
+          "label": "GitLab loses the reply after a write",
+          "outcome": "Read the actual remote version. A matching package can proceed to observation without a second write.",
+          "source": "AG3",
+          "path": [
+            "S19",
+            "S20",
+            "S21",
+            "S24",
+            "S25",
+            "S26",
+            "S27",
+            "S59",
+            "S62",
+            "S32",
+            "S33",
+            "S34",
+            "S35",
+            "S36",
+            "S60",
+            "S28",
+            "S37",
+            "S38",
+            "S39",
+            "S40",
+            "S42"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "AG4",
+      "kind": "rule",
+      "title": "Separate shared context from assigned work",
+      "text": "In a domain plan, participants, project decisions and module headings are background for related briefs. They create no independent task and cannot satisfy an agent area restriction. An unassigned requirement stays visible. Keep previously frozen plans and evidence bound to their original inputs.",
+      "links": [
+        {
+          "type": "ref",
+          "to": "BG01"
+        },
+        {
+          "type": "ref",
+          "to": "O14"
+        },
+        {
+          "type": "ref",
+          "to": "AG1"
+        }
+      ],
+      "context": "Readiness and acceptance",
+      "source": "docs/model/refactoring.md#tasks"
+    },
+    {
+      "id": "AX4",
+      "kind": "example",
+      "title": "Plan work across module boundaries",
+      "text": "The project contains domains, a shared actor and a project decision.",
+      "links": [
+        {
+          "type": "tests",
+          "to": "AG4"
+        }
+      ],
+      "context": "Readiness and acceptance",
+      "source": "docs/model/refactoring.md#tasks",
+      "choices": [
+        {
+          "label": "Read the shared actor",
+          "outcome": "Include it as reference for related domains without creating a separate brief.",
+          "source": "AG4"
+        },
+        {
+          "label": "Restrict a specialist to an unrelated domain",
+          "outcome": "Reading the same actor grants no rights to handle the other domain.",
+          "source": "AG4"
+        },
+        {
+          "label": "Leave a requirement unassigned",
+          "outcome": "Retain it as unassigned work in the plan.",
+          "source": "AG4"
+        }
+      ]
     }
   ],
   "presentation": {
-    "overview": "Approve the Spanish school’s new exercise once. Choose how far BAAG may go after that decision. The self-hosted studio can keep just the specification, prepare a backlog, verify a build or deliver it to a selected address.",
+    "overview": "Follow a school exercise from a signed decision to a version students can use. The map separates responsibility from process order and keeps every link available. The owner chooses whether to save only, prepare tasks, verify a build or publish to one destination.",
     "topics": [
+      {
+        "title": "Read one product from six perspectives",
+        "outcome": "Eight modules cover eleven domains. Follow named transfers, inspect people and records, or trace a possible change to its dependants. Shared participants and decisions provide context for related work.",
+        "example": "Choose the missing machine path. Developer stays assigned while the runner waits. Compare it with a GitLab denial after the build has already passed.",
+        "items": [
+          "ARCH",
+          "baag-access",
+          "baag-operations",
+          "baag-delivery",
+          "AG1",
+          "AG3",
+          "AX3",
+          "AG4",
+          "AX4"
+        ],
+        "stage": "available"
+      },
       {
         "title": "Approve a release without starting a job",
         "outcome": "An owner approves one revision. Planning can proceed without machines. Execution needs its own mandate.",

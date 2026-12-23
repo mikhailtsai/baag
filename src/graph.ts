@@ -62,7 +62,11 @@ export const id = z
 export const uid = () => crypto.randomUUID()
 export const title = z.string().trim().min(1, 'Укажите название').max(160)
 export const edge = z
-  .object({ type: z.enum(Object.keys(relations) as [Relation, ...Relation[]]), to: id })
+  .object({
+    type: z.enum(Object.keys(relations) as [Relation, ...Relation[]]),
+    to: id,
+    label: title.optional(),
+  })
   .strict()
 export const band = z
   .object({
@@ -95,9 +99,22 @@ export const nodeSchema = z
     links: z.array(edge).max(150),
     context: z.string().max(80).default(''),
     source: z.string().max(800).default(''),
+    module: z
+      .object({ layer: z.enum(['product', 'platform']), summary: title })
+      .strict()
+      .optional(),
     table: tableSchema.optional(),
     choices: z
-      .array(z.object({ label: title, outcome: z.string().trim().min(1).max(800), source: id }).strict())
+      .array(
+        z
+          .object({
+            label: title,
+            outcome: z.string().trim().min(1).max(800),
+            source: id,
+            path: z.array(id).min(1).max(80).optional(),
+          })
+          .strict(),
+      )
       .min(2)
       .max(8)
       .optional(),
@@ -114,6 +131,21 @@ export type Band = z.infer<typeof band>
 export type Edge = z.infer<typeof edge>
 export type Issue = { id?: string; other?: string; message: string }
 export type Graph = Item[]
+
+// A process target permits a named member step. Never select the first step
+// implicitly, or treat references and array order as transitions.
+export function successors(index: Map<string, Item>, step: Item) {
+  const ids = new Set<string>()
+  for (const edge of step.links) {
+    if (edge.type !== 'next') continue
+    const target = index.get(edge.to)
+    if (target?.kind === 'step') ids.add(target.id)
+    if (target?.kind === 'process')
+      for (const l of target.links)
+        if (l.type === 'contains' && index.get(l.to)?.kind === 'step') ids.add(l.to)
+  }
+  return ids
+}
 export class Problem extends Error {
   status: number
   constructor(message: string, status = 400) {
@@ -333,13 +365,34 @@ export function validate(g: Graph): Issue[] {
   )
   for (const n of g) {
     const issue = (message: string, other?: string) => issues.push({ id: n.id, message, other })
+    if (
+      n.module &&
+      (n.kind !== 'context' ||
+        !n.links.some((l) => l.type === 'contains' && index.get(l.to)?.kind === 'domain') ||
+        g.some((d) => d.kind === 'domain' && d.links.some((l) => l.type === 'contains' && l.to === n.id)))
+    )
+      issue('A module must be a project context containing at least one domain')
     if (n.choices) {
       if (n.kind !== 'example') issue('Действия сценария доступны только для примера')
       if (new Set(n.choices.map((c) => c.label)).size !== n.choices.length)
         issue('Повторяется действие сценария')
-      for (const c of n.choices)
+      for (const c of n.choices) {
         if (!index.has(c.source) || !n.links.some((l) => l.type === 'tests' && l.to === c.source))
           issue('Свяжите действие сценария с проверяемым правилом или шагом', c.source)
+        let prev: Item | undefined
+        for (const id of c.path ?? []) {
+          const step = index.get(id)
+          if (step?.kind !== 'step' || !n.links.some((l) => l.type === 'uses' && l.to === id)) {
+            issue('A scenario path needs a Uses link to each step', id)
+            break
+          }
+          if (prev && !successors(index, prev).has(id)) {
+            issue('Missing process transition · ' + prev.id + ' → ' + id, id)
+            break
+          }
+          prev = step
+        }
+      }
     }
     if (!n.text.trim()) issue('Описание не заполнено')
     if (n.kind === 'term') {

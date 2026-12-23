@@ -1566,6 +1566,11 @@ function Order({
                           : title(cap.status)}
                 </small>
               </summary>
+              {!!t.context?.length && (
+                <p>
+                  {msg('Read-only context')} · {t.context.join(', ')}
+                </p>
+              )}
               {t.requires.length > 0 && (
                 <p>
                   {msg('Depends on')} ·{' '}

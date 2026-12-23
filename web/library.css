@@ -440,6 +440,32 @@
 .mapPreview:hover {
   border-color: #acb6f7;
 }
+.transferPreview {
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 560;
+  overflow-wrap: anywhere;
+}
+.transferPreview > span {
+  display: grid;
+  grid-template-columns: 1fr 0.9fr 1fr;
+  align-items: center;
+  background: white;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  gap: 4px;
+}
+.transferPreview small {
+  font-size: 10px;
+  color: var(--blue);
+}
+.mapPreview .transferPreview svg {
+  width: 15px;
+  display: block;
+  margin: 0 auto;
+}
 .mapPreview svg {
   width: 100%;
   height: auto;

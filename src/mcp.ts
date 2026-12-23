@@ -207,6 +207,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
               requires: t.requires,
               count: t.items.length,
               items: t.items.slice(0, 20),
+              ...(t.context ? { contextCount: t.context.length, context: t.context.slice(0, 20) } : {}),
               state:
                 jobs?.[i]?.acceptance ??
                 jobs?.[i]?.status ??
@@ -265,7 +266,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
           const incoming = graph.flatMap((n) =>
             n.links
               .filter((l) => l.to === item.id)
-              .map((l) => ({ from: n.id, title: n.title, type: l.type })),
+              .map((l) => ({ from: n.id, title: n.title, type: l.type, label: l.label })),
           )
           return reply({ ...at, item, incoming })
         }
@@ -274,7 +275,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
           const offset = args.offset ?? 0
           const items = matches
             .slice(offset, offset + (args.limit ?? 20))
-            .map(({ id, kind, title, context }) => ({ id, kind, title, context }))
+            .map(({ id, kind, title, context, module }) => ({ id, kind, title, context, module }))
           return reply({ ...at, offset, total: matches.length, items })
         }
         return reply(full)
@@ -436,7 +437,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
       'prepare',
       {
         description:
-          'Use versions first. Write project content in its language. Inspect changeRequests and returnedCandidates with review, then work on their latest branch heads. Check sinceReturn after rebuilding. Inspect pendingQuestions with review for the referenced snapshot and use reply for a team answer. A reply never resolves an owner decision. Attach choices to examples with tested sources to create interactive scenarios. Use patch with item, branch {id,rev}, fields and note to preserve other fields. save replaces entire items. After checking every source, consolidate can archive your own addition-only drafts already incorporated in a pinned destination branch. It never merges content or approves a release. Check review before build. For build, include a concise presentation in the owner’s language with real examples and item references. Mark availability only if verified. Use a unique intent per operation and reuse it only for an identical retry. Give the candidate URL to the owner for manual approval.',
+          'Use versions first. Write project content in its language. Inspect changeRequests and returnedCandidates with review, then work on their latest branch heads. Check sinceReturn after rebuilding. Inspect pendingQuestions with review for the referenced snapshot and use reply for a team answer. A reply never resolves an owner decision. For architecture, use project context items with module {layer,summary}, contains to domains and labeled uses to other modules. Attach choices to examples with tested sources. An optional path lists step IDs in order, each linked by uses from the example and reachable via next from the previous step. Use patch with item, branch {id,rev}, fields and note to preserve other fields. save replaces entire items. After checking every source, consolidate can archive your own addition-only drafts already incorporated in a pinned destination branch. It never merges content or approves a release. Check review before build. For build, include a concise presentation in the owner’s language with real examples and item references. Mark availability only if verified. Use a unique intent per operation and reuse it only for an identical retry. Give the candidate URL to the owner for manual approval.',
         inputSchema: { intent: id, change: preparation },
       },
       ({ intent, change }) => {

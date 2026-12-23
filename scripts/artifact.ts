@@ -61,6 +61,8 @@ export function releaseDocument(a: Artifact) {
           )
           .join(' · '),
       )
+    if (n.module) out.push(literal(n.module.layer + ' · ' + n.module.summary))
+    for (const l of n.links) if (l.label) out.push(literal(l.type + ' → ' + l.to + ' · ' + l.label))
     if (n.sample || n.table || n.assertions || n.choices)
       out.push(
         literal(

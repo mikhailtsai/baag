@@ -79,6 +79,8 @@ Review is advisory by default. The owner can require a semantic review in **Chec
 
 ## Explore a large map
 
+Open **Specification → Map** on a branch, candidate or release. **Architecture** shows responsibilities and handoffs. In **Processes**, choose a scenario to see where work stops and why. Use **Participants**, **Data** and **Dependencies** to trace who acts, what changes and which other items rely on a decision. **Full graph** keeps every item accessible. The [BAAG example](docs/model/refactoring.md#read-a-snapshot) shows how to author these views in any project.
+
 **Link overview** keeps every item visible, shows a subset of short links within each area, and draws one curve per connected pair of areas. Zoom in to explore an area. Hover over a point or select it to see all its incoming and outgoing links. Use **Direct links** to hide the background connections or **All links** to show every relationship. **Whole project** clears the selection and fits the map back into view.
 
 ## Development

@@ -6,7 +6,7 @@
 
 ## Map
 
-Five project-level contexts group eleven product domains. These are ownership boundaries inside one self-hosted studio. A runner may live on a separate machine.
+Eight project-level contexts group eleven domains. The map shows the title of each module and keeps its stable ID in the details. Six modules cover the work from specification through delivery. Two serve the whole installation.
 
 | Context | Domains | Record to inspect |
 | --- | --- | --- |
@@ -14,11 +14,45 @@ Five project-level contexts group eleven product domains. These are ownership bo
 | `baag-tasks` | B10 Backlog and acceptance | O14 and O15 keep their identities. BO1 and BO3 describe the card and its assignment. |
 | `baag-agents` | B11 Execution agents | BO2 pins the execution profile. XA3 exposes eligible revisions. |
 | `baag-runners` | B7 Execution | O16 identifies a machine. O17 records capacity and O18 records an attempt. |
-| `baag-orchestrator` | B6 Planning, B8 Delivery | O13 limits the cycle. S62 requests an assignment. S41 observes the actual result. |
+| `baag-orchestrator` | B6 Planning | O13 limits the cycle. S62 requests an assignment. |
+| `baag-delivery` | B8 Delivery | S41 checks the target. S42 reconciles an uncertain result. |
+| `baag-access` | B1 Projects and access | W2 controls membership and X8 authorizes operations. |
+| `baag-operations` | B9 Operations | W25 makes blocked work visible. SH01 describes setup. |
 
-B1 Projects and access and B9 Operations serve every module. The map also retains shared participants. The optional extensions in `ARCH-FUTURE` can return proposals to a branch. They have no authority to release or deploy.
+People and services appear under **Participants**. The two project-wide decisions describe the architecture and future extensions. Neither participants nor decisions form an extra domain. The optional extensions in `ARCH-FUTURE` can return proposals to a branch. They have no authority to release or deploy.
 
 The map reads explicit `contains` edges from a project-level context to domains. A context inside a domain still describes its local vocabulary. A domain with two parent groups makes the overview ambiguous, so the map shows individual areas. Switching levels preserves node IDs, links and selection. Only edits to the specification can move an obligation into a different planning area. AG1 and AX1 capture these expectations.
+
+### Read a snapshot
+
+All six views use the same branch revision, candidate or approved release. They describe expectations recorded in that snapshot. To see current runner capacity and actual results, open **Implementation**.
+
+| View | What to look for |
+| --- | --- |
+| Architecture | Start with the approved release. Follow the labelled requests from Orchestration and open any module to inspect its domains. |
+| Processes | Choose an AX3 scenario or a process. Compare the last step of a successful delivery with a stopped or uncertain one. |
+| Participants | Select a person or service to see its declared involvement. Participation conveys no access rights. |
+| Data | Select an object such as BO3 to see who reads or changes it. |
+| Dependencies | Start with BG07. Expand an affected item to see one shortest path back to the selected item. References appear separately. |
+| Full graph | Switch between modules and domains while keeping the selection. The candidate has 482 items and 2,971 directed links. |
+
+### Author the map
+
+Use **Show as a module** on a project context. In MCP, set its `module` to an object with `layer` (`product` or `platform`) and a short `summary`. Connect it to its domains with `contains`. A `uses` edge to another module can carry a short `label` naming the request or event. The map lists connections that cannot fit the diagram. It never infers ownership or a transfer from a name. Older snapshots without these module details keep the full graph as their initial view.
+
+An example choice can have a `path` of 1–80 step IDs in authored order. Give the example a `uses` link to each step. A label on this link provides a short caption. Each transition needs a `next` link to the step or to a process that explicitly contains it. A path can revisit a step and can stop before the end of the process. Missing steps and skipped transitions fail validation. Paths illustrate a possible execution and cannot start work.
+
+### Compare outcomes
+
+| AX3 scenario | Last step | What the owner can conclude |
+| --- | --- | --- |
+| Deliver and verify the target | S41 | An independent observation identifies the running version. |
+| Save the specification only | S24 | The specification is available. Execution remains off. |
+| Wait for plan acceptance | S27 | The owner can review the checked tasks. |
+| Developer has no available machine | S32 | The assignment survives. No slot has been reserved. |
+| Verify without publishing | S38 | The checked build stays inside the approved boundary. |
+| GitLab denies publication | S40 | Correct the missing permission before retrying. |
+| GitLab loses the reply after a write | S42 | Reconcile the target before issuing another write. |
 
 ## Control
 
@@ -31,6 +65,8 @@ The owner chooses a ceiling under RL3 and P1. Specification only is the default.
 5. S41 observes what is running. A confirmed refusal can be retried after correction. A missing reply requires reconciliation first. Try BX11 and BX12.
 
 ## Tasks
+
+A new plan for this candidate has eleven domain briefs, one build and one independent verification. A brief owns its `items`. Linked project participants, decisions and module headings appear separately in its read-only `context`. Each context reference must be supported by the snapshot. An unassigned requirement still creates visible work. AG4 and AX4 describe these boundaries.
 
 The earlier graph placed the plan and task contract under planning. The backlog now owns T10, O14 and O15 in K11. Planning proposes revisions through XA2. A task can be ready while execution remains disabled. The BO3 assignment survives a temporary shortage. Attempt history and evidence survive retries.
 
@@ -62,7 +98,7 @@ The English revision incorporates four earlier proposals into a single R4 branch
 | Application service | PS01–PS06 and PT01–PT06 | 12 | [Progress, upgrades and recovery](../product-service.md) |
 | Backlog, agents and runners | BO1–BO3, BE1–BE3, BG01–BG12 and BX01–BX12 | 32 | [Agent setup](../delivery/agents.md) |
 
-Together with the seven new migration and map outcomes and 39 existing outcomes this gives 116 preview cases. The [regression test](../../tests/architecture.test.ts) checks all four sources against the combined proposal.
+These 70 outcomes, 39 retained from R4 and 17 architecture and migration outcomes give 126 preview cases. AX3 provides seven paths. AX4 covers three planning cases. The [regression test](../../tests/architecture.test.ts) checks all four sources against the combined proposal.
 
 ## Reviewing this revision
 

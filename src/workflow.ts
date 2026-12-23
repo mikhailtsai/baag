@@ -158,6 +158,7 @@ export const preparation = z.union([
           sample: nodeSchema.shape.sample,
           assertions: nodeSchema.shape.assertions,
           choices: nodeSchema.shape.choices,
+          module: nodeSchema.shape.module,
         })
         .partial()
         .strict()

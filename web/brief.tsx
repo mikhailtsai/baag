@@ -21,6 +21,11 @@ export function Expectations({ item }: { item: Item }) {
           {item.choices.map((c, i) => (
             <div key={i}>
               <b>{c.label}</b> → {c.outcome} <small>· {c.source}</small>
+              {c.path && (
+                <small>
+                  {msg('Scenario path')} · {c.path.join(' → ')}
+                </small>
+              )}
             </div>
           ))}
         </>

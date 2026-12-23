@@ -4,6 +4,8 @@ Software versions identify the code that runs a BAAG installation. Each project 
 
 ## 0.2.0 · Local build
 
+- Explore [six map views](docs/model/refactoring.md#map) of the selected version. Label module handoffs, author scenario paths, check transitions and trace dependencies back to the source. Domain briefs carry shared participants and decisions as read-only context.
+
 - Set a backlog policy independently of runners. Freeze tasks per revision and review their coverage before accepting the plan. Allow automatic work through verification without authorizing publication.
 - Invite a machine, verify its key and select approved identities for each versioned agent. Pin instructions, host account labels, text skills, operations and concurrency. Preview assignments and inspect signed reports, retries and acceptance evidence.
 - Run the offline builder in its own Docker container with a private identity volume. Keep existing deployments and runner permissions through an explicit, owner-controlled transition. Back up the studio before upgrading to database schema 2.

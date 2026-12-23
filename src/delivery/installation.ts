@@ -94,6 +94,7 @@ function verifyPackage(p: Project, ref: Package, run: Run, html: string) {
     { ...p, language: run.plan.language, name: run.plan.name },
     ref.release,
     run.plan.verified,
+    run.plan.scopeVersion ?? 1,
   )
   ensure(
     equal(candidatePackage(run), ref) &&

@@ -33,7 +33,14 @@ function prose(item: Item) {
   return item.title === item.text ? item.text : item.title + '\n' + item.text
 }
 function describe(item: Item) {
-  return [prose(item), item.choices?.map((c) => c.label + ' → ' + c.outcome).join('\n')]
+  return [
+    prose(item),
+    item.module && item.module.layer + ' · ' + item.module.summary,
+    ...item.links.flatMap((l) => (l.label ? [l.type + ' → ' + l.to + ' · ' + l.label] : [])),
+    item.choices
+      ?.map((c) => c.label + ' → ' + c.outcome + (c.path ? '\n' + c.path.join(' → ') : ''))
+      .join('\n'),
+  ]
     .filter(Boolean)
     .join('\n')
 }

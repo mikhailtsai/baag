@@ -13,6 +13,8 @@ export function lookup(g: Graph, q: string, kind: Kind | '') {
           title,
           labels[n.kind],
           n.kind,
+          n.module?.summary,
+          ...n.links.flatMap((l) => (l.label ? [l.label] : [])),
           ...(n.choices ?? []).map((c) => c.label + ' ' + c.outcome),
           n.context,
           n.text,

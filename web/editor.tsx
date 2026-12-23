@@ -10,6 +10,7 @@ import {
   kinds,
   uid,
   nodeSchema,
+  successors,
   pairRules,
 } from '../src/graph.ts'
 import { labels, relations } from './terms.ts'
@@ -60,6 +61,7 @@ export function Editor({
     })
   }
   const rules = graph.filter((i) => i.table)
+  const index = new Map(graph.map((item) => [item.id, item]))
   return (
     <Dialog title={initial ? msg('Edit item') : msg('New item')} wide close={close}>
       <form
@@ -85,6 +87,7 @@ export function Editor({
                   table: undefined,
                   assertions: undefined,
                   choices: undefined,
+                  module: undefined,
                 })
               }
             >
@@ -123,6 +126,52 @@ export function Editor({
             onChange={(e) => update({ text: e.target.value })}
           />
         </label>
+        {n.kind === 'context' && (
+          <div className="stack callout">
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={!!n.module}
+                onChange={(e) =>
+                  update({ module: e.target.checked ? { layer: 'product', summary: '' } : undefined })
+                }
+              />
+              {msg('Show as a module')}
+            </label>
+            {n.module && (
+              <>
+                <small>
+                  {msg(
+                    'Link this context to its domains with Contains. Use labelled Uses links for requests to other modules.',
+                  )}
+                </small>
+                <label>
+                  {msg('Module layer')}
+                  <select
+                    value={n.module.layer}
+                    onChange={(e) =>
+                      update({
+                        module: { ...n.module!, layer: e.target.value as 'product' | 'platform' },
+                      })
+                    }
+                  >
+                    <option value="product">{msg('Product modules')}</option>
+                    <option value="platform">{msg('Platform modules')}</option>
+                  </select>
+                </label>
+                <label>
+                  {msg('Responsibility')}
+                  <input
+                    required
+                    maxLength={160}
+                    value={n.module.summary}
+                    onChange={(e) => update({ module: { ...n.module!, summary: e.target.value } })}
+                  />
+                </label>
+              </>
+            )}
+          </div>
+        )}
         {n.kind === 'rule' && (
           <div className="stack callout">
             <div className="spread">
@@ -236,6 +285,9 @@ export function Editor({
             <summary>{msg('Scenario actions')}</summary>
             <small>{msg('Describe two or more outcomes and link each to a tested rule or step.')}</small>
             {n.choices?.map((choice, i) => {
+              const path = choice.path ?? []
+              const last = index.get(path.at(-1) ?? '')
+              const next = last ? successors(index, last) : undefined
               const edit = (fields: Partial<typeof choice>) =>
                 update({ choices: n.choices!.map((v, j) => (j === i ? { ...v, ...fields } : v)) })
               return (
@@ -280,6 +332,53 @@ export function Editor({
                         ))}
                     </select>
                   </label>
+                  <details>
+                    <summary>
+                      {msg('Scenario path')} · {path.length}
+                    </summary>
+                    <ol>
+                      {path.map((id, j) => (
+                        <li key={j}>{index.get(id)?.title ?? id}</li>
+                      ))}
+                    </ol>
+                    {path.length > 0 && (
+                      <button
+                        type="button"
+                        className="subtle"
+                        onClick={() => edit({ path: path.length > 1 ? path.slice(0, -1) : undefined })}
+                      >
+                        {msg('Remove last step')}
+                      </button>
+                    )}
+                    <label>
+                      {msg('Append step')}
+                      <select
+                        value=""
+                        disabled={path.length >= 80}
+                        onChange={(e) => {
+                          const to = e.target.value
+                          if (!to) return
+                          edit({ path: [...path, to] })
+                          if (!n.links.some((l) => l.type === 'uses' && l.to === to))
+                            update({ links: [...n.links, { type: 'uses', to }] })
+                        }}
+                      >
+                        <option value="">{msg('Select an item')}</option>
+                        {graph
+                          .filter((g) => g.kind === 'step' && (!next || next.has(g.id)))
+                          .map((g) => (
+                            <option key={g.id} value={g.id}>
+                              {g.title} · {g.id}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                    <small>
+                      {msg(
+                        'After the first step, only linked transitions are available. Removing a step keeps its Uses link.',
+                      )}
+                    </small>
+                  </details>
                   <button
                     type="button"
                     className="subtle"
@@ -450,45 +549,64 @@ export function Editor({
           </div>
           {n.links.map((l, i) => {
             const change = (type: Relation, to: string) =>
-              update({ links: n.links.map((v, j) => (i === j ? { type, to } : v)) })
+              update({ links: n.links.map((v, j) => (i === j ? { ...v, type, to } : v)) })
             const allowed = pairRules[l.type]?.[1]
             const targets = graph.filter((t) => n.id !== t.id && (!allowed || allowed.includes(t.kind)))
             return (
-              <div className="flow" key={i}>
-                <select
-                  aria-label={msg('Link')}
-                  value={l.type}
-                  onChange={(e) => change(e.target.value as Relation, '')}
-                >
-                  {(Object.keys(relations) as Relation[])
-                    .filter((t) => !pairRules[t] || pairRules[t]![0].includes(n.kind))
-                    .map((t) => (
-                      <option key={t} value={t}>
-                        {relations[t]}
+              <div key={i}>
+                <div className="flow">
+                  <select
+                    aria-label={msg('Link')}
+                    value={l.type}
+                    onChange={(e) => change(e.target.value as Relation, '')}
+                  >
+                    {(Object.keys(relations) as Relation[])
+                      .filter((t) => !pairRules[t] || pairRules[t]![0].includes(n.kind))
+                      .map((t) => (
+                        <option key={t} value={t}>
+                          {relations[t]}
+                        </option>
+                      ))}
+                  </select>
+                  <select
+                    aria-label={msg('Target')}
+                    required
+                    value={l.to}
+                    onChange={(e) => change(l.type, e.target.value)}
+                  >
+                    <option value="">{msg('Select an item')}</option>
+                    {targets.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.title} · {labels[t.kind]}
                       </option>
                     ))}
-                </select>
-                <select
-                  aria-label={msg('Target')}
-                  required
-                  value={l.to}
-                  onChange={(e) => change(l.type, e.target.value)}
-                >
-                  <option value="">{msg('Select an item')}</option>
-                  {targets.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.title} · {labels[t.kind]}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  className="icon"
-                  type="button"
-                  aria-label={msg('Remove link')}
-                  onClick={() => update({ links: n.links.filter((_, j) => j !== i) })}
-                >
-                  <X />
-                </button>
+                  </select>
+                  <button
+                    className="icon"
+                    type="button"
+                    aria-label={msg('Remove link')}
+                    onClick={() => update({ links: n.links.filter((_, j) => j !== i) })}
+                  >
+                    <X />
+                  </button>
+                </div>
+                {(l.label !== undefined ||
+                  l.type === 'next' ||
+                  (l.type === 'uses' && (n.kind === 'context' || n.kind === 'example'))) && (
+                  <input
+                    aria-label={msg('Link label')}
+                    placeholder={msg('Link label')}
+                    value={l.label ?? ''}
+                    maxLength={160}
+                    onChange={(e) =>
+                      update({
+                        links: n.links.map((edge, j) =>
+                          j === i ? { ...edge, label: e.target.value || undefined } : edge,
+                        ),
+                      })
+                    }
+                  />
+                )}
               </div>
             )
           })}
