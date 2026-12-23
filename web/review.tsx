@@ -1,7 +1,7 @@
 import { systemText } from './locales/system.ts'
 import { changeKind, releaseLabel } from './terms.ts'
 import { msg, locale } from './i18n.ts'
-import { Brief, Expectations, Processes } from './brief.tsx'
+import { Brief, Processes } from './brief.tsx'
 import { reviewBase, returnComparison, summary } from '../src/review.ts'
 import { useMemo, useState } from 'react'
 import { largeGraph } from './library.tsx'
@@ -22,50 +22,78 @@ import {
   Undo2,
   History,
 } from 'lucide-react'
-import { type Graph, type Issue, diff, impact, uid, equal } from '../src/graph.ts'
+import { type Graph, diff, impact, uid, equal } from '../src/graph.ts'
 import { relations } from './terms.ts'
 import { InspectionNotice } from './inspection.tsx'
 import { type Candidate, type Project, type Release, releaseGraph, blocked } from '../src/workflow.ts'
 import { api, when, words, type Me } from './api.ts'
 import { Dialog, Message, Tag } from './ui.tsx'
+import { acceptance } from '../src/acceptance.ts'
+import { buildable, maxChecks } from '../src/limits.ts'
+import type { Todo } from '../src/fixes.ts'
+import { useMissing } from './missing.tsx'
+import { Details, Planned } from './table.tsx'
 
-export function Checks({
-  issues,
-  g,
-  pick,
-  semantic,
-}: {
-  semantic?: boolean
-  issues: Issue[]
-  g: Graph
-  pick: (id: string) => void
-}) {
+// What the owner should know before approving. The numbers come from exact
+// checks, and the full list is one click away.
+function Readiness({ graph }: { graph: Graph }) {
+  const all = useMissing(graph)
+  const open = all.filter((t) => !t.accepted && !t.blocks)
+  const settled = all.filter((t) => t.accepted)
+  const planned = graph.filter((n) => n.later)
+  const checks = useMemo(() => acceptance(graph).length, [graph])
+  const name = (id?: string) => graph.find((n) => n.id === id)?.title
+  const list = (title: string, items: Todo[]) =>
+    items.length > 0 && (
+      <details>
+        <summary>
+          {title} · {items.length}
+        </summary>
+        <ul>
+          {items.map((t, i) => (
+            <li key={i}>
+              {name(t.id)} · {t.accepted ?? systemText(t.message)}
+            </li>
+          ))}
+        </ul>
+      </details>
+    )
   return (
-    <div className="stack">
-      <div className={'notice ' + (issues.length ? 'warning' : 'success')}>
-        {issues.length ? <AlertTriangle /> : <CheckCircle2 />}
-        {issues.length
-          ? msg('Issues to fix ·') + ' ' + issues.length
-          : msg('Structure and formal examples checked')}
-      </div>
-      {issues.map((e, i) => {
-        const n = g.find((n) => n.id === e.id)
-        return (
-          <button key={i} type="button" onClick={() => n && pick(n.id)} className="issue">
-            <span>
-              {n && <b>{n.title}</b>}
-              {systemText(e.message)}
-            </span>
-            {n && <ChevronRight />}
-          </button>
-        )
-      })}
-      {!semantic && (
+    <div className="stack readiness">
+      {!buildable(checks) && (
+        <p className="notice warning">
+          <AlertTriangle />
+          <span>
+            {checks
+              ? msg('This release cannot be built automatically. It has too many exact checks.')
+              : msg('This release cannot be built automatically. It has no exact checks.')}{' '}
+            {checks} / {maxChecks}.{' '}
+            {checks
+              ? msg(
+                  'Mark later parts as planned, or keep fewer exact examples. You can still approve it.',
+                )
+              : msg('Add an example with options or an exact value. You can still approve it.')}
+          </span>
+        </p>
+      )}
+      {buildable(checks) && (
         <small>
-          {msg(
-            'These checks cannot establish completeness. Review free-text conditions and exceptions separately.',
-          )}{' '}
+          {msg('Exact checks for the build')} · {checks} / {maxChecks}
         </small>
+      )}
+      {list(msg('Open remarks'), open)}
+      {list(msg('Explained by the author'), settled)}
+      {planned.length > 0 && (
+        <details>
+          <summary>
+            {msg('Planned, not built now')} · {planned.length}
+          </summary>
+          <ul>
+            {planned.map((n) => (
+              <li key={n.id}>{n.title}</li>
+            ))}
+          </ul>
+        </details>
       )}
     </div>
   )
@@ -131,7 +159,8 @@ export function Changes({
                     <small>{note.source}</small>
                   </details>
                 ))}
-                <Expectations item={n} />
+                <Details item={n} graph={graph} />
+                {n.later && <Planned />}
                 {n.context && (
                   <div>
                     {msg('Context ·')} {n.context}
@@ -149,23 +178,6 @@ export function Changes({
                     {l.label && ' · ' + l.label} → {graph.find((v) => v.id === l.to)?.title ?? l.to}
                   </div>
                 ))}
-                {n.table && (
-                  <div>
-                    {n.table.rows.map((r) => (
-                      <div key={r.id}>
-                        {r.min == null ? '−∞' : r.min + (r.lower ? ' ≤' : ' <')} x{' '}
-                        {r.max == null ? '+∞' : (r.upper ? '≤ ' : '< ') + r.max} {n.table?.unit} →{' '}
-                        {r.result}
-                        {n.table?.cancellation?.creditRow === r.id && ' · ' + msg('Return one credit')}
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {n.sample && (
-                  <div>
-                    {n.sample.input} → {n.sample.expected}
-                  </div>
-                )}
                 {n.source && <small>{n.source}</small>}
               </div>
             ) : null,
@@ -314,6 +326,7 @@ export function ReleaseDialog({
             )}
           </p>
         )}
+        {!uncertain && <Readiness graph={c.graph} />}
         <div className="callout stack">
           {c.base ? 'R' + c.base + ' → R' + (c.base + 1) : msg('First release R1')} {msg('· Review #')}
           {c.review}
@@ -596,7 +609,25 @@ export function Report({
       {!preview && (active || c.rounds?.length || c.signoff) ? (
         <InspectionNotice p={p} c={c} open={onChecks} />
       ) : null}
-      {c.issues.length > 0 && <Checks issues={c.issues} g={c.graph} pick={open} />}
+      {c.issues.length > 0 && (
+        <section className="panel stack">
+          <h3>
+            {msg('Blocks a release')} · {c.issues.length}
+          </h3>
+          {c.issues.map((e, i) => {
+            const n = c.graph.find((x) => x.id === e.id)
+            return (
+              <button key={i} type="button" className="issue" onClick={() => n && open(n.id)}>
+                <span>
+                  {n && <b>{n.title}</b>}
+                  {systemText(e.message)}
+                </span>
+                {n && <ChevronRight />}
+              </button>
+            )
+          })}
+        </section>
+      )}
       <div className="decisionGrid">
         <div className="guideColumn">
           <Brief
@@ -678,6 +709,7 @@ export function Report({
                 {msg('These checks cannot confirm completeness or product behavior.')}{' '}
               </p>
             </div>
+            <Readiness graph={c.graph} />
             {warnings.length > 0 && (
               <p className="orange">
                 {msg('Uncertain comparisons ·')} {warnings.length}
@@ -728,7 +760,7 @@ export function Report({
         </details>
         <details>
           <summary>
-            {msg('How participants interact')} <small>{msg('Processes and examples')}</small>
+            {msg('How actors work together')} <small>{msg('Processes and examples')}</small>
           </summary>
           <Processes {...{ c, report, open }} />
         </details>

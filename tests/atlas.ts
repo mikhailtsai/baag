@@ -197,7 +197,7 @@ export async function groupedAtlas(browser: Browser) {
       assert.equal(await page.locator('[data-step]').last().getAttribute('data-step'), 'S42')
       await path.selectOption('W16')
       await page.locator('.outcomes').first().waitFor()
-      await choose('participants', 'Participants')
+      await choose('participants', 'Actors')
       await page.locator('.lensSelect select').selectOption('H6')
       await page
         .locator('.connectionSet')

@@ -1,7 +1,7 @@
 import { msg, languages } from './i18n.ts'
 import type { Job } from '../src/providers.ts'
 import { taskNames, modelTitle } from './models.tsx'
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { startRegistration } from '@simplewebauthn/browser'
 import { KeyRound, Copy, ShieldCheck } from 'lucide-react'
 import { uid, type Item, type Graph } from '../src/graph.ts'
@@ -9,6 +9,7 @@ import { type Branch } from '../src/workflow.ts'
 import { api, type Me, type Workspace } from './api.ts'
 import { roles, Dialog, Message } from './ui.tsx'
 
+const OwnerGrant = lazy(() => import('./delivery.tsx').then((m) => ({ default: m.OwnerGrant })))
 export type Common = {
   work: Workspace
   me: Me
@@ -295,6 +296,9 @@ export function Settings({
   const [invite, link] = useState('')
   const [copied, copy] = useState('')
   const owner = work.role === 'owner'
+  const owners = work.members.filter((m) => m.role === 'owner').length
+  const [promoted, promote] = useState<Workspace['members'][number]>()
+  const [leaving, leave] = useState('')
   function connect(data: unknown, done?: (v: string) => void) {
     run(async () => {
       const { token } = await api('projects/' + work.p.id + '/connect', data)
@@ -413,15 +417,23 @@ export function Settings({
         {work.members.map((m) => (
           <div key={m.user} className="spread">
             <strong>{m.name}</strong>
-            {!owner || m.role === 'owner' ? (
+            {!owner || (m.role === 'owner' && owners === 1) ? (
               roles[m.role]
             ) : (
               <select
                 value={m.role}
                 aria-label={msg('Access') + ' ' + m.name}
                 disabled={busy}
-                onChange={(e) => connect({ op: 'role', user: m.user, role: e.target.value })}
+                onChange={(e) => {
+                  const next = e.target.value
+                  if (next === 'owner') return promote(m)
+                  if (m.user === me.user?.id) return leave(next)
+                  connect({ op: 'role', user: m.user, role: next })
+                }}
               >
+                {(m.role === 'owner' || !!m.passkey) && (
+                  <option value="owner">{m.role === 'owner' ? msg('Owner') : msg('Make owner')}</option>
+                )}
                 <option value="editor">{msg('Editor')}</option>
                 <option value="viewer">{msg('Viewer')}</option>
                 <option value="remove">{msg('Remove access')}</option>
@@ -429,6 +441,52 @@ export function Settings({
             )}
           </div>
         ))}
+        {owner && work.members.some((m) => m.role !== 'owner') && (
+          <small>
+            {msg(
+              'An owner approves releases and controls access. A member can become an owner after registering a passkey.',
+            )}
+          </small>
+        )}
+        {leaving && (
+          <div className="notice warning stack">
+            <p>{msg('You will stop being an owner of this project.')}</p>
+            <div className="flow wrap">
+              <button className="btn" disabled={busy} onClick={() => leave('')}>
+                {msg('Cancel')}
+              </button>
+              <button
+                className="btn"
+                disabled={busy}
+                onClick={() =>
+                  run(async () => {
+                    await api('projects/' + work.p.id + '/connect', {
+                      op: 'role',
+                      user: me.user!.id,
+                      role: leaving,
+                    })
+                    location.assign('/')
+                  })
+                }
+              >
+                {msg('Give up ownership')}
+              </button>
+            </div>
+          </div>
+        )}
+        {promoted && (
+          <Suspense fallback={<p>{msg('Please wait…')}</p>}>
+            <OwnerGrant
+              member={promoted}
+              {...{ work, me }}
+              close={() => promote(undefined)}
+              done={() => {
+                promote(undefined)
+                void reload()
+              }}
+            />
+          </Suspense>
+        )}
         {owner && (
           <>
             <small>{msg('This link works for two days on this computer. Share it privately.')} </small>

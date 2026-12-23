@@ -1,6 +1,6 @@
 import { answers } from './conditions.ts'
 import type { Gap } from './gaps.ts'
-import type { Graph, Item, Kind, Range, Relation, Conditions } from './graph.ts'
+import type { Conditions, Graph, Issue, Item, Kind, Range, Relation } from './graph.ts'
 
 // What an author does next. The interface opens exactly this and fills in what
 // is already known. Agents receive the same instruction through MCP.
@@ -118,4 +118,65 @@ export function todo(gap: Gap, g: Graph): Todo {
     fix: repair(gap, g),
     ...(accepted ? { accepted } : {}),
   }
+}
+
+export type Incoming = { from: string; type: Relation; label?: string }
+export const incoming = (g: Graph, id: string): Incoming[] =>
+  g.flatMap((n) =>
+    n.links
+      .filter((l) => l.to === id && n.id !== id)
+      .map((l) => ({ from: n.id, type: l.type, ...(l.label ? { label: l.label } : {}) })),
+  )
+// Other items whose links to this one changed. Everything else stays untouched.
+export function withIncoming(g: Graph, id: string, next: Incoming[]): Graph {
+  const plain = (links: Item['links']) => JSON.stringify(links.map((l) => [l.type, l.to, l.label ?? '']))
+  return g.flatMap((n) => {
+    if (n.id === id) return []
+    const wanted = next.filter((l) => l.from === n.id)
+    const same = (l: Item['links'][number]) =>
+      wanted.find((w) => w.type === l.type && (w.label ?? '') === (l.label ?? ''))
+    const links = n.links.filter((l) => l.to !== id || same(l))
+    for (const { type, label } of wanted)
+      if (!links.some((l) => l.to === id && l.type === type && (l.label ?? '') === (label ?? '')))
+        links.push({ type, to: id, ...(label ? { label } : {}) })
+    return plain(links) === plain(n.links) ? [] : [{ ...n, links }]
+  })
+}
+// The author picks the other item. The link lands on the side that stores it.
+export function connected(
+  item: Item,
+  other: Item,
+  fix: Extract<Fix, { do: 'link' }>,
+  label = '',
+): [item: Item, other: Item] {
+  const link = (to: string) => ({ type: fix.type, to, ...(label ? { label } : {}) })
+  return fix.reverse
+    ? [item, { ...other, links: [...other.links, link(item.id)] }]
+    : [{ ...item, links: [...item.links, link(other.id)] }, other]
+}
+export const results = (rule: Item) => [
+  ...new Set((rule.conditions ?? rule.table)?.rows.map((r) => r.result) ?? []),
+]
+// An exact value for a rule table, on a new example or on one described in words.
+export function exact(
+  example: Item,
+  rule: Item,
+  value: number | Record<string, string | number>,
+  expected: string,
+): Item {
+  const links = example.links.some((l) => l.type === 'tests' && l.to === rule.id)
+    ? example.links
+    : [...example.links, { type: 'tests' as const, to: rule.id }]
+  return typeof value === 'number'
+    ? { ...example, links, facts: undefined, sample: { rule: rule.id, input: value, expected } }
+    : { ...example, links, sample: undefined, facts: { rule: rule.id, values: value, expected } }
+}
+export function explained(item: Item, check: Gap['check'], reason: string): Item {
+  const rest = (item.accepted ?? []).filter((a) => a.check !== check)
+  const accepted = reason.trim() ? [...rest, { check, reason: reason.trim() }] : rest
+  return { ...item, accepted: accepted.length ? accepted : undefined }
+}
+// Every open question about a draft. Those that block a release come first.
+export function missing(g: Graph, blocking: Issue[], open: Gap[]): Todo[] {
+  return [...blocking.map((i) => ({ ...i, blocks: true })), ...open.map((x) => todo(x, g))]
 }

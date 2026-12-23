@@ -111,6 +111,7 @@ export function Row({ n, onClick, extra }: { n: Item; onClick: () => void; extra
       <Tag kind={n.kind} iconOnly />
       <span>
         {n.title}
+        {n.later && <span className="pill planned">{msg('Planned')}</span>}
         {extra && <small>{extra}</small>}
       </span>
       <ChevronRight size={15} />

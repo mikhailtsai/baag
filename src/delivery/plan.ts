@@ -1,7 +1,7 @@
 import { stableJson } from '../stable.ts'
 import { scopeOf, type ScopeVersion } from './scope.ts'
 import { diff, ensure, type Graph } from '../graph.ts'
-import { scenarios } from '../tour.ts'
+import { acceptance, type Case } from '../acceptance.ts'
 import { releaseGraph, type Project } from '../workflow.ts'
 import { hash } from '../store.ts'
 
@@ -17,47 +17,7 @@ export type Task = {
   area?: string
   context?: string[]
 }
-export type Case = {
-  key: string
-  item: string
-  title: string
-  label: string
-  expected: string
-  source: string
-  sample?: string
-}
 export const protocol = 1
-
-// An acceptance case must have a concrete input and an authored, unambiguous outcome.
-// Planned behavior is described and not built, so it has nothing to check yet.
-export function acceptance(graph: Graph) {
-  const checks: Case[] = []
-  for (const s of scenarios(graph.filter((n) => !n.later))) {
-    const add = (label: string, expected: string, source: string, sample?: string) =>
-      checks.push({
-        key: 'case-' + (checks.length + 1),
-        item: s.item.id,
-        title: s.title,
-        label,
-        expected,
-        source,
-        ...(sample ? { sample } : {}),
-      })
-    if (s.kind === 'number') {
-      for (const sample of s.samples ?? [])
-        add(sample.input + ' ' + s.item.table!.unit, sample.expected, s.item.id, sample.example)
-    }
-    if (s.kind === 'facts') {
-      for (const o of s.options)
-        if (!o.mismatch && o.outcome) add(o.label, o.outcome, s.item.id, o.example)
-    }
-    if (s.kind === 'choice' || s.kind === 'table') {
-      for (const option of s.options)
-        if (!option.mismatch && option.outcome) add(option.label, option.outcome, option.source.id)
-    }
-  }
-  return checks
-}
 
 function delta(before: Graph, after: Graph) {
   return diff(before, after).map(({ id, from, to }) => ({
@@ -67,7 +27,7 @@ function delta(before: Graph, after: Graph) {
   }))
 }
 
-export { stableJson }
+export { acceptance, stableJson, type Case }
 
 // Reconstruct only from frozen inputs. A preview is not a work order.
 export function releasePlan(
@@ -77,7 +37,11 @@ export function releasePlan(
   scopeVersion: ScopeVersion = 3,
 ) {
   ensure(release > 0 && release <= p.releases.length, 'Release the specification first', 409)
-  ensure(verified === undefined || (verified > 0 && verified < release), 'Invalid verification baseline', 409)
+  ensure(
+    verified === undefined || (verified > 0 && verified < release),
+    'Invalid verification baseline',
+    409,
+  )
   const graph = releaseGraph(p, release)
   const candidate = p.releases[release - 1].candidate
   const changes = delta(releaseGraph(p, release - 1), graph)
@@ -135,7 +99,8 @@ export function releasePlan(
     total: graph.length,
     cross,
     uncovered: graph
-      .filter((n) => n.kind === 'example' && !exercised.has(n.id) && !planned.has(n.id)).map((n) => n.id),
+      .filter((n) => n.kind === 'example' && !exercised.has(n.id) && !planned.has(n.id))
+      .map((n) => n.id),
   }
   validatePlan(graph, tasks, checks, scopeVersion)
   return plan

@@ -15,7 +15,7 @@ export type Workspace = {
   lifecycle: { state: 'active' | 'archived' | 'closing'; revision: number; deadline: number }
   p: Project
   role: Role
-  members: { user: string; role: Role; name: string }[]
+  members: { user: string; role: Role; name: string; passkey: 0 | 1 }[]
   models: ReturnType<typeof configured>
   available?: ReturnType<typeof configured>
   platform?: Overview

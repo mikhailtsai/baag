@@ -1280,3 +1280,191 @@ dialog:has(.draftPrototype iframe) {
 .deliveryProgress:hover span {
   text-decoration: underline;
 }
+.planned {
+  background: #fff3db;
+  color: #8a5108;
+}
+.planned svg {
+  width: 12px;
+  height: 12px;
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+.row .planned {
+  margin-left: 7px;
+}
+.ruleTable {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.ruleTable table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.ruleTable th,
+.ruleTable td {
+  padding: 8px 11px;
+  text-align: left;
+  vertical-align: top;
+}
+.ruleTable th {
+  background: #f6f8fc;
+  color: var(--muted);
+  font-weight: 570;
+}
+.ruleTable tr + tr td {
+  border-top: 1px solid var(--line);
+}
+.ruleTable td:last-child {
+  font-weight: 570;
+}
+.fact {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 14px 14px;
+  min-width: 0;
+}
+.fact legend {
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 570;
+  color: var(--muted);
+}
+.band {
+  align-items: flex-start;
+}
+.band > input {
+  flex: 1 1 160px;
+}
+.gap {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 11px 13px;
+  font-size: 13px;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-left: 3px solid #c9d1e3;
+  border-radius: 10px;
+}
+.gap.blocks {
+  border-left-color: #df8a2c;
+}
+.gap > span:not(.tag) {
+  flex: 1;
+  min-width: 0;
+}
+.gap .btn {
+  align-self: flex-start;
+}
+button.gap:hover {
+  background: #f0f3fa;
+}
+.gap.active {
+  display: grid;
+  gap: 13px;
+  padding: 16px;
+  box-shadow: var(--shadow);
+}
+.gap .explain {
+  border: 0;
+  padding: 0;
+}
+.missing details .gap {
+  margin-top: 10px;
+}
+.firstScreen {
+  max-width: 560px;
+  margin: auto;
+  padding: 32px 22px;
+  gap: 18px;
+}
+.firstScreen > .btn {
+  justify-self: start;
+  align-self: flex-start;
+  padding: 12px 20px;
+  font-size: 15px;
+}
+.firstScreen h4 {
+  margin-top: 14px;
+}
+.guideDiagram {
+  display: grid;
+  gap: 26px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.guideDiagram li {
+  position: relative;
+  display: grid;
+  gap: 8px;
+}
+.guideDiagram li + li:before {
+  content: '↓';
+  position: absolute;
+  top: -23px;
+  left: 20px;
+  color: var(--blue);
+}
+.guideStep,
+.guideTrouble {
+  display: grid;
+  gap: 3px;
+  padding: 10px 14px;
+  border: 1px solid #cdd6f5;
+  border-radius: 10px;
+  background: #f5f7ff;
+  font-size: 13px;
+}
+.guideTrouble {
+  margin-left: 34px;
+  border-color: #f3d7b6;
+  background: #fffaf2;
+}
+.guideList {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.guideList li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.guideList small {
+  grid-column: 1 / -1;
+}
+.readiness ul {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+}
+.readiness li + li {
+  margin-top: 6px;
+}
+@media (max-width: 700px) {
+  .band {
+    flex-wrap: wrap;
+  }
+  .band .bands {
+    flex: 1 1 100%;
+  }
+}
+a.btn {
+  color: inherit;
+  text-decoration: none;
+}
+a.btn > svg {
+  width: 17px;
+  height: 17px;
+}

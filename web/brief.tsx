@@ -66,11 +66,11 @@ export function Processes({ c, report, open }: { c: Candidate; report: Compariso
         {!!speakers.length && (
           <select
             className="actorSelect"
-            aria-label={msg('Processes by participant')}
+            aria-label={msg('Processes by actor')}
             value={actor}
             onChange={(e) => select(e.target.value)}
           >
-            <option value="">{msg('All participants')}</option>
+            <option value="">{msg('All actors')}</option>
             {speakers.map((n) => (
               <option key={n.id} value={n.id}>
                 {n.title}
@@ -81,7 +81,7 @@ export function Processes({ c, report, open }: { c: Candidate; report: Compariso
       </div>
       <small>
         {routes.length
-          ? msg('Open a process to explore its steps, participants, and examples.')
+          ? msg('Open a process to explore its steps, actors, and examples.')
           : msg('This snapshot has no linked processes. Review changes and removed links.')}
       </small>
       <div className="briefRoutes">

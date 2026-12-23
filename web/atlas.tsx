@@ -336,7 +336,7 @@ export function Atlas({
         {plan.groups.map(({ area, x, y, labelY }, i) => {
           const name = area.bucket
             ? {
-                actor: msg('Participants'),
+                actor: msg('Actors'),
                 decision: msg('Project decisions'),
                 context: msg('Modules'),
                 other: msg('Unassigned items'),

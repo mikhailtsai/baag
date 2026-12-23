@@ -21,7 +21,7 @@ import './explorer.css'
 const views = {
   architecture: [Boxes, 'Architecture'],
   processes: [Workflow, 'Processes'],
-  participants: [Users, 'Participants'],
+  participants: [Users, 'Actors'],
   data: [Database, 'Data'],
   dependencies: [GitFork, 'Dependencies'],
   graph: [Network, 'Full graph'],
@@ -421,12 +421,7 @@ function Directory({ v, selected, pick, people }: { people: boolean } & Props) {
   return (
     <>
       <div className="lensSelect">
-        <Choose
-          list={list}
-          set={set}
-          value={current.id}
-          label={people ? msg('Participants') : msg('Data')}
-        />
+        <Choose list={list} set={set} value={current.id} label={people ? msg('Actors') : msg('Data')} />
         <Open n={current} pick={pick}>
           {msg('Open item')}
         </Open>

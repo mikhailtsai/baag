@@ -3,7 +3,7 @@ import { Preview } from './atlas.tsx'
 import { explore } from '../src/explorer.ts'
 import { areaGroups, areasOf } from '../src/atlas.ts'
 import { words } from './api.ts'
-import { Expectations } from './brief.tsx'
+import { Details, Planned } from './table.tsx'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowLeft,
@@ -29,7 +29,7 @@ import {
 } from 'lucide-react'
 import { kinds, type Graph, type Item, type Kind, type Relation } from '../src/graph.ts'
 import { relations } from './terms.ts'
-import { Tag, Icons, interval } from './ui.tsx'
+import { Tag, Icons } from './ui.tsx'
 import { RichText } from './text.tsx'
 import './library.css'
 import { lookup } from '../src/search.ts'
@@ -40,7 +40,7 @@ const categories: Record<Kind, string> = {
   domain: msg('Areas'),
   context: msg('Contexts'),
   goal: msg('Goals'),
-  actor: msg('Participants'),
+  actor: msg('Actors'),
   term: msg('Terms'),
   process: msg('Processes'),
   step: msg('Steps'),
@@ -536,34 +536,14 @@ export function Library({
                     </>
                   )}
                   <Tag kind={current.kind} module={!!current.module} />
+                  {current.later && <Planned />}
                   {code(current) && <small>{current.id}</small>}
                   {current.context && <small>· {current.context}</small>}
                 </div>
                 <h1>{current.title}</h1>
               </div>
               <RichText text={current.text || msg('No description')} pick={choose} />
-              {current.table && (
-                <div className="rich">
-                  <table>
-                    <tbody>
-                      {current.table.rows.map((b) => (
-                        <tr key={b.id}>
-                          <td>
-                            {interval(b)} {current.table?.unit}
-                          </td>
-                          <td>{b.result}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              <Expectations item={current} />
-              {current.sample && (
-                <p>
-                  {current.sample.input} → {current.sample.expected}
-                </p>
-              )}
+              <Details item={current} graph={graph} />
               {current.source && (
                 <small className="origin">
                   <FileText /> {current.source}

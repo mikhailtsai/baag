@@ -13,6 +13,7 @@ import {
   Server,
   Terminal,
 } from 'lucide-react'
+import { buildable } from '../src/limits.ts'
 import { msg, type Message } from './i18n.ts'
 import { api, when, workspace, type Workspace, type Me } from './api.ts'
 import type { Manifest } from '../src/delivery/repository.ts'
@@ -84,6 +85,7 @@ const terms: Record<string, Message> = {
   closeProject: 'Schedule deletion',
   archiveProject: 'Archive project',
   restoreProject: 'Restore project',
+  grantOwner: 'Make owner',
   unauthorized: 'Outside the authorized pool',
   sensitive: 'Sensitive output withheld',
   clarification: 'Requires clarification',
@@ -276,6 +278,36 @@ function Confirmation({
         </footer>
       </form>
     </Dialog>
+  )
+}
+export function OwnerGrant({
+  work,
+  me,
+  member,
+  close,
+  done,
+}: {
+  work: Workspace
+  me: Me
+  member: Workspace['members'][number]
+  close: () => void
+  done: () => void
+}) {
+  return (
+    <Confirmation
+      path={'projects/' + work.p.id + '/delivery'}
+      request={{
+        cmd: { op: 'grantOwner', user: member.user, member: member.name },
+        text:
+          member.name +
+          '\n' +
+          msg(
+            'This person will approve releases, start delivery and control access, just like you. Another owner can take this back later.',
+          ),
+      }}
+      {...{ me, close, done }}
+      settings={close}
+    />
   )
 }
 export function ProjectMaintenance({
@@ -1320,7 +1352,7 @@ function Order({
         ))
   const imported = plan.release <= (work.p.importedThrough ?? 0)
   const missingSource = !!source && !assigned.some((r) => r.harness === engine && r.source === source)
-  const capped = imported || !plan.checks.length || plan.checks.length > 128
+  const capped = imported || !buildable(plan.checks.length)
   const configure =
     owner &&
     (!cycleActive(data) || run?.state === 'paused') &&
@@ -1639,7 +1671,7 @@ function Order({
         {capped && !imported && (
           <p className="notice warning">
             {msg(
-              'This profile requires 1–128 test cases. Add a choice and its expected result to an example, or review the scope.',
+              'This profile requires 1–500 test cases. Add a choice and its expected result to an example, or review the scope.',
             )}
           </p>
         )}

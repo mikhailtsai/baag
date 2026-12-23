@@ -6,6 +6,7 @@ import { acceptance, releasePlan } from '../src/delivery/plan.ts'
 import { reviewPlan } from '../src/delivery/review.ts'
 import { todo } from '../src/fixes.ts'
 import { gaps, openGaps } from '../src/gaps.ts'
+import { describeProcess, emptyAnswers, type Answers } from '../src/guide.ts'
 import { consistent, graphSchema, validate, type Graph, type Item } from '../src/graph.ts'
 import { checkSources, presentationSchema } from '../src/presentation.ts'
 import { initialize, apply, publish, ref } from '../src/workflow.ts'
@@ -322,4 +323,72 @@ test('the BAAG R6 proposal has no defects and no unexplained gaps, and only plan
     plan.planned,
     graph.filter((x) => x.later).map((x) => x.id),
   )
+})
+
+test('the guide turns plain answers into linked items and leaves skipped answers as gaps', () => {
+  const first = clinic()
+  const ids = ['a', 'b', 'c']
+  const full: Answers = {
+    ...emptyAnswers(),
+    name: 'Move an appointment',
+    goal: 'Patients keep their visit',
+    starts: 'the patient cannot come',
+    ends: 'the new time is confirmed',
+    steps: [
+      { id: 'a', title: 'Choose another time', who: ' patient ', result: 'A free time is chosen' },
+      { id: 'b', title: 'Hold the new time', who: 'Clinic', result: 'Nobody else can take it' },
+      { id: 'c', title: 'Tell the doctor', who: 'Reception', result: 'The doctor knows the new time' },
+    ],
+    people: { Reception: 'Answers the phone' },
+    troubles: [
+      { id: 't', step: 'b', situation: 'Someone took it first', outcome: 'Choose again', to: 'a' },
+    ],
+    rule: {
+      ...emptyAnswers().rule,
+      title: 'How late a move is possible',
+      text: 'The doctor needs time to prepare.',
+      step: 'b',
+      numeric: true,
+      unit: 'hours',
+      edge: '3',
+      below: 'Call the clinic',
+      from: 'Move online',
+    },
+    example: { title: 'Moved from Monday to Friday', outcome: 'The visit is on Friday' },
+  }
+  const made = describeProcess(full, first, 'en')
+  assert.doesNotThrow(() => graphSchema.parse(made))
+  const merged = [...new Map([...first, ...made].map((x) => [x.id, x])).values()]
+  assert.deepEqual(validate(merged), [])
+  assert.deepEqual(gaps(merged), [])
+  // Existing actors are reused by name and keep everything they had.
+  assert.equal(merged.filter((x) => x.kind === 'actor').length, 3)
+  assert.equal(at(merged, 'patient').text, 'Has an appointment')
+  assert.ok(at(merged, 'patient').links.some((l) => l.type === 'acts' && l.to === 'a'))
+  assert.deepEqual(
+    at(merged, 'b').links.filter((l) => l.type === 'next'),
+    [
+      { type: 'next', to: 'c' },
+      { type: 'next', to: 'a', label: 'Someone took it first' },
+    ],
+  )
+  assert.deepEqual(first, clinic())
+  // Skip everything optional. Nothing is invented and the gaps say what is missing.
+  const bare = describeProcess(
+    { ...emptyAnswers(), name: 'Move', steps: ids.map((id) => ({ id, title: id, who: '', result: '' })) },
+    first,
+    'en',
+  )
+  assert.deepEqual(
+    bare.map((x) => [x.kind, x.title]),
+    [
+      ['process', 'Move'],
+      ['step', 'a'],
+      ['step', 'b'],
+      ['step', 'c'],
+    ],
+  )
+  const left = [...first, ...bare]
+  assert.ok(validate(left).some((i) => i.id === 'a' && i.message.includes('who performs')))
+  assert.ok(gaps(left).some((x) => x.check === 'exception'))
 })

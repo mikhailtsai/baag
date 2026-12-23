@@ -72,7 +72,7 @@ const messages: [en: string, ru: string][] = [
   ['Build not found', 'Нет сборки'],
   ['Screenshot unavailable', 'Нет снимка'],
   ['A self-contained HTML page is required', 'Нужен автономный HTML'],
-  ['Include 1 to 128 test cases', 'Нужно от 1 до 128 проверяемых вариантов'],
+  ['Include 1 to 500 test cases', 'Нужно от 1 до 500 проверяемых вариантов'],
   ['Build and verification steps are required', 'Нужны сборка и проверка'],
   ['Refresh the plan', 'Обновите план'],
   ['Request already processed', 'Повтор запроса'],
@@ -251,6 +251,29 @@ const messages: [en: string, ru: string][] = [
   ['The periods overlap', 'Периоды пересекаются'],
   ['The period has not started', 'Период ещё не начался'],
   ['Wait until the runners are free', 'Сначала дождитесь освобождения исполнителей'],
+  ['Name at least one actor', 'Назовите хотя бы одного участника'],
+  ['Add a step to this process', 'Добавьте шаг в этот процесс'],
+  ['Say who performs this step', 'Укажите, кто выполняет этот шаг'],
+  ['Add an example that tests this', 'Добавьте пример, который это проверяет'],
+  ['Select a step, rule or constraint to test', 'Выберите шаг, правило или ограничение, которое проверяет пример'],
+  ['A module must be a project context containing at least one area', 'Модуль должен быть контекстом хотя бы с одной областью'],
+  ['Keep either the ranges or the table of several facts', 'Оставьте либо диапазоны, либо таблицу нескольких признаков'],
+  ['Two facts in the table have the same name', 'Два признака в таблице называются одинаково'],
+  ['The table has too many combinations to check. Split the rule.', 'В таблице слишком много сочетаний для проверки. Разделите правило.'],
+  ['Link the example to a rule table with Tests', 'Свяжите пример с таблицей правила связью «Проверяет»'],
+  ['Give the example a value for every fact of the table', 'Укажите в примере значение каждого признака таблицы'],
+  ['No step leads to this step', 'Ни один шаг не ведёт к этому шагу'],
+  ['No step, screen or exchange applies this rule', 'Это правило не применяется ни на одном шаге, экране или в обмене'],
+  ['Nobody can open this screen', 'Этот экран никто не может открыть'],
+  ['This data is read, but no step creates it', 'Эти данные читают, но ни один шаг их не создаёт'],
+  ['This actor does nothing', 'Этот участник ничего не делает'],
+  ['Another item has the same name', 'У другого элемента такое же название'],
+  ['This process has no refusal or other outcome', 'У процесса нет отказа или другого исхода'],
+  ['People have nothing to look at. Add a screen', 'Людям нечего открыть. Добавьте экран'],
+  ['A project always keeps at least one owner', 'В проекте всегда остаётся хотя бы один владелец'],
+  ['This member has changed', 'Сведения об участнике изменились'],
+  ['The new owner first registers a passkey in settings', 'Новый владелец сначала регистрирует ключ в настройках'],
+  ['This invitation has expired, was used, or names another person. Ask for a new one.', 'Приглашение истекло, уже использовано или выписано на другое имя. Попросите новое.'],
 ]
 const openings: [en: string, ru: string][] = [
   ['Question for owner · ', 'Вопрос владельцу: '],
@@ -264,12 +287,28 @@ const openings: [en: string, ru: string][] = [
   ['Conflicting addition or deletion of «', 'Конфликт добавления или удаления «'],
   ['Both versions changed «', 'Обе версии изменили «'],
   ['Link not allowed here «', 'Недопустимая связь «'],
+  ['Link in the text to missing item ', 'Ссылка в тексте ведёт к отсутствующему элементу '],
+  ['Unfinished text «', 'Незаконченный текст «'],
+  ['This step leads only to a planned step «', 'Этот шаг ведёт только к запланированному шагу «'],
+  ['The process never ends after the step «', 'Процесс никогда не заканчивается после шага «'],
+  ['The table row uses an unknown fact or value «', 'Строка таблицы использует неизвестный признак или значение «'],
+  ['The table has no answer for · ', 'В таблице нет ответа для случая · '],
+  ['Two rows answer «', 'Одновременно отвечают две строки «'],
+  ['Missing example for the table row «', 'Нет примера для строки таблицы «'],
+  ['No example stands exactly on a boundary · ', 'Ни один пример не стоит ровно на границе · '],
+  ['The text names a number that the table does not have · ', 'В тексте есть число, которого нет в таблице · '],
+  ['This example describes a table rule only in words', 'Этот пример описывает правило с таблицей только словами'],
+  ['Missing process transition · ', 'Нет перехода в процессе · '],
+  ['Ownership granted · ', 'Права владельца переданы: '],
 ]
 const [from, to] = locale === 'ru' ? [0, 1] : [1, 0]
 const known = new Map(messages.map((m) => [m[from], m[to]]))
 export function systemText(value: string) {
   const exact = known.get(value)
   if (exact) return exact
+  const differs = value.match(/^(?:At|For) (.+) the example expects «(.+)», the rule answers (.+)$/)
+  if (differs && locale === 'ru')
+    return `${differs[1]}: пример ожидает «${differs[2]}», а правило отвечает ${differs[3].replace('no answer', '— нет ответа')}`
   for (const pair of openings)
     if (value.startsWith(pair[from])) return pair[to] + value.slice(pair[from].length)
   return value
