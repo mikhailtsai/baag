@@ -34,7 +34,9 @@ jobs:
           npm run release:bundle -- "$RUNNER_TEMP/baag-release"
           cd "$RUNNER_TEMP/baag-release"
           sha256sum -c SHA256SUMS
-          tar -xzf "baag-$version.tar.gz"
+          # Exercise the non-root containers with a private extraction.
+          (umask 077 && tar -xzf "baag-$version.tar.gz")
+          test "$(stat -c %a "baag-$version/package.json")" = 600
           test "$(cat "baag-$version/REVISION")" = "$GITHUB_SHA"
           echo "KIT=$RUNNER_TEMP/baag-release/baag-$version" >> "$GITHUB_ENV"
       - name: Check the browser UI without network access
