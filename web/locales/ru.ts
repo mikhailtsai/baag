@@ -1,4 +1,27 @@
 export default {
+  'Source snapshot': 'Исходный снимок',
+  'This copy starts as a draft. Your first approval creates R1. The original release stays unchanged.':
+    'Копия откроется как черновик. Первое утверждение создаст R1. Исходный релиз останется без изменений.',
+  'Release R|number': 'Релиз R',
+  'candidate RC-': 'кандидат RC-',
+  'Candidate for R': 'Кандидат на R',
+  'Candidate numbers count all proposals, including older attempts. You are releasing':
+    'У каждого кандидата свой номер, в том числе у устаревших. Вы выпускаете',
+  'Imported specification': 'Импортированная спецификация',
+  'The requirements are unchanged. Approval adopts this imported version as your first local release.':
+    'Требования не менялись. Вы принимаете эту версию как первый локальный релиз после импорта.',
+  'You can also select one unchanged branch to adopt the imported requirements as the first local release.':
+    'Можно выбрать одну ветку без изменений, чтобы принять импортированные требования как первый локальный релиз.',
+  'Snapshot or project history': 'Снимок или история проекта',
+  'Project history': 'История проекта',
+  'Open drafts': 'Открытые черновики',
+  'Imported releases cannot start work. Your next approval creates':
+    'Импортированные релизы не запускают работу. Следующее утверждение создаст',
+  'Choose a snapshot to start a draft or a history file to keep release numbers.':
+    'Снимок создаст черновик. Файл истории сохранит номера релизов.',
+  'Choose a JSON file up to 32 MB.': 'Выберите JSON-файл до 32 МБ.',
+  'Cannot read this snapshot or history. Check the file and its integrity.':
+    'Не удалось прочитать снимок или историю. Проверьте файл и его целостность.',
   Module: 'Модуль',
   'Unassigned items': 'Элементы без области',
   'Scenario path': 'Путь сценария',
@@ -965,7 +988,7 @@ export default {
   'Start with': 'Начать с',
   'Example · Forma Studio (English)': 'Пример · Forma Studio (на английском)',
   'Empty project': 'Пустой проект',
-  'Import JSON snapshot': 'Импортировать снимок JSON',
+  'Import snapshot or history (JSON)': 'Импортировать снимок или историю (JSON)',
   'The initial contents will be saved on a separate branch. No releases yet.':
     'Начальный состав будет сохранён в отдельной ветке. Релизов пока нет.',
   Reply: 'Ответить',

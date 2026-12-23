@@ -42,7 +42,10 @@ import {
 import '@fontsource-variable/inter/index.css'
 import './style.css'
 import { type Item, type Graph, uid, validate, graphSchema, Problem } from '../src/graph.ts'
-import { labels, relations } from './terms.ts'
+import { historySchema, checkHistory, type HistoryBundle } from '../src/history.ts'
+import { stableJson } from '../src/stable.ts'
+import { artifactSchema, type Artifact } from '../src/artifact.ts'
+import { labels, relations, versionLabel } from './terms.ts'
 import { initialize, apply, releaseGraph, head, ref, type Branch, type Action } from '../src/workflow.ts'
 import { candidateState as stateOf } from './terms.ts'
 import { studio, studioName } from '../src/studio.ts'
@@ -199,9 +202,10 @@ function App() {
   const [branchChoice, choose] = useState<string[]>([])
   const [draftText, setText] = useState('')
   const [imported, loadGraph] = useState<Graph>()
-  const [bundle, loadHistory] = useState<unknown>()
+  const [bundle, loadHistory] = useState<HistoryBundle>()
+  const [snapshot, setSnapshot] = useState<Artifact>()
   const [template, setTemplate] = useState('empty')
-  const defaultName = template === 'studio' ? studioName : msg('My project')
+  const defaultName = template === 'studio' ? studioName : (snapshot?.name ?? msg('My project'))
   const [question, ask] = useState('')
   const [conflict, setConflict] = useState<{ theirs: Graph; ours: Item; branch: Branch }>()
   const [version, setVersion] = useState(0)
@@ -243,9 +247,7 @@ function App() {
   const editable = write && branch?.state === 'open' && !version
   const visiting = !work
   const viewer = work?.role === 'viewer'
-  const name = candidate
-    ? (candidate.published ? 'R' + candidate.published : 'RC-' + candidate.num) + ' · ' + candidate.name
-    : branch?.name
+  const name = candidate ? versionLabel(candidate) + ' · ' + candidate.name : branch?.name
   const present = filter ? lookup(graph, filter, '') : graph
   const initialGraph = () =>
     template === 'studio' ? studio() : template === 'import' ? (imported ?? []) : []
@@ -534,6 +536,7 @@ function App() {
     viaMcp(connect)
     loadGraph(undefined)
     loadHistory(undefined)
+    setSnapshot(undefined)
     setTemplate('empty')
     setProjectLanguage(locale)
     open(me.user ? 'project' : 'account', msg('My project'))
@@ -665,17 +668,19 @@ function App() {
         <select
           aria-label={msg('Start with')}
           value={template}
+          disabled={busy}
           onChange={(e) => {
             if (modal === 'project' && draftText === defaultName)
               setText(e.target.value === 'studio' ? studioName : msg('My project'))
             setTemplate(e.target.value)
             loadGraph(undefined)
             loadHistory(undefined)
+            setSnapshot(undefined)
           }}
         >
           <option value="empty">{msg('Empty project')}</option>
           <option value="studio">{msg('Example · Forma Studio (English)')}</option>
-          <option value="import">{msg('Import JSON snapshot')}</option>
+          <option value="import">{msg('Import snapshot or history (JSON)')}</option>
         </select>
       </label>
       <label>
@@ -699,31 +704,97 @@ function App() {
       {template === 'import' && (
         <input
           type="file"
+          aria-label={msg('Snapshot or project history')}
+          disabled={busy}
           required
           accept=".json"
           onChange={(e) => {
             const f = e.target.files?.[0]
             loadHistory(undefined)
             loadGraph(undefined)
+            setSnapshot(undefined)
+            if (modal === 'project' && draftText === defaultName) setText(msg('My project'))
             if (f)
               void run(async () => {
-                const data = JSON.parse(await f.text())
-                if (data?.contents?.format === 'baag-history-1') {
-                  loadHistory(data)
-                  setProjectLanguage(data.contents.language === 'ru' ? 'ru' : 'en')
-                  loadGraph([])
-                } else loadGraph(graphSchema.parse(data.graph ?? data))
+                if (f.size > 32 * 1024 * 1024) throw new Error(msg('Choose a JSON file up to 32 MB.'))
+                try {
+                  const data = JSON.parse(await f.text())
+                  if (data?.contents?.format === 'baag-history-1') {
+                    const archive = historySchema.parse(data)
+                    const raw = new TextEncoder().encode(stableJson(archive.contents))
+                    const digest = await crypto.subtle.digest('SHA-256', raw)
+                    const hex = Array.from(new Uint8Array(digest), (b) =>
+                      b.toString(16).padStart(2, '0'),
+                    ).join('')
+                    if (hex !== archive.digest) throw new Error()
+                    checkHistory(archive.contents)
+                    loadHistory(archive)
+                    setProjectLanguage(archive.contents.language)
+                    loadGraph([])
+                  } else if (data?.format === 'baag-release-1') {
+                    const release = artifactSchema.parse(data)
+                    if (validate(release.graph).length) throw new Error()
+                    setSnapshot(release)
+                    if (release.language) setProjectLanguage(release.language)
+                    if (modal === 'project' && draftText === defaultName) setText(release.name)
+                    loadGraph(release.graph)
+                  } else if (
+                    Array.isArray(data) ||
+                    data?.format === 'baag-graph-1' ||
+                    (!data?.format && Array.isArray(data?.graph))
+                  )
+                    loadGraph(graphSchema.parse(data.graph ?? data))
+                  else throw new Error()
+                } catch {
+                  throw new Error(
+                    msg('Cannot read this snapshot or history. Check the file and its integrity.'),
+                  )
+                }
               })
           }}
         />
       )}
-      <small>
-        {bundle
-          ? msg(
-              'Import history into a new project. The original language is preserved. Repeating an import opens the same copy.',
-            )
-          : msg('The initial contents will be saved on a separate branch. No releases yet.')}
-      </small>
+      {snapshot && (
+        <div role="status" className="callout stack">
+          <b>
+            {msg('Source snapshot')} · {snapshot.name} R{snapshot.release} ·{' '}
+            {words(snapshot.graph.length, msg('item'), msg('items'), msg('items|many'))}
+          </b>
+          <small>
+            {msg(
+              'This copy starts as a draft. Your first approval creates R1. The original release stays unchanged.',
+            )}
+          </small>
+        </div>
+      )}
+      {bundle && (
+        <div role="status" className="callout stack">
+          <b>
+            {msg('Project history')} · {msg('Releases')} {bundle.contents.releases.length} ·{' '}
+            {msg('Open drafts')} {bundle.contents.drafts.filter((b) => b.state === 'open').length}
+          </b>
+          {!!bundle.contents.releases.length && (
+            <span>
+              R{bundle.contents.releases.length} · {bundle.contents.releases.at(-1)!.name}
+            </span>
+          )}
+          <small>
+            {msg('Imported releases cannot start work. Your next approval creates')} R
+            {bundle.contents.releases.length + 1}.
+          </small>
+        </div>
+      )}
+      {!snapshot && (
+        <small>
+          {bundle
+            ? msg(
+                'Import history into a new project. The original language is preserved. Repeating an import opens the same copy.',
+              )
+            : template === 'import' && !imported
+              ? msg('Choose a snapshot to start a draft or a history file to keep release numbers.')
+              : msg('The initial contents will be saved on a separate branch. No releases yet.')}
+        </small>
+      )}
     </>
   )
   if (!init)
@@ -1423,12 +1494,13 @@ function App() {
                       <div className="spread">
                         <button className="textBtn" onClick={() => view(c.id)}>
                           <GitPullRequest />
-                          {c.published ? 'R' + c.published : 'RC-' + c.num} · {c.name}
+                          {versionLabel(c)} · {c.name}
                           <ChevronRight />
                         </button>
                         <span className="pill">{stateOf(c, p)}</span>
                       </div>
                       <small>
+                        {c.published && 'RC-' + c.num + ' · '}
                         {c.author} · {when(c.time)} {msg('· Review #')}
                         {c.review}
                       </small>
@@ -1748,6 +1820,13 @@ function App() {
           <>
             {field(msg('Release name'))}
             <p>{msg('Select branches to check. The owner will decide on release separately.')}</p>
+            {p.releases.at(-1)?.imported && (
+              <small>
+                {msg(
+                  'You can also select one unchanged branch to adopt the imported requirements as the first local release.',
+                )}
+              </small>
+            )}
             {!active.length && (
               <button className="btn" type="button" onClick={newBranch}>
                 {msg('Create branch')}{' '}

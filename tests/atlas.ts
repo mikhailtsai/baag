@@ -109,7 +109,7 @@ export async function groupedAtlas(browser: Browser) {
   page.on('pageerror', (e) => errors.push(e.message))
   page.setDefaultTimeout(5500)
   const file = (name: string) => JSON.parse(readFileSync('spec/' + name + '.json', 'utf8'))
-  const graph = [...file('approved/R3').graph, ...file('proposals/local-profile').items]
+  const graph = file('approved/R4').graph
   const change = file('proposals/architecture')
   const post = async (path: string, data: unknown) => {
     const res = await page.request.post(f.origin + '/api/' + path, {

@@ -16,6 +16,12 @@ Use `./baag up` with Docker Compose, then open [the studio](http://localhost:741
 
 Choose **Implementation → Release backlog** to prepare tasks without machines. The [setup guide](docs/delivery/agents.md) walks through a Docker runner, versioned agents, restricted host accounts, browser verification and optional publication. The GitHub download below is the previous packaged version.
 
+### Continue developing BAAG itself
+
+Create the first owner in 0.2.0, choose **Start with → Import snapshot or history (JSON)** and select [`spec/approved/R5.json`](spec/approved/R5.json). This one file contains the entire BAAG specification. Check **BAAG R5 · 482 items** and choose **Create project**. In **Specification → Map** inspect the modules and release paths. Connect MCP with a new token to work on the initial draft.
+
+The snapshot is the source for a new project. Your first approval creates local R1. See the [import guide](spec/approved/README.md#continue-the-baag-project) and the [R5 implementation review](docs/quality/r5.md).
+
 ## Run locally
 
 Use a new directory on a Linux host with Docker and a current Compose plugin, curl, GNU tar and sha256sum. The [v0.1.0 distribution](https://github.com/mikhailtsai/baag/releases/tag/v0.1.0) includes the built UI and runtime dependencies. Docker pulls the base image on first use. You can start without installing Node.js or connecting a paid model.
@@ -60,7 +66,7 @@ For an offline rehearsal of an exported example, use a [source checkout](docs/in
 ```sh
 npm ci
 npm run runner:browser
-npm run rehearse -- spec/approved/R4.json /tmp/baag-r4.html ru
+npm run rehearse -- spec/approved/R5.json /tmp/baag-r5.html en
 ```
 
 For a checked build, an owner can authorize a separate installation. A browser runner verifies the installed copy before it opens to the team. Try **Local rules and examples** with Forma Studio to book and cancel a class and check the local credit balance. Compare verified screens or request a design change on a new specification branch. Generated source is available as an owner-only download.

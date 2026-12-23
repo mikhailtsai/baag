@@ -1,3 +1,4 @@
+import * as english from '../src/english.ts'
 import {
   labels as original,
   relations as originalRelations,
@@ -5,48 +6,16 @@ import {
   type Relation,
 } from '../src/graph.ts'
 import { stateOf, type Candidate } from '../src/workflow.ts'
-import { locale } from './i18n.ts'
-export const labels: Record<Kind, string> =
-  locale === 'ru'
-    ? original
-    : {
-        domain: 'Area',
-        context: 'Context',
-        goal: 'Goal',
-        term: 'Term',
-        actor: 'Participant',
-        object: 'Data',
-        process: 'Process',
-        step: 'Step',
-        rule: 'Rule',
-        constraint: 'Constraint',
-        screen: 'Screen',
-        exchange: 'Exchange',
-        decision: 'Decision',
-        example: 'Example',
-      }
-export const relations: Record<Relation, string> =
-  locale === 'ru'
-    ? originalRelations
-    : {
-        contains: 'Contains',
-        uses: 'Uses',
-        reads: 'Reads',
-        visibleTo: 'Visible to',
-        opens: 'Opens',
-        sender: 'Sender',
-        recipient: 'Recipient',
-        observes: 'Observes',
-        involves: 'Involves',
-        applies: 'Applies',
-        acts: 'Performs',
-        changes: 'Changes',
-        next: 'Leads to',
-        tests: 'Tests',
-        explains: 'Explains',
-        shows: 'Shows',
-        ref: 'Related to',
-      }
+import { locale, msg } from './i18n.ts'
+// RC numbers are project-wide and can skip when a candidate goes stale.
+export function releaseLabel(c: Candidate) {
+  return msg('Release R|number') + (c.published ?? c.base + 1) + ' · ' + msg('candidate RC-') + c.num
+}
+export function versionLabel(c: Candidate) {
+  return c.published ? 'R' + c.published : msg('Candidate for R') + (c.base + 1) + ' · RC-' + c.num
+}
+export const labels: Record<Kind, string> = locale === 'ru' ? original : english.labels
+export const relations: Record<Relation, string> = locale === 'ru' ? originalRelations : english.relations
 export function candidateState(c: Candidate, p?: import('../src/workflow.ts').Project) {
   if (locale === 'ru') return stateOf(c, p)
   if (p && stateOf(c, p) === 'Нужна смысловая проверка') return 'Semantic review needed'

@@ -1,8 +1,8 @@
 # From release to acceptance
 
-[Module boundaries](../modules.md) · [English graph proposal](../../spec/proposals/architecture.json) · [Agent setup](../delivery/agents.md) · [Current implementation](../quality/implementation.md)
+[Module boundaries](../modules.md) · [Approved R5](../../spec/approved/R5.json) · [Agent setup](../delivery/agents.md) · [Implementation review](../quality/r5.md)
 
-**A draft based on the BAAG project's R4.** Start at `ARCH` in the specification. A school has approved a Spanish exercise. The owner wants to see who will implement it, why a machine might be idle and which build students can actually use.
+**Approved specification R5.** Start at `ARCH` in the specification. A school has approved a Spanish exercise. The owner wants to see who will implement it, why a machine might be idle and which build students can actually use.
 
 ## Map
 
@@ -34,7 +34,7 @@ All six views use the same branch revision, candidate or approved release. They 
 | Participants | Select a person or service to see its declared involvement. Participation conveys no access rights. |
 | Data | Select an object such as BO3 to see who reads or changes it. |
 | Dependencies | Start with BG07. Expand an affected item to see one shortest path back to the selected item. References appear separately. |
-| Full graph | Switch between modules and domains while keeping the selection. The candidate has 482 items and 2,971 directed links. |
+| Full graph | Switch between modules and domains while keeping the selection. R5 has 482 items and 2,971 directed links. |
 
 ### Author the map
 
@@ -66,7 +66,7 @@ The owner chooses a ceiling under RL3 and P1. Specification only is the default.
 
 ## Tasks
 
-A new plan for this candidate has eleven domain briefs, one build and one independent verification. A brief owns its `items`. Linked project participants, decisions and module headings appear separately in its read-only `context`. Each context reference must be supported by the snapshot. An unassigned requirement still creates visible work. AG4 and AX4 describe these boundaries.
+A new plan for this release has eleven domain briefs, one build and one independent verification. A brief owns its `items`. Linked project participants, decisions and module headings appear separately in its read-only `context`. Each context reference must be supported by the snapshot. An unassigned requirement still creates visible work. AG4 and AX4 describe these boundaries.
 
 The earlier graph placed the plan and task contract under planning. The backlog now owns T10, O14 and O15 in K11. Planning proposes revisions through XA2. A task can be ready while execution remains disabled. The BO3 assignment survives a temporary shortage. Attempt history and evidence survive retries.
 
@@ -98,12 +98,10 @@ The English revision incorporates four earlier proposals into a single R4 branch
 | Application service | PS01–PS06 and PT01–PT06 | 12 | [Progress, upgrades and recovery](../product-service.md) |
 | Backlog, agents and runners | BO1–BO3, BE1–BE3, BG01–BG12 and BX01–BX12 | 32 | [Agent setup](../delivery/agents.md) |
 
-These 70 outcomes, 39 retained from R4 and 17 architecture and migration outcomes give 126 preview cases. AX3 provides seven paths. AX4 covers three planning cases. The [regression test](../../tests/architecture.test.ts) checks all four sources against the combined proposal.
+These 70 outcomes, 39 retained from R4 and 17 architecture and migration outcomes give 126 preview cases. AX3 provides seven paths. AX4 covers three planning cases. The [regression test](../../tests/architecture.test.ts) checks all four sources against the approved R5 graph.
 
-## Reviewing this revision
+## How R5 was assembled
 
-The English proposal is a complete set of upserts against R4. Replace records by ID and append new records in file order. There are no removals. Select the English branch alone. The older proposals remain available for comparison. Adding them again would introduce competing definitions under the same IDs.
+The [architecture change set](../../spec/proposals/architecture.json) replaces records by ID on R4 and appends new records in file order. It adds 102 items and revises 55. No items were removed. R4 and earlier releases retain their original text. The new material is in English. The previous change sets remain available as provenance.
 
-R4 is the published R3 graph plus the local profile in this installation. The old release snapshots, their notes and the untouched parts of the draft retain their original language. Keep all new content, revisions, examples and presentation text in English. When bringing older branches forward, check domain membership by stable ID, especially for items using a translated context name.
-
-The [R4 archive](../../spec/approved/R4.json) remains fixed. In 0.2.0 the map and reader implement the grouping view, the backlog and agents have independent histories, and the studio rechecks assignments on dispatch. The [setup guide](../delivery/agents.md) lists operational boundaries and commands to exercise the engine. Preview cases demonstrate the requirements. A separate browser run verifies a concrete delivery.
+[Import the R5 snapshot](../../spec/approved/README.md#continue-the-baag-project) to start a new project from these requirements. Applying proposals again would duplicate earlier work. [Setup and agent boundaries](../delivery/agents.md) describe how to check the implementation independently.

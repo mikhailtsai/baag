@@ -15,7 +15,7 @@ const read = (file: string) => JSON.parse(readFileSync('spec/' + file + '.json',
 const base = graphSchema.parse(read('approved/R4').graph)
 const proposal = read('proposals/architecture')
 const updates = graphSchema.parse(proposal.items)
-const graph = graphSchema.parse([...new Map([...base, ...updates].map((n) => [n.id, n])).values()])
+const graph = graphSchema.parse(read('approved/R5').graph)
 const item = (id: string) => graph.find((n) => n.id === id)!
 const modules = [
   'baag-specs',
@@ -28,7 +28,8 @@ const modules = [
   'baag-operations',
 ]
 
-test('the English architecture is an independent R4 revision with stable references', () => {
+test('approved R5 exactly matches the English revision of R4 with stable references', () => {
+  assert.deepEqual(graph, [...new Map([...base, ...updates].map((n) => [n.id, n])).values()])
   assert.equal(proposal.base, 4)
   assert.equal(proposal.language, 'en')
   assert.doesNotMatch(JSON.stringify(proposal), /\p{Script=Cyrillic}/u)

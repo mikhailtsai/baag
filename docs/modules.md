@@ -53,7 +53,7 @@ Each module changes its own records through explicit operations. The studio supp
 
 ## Migration
 
-The [R4 domain map](architecture.md#кто-за-что-отвечает) has nine domains. The [English proposal](model/refactoring.md#map) adds B10 Backlog and acceptance and B11 Execution agents. It moves existing records by stable ID. Delivery policy still governs the target, evidence and recovery. Splitting processes is a separate operational decision.
+The [R4 domain map](architecture.md#кто-за-что-отвечает) has nine domains. [R5](model/refactoring.md#map) adds B10 Backlog and acceptance and B11 Execution agents. It moves existing records by stable ID. Delivery policy still governs the target, evidence and recovery. Splitting processes is a separate operational decision.
 
 Version 0.2.0 persists [backlog revisions](../src/delivery/backlog.ts), stores [agent versions and invitations](../src/delivery/agents.ts) separately, and uses the [same selection rules](../src/delivery/matching.ts) in the owner preview and server dispatch. The [orchestrator](../src/delivery/automation.ts) drives approved release policies. The [worker protocol](../src/delivery/worker-api.ts) rechecks the signed recipient and lease before providing inputs. Existing 0.1.0 machine registrations can keep their original mode. Invited machines always need an explicit approved agent.
 

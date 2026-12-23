@@ -14,7 +14,7 @@ import { readFileSync } from 'node:fs'
 import { readArtifact } from '../scripts/artifact.ts'
 import { hash } from '../src/store.ts'
 import { maintainBacklogs } from '../src/delivery/backlog.ts'
-import { graphSchema, uid } from '../src/graph.ts'
+import { uid } from '../src/graph.ts'
 import { studio } from '../src/studio.ts'
 import { initialize, apply, publish, ref } from '../src/workflow.ts'
 import { control, status, readRun } from '../src/delivery/control.ts'
@@ -28,19 +28,11 @@ const repo = process.env.BAAG_TEST_REPO === '1' ? repositoryFixture(dir) : undef
 const owner = { name: 'Test', user: uid(), role: 'owner', channel: 'web' } as const
 const selfHosted = process.env.BAAG_TEST_SELF_HOSTED === '1'
 const profile = selfHosted || process.env.BAAG_TEST_PROFILE === '1'
-const graph = profile
-  ? graphSchema.parse([
-      ...new Map(
-        [
-          ...readArtifact('spec/approved/R3.json').graph,
-          ...JSON.parse(readFileSync('spec/proposals/local-profile.json', 'utf8')).items,
-          ...(selfHosted
-            ? JSON.parse(readFileSync('spec/proposals/architecture.json', 'utf8')).items
-            : []),
-        ].map((n) => [n.id, n]),
-      ).values(),
-    ])
-  : studio()
+const graph = selfHosted
+  ? readArtifact('spec/approved/R5.json').graph
+  : profile
+    ? readArtifact('spec/approved/R4.json').graph
+    : studio()
 const p = initialize('Test', graph, owner)
 apply(p, { op: 'build', name: 'Synthetic', base: 0, branches: [ref(p.branches[0])] }, owner)
 publish(p, p.candidates[0], owner, uid(), Date.now())

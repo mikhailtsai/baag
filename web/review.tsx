@@ -1,5 +1,5 @@
 import { systemText } from './locales/system.ts'
-import { changeKind } from './terms.ts'
+import { changeKind, releaseLabel } from './terms.ts'
 import { msg, locale } from './i18n.ts'
 import { Brief, Expectations, Processes } from './brief.tsx'
 import { reviewBase, returnComparison, summary } from '../src/review.ts'
@@ -22,7 +22,7 @@ import {
   Undo2,
   History,
 } from 'lucide-react'
-import { type Graph, type Issue, diff, impact, uid } from '../src/graph.ts'
+import { type Graph, type Issue, diff, impact, uid, equal } from '../src/graph.ts'
 import { relations } from './terms.ts'
 import { InspectionNotice } from './inspection.tsx'
 import { type Candidate, type Project, type Release, releaseGraph, blocked } from '../src/workflow.ts'
@@ -290,17 +290,30 @@ export function ReleaseDialog({
     }
   }
   return (
-    <Dialog title={msg('Confirm release')} close={close}>
+    <Dialog title={msg('Confirm release') + ' R' + (c.base + 1)} close={close}>
       <form
         onSubmit={(e) => {
           e.preventDefault()
           void request(uncertain ? 'lookup' : proof ? 'sign' : 'init')
         }}
       >
-        <h3>
-          {p.name} · RC-{c.num}
-        </h3>
-        <strong>{c.name}</strong>
+        <h3>{releaseLabel(c)}</h3>
+        <strong>
+          {p.name} · {c.name}
+        </strong>
+        {c.num !== c.base + 1 && (
+          <p>
+            {msg('Candidate numbers count all proposals, including older attempts. You are releasing')}{' '}
+            <b>R{c.base + 1}</b>.
+          </p>
+        )}
+        {p.releases.at(-1)?.imported && equal(releaseGraph(p), c.graph) && (
+          <p className="notice">
+            {msg(
+              'The requirements are unchanged. Approval adopts this imported version as your first local release.',
+            )}
+          </p>
+        )}
         <div className="callout stack">
           {c.base ? 'R' + c.base + ' → R' + (c.base + 1) : msg('First release R1')} {msg('· Review #')}
           {c.review}
@@ -496,6 +509,7 @@ export function Report({
               ? msg('First specification for «') + p.name + '»'
               : msg('Specification update for «') + p.name + '»'}
         </h1>
+        {!preview && <strong>{releaseLabel(c)}</strong>}
         <p className="candidateName">{c.name}</p>
         {!!c.graph.length && (
           <button className="btn primary tryTour" onClick={onTour}>
@@ -546,9 +560,17 @@ export function Report({
                 {c.base} · {changes.length}.{' '}
               </>
             )}
-            {msg(
-              'The release includes future features. The confirmation shows whether approval starts automatic delivery.',
-            )}{' '}
+            {!release && p.releases[c.base - 1]?.imported && !changes.length && (
+              <b>
+                {msg(
+                  'The requirements are unchanged. Approval adopts this imported version as your first local release.',
+                )}{' '}
+              </b>
+            )}
+            {!release &&
+              msg(
+                'The release includes future features. The confirmation shows whether approval starts automatic delivery.',
+              )}{' '}
           </p>
         </div>
       </section>
@@ -801,7 +823,8 @@ export function Report({
       {release && (
         <div className="notice success">
           <ShieldCheck />
-          {msg('Released|candidate')} {target} · {release.owner} · {when(release.time)}
+          {release.imported ? msg('Imported specification') : msg('Released|candidate')} {target} ·{' '}
+          {release.owner} · {when(release.time)}
         </div>
       )}
       {owner && release && (

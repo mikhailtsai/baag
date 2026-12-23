@@ -1,7 +1,10 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { artifactSchema, type Artifact } from '../src/artifact.ts'
-import { labels, relations, validate } from '../src/graph.ts'
+import { validate } from '../src/graph.ts'
+import * as russian from '../src/graph.ts'
+import * as english from '../src/english.ts'
+import type { Language } from '../src/languages.ts'
 export function readArtifact(file: string) {
   const data = artifactSchema.parse(JSON.parse(readFileSync(file, 'utf8')))
   const issues = validate(data.graph)
@@ -33,11 +36,13 @@ function literal(value: string) {
     .map((s) => (s.trimEnd() ? '    ' + s.trimEnd() : ''))
     .join('\n')
 }
-export function releaseDocument(a: Artifact) {
+export function releaseDocument(a: Artifact, language: Language = a.language ?? 'ru') {
+  const en = language === 'en'
+  const { labels, relations } = en ? english : russian
   const out = [
-    '# Спецификация R' + a.release,
+    (en ? '# Specification R' : '# Спецификация R') + a.release,
     literal(a.name),
-    '[Снимок для импорта](R' + a.release + '.json)',
+    (en ? '[Import snapshot](R' : '[Снимок для импорта](R') + a.release + '.json)',
   ]
   const pos = new Map(a.graph.map((v, i) => [v.id, i]))
   for (const [i, n] of a.graph.entries()) {

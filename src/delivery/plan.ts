@@ -1,3 +1,4 @@
+import { stableJson } from '../stable.ts'
 import { scopeOf, type ScopeVersion } from './scope.ts'
 import { diff, ensure, type Graph } from '../graph.ts'
 import { scenarios } from '../tour.ts'
@@ -61,19 +62,7 @@ function delta(before: Graph, after: Graph) {
   }))
 }
 
-// The compact store orders object fields differently from a fresh graph.
-// Preserve array order and make object order irrelevant to the signed scope.
-export function stableJson(value: unknown) {
-  return JSON.stringify(value, (_, v) =>
-    v && typeof v === 'object' && !Array.isArray(v)
-      ? Object.fromEntries(
-          Object.keys(v)
-            .sort()
-            .map((key) => [key, v[key]]),
-        )
-      : v,
-  )
-}
+export { stableJson }
 
 // Reconstruct only from frozen inputs. A preview is not a work order.
 export function releasePlan(

@@ -81,6 +81,7 @@ export type Candidate = Reviewable & {
 }
 export type Release = {
   num: number
+  imported?: true
   candidate: string
   time: number
   owner: string
@@ -290,7 +291,10 @@ export function assemble(p: Project, base: number, refs: Reference[]) {
     branches.map((b) => head(b).graph),
   )
   const changes = diff(old, graph)
-  ensure(changes.length, 'Нет изменений относительно текущего релиза')
+  // I2 permits a single unchanged source for the first local approval after
+  // history import. A recovered installation alone does not qualify.
+  const baseline = p.releases.at(-1)?.imported && branches.length === 1 && equal(old, graph)
+  ensure(changes.length || baseline, 'Нет изменений относительно текущего релиза')
   return { branches, graph, changes, issues: checks(p, refs, graph) }
 }
 export function personal(a: Agent) {
@@ -428,7 +432,8 @@ export function apply(p: Project, x: Action, a: Agent): string {
     const c: Candidate = {
       ...(x.presentation ? { presentation: x.presentation } : {}),
       id: uid(),
-      num: p.candidates.length + 1,
+      // Imported histories preserve the original RC numbers but omit stale candidates.
+      num: (p.candidates.at(-1)?.num ?? 0) + 1,
       name: x.name,
       base,
       refs: x.branches,
@@ -454,7 +459,10 @@ export function apply(p: Project, x: Action, a: Agent): string {
     if (branches.length === 1 && source.rounds && source.base === base && equal(source.graph, graph))
       c.rounds = structuredClone(source.rounds)
     p.candidates.push(c)
-    return done(c.id, local('Built RC-', 'Собран RC-') + c.num + ' «' + x.name + '»')
+    return done(
+      c.id,
+      local('Candidate for R', 'Кандидат на R') + (base + 1) + ' · RC-' + c.num + ' «' + x.name + '»',
+    )
   }
   if (x.op === 'return' || x.op === 'recheck') {
     const c = find(p.candidates, x.candidate)

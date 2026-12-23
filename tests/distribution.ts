@@ -12,6 +12,7 @@ import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
 import { setTimeout as wait } from 'node:timers/promises'
 import { uid } from '../src/graph.ts'
+import { importRepository, testAuthenticator } from './history-browser.ts'
 import { studio } from '../src/studio.ts'
 import manifest from '../package.json' with { type: 'json' }
 
@@ -115,18 +116,10 @@ try {
     ok: true,
     version: manifest.version,
   })
-  const cdp = await page.context().newCDPSession(page)
-  await cdp.send('WebAuthn.enable')
-  await cdp.send('WebAuthn.addVirtualAuthenticator', {
-    options: {
-      protocol: 'ctap2',
-      transport: 'internal',
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  })
+  await importRepository(browser, address, cwd)
+  clean()
+  cmd('up')
+  await testAuthenticator(page)
   const password = uid()
   await page.goto(address + '/?setup=mcp&lang=en')
   await btn('Create a project for an agent').click()

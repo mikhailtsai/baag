@@ -128,6 +128,8 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
         branches: p.branches.map((b) => ({ ...ref(b), name: b.name, state: b.state, base: b.base })),
         candidates: p.candidates.map((c) => ({
           id: c.id,
+          candidateNumber: c.num,
+          targetRelease: c.published ?? c.base + 1,
           name: c.name,
           base: c.base,
           status: stateOf(c, p),
@@ -357,6 +359,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
         status: c ? stateOf(c, p) : 'Черновик',
         current: (!c || fresh(c)) && base === p.releases.length && revisions.every((r) => r.active),
         review: c?.review,
+        ...(c ? { candidateNumber: c.num, targetRelease: c.published ?? c.base + 1 } : {}),
         returned: c?.rejection,
         returnRequest: c?.returnRequest,
         sinceReturn: comparison && {
@@ -452,6 +455,8 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
           ...(current
             ? {
                 status: stateOf(current, p),
+                candidateNumber: current.num,
+                targetRelease: current.published ?? current.base + 1,
                 semanticBlocked: blocked(p, current),
                 issues: current.issues.length,
                 review: current.review,

@@ -525,7 +525,13 @@ test('only owner can export a release and later drafts cannot leak into its Git 
     },
   })
   const artifact = await owner(path)
-  assert.deepEqual(artifact, { format: 'baag-release-1', name: 'Test', release: 1, graph: studio() })
+  assert.deepEqual(artifact, {
+    format: 'baag-release-1',
+    name: 'Test',
+    release: 1,
+    language: 'en',
+    graph: studio(),
+  })
 })
 
 test('settings remain editable when the installation loses its comparison model or lowers the limit', async (t) => {
