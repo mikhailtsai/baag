@@ -2125,6 +2125,10 @@
         },
         {
           "type": "contains",
+          "to": "UP-1"
+        },
+        {
+          "type": "contains",
           "to": "LP08"
         },
         {
@@ -4227,6 +4231,10 @@
         {
           "type": "observes",
           "to": "A1-48"
+        },
+        {
+          "type": "observes",
+          "to": "UP-1"
         },
         {
           "type": "observes",
@@ -11819,10 +11827,15 @@
       "id": "C4",
       "kind": "constraint",
       "title": "Compatibility and files",
-      "links": [],
+      "links": [
+        {
+          "type": "ref",
+          "to": "UP-1"
+        }
+      ],
       "context": "Installation and transfer",
       "source": "",
-      "text": "Both sides state the versions and features they support. Without a common version only diagnostics are available. An unknown required field or action is refused. An extra explanation may be skipped. Before an upgrade the platform checks that it can still read earlier releases, questions, open tasks and links. An upgrade never approves or rewrites history.\n\nAn attachment or package is first placed in isolation and checked for size, type and integrity. Only a complete version enters a snapshot or a plan. Reading an attachment checks the project and the reader’s permissions. If a required file is missing or replaced, approval or the dependent step stops.\n\nAn outside connection states its operations, how to observe them, what it guarantees on repeats and its access limits. A replacement must pass the same acceptance examples."
+      "text": "Both sides state the versions and features they support. Without a common version only diagnostics are available. An unknown required field or action is refused. An extra explanation may be skipped. Before an upgrade the platform checks that it can still read earlier releases, questions, open tasks and links. An upgrade never approves or rewrites history. An application installed before the upgrade [keeps working](#item=UP-1) without a rebuild, and a started run continues from its last confirmed step.\n\nAn attachment or package is first placed in isolation and checked for size, type and integrity. Only a complete version enters a snapshot or a plan. Reading an attachment checks the project and the reader’s permissions. If a required file is missing or replaced, approval or the dependent step stops.\n\nAn outside connection states its operations, how to observe them, what it guarantees on repeats and its access limits. A replacement must pass the same acceptance examples."
     },
     {
       "id": "P1",
@@ -19623,7 +19636,7 @@
       ],
       "context": "Meaning and versions",
       "source": "",
-      "text": "An author can mark an item as Planned. Readers see the mark wherever the item appears. The delivery plan leaves planned items out and lists them separately, so nobody builds them by accident and nobody mistakes them for working features. Their descriptions are checked like any other.\n\nAn item that is not planned must not depend on a planned one: a step cannot lead only to a planned step. Removing the mark is an ordinary change and needs a release."
+      "text": "An author can mark an item as Planned. Readers see the mark wherever the item appears. The delivery plan leaves planned items out and lists them separately, so nobody builds them by accident and nobody mistakes them for working features. Their descriptions are checked like any other.\n\nA planned rule decides nothing in a running application, not even when its table is complete. Marking an item that is already built takes it out of the product: the next plan names it for removal.\n\nAn item that is not planned must not depend on a planned one: a step cannot lead only to a planned step. Removing the mark is an ordinary change and needs a release."
     },
     {
       "id": "VS1",
@@ -20488,6 +20501,11 @@
           "label": "Remove the mark in a later branch",
           "outcome": "After the owner’s approval the next plan includes it as new work.",
           "source": "PL1"
+        },
+        {
+          "label": "Mark a refund rule that the product already uses",
+          "outcome": "The next plan names the rule for removal. Once that release is installed, nobody can cancel under it and no credit is given.",
+          "source": "PL1"
         }
       ]
     },
@@ -20599,6 +20617,41 @@
           "label": "Ask for everything page by page",
           "outcome": "Every page belongs to one version and says how to continue.",
           "source": "A3"
+        }
+      ]
+    },
+    {
+      "id": "UP-1",
+      "kind": "example",
+      "title": "An application survives an upgrade",
+      "links": [
+        {
+          "type": "tests",
+          "to": "C4"
+        },
+        {
+          "type": "tests",
+          "to": "S45"
+        }
+      ],
+      "context": "Installation and transfer",
+      "source": "",
+      "text": "A school installed its booking application last week. Today the operator upgrades BAAG.",
+      "choices": [
+        {
+          "label": "A student cancels a class right after the upgrade",
+          "outcome": "The same application opens. The booking made before the upgrade is there, and the same rule decides about the credit.",
+          "source": "C4"
+        },
+        {
+          "label": "The upgrade happens while a build waits for its check",
+          "outcome": "The built package is kept. The browser checks it, and the release can be installed.",
+          "source": "C4"
+        },
+        {
+          "label": "The stored package was changed outside BAAG",
+          "outcome": "The application closes and the studio shows that the package differs from the approved one.",
+          "source": "C4"
         }
       ]
     },

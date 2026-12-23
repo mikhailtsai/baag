@@ -1,7 +1,7 @@
 import { stableJson } from '../stable.ts'
 import { scopeOf, type ScopeVersion } from './scope.ts'
 import { diff, ensure, type Graph } from '../graph.ts'
-import { acceptance, type Case } from '../acceptance.ts'
+import { acceptance, built, type Case } from '../acceptance.ts'
 import { releaseGraph, type Project } from '../workflow.ts'
 import { hash } from '../store.ts'
 
@@ -19,15 +19,18 @@ export type Task = {
 }
 export const protocol = 1
 
-function delta(before: Graph, after: Graph) {
-  return diff(before, after).map(({ id, from, to }) => ({
+// Marking a built item as planned takes it out of the product, and removing the
+// mark adds it. Plans before version 3 did not know the mark.
+export function delta(before: Graph, after: Graph, version: ScopeVersion) {
+  const part = version >= 3 ? built : (g: Graph) => g
+  return diff(part(before), part(after)).map(({ id, from, to }) => ({
     id,
     title: (to ?? from)!.title,
     kind: !from ? 'added' : !to ? 'removed' : 'modified',
   }))
 }
 
-export { acceptance, stableJson, type Case }
+export { acceptance, built, stableJson, type Case }
 
 // Reconstruct only from frozen inputs. A preview is not a work order.
 export function releasePlan(
@@ -44,8 +47,9 @@ export function releasePlan(
   )
   const graph = releaseGraph(p, release)
   const candidate = p.releases[release - 1].candidate
-  const changes = delta(releaseGraph(p, release - 1), graph)
-  const difference = verified === undefined ? undefined : delta(releaseGraph(p, verified), graph)
+  const changes = delta(releaseGraph(p, release - 1), graph, scopeVersion)
+  const difference =
+    verified === undefined ? undefined : delta(releaseGraph(p, verified), graph, scopeVersion)
   const checks = acceptance(graph)
   const exercised = new Set(checks.map((c) => c.sample ?? c.item))
   const tasks: Task[] = []

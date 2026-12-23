@@ -3,7 +3,7 @@ import { scopeOf } from './scope.ts'
 import { diff, equal, Problem, type Graph } from '../graph.ts'
 import { releaseGraph, type Project } from '../workflow.ts'
 import { hash } from '../store.ts'
-import { acceptance, protocol, stableJson, validatePlan, type Plan } from './plan.ts'
+import { acceptance, built, protocol, stableJson, validatePlan, type Plan } from './plan.ts'
 
 // Both components ship in the local process. An operator can take either
 // service offline without taking away access to specifications and history.
@@ -53,7 +53,8 @@ function inspect(
     n.links.filter((l) => groups.get(n.id) !== groups.get(l.to)).map((l) => ({ from: n.id, ...l })),
   )
   if (!equal(cross, plan.cross)) return 'scope'
-  const expectedRemovals = diff(baseline, graph).flatMap((c) =>
+  const part = (g: Graph) => ((plan.scopeVersion ?? 1) >= 3 ? built(g) : g)
+  const expectedRemovals = diff(part(baseline), part(graph)).flatMap((c) =>
     c.from && !c.to ? [{ id: c.id, title: c.from.title, kind: 'removed' }] : [],
   )
   if (!equal(expectedRemovals, removed)) return 'removals'

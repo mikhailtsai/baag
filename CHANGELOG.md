@@ -9,7 +9,7 @@ The specification comes first. [R6](spec/proposals/README.md) is proposed and th
 - **Describe a process** one question at a time. Answers become linked items with the names you typed. Nothing is invented.
 - **What is missing** lists gaps by 17 exact checks, those that block a release first, with the fix in place. Write a reason if a gap is right as it is.
 - **Several facts** can decide a rule together. BAAG names a combination without an answer or with two.
-- **Planned** items stay in the specification and out of the delivery plan.
+- **Planned** items stay in the specification and out of the delivery plan and the running application. Marking a built item asks the builder to remove it.
 - The owner sees open and explained gaps, planned items and the number of exact checks before approving. One build now checks up to 500, up from 128.
 - **Several owners.** An owner shares ownership in person with a member who has a passkey. The last owner stays.
 - Failed sign-ins from an unknown browser no longer lock out the owner's own browser. An invitation lasts exactly 48 hours.
@@ -17,7 +17,7 @@ The specification comes first. [R6](spec/proposals/README.md) is proposed and th
 - The history of a project with a long change request can be exported again.
 - Repository documents are in English. Earlier Russian notes moved to [docs/archive](docs/archive/README.md).
 
-A project that was ready for release in 0.2.0 can show new blocking gaps, for example a process that never ends or text that still says “to be decided”. Approved releases stay as they are and still import.
+A project that was ready for release in 0.2.0 can show new blocking gaps, for example a process that never ends or text that still says “to be decided”. Approved releases stay as they are and still import. Applications installed in 0.2.0 keep working, and unfinished runs continue.
 
 ## 0.2.0 · Local build
 

@@ -10,11 +10,15 @@ export type Case = {
   source: string
   sample?: string
 }
+// The part of a specification that exists in the product. Whatever plans, builds,
+// checks or executes a release starts from this and never from the whole graph.
+export const built = (graph: Graph): Graph => graph.filter((n) => !n.later)
+
 // An acceptance case must have a concrete input and an authored, unambiguous outcome.
 // Planned behavior is described and not built, so it has nothing to check yet.
 export function acceptance(graph: Graph) {
   const checks: Case[] = []
-  for (const s of scenarios(graph.filter((n) => !n.later))) {
+  for (const s of scenarios(built(graph))) {
     const add = (label: string, expected: string, source: string, sample?: string) =>
       checks.push({
         key: 'case-' + (checks.length + 1),

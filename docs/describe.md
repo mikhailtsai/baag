@@ -38,7 +38,7 @@ State a number in one place. If the text says two hours and the table says 180 m
 
 ## 4. Mark what comes later
 
-Tick **Planned** on an item that you describe now and build later. It stays in the specification, and the delivery plan leaves it out.
+Tick **Planned** on an item that you describe now and build later. It stays in the specification, and the delivery plan leaves it out. A planned rule has no effect in the running application. If the item is already built, the next plan asks for its removal.
 
 ## 5. Try it, then ask for a decision
 

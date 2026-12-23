@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { evaluate, id, uid, ensure, equal } from '../graph.ts'
 import { releaseGraph, type Agent, type Project } from '../workflow.ts'
 import type { Store } from '../store.ts'
+import { built } from '../acceptance.ts'
 import { live } from './installation.ts'
 
 export const recordCommand = z.discriminatedUnion('op', [
@@ -33,7 +34,7 @@ function rules(store: Store, p: Project, now: number) {
   return {
     ref,
     revision,
-    tables: releaseGraph(p, ref.release).flatMap((n) =>
+    tables: built(releaseGraph(p, ref.release)).flatMap((n) =>
       n.table?.cancellation
         ? [{ rule: n.id, title: n.title, rows: n.table.rows, creditRow: n.table.cancellation.creditRow }]
         : [],

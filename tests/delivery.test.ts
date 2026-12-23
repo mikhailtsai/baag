@@ -389,8 +389,8 @@ test('lease admission truth table includes clock rollback, exact expiry and ever
       }
   assert.equal(accepted, 4)
 })
-function installedFixture() {
-  const f = fixture()
+function installedFixture(graph = studio()) {
+  const f = fixture(graph)
   const compiler = f.worker()
   const browser = f.worker('browser')
   function build() {
@@ -415,14 +415,20 @@ function installedFixture() {
       })
     }
   }
-  function next() {
+  function next(fields: { title?: string; later?: true } = {}) {
     const p = f.p
     const base = p.releases.length
     apply(p, { op: 'branch', name: 'Next', base }, owner)
     const b = p.branches.at(-1)!
     apply(
       p,
-      { op: 'patch', branch: ref(b), item: 'refund', fields: { title: 'Policy ' + base }, note: 'Edit' },
+      {
+        op: 'patch',
+        branch: ref(b),
+        item: 'refund',
+        fields: { title: 'Policy ' + base, ...fields },
+        note: 'Edit',
+      },
       owner,
     )
     apply(p, { op: 'build', base, name: 'Next', branches: [ref(b)] }, owner)
@@ -641,6 +647,67 @@ test('AC52 checks the boundary again at confirmation, isolates accounts and reje
   for (let i = 0; i < 2; i++)
     assert.equal(act({ op: 'confirm', booking: next, quote: current }).final?.credit, 1)
   assert.equal(records(f.store, f.p, owner, f.now()).balance, 1)
+})
+test('PL1 a planned rule never decides in a running application, and marking a built rule removes it', (t) => {
+  const graph = studio()
+  // A complete second policy with its own examples, described for next year.
+  const vip = graph.flatMap((n) =>
+    n.id === 'refund' || n.sample?.rule === 'refund'
+      ? [
+          {
+            ...structuredClone(n),
+            id: 'vip-' + n.id,
+            title: 'VIP ' + n.title,
+            links: n.links.map((l) => (l.to === 'refund' ? { ...l, to: 'vip-refund' } : l)),
+            ...(n.sample ? { sample: { ...n.sample, rule: 'vip-refund' } } : {}),
+          },
+        ]
+      : [],
+  )
+  // Checks outside the policy, so that something can be built without it.
+  const spare = {
+    id: 'spare',
+    kind: 'example' as const,
+    title: 'Class started',
+    text: 'The customer is late.',
+    context: '',
+    source: '',
+    links: [{ type: 'tests' as const, to: 'step' }],
+    choices: [
+      { label: 'Cancel', outcome: 'Too late to cancel', source: 'step' },
+      { label: 'Come anyway', outcome: 'The booking stays', source: 'step' },
+    ],
+  }
+  const f = installedFixture([...graph, spare, ...vip.map((n) => ({ ...n, later: true as const }))])
+  t.after(() => f.store.db.close())
+  f.store.run("INSERT INTO users VALUES(?,?,'x',NULL)", owner.user, owner.name)
+  f.act(f.cmd())
+  f.inspect()
+  const list = () => records(f.store, f.p, owner, f.now())
+  const act = (c: Parameters<typeof recordAction>[3]) =>
+    f.store.tx(() => recordAction(f.store, f.p, owner, c, f.now()))
+  const book = (rule: string) =>
+    act({ op: 'book', rule, starts: f.now() + 180 * 60000, revision: f.state().site.revision })
+  assert.deepEqual(
+    list().tables.map((r) => r.rule),
+    ['refund'],
+  )
+  assert.throws(() => book('vip-refund'))
+  assert.equal(list().items.length, 0)
+  const booking = book('refund').id!
+
+  // The policy leaves the product. Its open booking can earn nothing any more.
+  f.browser.poll()
+  f.next({ later: true })
+  assert.deepEqual(f.state().plan!.removed, [
+    { id: 'refund', title: 'Class credit refund', kind: 'removed' },
+  ])
+  f.act(f.cmd())
+  f.inspect()
+  assert.deepEqual(list().tables, [])
+  assert.throws(() => act({ op: 'quote', booking }))
+  assert.throws(() => book('refund'))
+  assert.equal(list().balance, 0)
 })
 test('AC44 project allocation covers simultaneous offers, retries, repeated events and late service updates', (t) => {
   const f = fixture()

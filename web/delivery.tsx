@@ -1097,7 +1097,7 @@ function Installation({ data, work, ask }: { data: Status; work: Workspace; ask:
         work.role !== 'viewer' &&
         work.p.candidates
           .find((c) => c.id === work.p.releases[current.release - 1]?.candidate)
-          ?.graph.some((n) => n.table?.cancellation) && (
+          ?.graph.some((n) => n.table?.cancellation && !n.later) && (
           <Bookings key={revision} url={url + '/records'} />
         )}
       {owner && !site.until && !cycleActive(data) && (
