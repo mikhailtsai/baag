@@ -47,11 +47,11 @@ export const sampleImage =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
 export function imageData(raw: string) {
   const [, mime, data] = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+=*)$/.exec(raw) ?? []
-  ensure(mime && data, 'Нужен файл PNG, JPEG или WebP')
+  ensure(mime && data, 'Choose a PNG, JPEG, or WebP file')
   const bytes = Buffer.from(data, 'base64')
   ensure(
     bytes.length <= 2 * 1024 * 1024 && bytes.toString('base64') === data,
-    'Проверьте файл. Максимум 2 МиБ',
+    'Check the file. Maximum size is 2 MiB',
   )
   const format =
     mime === 'image/png'
@@ -59,7 +59,7 @@ export function imageData(raw: string) {
       : mime === 'image/jpeg'
         ? bytes.subarray(0, 3).toString('hex') === 'ffd8ff'
         : bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8, 12).toString() === 'WEBP'
-  ensure(format, 'Содержимое файла не соответствует формату')
+  ensure(format, 'File contents do not match the format')
   return { mimeType: mime, data }
 }
 export async function infer(
@@ -75,9 +75,9 @@ export async function infer(
   if (job === 'decision') {
     ensure(
       provider === 'local' || provider === 'jev' || provider === 'gemini',
-      'Нужна модель принятия решений',
+      'A decision model is required',
     )
-    ensure(target, 'Нужен второй текст')
+    ensure(target, 'A second text is required')
     const config =
       provider === 'local'
         ? { NLI_URL: process.env.NLI_URL }
@@ -98,8 +98,8 @@ export async function infer(
   // Only the selected file goes to Vision, never the associated card or notes.
   const flash = provider === 'opencode' && model === 'deepseek-v4.1-flash'
   if (flash) {
-    ensure(!vision && !level, 'Проверьте назначение модели')
-    ensure(token, 'Нет ключа провайдера')
+    ensure(!vision && !level, 'Check the assigned model.')
+    ensure(token, 'Missing provider key')
   }
   if (url || flash) {
     const content = vision
@@ -125,9 +125,9 @@ export async function infer(
     )
     return { model, text: messages.parse(raw).choices[0].message.content }
   }
-  ensure(token, 'Нет ключа провайдера')
+  ensure(token, 'Missing provider key')
   if (provider === 'gemini') {
-    ensure(project, 'Нужен проект Google Cloud')
+    ensure(project, 'Google Cloud project required')
     const raw = await post(
       'https://aiplatform.googleapis.com/v1/projects/' +
         encodeURIComponent(project) +
@@ -157,7 +157,7 @@ export async function infer(
       ),
     }
   }
-  ensure(Object.hasOwn(endpoints, provider), 'Неизвестный провайдер')
+  ensure(Object.hasOwn(endpoints, provider), 'Unknown provider')
   const raw = await post(
     endpoints[provider],
     {
@@ -171,7 +171,7 @@ export async function infer(
           role: 'user',
           content: vision
             ? [
-                { type: 'input_text', text: 'Опиши изображение.' },
+                { type: 'input_text', text: 'Describe the image.' },
                 { type: 'input_image', image_url: source, detail: 'auto' },
               ]
             : source,
@@ -182,7 +182,7 @@ export async function infer(
   )
   const result = response.parse(raw)
   const parts = result.output.flatMap((o) => (o.type === 'message' ? (o.content ?? []) : []))
-  ensure(!parts.some((p) => p.type === 'refusal'), 'Провайдер отклонил задачу', 502)
+  ensure(!parts.some((p) => p.type === 'refusal'), 'Provider rejected the task', 502)
   return {
     model,
     text: body.parse(

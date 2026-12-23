@@ -50,10 +50,10 @@ export type HistoryBundle = z.infer<typeof historySchema>
 // Validate the full release sequence before creating the project. Drafts may
 // still have outstanding edits. Their bases must be present in the archive.
 export function checkHistory(c: HistoryBundle['contents']) {
-  ensure(c.drafts.length + c.releases.length > 0, 'В пакете нет проекта')
+  ensure(c.drafts.length + c.releases.length > 0, 'Empty project file')
   let previous = 0
   for (const [i, r] of c.releases.entries()) {
-    ensure(r.number === i + 1 && !validate(r.graph).length, 'Неполная история релизов')
+    ensure(r.number === i + 1 && !validate(r.graph).length, 'Incomplete release history')
     const candidate = r.candidateNumber ?? r.number
     ensure(candidate > previous, 'Invalid candidate sequence')
     previous = candidate
@@ -62,6 +62,6 @@ export function checkHistory(c: HistoryBundle['contents']) {
   for (const draft of c.drafts)
     ensure(
       draft.versions.every((v) => v.base <= c.releases.length),
-      'Неполная история релизов',
+      'Incomplete release history',
     )
 }

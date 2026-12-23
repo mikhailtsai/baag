@@ -163,7 +163,7 @@ export const preparation = z.union([
         })
         .partial()
         .strict()
-        .refine((v) => Object.keys(v).length > 0, 'Нет полей для правки'),
+        .refine((v) => Object.keys(v).length > 0, 'No fields to edit'),
     })
     .strict(),
   z.object({ op: z.literal('question'), branch: reference, item: id, body: title }).strict(),
@@ -210,24 +210,24 @@ export const action = z.discriminatedUnion('op', [
 export type Action = z.infer<typeof action>
 export const stateOf = (c: Candidate, p?: Project) =>
   c.published
-    ? 'Выпущен'
+    ? 'Released'
     : c.stale
-      ? 'Устарел'
+      ? 'Out of date'
       : c.rejection || c.issues.length
-        ? 'На доработке'
+        ? 'Needs changes'
         : p && blocked(p, c)
-          ? 'Нужна смысловая проверка'
-          : 'Готов к решению'
+          ? 'Semantic review needed'
+          : 'Ready for review'
 export const fresh = (c: Candidate) => !c.stale && !c.published && !c.rejection
 export function find<T extends { id: string }>(a: T[], id: string) {
   const item = a.find((i) => i.id === id)
-  ensure(item, 'Объект не найден', 404)
+  ensure(item, 'Object not found', 404)
   return item
 }
 export function releaseGraph(p: Project, num = p.releases.length) {
   if (num === 0) return []
   const release = p.releases.find((r) => r.num === num)
-  ensure(release, 'Релиз не найден', 404)
+  ensure(release, 'Release not found', 404)
   return find(p.candidates, release.candidate).graph
 }
 export function head(b: Branch) {
@@ -238,7 +238,7 @@ export function ref(b: Branch): Reference {
 }
 function exact(p: Project, r: Reference) {
   const b = find(p.branches, r.id)
-  ensure(b.versions.length === r.rev, 'Версия ветки изменилась. Сравните текущий черновик со своим.', 409)
+  ensure(b.versions.length === r.rev, 'The draft changed. Compare your edits with the latest version.', 409)
   return b
 }
 export function initialize(name: string, graph: Graph, a: Agent, language: Language = 'en'): Project {
@@ -268,21 +268,21 @@ function checks(p: Project, refs: Reference[], g: Graph) {
   const questions = refs.flatMap((r) =>
     head(exact(p, r))
       .questions.filter((q) => !q.answer)
-      .map((q) => ({ id: q.item, message: 'Вопрос владельцу: ' + q.body })),
+      .map((q) => ({ id: q.item, message: 'Question for owner · ' + q.body })),
   )
   return [...questions, ...validate(g)]
 }
 // Preview and freeze must see the same ordered branch heads and the same base.
 export function assemble(p: Project, base: number, refs: Reference[]) {
-  ensure(base === p.releases.length, 'Сначала обновите основу или откройте ветки', 409)
+  ensure(base === p.releases.length, 'Update the base or reopen the branches first', 409)
   ensure(
     refs.length > 0 && refs.length <= 32 && new Set(refs.map((r) => r.id)).size === refs.length,
-    'Ветка указана дважды',
+    'Branch selected twice',
   )
   const branches = refs.map((r) => exact(p, r))
   ensure(
     branches.every((b) => b.base === base && b.state === 'open'),
-    'Сначала обновите основу или откройте ветки',
+    'Update the base or reopen the branches first',
     409,
   )
   const old = releaseGraph(p)
@@ -294,14 +294,14 @@ export function assemble(p: Project, base: number, refs: Reference[]) {
   // I2 permits a single unchanged source for the first local approval after
   // history import. A recovered installation alone does not qualify.
   const baseline = p.releases.at(-1)?.imported && branches.length === 1 && equal(old, graph)
-  ensure(changes.length || baseline, 'Нет изменений относительно текущего релиза')
+  ensure(changes.length || baseline, 'No changes since the current release')
   return { branches, graph, changes, issues: checks(p, refs, graph) }
 }
 export function personal(a: Agent) {
-  ensure(a.channel === 'web' && a.role === 'owner', 'Нужно личное действие владельца в интерфейсе', 403)
+  ensure(a.channel === 'web' && a.role === 'owner', 'The owner must take this action personally on the website', 403)
 }
 export function apply(p: Project, x: Action, a: Agent): string {
-  ensure(a.role !== 'viewer', 'Только чтение', 403)
+  ensure(a.role !== 'viewer', 'Read only', 403)
   const local = (en: string, ru: string) => (!p.language || p.language === 'ru' ? ru : en)
   const actor = a.name + (a.channel === 'mcp' ? ' · MCP' : '')
   const base = p.releases.length
@@ -317,12 +317,12 @@ export function apply(p: Project, x: Action, a: Agent): string {
     logEvent(p, actor, what)
     return id
   }
-  if ('base' in x) ensure(x.base === base, 'Изменилась текущая версия. Обновите данные.', 409)
+  if ('base' in x) ensure(x.base === base, 'The current version changed. Refresh the page.', 409)
   if (x.op === 'strict') {
     personal(a)
     ensure(
       !!p.strict === x.previous && x.previous !== x.enabled,
-      'Настройки изменились. Обновите страницу.',
+      'Settings changed. Refresh the page.',
       409,
     )
     p.strict = x.enabled
@@ -341,7 +341,7 @@ export function apply(p: Project, x: Action, a: Agent): string {
   if (x.op === 'signoff') {
     personal(a)
     const c = find(p.candidates, x.candidate)
-    ensure(fresh(c) && c.review === x.review && blocked(p, c), 'Кандидат закрыт или устарел', 409)
+    ensure(fresh(c) && c.review === x.review && blocked(p, c), 'The candidate is closed or out of date', 409)
     c.signoff = { author: a.name, time: Date.now(), reason: x.reason }
     c.review++
     return done(c.id, local('Manual semantic review', 'Личная проверка смысла') + ' · RC-' + c.num)
@@ -353,7 +353,7 @@ export function apply(p: Project, x: Action, a: Agent): string {
   }
   if (x.op === 'reply') {
     const thread = find(p.discussions ?? [], x.discussion)
-    ensure(!thread.reply, 'На вопрос уже ответили', 409)
+    ensure(!thread.reply, 'This question already has an answer', 409)
     thread.reply = { body: x.body, author: actor, time: Date.now() }
     return done(thread.at.id, local('Reply', 'Ответ') + ' · ' + thread.item)
   }
@@ -362,17 +362,17 @@ export function apply(p: Project, x: Action, a: Agent): string {
     const at = x.at
     const branch = at.type === 'branch' ? exact(p, at) : undefined
     const candidate = branch ? undefined : find(p.candidates, at.id)
-    if (branch) ensure(branch.state === 'open', 'Эта ветка закрыта', 409)
+    if (branch) ensure(branch.state === 'open', 'This branch is closed', 409)
     else if (at.type === 'release')
       ensure(
         candidate?.published === at.rev && at.rev === base,
-        'Изменилась текущая версия. Обновите данные.',
+        'The current version changed. Refresh the page.',
         409,
       )
     else
       ensure(
         candidate && fresh(candidate) && candidate.review === at.rev,
-        'Кандидат закрыт или устарел',
+        'The candidate is closed or out of date',
         409,
       )
     const item = find(branch ? head(branch).graph : candidate!.graph, x.item)
@@ -416,7 +416,7 @@ export function apply(p: Project, x: Action, a: Agent): string {
     return result
   }
   if (x.op === 'branch') {
-    ensure(x.from == null || !x.graph, 'Укажите один источник')
+    ensure(x.from == null || !x.graph, 'Choose one source')
     const graph = x.graph ?? releaseGraph(p, x.from)
     const id = uid()
     const note =
@@ -466,7 +466,7 @@ export function apply(p: Project, x: Action, a: Agent): string {
   }
   if (x.op === 'return' || x.op === 'recheck') {
     const c = find(p.candidates, x.candidate)
-    ensure(fresh(c), 'Кандидат закрыт или устарел', 409)
+    ensure(fresh(c), 'The candidate is closed or out of date', 409)
     if (x.op === 'return') {
       personal(a)
       c.rejection = x.reason
@@ -477,7 +477,7 @@ export function apply(p: Project, x: Action, a: Agent): string {
     return done(c.id, local('Rechecked RC-', 'Повторная проверка RC-') + c.num)
   }
   const b = exact(p, x.branch)
-  ensure(b.state === 'open' || (x.op === 'archive' && b.state === 'archived'), 'Эта ветка закрыта', 409)
+  ensure(b.state === 'open' || (x.op === 'archive' && b.state === 'archived'), 'This branch is closed', 409)
   const prev = head(b)
   if (x.op === 'consolidate') {
     // Retire only the caller's addition-only drafts, never someone else's
@@ -557,12 +557,12 @@ export function apply(p: Project, x: Action, a: Agent): string {
     )
   } else if (x.op === 'save') {
     const ids = [...x.items.map((n) => n.id), ...x.remove]
-    ensure(new Set(ids).size === ids.length, 'Элемент изменён дважды в одном наборе')
+    ensure(new Set(ids).size === ids.length, 'Duplicate change to one item')
     const nodes = new Map(prev.graph.map((n) => [n.id, n]))
-    for (const k of x.remove) ensure(nodes.delete(k), 'Элемент для удаления не найден')
+    for (const k of x.remove) ensure(nodes.delete(k), 'Cannot find the item to delete')
     for (const item of x.items) {
       const prior = b.versions.flatMap((v) => v.graph).find((i) => i.id === item.id)
-      ensure(!prior || prior.kind === item.kind, 'Тип элемента нельзя изменить')
+      ensure(!prior || prior.kind === item.kind, 'Item type cannot be changed')
       nodes.set(item.id, item)
     }
     const graph = graphSchema.parse([...nodes.values()])
@@ -588,7 +588,7 @@ export function apply(p: Project, x: Action, a: Agent): string {
   } else if (x.op === 'answer') {
     personal(a)
     const q = find(prev.questions, x.question)
-    ensure(!q.answer, 'На вопрос уже ответили')
+    ensure(!q.answer, 'This question already has an answer')
     v = revision(
       prev.graph,
       local('Owner reply', 'Ответ владельца'),
@@ -596,7 +596,7 @@ export function apply(p: Project, x: Action, a: Agent): string {
       b.base,
     )
   } else {
-    ensure(b.base !== base, 'Основа уже актуальна')
+    ensure(b.base !== base, 'The base is already up to date')
     const graph = merge(releaseGraph(p, b.base), [releaseGraph(p), prev.graph])
     v = revision(
       graph,
@@ -617,15 +617,15 @@ export function blocked(p: Project, c: Candidate) {
 export function ready(p: Project, c: Candidate) {
   ensure(
     fresh(c) && c.base === p.releases.length && c.issues.length === 0,
-    'Кандидат не готов или устарел',
+    'Candidate not ready or out of date',
     409,
   )
   ensure(
     c.refs.every((r) => exact(p, r).state === 'open') && checks(p, c.refs, c.graph).length === 0,
-    'Нужна новая проверка',
+    'Run checks again',
     409,
   )
-  ensure(!blocked(p, c), 'Нужна смысловая проверка владельца', 409)
+  ensure(!blocked(p, c), 'The owner needs to review the semantic checks.', 409)
 }
 export function publish(p: Project, c: Candidate, a: Agent, intent: string, time: number) {
   personal(a)

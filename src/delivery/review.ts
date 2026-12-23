@@ -40,8 +40,9 @@ function inspect(
     if (!(e instanceof Problem)) throw e
     return 'dependencies'
   }
-  if (plan.scopeVersion !== undefined && plan.scopeVersion !== 2) return 'scope'
-  const { briefs, owned: groups } = scopeOf(graph, name, language, plan.scopeVersion ?? 1)
+  if (plan.scopeVersion !== undefined && ![2, 3].includes(plan.scopeVersion)) return 'scope'
+  const { briefs, owned: groups, planned } = scopeOf(graph, name, language, plan.scopeVersion ?? 1)
+  if (!equal(plan.planned ?? [], [...planned])) return 'scope'
   if (plan.total !== graph.length || briefs.length !== tasks.length - 2) return 'scope'
   for (const [i, brief] of briefs.entries()) {
     if (!equal(tasks[i], { id: 'area-' + (i + 1), phase: 'design', ...brief, requires: [] }))
@@ -59,7 +60,7 @@ function inspect(
     !equal(tasks.at(-2), {
       id: 'build',
       phase: 'build',
-      items: graph.map((n) => n.id),
+      items: graph.filter((n) => !planned.has(n.id)).map((n) => n.id),
       requires: tasks.slice(0, -2).map((t) => t.id),
     })
   )
@@ -67,7 +68,7 @@ function inspect(
   const cases = acceptance(graph)
   const required = [...new Set(cases.flatMap((c) => [c.sample ?? c.item, c.source]))]
   const examples = new Set(cases.map((c) => c.sample ?? c.item))
-  const outside = graph.filter((n) => n.kind === 'example' && !examples.has(n.id)).map((n) => n.id)
+  const outside = graph.filter((n) => n.kind === 'example' && !examples.has(n.id) && !planned.has(n.id)).map((n) => n.id)
   if (
     !equal(cases, checks) ||
     !equal(plan.uncovered, outside) ||
@@ -95,9 +96,11 @@ function inspect(
     return 'fingerprint'
 }
 
+// One browser runner checks a whole release in a single attempt.
+export const maxChecks = 500
 // A backlog cannot be promoted if this installation has no way to check its result.
 export function checksInRange(plan: Plan) {
-  return plan.checks.length > 0 && plan.checks.length <= 128
+  return plan.checks.length > 0 && plan.checks.length <= maxChecks
 }
 export function reviewPlan(p: Project, plan?: Plan, accepted?: string): Review {
   if (!p.releases.length) return { state: 'noRelease' }
@@ -130,7 +133,7 @@ export function reviewPlan(p: Project, plan?: Plan, accepted?: string): Review {
 export function requireReview(p: Project, plan?: Plan, accepted?: string) {
   const r = reviewPlan(p, plan, accepted)
   if (r.state === 'checked') return r
-  if (r.state === 'plannerUnavailable') throw new Problem('Планировщик недоступен', 409)
-  if (r.state === 'reviewUnavailable') throw new Problem('Проверка плана недоступна', 409)
-  throw new Problem('План не прошёл проверку', 409)
+  if (r.state === 'plannerUnavailable') throw new Problem('Planner unavailable', 409)
+  if (r.state === 'reviewUnavailable') throw new Problem('Plan review unavailable', 409)
+  throw new Problem('Plan rejected', 409)
 }

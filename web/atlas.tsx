@@ -341,8 +341,10 @@ export function Atlas({
                 context: msg('Modules'),
                 other: msg('Unassigned items'),
               }[area.bucket]
-            : !area.root && area.name === 'Общие элементы'
-              ? msg('Shared items')
+            : area.generic
+              ? area.generic === 'shared'
+                ? msg('Shared items')
+                : labels[area.generic]
               : area.name
           const w = Math.min((plan.spacing - 16) * scale, 238),
             font = clamp(scale * 14, 10.5, 13)

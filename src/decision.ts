@@ -21,7 +21,7 @@ const reply = z.object({
 type Batch = ReturnType<typeof batch>
 export function decode(raw: unknown, packet: Batch) {
   const { answers, model } = reply.parse(raw)
-  const valid = (test: boolean) => ensure(test, 'Ответ модели противоречив', 502)
+  const valid = (test: boolean) => ensure(test, 'Inconsistent model response', 502)
   valid(Object.keys(answers).length === Object.keys(packet.questions).length)
   const results: Answer[] = []
   for (const [key, q] of Object.entries(packet.questions)) {
@@ -47,9 +47,9 @@ export function decode(raw: unknown, packet: Batch) {
 }
 export async function decide(store: Store, route: Route, packet: Batch) {
   const { token, project } = credentials(store, route)
-  ensure(token, 'Нет ключа провайдера')
+  ensure(token, 'Missing provider key')
   const { model, provider } = route
-  ensure(provider === 'jev' || (provider === 'gemini' && !!project), 'Проверьте назначение модели')
+  ensure(provider === 'jev' || (provider === 'gemini' && !!project), 'Check the assigned model.')
   const raw =
     provider === 'jev'
       ? await post(

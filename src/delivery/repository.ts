@@ -90,7 +90,7 @@ export function inspectBundle(data: unknown, scope?: Scope) {
         p.release === scope.release &&
         p.plan === scope.plan &&
         equal(p.source, scope.source)),
-    'Пакет или критерии изменились',
+    'The package or its criteria changed',
     409,
   )
   ensure(
@@ -98,15 +98,15 @@ export function inspectBundle(data: unknown, scope?: Scope) {
       p.files.map((f) => f.path),
       p.source.files.map((f) => f.path),
     ) && !!p.source.adapter === !!p.web,
-    'Файлы не совпадают с разрешённым списком',
+    'Files differ from the allowed list',
   )
   const web = webFiles(p)
   ensure(
     web.some((f) => f.path === 'public/index.html' && f.text.trim()) &&
       web.every((f) => /^public\/.+\.(?:css|js|mjs|html|txt|json|svg)$/.test(f.path)),
-    'Нужен статический сайт в public/',
+    'A static site under public/ is required',
   )
-  ensure(Buffer.byteLength(stableJson(p)) <= 550000, 'Слишком большой пакет')
+  ensure(Buffer.byteLength(stableJson(p)) <= 550000, 'Package too large')
   return p
 }
 export function changedPaths(b: Bundle) {

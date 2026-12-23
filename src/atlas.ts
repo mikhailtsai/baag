@@ -17,6 +17,8 @@ export type Area = {
   name: string
   color: string
   items: Graph
+  // The heading is a generic name, not a title or context from the specification.
+  generic?: Item['kind'] | 'shared'
   bucket?: 'actor' | 'decision' | 'context' | 'other'
 }
 
@@ -46,8 +48,13 @@ export function areasOf(graph: Graph) {
   for (const item of graph) {
     let area = owner.get(item.id) ?? byContext.get(item.context)
     if (!area) {
-      const name = domains ? 'Общие элементы' : item.context || labels[item.kind]
-      area = other.get(name) ?? make(name)
+      const name = domains ? 'Shared items' : item.context || labels[item.kind]
+      area = other.get(name)
+      if (!area) {
+        area = make(name)
+        if (domains) area.generic = 'shared'
+        else if (!item.context) area.generic = item.kind
+      }
       other.set(name, area)
     }
     owner.set(item.id, area)

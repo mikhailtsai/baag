@@ -30,8 +30,8 @@ export function checkSources(guide: Presentation, graph: Graph) {
   for (const topic of guide.topics) {
     ensure(
       topic.items.every((key) => keys.has(key)),
-      'В пояснении есть ссылка за пределами кандидата',
+      'The guide links outside this candidate',
     )
-    ensure(new Set(topic.items).size === topic.items.length, 'В пояснении повторяется ссылка')
+    ensure(new Set(topic.items).size === topic.items.length, 'The guide repeats a link')
   }
 }

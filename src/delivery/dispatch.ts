@@ -182,7 +182,7 @@ export function matches(
 export function offer(job: Job, runner: Runner, now: number) {
   ensure(
     !job.lease && !job.result && job.attempts < 3 && accepting(runner, now),
-    'Работа недоступна',
+    'This task is unavailable',
     409,
   )
   job.lease = {
@@ -199,7 +199,7 @@ export function offer(job: Job, runner: Runner, now: number) {
 }
 export function begin(job: Job, now: number) {
   const l = job.lease
-  ensure(l && now < l.expires, 'Предложение истекло', 409)
+  ensure(l && now < l.expires, 'The offer expired', 409)
   if (l.started === undefined) {
     job.attempts++
     l.started = now

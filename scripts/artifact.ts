@@ -2,8 +2,8 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { artifactSchema, type Artifact } from '../src/artifact.ts'
 import { validate } from '../src/graph.ts'
-import * as russian from '../src/graph.ts'
-import * as english from '../src/english.ts'
+import * as english from '../src/graph.ts'
+import * as russian from '../src/russian.ts'
 import type { Language } from '../src/languages.ts'
 export function readArtifact(file: string) {
   const data = artifactSchema.parse(JSON.parse(readFileSync(file, 'utf8')))

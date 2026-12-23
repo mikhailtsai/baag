@@ -59,7 +59,7 @@ const loginName = z
   .min(2)
   .max(64)
   .transform((s) => s.toLowerCase())
-const password = z.string().min(10, 'Нужно не менее 10 символов').max(256)
+const password = z.string().min(10, 'Use at least 10 characters').max(256)
 const credentials = z.object({ name: loginName, password, invite: id.optional() }).strict()
 export function createApp(store: Store, origin: string, localPassword = false) {
   const app = express()
@@ -116,7 +116,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
   }
   const requireUser = (req: Request) => {
     const u = session(req)
-    ensure(u, 'Войдите заново', 401)
+    ensure(u, 'Sign in again', 401)
     return u
   }
   const access = (req: Request) => {
@@ -133,7 +133,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
         (req.method === 'POST' &&
           [base + '/delivery', base + '/delivery/confirm'].includes(route) &&
           ['restoreProject', 'closeProject'].includes(req.body?.cmd?.op))
-      ensure(allowed && a.role === 'owner', 'Проект закрыт', 409)
+      ensure(allowed && a.role === 'owner', 'Project closed', 409)
     }
     return { pid, u, a }
   }
@@ -143,7 +143,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     const now = Date.now()
     const val = throttled.get(address)
     if (!val || now - val.start >= 60000) throttled.set(address, { start: now, n: 1 })
-    else ensure(++val.n <= 20, 'Слишком много попыток. Повторите через минуту.', 429)
+    else ensure(++val.n <= 20, 'Too many attempts. Try again in a minute.', 429)
   }
   app.get('/api/health', (_, res) => {
     try {
@@ -171,9 +171,9 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     const body = credentials.parse(req.body)
     const prev = store.get<User>('SELECT * FROM users WHERE name=?', body.name)
     const digest = prev ? prev.password : await passwordHash(body.password)
-    if (prev) ensure(await verifyPassword(body.password, digest), 'Не удалось войти', 401)
+    if (prev) ensure(await verifyPassword(body.password, digest), 'Could not sign in', 401)
     const key = store.tx(() => {
-      if (prev) ensure(store.user(prev.id).password === digest, 'Войдите заново', 401)
+      if (prev) ensure(store.user(prev.id).password === digest, 'Sign in again', 401)
       const invite =
         body.invite &&
         store.get<{ name: string; role: Role; project: string }>(
@@ -182,18 +182,18 @@ export function createApp(store: Store, origin: string, localPassword = false) {
           Date.now(),
         )
       if (body.invite)
-        ensure(invite && invite.name === body.name, 'Приглашение недоступно для этой учётной записи', 403)
+        ensure(invite && invite.name === body.name, 'This invitation is unavailable for this account', 403)
       const userId = prev?.id ?? uid()
       if (!prev) {
-        ensure((!remote && first()) || invite, 'Вход только по приглашению', 403)
-        ensure(!store.get('SELECT id FROM users WHERE name=?', body.name), 'Повторите вход', 409)
+        ensure((!remote && first()) || invite, 'Sign-in requires an invitation', 403)
+        ensure(!store.get('SELECT id FROM users WHERE name=?', body.name), 'Try signing in again', 409)
         store.run('INSERT INTO users(id,name,password) VALUES(?,?,?)', userId, body.name, digest)
         store.run('INSERT OR IGNORE INTO platform(singleton,owner) VALUES(1,?)', userId)
       }
       if (invite) {
         ensure(
           !store.get('SELECT * FROM members WHERE project=? AND user=?', invite.project, userId),
-          'Участник уже в проекте',
+          'This person is already a member',
         )
         store.run('INSERT INTO members VALUES(?,?,?)', invite.project, userId, invite.role)
         store.run('DELETE FROM invites WHERE token=?', hash(body.invite!))
@@ -331,7 +331,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
   type UserSession = ReturnType<typeof requireUser>
   async function confirmationOptions(u: UserSession) {
     const key = credential(store.user(u.id))
-    ensure(key || localPassword, 'Зарегистрируйте ключ в настройках', 403)
+    ensure(key || localPassword, 'Register a passkey in settings', 403)
     const options = key
       ? await generateAuthenticationOptions({
           rpID,
@@ -355,7 +355,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
         expectedRPID: rpID,
         requireUserVerification: true,
       }).catch(() => null)
-      ensure(verified?.verified, 'Подтверждение отклонено', 403)
+      ensure(verified?.verified, 'Confirmation rejected', 403)
       nextCounter = verified.authenticationInfo.newCounter
     } else {
       ensure(
@@ -363,12 +363,12 @@ export function createApp(store: Store, origin: string, localPassword = false) {
           localPassword &&
           challenge === null &&
           (await verifyPassword(password.parse(req.body.password), user.password)),
-        'Неверное подтверждение',
+        'Invalid confirmation',
         403,
       )
     }
     return () => {
-      ensure(user.credential === store.user(u.id).credential, 'Условия изменились', 409)
+      ensure(user.credential === store.user(u.id).credential, 'Conditions changed', 409)
       if (key && nextCounter !== undefined) {
         const saved = JSON.parse(user.credential!)
         store.run(
@@ -403,7 +403,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
   app.post('/api/projects/:project/delivery', async (req, res) => {
     const { pid, a, u } = access(req)
     personal(a)
-    ensure(!req.get('authorization'), 'Только в личной сессии', 403)
+    ensure(!req.get('authorization'), 'Personal session required', 403)
     const { intent, cmd } = deliveryAction.parse(req.body)
     const digest = hash(JSON.stringify(cmd))
     const request = { delivery: digest }
@@ -414,7 +414,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       intent,
     )
     if (prior) {
-      ensure(JSON.parse(prior.request).delivery === digest, 'Намерение уже использовано', 409)
+      ensure(JSON.parse(prior.request).delivery === digest, 'This request ID is already in use', 409)
       return res.json(JSON.parse(prior.result))
     }
     let commitProof: (() => void) | undefined
@@ -427,7 +427,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
           proof.pid === pid &&
           proof.intent === intent &&
           proof.digest === digest,
-        'Условия не совпадают',
+        'Conditions do not match',
         403,
       )
       commitProof = await authenticate(req, u, proof.challenge, code)
@@ -436,7 +436,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       store.tx(() => {
         const current = access(req)
         personal(current.a)
-        ensure(current.u.sid === u.sid, 'Изменилась сессия', 403)
+        ensure(current.u.sid === u.sid, 'Session changed', 403)
         return store.once(pid, a, intent, request, () => {
           commitProof?.()
           return control(store, store.read(pid), a, cmd, Date.now())
@@ -470,7 +470,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
   })
   app.post('/api/projects/:project/live/records', (req, res) => {
     const { pid, a } = access(req)
-    ensure(a.role !== 'viewer' && !req.get('authorization'), 'Только чтение', 403)
+    ensure(a.role !== 'viewer' && !req.get('authorization'), 'Read only', 403)
     const { intent, cmd } = z.object({ intent: id, cmd: recordCommand }).strict().parse(req.body)
     res.json(
       store.tx(() =>
@@ -506,7 +506,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     const release = z.coerce.number().int().positive().parse(req.params.release)
     const width = z.enum(['390', '1280']).parse(req.params.width)
     const run = readRun(store, pid, release)
-    ensure(run, 'Нет сборки', 404)
+    ensure(run, 'Build not found', 404)
     res.set('Content-Security-Policy', "sandbox; default-src 'none'")
     res.type('image/jpeg').send(frame(store, run, width === '390' ? 390 : 1280))
   })
@@ -515,7 +515,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     personal(a)
     const release = z.coerce.number().int().positive().parse(req.params.release)
     const run = readRun(store, pid, release)
-    ensure(run, 'Нет сборки', 404)
+    ensure(run, 'Build not found', 404)
     // Never serve generated code as a page under the studio origin.
     res.set(
       'Content-Disposition',
@@ -569,13 +569,13 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       } else if (body.op === 'role') {
         personal(a)
         const old = store.agent(pid, body.user)
-        ensure(old.role !== 'owner', 'Нельзя удалить владельца')
+        ensure(old.role !== 'owner', 'The owner cannot be removed')
         if (body.role === 'remove')
           store.run('DELETE FROM members WHERE user=? AND project=?', body.user, pid)
         else store.run('UPDATE members SET role=? WHERE user=? AND project=?', body.role, body.user, pid)
         store.run('DELETE FROM keys WHERE user=? AND project=?', body.user, pid)
       } else if (body.op === 'key') {
-        ensure(body.scope === 'read' || a.role !== 'viewer', 'Недостаточно прав', 403)
+        ensure(body.scope === 'read' || a.role !== 'viewer', 'Insufficient permissions', 403)
         store.run(
           'INSERT INTO keys(token,project,user,scope,expires,label) VALUES(?,?,?,?,?,?)',
           hash(key),
@@ -594,16 +594,16 @@ export function createApp(store: Store, origin: string, localPassword = false) {
           Number(a.role === 'owner'),
           body.key,
         )
-        ensure(result.changes === 1, 'Подключение не найдено', 404)
+        ensure(result.changes === 1, 'Connection not found', 404)
       }
       logEvent(
         p,
         u.name,
         {
-          invite: 'Создано приглашение',
-          role: 'Изменён доступ участника',
-          key: 'Создан токен MCP',
-          revoke: 'MCP отключён',
+          invite: 'Invitation created',
+          role: 'Member access updated',
+          key: 'MCP token created',
+          revoke: 'MCP disconnected',
         }[body.op],
       )
       store.save(p)
@@ -618,7 +618,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     const user = store.user(s.id)
     ensure(
       !user.credential && (await verifyPassword(password.parse(req.body.password), user.password)),
-      'Не удалось подтвердить регистрацию',
+      'Could not confirm registration',
       403,
     )
     const options = await generateRegistrationOptions({
@@ -635,7 +635,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     const s = requireUser(req)
     const code = id.parse(req.body.code)
     const proof = store.proof(s.sid, code)
-    ensure(proof.op === 'register', 'Запрос другого типа')
+    ensure(proof.op === 'register', 'Wrong request type')
     const result = await verifyRegistrationResponse({
       response: req.body.response,
       expectedChallenge: proof.challenge,
@@ -643,11 +643,11 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       expectedRPID: rpID,
       requireUserVerification: true,
     }).catch(() => null)
-    ensure(result?.verified, 'Подтверждение ключа не прошло', 403)
+    ensure(result?.verified, 'Passkey verification failed', 403)
     const key = result.registrationInfo.credential
     store.tx(() => {
       store.proof(s.sid, code)
-      ensure(!store.user(s.id).credential, 'Ключ уже зарегистрирован')
+      ensure(!store.user(s.id).credential, 'Passkey already registered')
       store.run(
         'UPDATE users SET credential=? WHERE id=?',
         JSON.stringify({ ...key, publicKey: Buffer.from(key.publicKey).toString('base64url') }),
@@ -665,7 +665,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     const p = store.read(pid),
       c = find(p.candidates, body.candidate)
     ready(p, c)
-    ensure(body.review === c.review, 'Проверка обновилась', 409)
+    ensure(body.review === c.review, 'The review has changed', 409)
     const options = await confirmationOptions(u)
     const { settings, replacements: _, ...automation } = automationStatus(store, pid, true, Date.now())
     const recipients = settings
@@ -708,11 +708,11 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       a.user,
       body.intent,
     )
-    ensure(receipt, 'Выпуск пока не зафиксирован. Обновите историю перед повтором.', 404)
+    ensure(receipt, 'No release recorded yet. Refresh history before retrying.', 404)
     const saved = JSON.parse(receipt.request)
     ensure(
       saved.type === 'publish' && saved.candidate === body.candidate && saved.review === body.review,
-      'Другое намерение',
+      'Different confirmation request',
       409,
     )
     res.json(JSON.parse(receipt.result))
@@ -720,7 +720,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
   app.post('/api/projects/:project/publish', async (req, res) => {
     const { pid, u, a } = access(req)
     personal(a)
-    ensure(!req.get('authorization'), 'Только в личной сессии', 403)
+    ensure(!req.get('authorization'), 'Personal session required', 403)
     const body = approval.parse(req.body)
     const request = { ...body, type: 'publish' }
     function prior() {
@@ -735,7 +735,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
         JSON.parse(receipt.request).type === 'publish' &&
           JSON.parse(receipt.request).candidate === body.candidate &&
           JSON.parse(receipt.request).review === body.review,
-        'Намерение уже использовано',
+        'This request ID is already in use',
         409,
       )
       return JSON.parse(receipt.result) as Release
@@ -751,18 +751,18 @@ export function createApp(store: Store, origin: string, localPassword = false) {
         proof.intent === body.intent &&
         proof.candidate === body.candidate &&
         proof.review === body.review,
-      'Условия не совпадают',
+      'Conditions do not match',
       403,
     )
     const commitProof = await authenticate(req, u, proof.challenge, code)
     const receipt = store.tx(() => {
       const current = access(req)
       personal(current.a)
-      ensure(current.u.sid === u.sid, 'Изменилась сессия', 403)
+      ensure(current.u.sid === u.sid, 'Session changed', 403)
       return store.once(pid, a, body.intent, request, () => {
         const p = store.read(pid),
           c = find(p.candidates, body.candidate)
-        ensure(c.review === body.review, 'Условия изменились', 409)
+        ensure(c.review === body.review, 'Conditions changed', 409)
         const result = publish(p, c, a, body.intent, Date.now())
         reconcile(store, p, result.time)
         queueRelease(store, p, a, Number(proof.policyRevision ?? 0), result.time)
@@ -807,11 +807,11 @@ export function createApp(store: Store, origin: string, localPassword = false) {
           .join(' · '),
       })
     if (err instanceof SyntaxError)
-      return res.status(400).json({ error: 'Некорректное содержимое запроса' })
+      return res.status(400).json({ error: 'Invalid request body' })
     if ((err as { status?: number })?.status === 413)
-      return res.status(413).json({ error: 'Слишком большой запрос' })
+      return res.status(413).json({ error: 'Request too large' })
     console.error('Unhandled error', err instanceof Error ? err.name : 'unknown')
-    res.status(500).json({ error: 'Ошибка сервера. Проверьте состояние операции.' })
+    res.status(500).json({ error: 'Server error. Check the status of the operation.' })
   })
   return app
 }

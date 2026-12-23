@@ -18,13 +18,13 @@ import { id, ensure, kinds, validate, type Graph } from './graph.ts'
 export async function mcp(req: Request, res: Response, store: Store, origin: string) {
   const token = req.get('Authorization') ?? ''
   const access = () => {
-    ensure(token.startsWith('Bearer '), 'Нужен токен MCP', 401)
+    ensure(token.startsWith('Bearer '), 'An MCP token is required', 401)
     const key = store.get<{ project: string; user: string; scope: string }>(
       'SELECT * FROM keys WHERE token=? AND expires>?',
       hash(token.slice(7)),
       Date.now(),
     )
-    ensure(key, 'Подключение истекло или отозвано', 401)
+    ensure(key, 'This connection expired or was revoked', 401)
     return { project: key.project, a: store.agent(key.project, key.user, 'mcp', key.scope === 'write') }
   }
   const registered = access()
@@ -254,14 +254,14 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
       ensure(
         [args.branch, args.candidate, args.release].filter(Boolean).length <= 1 &&
           (!args.revision || args.branch),
-        'Выберите одну версию',
+        'Choose one version',
       )
       const list =
         args.query !== undefined ||
         args.kind !== undefined ||
         args.offset !== undefined ||
         args.limit !== undefined
-      ensure(!(args.item && list), 'Выберите карточку или поиск')
+      ensure(!(args.item && list), 'Choose either an item or a search')
       function select(graph: Graph, at: Record<string, unknown>, full: unknown) {
         if (args.item) {
           const item = find(graph, args.item)
@@ -285,7 +285,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
       if (args.branch) {
         const b = find(p.branches, args.branch)
         const rev = args.revision ?? b.versions.length
-        ensure(b.versions[rev - 1], 'Версия ветки не найдена')
+        ensure(b.versions[rev - 1], 'Branch version not found')
         const v = b.versions[rev - 1]
         return select(v.graph, { branch: b.id, rev, base: v.base }, { branch: b.id, rev, ...v })
       }
@@ -294,7 +294,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
         return select(c.graph, { candidate: c.id, review: c.review }, c)
       }
       const release = args.release ?? p.releases.length
-      if (!release) return reply({ release: null, message: 'Релизов нет' })
+      if (!release) return reply({ release: null, message: 'No releases yet' })
       const graph = releaseGraph(p, release)
       return select(graph, { release }, { release, graph })
     },
@@ -315,7 +315,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
     ({ branch, revision, candidate, offset, limit }) => {
       ensure(
         candidate ? !branch && !revision : branch && revision,
-        'Выберите кандидата либо ветку с номером версии',
+        'Choose a candidate, or a branch with its version',
       )
       const p = store.read(access().project)
       const c = candidate ? find(p.candidates, candidate) : undefined
@@ -323,7 +323,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
       const revisions = refs.map((r) => {
         const b = find(p.branches, r.id)
         const v = b.versions[r.rev - 1]
-        ensure(v, 'Версия не найдена', 404)
+        ensure(v, 'Version not found', 404)
         return { ...r, v, active: b.state === 'open' && b.versions.length === r.rev }
       })
       const base = c?.base ?? revisions[0].v.base
@@ -356,7 +356,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
         offset,
         limit,
         url: c ? link(p.id, 'candidate', c.id) : link(p.id, 'branch', branch!),
-        status: c ? stateOf(c, p) : 'Черновик',
+        status: c ? stateOf(c, p) : 'Draft',
         current: (!c || fresh(c)) && base === p.releases.length && revisions.every((r) => r.active),
         review: c?.review,
         ...(c ? { candidateNumber: c.num, targetRelease: c.published ?? c.base + 1 } : {}),

@@ -152,7 +152,7 @@ export class Store {
   }
   user(id: string) {
     const u = this.get<User>('SELECT * FROM users WHERE id=?', id)
-    ensure(u, 'Нужен вход', 401)
+    ensure(u, 'Sign-in required', 401)
     return u
   }
   createSession(user: string) {
@@ -177,7 +177,7 @@ export class Store {
     )
   }
   active(pid: string) {
-    ensure(this.lifecycle(pid).state === 'active', 'Проект закрыт', 409)
+    ensure(this.lifecycle(pid).state === 'active', 'Project closed', 409)
   }
   agent(project: string, user: string, channel: Agent['channel'] = 'web', write = true): Agent {
     const m = this.get<{ name: string; role: Role }>(
@@ -185,20 +185,20 @@ export class Store {
       project,
       user,
     )
-    ensure(m, 'Нет доступа к проекту', 403)
+    ensure(m, 'Project access denied', 403)
     if (channel !== 'web' || m.role !== 'owner') this.active(project)
     return { user, channel, name: m.name, role: write ? m.role : 'viewer' }
   }
   read(project: string): Project {
     const row = this.get<{ body: string }>('SELECT body FROM projects WHERE id=?', project)
-    ensure(row, 'Нет проекта', 404)
+    ensure(row, 'Project not found', 404)
     return unpack(JSON.parse(row.body))
   }
   save(p: Project) {
     this.active(p.id)
-    ensure(!this.get('SELECT project FROM tombstones WHERE project=?', p.id), 'Проект удалён', 410)
+    ensure(!this.get('SELECT project FROM tombstones WHERE project=?', p.id), 'Project deleted', 410)
     const body = JSON.stringify(pack(p))
-    ensure(Buffer.byteLength(body) <= 64 * 1024 * 1024, 'Лимит локального проекта 64 МиБ', 413)
+    ensure(Buffer.byteLength(body) <= 64 * 1024 * 1024, 'A local project can use up to 64 MiB', 413)
     this.run(
       'INSERT INTO projects VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body',
       p.id,
@@ -219,7 +219,7 @@ export class Store {
       sid,
       code,
     )
-    ensure(row && row.expires > Date.now(), 'Срок подтверждения истёк. Просмотрите условия ещё раз.', 409)
+    ensure(row && row.expires > Date.now(), 'Confirmation expired. Review the conditions again.', 409)
     return JSON.parse(row.data)
   }
   once<T>(pid: string, a: Agent, intent: string, request: unknown, fn: () => T) {
@@ -232,7 +232,7 @@ export class Store {
     if (prev) {
       ensure(
         equal(JSON.parse(prev.request), request),
-        'Номер намерения уже использован с другим содержанием',
+        'Request ID already used for different content',
         409,
       )
       return JSON.parse(prev.result) as T
@@ -250,10 +250,10 @@ export class Store {
   }
   act(pid: string, a: Agent, intent: string, cmd: Action) {
     this.active(pid)
-    ensure(a.role !== 'viewer', 'Только чтение', 403)
+    ensure(a.role !== 'viewer', 'Read only', 403)
     if (['answer', 'return', 'discuss', 'request', 'language', 'strict', 'signoff'].includes(cmd.op)) {
-      ensure(a.channel === 'web', 'Личное решение недоступно агенту', 403)
-      ensure(a.role === 'owner', 'Только владелец', 403)
+      ensure(a.channel === 'web', 'Agents cannot make personal decisions', 403)
+      ensure(a.role === 'owner', 'Owner only', 403)
     }
     return this.tx(() =>
       this.once(pid, a, intent, { type: 'change', cmd }, () => {

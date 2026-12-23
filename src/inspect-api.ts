@@ -38,7 +38,7 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
         task.key === body.routeKey &&
         (task.provider === 'jev' || task.provider === 'gemini') &&
         !policy(p).disabled.includes(task.provider),
-      'Назначение изменилось. Проверьте модель и адресата заново.',
+      'Assignment changed. Verify the model and recipient again.',
       409,
     )
     const c = body.type === 'candidate' ? find(p.candidates, body.id) : undefined
@@ -47,25 +47,25 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
       c
         ? fresh(c) && c.review === body.revision
         : b!.state === 'open' && b!.versions.length === body.revision,
-      'Изменилась версия ветки',
+      'Branch version changed',
       409,
     )
     const target = c ?? head(b!)
     ensure(
       target.base === p.releases.length && (target.rounds?.length ?? 0) === body.round,
-      'Нужна новая проверка',
+      'Run checks again',
       409,
     )
     const plan = inspectionPlan(releaseGraph(p, target.base), target.graph)
     const { next, followUp } = inspectionStatus(plan, target, task)
-    ensure(next.length > 0, 'Нет вопросов для проверки')
+    ensure(next.length > 0, 'There are no pending questions.')
     const packet = batch(plan, next, task.provider, followUp)
-    ensure(hash(JSON.stringify(packet)) === body.disclosure, 'Нужна новая проверка', 409)
+    ensure(hash(JSON.stringify(packet)) === body.disclosure, 'Run checks again', 409)
     return { p, task, c, target: target as Reviewable, packet, followUp }
   }
   const { p, task, packet, followUp } = pinned()
   const key = pid + ':' + body.type + ':' + body.id
-  ensure(!inFlight.has(key), 'Запрос уже принят. Откройте журнал моделей.', 409)
+  ensure(!inFlight.has(key), 'Request accepted already. Open the model log.', 409)
   reserveCall(
     store,
     p,
@@ -82,7 +82,7 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
     store.tx(() => {
       const user = access()
       personal(user)
-      ensure(user.user === a.user, 'Изменилась сессия', 403)
+      ensure(user.user === a.user, 'Session changed', 403)
       const { p, target, c } = pinned()
       target.rounds ??= []
       target.rounds.push({
@@ -116,7 +116,7 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
   } catch (error) {
     store.run("UPDATE evaluations SET status='failed' WHERE id=? AND status='pending'", body.intent)
     if (error instanceof Problem) throw error
-    throw new Problem('Нет достоверного ответа. Проверьте настройки модели или продолжите вручную.', 502)
+    throw new Problem('No reliable answer. Check model settings or proceed manually.', 502)
   } finally {
     inFlight.delete(key)
   }

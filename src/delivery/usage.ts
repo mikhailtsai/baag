@@ -28,7 +28,7 @@ function current(store: Store, pid: string): Allocation | undefined {
 export function applyAllocation(store: Store, pid: string, input: unknown, now: number) {
   const policy = allocation.parse(input)
   return store.tx(() => {
-    ensure(store.get('SELECT id FROM projects WHERE id=?', pid), 'Нет проекта', 404)
+    ensure(store.get('SELECT id FROM projects WHERE id=?', pid), 'Project not found', 404)
     store.active(pid)
     const prior = store.get<{ body: string }>(
       'SELECT body FROM allocations WHERE project=? AND event=?',
@@ -37,20 +37,20 @@ export function applyAllocation(store: Store, pid: string, input: unknown, now: 
     )
     const body = stableJson(policy)
     if (prior) {
-      ensure(prior.body === body, 'Событие уже использовано', 409)
+      ensure(prior.body === body, 'This event was already used', 409)
       return 'duplicate'
     }
     const active = current(store, pid)
-    ensure(!active || policy.sequence > active.sequence, 'Устаревшее событие', 409)
+    ensure(!active || policy.sequence > active.sequence, 'Outdated event', 409)
     ensure(
       !active || policy.from === active.from || policy.from >= active.until,
-      'Периоды пересекаются',
+      'The periods overlap',
       409,
     )
-    ensure(policy.from <= now, 'Период ещё не начался', 409)
+    ensure(policy.from <= now, 'The period has not started', 409)
     ensure(
       !store.get('SELECT 1 FROM runner_slots WHERE project=?', pid),
-      'Сначала дождитесь освобождения исполнителей',
+      'Wait until the runners are free',
       409,
     )
     store.run('INSERT INTO allocations VALUES(?,?,?,?)', pid, policy.sequence, policy.event, body)
@@ -115,7 +115,7 @@ export function debit(store: Store, pid: string, operation: string, now: number)
       operation,
       now,
     ).changes === 1,
-    'Резерв истёк',
+    'The reservation expired',
     409,
   )
   const a = usage(store, pid, now)

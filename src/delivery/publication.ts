@@ -24,7 +24,7 @@ function parse(raw: string | null | undefined) {
   if (!raw) return
   const p = JSON.parse(raw) as Snapshot
   const { digest, ...data } = p
-  ensure(hash(stableJson(data)) === digest, 'Содержимое сайта изменилось', 409)
+  ensure(hash(stableJson(data)) === digest, 'Website content changed', 409)
   return p
 }
 function list(files: Files) {
@@ -88,7 +88,7 @@ export function websiteStatus(db: Store, pid: string, now: number) {
   }
 }
 export function publicFiles(item: ReturnType<typeof live>) {
-  ensure(!item.run.service, 'Пакет или критерии изменились', 409)
+  ensure(!item.run.service, 'The package or its criteria changed', 409)
   return item.run.repository
     ? webFiles(inspectBundle(JSON.parse(item.html), item.run.repository))
     : [{ path: 'public/index.html', text: item.html }]
@@ -109,38 +109,38 @@ export function publishWebsite(
   now: number,
 ) {
   const binding = db.website
-  ensure(binding && binding.project === p.id && binding.origin === c.origin, 'Адрес сайта изменился', 409)
+  ensure(binding && binding.project === p.id && binding.origin === c.origin, 'Website address changed', 409)
   const old = read(db, p.id)
-  ensure(c.revision === (old?.revision ?? 0), 'Обновите состояние поставки', 409)
+  ensure(c.revision === (old?.revision ?? 0), 'Refresh the installation status', 409)
   let current: string | null = null
   let previous: string | null = null
   if (c.op === 'publishSite') {
     const item = live(db, p, now)
     ensure(
       item.revision === c.stage && item.ref.digest === c.digest && item.ref.release === p.releases.length,
-      'Сначала проверьте установленную версию',
+      'Check the installed version first',
       409,
     )
     const files = publicFiles(item)
     const data = { release: item.ref.release, run: item.ref.run, package: c.digest, files }
     const payload = { ...data, digest: hash(stableJson(data)) }
     if (old?.current) {
-      ensure(old.origin === c.origin, 'Сначала отключите прежний адрес', 409)
-      ensure(parse(old.current)!.digest !== payload.digest, 'Версия уже установлена', 409)
+      ensure(old.origin === c.origin, 'Take the old address offline first', 409)
+      ensure(parse(old.current)!.digest !== payload.digest, 'This version is already installed', 409)
       previous = old.current
     }
     current = stableJson(payload)
   } else if (c.op === 'revertSite') {
     ensure(
       old?.current && old.previous && old.origin === c.origin && parse(old.previous)?.digest === c.digest,
-      'Обновите состояние поставки',
+      'Refresh the installation status',
       409,
     )
     parse(old.current)
     current = old.previous
     previous = old.current
   } else {
-    ensure(old?.current && hash(old.current) === c.digest, 'Обновите состояние поставки', 409)
+    ensure(old?.current && hash(old.current) === c.digest, 'Refresh the installation status', 409)
   }
   const id = uid()
   db.run(

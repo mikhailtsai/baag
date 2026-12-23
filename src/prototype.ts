@@ -47,13 +47,13 @@ export function prototype(p: Project, query: unknown) {
     .parse(query)
   const refs = args.refs.split(',').map((token) => {
     const parts = token.split('.')
-    ensure(parts.length === 2, 'Версия не найдена')
+    ensure(parts.length === 2, 'Version not found')
     return reference.parse({ id: parts[0], rev: Number(parts[1]) })
   })
   const draft = assemble(p, args.base, refs)
   const graph = args.previous ? releaseGraph(p, args.base) : draft.graph
   const checks = acceptance(graph)
-  ensure(checks.length > 0 && checks.length <= 128, 'Нужно от 1 до 128 проверяемых вариантов')
+  ensure(checks.length > 0 && checks.length <= 128, 'Include 1 to 128 test cases')
   const ru = p.language === 'ru'
   const prefix = args.previous ? 'R' + args.base : ru ? 'Прототип' : 'Prototype'
   return example({

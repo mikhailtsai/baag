@@ -29,9 +29,10 @@ export type Case = {
 export const protocol = 1
 
 // An acceptance case must have a concrete input and an authored, unambiguous outcome.
+// Planned behavior is described and not built, so it has nothing to check yet.
 export function acceptance(graph: Graph) {
   const checks: Case[] = []
-  for (const s of scenarios(graph)) {
+  for (const s of scenarios(graph.filter((n) => !n.later))) {
     const add = (label: string, expected: string, source: string, sample?: string) =>
       checks.push({
         key: 'case-' + (checks.length + 1),
@@ -45,6 +46,10 @@ export function acceptance(graph: Graph) {
     if (s.kind === 'number') {
       for (const sample of s.samples ?? [])
         add(sample.input + ' ' + s.item.table!.unit, sample.expected, s.item.id, sample.example)
+    }
+    if (s.kind === 'facts') {
+      for (const o of s.options)
+        if (!o.mismatch && o.outcome) add(o.label, o.outcome, s.item.id, o.example)
     }
     if (s.kind === 'choice' || s.kind === 'table') {
       for (const option of s.options)
@@ -69,10 +74,10 @@ export function releasePlan(
   p: Project,
   release = p.releases.length,
   verified?: number,
-  scopeVersion: ScopeVersion = 2,
+  scopeVersion: ScopeVersion = 3,
 ) {
-  ensure(release > 0 && release <= p.releases.length, 'Сначала выпустите спецификацию', 409)
-  ensure(verified === undefined || (verified > 0 && verified < release), 'Неверная основа проверки', 409)
+  ensure(release > 0 && release <= p.releases.length, 'Release the specification first', 409)
+  ensure(verified === undefined || (verified > 0 && verified < release), 'Invalid verification baseline', 409)
   const graph = releaseGraph(p, release)
   const candidate = p.releases[release - 1].candidate
   const changes = delta(releaseGraph(p, release - 1), graph)
@@ -80,7 +85,7 @@ export function releasePlan(
   const checks = acceptance(graph)
   const exercised = new Set(checks.map((c) => c.sample ?? c.item))
   const tasks: Task[] = []
-  const { briefs, owned: groupOf } = scopeOf(graph, p.name, p.language ?? 'ru', scopeVersion)
+  const { briefs, owned: groupOf, planned } = scopeOf(graph, p.name, p.language ?? 'ru', scopeVersion)
   for (const brief of briefs)
     tasks.push({ id: 'area-' + (tasks.length + 1), phase: 'design', requires: [], ...brief })
   const cross = graph.flatMap((n) =>
@@ -91,7 +96,7 @@ export function releasePlan(
     id: 'build',
     phase: 'build',
     requires: tasks.map((t) => t.id),
-    items: graph.map((n) => n.id),
+    items: graph.filter((n) => !planned.has(n.id)).map((n) => n.id),
   })
   tasks.push({
     id: 'verify',
@@ -100,7 +105,7 @@ export function releasePlan(
     items: [...new Set(checks.flatMap((c) => [c.sample ?? c.item, c.source]))],
   })
   const facts = {
-    ...(scopeVersion === 2 ? { scopeVersion } : {}),
+    ...(scopeVersion > 1 ? { scopeVersion } : {}),
     version: protocol,
     project: p.id,
     name: p.name,
@@ -114,7 +119,8 @@ export function releasePlan(
     removed,
   }
   const plan = {
-    ...(scopeVersion === 2 ? { scopeVersion } : {}),
+    ...(scopeVersion > 1 ? { scopeVersion } : {}),
+    ...(planned.size ? { planned: [...planned] } : {}),
     id: hash(stableJson(facts)),
     name: facts.name,
     language: facts.language,
@@ -128,7 +134,8 @@ export function releasePlan(
     checks,
     total: graph.length,
     cross,
-    uncovered: graph.filter((n) => n.kind === 'example' && !exercised.has(n.id)).map((n) => n.id),
+    uncovered: graph
+      .filter((n) => n.kind === 'example' && !exercised.has(n.id) && !planned.has(n.id)).map((n) => n.id),
   }
   validatePlan(graph, tasks, checks, scopeVersion)
   return plan
@@ -141,11 +148,11 @@ export function validatePlan(
   graph: Graph,
   tasks: Task[],
   checks: Case[],
-  scopeVersion: ScopeVersion = 2,
+  scopeVersion: ScopeVersion = 3,
 ) {
   const items = new Set(graph.map((n) => n.id))
   const covered = new Set<string>()
-  const { shared } = scopeOf(graph, '', 'en', scopeVersion)
+  const { shared, planned } = scopeOf(graph, '', 'en', scopeVersion)
   const visited = new Set<string>()
   const build = tasks.at(-2)
   const verify = tasks.at(-1)
@@ -154,22 +161,22 @@ export function validatePlan(
       verify?.phase === 'verify' &&
       build.id === 'build' &&
       verify.id === 'verify',
-    'Нужны сборка и проверка',
+    'Build and verification steps are required',
   )
   for (const t of tasks) {
     ensure(
       !visited.has(t.id) && t.requires.every((r) => visited.has(r)) && t.items.every((i) => items.has(i)),
-      'Некорректная зависимость плана',
+      'Invalid plan dependency',
     )
     if (t !== build && t !== verify) {
-      ensure(t.phase === 'design' && t.items.length && !t.requires.length, 'Некорректная область')
+      ensure(t.phase === 'design' && t.items.length && !t.requires.length, 'Invalid area')
       ensure(
         !t.context ||
           (new Set(t.context).size === t.context.length && t.context.every((id) => shared.has(id))),
         'Invalid task context',
       )
       for (const id of t.items) {
-        ensure(!covered.has(id) && !shared.has(id), 'Повтор элемента плана')
+        ensure(!covered.has(id) && !shared.has(id) && !planned.has(id), 'Duplicate plan item')
         covered.add(id)
       }
     } else {
@@ -177,15 +184,15 @@ export function validatePlan(
       ensure(
         deps.size === t.requires.length &&
           (t === build ? deps.size === visited.size : deps.size === 1 && deps.has(build.id)),
-        'Не все зависимости проверены',
+        'Some dependencies are missing',
       )
     }
     visited.add(t.id)
   }
   ensure(
-    covered.size + shared.size === items.size &&
-      new Set(build.items).size === items.size &&
+    covered.size + shared.size + planned.size === items.size &&
+      new Set(build.items).size === items.size - planned.size &&
       checks.every((c) => verify.items.includes(c.sample ?? c.item) && verify.items.includes(c.source)),
-    'Не все требования покрыты',
+    'The plan does not cover all requirements',
   )
 }

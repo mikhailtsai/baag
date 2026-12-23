@@ -1,4 +1,5 @@
 import { diff, evaluate, indexCells, type Graph, type Item } from './graph.ts'
+import { answers, describeValues } from './conditions.ts'
 import { journeys } from './review.ts'
 
 export type Option = {
@@ -7,11 +8,12 @@ export type Option = {
   evidence?: string
   outcome: string
   source: Item
+  example?: string
   mismatch?: boolean
 }
 export type Scene = {
   planned?: boolean
-  kind: 'number' | 'table' | 'choice' | 'process' | 'reading'
+  kind: 'number' | 'facts' | 'table' | 'choice' | 'process' | 'reading'
   item: Item
   title: string
   prompt: string
@@ -46,6 +48,24 @@ export function scenarios(graph: Graph): Scene[] {
           : [],
       )
       scenes.push({ kind: 'number', item, title: item.title, prompt: item.text, options: [], samples })
+    }
+    if (item.conditions && (item.kind === 'rule' || item.kind === 'constraint')) {
+      const table = item.conditions
+      const options = graph.flatMap((n) => {
+        if (n.kind !== 'example' || n.facts?.rule !== item.id) return []
+        const found = answers(table, n.facts.values)
+        const outcome = found.length === 1 ? found[0].result : ''
+        return [
+          {
+            label: describeValues(table, n.facts.values),
+            outcome,
+            source: item,
+            example: n.id,
+            mismatch: outcome !== n.facts.expected,
+          },
+        ]
+      })
+      scenes.push({ kind: 'facts', item, title: item.title, prompt: item.text, options })
     }
     if (item.kind === 'example' && item.assertions) {
       const groups = new Map<string, Scene>()

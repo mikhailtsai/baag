@@ -1,5 +1,7 @@
 import { marked } from 'marked'
 import { z } from 'zod'
+import { answers, describeValues, findFault } from './conditions.ts'
+import { checks, structure } from './gaps.ts'
 
 export const kinds = [
   'domain',
@@ -19,39 +21,39 @@ export const kinds = [
 ] as const
 export type Kind = (typeof kinds)[number]
 export const labels: Record<Kind, string> = {
-  domain: 'Область',
-  context: 'Контекст',
-  goal: 'Цель',
-  term: 'Термин',
-  actor: 'Участник',
-  object: 'Данные',
-  process: 'Процесс',
-  step: 'Шаг',
-  rule: 'Правило',
-  constraint: 'Ограничение',
-  screen: 'Экран',
-  exchange: 'Обмен',
-  decision: 'Решение',
-  example: 'Пример',
+  domain: 'Area',
+  context: 'Context',
+  goal: 'Goal',
+  term: 'Term',
+  actor: 'Actor',
+  object: 'Data',
+  process: 'Process',
+  step: 'Step',
+  rule: 'Rule',
+  constraint: 'Constraint',
+  screen: 'Screen',
+  exchange: 'Exchange',
+  decision: 'Decision',
+  example: 'Example',
 }
 export const relations = {
-  contains: 'Содержит',
-  uses: 'Использует',
-  reads: 'Читает',
-  visibleTo: 'Доступно для',
-  opens: 'Открывает',
-  sender: 'Отправитель',
-  recipient: 'Получатель',
-  observes: 'Наблюдает',
-  involves: 'Связано с шагом',
-  applies: 'Применяет',
-  acts: 'Выполняет',
-  changes: 'Изменяет',
-  next: 'Ведёт к',
-  tests: 'Проверяет',
-  explains: 'Обосновывает',
-  shows: 'Показывает',
-  ref: 'Связано с',
+  contains: 'Contains',
+  uses: 'Uses',
+  reads: 'Reads',
+  visibleTo: 'Visible to',
+  opens: 'Opens',
+  sender: 'Sender',
+  recipient: 'Recipient',
+  observes: 'Observes',
+  involves: 'Involves',
+  applies: 'Applies',
+  acts: 'Performs',
+  changes: 'Changes',
+  next: 'Leads to',
+  tests: 'Tests',
+  explains: 'Explains',
+  shows: 'Shows',
+  ref: 'Related to',
 } as const
 export type Relation = keyof typeof relations
 export const id = z
@@ -60,7 +62,7 @@ export const id = z
   .max(80)
   .regex(/^[a-zA-Z0-9_-]+$/)
 export const uid = () => crypto.randomUUID()
-export const title = z.string().trim().min(1, 'Укажите название').max(160)
+export const title = z.string().trim().min(1, 'Enter a name').max(160)
 export const edge = z
   .object({
     type: z.enum(Object.keys(relations) as [Relation, ...Relation[]]),
@@ -85,6 +87,32 @@ export const tableSchema = z
     cancellation: z.object({ creditRow: id }).strict().optional(),
   })
   .strict()
+const range = z
+  .object({
+    min: z.number().nullable(),
+    lower: z.boolean(),
+    max: z.number().nullable(),
+    upper: z.boolean(),
+  })
+  .strict()
+const fact = z
+  .object({ id, name: title, unit: title.optional(), values: z.array(title).min(2).max(20).optional() })
+  .strict()
+  .refine((f) => !(f.unit && f.values), 'A choice has no unit')
+// Several facts decide together. A fact missing from a row can have any value.
+export const conditionsSchema = z
+  .object({
+    facts: z.array(fact).min(1).max(5),
+    rows: z
+      .array(
+        z
+          .object({ id, when: z.record(id, z.union([z.array(title).min(1).max(20), range])), result: title })
+          .strict(),
+      )
+      .min(1)
+      .max(50),
+  })
+  .strict()
 const assertion = z.object({ rule: id, row: title, column: title, expected: title }).strict()
 export const nodeSchema = z
   .object({
@@ -104,6 +132,14 @@ export const nodeSchema = z
       .strict()
       .optional(),
     table: tableSchema.optional(),
+    conditions: conditionsSchema.optional(),
+    // Described now and built later. Delivery plans leave it out.
+    later: z.literal(true).optional(),
+    // The author's reason why a reported gap is right as it is.
+    accepted: z
+      .array(z.object({ check: z.enum(checks), reason: title }).strict())
+      .max(checks.length)
+      .optional(),
     choices: z
       .array(
         z
@@ -120,14 +156,21 @@ export const nodeSchema = z
       .optional(),
     assertions: z.array(assertion).min(1).max(64).optional(),
     sample: z.object({ rule: id, input: z.number(), expected: title }).strict().optional(),
+    facts: z
+      .object({ rule: id, values: z.record(id, z.union([title, z.number()])), expected: title })
+      .strict()
+      .optional(),
   })
   .strict()
 export const graphSchema = z
   .array(nodeSchema)
   .max(1500)
-  .refine((a) => new Set(a.map((n) => n.id)).size === a.length, 'Повторяющийся ID')
+  .refine((a) => new Set(a.map((n) => n.id)).size === a.length, 'Duplicate ID')
 export type Item = z.infer<typeof nodeSchema>
 export type Band = z.infer<typeof band>
+export type Conditions = z.infer<typeof conditionsSchema>
+export type Fact = Conditions['facts'][number]
+export type Range = z.infer<typeof range>
 export type Edge = z.infer<typeof edge>
 export type Issue = { id?: string; other?: string; message: string }
 export type Graph = Item[]
@@ -177,7 +220,7 @@ export function diff(before: Graph, after: Graph) {
       to = current.get(id)
     return equal(from, to)
       ? []
-      : [{ id, from, to, kind: !from ? 'Добавлено' : !to ? 'Удалено' : 'Изменено' }]
+      : [{ id, from, to, kind: !from ? 'Added' : !to ? 'Removed' : 'Changed' }]
   })
 }
 
@@ -196,7 +239,7 @@ export function merge(base: Graph, inputs: Graph[]): Graph {
       const name = original.get(id)?.title ?? to?.title ?? id
       ensure(
         current && to && from,
-        'Конфликт добавления или удаления «' + name + '». Обновите ветку.',
+        'Conflicting addition or deletion of «' + name + '». Update the branch.',
         409,
       )
       const merged = { ...current }
@@ -204,7 +247,7 @@ export function merge(base: Graph, inputs: Graph[]): Graph {
         if (equal(from[k], to[k])) continue
         ensure(
           equal(current[k], from[k]) || equal(current[k], to[k]),
-          'Обе версии изменили «' + name + '» (' + k + '). Сравните варианты.',
+          'Both versions changed «' + name + '» (' + k + '). Compare them.',
           409,
         )
         if (to[k] === undefined) delete merged[k]
@@ -265,32 +308,32 @@ export const pairRules: Partial<Record<Relation, [Kind[], Kind[]]>> = {
   shows: [['screen'], ['object', 'step', 'rule']],
 }
 function checkBands(rows: Band[]) {
-  if (new Set(rows.map((r) => r.id)).size !== rows.length) return 'Повторяется адрес строки'
+  if (new Set(rows.map((r) => r.id)).size !== rows.length) return 'Duplicate row ID'
   const sorted = [...rows].sort(
     (a, b) => (a.min ?? -Infinity) - (b.min ?? -Infinity) || (a.max ?? Infinity) - (b.max ?? Infinity),
   )
   if (sorted[0].min !== null || sorted.at(-1)!.max !== null)
-    return 'Таблица должна описывать и крайние интервалы'
+    return 'The table must cover the outer intervals'
   for (const [i, b] of sorted.entries()) {
     if (
       b.min !== null &&
       b.max !== null &&
       (b.max < b.min || (b.min === b.max && (!b.upper || !b.lower)))
     )
-      return 'Пустой интервал в строке «' + b.result + '»'
+      return 'Empty interval in row «' + b.result + '»'
     if (!i) continue
     const a = sorted[i - 1]
     if (a.max === null || b.min === null || a.max > b.min || (a.max === b.min && a.upper && b.lower))
       return (
-        'Пересекаются условия «' +
+        'Overlapping conditions «' +
         a.result +
-        '» и «' +
+        '» and «' +
         b.result +
-        '» у границы ' +
-        (b.min ?? a.max ?? 'без ограничения')
+        '» at the boundary ' +
+        (b.min ?? a.max ?? 'no limit')
       )
     if (a.max < b.min || (!a.upper && !b.lower))
-      return 'Пропущен случай между «' + a.result + '» и «' + b.result + '» у границы ' + a.max
+      return 'Missing case between «' + a.result + '» and «' + b.result + '» at the boundary ' + a.max
   }
 }
 // Each assertion addresses a literal cell in a Markdown decision table. Only
@@ -334,7 +377,7 @@ export function validate(g: Graph): Issue[] {
       const next = index.get(link.to)
       if (!next) continue
       if (active.has(next.id))
-        issues.push({ id: n.id, other: next.id, message: 'Цикл вложенности через «' + next.title + '»' })
+        issues.push({ id: n.id, other: next.id, message: 'Containment cycle through «' + next.title + '»' })
       else visit(next)
     }
     active.delete(n.id)
@@ -348,11 +391,11 @@ export function validate(g: Graph): Issue[] {
       .filter((n) => n.kind === 'example')
       .flatMap((n) => n.links.filter((l) => l.type === 'tests').map((l) => l.to)),
   )
-  if (!g.some((n) => n.kind === 'goal')) issues.push({ message: 'Опишите цель продукта' })
-  if (!g.some((n) => n.kind === 'process')) issues.push({ message: 'Добавьте процесс с шагами' })
-  if (!g.some((n) => n.kind === 'actor')) issues.push({ message: 'Назовите хотя бы одного участника' })
+  if (!g.some((n) => n.kind === 'goal')) issues.push({ message: 'Describe the product goal' })
+  if (!g.some((n) => n.kind === 'process')) issues.push({ message: 'Add a process with steps' })
+  if (!g.some((n) => n.kind === 'actor')) issues.push({ message: 'Name at least one participant' })
   if (!g.some((n) => n.kind === 'example'))
-    issues.push({ message: 'Добавьте пример с ожидаемым результатом' })
+    issues.push({ message: 'Add an example with an expected result' })
   const actors = new Set(
     g
       .filter((n) => n.kind === 'actor')
@@ -373,12 +416,12 @@ export function validate(g: Graph): Issue[] {
     )
       issue('A module must be a project context containing at least one domain')
     if (n.choices) {
-      if (n.kind !== 'example') issue('Действия сценария доступны только для примера')
+      if (n.kind !== 'example') issue('Only examples can have scenario actions')
       if (new Set(n.choices.map((c) => c.label)).size !== n.choices.length)
-        issue('Повторяется действие сценария')
+        issue('Duplicate scenario action')
       for (const c of n.choices) {
         if (!index.has(c.source) || !n.links.some((l) => l.type === 'tests' && l.to === c.source))
-          issue('Свяжите действие сценария с проверяемым правилом или шагом', c.source)
+          issue('Link the action to the rule or step being tested', c.source)
         let prev: Item | undefined
         for (const id of c.path ?? []) {
           const step = index.get(id)
@@ -394,60 +437,128 @@ export function validate(g: Graph): Issue[] {
         }
       }
     }
-    if (!n.text.trim()) issue('Описание не заполнено')
+    if (!n.text.trim()) issue('Description required')
     if (n.kind === 'term') {
       const name = JSON.stringify(
         [n.context, n.title].map((s) => s.trim().toLowerCase().split(/\s+/u).join(' ')),
       )
-      if (terms.has(name)) issue('В этом контексте уже есть такой термин', terms.get(name))
+      if (terms.has(name)) issue('This term already exists in this context', terms.get(name))
       terms.set(name, n.id)
     }
     if (
       n.kind === 'goal' &&
       !n.links.some((l) => ['process', 'constraint'].includes(index.get(l.to)?.kind ?? ''))
     )
-      issue('Свяжите цель с процессом или ограничением')
+      issue('Link the goal to a process or constraint')
     if (
       n.kind === 'process' &&
       !n.links.some((l) => l.type === 'contains' && index.get(l.to)?.kind === 'step')
     )
-      issue('Добавьте связь «Содержит» с шагом')
+      issue('Add a Contains link to a step')
     if (n.kind === 'step') {
-      if (!contained.has(n.id)) issue('Процесс должен содержать этот шаг')
-      if (!actors.has(n.id)) issue('Укажите участника со связью «Выполняет» к шагу')
+      if (!contained.has(n.id)) issue('A process must contain this step')
+      if (!actors.has(n.id)) issue('Link a participant to the step with Performs')
     }
     if (['rule', 'constraint'].includes(n.kind) && !tested.has(n.id))
-      issue('Нужен пример со связью «Проверяет»')
+      issue('Add an example with a Tests link')
     if (n.kind === 'example' && !n.links.some((l) => l.type === 'tests'))
-      issue('Выберите проверяемый шаг, правило или ограничение')
+      issue('Select a step, rule, or constraint to test')
     const seen = new Set<string>()
     for (const l of n.links) {
       const t = index.get(l.to),
         pair = l.type + ':' + l.to
-      if (!t) issue('Связь ведёт к удалённому элементу ' + l.to)
-      else if (l.to === n.id || seen.has(pair)) issue('Самоссылка или дублирующаяся связь')
+      if (!t) issue('Link to missing item ' + l.to)
+      else if (l.to === n.id || seen.has(pair)) issue('Self-reference or duplicate link')
       else {
         const allowed = pairRules[l.type]
         if (allowed && (!allowed[0].includes(n.kind) || !allowed[1].includes(t.kind)))
-          issue('Недопустимая связь «' + relations[l.type] + '» с «' + t.title + '»', t.id)
+          issue('Link not allowed here «' + relations[l.type] + '» → «' + t.title + '»', t.id)
       }
       seen.add(pair)
     }
     if (n.table) {
-      if (n.kind !== 'rule') issue('Таблица условий относится только к правилу')
+      if (n.kind !== 'rule' && n.kind !== 'constraint') issue('Only rules support decision tables')
       if (new Set(n.table.rows.map((row) => row.id)).size !== n.table.rows.length)
-        issue('Повторяющийся идентификатор интервала')
+        issue('Duplicate interval identifier')
       if (
         n.table.cancellation &&
         (!['min', 'мин'].includes(n.table.unit) ||
           !n.table.rows.some((r) => r.id === n.table!.cancellation!.creditRow))
       )
-        issue('Выберите интервал возврата и единицу min или мин')
+        issue('Select the credit interval and the unit min or мин')
       const problem = checkBands(n.table.rows)
       if (problem) issue(problem)
       for (const row of n.table.rows) {
         if (!g.some((e) => e.sample?.rule === n.id && evaluate([row], e.sample.input).length === 1))
-          issue('Нет числового примера для «' + row.result + '»')
+          issue('Missing numeric example for «' + row.result + '»')
+      }
+    }
+    if (n.conditions) {
+      const { facts, rows } = n.conditions
+      if (n.kind !== 'rule' && n.kind !== 'constraint') issue('Only rules support decision tables')
+      if (n.table) issue('Keep either the ranges or the table of several facts')
+      if (
+        new Set(facts.map((f) => f.id)).size !== facts.length ||
+        new Set(facts.map((f) => f.name)).size !== facts.length
+      )
+        issue('Two facts in the table have the same name')
+      if (new Set(rows.map((r) => r.id)).size !== rows.length) issue('Duplicate row ID')
+      const foreign = rows.find((r) =>
+        Object.entries(r.when).some(([key, cell]) => {
+          const f = facts.find((x) => x.id === key)
+          return !f || (f.values ? !Array.isArray(cell) || cell.some((v) => !f.values!.includes(v)) : Array.isArray(cell))
+        }),
+      )
+      if (foreign) issue('The table row uses an unknown fact or value «' + foreign.result + '»')
+      else {
+        const fault = findFault(n.conditions)
+        if (fault?.kind === 'large') issue('The table has too many combinations to check. Split the rule.')
+        if (fault?.kind === 'missing')
+          issue('The table has no answer for · ' + describeValues(n.conditions, fault.values))
+        if (fault?.kind === 'overlap')
+          issue(
+            'Two rows answer «' +
+              fault.rows.join('» and «') +
+              '» for · ' +
+              describeValues(n.conditions, fault.values),
+          )
+        for (const row of rows)
+          if (
+            !g.some(
+              (e) => e.facts?.rule === n.id && answers({ facts, rows: [row] }, e.facts.values).length === 1,
+            )
+          )
+            issue('Missing example for the table row «' + row.result + '» · ' + row.id)
+      }
+    }
+    if (n.facts) {
+      const rule = index.get(n.facts.rule)
+      const values = n.facts.values
+      if (
+        n.kind !== 'example' ||
+        !rule?.conditions ||
+        !n.links.some((l) => l.type === 'tests' && l.to === rule.id)
+      )
+        issue('Link the example to a rule table with Tests')
+      else if (
+        Object.keys(values).length !== rule.conditions.facts.length ||
+        rule.conditions.facts.some((f) =>
+          f.values ? !f.values.includes(String(values[f.id])) : typeof values[f.id] !== 'number',
+        )
+      )
+        issue('Give the example a value for every fact of the table', rule.id)
+      else {
+        const found = answers(rule.conditions, values)
+        if (found.length !== 1 || found[0].result !== n.facts.expected)
+          issue(
+            'For ' +
+              describeValues(rule.conditions, values) +
+              ' the example expects «' +
+              n.facts.expected +
+              '», the rule answers ' +
+              (found.map((r) => r.result).join(' / ') || 'no answer'),
+            rule.id,
+          )
       }
     }
     for (const check of n.assertions ?? []) {
@@ -458,7 +569,7 @@ export function validate(g: Graph): Issue[] {
         !['rule', 'constraint'].includes(rule.kind) ||
         !n.links.some((l) => l.type === 'tests' && l.to === rule.id)
       ) {
-        issue('Ожиданию примера нужна связь «Проверяет» с правилом или ограничением', check.rule)
+        issue('Link the example to a rule or constraint with Tests', check.rule)
         continue
       }
       if (!matrices.has(rule.id)) matrices.set(rule.id, indexCells(rule.text))
@@ -466,10 +577,10 @@ export function validate(g: Graph): Issue[] {
       if (matches.length !== 1 || matches[0] !== check.expected) {
         const actual =
           matches.length > 1
-            ? 'несколько совпадений'
+            ? 'several matches'
             : matches[0]
               ? '«' + matches[0].slice(0, 160) + '»'
-              : 'нет однозначного значения'
+              : 'no single value'
         issue(
           rule.id +
             ' → ' +
@@ -478,9 +589,9 @@ export function validate(g: Graph): Issue[] {
             check.row +
             ' · ' +
             check.column +
-            ' · ожидается «' +
+            ' · expected «' +
             check.expected +
-            '», в таблице ' +
+            '», the table says ' +
             actual,
           rule.id,
         )
@@ -494,23 +605,24 @@ export function validate(g: Graph): Issue[] {
         !r?.table ||
         !n.links.some((l) => l.type === 'tests' && l.to === s.rule)
       )
-        issue('Числовому примеру нужна ссылка «Проверяет» на таблицу правила')
+        issue('Link the numeric example to a rule table with Tests')
       else {
         const matches = evaluate(r.table.rows, s.input)
         if (matches.length !== 1 || matches[0].result !== s.expected)
           issue(
-            'При ' +
+            'At ' +
               s.input +
               ' ' +
               r.table.unit +
-              ' ожидается «' +
+              ' the example expects «' +
               s.expected +
-              '», по правилу — ' +
-              (matches.map((m) => m.result).join(' / ') || 'нет ответа'),
+              '», the rule answers ' +
+              (matches.map((m) => m.result).join(' / ') || 'no answer'),
             r.id,
           )
       }
     }
   }
+  issues.push(...structure(g))
   return issues
 }
