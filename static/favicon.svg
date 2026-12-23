@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke="#1c2539" stroke-width="6">
+  <style>
+    @media (prefers-color-scheme: dark) {
+      svg { stroke: #f7f8fb }
+    }
+  </style>
+  <circle cx="16" cy="19" r="8"/>
+  <path d="M8 2V19"/>
+</svg>

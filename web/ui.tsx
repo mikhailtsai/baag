@@ -55,12 +55,7 @@ export const colors: Record<Kind, string> = {
   example: 'teal',
 }
 export function Brand() {
-  return (
-    <div className="brand">
-      <img src="/mark.svg" width="34" height="34" alt="" />
-      baag
-    </div>
-  )
+  return <img className="brand" src="/baag.svg" width="78" height="32" alt="baag" />
 }
 export function Tag({ kind, iconOnly, module }: { kind: Kind; iconOnly?: boolean; module?: boolean }) {
   const Icon = Icons[kind]

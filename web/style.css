@@ -140,7 +140,6 @@ code {
 .workhead,
 .local,
 .project,
-.brand,
 .tag,
 .context,
 .tools,
@@ -269,15 +268,9 @@ label {
   overflow: auto;
   gap: 3px;
 }
-.brand {
-  height: 68px;
+.rail .brand {
   flex-shrink: 0;
-  font-size: 28px;
-  letter-spacing: -0.069em;
-  font-weight: 740;
-  color: #202942;
-  gap: 8px;
-  margin-left: 10px;
+  margin: 18px 0 18px 10px;
 }
 .project {
   background: white;
