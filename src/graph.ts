@@ -1,7 +1,8 @@
 import { marked } from 'marked'
 import { z } from 'zod'
-import { answers, describeValues, findFault } from './conditions.ts'
+import { answers, describeRow, describeValues, findFault } from './conditions.ts'
 import { checks, structure } from './gaps.ts'
+import { linkFix, bandValue, rowValues, type Fix } from './fixes.ts'
 
 export const kinds = [
   'domain',
@@ -106,7 +107,11 @@ export const conditionsSchema = z
     rows: z
       .array(
         z
-          .object({ id, when: z.record(id, z.union([z.array(title).min(1).max(20), range])), result: title })
+          .object({
+            id,
+            when: z.record(id, z.union([z.array(title).min(1).max(20), range])),
+            result: title,
+          })
           .strict(),
       )
       .min(1)
@@ -172,7 +177,7 @@ export type Conditions = z.infer<typeof conditionsSchema>
 export type Fact = Conditions['facts'][number]
 export type Range = z.infer<typeof range>
 export type Edge = z.infer<typeof edge>
-export type Issue = { id?: string; other?: string; message: string }
+export type Issue = { id?: string; other?: string; message: string; fix?: Fix }
 export type Graph = Item[]
 
 // A process target permits a named member step. Never select the first step
@@ -218,9 +223,7 @@ export function diff(before: Graph, after: Graph) {
   return [...new Set([...current.keys(), ...old.keys()])].flatMap((id) => {
     const from = old.get(id),
       to = current.get(id)
-    return equal(from, to)
-      ? []
-      : [{ id, from, to, kind: !from ? 'Added' : !to ? 'Removed' : 'Changed' }]
+    return equal(from, to) ? [] : [{ id, from, to, kind: !from ? 'Added' : !to ? 'Removed' : 'Changed' }]
   })
 }
 
@@ -363,7 +366,12 @@ export function indexCells(text: string) {
   }
   return values
 }
+// Everything that must be right before a release. Archives approved under earlier
+// checks are read with `consistent`, so a new check never closes an old release.
 export function validate(g: Graph): Issue[] {
+  return [...consistent(g), ...structure(g)]
+}
+export function consistent(g: Graph): Issue[] {
   const issues: Issue[] = []
   const index = new Map(g.map((n) => [n.id, n]))
   // Only containment is a hierarchy. Cycles in a business process are allowed.
@@ -377,7 +385,11 @@ export function validate(g: Graph): Issue[] {
       const next = index.get(link.to)
       if (!next) continue
       if (active.has(next.id))
-        issues.push({ id: n.id, other: next.id, message: 'Containment cycle through «' + next.title + '»' })
+        issues.push({
+          id: n.id,
+          other: next.id,
+          message: 'Containment cycle through «' + next.title + '»',
+        })
       else visit(next)
     }
     active.delete(n.id)
@@ -391,11 +403,17 @@ export function validate(g: Graph): Issue[] {
       .filter((n) => n.kind === 'example')
       .flatMap((n) => n.links.filter((l) => l.type === 'tests').map((l) => l.to)),
   )
-  if (!g.some((n) => n.kind === 'goal')) issues.push({ message: 'Describe the product goal' })
-  if (!g.some((n) => n.kind === 'process')) issues.push({ message: 'Add a process with steps' })
-  if (!g.some((n) => n.kind === 'actor')) issues.push({ message: 'Name at least one participant' })
+  if (!g.some((n) => n.kind === 'goal'))
+    issues.push({ message: 'Describe the product goal', fix: { do: 'create', kind: 'goal' } })
+  if (!g.some((n) => n.kind === 'process'))
+    issues.push({ message: 'Add a process with steps', fix: { do: 'create', kind: 'process' } })
+  if (!g.some((n) => n.kind === 'actor'))
+    issues.push({ message: 'Name at least one actor', fix: { do: 'create', kind: 'actor' } })
   if (!g.some((n) => n.kind === 'example'))
-    issues.push({ message: 'Add an example with an expected result' })
+    issues.push({
+      message: 'Add an example with an expected result',
+      fix: { do: 'create', kind: 'example' },
+    })
   const actors = new Set(
     g
       .filter((n) => n.kind === 'actor')
@@ -407,14 +425,15 @@ export function validate(g: Graph): Issue[] {
       .flatMap((n) => n.links.filter((l) => l.type === 'contains').map((l) => l.to)),
   )
   for (const n of g) {
-    const issue = (message: string, other?: string) => issues.push({ id: n.id, message, other })
+    const issue = (message: string, other?: string, fix?: Fix) =>
+      issues.push({ id: n.id, message, ...(other ? { other } : {}), ...(fix ? { fix } : {}) })
     if (
       n.module &&
       (n.kind !== 'context' ||
         !n.links.some((l) => l.type === 'contains' && index.get(l.to)?.kind === 'domain') ||
         g.some((d) => d.kind === 'domain' && d.links.some((l) => l.type === 'contains' && l.to === n.id)))
     )
-      issue('A module must be a project context containing at least one domain')
+      issue('A module must be a project context containing at least one area')
     if (n.choices) {
       if (n.kind !== 'example') issue('Only examples can have scenario actions')
       if (new Set(n.choices.map((c) => c.label)).size !== n.choices.length)
@@ -437,42 +456,47 @@ export function validate(g: Graph): Issue[] {
         }
       }
     }
-    if (!n.text.trim()) issue('Description required')
+    if (!n.text.trim()) issue('Description required', undefined, { do: 'edit', field: 'text' })
     if (n.kind === 'term') {
       const name = JSON.stringify(
         [n.context, n.title].map((s) => s.trim().toLowerCase().split(/\s+/u).join(' ')),
       )
-      if (terms.has(name)) issue('This term already exists in this context', terms.get(name))
+      if (terms.has(name))
+        issue('This term already exists in this context', terms.get(name), { do: 'edit', field: 'title' })
       terms.set(name, n.id)
     }
     if (
       n.kind === 'goal' &&
       !n.links.some((l) => ['process', 'constraint'].includes(index.get(l.to)?.kind ?? ''))
     )
-      issue('Link the goal to a process or constraint')
+      issue('Link the goal to a process or constraint', undefined, linkFix.uses)
     if (
       n.kind === 'process' &&
       !n.links.some((l) => l.type === 'contains' && index.get(l.to)?.kind === 'step')
     )
-      issue('Add a Contains link to a step')
+      issue('Add a step to this process', undefined, linkFix.step)
     if (n.kind === 'step') {
-      if (!contained.has(n.id)) issue('A process must contain this step')
-      if (!actors.has(n.id)) issue('Link a participant to the step with Performs')
+      if (!contained.has(n.id)) issue('A process must contain this step', undefined, linkFix.process)
+      if (!actors.has(n.id)) issue('Say who performs this step', undefined, linkFix.actor)
     }
     if (['rule', 'constraint'].includes(n.kind) && !tested.has(n.id))
-      issue('Add an example with a Tests link')
+      issue('Add an example that tests this', undefined, linkFix.example)
     if (n.kind === 'example' && !n.links.some((l) => l.type === 'tests'))
-      issue('Select a step, rule, or constraint to test')
+      issue('Select a step, rule or constraint to test', undefined, linkFix.tested)
     const seen = new Set<string>()
     for (const l of n.links) {
       const t = index.get(l.to),
         pair = l.type + ':' + l.to
-      if (!t) issue('Link to missing item ' + l.to)
-      else if (l.to === n.id || seen.has(pair)) issue('Self-reference or duplicate link')
+      if (!t) issue('Link to missing item ' + l.to, undefined, { do: 'edit', field: 'links' })
+      else if (l.to === n.id || seen.has(pair))
+        issue('Self-reference or duplicate link', undefined, { do: 'edit', field: 'links' })
       else {
         const allowed = pairRules[l.type]
         if (allowed && (!allowed[0].includes(n.kind) || !allowed[1].includes(t.kind)))
-          issue('Link not allowed here «' + relations[l.type] + '» → «' + t.title + '»', t.id)
+          issue('Link not allowed here «' + relations[l.type] + '» → «' + t.title + '»', t.id, {
+            do: 'edit',
+            field: 'links',
+          })
       }
       seen.add(pair)
     }
@@ -487,10 +511,14 @@ export function validate(g: Graph): Issue[] {
       )
         issue('Select the credit interval and the unit min or мин')
       const problem = checkBands(n.table.rows)
-      if (problem) issue(problem)
+      if (problem) issue(problem, undefined, { do: 'edit', field: 'table' })
       for (const row of n.table.rows) {
         if (!g.some((e) => e.sample?.rule === n.id && evaluate([row], e.sample.input).length === 1))
-          issue('Missing numeric example for «' + row.result + '»')
+          issue('Missing numeric example for «' + row.result + '»', undefined, {
+            do: 'value',
+            rule: n.id,
+            value: bandValue(row),
+          })
       }
     }
     if (n.conditions) {
@@ -506,29 +534,52 @@ export function validate(g: Graph): Issue[] {
       const foreign = rows.find((r) =>
         Object.entries(r.when).some(([key, cell]) => {
           const f = facts.find((x) => x.id === key)
-          return !f || (f.values ? !Array.isArray(cell) || cell.some((v) => !f.values!.includes(v)) : Array.isArray(cell))
+          return (
+            !f ||
+            (f.values
+              ? !Array.isArray(cell) || cell.some((v) => !f.values!.includes(v))
+              : Array.isArray(cell))
+          )
         }),
       )
       if (foreign) issue('The table row uses an unknown fact or value «' + foreign.result + '»')
       else {
         const fault = findFault(n.conditions)
-        if (fault?.kind === 'large') issue('The table has too many combinations to check. Split the rule.')
+        if (fault?.kind === 'large')
+          issue('The table has too many combinations to check. Split the rule.')
         if (fault?.kind === 'missing')
-          issue('The table has no answer for · ' + describeValues(n.conditions, fault.values))
+          issue(
+            'The table has no answer for · ' + describeValues(n.conditions, fault.values),
+            undefined,
+            {
+              do: 'edit',
+              field: 'table',
+            },
+          )
         if (fault?.kind === 'overlap')
           issue(
             'Two rows answer «' +
               fault.rows.join('» and «') +
               '» for · ' +
               describeValues(n.conditions, fault.values),
+            undefined,
+            { do: 'edit', field: 'table' },
           )
         for (const row of rows)
           if (
             !g.some(
-              (e) => e.facts?.rule === n.id && answers({ facts, rows: [row] }, e.facts.values).length === 1,
+              (e) =>
+                e.facts?.rule === n.id && answers({ facts, rows: [row] }, e.facts.values).length === 1,
             )
           )
-            issue('Missing example for the table row «' + row.result + '» · ' + row.id)
+            issue(
+              'Missing example for the table row «' +
+                row.result +
+                '» · ' +
+                describeRow(n.conditions, row),
+              undefined,
+              { do: 'value', rule: n.id, values: rowValues(n.conditions, row) },
+            )
       }
     }
     if (n.facts) {
@@ -623,6 +674,5 @@ export function validate(g: Graph): Issue[] {
       }
     }
   }
-  issues.push(...structure(g))
   return issues
 }

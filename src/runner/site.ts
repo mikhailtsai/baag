@@ -4,7 +4,14 @@ import { stableJson, type Case } from '../delivery/plan.ts'
 
 export function executableRules(graph: Graph, checks: Case[]): RuleInput[] {
   const nodes = new Map(graph.map((n) => [n.id, n]))
-  return graph.flatMap(({ id, title, table }) => {
+  return graph.flatMap(({ id, title, table, conditions }): RuleInput[] => {
+    if (conditions) {
+      const samples = checks.flatMap((c) => {
+        const s = c.sample && nodes.get(c.sample)?.facts
+        return s && s.rule === id ? [{ key: c.key, values: s.values }] : []
+      })
+      return samples.length ? [{ id, title, conditions, samples }] : []
+    }
     if (!table) return []
     const samples = checks.flatMap((c) => {
       const s = c.sample && nodes.get(c.sample)?.sample
@@ -17,28 +24,38 @@ const safeJson = (v: unknown) => stableJson(v).replaceAll('<', '\\u003c')
 
 // This script is constant. Data resides in an inert JSON block with escaped tag delimiters.
 const script = `const {rules,values} = JSON.parse(document.getElementById('data').textContent)
-function calculate(rule,n){
-  const rows=rule.table.rows.filter(r=>
+const inside=(r,n)=>
    (r.min===null||n>r.min||(n===r.min&&r.lower))&&
-   (r.max===null||n<r.max||(n===r.max&&r.upper)))
+   (r.max===null||n<r.max||(n===r.max&&r.upper))
+const given=(rule,s)=>rule.conditions?s.values:s.input
+function calculate(rule,input){
+  const rows=rule.conditions
+   ? rule.conditions.rows.filter(r=>Object.entries(r.when).every(([k,c])=>
+      Array.isArray(c)?c.includes(input[k]):inside(c,input[k])))
+   : rule.table.rows.filter(r=>inside(r,input))
   return rows.length===1 ? rows[0].result : '—'
 }
 document.querySelectorAll('form').forEach((form,i)=>{
-  const field=form.querySelector('input')
+  const fields=[...form.querySelectorAll('input,select')]
+  const read=f=>f.type==='number'?f.valueAsNumber:f.value
   const submit=()=>{
-    if(!field.reportValidity())return
+    if(!fields.every(f=>f.reportValidity()))return
     const result=form.querySelector('output')
-    result.textContent=calculate(rules[i],field.valueAsNumber)
+    result.textContent=calculate(rules[i],rules[i].conditions
+     ? Object.fromEntries(fields.map(f=>[f.name,read(f)]))
+     : read(fields[0]))
     result.scrollIntoView({block:'nearest'})
   }
   form.querySelector('button').onclick=submit
-  field.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();submit()}}
-  field.oninput=()=>form.querySelector('output').textContent=''
+  for(const field of fields){
+    field.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();submit()}}
+    field.oninput=()=>form.querySelector('output').textContent=''
+  }
 })
 for(const b of document.querySelectorAll('button[data-case]')) b.onclick=()=>{
   const key=b.dataset.case
   const rule=rules.find(r=>r.samples.some(s=>s.key===key))
-  const value=rule?calculate(rule,rule.samples.find(s=>s.key===key).input):values[key]
+  const value=rule?calculate(rule,given(rule,rule.samples.find(s=>s.key===key))):values[key]
   for(const x of b.closest('section').querySelectorAll('button[data-case]')){
     x.setAttribute('aria-pressed',x===b)
     x.nextElementSibling.textContent=x===b?value:''
@@ -90,9 +107,25 @@ export function example(input: Exclude<Input, { phase: 'verify' | 'deploy' }>) {
       (r) =>
         '<section><h2>' +
         esc(r.title) +
-        '</h2><form><label>' +
-        esc(r.table.unit) +
-        '<input type="number" required step="any" /></label><button type="button">' +
+        '</h2><form>' +
+        (r.table
+          ? '<label>' + esc(r.table.unit) + '<input type="number" required step="any" /></label>'
+          : r.conditions.facts
+              .map(
+                (f) =>
+                  '<label>' +
+                  esc(f.name + (f.unit ? ', ' + f.unit : '')) +
+                  (f.values
+                    ? '<select name="' +
+                      esc(f.id) +
+                      '">' +
+                      f.values.map((v) => '<option>' + esc(v) + '</option>').join('') +
+                      '</select>'
+                    : '<input name="' + esc(f.id) + '" type="number" required step="any" />') +
+                  '</label>',
+              )
+              .join('')) +
+        '<button type="button">' +
         (ru ? 'Рассчитать' : 'Calculate') +
         '</button><output aria-live="polite"></output></form></section>',
     )
@@ -103,7 +136,7 @@ export function example(input: Exclude<Input, { phase: 'verify' | 'deploy' }>) {
     '"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' +
     esc(input.name) +
     '</title>' +
-    '<style>*{box-sizing:border-box}body{margin:0;color:#192636;background:#f3f5f8;font:16px/1.6 system-ui}main{max-width:780px;margin:5vh auto;padding:20px;overflow-wrap:anywhere}h1{line-height:1.12;font-size:clamp(32px,5vw,54px);margin:.35em 0}h2{line-height:1.25;font-size:20px;margin:.4em 0 1em}section{border-radius:18px;background:white;border:1px solid #d8e1eb;padding:clamp(18px,4vw,32px);margin:18px 0}small{color:#236652;letter-spacing:.09em;font-weight:700}input{display:block;width:100%;box-sizing:border-box;font:inherit;border:1px solid #adbfd3;border-radius:10px;padding:9px 12px}form button{background:#153e34;color:#fff;text-align:center}button{display:block;width:100%;margin:.7em 0;text-align:left;color:#1d3f60;border:1px solid #d3deed;border-radius:10px;background:#f7f9fd;font:inherit;cursor:pointer;padding:10px 16px;overflow-wrap:anywhere}button:hover,button[aria-pressed=true]{background:#153e34;color:white}output:not(:empty){display:block;padding:10px 15px;border-left:3px solid #4b9783;background:#eef8f3;white-space:pre-wrap}@media(max-height:560px){main{margin:0 auto;padding:12px}h1{font-size:22px}main>p{font-size:14px;margin:6px 0}section{padding:14px;margin:10px 0}h2{font-size:17px;margin:0 0 8px}form button{margin:8px 0}}</style>' +
+    '<style>*{box-sizing:border-box}body{margin:0;color:#192636;background:#f3f5f8;font:16px/1.6 system-ui}main{max-width:780px;margin:5vh auto;padding:20px;overflow-wrap:anywhere}h1{line-height:1.12;font-size:clamp(32px,5vw,54px);margin:.35em 0}h2{line-height:1.25;font-size:20px;margin:.4em 0 1em}section{border-radius:18px;background:white;border:1px solid #d8e1eb;padding:clamp(18px,4vw,32px);margin:18px 0}small{color:#236652;letter-spacing:.09em;font-weight:700}input,select{display:block;width:100%;box-sizing:border-box;font:inherit;border:1px solid #adbfd3;border-radius:10px;padding:9px 12px}form button{background:#153e34;color:#fff;text-align:center}button{display:block;width:100%;margin:.7em 0;text-align:left;color:#1d3f60;border:1px solid #d3deed;border-radius:10px;background:#f7f9fd;font:inherit;cursor:pointer;padding:10px 16px;overflow-wrap:anywhere}button:hover,button[aria-pressed=true]{background:#153e34;color:white}output:not(:empty){display:block;padding:10px 15px;border-left:3px solid #4b9783;background:#eef8f3;white-space:pre-wrap}@media(max-height:560px){main{margin:0 auto;padding:12px}h1{font-size:22px}main>p{font-size:14px;margin:6px 0}section{padding:14px;margin:10px 0}h2{font-size:17px;margin:0 0 8px}form button{margin:8px 0}}</style>' +
     '<main><small>BAAG / ' +
     (ru ? 'СЦЕНАРИИ' : 'SCENARIOS') +
     '</small><h1>' +

@@ -188,8 +188,12 @@ test('map levels preserve all records and directed links without grouping delive
   const briefs = before.tasks.filter((t) => t.phase === 'design')
   assert.equal(briefs.length, 11)
   assert.equal(before.tasks.length, 13)
-  assert.equal(before.scopeVersion, 2)
+  assert.equal(before.scopeVersion, 3)
   assert.equal(reviewPlan(p, before).state, 'checked')
+  // Plans signed by 0.2.0 stay valid with their original identity.
+  const signed = releasePlan(p, 2, undefined, 2)
+  assert.deepEqual(signed.tasks, before.tasks)
+  assert.equal(reviewPlan(p, signed).state, 'checked')
   for (const id of ['H1', 'ARCH', 'baag-specs']) {
     assert.ok(briefs.find((t) => t.items.includes('B5'))!.context?.includes(id))
     assert.ok(briefs.every((t) => !t.items.includes(id)))
@@ -310,7 +314,7 @@ test('explicit group membership works without BAAG IDs and falls back on ambigui
   assert.equal(explore(graph).owner('front')?.id, 'sales')
   assert.deepEqual(
     areaGroups(graph)?.map((g) => g.name),
-    ['Sales', 'Stock', 'Общие элементы'],
+    ['Sales', 'Stock', 'Shared items'],
   )
   assert.deepEqual(graph, saved)
   graph[3].links[0].type = 'contains'

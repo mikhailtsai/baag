@@ -759,13 +759,13 @@ test('AC49 planner and reviewer outages are distinct and withhold both offers an
   process.env.BAAG_PLANNING = 'off'
   assert.equal(f.state().planReview.state, 'plannerUnavailable')
   assert.equal(f.state().plan, undefined)
-  assert.throws(tryLaunch, /Планировщик недоступен/)
+  assert.throws(tryLaunch, /Planner unavailable/)
   assert.equal(w.poll().status, 'idle')
   assert.equal(f.store.read(f.p.id).releases.length, 1)
   process.env.BAAG_PLANNING = 'preview'
   assert.equal(f.state().plan!.id, plan.id)
   assert.equal(f.state().planReview.state, 'reviewUnavailable')
-  assert.throws(tryLaunch, /Проверка плана недоступна/)
+  assert.throws(tryLaunch, /review unavailable/i)
   assert.equal(f.state().run, undefined)
   assert.equal(w.poll().status, 'idle')
   process.env.BAAG_PLANNING = 'local'
@@ -773,7 +773,7 @@ test('AC49 planner and reviewer outages are distinct and withhold both offers an
   const lease = w.poll().lease!
   process.env.BAAG_PLANNING = 'preview'
   assert.equal(w.poll().status, 'idle')
-  assert.throws(() => w.send({ op: 'start', lease }), /Проверка плана недоступна/)
+  assert.throws(() => w.send({ op: 'start', lease }), /review unavailable/i)
   assert.equal(f.state().jobs![0].attempts, 0)
   process.env.BAAG_PLANNING = 'local'
   assert.equal(w.send({ op: 'start', lease }).status, 'active')

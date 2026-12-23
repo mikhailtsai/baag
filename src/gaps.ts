@@ -48,13 +48,20 @@ const targets = (step: Item) => step.links.filter((l) => l.type === 'next').map(
 export function structure(g: Graph): Issue[] {
   const context = connect(g)
   const issues: Issue[] = []
+  const text = { do: 'edit', field: 'text' } as const
+  const links = { do: 'edit', field: 'links' } as const
   for (const n of g) {
     for (const [, to] of n.text.matchAll(/\]\(#item=([^)\s]+)\)/g))
-      if (!context.index.has(to)) issues.push({ id: n.id, message: 'Link in the text to missing item ' + to })
+      if (!context.index.has(to))
+        issues.push({ id: n.id, message: 'Link in the text to missing item ' + to, fix: text })
     const texts = [n.title, n.text, ...(n.choices ?? []).flatMap((c) => [c.label, c.outcome])]
     const mark = texts.map((t) => t.match(unfinished)?.[0].trim()).find(Boolean)
     if (mark)
-      issues.push({ id: n.id, message: 'Unfinished text «' + mark.replace(/^[^\p{L}?]+/u, '') + '»' })
+      issues.push({
+        id: n.id,
+        message: 'Unfinished text «' + mark.replace(/^[^\p{L}?]+/u, '') + '»',
+        fix: text,
+      })
   }
   for (const step of g) {
     const to = step.kind === 'step' && !step.later ? targets(step) : []
@@ -63,6 +70,7 @@ export function structure(g: Graph): Issue[] {
         id: step.id,
         other: to[0],
         message: 'This step leads only to a planned step «' + context.index.get(to[0])!.title + '»',
+        fix: links,
       })
   }
   for (const process of g) {
@@ -73,7 +81,7 @@ export function structure(g: Graph): Issue[] {
     const ends = new Set(
       steps.filter((s) => !targets(s).length || targets(s).some((t) => !own.has(t))).map((s) => s.id),
     )
-    for (let grown = true; grown; ) {
+    for (let grown = true; grown;) {
       grown = false
       for (const s of steps)
         if (!ends.has(s.id) && targets(s).some((t) => ends.has(t))) {
@@ -87,6 +95,7 @@ export function structure(g: Graph): Issue[] {
         id: stuck.id,
         other: process.id,
         message: 'The process never ends after the step «' + stuck.title + '»',
+        fix: links,
       })
   }
   return issues
@@ -99,7 +108,15 @@ const day = /^(d|days?|дн|день|дня|дней|сут(ки|ок)?)$/iu
 const second = /^(s|secs?|seconds?|сек|секунд[аы]?)$/iu
 function seconds(unit: string) {
   const word = unit.trim().split(/\s+/u)[0]
-  return second.test(word) ? 1 : minute.test(word) ? 60 : hour.test(word) ? 3600 : day.test(word) ? 86400 : 0
+  return second.test(word)
+    ? 1
+    : minute.test(word)
+      ? 60
+      : hour.test(word)
+        ? 3600
+        : day.test(word)
+          ? 86400
+          : 0
 }
 // Only a number directly followed by a unit of time is compared.
 function namedTimes(text: string) {
@@ -182,7 +199,11 @@ export function gaps(g: Graph): Gap[] {
         if (odd.length) add('number', n, undefined, [...new Set(odd.map((t) => t.label))].join(', '))
       }
     }
-    if (n.kind === 'screen' && !into(n, 'visibleTo').length && !n.links.some((l) => l.type === 'visibleTo'))
+    if (
+      n.kind === 'screen' &&
+      !into(n, 'visibleTo').length &&
+      !n.links.some((l) => l.type === 'visibleTo')
+    )
       add('hidden', n)
     if (n.kind === 'object' && into(n, 'reads').length && !into(n, 'changes').length) add('unwritten', n)
     if (

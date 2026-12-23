@@ -1,5 +1,5 @@
 import manifest from '../package.json' with { type: 'json' }
-import { automationStatus, queueRelease } from './delivery/automation.ts'
+import { automationStatus, queueRelease, revokeAutomation } from './delivery/automation.ts'
 import { studioOrigin } from './origin.ts'
 import { languageSchema } from './languages.ts'
 import { inspect } from './inspect-api.ts'
@@ -30,7 +30,16 @@ import {
   type Role,
   type Release,
 } from './workflow.ts'
-import { credential, Store, hash, passwordHash, secret, verifyPassword, type User } from './store.ts'
+import {
+  credential,
+  deviceDays,
+  Store,
+  hash,
+  passwordHash,
+  secret,
+  verifyPassword,
+  type User,
+} from './store.ts'
 import { configured } from './models.ts'
 import {
   evaluation,
@@ -105,13 +114,17 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     },
   )
   app.use(express.json({ limit: '3mb' }))
-  function session(req: Request) {
-    const key = req
+  const deviceCookie = cookie + '_device'
+  function cookieValue(req: Request, name: string) {
+    return req
       .get('cookie')
       ?.split(';')
       .map((v) => v.trim())
-      .find((v) => v.startsWith(cookie + '='))
-      ?.slice(cookie.length + 1)
+      .find((v) => v.startsWith(name + '='))
+      ?.slice(name.length + 1)
+  }
+  function session(req: Request) {
+    const key = cookieValue(req, cookie)
     return key ? store.session(key) : undefined
   }
   const requireUser = (req: Request) => {
@@ -145,6 +158,24 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     if (!val || now - val.start >= 60000) throttled.set(address, { start: now, n: 1 })
     else ensure(++val.n <= 20, 'Too many attempts. Try again in a minute.', 429)
   }
+  // Rule SI1. Only failures count, per account. A browser where this person has
+  // already signed in keeps its own count, so a stranger cannot lock them out.
+  const failures = new Map<string, { start: number; n: number }>()
+  function attempt(req: Request, name: string) {
+    const now = Date.now()
+    for (const [key, v] of failures) if (now - v.start >= 60000) failures.delete(key)
+    const device = cookieValue(req, deviceCookie)
+    const known = !!device && store.device(device, name)
+    const key = known ? 'known:' + hash(device) + name : 'new:' + name
+    const count = failures.get(key) ?? { start: now, n: 0 }
+    ensure(count.n < (known ? 20 : 10), 'Too many attempts. Try again in a minute.', 429)
+    // Count first and give the attempt back on success. Parallel guesses get no extra tries.
+    count.n++
+    failures.set(key, count)
+    return () => {
+      count.n--
+    }
+  }
   app.get('/api/health', (_, res) => {
     try {
       store.get('SELECT id FROM projects LIMIT 1')
@@ -167,25 +198,35 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     })
   })
   app.post('/api/login', async (req, res) => {
-    limit('account')
     const body = credentials.parse(req.body)
+    const succeeded = attempt(req, body.name)
+    const invitation = () => {
+      if (!body.invite) return
+      const invite = store.get<{ name: string; role: Role; project: string }>(
+        'SELECT * FROM invites WHERE token=? AND expires>?',
+        hash(body.invite),
+        Date.now(),
+      )
+      ensure(
+        invite?.name === body.name,
+        'This invitation has expired, was used, or names another person. Ask for a new one.',
+        403,
+      )
+      return invite
+    }
+    // Check the invitation before the password, so the answer never tells
+    // whether an account exists.
+    const invited = invitation()
     const prev = store.get<User>('SELECT * FROM users WHERE name=?', body.name)
     const digest = prev ? prev.password : await passwordHash(body.password)
     if (prev) ensure(await verifyPassword(body.password, digest), 'Could not sign in', 401)
+    else ensure((!remote && first()) || invited, 'Could not sign in', 401)
     const key = store.tx(() => {
       if (prev) ensure(store.user(prev.id).password === digest, 'Sign in again', 401)
-      const invite =
-        body.invite &&
-        store.get<{ name: string; role: Role; project: string }>(
-          'SELECT * FROM invites WHERE token=? AND expires>?',
-          hash(body.invite),
-          Date.now(),
-        )
-      if (body.invite)
-        ensure(invite && invite.name === body.name, 'This invitation is unavailable for this account', 403)
+      const invite = invitation()
       const userId = prev?.id ?? uid()
       if (!prev) {
-        ensure((!remote && first()) || invite, 'Sign-in requires an invitation', 403)
+        ensure((!remote && first()) || invite, 'Could not sign in', 401)
         ensure(!store.get('SELECT id FROM users WHERE name=?', body.name), 'Try signing in again', 409)
         store.run('INSERT INTO users(id,name,password) VALUES(?,?,?)', userId, body.name, digest)
         store.run('INSERT OR IGNORE INTO platform(singleton,owner) VALUES(1,?)', userId)
@@ -198,15 +239,17 @@ export function createApp(store: Store, origin: string, localPassword = false) {
         store.run('INSERT INTO members VALUES(?,?,?)', invite.project, userId, invite.role)
         store.run('DELETE FROM invites WHERE token=?', hash(body.invite!))
       }
-      return { session: store.createSession(userId), project: invite ? invite.project : undefined }
+      const device = cookieValue(req, deviceCookie)
+      return {
+        session: store.createSession(userId),
+        device: device && store.device(device, body.name) ? undefined : store.createDevice(userId),
+        project: invite ? invite.project : undefined,
+      }
     })
-    res.cookie(cookie, key.session, {
-      httpOnly: true,
-      sameSite: 'strict',
-      secure: url.protocol === 'https:',
-      maxAge: 604800000,
-      path: '/',
-    })
+    succeeded()
+    const settings = { httpOnly: true, sameSite: 'strict', secure, path: '/' } as const
+    res.cookie(cookie, key.session, { ...settings, maxAge: 604800000 })
+    if (key.device) res.cookie(deviceCookie, key.device, { ...settings, maxAge: deviceDays * 86400000 })
     res.json({ ok: true, project: key.project })
   })
   app.post('/api/logout', (req, res) => {
@@ -255,7 +298,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     }
     const p = store.read(pid)
     const members = store.all(
-      'SELECT user,role,name FROM members JOIN users ON id=user WHERE project=?',
+      'SELECT user,role,name,credential IS NOT NULL AS passkey FROM members JOIN users ON id=user WHERE project=?',
       pid,
     )
     const keys = store.all(
@@ -569,7 +612,14 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       } else if (body.op === 'role') {
         personal(a)
         const old = store.agent(pid, body.user)
-        ensure(old.role !== 'owner', 'The owner cannot be removed')
+        if (old.role === 'owner') {
+          ensure(
+            store.all("SELECT user FROM members WHERE project=? AND role='owner'", pid).length > 1,
+            'A project always keeps at least one owner',
+            409,
+          )
+          revokeAutomation(store, body.user, Date.now(), pid)
+        }
         if (body.role === 'remove')
           store.run('DELETE FROM members WHERE user=? AND project=?', body.user, pid)
         else store.run('UPDATE members SET role=? WHERE user=? AND project=?', body.role, body.user, pid)
@@ -806,8 +856,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
           .slice(0, 3)
           .join(' · '),
       })
-    if (err instanceof SyntaxError)
-      return res.status(400).json({ error: 'Invalid request body' })
+    if (err instanceof SyntaxError) return res.status(400).json({ error: 'Invalid request body' })
     if ((err as { status?: number })?.status === 413)
       return res.status(413).json({ error: 'Request too large' })
     console.error('Unhandled error', err instanceof Error ? err.name : 'unknown')

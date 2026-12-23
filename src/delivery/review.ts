@@ -1,3 +1,4 @@
+import { maxChecks } from '../limits.ts'
 import { scopeOf } from './scope.ts'
 import { diff, equal, Problem, type Graph } from '../graph.ts'
 import { releaseGraph, type Project } from '../workflow.ts'
@@ -68,7 +69,9 @@ function inspect(
   const cases = acceptance(graph)
   const required = [...new Set(cases.flatMap((c) => [c.sample ?? c.item, c.source]))]
   const examples = new Set(cases.map((c) => c.sample ?? c.item))
-  const outside = graph.filter((n) => n.kind === 'example' && !examples.has(n.id) && !planned.has(n.id)).map((n) => n.id)
+  const outside = graph
+    .filter((n) => n.kind === 'example' && !examples.has(n.id) && !planned.has(n.id))
+    .map((n) => n.id)
   if (
     !equal(cases, checks) ||
     !equal(plan.uncovered, outside) ||
@@ -96,8 +99,6 @@ function inspect(
     return 'fingerprint'
 }
 
-// One browser runner checks a whole release in a single attempt.
-export const maxChecks = 500
 // A backlog cannot be promoted if this installation has no way to check its result.
 export function checksInRange(plan: Plan) {
   return plan.checks.length > 0 && plan.checks.length <= maxChecks

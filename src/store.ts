@@ -19,6 +19,7 @@ export async function verifyPassword(value: string, expected: string) {
   const result = await passwordHash(value, expected.split('.')[0])
   return timingSafeEqual(Buffer.from(result), Buffer.from(expected))
 }
+export const deviceDays = 180
 export type User = { id: string; name: string; password: string; credential: string | null }
 export function credential(u: User): WebAuthnCredential | undefined {
   if (!u.credential) return
@@ -79,6 +80,7 @@ export class Store {
  INSERT OR IGNORE INTO platform(singleton,owner) SELECT 1,id FROM users ORDER BY rowid LIMIT 1;
  CREATE TABLE IF NOT EXISTS platform_events(revision INTEGER PRIMARY KEY,time INTEGER,action TEXT,subject TEXT);
  CREATE TABLE IF NOT EXISTS sessions(sid TEXT PRIMARY KEY,user TEXT REFERENCES users,expires INTEGER);
+ CREATE TABLE IF NOT EXISTS devices(token TEXT PRIMARY KEY,user TEXT NOT NULL REFERENCES users,expires INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT,body TEXT);
  CREATE TABLE IF NOT EXISTS members(project TEXT REFERENCES projects,user TEXT REFERENCES users,role TEXT,PRIMARY KEY(project,user));
  CREATE TABLE IF NOT EXISTS invites(token TEXT PRIMARY KEY,project TEXT REFERENCES projects,name TEXT,role TEXT,expires INTEGER);
@@ -160,6 +162,21 @@ export class Store {
     this.run('DELETE FROM sessions WHERE expires<=?', Date.now())
     this.run('INSERT INTO sessions VALUES(?,?,?)', hash(key), user, Date.now() + 7 * 86400000)
     return key
+  }
+  // Remember a browser where this person has signed in. It grants no access.
+  createDevice(user: string) {
+    const key = secret()
+    this.run('DELETE FROM devices WHERE expires<=?', Date.now())
+    this.run('INSERT INTO devices VALUES(?,?,?)', hash(key), user, Date.now() + deviceDays * 86400000)
+    return key
+  }
+  device(key: string, name: string) {
+    return !!this.get(
+      'SELECT token FROM devices JOIN users ON id=user WHERE token=? AND name=? AND expires>?',
+      hash(key),
+      name,
+      Date.now(),
+    )
   }
   session(key: string) {
     return this.get<Session>(

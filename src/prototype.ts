@@ -3,6 +3,9 @@ import { reference, releaseGraph, assemble, type Project, type Reference } from 
 import { acceptance } from './delivery/plan.ts'
 import { example, executableRules } from './runner/site.ts'
 import { ensure } from './graph.ts'
+import { gaps } from './gaps.ts'
+import { todo } from './fixes.ts'
+import { buildable, maxChecks } from './limits.ts'
 
 export const selection = z
   .object({ base: z.number().int().min(0), branches: z.array(reference).min(1).max(32) })
@@ -29,11 +32,12 @@ export function draftReport(p: Project, base: number, branches: Reference[]) {
     changed: changes.length,
     screens: screens.map((c) => ({ id: c.id, before: c.from?.title, after: c.to?.title })),
     issues,
+    gaps: gaps(graph).map((gap) => todo(gap, graph)),
     affected,
     checks: checks.length,
     before: before.length,
-    afterUrl: checks.length > 0 && checks.length <= 128 ? path : null,
-    beforeUrl: before.length > 0 && before.length <= 128 ? path + '&previous=1' : null,
+    afterUrl: buildable(checks.length) ? path : null,
+    beforeUrl: buildable(before.length) ? path + '&previous=1' : null,
   }
 }
 export function prototype(p: Project, query: unknown) {
@@ -53,7 +57,7 @@ export function prototype(p: Project, query: unknown) {
   const draft = assemble(p, args.base, refs)
   const graph = args.previous ? releaseGraph(p, args.base) : draft.graph
   const checks = acceptance(graph)
-  ensure(checks.length > 0 && checks.length <= 128, 'Include 1 to 128 test cases')
+  ensure(buildable(checks.length), 'Include 1 to ' + maxChecks + ' test cases')
   const ru = p.language === 'ru'
   const prefix = args.previous ? 'R' + args.base : ru ? 'Прототип' : 'Prototype'
   return example({

@@ -1,3 +1,5 @@
+import { buildable } from '../limits.ts'
+import { retryDelay } from './dispatch.ts'
 import { maintainBacklogs, readBacklog, openBacklog, type Preparation } from './backlog.ts'
 import { eligible } from './matching.ts'
 import { profiles, validateTeam, roleAllowed, lookupProfile, selectRole, assign } from './agents.ts'
@@ -254,11 +256,13 @@ export function stopForManualAction(db: Store, p: Project, now: number) {
   retire(db, p.id, policy, now)
   save(db, p.id, policy)
 }
-export function revokeAutomation(db: Store, owner: string, now: number) {
+// Without a project, stop everything this person authorized.
+export function revokeAutomation(db: Store, owner: string, now: number, only?: string) {
   for (const { project } of db.all<{ project: string }>(
     "SELECT project FROM delivery_policy WHERE json_extract(body,'$.owner')=?",
     owner,
   )) {
+    if (only && project !== only) continue
     const policy = read(db, project)
     retire(db, project, policy, now)
     save(db, project, { owner: '', revision: policy.revision + 1 })
@@ -377,7 +381,11 @@ export function configure(
     policy.owner = a.user
     delete policy.cycle
   } else {
-    ensure(policy.settings && op.release === (c?.release ?? 0), 'Delivery settings changed. Check the settings again.', 409)
+    ensure(
+      policy.settings && op.release === (c?.release ?? 0),
+      'Delivery settings changed. Check the settings again.',
+      409,
+    )
     if (op.op === 'stopAutomation') {
       retire(db, p.id, policy, now)
       delete policy.settings
@@ -485,7 +493,7 @@ function advance(
   if (c.stage === 'plan') {
     const backlog = readBacklog(db, p.id, c.release)
     if (backlog && !backlog.ready) return 'reviewUnavailable'
-    if (!plan.checks.length || plan.checks.length > 128) return 'criteria'
+    if (!buildable(plan.checks.length)) return 'criteria'
     if (run?.plan.release === c.release) return 'source'
     const builder = pool.find((r) => s.builders.includes(r.id) && r.phase === 'ready')
     if (!builder) return 'needBuilder'
@@ -824,7 +832,7 @@ export function deployWork(db: Store, p: Project, r: Runner, cmd: Command, now: 
       j.attempts < 3 &&
       ['gitlabDenied', 'gitlabAuth', 'gitlabUnavailable', 'siteUnconfirmed'].includes(c.reason)
     )
-      c.retryAt = now + (j.attempts === 1 ? 60000 : 300000)
+      c.retryAt = now + retryDelay(j.attempts)
   } else {
     ensure(
       equal(cmd.output, { observed: hash(JSON.stringify(payload.bundle)) }),

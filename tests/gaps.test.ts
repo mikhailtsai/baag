@@ -1,0 +1,325 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import { answers, findFault } from '../src/conditions.ts'
+import { acceptance, releasePlan } from '../src/delivery/plan.ts'
+import { reviewPlan } from '../src/delivery/review.ts'
+import { todo } from '../src/fixes.ts'
+import { gaps, openGaps } from '../src/gaps.ts'
+import { consistent, graphSchema, validate, type Graph, type Item } from '../src/graph.ts'
+import { checkSources, presentationSchema } from '../src/presentation.ts'
+import { initialize, apply, publish, ref } from '../src/workflow.ts'
+
+const n = (
+  id: string,
+  kind: Item['kind'],
+  title: string,
+  text: string,
+  links: [Item['links'][number]['type'], string][] = [],
+  more: Partial<Item> = {},
+) => ({ id, kind, title, text, links: links.map(([type, to]) => ({ type, to })), ...more })
+const bands = [
+  { id: 'back', min: 24, lower: true, max: null, upper: false, result: 'Return' },
+  { id: 'keep', min: null, lower: true, max: 24, upper: false, result: 'Keep' },
+]
+// A complete small specification, as a beginner would write it.
+const clinic = (): Graph =>
+  graphSchema.parse([
+    n('goal', 'goal', 'Fewer empty hours', 'Patients cancel early and by themselves', [
+      ['uses', 'cancel'],
+    ]),
+    n('patient', 'actor', 'Patient', 'Has an appointment', [
+      ['acts', 'ask'],
+      ['acts', 'see'],
+      ['observes', 'day'],
+    ]),
+    n('clinic', 'actor', 'Clinic', 'The booking system', [['acts', 'free']]),
+    n('visit', 'object', 'Appointment', 'Patient, time, status, deposit'),
+    n('cancel', 'process', 'Cancel an appointment', 'Starts when the patient opens it', [
+      ['contains', 'ask'],
+      ['contains', 'free'],
+      ['contains', 'see'],
+    ]),
+    n('ask', 'step', 'Ask to cancel', 'The patient presses Cancel', [
+      ['next', 'free'],
+      ['reads', 'visit'],
+    ]),
+    n('free', 'step', 'Free the time', 'The status becomes Cancelled', [
+      ['changes', 'visit'],
+      ['applies', 'deposit'],
+      ['next', 'see'],
+    ]),
+    n('see', 'step', 'See the result', 'The patient sees whether the deposit comes back'),
+    n('screen', 'screen', 'My appointment', 'Time, doctor, the button Cancel', [
+      ['visibleTo', 'patient'],
+      ['shows', 'ask'],
+      ['shows', 'see'],
+    ]),
+    n('deposit', 'rule', 'Deposit on cancelling', 'It comes back with at least 24 hours notice.', [], {
+      table: { unit: 'hours', rows: bands },
+    }),
+    n('day', 'example', 'A day before', 'Cancelled 24 hours before', [['tests', 'deposit']], {
+      sample: { rule: 'deposit', input: 24, expected: 'Return' },
+    }),
+    n('late', 'example', 'Too late', 'Cancelled 23 hours before', [['tests', 'deposit']], {
+      sample: { rule: 'deposit', input: 23, expected: 'Keep' },
+    }),
+  ])
+const at = (g: Graph, id: string) => g.find((x) => x.id === id)!
+const drop = (g: Graph, id: string, type: string) => {
+  at(g, id).links = at(g, id).links.filter((l) => l.type !== type)
+}
+const add = (g: Graph, ...items: ReturnType<typeof n>[]) => {
+  g.push(...graphSchema.parse(items))
+}
+// What a person without training typically gets wrong. "found" names the item
+// where the message appears, so the message can lead to the place to fix.
+const mistakes: [string, string, (g: Graph) => void][] = [
+  [
+    'the text says 48 hours, the table 24',
+    'deposit',
+    (g) => (at(g, 'deposit').text = 'With 48 hours notice.'),
+  ],
+  [
+    'an example contradicts the table in words',
+    'three',
+    (g) => add(g, n('three', 'example', 'Three hours', 'The deposit came back.', [['tests', 'deposit']])),
+  ],
+  ['the process breaks off', 'see', (g) => drop(g, 'free', 'next')],
+  [
+    'nothing leads to a step',
+    'call',
+    (g) => {
+      add(g, n('call', 'step', 'Call back', 'The clinic calls'))
+      at(g, 'cancel').links.push({ type: 'contains', to: 'call' })
+      at(g, 'clinic').links.push({ type: 'acts', to: 'call' })
+    },
+  ],
+  [
+    'a process goes round forever',
+    'ask',
+    (g) => {
+      at(g, 'free').links = [{ type: 'next', to: 'ask' }]
+      at(g, 'cancel').links.pop()
+    },
+  ],
+  ['a rule is used nowhere', 'deposit', (g) => drop(g, 'free', 'applies')],
+  ['there is no screen at all', '', (g) => void g.splice(g.indexOf(at(g, 'screen')), 1)],
+  ['nobody may open the screen', 'screen', (g) => drop(g, 'screen', 'visibleTo')],
+  ['data is read and never created', 'visit', (g) => drop(g, 'free', 'changes')],
+  ['an actor does nothing', 'books', (g) => add(g, n('books', 'actor', 'Accountant', 'Counts money'))],
+  ['the text waits for an answer', 'see', (g) => (at(g, 'see').text = 'Ask the customer')],
+  [
+    'the boundary itself is not tried',
+    'deposit',
+    (g) => {
+      at(g, 'day').sample!.input = 100
+      at(g, 'late').sample!.input = 1
+    },
+  ],
+  [
+    'the same actor twice',
+    'copy',
+    (g) => add(g, n('copy', 'actor', 'Patient', 'Again', [['acts', 'ask']])),
+  ],
+  [
+    'no refusal is described',
+    'cancel',
+    (g) => {
+      drop(g, 'free', 'applies')
+      add(g, n('other', 'step', 'x', 'y', [['applies', 'deposit']]))
+    },
+  ],
+  ['the table skips 12 to 24', 'deposit', (g) => (at(g, 'deposit').table!.rows[1].max = 12)],
+  ['an example expects a wrong answer', 'day', (g) => (at(g, 'day').sample!.expected = 'Keep')],
+  ['nobody performs a step', 'free', (g) => (at(g, 'clinic').links = [])],
+  ['a rule has no example', 'late15', (g) => add(g, n('late15', 'rule', 'Late', 'After 15 minutes'))],
+  ['a goal has no process', 'goal', (g) => (at(g, 'goal').links = [])],
+  ['a step has no description', 'see', (g) => (at(g, 'see').text = ' ')],
+]
+
+test('a complete small specification has nothing missing', () => {
+  assert.deepEqual(validate(clinic()), [])
+  assert.deepEqual(gaps(clinic()), [])
+})
+test('twenty typical mistakes of a beginner are named on the item to fix, each with an action', () => {
+  for (const [name, found, spoil] of mistakes) {
+    const g = clinic()
+    spoil(g)
+    const all = [...validate(g), ...gaps(g).map((gap) => todo(gap, g))]
+    const hit = all.filter((x) => (x.id ?? '') === found)
+    assert.ok(hit.length, name + ' · ' + JSON.stringify(all.map((x) => [x.id, x.message])))
+    assert.ok(
+      hit.some((x) => x.fix || x.message.includes('the example expects')),
+      name + ' · no action',
+    )
+  }
+})
+test('two statements that contradict only in prose stay a question for people', () => {
+  const g = clinic()
+  add(
+    g,
+    n('never', 'rule', 'No refunds', 'The deposit never comes back.'),
+    n('case', 'example', 'Asked for it', 'The clinic refused.', [['tests', 'never']]),
+  )
+  at(g, 'free').links.push({ type: 'applies', to: 'never' })
+  assert.deepEqual(validate(g), [])
+  assert.deepEqual(gaps(g), [])
+})
+test('a reason explains a gap without hiding it and never explains a blocking defect', () => {
+  const g = clinic()
+  drop(g, 'screen', 'visibleTo')
+  at(g, 'screen').accepted = [{ check: 'hidden', reason: 'Only a sketch' }]
+  assert.deepEqual(gaps(g), [{ check: 'hidden', id: 'screen', accepted: 'Only a sketch' }])
+  assert.deepEqual(openGaps(g), [])
+  at(g, 'screen').text = 'TODO'
+  assert.equal(validate(g).length, 1)
+  assert.throws(() =>
+    graphSchema.parse([{ ...at(g, 'screen'), accepted: [{ check: 'text', reason: 'x' }] }]),
+  )
+})
+test('new blocking checks never close a release approved under earlier ones', () => {
+  const g = clinic()
+  at(g, 'see').text = 'See [the letter](#item=gone). TBD'
+  assert.equal(consistent(g).length, 0)
+  assert.equal(validate(g).length, 2)
+})
+
+const refund = (): Graph => {
+  const g = clinic().filter((x) => !['day', 'late'].includes(x.id))
+  const rule = at(g, 'deposit')
+  delete rule.table
+  rule.text = 'It depends on who cancelled and how early.'
+  const between = (min: number | null, max: number | null) => ({
+    min,
+    lower: min !== null,
+    max,
+    upper: false,
+  })
+  rule.conditions = {
+    facts: [
+      { id: 'who', name: 'Cancelled by', values: ['Patient', 'Clinic'] },
+      { id: 'left', name: 'Time left', unit: 'hours' },
+    ],
+    rows: [
+      { id: 'clinic', when: { who: ['Clinic'] }, result: 'Return' },
+      { id: 'early', when: { who: ['Patient'], left: between(24, null) }, result: 'Return' },
+      { id: 'late', when: { who: ['Patient'], left: between(null, 24) }, result: 'Keep' },
+    ],
+  }
+  const sample = (id: string, who: string, left: number, expected: string) =>
+    n(id, 'example', id, 'A real case', [['tests', 'deposit']], {
+      facts: { rule: 'deposit', values: { who, left }, expected },
+    })
+  add(
+    g,
+    sample('c', 'Clinic', 1, 'Return'),
+    sample('e', 'Patient', 24, 'Return'),
+    sample('l', 'Patient', 23, 'Keep'),
+  )
+  at(g, 'patient').links = at(g, 'patient').links.filter((l) => l.type !== 'observes')
+  return g
+}
+test('several facts decide together and every combination has exactly one answer', () => {
+  const g = refund()
+  assert.deepEqual(validate(g), [])
+  assert.deepEqual(gaps(g), [])
+  const table = at(g, 'deposit').conditions!
+  assert.equal(answers(table, { who: 'Patient', left: 24 })[0].id, 'early')
+  // Every number close to a boundary is tried against an independent answer.
+  for (const who of ['Patient', 'Clinic'])
+    for (let left = -1; left < 50; left += 0.5) {
+      const found = answers(table, { who, left })
+      assert.equal(found.length, 1)
+      assert.equal(found[0].result, who === 'Clinic' || left >= 24 ? 'Return' : 'Keep')
+    }
+  table.rows.pop()
+  assert.deepEqual(findFault(table), { kind: 'missing', values: { who: 'Patient', left: 23 } })
+  const missing = validate(g).find((i) => i.message.includes('no answer for'))
+  assert.match(missing!.message, /Cancelled by: Patient, Time left: 23 hours/)
+  table.rows.push({ id: 'any', when: {}, result: 'Ask' })
+  assert.equal(findFault(table)?.kind, 'overlap')
+})
+test('examples of a joint table need every fact and the exact answer', () => {
+  const g = refund()
+  at(g, 'l').facts!.expected = 'Return'
+  assert.ok(validate(g).some((i) => i.id === 'l' && i.message.includes('the rule answers Keep')))
+  delete at(g, 'l').facts!.values.left
+  assert.ok(validate(g).some((i) => i.id === 'l' && i.message.includes('every fact')))
+  const h = refund()
+  at(h, 'e').facts!.values.left = 30
+  const [gap] = gaps(h)
+  assert.equal(gap.check, 'boundary')
+  // The proposed example stands on the boundary and has one answer.
+  const { fix } = todo(gap, h)
+  assert.deepEqual(fix, { do: 'value', rule: 'deposit', values: { who: 'Patient', left: 24 } })
+  assert.deepEqual(
+    acceptance(refund()).map((c) => [c.label, c.expected]),
+    [
+      ['Cancelled by: Clinic, Time left: 1 hours', 'Return'],
+      ['Cancelled by: Patient, Time left: 24 hours', 'Return'],
+      ['Cancelled by: Patient, Time left: 23 hours', 'Keep'],
+    ],
+  )
+})
+test('a table that is too large to go through is refused instead of being trusted', () => {
+  const values = Array.from({ length: 20 }, (_, i) => 'v' + i)
+  const facts = ['a', 'b', 'c', 'd'].map((id) => ({ id, name: id, values }))
+  assert.deepEqual(findFault({ facts, rows: [{ id: 'r', when: {}, result: 'x' }] }), { kind: 'large' })
+})
+
+const owner = { user: 'owner', name: 'Owner', role: 'owner', channel: 'web' } as const
+function released(g: Graph) {
+  const p = initialize('Clinic', g, owner)
+  apply(p, { op: 'build', name: 'First', base: 0, branches: [ref(p.branches[0])] }, owner)
+  publish(p, p.candidates[0], owner, 'intent', 1)
+  return p
+}
+test('planned items stay described, leave the delivery plan and are listed there', () => {
+  const g = clinic()
+  add(
+    g,
+    n('move', 'process', 'Move an appointment', 'Later', [['contains', 'pick']], { later: true }),
+    n('pick', 'step', 'Pick another time', 'The patient chooses', [], { later: true }),
+    n('moved', 'example', 'Moved', 'To Tuesday', [['tests', 'pick']], {
+      later: true,
+      choices: [
+        { label: 'Tuesday', outcome: 'Moved to Tuesday', source: 'pick' },
+        { label: 'Sunday', outcome: 'The clinic is closed', source: 'pick' },
+      ],
+    }),
+  )
+  at(g, 'patient').links.push({ type: 'acts', to: 'pick' })
+  const p = released(g)
+  const plan = releasePlan(p)
+  assert.deepEqual(plan.planned, ['move', 'pick', 'moved'])
+  assert.ok(plan.tasks.every((t) => !t.items.some((id) => plan.planned!.includes(id))))
+  assert.ok(plan.checks.every((c) => c.item !== 'moved'))
+  assert.deepEqual(reviewPlan(p, plan).state, 'checked')
+  const hidden = structuredClone(plan)
+  hidden.planned!.pop()
+  assert.deepEqual(reviewPlan(p, hidden), { state: 'rejected', issue: 'scope' })
+  at(g, 'ask').links = [{ type: 'next', to: 'pick' }]
+  assert.ok(validate(g).some((i) => i.id === 'ask' && i.message.includes('planned step')))
+})
+
+test('the BAAG R6 proposal has no defects and no unexplained gaps, and only planned work is left out', () => {
+  const proposal = JSON.parse(readFileSync('spec/proposals/r6.json', 'utf8'))
+  const graph = graphSchema.parse(proposal.items)
+  assert.equal(proposal.base, 5)
+  assert.equal(proposal.language, 'en')
+  assert.doesNotMatch(JSON.stringify(proposal), /\p{Script=Cyrillic}/u)
+  assert.deepEqual(validate(graph), [])
+  assert.deepEqual(openGaps(graph), [])
+  checkSources(presentationSchema.parse(proposal.presentation), graph)
+  // Stable addresses. Nothing from the approved release disappears or changes its type.
+  const approved = graphSchema.parse(JSON.parse(readFileSync('spec/approved/R5.json', 'utf8')).graph)
+  for (const old of approved) assert.equal(at(graph, old.id)?.kind, old.kind, old.id)
+  const p = released(graph)
+  const plan = releasePlan(p)
+  assert.equal(reviewPlan(p, plan).state, 'checked')
+  assert.deepEqual(
+    plan.planned,
+    graph.filter((x) => x.later).map((x) => x.id),
+  )
+})

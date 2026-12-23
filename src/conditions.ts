@@ -58,8 +58,7 @@ export function findFault(table: Conditions): Fault | undefined {
     table.facts.forEach((f, i) => (values[f.id] = axes[i][position[i]]))
     const found = answers(table, values)
     if (!found.length) return { kind: 'missing', values }
-    if (found.length > 1)
-      return { kind: 'overlap', values, rows: [found[0].result, found[1].result] }
+    if (found.length > 1) return { kind: 'overlap', values, rows: [found[0].result, found[1].result] }
     let i = axes.length - 1
     while (i >= 0 && ++position[i] === axes[i].length) position[i--] = 0
     if (i < 0) return
@@ -79,4 +78,7 @@ export function describeCell(cell: string[] | Range | undefined, any: string, un
   if (cell.min !== null) parts.push((cell.lower ? '≥ ' : '> ') + cell.min)
   if (cell.max !== null) parts.push((cell.upper ? '≤ ' : '< ') + cell.max)
   return parts.length ? parts.join(', ') + suffix : any
+}
+export function describeRow(table: Conditions, row: Conditions['rows'][number], any = 'any') {
+  return table.facts.map((f) => f.name + ': ' + describeCell(row.when[f.id], any, f.unit)).join(', ')
 }

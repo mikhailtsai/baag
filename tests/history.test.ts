@@ -93,7 +93,7 @@ test('import preserves R5, creates no jobs and permits a single first local appr
   assert.equal(plan.tasks.length, 13)
   assert.equal(reviewPlan(p, plan).state, 'checked')
   apply(p, { op: 'branch', name: 'Another unchanged branch', base: 6 }, owner)
-  assert.throws(build, /Нет изменений/)
+  assert.throws(build, /No changes/)
   const extended = historyBundle(p)
   assert.equal(extended.contents.releases[5].candidateNumber, 7)
   assert.deepEqual(extended.contents.releases.slice(0, 5), initial.contents.releases)

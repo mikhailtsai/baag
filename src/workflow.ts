@@ -157,15 +157,37 @@ export const preparation = z.union([
           notes: nodeSchema.shape.notes,
           table: nodeSchema.shape.table,
           sample: nodeSchema.shape.sample,
+          conditions: nodeSchema.shape.conditions,
+          facts: nodeSchema.shape.facts,
+          later: nodeSchema.shape.later,
+          accepted: nodeSchema.shape.accepted,
           assertions: nodeSchema.shape.assertions,
           choices: nodeSchema.shape.choices,
           module: nodeSchema.shape.module,
         })
         .partial()
-        .strict()
-        .refine((v) => Object.keys(v).length > 0, 'No fields to edit'),
+        .strict(),
+      // Remove optional fields, for example to take the Planned mark off.
+      clear: z
+        .array(
+          z.enum([
+            'table',
+            'conditions',
+            'sample',
+            'facts',
+            'assertions',
+            'choices',
+            'notes',
+            'module',
+            'later',
+            'accepted',
+          ]),
+        )
+        .max(10)
+        .optional(),
     })
-    .strict(),
+    .strict()
+    .refine((v) => Object.keys(v.fields).length || v.clear?.length, 'No fields to edit'),
   z.object({ op: z.literal('question'), branch: reference, item: id, body: title }).strict(),
   z.object({ op: z.literal('rebase'), branch: reference, base: z.number().int().nonnegative() }).strict(),
   z
@@ -238,7 +260,11 @@ export function ref(b: Branch): Reference {
 }
 function exact(p: Project, r: Reference) {
   const b = find(p.branches, r.id)
-  ensure(b.versions.length === r.rev, 'The draft changed. Compare your edits with the latest version.', 409)
+  ensure(
+    b.versions.length === r.rev,
+    'The draft changed. Compare your edits with the latest version.',
+    409,
+  )
   return b
 }
 export function initialize(name: string, graph: Graph, a: Agent, language: Language = 'en'): Project {
@@ -298,7 +324,11 @@ export function assemble(p: Project, base: number, refs: Reference[]) {
   return { branches, graph, changes, issues: checks(p, refs, graph) }
 }
 export function personal(a: Agent) {
-  ensure(a.channel === 'web' && a.role === 'owner', 'The owner must take this action personally on the website', 403)
+  ensure(
+    a.channel === 'web' && a.role === 'owner',
+    'The owner must take this action personally on the website',
+    403,
+  )
 }
 export function apply(p: Project, x: Action, a: Agent): string {
   ensure(a.role !== 'viewer', 'Read only', 403)
@@ -341,7 +371,11 @@ export function apply(p: Project, x: Action, a: Agent): string {
   if (x.op === 'signoff') {
     personal(a)
     const c = find(p.candidates, x.candidate)
-    ensure(fresh(c) && c.review === x.review && blocked(p, c), 'The candidate is closed or out of date', 409)
+    ensure(
+      fresh(c) && c.review === x.review && blocked(p, c),
+      'The candidate is closed or out of date',
+      409,
+    )
     c.signoff = { author: a.name, time: Date.now(), reason: x.reason }
     c.review++
     return done(c.id, local('Manual semantic review', 'Личная проверка смысла') + ' · RC-' + c.num)
@@ -477,7 +511,11 @@ export function apply(p: Project, x: Action, a: Agent): string {
     return done(c.id, local('Rechecked RC-', 'Повторная проверка RC-') + c.num)
   }
   const b = exact(p, x.branch)
-  ensure(b.state === 'open' || (x.op === 'archive' && b.state === 'archived'), 'This branch is closed', 409)
+  ensure(
+    b.state === 'open' || (x.op === 'archive' && b.state === 'archived'),
+    'This branch is closed',
+    409,
+  )
   const prev = head(b)
   if (x.op === 'consolidate') {
     // Retire only the caller's addition-only drafts, never someone else's
@@ -517,6 +555,8 @@ export function apply(p: Project, x: Action, a: Agent): string {
               ) &&
               equal(dest.table, to.table) &&
               equal(dest.sample, to.sample) &&
+              equal(dest.conditions, to.conditions) &&
+              equal(dest.facts, to.facts) &&
               equal(dest.assertions, to.assertions)
             )
           }),
@@ -549,12 +589,9 @@ export function apply(p: Project, x: Action, a: Agent): string {
       b.base,
     )
   } else if (x.op === 'patch') {
-    const item = find(prev.graph, x.item)
-    return apply(
-      p,
-      { op: 'save', branch: x.branch, items: [{ ...item, ...x.fields }], remove: [], note: x.note },
-      a,
-    )
+    const item = { ...find(prev.graph, x.item), ...x.fields }
+    for (const field of x.clear ?? []) delete item[field]
+    return apply(p, { op: 'save', branch: x.branch, items: [item], remove: [], note: x.note }, a)
   } else if (x.op === 'save') {
     const ids = [...x.items.map((n) => n.id), ...x.remove]
     ensure(new Set(ids).size === ids.length, 'Duplicate change to one item')
