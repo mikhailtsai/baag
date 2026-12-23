@@ -1,13 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { compileBaag } from '../scripts/baag.ts'
 import { readArtifact } from '../scripts/artifact.ts'
 import { graphSchema, kinds, validate, diff, uid } from '../src/graph.ts'
 import { initialize, head, apply, ref, type Agent } from '../src/workflow.ts'
 import { pack, unpack } from '../src/snapshots.ts'
 import { Store } from '../src/store.ts'
 
-const graph = compileBaag()
+const graph = readArtifact('spec/approved/R1.json').graph
 const card = (id: string) => graph.find((n) => n.id === id)!
 const actor: Agent = { user: 'owner', name: 'owner', role: 'owner', channel: 'web' }
 test('BAAG imports every stable table address and the separate model policy', () => {

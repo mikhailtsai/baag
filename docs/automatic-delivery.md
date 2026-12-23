@@ -1,6 +1,6 @@
 # From release approval to a verified deployment
 
-[Русский](automatic-delivery.ru.md) · [Installation](../README.md) · [Runner setup](delivery/local.md) · [Recovery](operations.md)
+[Installation](../README.md) · [Runner setup](delivery/local.md) · [Recovery](operations.md)
 
 **Automatic delivery starts disabled.** A project owner can authorize a fixed set of runners and a single website before R1. After that, personally approving a specification release also starts delivery. You can close the browser. Keep the studio, runners and deployment infrastructure running. MCP can prepare the release and read progress. It cannot sign or change delivery permissions.
 
@@ -12,7 +12,7 @@ For unattended operation, configure [background runners on Linux](delivery/servi
 2. Under **Connections → Runners**, copy the project URL. On each trusted machine use the same [unpacked release](install.md#try-unattended-delivery-on-one-machine) or run `npm ci` in a matching source checkout. Pair each [runner](delivery/local.md#pair-a-machine) by checking its profile, fingerprint and code. Use separate accounts or machines for code generation and deployment.
 3. Choose one target. For server-side actions with per-browser progress, set up the [application server](product-service.md). For a first trial use the [built-in website](self-hosted.md#optional-website-for-visitors) on a separate test hostname. For GitLab prepare the deployment project below. A green role shows local availability. GitLab evaluates write permission at deployment.
 4. In **Automatic delivery → Set up delivery on release**, choose a builder, browser and destination. Add compatible backups and coding instructions if needed. Check the source scope, recipients, provider costs and the public address. Confirm as the owner. Existing releases stay untouched.
-5. Write the specification in the UI or via MCP. Add 1–128 executable outcomes, such as the examples in **Forma Studio**. Review the candidate and address at approval. A change in delivery settings invalidates an outstanding signature request. Open **Implementation** to see the release, stage, missing roles, errors and observation time.
+5. Write the specification in the UI or via MCP. Add 1–500 executable outcomes, such as the examples in **Forma Studio**. Review the candidate and address at approval. A change in delivery settings invalidates an outstanding signature request. Open **Implementation** to see the release, stage, missing roles, errors and observation time.
 
 | Role | What to run | Authority |
 | --- | --- | --- |

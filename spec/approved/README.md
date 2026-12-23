@@ -1,5 +1,7 @@
 # Approved BAAG specifications
 
+BAAG describes itself in its own format. The owner approves every release here. The next one, **R6**, is a [proposal](../proposals/r6.json) until the owner approves it. It is written in plain English, corrects contradictions of R5 and has no unexplained gaps. See [what changes in R6](../proposals/README.md).
+
 | Release | Graph | Review copy | Scope |
 | --- | --- | --- | --- |
 | R5 | [JSON](R5.json) | [Markdown](R5.md) | 482 items, 2,971 links, 11 domains, 8 modules |
@@ -10,13 +12,15 @@
 
 ## Continue the BAAG project
 
-**Use [R5.json](R5.json) to start from the approved architecture.** This single file contains the full graph. Earlier releases, proposals, the old database and MCP access are unnecessary. [R5.md](R5.md) is the text review copy.
+**Import [`spec/baag-project.json`](../baag-project.json).** It holds the approved releases R1 to R5 and an open draft with the R6 proposal. Numbering continues, so your next approval creates R6.
 
-1. Run `./baag up` from the 0.2.0 checkout and open [the studio](http://localhost:7410). A second installation can use `COMPOSE_PROJECT_NAME=baag-rehearsal BAAG_PORT=7412 ./baag up` and [port 7412](http://localhost:7412). Use those variables for subsequent commands. A separate Compose project gets an independent data volume.
-2. Register an owner or choose **New project**. Select **Start with → Import snapshot or history (JSON)** and open `spec/approved/R5.json`. Check the source name, 482 items and English project language. Choose **Create project**.
-3. Open **Specification → Map → Architecture**. Inspect the eight modules. Under **Processes** try both a successful delivery and a refused deployment.
-4. For MCP, create a new token under **Connections**. A useful first request is “Read versions and the initial draft. Explain ARCH and AX3. Check the graph before editing.” You can build a candidate from the initial branch as it stands or edit it first.
-5. The first approval in this independent project creates R1. R5 remains the immutable source snapshot in this repository. Subsequent changes use branches from the new release. Automatic delivery is off by default.
+1. Run `./baag up` and open [the studio](http://localhost:7410). For a separate installation with its own data use `COMPOSE_PROJECT_NAME=baag-rehearsal BAAG_PORT=7412 ./baag up`.
+2. Register an owner or choose **New project**. Select **Start with → Import snapshot or history (JSON)** and open the file. Check five releases and one open draft, then choose **Create project**.
+3. Open the draft. **What is missing** shows no open gap. **Compare** shows every difference from R5.
+4. For MCP, create a token under **Connections**. A useful first request is “Read versions and the open draft. Explain PW1 and QG1.”
+5. Build a candidate, read its report and decide. Automatic delivery is off by default.
+
+To start again at R1 from a single release, import [R5.json](R5.json) instead. [R5.md](R5.md) is its text copy.
 
 The snapshot contains the name, source number, language and authored graph. Account settings, discussions, release presentations, decisions made during approval, keys, runners and deployments stay outside it. The [private project transfer](../../docs/operations.md#move-a-project-or-retire-it) preserves release numbers, presentations and drafts. A [private backup](../../docs/install.md#backup-and-restore) restores the installation. Keep both outside Git.
 
@@ -26,7 +30,7 @@ The owner approved **R5** from **RC-6**. RC-5 was superseded before approval. A 
 
 ## Changes in R4
 
-The [local profile](../../docs/local-profile.ru.md) adds ten rules and ten examples covering twenty new outcomes. The graph matches the owner's published version read through MCP. It also matches R3 plus the original local profile, in order. R5 incorporates the subsequent [English revision](../../docs/model/refactoring.md).
+The [local profile](../../docs/archive/ru/local-profile.ru.md) adds ten rules and ten examples covering twenty new outcomes. The graph matches the owner's published version read through MCP. It also matches R3 plus the original local profile, in order. R5 incorporates the subsequent [English revision](../../docs/model/refactoring.md).
 
 ## Changes in R3
 
@@ -49,5 +53,3 @@ R2 preserves all R1 items and adds five items and thirteen links. The exported g
 Export only an approved release from the owner interface. Review its text, links, labels, examples and notes for private details. Use `npm run release:docs -- /path/to/release.json /path/to/new-directory` to generate a JSON snapshot and Markdown copy without overwriting previous files. The optional final argument `en` or `ru` selects the review headings for older exports.
 
 Keep earlier records intact. A new installation can have its own R1. Record a separate lineage for a restarted sequence rather than overwriting an existing R1 or assigning a fictitious approval number. Only extend this series with the next actual approval from the same history. Run `npm run spec` and `npm test` before committing.
-
-[Порядок выгрузки и проверки](../../docs/local.md#версия-для-git) · [Документация на русском](../../README.ru.md)

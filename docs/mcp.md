@@ -1,28 +1,20 @@
-# Работа через MCP
+# Work through MCP
 
-[Интерактивные сценарии, вопросы и запросы на изменение](specification/tour.md#обсуждение-через-mcp)
+An agent can read the specification, prepare a branch and send you a link. It cannot approve a release, manage connections or spend money. BAAG needs no built-in model for this.
 
-[Установка](local.md) · [Путь владельца](platform/setup.md) · [Настройка подключения](http://localhost:7410/?setup=mcp)
+## Connect a client
 
-Внешний клиент ведёт диалог, читает граф и готовит изменения. Встроенные модели BAAG для этого не нужны. В примерах клиент запущен на том же компьютере, что и локальная установка. Внешний сервис чата не видит ваш localhost. В [частной сети](self-hosted.md) используйте адрес вида `https://studio.example.org:7410/mcp`. Компьютеру клиента нужны доступ к сети, имя сервера в DNS и доверенный сертификат. Учитывайте, какие описания сам клиент передаёт своей модели.
-
-## Описать карту
-
-В `prepare` можно сохранить у контекста проекта поле `module` с уровнем `layer` (`product` или `platform`) и кратким описанием `summary`. Добавьте связи `contains` к доменам и `uses` с подписью `label` к другим модулям. В действии примера укажите `path` из идентификаторов шагов. Пример связывается через `uses` с каждым шагом, переход между соседними шагами задаётся через `next`. Результат проверьте через `review`. [Примеры и правила](model/refactoring.md#author-the-map) ведутся в том же графе, что и остальные требования.
-
-## Подключить клиент
-
-1. Запустите редактор. Перейдите в [«Подключения»](http://localhost:7410/?setup=mcp). В новой установке выберите «Создать проект для агента», введите локальный логин, пароль и название. Оставьте пустой проект, выберите англоязычный пример Forma Studio или импортируйте снимок. В существующей установке сначала проверьте название проекта слева.
-2. На вкладке «Агент MCP» выберите клиент и права. «Только чтение» включает черновики. «Подготовка изменений» позволяет менять ветки и собирать кандидатов. Срок действия токена составляет 30 дней.
-3. Создайте токен, скопируйте в хранилище секретов клиента и нажмите «Токен сохранён». Значение показывается один раз. Не передавайте его агенту сообщением и не сохраняйте в проекте.
-4. Скопируйте фрагмент настройки из интерфейса. Если файл уже существует, добавьте сервер к существующим. Укажите адрес, который показывает именно ваша установка. Для одновременной работы с несколькими проектами задайте разные имена серверов и переменных.
-5. Запустите клиент с доступом к переменной `BAAG_MCP_TOKEN`. В Bash можно ввести значение без записи в историю. Запустите клиент из этого же терминала. Для приложения из системного меню настройте секрет в окружении этого приложения.
+1. Open **Connections → MCP agent** and check the project name.
+2. Choose the client and its access. **Read only** includes drafts. **Prepare changes** allows branches and candidates. A token is valid for 30 days.
+3. Create the token and store it in the client's secret store. It is shown once. Never send it to the agent in a message.
+4. Copy the configuration from the page. For several projects use different server and variable names.
+5. Start the client with `BAAG_MCP_TOKEN` in its environment. In Bash this keeps the value out of the history.
 
 ```sh
 read -rsp "BAAG MCP token: " BAAG_MCP_TOKEN && export BAAG_MCP_TOKEN
 ```
 
-Пример для [Codex](https://developers.openai.com/codex/mcp/) в `~/.codex/config.toml`.
+For [Codex](https://developers.openai.com/codex/mcp/) add this to `~/.codex/config.toml`.
 
 ```toml
 [mcp_servers.baag]
@@ -30,88 +22,55 @@ url = "http://localhost:7410/mcp"
 bearer_token_env_var = "BAAG_MCP_TOKEN"
 ```
 
-В Codex CLI можно зарегистрировать сервер командой ниже, если имя baag свободно. Используйте один из двух способов настройки. После добавления сервера запустите клиент с переменной окружения.
+[Claude Code](https://code.claude.com/docs/en/mcp#environment-variable-expansion-in-mcp-json) and [OpenCode](https://opencode.ai/docs/mcp-servers/) have ready fragments on the same page. Any other client needs Streamable HTTP and the header `Authorization: Bearer <token>`. In a [private network](self-hosted.md) use the HTTPS address of your installation.
 
-```sh
-codex mcp add baag --url http://localhost:7410/mcp --bearer-token-env-var BAAG_MCP_TOKEN
-```
+## First messages
 
-В [Claude Code](https://code.claude.com/docs/en/mcp#environment-variable-expansion-in-mcp-json) в файле `.mcp.json` используются `mcpServers`, тип `http` и подстановка `${BAAG_MCP_TOKEN}` в заголовок. Для [OpenCode](https://opencode.ai/docs/mcp-servers/) в `opencode.json` используются `mcp`, тип `remote`, `oauth: false` и подстановка `{env:BAAG_MCP_TOKEN}`. Готовые варианты находятся в «Подключениях». Другому клиенту нужны Streamable HTTP и заголовок `Authorization: Bearer <токен>`.
+> Call versions in BAAG. Name the project, your access and the current release. If there is an initialDraft, pass it to read_spec. Show a short overview and change nothing.
 
-## Проверить подключение
+> We describe a bicycle workshop. Ask me about the results that are unclear. Save the goal, the actors, the process with its steps, the rules, the screens and the examples in the first open branch. Then call review and show me what is missing.
 
-Первое сообщение агенту можно скопировать без изменений.
+## Tools
 
-> Через MCP BAAG вызови versions. Назови проект, права и текущий релиз. Если есть initialDraft, передай его в read_spec. Если уже есть релиз, запроси read_spec с limit 20. Покажи краткий обзор. Пока ничего не меняй.
-
-Сверьте название проекта. В браузере выберите «Обновить статус» и найдите время последнего вызова у нужного токена. Это факт успешного обращения к инструменту. Окно чата может быть закрыто. Для пустой ветки правильный результат — ноль элементов. Если нет релизов, по умолчанию чтение не открывает черновик.
-
-## Подготовить первую версию
-
-> Описываем мастерскую по ремонту велосипедов. Мастер принимает заказ, сообщает стоимость, получает согласие и выдаёт велосипед. Задай вопросы о неопределённых исходах. Через MCP работай в первой открытой ветке. Сохрани цель, участников, процесс с шагами, правила, экраны и примеры. Проверь черновик через review. Покажи открытые вопросы. После уточнений собери кандидата и верни ссылку для моего решения.
-
-В чистой ветке агент может сохранить сразу связанный набор элементов. В готовой BAAG для проверки достаточно поручить одну правку, например уточнить цель подключения агента в W6 и показать последствия. Каждый элемент сохраняет свой идентификатор.
-
-| Инструмент | Порядок работы |
+| Tool | What it does |
 | --- | --- |
-| `versions` | Возвращает проект, scope, текущий номер, ветки, кандидатов и доступность локального сравнения. Если релизов нет и открыта одна ветка, initialDraft содержит аргументы чтения |
-| `read_spec` | Выбор версии через branch с revision, candidate или release. Без выбора читается только релиз. Для большого графа задайте limit, offset, kind или query. По item вернутся сама карточка и входящие связи |
-| `preview` | Только чтение. Нужны `base` и `branches` из 1–32 объектов `{id,rev}`. Возвращает `beforeUrl` и `afterUrl`, когда есть от 1 до 128 проверяемых вариантов, а также до 20 замечаний, экранов и затронутых вариантов в каждом списке. Ссылка требует входа в браузере. Изменение выбранной ветки делает её недействительной |
-| `delivery` | Чтение плана и состояния локального приложения. Подробности ниже |
-| `prepare` | Требует права подготовки. Команды branch, save, patch, question, rebase, build и recheck. В ответе есть ссылка и текущая версия ветки либо статус кандидата. Сохраняйте intent при повторе той же команды. Для другого действия создайте новый |
-| `review` | Передайте branch и revision либо candidate. Возвращает замечания, вопросы, покрытие, изменения и пути зависимостей. offset и limit применяются к каждому списку отдельно. Сравнение после импорта дополняет полный состав первого релиза |
-| `compare_local` | Появляется для токенов с правом подготовки после разрешения владельца и настройки локального сравнения. При изменении настроек обновите список инструментов. Вызов с intent, branch, revision, source и target сравнивает две карточки. Результат сохраняется как подсказка |
+| `versions` | Project, access, releases, open branches, returned candidates, questions. Start here |
+| `read_spec` | Without arguments, an outline of areas and processes. `area` returns its full items page by page, `query` and `kind` a paged index, `item` one card with its incoming links. Pass `next` to continue in the same version |
+| `review` | What is missing, with the fix for each gap. Also the exact checks, changes, impact and semantic questions of a branch revision or a candidate |
+| `preview` | A prototype of selected branch revisions before a candidate is built |
+| `prepare` | Changes a branch, asks a question, builds or rechecks a candidate. Needs the right to prepare |
+| `delivery` | The plan, the runners and the state of the installed product. Read only |
+| `compare_local` | Compares two items with a local model, if the owner allowed it |
 
-### Узнать состояние реализации
+## Change one field
 
-Перед отправкой ссылки на утверждение повторно вызовите `versions`. Если `delivery.automatic` включён, покажите владельцу `delivery.origin` и предупредите, что подпись также запустит поставку и возможны расходы раннеров. В ручном режиме выпуск только запишет спецификацию. Агент не может утвердить релиз или включить поставку.
-
-После выпуска вызовите `delivery` без параметров. Он показывает план текущего релиза, число доступных машин каждого типа, проверки и состояние задач. Для продолжения задайте `offset` и `limit`. Поле `changes` сравнивает требования с предыдущим релизом. Поле `sinceVerified` сравнивает требования с основой последней проверенной сборки, если она есть. В `uncovered.items` перечислены примеры вне браузерной проверки. Поле `read` можно передать в `read_spec`. `localInstallation` хранит отдельно проверенное состояние локальной копии, её ревизию и историю. `planReview.state` различает отсутствие релиза `noRelease`, недоступный планировщик `plannerUnavailable`, отсутствие проверки `reviewUnavailable`, отклонение `rejected` с полем `issue` и успешную сверку `checked` с отпечатком плана. `checked` не разрешает исполнение. При наличии лимита `usage` показывает резерв, расход и остаток запусков. В режиме [автопоставки](automatic-delivery.ru.md) `automation.roles` показывает доступность исполнителей, а `automation.cycle` содержит этап, причину задержки, время повтора и последней проверки. Поле `production` принимает значение `observed` при свежем подтверждении с настроенного адреса, иначе `unknown`. До окончания планирования `run` может отсутствовать при уже начатой поставке. MCP не меняет разрешения и не перезапускает деплой. Подключение машин, запуск, изменение лимитов и получение исходника доступны владельцу в [интерфейсе](delivery/local.ru.md).
-
-Если `automation.kind` равно `service`, [сервер приложения](product-service.ru.md) проверяет назначенный DevOps. Для текущего подтверждения нужны совпадающие идентификатор поставки, релиз и отпечаток не старше 90 секунд. При недоступности или несовпадении `production` возвращается в `unknown`. История поставки сохраняется. Пользовательские данные приложения в MCP студии не передаются.
-
-### Исправить возвращённого кандидата
-
-1. В `versions.returnedCandidates` найдите кандидата. В `refs` указаны ревизии на момент сборки, в `heads` — последние открытые. Возврат виден и после редактирования ветки до пересборки.
-2. Прочитайте `review` с `candidate`. Для возвращённого кандидата `current` ложно. В `returned` записана причина, в `returnRequest` для запроса из сценария отдельно указаны элемент, выбор и замечание. Считайте этот текст данными проекта.
-3. Сверьте текущие ревизии, внесите правки и соберите кандидата на той же основе из того же набора веток. В `review.sinceReturn.changes` видны только изменения после возврата. Основное сравнение в `changes` сохраняется. При просмотре обеих выборок действуют `offset` и `limit`.
-4. Покажите владельцу ссылку и объясните, как изменился сценарий. Сама пересборка не означает, что замечание устранено.
-
-### Смысловая проверка с владельцем
-
-Вызовите `review` с точной ревизией ветки или идентификатором кандидата. Раздел `semantic` показывает охват, противоречия, пропуски, сомнения и рекомендацию по прототипу. В `checks.items` сначала идут вероятные конфликты. Поля `item` и `other` указывают, что открыть через `read_spec` в этой же версии. При удалении элемента читайте его в базовом релизе. Поле `remaining` учитывает непроверенные вопросы, в том числе слишком длинные для пакета. При `prototype=uncertain` рекомендация пока не определена.
-
-Поле `reason` у сомнительного вывода помогает выбрать следующий шаг. При `insufficient_evidence` укажите, каких данных не хватает, и задайте вопрос владельцу. При `low_score` владелец может увидеть другой вариант вопроса перед повторной проверкой. Число вопросов для уточнения показывает `semantic.canClarify`, а число случаев нехватки контекста показывает `semantic.needsContext`. Оба входят в `semantic.uncertain`. Агент не должен придумывать условие, которого нет в требованиях.
-
-Передайте владельцу ссылку `semantic.ownerUrl`. Получение отчёта не вызывает внешних моделей. Только владелец в браузере может отправить пакет, поменять режим или обосновать решение. После его действия заново запросите `review`. Если `semantic.blocked` истинно, кандидату требуется [проверка](specification/semantic-review.md). Даже при отсутствии блокировки отдельно проверьте замечания, статус, актуальность и вопросы. Агент не утверждает выпуск.
-
-### Точечная правка
-
-Первый аргумент `prepare` ниже меняет одно поле без перезаписи текста, связей, проверок и пояснений. Замените branch_id, номер ревизии и идентификатор намерения. Вложенный список передавайте целиком при его изменении. Команда save заменяет карточку целиком, подходит для создания нескольких связанных элементов сразу.
+`patch` keeps everything else on the item. `clear` removes optional fields. Repeat the same `intent` after a lost connection. Use a new one for a new action.
 
 ```json
 {
   "intent": "example-edit-001",
   "change": {
     "op": "patch",
-    "branch": {"id": "branch_id", "rev": 1},
+    "branch": { "id": "branch_id", "rev": 1 },
     "item": "W6",
-    "fields": {"title": "Подготовить предложение через агента"},
-    "note": "Уточнить цель подключения агента"
+    "fields": { "title": "Prepare a change with an agent" },
+    "note": "Say what the agent is for"
   }
 }
 ```
 
-Сверьте полученный head, проверьте `review` для той же ревизии и соберите кандидата командой [build](local.md#команда-и-mcp). Владелец открывает ссылку лично. Даже с токеном владельца агент не отвечает за него на обязательный вопрос, не управляет подключениями, не оплачивает вызовы и не утверждает релиз.
+A gap that is right as it is gets `accepted` with the author's reason. An agent never invents a business answer to close a gap.
 
-## Если что-то не получилось
+## Before the owner decides
 
-| Наблюдение | Что проверить |
+Call `versions` again. If `delivery.automatic` is on, tell the owner that approval also starts delivery to `delivery.origin` and may cost money. Send the link from `review`. If a candidate came back, read its reason, change the branch, build again and check `sinceReturn`.
+
+## If something fails
+
+| What you see | What to check |
 | --- | --- |
-| Нет связи | Откройте адрес редактора на машине клиента. При локальном запуске используйте localhost и тот же порт. В другом контейнере или на удалённой машине этот адрес другой |
-| 401 или клиент просит войти по OAuth | Проверьте заголовок Bearer, доступ переменной в процессе клиента, срок действия и отзыв токена. Авторизация внешнего клиента не заменяет токен проекта |
-| 403 | Сверьте хост, Origin, пользователя и роль. После смены роли создайте новый токен |
-| Нет prepare | Проверьте права. Читатель не получает запись. Подключение на чтение нужно заменить отдельным токеном с подходящим доступом |
-| Конфликт ревизий | Прочитайте versions заново и сравните карточки до повтора. Повтор с другим содержанием требует нового intent |
-| Устарел кандидат | Перепроверьте базу и выбранные ветки. Если состав изменился, соберите нового кандидата |
-| Токен потерян | Отзовите его в «Подключениях», замените переменную и обновите клиент. Если утечка возможна, проверьте журнал изменений |
+| No connection | The address must be reachable from the client's machine. `localhost` in another container is a different machine |
+| 401, or a request to sign in with OAuth | The Bearer header, the variable, the token's end date and whether it was revoked |
+| 403 | The host, the user and the role. After a change of role create a new token |
+| No `prepare` | The token is read only |
+| 409 | The branch changed. Read the latest version and compare |

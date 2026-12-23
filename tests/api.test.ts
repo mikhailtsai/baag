@@ -1,5 +1,5 @@
 import { maintainAutomation } from '../src/delivery/automation.ts'
-import { compileBaag } from '../scripts/baag.ts'
+import { readArtifact } from '../scripts/artifact.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -346,7 +346,10 @@ test('MCP searches BAAG and reads one card at an exact revision without exposing
   t.after(f.close)
   const owner = browser(f.origin)
   await owner('login', { name: 'owner', password: uid() })
-  const { id } = await owner('projects', { name: 'BAAG', graph: compileBaag() })
+  const { id } = await owner('projects', {
+    name: 'BAAG',
+    graph: readArtifact('spec/approved/R1.json').graph,
+  })
   const branch = f.store.read(id).branches[0].id
   const { token } = await owner('projects/' + id + '/connect', { op: 'key', scope: 'read' })
   const c = new Client({ name: 'BAAG', version: '1' })
@@ -384,7 +387,10 @@ test('first draft via MCP, exact patch, conflicting role, link, review and repai
   t.after(f.close)
   const owner = browser(f.origin)
   await owner('login', { name: 'user', password: uid() })
-  const { id } = await owner('projects', { name: 'BAAG', graph: compileBaag() })
+  const { id } = await owner('projects', {
+    name: 'BAAG',
+    graph: readArtifact('spec/approved/R1.json').graph,
+  })
   const url = 'projects/' + id + '/'
   const { token } = await owner(url + 'connect', { op: 'key', scope: 'write', label: 'Agent' })
   const c = new Client({ name: 'MCP-test', version: '1' })

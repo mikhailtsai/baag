@@ -1308,9 +1308,10 @@ export default {
   'Unresolved issues block release.': 'Остались замечания. Выпуск заблокирован.',
   'Structure and formal checks found no errors.':
     'При проверке структуры и формальных условий ошибок не найдено.',
-  'Examples with verifiable results —': 'Примеров с проверяемым результатом —',
-  'Review the remaining examples manually.': 'Остальные требуют ручной оценки.',
-  'No examples have a verifiable result.': 'Нет примеров с проверяемым результатом.',
+  'Examples recalculated by a rule table —': 'Примеров, пересчитанных по таблице правила —',
+  'Read the remaining ones yourself. A build checks them in a browser.':
+    'Остальные прочитайте сами. При сборке их проверяет браузер.',
+  'No example is recalculated by a rule table.': 'Ни один пример не пересчитан по таблице правила.',
   'These checks cannot confirm completeness or product behavior.':
     'Полноту требований и работу продукта эта проверка не подтверждает.',
   'Uncertain comparisons ·': 'Сомнительные результаты сравнения ·',

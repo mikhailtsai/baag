@@ -479,7 +479,8 @@ export function consistent(g: Graph): Issue[] {
       if (!contained.has(n.id)) issue('A process must contain this step', undefined, linkFix.process)
       if (!actors.has(n.id)) issue('Say who performs this step', undefined, linkFix.actor)
     }
-    if (['rule', 'constraint'].includes(n.kind) && !tested.has(n.id))
+    // Every row of a table asks for its own exact example below.
+    if (['rule', 'constraint'].includes(n.kind) && !tested.has(n.id) && !n.table && !n.conditions)
       issue('Add an example that tests this', undefined, linkFix.example)
     if (n.kind === 'example' && !n.links.some((l) => l.type === 'tests'))
       issue('Select a step, rule or constraint to test', undefined, linkFix.tested)

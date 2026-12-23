@@ -136,3 +136,116 @@ export async function novice(browser: Browser) {
     await f.close()
   }
 }
+
+// The same person writes a rule with two facts, links it from its own side,
+// marks a later part and shares ownership.
+export async function analyst(browser: Browser) {
+  const f = await fixture()
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, locale: 'en-US' })
+  page.setDefaultTimeout(6000)
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  const button = (name: string | RegExp) => page.getByRole('button', { name, exact: true })
+  const label = (name: string) => page.getByLabel(name, { exact: true })
+  const password = 'a long password'
+  try {
+    await page.goto(f.origin)
+    await button('Get started').click()
+    await label('Username').fill('anna')
+    await label('Password').fill(password)
+    await label('Start with').selectOption('studio')
+    await button('Create project').click()
+    await page.locator('.node.selected').waitFor()
+    const pid = new URL(page.url()).searchParams.get('project')!
+    const draft = () => f.store.read(pid).branches[0].versions.at(-1)!.graph
+
+    await button('Item').click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('Title', { exact: true }).fill('Who may cancel')
+    await dialog.getByLabel('Description', { exact: true }).fill('A season pass gives more freedom.')
+    await dialog.getByLabel('What decides?').selectOption('facts')
+    await dialog.getByLabel('What is it?').fill('Ticket')
+    await dialog.getByLabel('Possible values, separated by commas').fill('single, season pass')
+    await dialog.getByRole('button', { name: 'Add fact' }).click()
+    const second = dialog.getByRole('group', { name: 'Fact 2' })
+    await second.getByLabel('What is it?').fill('Time left')
+    await second.getByLabel('What kind of answer?').selectOption('number')
+    await second.getByLabel('Unit').fill('hours')
+    const one = dialog.getByRole('group', { name: 'Case 1' })
+    await one.getByLabel('season pass').check()
+    await one.getByLabel('What happens then?').fill('Cancel')
+    const two = dialog.getByRole('group', { name: 'Case 2' })
+    await two.getByLabel('single').check()
+    await two.getByLabel('From').fill('2')
+    await two.getByLabel('What happens then?').fill('Cancel')
+    await dialog.getByRole('button', { name: 'Add incoming link' }).click()
+    await dialog.getByLabel('Link ← 1', { exact: true }).selectOption('applies')
+    await dialog.getByLabel('Incoming links 1', { exact: true }).selectOption('step')
+    await button('Save to branch').click()
+    await page.locator('.toast').waitFor()
+    const rule = () => draft().find((n) => n.title === 'Who may cancel')!
+    assert.ok(
+      draft()
+        .find((n) => n.id === 'step')!
+        .links.some((l) => l.type === 'applies' && l.to === rule().id),
+    )
+
+    // The list names the case without an answer and leads to the table.
+    await page.locator('[data-checks]').click()
+    const active = page.locator('.gap.active')
+    const choose = async (text: string) => {
+      const row = page.locator('button.gap').filter({ hasText: text }).first()
+      if (await row.count()) await row.click()
+      await active.getByText(text, { exact: false }).first().waitFor()
+    }
+    await choose('The table has no answer for · Ticket: single, Time left: 1 hours')
+    await active.getByRole('button', { name: 'Correct the table' }).click()
+    await dialog.getByRole('button', { name: 'Add case' }).click()
+    const three = dialog.getByRole('group', { name: 'Case 3' })
+    await three.getByLabel('single').check()
+    await three.getByLabel('To', { exact: true }).fill('2')
+    await three.getByLabel('What happens then?').fill('Too late')
+    await button('Save to branch').click()
+
+    // Every row and boundary gets an example with an answer from the business.
+    await page.locator('.missing').waitFor()
+    for (let i = 0; i < 6 && validate(draft()).length + openGaps(draft()).length; i++) {
+      const revision = f.store.read(pid).branches[0].versions.length
+      await active.locator('select').last().waitFor()
+      const late = /Too late/.test(await active.locator('strong').innerText())
+      await active.getByLabel('What must happen?').selectOption(late ? 'Too late' : 'Cancel')
+      await button('Save and continue').click()
+      for (let wait = 0; f.store.read(pid).branches[0].versions.length === revision; wait++) {
+        assert.ok(wait < 60, 'The example was not saved')
+        await page.waitForTimeout(50)
+      }
+      await page.waitForTimeout(150)
+    }
+    assert.deepEqual(validate(draft()), [])
+    assert.deepEqual(openGaps(draft()), [])
+    await page.getByText('Nothing blocks a release').waitFor()
+    await button('Close').click()
+
+    // Ownership needs a second person with a passkey and a personal consent.
+    f.store.run("INSERT INTO users(id,name,password,credential) VALUES('second','boris','x','{}')")
+    f.store.run("INSERT INTO members VALUES(?,'second','editor')", pid)
+    await page.reload()
+    await page.locator('.nav').filter({ hasText: 'Settings' }).click()
+    await label('Access boris').selectOption('owner')
+    await dialog.getByLabel('Account password').fill(password)
+    await dialog.getByRole('button', { name: 'Make owner' }).click()
+    await label('Access anna').waitFor()
+    assert.equal(f.store.agent(pid, 'second').role, 'owner')
+    await label('Access anna').selectOption('viewer')
+    await button('Give up ownership').click()
+    await page.waitForURL((url) => url.pathname === '/')
+    await page.locator('.identity').getByText('Viewer').waitFor()
+    assert.deepEqual(errors, [])
+  } catch (e) {
+    await page.screenshot({ path: 'test-results/analyst-failed.png' })
+    throw e
+  } finally {
+    await page.close()
+    await f.close()
+  }
+}

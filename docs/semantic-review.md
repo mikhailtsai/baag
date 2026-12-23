@@ -1,11 +1,11 @@
 # Review changes before approving a release
 
-[Setup](../README.md#review-a-change-with-a-decision-model) · [MCP](mcp.md) · [Правила и примеры на русском](specification/semantic-review.md)
+[Setup](../README.md#review-a-change-with-a-decision-model) · [MCP](mcp.md)
 
 ## Try the boundary case
 
 1. Create a project from **Forma Studio**. On the first draft change “at least two hours” in **Class credit refund** to “at least three hours”. Leave the table and tested examples at 119 and 120 minutes.
-2. Open **Checks**. The table still agrees with its examples. A separate question compares the wording to the actual table result at 120 minutes, also displayed as two hours.
+2. Open **What is missing**. The table still agrees with its examples. A separate question compares the wording to the actual table result at 120 minutes, also displayed as two hours.
 3. Read the question locally, or use **Review batch** as the owner. Expand **Exact inputs and questions**, check the destination and send one batch. This is the only step in this workflow that contacts the decision provider.
 4. Open a finding to see the two inputs, the score and the source items. A model can miss a conflict. Decide the policy first. If three hours is correct, update the table, expectations and boundary examples together. If two hours is correct, restore the wording.
 5. Review the new revision. Build the candidate, check the full scope and decide personally whether to release it.

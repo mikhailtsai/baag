@@ -1,5 +1,4 @@
 import { buildable } from '../limits.ts'
-import { retryDelay } from './dispatch.ts'
 import { maintainBacklogs, readBacklog, openBacklog, type Preparation } from './backlog.ts'
 import { eligible } from './matching.ts'
 import { profiles, validateTeam, roleAllowed, lookupProfile, selectRole, assign } from './agents.ts'
@@ -832,7 +831,8 @@ export function deployWork(db: Store, p: Project, r: Runner, cmd: Command, now: 
       j.attempts < 3 &&
       ['gitlabDenied', 'gitlabAuth', 'gitlabUnavailable', 'siteUnconfirmed'].includes(c.reason)
     )
-      c.retryAt = now + retryDelay(j.attempts)
+      // AD05: an address needs more time to recover than a build.
+      c.retryAt = now + (j.attempts === 1 ? 60_000 : 300_000)
   } else {
     ensure(
       equal(cmd.output, { observed: hash(JSON.stringify(payload.bundle)) }),

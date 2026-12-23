@@ -15,7 +15,7 @@
         }
       ],
       "context": "Project-wide",
-      "source": "",
+      "source": "docs/model/refactoring.md#map",
       "text": "Who may act in this project, under which identity and with what authority?"
     },
     {
@@ -321,7 +321,7 @@
         }
       ],
       "context": "Project-wide",
-      "source": "",
+      "source": "docs/model/refactoring.md#map",
       "text": "How do items, links, decisions and versions describe one product consistently?"
     },
     {
@@ -507,7 +507,7 @@
         }
       ],
       "context": "Project-wide",
-      "source": "",
+      "source": "docs/model/refactoring.md#map",
       "text": "How can authors prepare, discuss and reconcile changes without losing work?"
     },
     {
@@ -717,7 +717,7 @@
         }
       ],
       "context": "Project-wide",
-      "source": "",
+      "source": "docs/model/refactoring.md#map",
       "text": "What is missing, contradictory or affected by a change, and what evidence answers each concern?"
     },
     {
@@ -943,7 +943,7 @@
         }
       ],
       "context": "Project-wide",
-      "source": "",
+      "source": "docs/model/refactoring.md#control",
       "text": "Which snapshot did the owner approve and what actions may follow?"
     },
     {
@@ -1209,7 +1209,7 @@
         }
       ],
       "context": "Project-wide",
-      "source": "",
+      "source": "docs/model/refactoring.md#control",
       "text": "Which obligations remain, who can perform them and how can interrupted work resume?"
     },
     {
@@ -1357,7 +1357,7 @@
         }
       ],
       "context": "Delivery mandate",
-      "source": "",
+      "source": "docs/model/refactoring.md#control",
       "text": "The team gets a checked plan without manually managing a queue. Unresolved product choices go back to a specification branch."
     },
     {
@@ -1495,7 +1495,7 @@
         }
       ],
       "context": "Project-wide",
-      "source": "",
+      "source": "docs/model/refactoring.md#runners",
       "text": "Which machines are trusted, what capacity remains and who holds each running attempt?"
     },
     {
@@ -1785,7 +1785,7 @@
         }
       ],
       "context": "Project-wide",
-      "source": "",
+      "source": "docs/model/refactoring.md#control",
       "text": "Which build actually reached the target, who verified it and how can the team recover?"
     },
     {
@@ -1999,7 +1999,7 @@
         }
       ],
       "context": "Project-wide",
-      "source": "",
+      "source": "docs/model/refactoring.md#map",
       "text": "How can operators install, transfer, restore and account for the system?"
     },
     {
@@ -2953,7 +2953,7 @@
         }
       ],
       "context": "Machines and attempts",
-      "source": "",
+      "source": "docs/model/refactoring.md#runners",
       "text": "Recompute [capacity](#item=Z7) when a requirement or resource changes. Calculate shortages without reserving. Dispatch only eligible work."
     },
     {
@@ -3584,7 +3584,7 @@
         }
       ],
       "context": "Readiness and acceptance",
-      "source": "",
+      "source": "docs/model/refactoring.md#tasks",
       "text": "A reviewable revision of the path from the observed starting state to the approved goal."
     },
     {
@@ -4422,7 +4422,7 @@
         }
       ],
       "context": "Project-wide",
-      "source": "",
+      "source": "docs/model/refactoring.md#map",
       "text": "A person reads available versions and safe summaries without editing."
     },
     {
@@ -4578,7 +4578,7 @@
         }
       ],
       "context": "Project-wide",
-      "source": "",
+      "source": "docs/model/refactoring.md#tasks",
       "text": "Checks versions, permissions and conditions. Records outcomes and notifications. Only the owner can supply personal consent."
     },
     {
@@ -4628,7 +4628,7 @@
         }
       ],
       "context": "Project-wide",
-      "source": "",
+      "source": "docs/model/refactoring.md#control",
       "text": "Coordinates the mandate against verified facts. Cannot raise its own limits or expand permissions."
     },
     {
@@ -4642,7 +4642,7 @@
         }
       ],
       "context": "Project-wide",
-      "source": "",
+      "source": "docs/model/refactoring.md#map",
       "text": "Works from authorized inputs and returns a proposed plan, findings and assumptions. Cannot approve its own plan."
     },
     {
@@ -4858,7 +4858,7 @@
         }
       ],
       "context": "Project-wide",
-      "source": "",
+      "source": "docs/model/refactoring.md#map",
       "text": "Executes an isolated attempt with assigned inputs. Cannot grant itself production access."
     },
     {
@@ -4892,7 +4892,7 @@
         }
       ],
       "context": "Project-wide",
-      "source": "",
+      "source": "docs/model/refactoring.md#map",
       "text": "Performs a fixed operation on an authorized target. Cannot accept its own result."
     },
     {
@@ -5029,7 +5029,7 @@
         }
       ],
       "context": "Project-wide",
-      "source": "",
+      "source": "docs/model/refactoring.md#map",
       "text": "Maintains the installed state, executes authorized operations and provides observations."
     },
     {
@@ -5057,7 +5057,7 @@
         }
       ],
       "context": "Project-wide",
-      "source": "",
+      "source": "docs/model/refactoring.md#map",
       "text": "Processes permitted inputs within the agreed limits. Cannot decide on behalf of the owner."
     },
     {
@@ -7034,7 +7034,7 @@
         }
       ],
       "context": "Delivery mandate",
-      "source": "",
+      "source": "docs/model/refactoring.md#control",
       "text": "Ask for [coverage](#item=S32) without reserving capacity. A positive verdict goes to the [readiness decision](#item=S59). Return defects for [correction](#item=S26) within limits. Without review the tasks stay new. At the limit, request [progress review](#item=W14)."
     },
     {
@@ -7240,7 +7240,7 @@
         }
       ],
       "context": "Machines and attempts",
-      "source": "",
+      "source": "docs/model/refactoring.md#runners",
       "text": "The owner issues an [invitation](#item=BE3). The runner presents its key and requests a binding. [Check the fingerprint](#item=S31). Quarantine clones and close expired requests."
     },
     {
@@ -9207,7 +9207,7 @@
         }
       ],
       "context": "Meaning and versions",
-      "source": "",
+      "source": "docs/model/refactoring.md#map",
       "text": "Find an item and its area. Inspect the whole graph, a focused area or direct links. Where contexts group areas, switch levels while preserving the selected item and version. Indicate a stale search index. Continue to [authoring](#item=E5) or [editing](#item=E6). Inaccessible references reveal no titles."
     },
     {
@@ -10007,7 +10007,7 @@
         }
       ],
       "context": "Machines and attempts",
-      "source": "",
+      "source": "docs/model/refactoring.md#runners",
       "text": "The operator checks the machine and request. The owner confirms the binding, pool, probe and any retirement or revocation. Open [registration](#item=BE3), [coverage](#item=E17) or [incident response](#item=E24). No work is eligible before confirmation."
     },
     {
@@ -10830,7 +10830,7 @@
         }
       ],
       "context": "Machines and attempts",
-      "source": "",
+      "source": "docs/model/refactoring.md#runners",
       "text": "The runner requests eligible work, confirms the generation, renews its lease and returns evidence and a cleanup receipt. Repeated reports use the original receipt. After a lost reply query the current assignment before acting again."
     },
     {
@@ -11326,7 +11326,7 @@
         }
       ],
       "context": "Delivery mandate",
-      "source": "",
+      "source": "docs/model/refactoring.md#tasks",
       "text": "An independent reviewer reports on one fixed revision. The backlog applies the [project policy](#item=BG03). The owner may accept the reviewed plan as a unit or enable automatic preparation in advance. Both paths require independent review. Execution requires a mandate."
     },
     {
@@ -11893,11 +11893,15 @@
         {
           "type": "uses",
           "to": "BG10"
+        },
+        {
+          "type": "ref",
+          "to": "AD05"
         }
       ],
       "context": "Delivery mandate",
       "source": "",
-      "text": "| Record | Transitions |\n| --- | --- |\n| Cycle | Registered → planning → review → authorized work → result verification → scope reached |\n| Plan | Proposed → under review → returned or checked → accepted under the preparation policy. Changes require a new review |\n| Task | New → ready. Assignment, dependencies, queue, attempts and acceptance are tracked separately |\n| Attempt | Offered → confirmed → running → reported, failed, cancelled or disconnected. A closed attempt stays closed |\n\nShow what is blocked, what can continue and what would unblock it. Waiting for resources, decisions, permission or reconciliation uses no attempt. A confirmed start counts even if its outcome becomes unknown.\n\nAn attempt lasts at most ten minutes from its confirmation in a clean workspace. The table says when a task may be tried again. It stops earlier if the same cause repeats twice in a row, or if cleanup is not confirmed. The first repeat waits thirty seconds, the next one two minutes. A new revision or a new attempt never resets the count.\n\nThe owner allows a number of starts for the whole cycle. When they are used up, work stops with the latest evidence and the condition for continuing. A restart of the studio never adds starts.",
+      "text": "| Record | Transitions |\n| --- | --- |\n| Cycle | Registered → planning → review → authorized work → result verification → scope reached |\n| Plan | Proposed → under review → returned or checked → accepted under the preparation policy. Changes require a new review |\n| Task | New → ready. Assignment, dependencies, queue, attempts and acceptance are tracked separately |\n| Attempt | Offered → confirmed → running → reported, failed, cancelled or disconnected. A closed attempt stays closed |\n\nShow what is blocked, what can continue and what would unblock it. Waiting for resources, decisions, permission or reconciliation uses no attempt. A confirmed start counts even if its outcome becomes unknown.\n\nAn attempt lasts at most ten minutes from its confirmation in a clean workspace. The table says when a task may be tried again. It stops earlier if the same cause repeats twice in a row, or if cleanup is not confirmed. The first repeat waits thirty seconds, the next one two minutes. Publishing has [its own delays](#item=AD05). A new revision or a new attempt never resets the count.\n\nThe owner allows a number of starts for the whole cycle. When they are used up, work stops with the latest evidence and the condition for continuing. A restart of the studio never adds starts.",
       "table": {
         "unit": "attempts used",
         "rows": [
@@ -15475,7 +15479,7 @@
         }
       ],
       "context": "Project-wide",
-      "source": "",
+      "source": "docs/model/refactoring.md#map",
       "module": {
         "layer": "product",
         "summary": "What was approved?"
@@ -15591,7 +15595,7 @@
         }
       ],
       "context": "Project-wide",
-      "source": "",
+      "source": "docs/model/refactoring.md#map",
       "module": {
         "layer": "product",
         "summary": "Who can do the work?"
@@ -15848,7 +15852,7 @@
         }
       ],
       "context": "Project-wide",
-      "source": "",
+      "source": "docs/model/refactoring.md#tasks",
       "text": "Which tasks are ready, who has each assignment and what evidence closes the task?"
     },
     {
@@ -15886,7 +15890,7 @@
         }
       ],
       "context": "Project-wide",
-      "source": "",
+      "source": "docs/model/refactoring.md#agents",
       "text": "Which role, instructions, skills and grants are allowed for this work?"
     },
     {
@@ -15974,7 +15978,7 @@
         }
       ],
       "context": "Execution profiles",
-      "source": "",
+      "source": "docs/model/refactoring.md#agents",
       "text": "An agent revision sets an upper bound on allowed behavior. The mandate, machine and destination further restrict each operation."
     },
     {
@@ -15992,7 +15996,7 @@
         }
       ],
       "context": "Readiness and acceptance",
-      "source": "",
+      "source": "docs/model/refactoring.md#tasks",
       "text": "The team can inspect the backlog without runners and trace a proposal to the final evidence for each task."
     },
     {
@@ -16010,7 +16014,7 @@
         }
       ],
       "context": "Execution profiles",
-      "source": "",
+      "source": "docs/model/refactoring.md#agents",
       "text": "The owner can identify the selected agent revision and the grounds for every allowed operation."
     },
     {
@@ -16040,7 +16044,7 @@
         }
       ],
       "context": "Readiness and acceptance",
-      "source": "",
+      "source": "docs/model/refactoring.md#tasks",
       "text": "Record the decision for one plan revision. After execution, a separate decision determines whether the result satisfies the contract."
     },
     {
@@ -16152,7 +16156,7 @@
         }
       ],
       "context": "Readiness and acceptance",
-      "source": "",
+      "source": "docs/model/refactoring.md#tasks",
       "text": "Verify the exact output revision in the [attempt report](#item=S36). An independent reviewer accepts it against the recorded criteria or returns a reason for correction or reconciliation. A merge request link is supporting evidence. Continue to [progress review](#item=W14)."
     },
     {
@@ -16178,7 +16182,7 @@
         }
       ],
       "context": "Execution profiles",
-      "source": "",
+      "source": "docs/model/refactoring.md#agents",
       "text": "The owner prepares a profile in the [agent registry](#item=BE2). A machine can connect later."
     },
     {
@@ -16228,7 +16232,7 @@
         }
       ],
       "context": "Execution profiles",
-      "source": "",
+      "source": "docs/model/refactoring.md#agents",
       "text": "Pin the role, client, instructions, skills, recipients and grant references. Show current coverage and missing capabilities. Editing creates a new revision. Revocation blocks new dispatches and prompts reconciliation of active operations. [Selection](#item=S62) checks eligibility again."
     },
     {
@@ -16254,7 +16258,7 @@
         }
       ],
       "context": "Delivery mandate",
-      "source": "",
+      "source": "docs/model/refactoring.md#control",
       "text": "With an execution mandate the orchestrator considers ready tasks. Requirements drive selection. The recorded reason for waiting survives restarts."
     },
     {
@@ -16317,7 +16321,7 @@
         }
       ],
       "context": "Delivery mandate",
-      "source": "",
+      "source": "docs/model/refactoring.md#control",
       "text": "Require ready status and an active execution mandate. Check eligible agents and ask the backlog to record a single assignment for this task revision. Explain a missing profile. While dependencies are open, retain the assignment. Once they pass, request capacity and [check coverage](#item=S32). An offline machine leaves the assignment intact. A revoked profile requires a new selection."
     },
     {
@@ -16359,7 +16363,7 @@
         }
       ],
       "context": "Delivery mandate",
-      "source": "",
+      "source": "docs/model/refactoring.md#control",
       "text": "The studio delivers a project, release number, mandate revision and event ID. Replaying the event finds the same cycle. Execution permission comes from the mandate."
     },
     {
@@ -16413,7 +16417,7 @@
         }
       ],
       "context": "Readiness and acceptance",
-      "source": "",
+      "source": "docs/model/refactoring.md#tasks",
       "text": "The planner submits a revision and its basis. The orchestrator sends the frozen revision to an independent reviewer. Store the verdict against that revision. A late verdict cannot change a successor."
     },
     {
@@ -16459,7 +16463,7 @@
         }
       ],
       "context": "Execution profiles",
-      "source": "",
+      "source": "docs/model/refactoring.md#agents",
       "text": "The orchestrator asks the registry for profiles matching a project and task revision. Return profile revision IDs, operations, constraints and rejection reasons. Exclude secret values."
     },
     {
@@ -16491,7 +16495,7 @@
         }
       ],
       "context": "Meaning and versions",
-      "source": "",
+      "source": "docs/model/refactoring.md#map",
       "choices": [
         {
           "label": "Open the previous release",
@@ -16538,7 +16542,7 @@
         }
       ],
       "context": "Machines and attempts",
-      "source": "",
+      "source": "docs/model/refactoring.md#runners",
       "text": "Accepted results and existing attempts retain their recorded version, worker, expiry and limits. Revocation takes immediate precedence. A legacy connection cannot implicitly create an agent or authorize new work under the split model. Require an owner decision on recipients and grants, a machine probe and an eligible assignment. Reconcile unknown effects before retrying. Restoring an earlier specification through a branch cannot restore revoked access."
     },
     {
@@ -16552,7 +16556,7 @@
         }
       ],
       "context": "Machines and attempts",
-      "source": "",
+      "source": "docs/model/refactoring.md#runners",
       "choices": [
         {
           "label": "The old runner reconnects first",
@@ -16612,7 +16616,7 @@
         }
       ],
       "context": "Readiness and acceptance",
-      "source": "",
+      "source": "docs/model/refactoring.md#tasks",
       "text": "Keep the card revision, release, obligation, criteria, prerequisites, verdict, readiness, assignment, waiting reason and attempt history. Display dispatch, occupancy and result acceptance separately."
     },
     {
@@ -16642,7 +16646,7 @@
         }
       ],
       "context": "Execution profiles",
-      "source": "",
+      "source": "docs/model/refactoring.md#agents",
       "text": "An agent has a stable project ID and immutable revisions. Pin role, applicability, client, model, instructions, skill versions, machine restrictions, operations, limits and grant references. Show recipients and allowed data. Execution agents inherit no authority from MCP authors."
     },
     {
@@ -16680,7 +16684,7 @@
         }
       ],
       "context": "Readiness and acceptance",
-      "source": "",
+      "source": "docs/model/refactoring.md#tasks",
       "text": "Bind the task revision, mandate and agent revision. After dependencies pass, request machine capabilities, data constraints, operation grants and a spending ceiling. Keep resources free until dispatch. Record selection, replacement, refusal and attempt number."
     },
     {
@@ -16884,7 +16888,7 @@
         }
       ],
       "context": "Readiness and acceptance",
-      "source": "",
+      "source": "docs/model/refactoring.md#tasks",
       "text": "For a planning mandate, persist the release event and create a plan revision with new tasks covering changes and unfinished obligations. Key a task by project, release, plan revision and task key. A replay finds the existing record. This first local pass starts no agents, sends no external requests, reserves no resources and incurs no charges."
     },
     {
@@ -16898,7 +16902,7 @@
         }
       ],
       "context": "Readiness and acceptance",
-      "source": "",
+      "source": "docs/model/refactoring.md#tasks",
       "choices": [
         {
           "label": "The orchestrator is available",
@@ -16948,7 +16952,7 @@
         }
       ],
       "context": "Readiness and acceptance",
-      "source": "",
+      "source": "docs/model/refactoring.md#tasks",
       "text": "After freezing a revision, an independent reviewer checks the release, observed inputs and proposed plan. Check every task and total coverage, including removals, dependencies, verification methods and permissions. Authors cannot approve their own proposals. Missing product decisions return to a branch. A revision invalidates earlier readiness. Missing hardware does not prevent review."
     },
     {
@@ -17194,7 +17198,7 @@
         }
       ],
       "context": "Machines and attempts",
-      "source": "",
+      "source": "docs/model/refactoring.md#runners",
       "choices": [
         {
           "label": "First connection",
@@ -17249,7 +17253,7 @@
         }
       ],
       "context": "Machines and attempts",
-      "source": "",
+      "source": "docs/model/refactoring.md#runners",
       "text": "A tag restricts a pool. Report client versions, images, skills, isolation and known CPU and memory limits. Record probe time and operator-approved capacity. Show unknown values explicitly. Tags, local files and self-reported capabilities grant no authority. Recheck trusted configuration changes before dispatch."
     },
     {
@@ -17263,7 +17267,7 @@
         }
       ],
       "context": "Machines and attempts",
-      "source": "",
+      "source": "docs/model/refactoring.md#runners",
       "choices": [
         {
           "label": "A dev tag is present without a browser",
@@ -17314,7 +17318,7 @@
         }
       ],
       "context": "Execution profiles",
-      "source": "",
+      "source": "docs/model/refactoring.md#agents",
       "text": "The owner defines Developer with task types, client, model, instructions, approved skill versions, eligible machines, limits and permitted operation references. Verify a discovered skill before use. Pin each assignment to one profile version. Recheck changes and revocations before dispatch and access."
     },
     {
@@ -17382,7 +17386,7 @@
         }
       ],
       "context": "Delivery mandate",
-      "source": "",
+      "source": "docs/model/refactoring.md#control",
       "text": "With execution authorized, compare eligible agent revisions by task type, area, operations and owner preference. Persist the assignment separately. Wait for dependencies before queuing required capabilities. Select a specific approved machine at dispatch. A new machine sharing a tag cannot expand the permitted recipients."
     },
     {
@@ -17467,7 +17471,7 @@
         }
       ],
       "context": "Machines and attempts",
-      "source": "",
+      "source": "docs/model/refactoring.md#runners",
       "text": "Before dispatch recheck revisions, mandate, dependencies and budget. Reserve the machine and shared resources together for a limited term. Create an empty workspace with approved tools. After a clean start is confirmed, count the attempt and provide pinned inputs. Keep earlier files, the runner key and container management outside the job. Release capacity only after cleanup."
     },
     {
@@ -17481,7 +17485,7 @@
         }
       ],
       "context": "Machines and attempts",
-      "source": "",
+      "source": "docs/model/refactoring.md#runners",
       "choices": [
         {
           "label": "Two requests arrive together",
@@ -17546,7 +17550,7 @@
         }
       ],
       "context": "Execution profiles",
-      "source": "",
+      "source": "docs/model/refactoring.md#agents",
       "choices": [
         {
           "label": "Create a merge request for the permitted project",
@@ -17592,7 +17596,7 @@
         }
       ],
       "context": "Readiness and acceptance",
-      "source": "",
+      "source": "docs/model/refactoring.md#tasks",
       "text": "Agents report the work, artifact links, exact source revision, command results and optional merge request. Verify the attempt and revision. Require an independent check against pinned criteria before accepting a task. Observe the deployed product separately."
     },
     {
@@ -17661,7 +17665,7 @@
         }
       ],
       "context": "Target state",
-      "source": "",
+      "source": "docs/model/refactoring.md#control",
       "text": "Give each external write a stable intent ID and a pinned destination. On confirmed refusal, explain the missing permission and retry only the affected step after correction and freshness checks. On a lost reply, observe the actual outcome before another write. Return the original receipt for an accepted report. Never resume an obsolete mandate."
     },
     {
@@ -17675,7 +17679,7 @@
         }
       ],
       "context": "Target state",
-      "source": "",
+      "source": "docs/model/refactoring.md#control",
       "choices": [
         {
           "label": "GitLab confirms a write refusal",
@@ -17730,7 +17734,7 @@
         }
       ],
       "context": "Readiness and acceptance",
-      "source": "",
+      "source": "docs/model/refactoring.md#tasks",
       "text": "Show the plan, readiness, selected agent, missing capability or permission, attempts, evidence and last confirmed result per release. Waiting preserves requirements. Carry open obligations into the next plan. The detailed board is optional. MCP can read status and propose clarification. Machine enrollment, grant decisions and scope expansion remain with the owner."
     },
     {
@@ -17744,7 +17748,7 @@
         }
       ],
       "context": "Readiness and acceptance",
-      "source": "",
+      "source": "docs/model/refactoring.md#tasks",
       "choices": [
         {
           "label": "There is no approved publisher",
@@ -17838,7 +17842,7 @@
         }
       ],
       "context": "Machines and attempts",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "text": "Check each fingerprint and project with the owner. Bind requests to a studio origin and project. A changed machine profile requires new pairing. Keep mandates, leases and results across restarts. Build, browser verification and the installed copy check have separate assignments."
     },
     {
@@ -17852,7 +17856,7 @@
         }
       ],
       "context": "Machines and attempts",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "choices": [
         {
           "label": "Go offline before verification",
@@ -17890,7 +17894,7 @@
         }
       ],
       "context": "Delivery mandate",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "text": "Pin a Git root, commit, regular text paths and build method. Owner consent covers one source fingerprint. Read only those committed versions. Preserve the index and working tree. With Pi or Claude Code the provider receives the selected files and assignment. The studio and verifier receive the resulting package. A changed base needs fresh consent."
     },
     {
@@ -17904,7 +17908,7 @@
         }
       ],
       "context": "Delivery mandate",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "choices": [
         {
           "label": "Build from the approved commit",
@@ -17942,7 +17946,7 @@
         }
       ],
       "context": "Delivery mandate",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "text": "Pin selected files to the exact release and plan. If used, an adapter image pinned by ID transforms selected text into site files without network access. An independent browser checks both widths. To create a branch verify the package digest, base commit and paths. Keep checkout, merge and remote push under operator control."
     },
     {
@@ -17956,7 +17960,7 @@
         }
       ],
       "context": "Delivery mandate",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "choices": [
         {
           "label": "Create a branch from the package",
@@ -17998,7 +18002,7 @@
         }
       ],
       "context": "Draft changes",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "text": "Show the first verified case on phone and desktop. Include previous frames only for a matching first example, option and label. Feedback opens a specification branch against the original requirement with release, width and digest. Keep release and installation unchanged."
     },
     {
@@ -18054,7 +18058,7 @@
         }
       ],
       "context": "Target state",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "text": "The visitor endpoint starts disabled. Bind one project to a separate origin. For manual publication the owner checks the URL, file list, sizes and verified installation digest for the latest release. Only an explicit grant can expose these files to anyone with network access. Keep sign-in, MCP, records and private sources outside this endpoint."
     },
     {
@@ -18068,7 +18072,7 @@
         }
       ],
       "context": "Target state",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "choices": [
         {
           "label": "Keep the internal installation",
@@ -18114,7 +18118,7 @@
         }
       ],
       "context": "Target state",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "text": "Fetch each published file over HTTP or HTTPS from the studio host and compare the body. Report stale or absent observations as unknown. Check visitor connectivity independently. Allow rollback or withdrawal of both slots. An origin change requires approval. Archiving withdraws the site and restoring a project leaves it offline."
     },
     {
@@ -18128,7 +18132,7 @@
         }
       ],
       "context": "Target state",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "choices": [
         {
           "label": "Restore the previous site",
@@ -18166,7 +18170,7 @@
         }
       ],
       "context": "Owner decision",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "text": "Before the first release, pin authorized agents, machines, sources, instructions and one destination. Show recipients, automation scope and potential costs at personal approval. A policy change invalidates pending confirmation. Editors and MCP authors can only prepare a release. With no mandate the owner records only the specification."
     },
     {
@@ -18180,7 +18184,7 @@
         }
       ],
       "context": "Owner decision",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "choices": [
         {
           "label": "Open the preview",
@@ -18222,7 +18226,7 @@
         }
       ],
       "context": "Machines and attempts",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "text": "Show availability for development, independent browser checks and publication. Check grants, machine occupancy and shared resources. Wait for eligible capacity. Use only preapproved substitutes. Project and developer instructions cannot confer deployment rights."
     },
     {
@@ -18236,7 +18240,7 @@
         }
       ],
       "context": "Machines and attempts",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "choices": [
         {
           "label": "A permitted spare is free",
@@ -18278,7 +18282,7 @@
         }
       ],
       "context": "Delivery mandate",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "text": "Resume from the persisted stage on restart. Check the plan against the release, dispatch area tasks, assemble and verify in a browser. Check the installed copy separately before publishing static files. A newer release stops old dispatches."
     },
     {
@@ -18292,7 +18296,7 @@
         }
       ],
       "context": "Delivery mandate",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "choices": [
         {
           "label": "Close the tab and restart the studio",
@@ -18330,7 +18334,7 @@
         }
       ],
       "context": "Target state",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "text": "Use a separate origin for the built-in site. For GitLab the owner pins a DevOps runner, host, project, branch and product origin. This runner receives only public files and delivery metadata. Its trusted connector reads its local credential. Never pass the token to the studio, model, verifier or website."
     },
     {
@@ -18344,7 +18348,7 @@
         }
       ],
       "context": "Target state",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "choices": [
         {
           "label": "A builder requests access",
@@ -18386,7 +18390,7 @@
         }
       ],
       "context": "Target state",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "text": "Show the affected release, stage, error and next retry. Retry temporary failures, access errors and stale site confirmation after one and five minutes. Then allow an owner retry. Replacing a machine needs personal consent within the same scope. Reconcile the remote package first. Stop on an unrelated or newer version."
     },
     {
@@ -18400,7 +18404,7 @@
         }
       ],
       "context": "Target state",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "choices": [
         {
           "label": "Restore write permission",
@@ -18438,7 +18442,7 @@
         }
       ],
       "context": "Target state",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "text": "After the GitLab write, check release, digest and file contents at the public address without GitLab credentials. Observe a built-in site separately. Show the time of the latest observation. Unknown or stale evidence cannot prove availability."
     },
     {
@@ -18452,7 +18456,7 @@
         }
       ],
       "context": "Target state",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "choices": [
         {
           "label": "The site still serves the old lesson",
@@ -18498,7 +18502,7 @@
         }
       ],
       "context": "Machines and attempts",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "text": "Before release the owner selects an application origin, service instance and DevOps runner. Check service support on builders and verifiers. Exclude static sites and GitLab Pages as service targets. The service operator keeps management keys."
     },
     {
@@ -18512,7 +18516,7 @@
         }
       ],
       "context": "Machines and attempts",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "choices": [
         {
           "label": "Choose another project’s service",
@@ -18554,7 +18558,7 @@
         }
       ],
       "context": "Delivery mandate",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "text": "Provide the builder with the specification, instructions and, on upgrade, the previous confirmed package. Withhold visitor records. Run each action in a fresh context with time and memory limits. Expose one visitor state, operation and request fields. The runtime controls persistence."
     },
     {
@@ -18568,7 +18572,7 @@
         }
       ],
       "context": "Delivery mandate",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "choices": [
         {
           "label": "The handler times out",
@@ -18606,7 +18610,7 @@
         }
       ],
       "context": "Target state",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "text": "An independent browser runs each case against a temporary server with empty data. At 390 and 1280 pixels verify initial state, action, request fields, response on screen and the server receipt for the same visitor. Require every expected result and the exact package digest."
     },
     {
@@ -18620,7 +18624,7 @@
         }
       ],
       "context": "Target state",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "choices": [
         {
           "label": "Show the message without calling the service",
@@ -18666,7 +18670,7 @@
         }
       ],
       "context": "Target state",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "text": "Separate visitors by random browser IDs. Require the active app version and data revision. Commit each change with its receipt. Keep the last 32 receipts per visitor. Return the earlier result for the same request in this window. Reject stale writes."
     },
     {
@@ -18734,7 +18738,7 @@
         }
       ],
       "context": "Target state",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "text": "Check project, predecessor, package, examples and schema compatibility before switching. Allow new fields with defaults. Hold writes during the trial. Verify address, page, client library and data reads before and after the switch. Without confirmation in 30 seconds or on restart keep the last confirmed version."
     },
     {
@@ -18748,7 +18752,7 @@
         }
       ],
       "context": "Target state",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "choices": [
         {
           "label": "Remove the score or change its type",
@@ -18837,7 +18841,7 @@
         }
       ],
       "context": "Installation and transfer",
-      "source": "",
+      "source": "docs/model/refactoring.md#operations",
       "choices": [
         {
           "label": "Read an error at the application address",
@@ -18911,7 +18915,7 @@
         }
       ],
       "context": "Project-wide",
-      "source": "",
+      "source": "docs/model/refactoring.md#map",
       "module": {
         "layer": "product",
         "summary": "What is live?"
@@ -18977,7 +18981,7 @@
         }
       ],
       "context": "Project-wide",
-      "source": "",
+      "source": "docs/model/refactoring.md#map",
       "module": {
         "layer": "platform",
         "summary": "Who may act?"
@@ -19035,7 +19039,7 @@
         }
       ],
       "context": "Project-wide",
-      "source": "",
+      "source": "docs/model/refactoring.md#map",
       "module": {
         "layer": "platform",
         "summary": "How do we keep it running?"
@@ -19061,7 +19065,7 @@
         }
       ],
       "context": "Meaning and versions",
-      "source": "",
+      "source": "docs/model/refactoring.md#map",
       "text": "An example may describe a specific sequence of steps for each outcome. Every named step must be linked by the example. Follow a next link directly or to a process containing the specified next step. Never derive the next step from item order. Check both directions of a dependency and distinguish references from requirements. Scenario routes show intended behavior without executing it."
     },
     {
@@ -19201,7 +19205,7 @@
         }
       ],
       "context": "Meaning and versions",
-      "source": "",
+      "source": "docs/model/refactoring.md#map",
       "choices": [
         {
           "label": "Deliver and verify the target",
@@ -21232,7 +21236,7 @@
       {
         "title": "Give one answer for several conditions",
         "stage": "available",
-        "outcome": "A table combines up to six facts. The studio finds a combination with no answer, or with two, and names it before approval.",
+        "outcome": "A table combines up to five facts. The studio finds a combination with no answer, or with two, and names it before approval.",
         "example": "A free cancellation depends on the time left and on the plan. The table has no answer for a trial student one hour before the class, and the check names exactly that case.",
         "items": [
           "DT1",
@@ -21275,6 +21279,6 @@
         ]
       }
     ],
-    "consideration": "Approve this version only if the wording of the rules is yours. Every item was rewritten in English, so read the rules of access, approval and delivery before you decide."
+    "consideration": "Approve this version only if the wording of the rules is yours. Most items were rewritten in English, so read the rules of access, approval and delivery before you decide."
   }
 }

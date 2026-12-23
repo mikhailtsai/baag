@@ -8,7 +8,7 @@ import type { Language } from '../src/languages.ts'
 export function readArtifact(file: string) {
   const data = artifactSchema.parse(JSON.parse(readFileSync(file, 'utf8')))
   const issues = consistent(data.graph)
-  if (issues.length) throw Error('Проверьте совместимость графа. ' + issues[0].message)
+  if (issues.length) throw Error('Check the graph. ' + issues[0].message)
   return data
 }
 export function approved(dir: string) {
@@ -19,10 +19,10 @@ export function approved(dir: string) {
   const versions = new Set(names)
   for (let n = 1; n <= names.length; n++) {
     const file = 'R' + n + '.json'
-    if (!versions.has(file)) throw Error('Ожидается последовательность с R1. Пропущен ' + file)
+    if (!versions.has(file)) throw Error('Releases must start at R1 without a break. Missing ' + file)
     const data = readArtifact(join(dir, file))
     if (data.release !== n || data.name !== 'BAAG')
-      throw Error('Проверьте проект и номер версии в ' + file)
+      throw Error('Check the project and the release number in ' + file)
     last = data
   }
   return last
@@ -68,11 +68,21 @@ export function releaseDocument(a: Artifact, language: Language = a.language ?? 
       )
     if (n.module) out.push(literal(n.module.layer + ' · ' + n.module.summary))
     for (const l of n.links) if (l.label) out.push(literal(l.type + ' → ' + l.to + ' · ' + l.label))
-    if (n.sample || n.table || n.assertions || n.choices)
+    const exact = [n.table, n.sample, n.assertions, n.choices, n.conditions, n.facts, n.accepted, n.later]
+    if (exact.some(Boolean))
       out.push(
         literal(
           JSON.stringify(
-            { table: n.table, sample: n.sample, assertions: n.assertions, choices: n.choices },
+            {
+              table: n.table,
+              sample: n.sample,
+              assertions: n.assertions,
+              choices: n.choices,
+              conditions: n.conditions,
+              facts: n.facts,
+              accepted: n.accepted,
+              later: n.later,
+            },
             null,
             2,
           ),

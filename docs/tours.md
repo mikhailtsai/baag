@@ -1,6 +1,6 @@
 # Interactive product tours
 
-[Русский](specification/tour.md) · [Forma Studio](http://localhost:7410/?example=studio&lang=en#view=tour)
+[Forma Studio](http://localhost:7410/?example=studio&lang=en#view=tour)
 
 Select **Scenarios** in a project or **Try scenarios** in a candidate overview. The guide works with the selected version. Explore outcomes, expand the explanation, and open the source item. Choosing an option never spends money, changes product data, or approves a release.
 

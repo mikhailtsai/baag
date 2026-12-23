@@ -1,6 +1,6 @@
 # Install and maintain BAAG v0.1.0
 
-[Русский](install.ru.md) · [Download and verify](../README.md#run-locally) · [Private HTTPS](self-hosted.md) · [Operations](operations.md) · [Security](../SECURITY.md)
+[Download and verify](../README.md#run-locally) · [Private HTTPS](self-hosted.md) · [Operations](operations.md) · [Security](../SECURITY.md)
 
 ## Choose an installation
 
@@ -22,7 +22,7 @@ Docker builds the UI and runs the tests. A source build needs registry access. B
 
 ## From a blank database to a first release
 
-1. Run `./baag status`. Expect version `0.1.0`, schema `1` and `ownerConfigured: false` on a fresh local installation. There is no preset password. Open [MCP setup](http://localhost:7410/?setup=mcp&lang=en), choose **Create a project for an agent**, register the first administrator and name a project. Choose **Example · Forma Studio (English)** to try the cancellation scenario. Link a passkey in **Settings**.
+1. Run `./baag status`. Expect version `0.1.0`, schema `1` and `ownerConfigured: false` on a fresh local installation. There is no preset password. Open [MCP setup](http://localhost:7410/?setup=mcp&lang=en), choose **Create a project for an agent**, register the first administrator and name a project. Choose **Example · Forma Studio ** to try the cancellation scenario. Link a passkey in **Settings**.
 2. In **Connections** create a token for this project, save it in the MCP client and use the displayed configuration. Ask the agent to read `versions`, prepare a draft, check its candidate with `review` and send you the review link. Keep the token out of prompts. A browser-only workflow also works.
 3. Try both sides of a decision in **Scenarios**, review the changes and resolve blocking issues. If you want the first release delivered automatically, configure delivery **before** signing. Otherwise R1 records the specification and leaves implementation on hold. The project owner approves with a passkey. An MCP client can read `versions.delivery` and `delivery`.
 4. Invite editors and viewers as needed. External model calls start disabled. The administrator can configure providers, assignments and daily limits under **Connections → Models**. A coding runner uses its own account.
@@ -84,7 +84,7 @@ Restore rejects a running or occupied database. Verify the account, release hist
 
 ## Upgrade or roll back
 
-1. Pause new work and reconcile pending deployments. Back up both services and verify the copies. For builds predating the helper, [archive the stopped volume](local.md#обновление-и-копия) with its key. A raw volume archive requires a manual restore into a fresh volume with the previous image. The helper accepts only its own format.
+1. Pause new work and reconcile pending deployments. Back up both services and verify the copies. For builds predating the helper, [archive the stopped volume](archive/ru/local.md#обновление-и-копия) with its key. A raw volume archive requires a manual restore into a fresh volume with the previous image. The helper accepts only its own format.
 2. Stop the old studio. Record its version, Compose project, port, origin, overlays and private configuration. Keep the old release offline. Unpack the verified new distribution in a separate directory and reapply those settings. Run `./baag up` on the same volume. Startup recognizes the previous BAAG schema and refuses unsupported databases.
 3. Run `./baag status`. Check the owner, latest release and previous projects. Update runner software, rebuild the browser image, check all roles and resume work. A changed runner profile needs pairing again.
 4. If migration fails, stop the new build, preserve both volumes and investigate `./baag logs`. For a controlled rollback restore the matching snapshot into fresh storage using the prior version. Never run an older image against newer data. Avoid `docker compose down -v` on any installation you want to retain.

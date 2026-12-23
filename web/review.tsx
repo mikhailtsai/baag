@@ -697,14 +697,17 @@ export function Report({
               <p>
                 {coverage.examples > 0 ? (
                   <>
-                    {msg('Examples with verifiable results —')}{' '}
+                    {msg('Examples recalculated by a rule table —')}{' '}
                     <b>
                       {coverage.formal} {msg('of')} {coverage.examples}
                     </b>
-                    . {unchecked > 0 && <>{msg('Review the remaining examples manually.')} </>}
+                    .{' '}
+                    {unchecked > 0 && (
+                      <>{msg('Read the remaining ones yourself. A build checks them in a browser.')} </>
+                    )}
                   </>
                 ) : (
-                  msg('No examples have a verifiable result.') + ' '
+                  msg('No example is recalculated by a rule table.') + ' '
                 )}
                 {msg('These checks cannot confirm completeness or product behavior.')}{' '}
               </p>

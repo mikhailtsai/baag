@@ -4,7 +4,7 @@ import { deliveryBrowser } from './delivery-browser.ts'
 import { semanticReview } from './semantic.ts'
 import { tours } from './tours.ts'
 import { onboarding } from './onboarding.ts'
-import { novice } from './novice.ts'
+import { analyst, novice } from './novice.ts'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { chromium } from 'playwright-core'
@@ -31,6 +31,7 @@ try {
   await tours(browser)
   await onboarding(browser)
   await novice(browser)
+  await analyst(browser)
   const session = await page.context().newCDPSession(page)
   await session.send('WebAuthn.enable')
   await session.send('WebAuthn.addVirtualAuthenticator', {

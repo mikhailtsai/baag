@@ -1,6 +1,6 @@
 # From a release to a checked build
 
-[Русский](agents.ru.md) · [Module map](../modules.md) · [Combined specification](../model/refactoring.md) · [Runner commands](local.md)
+[Module map](../modules.md) · [Combined specification](../model/refactoring.md) · [Runner commands](local.md)
 
 These instructions cover the self-hosted 0.2.0 source tree. An owner can keep a project at any of the following stages. A new installation starts in the first row. Every specification release still requires a personal decision in the studio. An MCP client can propose changes, prepare the presentation and inspect delivery.
 

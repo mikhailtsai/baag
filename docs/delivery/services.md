@@ -1,6 +1,6 @@
 # Keep runners online with systemd
 
-[Русский](services.ru.md) · [Pair a machine](local.md) · [Automatic delivery](../automatic-delivery.md) · [Application server](../product-service.md)
+[Pair a machine](local.md) · [Automatic delivery](../automatic-delivery.md) · [Application server](../product-service.md)
 
 The optional [user service](../../examples/systemd/baag-runner@.service) runs one approved profile. Start one instance per role, for example `lessons-builder`, `lessons-browser` and `lessons-deploy`. The studio and product containers have their own lifecycle.
 

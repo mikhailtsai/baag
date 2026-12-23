@@ -29,7 +29,7 @@ test('approved R4 matches the public graph, its review copy and all local profil
   )
   assert.equal(acceptance(graph).length, 39)
   checkSources(presentation, graph)
-  const doc = readFileSync('docs/local-profile.ru.md', 'utf8')
+  const doc = readFileSync('docs/archive/ru/local-profile.ru.md', 'utf8')
   for (const item of items) {
     assert.ok(doc.includes(item.id + '. ' + item.title))
     assert.ok(doc.includes(item.text))
@@ -73,7 +73,7 @@ test('combined preview freezes exactly the selected revisions, without creating 
   assert.equal(c.stale, true)
 })
 test('the implementation index names every R3 workflow and acceptance condition with real test files', () => {
-  const index = readFileSync('docs/quality/implementation.md', 'utf8')
+  const index = readFileSync('docs/archive/ru/quality/implementation.md', 'utf8')
   const refs = new Set(index.match(/\b(?:W|AC)\d+\b/g))
   const requirements = new Set(base.graph.map((n) => n.id).filter((id) => /^(?:W|AC)\d+$/.test(id)))
   assert.equal(requirements.size, 83)
@@ -88,7 +88,7 @@ test('the implementation index names every R3 workflow and acceptance condition 
 test('self-hosted proposal works on R3 and alongside the local profile without changing either', () => {
   const next = JSON.parse(readFileSync('spec/proposals/self-hosted.json', 'utf8'))
   const additions = graphSchema.parse(next.items)
-  const doc = readFileSync('docs/self-hosted.ru.md', 'utf8')
+  const doc = readFileSync('docs/archive/ru/self-hosted.ru.md', 'utf8')
   assert.equal(next.base, base.release)
   assert.equal(additions.length, 14)
   for (const start of [base.graph, graph]) {
@@ -107,7 +107,7 @@ for (const [index, key] of ['automatic-delivery', 'product-service'].entries()) 
   test(key + ' is a standalone proposal and adds 12 cases to the combined self-hosted graph', () => {
     const proposed = JSON.parse(readFileSync('spec/proposals/' + key + '.json', 'utf8'))
     const additions = graphSchema.parse(proposed.items)
-    const doc = readFileSync('docs/' + key + '.ru.md', 'utf8')
+    const doc = readFileSync('docs/archive/ru/' + key + '.ru.md', 'utf8')
     const before = ['self-hosted', 'automatic-delivery']
       .slice(0, index + 1)
       .flatMap((name) => JSON.parse(readFileSync('spec/proposals/' + name + '.json', 'utf8')).items)
@@ -140,7 +140,7 @@ test('R4 backlog proposal previews 32 outcomes and three screens without a work 
   assert.ok(guide.topics.every((t) => t.stage === 'planned'))
   assert.deepEqual(validate(combined), [])
   assert.equal(additions.filter((n) => n.kind === 'rule').length, 12)
-  const doc = readFileSync('docs/delivery/agents.ru.md', 'utf8')
+  const doc = readFileSync('docs/archive/ru/delivery/agents.ru.md', 'utf8')
   for (const n of additions) {
     assert.ok(doc.includes(n.id + '. ' + n.title) && doc.includes(n.text), n.id)
     assert.ok(doc.includes('id="' + n.source!.split('#')[1] + '"'), n.source)

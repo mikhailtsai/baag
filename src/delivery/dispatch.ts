@@ -223,7 +223,7 @@ export function recordAttempt(
     ...result,
   })
 }
-export const retryDelay = (attempts: number) => (attempts === 1 ? 30_000 : 120_000)
+const retryDelay = (attempts: number) => (attempts === 1 ? 30_000 : 120_000)
 export function fail(job: Job, reason: Failure, now: number) {
   if (job.lease?.started !== undefined) {
     recordAttempt(job, now, { failure: reason })
