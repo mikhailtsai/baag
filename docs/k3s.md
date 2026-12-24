@@ -56,6 +56,8 @@ To change the settings from [.env.example](../.env.example), put them in a Secre
 
 The manifests have two Ingresses. `studio` is for people and takes your sign-in. `machines` leaves exactly `/api/runner` and `/mcp` open, because runners and agents cannot pass a sign-in page. [What protects these paths](self-hosted.md#put-your-own-sign-in-in-front). If you do not use MCP agents, remove `/mcp` from `machines`.
 
+Traefik lets one address send these paths 20 requests a second, with bursts of 100. Dozens of runners fit. By default k3s hides visitor addresses from Traefik, and then everyone shares this limit. Change `machines-rate` in [`ingress.yaml`](../deploy/k3s/ingress.yaml) if you need another limit.
+
 ## Connect a runner at home
 
 Copy the project URL from **Connections → Runners** and follow [runner setup](delivery/local.md#pair-a-machine) on your computer. A certificate from a public authority needs no extra settings. While the studio restarts, a paired runner waits and continues by itself.
@@ -108,6 +110,7 @@ Back up first. Change `newTag` and run `kubectl apply -k deploy/k3s`. The studio
 | `Create an owner offline before enabling HTTPS` in the log | No administrator yet. Create the Secret `studio-owner` and restart the deployment.                            |
 | The browser shows 500 or 502 while the pod is ready        | Traefik does not trust `studio-internal`. Its name must match the domain, and `ca.crt` must be in the Secret. |
 | The browser shows 403                                      | The address differs from `domain`, or a proxy changes the `Host` header.                                      |
+| Runner logs `HTTP 429 from a proxy`                        | Too many requests to the open paths. Raise the limit in `machines-rate`.                                      |
 | Runner logs `HTTP 401 from a proxy`                        | Your sign-in also covers `/api/runner`.                                                                       |
 
-`tests/k3s.sh <image>` repeats the installation, the sign-in, a backup and a move in a disposable k3s in Docker.
+`tests/k3s.sh <image>` repeats the installation, the sign-in, the limits, a backup and a move in a disposable k3s in Docker.

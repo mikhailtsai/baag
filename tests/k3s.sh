@@ -83,6 +83,17 @@ expect '401 ' "https://$host/mcp/"
 expect '400 1' "${json[@]}" -d '{}' "https://$host/api/runner"
 expect '401 1' "${json[@]}" -d '{}' "https://$host/mcp"
 expect '200 1' -u me:sso "${json[@]}" -d '{"name":"owner","password":"synthetic-password"}' "https://$host/api/login"
+# Several runners at once pass. A flood is cut off before the studio, and the paths recover.
+burst() {
+  web -Z --parallel-max 50 -w '%{http_code}\n' "${json[@]}" -d '{}' "https://$host/api/runner?n=[1-$1]" | sort | uniq -c
+}
+sleep 6
+calm=$(burst 60)
+[ "$calm" = "$(printf '%7d 400' 60)" ] || { echo "Limited normal work: $calm" >&2; exit 1; }
+flood=$(burst 600)
+grep -q ' 429$' <<< "$flood" || { echo "No limit: $flood" >&2; exit 1; }
+until_ok expect '400 1' "${json[@]}" -d '{}' "https://$host/api/runner"
+
 k -n baag exec -i deploy/studio -c studio -- sh scripts/volume.sh backup > "$work/copy.tgz"
 
 # Move the copy to an empty volume, as docs/k3s.md describes, and give the account a new password.
@@ -104,4 +115,4 @@ k apply -k /work/manifests
 k -n baag rollout status deploy/studio --timeout=120s
 until_ok expect '200 1' -u me:sso "https://$host/api/health"
 expect '200 1' -u me:sso "${json[@]}" -d '{"name":"owner","password":"another-password"}' "https://$host/api/login"
-echo 'OK: k3s install, sign-in in front, open machine paths, backup and move to an empty volume'
+echo 'OK: k3s install, sign-in in front, open machine paths with limits, backup and move to an empty volume'

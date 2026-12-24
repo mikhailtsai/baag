@@ -868,3 +868,38 @@ test('AC21 changes to removed scope, cross-area links, cases or added task right
   corrupt((p) => p.tasks[0].requires.push('build'), 'dependencies')
   corrupt((p) => (p.id = uid()), 'source')
 })
+test('an open runner address accepts only fresh, unused requests signed for this studio by an admitted key', (t) => {
+  const f = fixture()
+  t.after(() => f.store.db.close())
+  const known = f.worker('local')
+  const poll = { op: 'poll', profile: known.profile } as const
+  const at = (request: unknown, address = origin) => receive(f.store, address, request, f.now())
+  const packet = known.sign(poll, f.now())
+  assert.throws(() => at({ ...packet, message: { op: 'start', lease: 'x' } }), /signature/)
+  assert.throws(() => at(packet, 'https://another.example.com'), /signature/)
+  assert.throws(() => at({ ...packet, project: uid() }))
+  assert.equal(at(packet).status, 'idle')
+  assert.throws(() => at(packet), /already processed/)
+  for (const drift of [-30000, 30000]) assert.throws(() => at(known.sign(poll, f.now() + drift)), /clock/)
+  // A request signed ahead of time stays used until its own time has passed.
+  const ahead = known.sign(poll, f.now() + 29999)
+  at(ahead)
+  f.tick(59998)
+  assert.throws(() => at(ahead), /already processed/)
+  f.tick(1)
+  assert.throws(() => at(ahead), /clock/)
+
+  // A stranger can ask, and gets nothing else.
+  const stranger = f.worker('local', uid(), false)
+  assert.equal(stranger.poll().status, 'pending')
+  const { expires, ...nothing } = stranger.send({ op: 'start', lease: 'x' })
+  assert.ok(expires)
+  assert.deepEqual(nothing, { status: 'pending' })
+  const unknown = signer(origin, f.p.id, identity())
+  assert.throws(() => at(unknown(poll, f.now())), /signature/)
+
+  // A revoked key stops at once and cannot ask again.
+  f.act({ op: 'revoke', runner: known.id })
+  assert.throws(() => known.poll(), /revoked/)
+  assert.throws(() => known.send(pairing(known.key, known.profile)), /revoked/)
+})

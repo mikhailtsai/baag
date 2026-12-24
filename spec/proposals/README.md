@@ -2,6 +2,10 @@
 
 A proposal is not approved. It becomes a release only when the owner builds a candidate from it and approves it in BAAG.
 
+## R8 · Signed requests from runners
+
+**Proposed.** [`r8.json`](r8.json) is R7 with one rule extended. F1 now says that a runner signs every request, how long a signature holds and that it works once. This explains why the address for runners can stay open behind another sign-in. BAAG 0.4.0 already works this way.
+
 ## R7 · A specification and any agents
 
 **Approved.** The [release record](../approved/README.md#changes-in-r7) says how. [`r7.json`](r7.json) stays as it was proposed and contains the whole specification: 513 items and 3,051 links.
@@ -30,7 +34,7 @@ To read it, create a project, choose **Start with → Import snapshot or history
 
 ## The next proposal
 
-Save it as `r8.json` with the same fields. `npm run spec` checks that it has no unexplained gap. `npm run spec:project` adds it to the importable project as an open draft.
+Save it as the next `r<number>.json` with the same fields. `npm run spec` checks that it has no unexplained gap. `npm run spec:project` adds it to the importable project as an open draft.
 
 ## Earlier proposals
 
