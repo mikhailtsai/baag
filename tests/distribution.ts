@@ -193,7 +193,7 @@ try {
     await editor.getByLabel('Runner client').selectOption(harness)
     await editor.getByLabel('Required tags').fill(harness)
     await editor.getByLabel(harness + '-worker', { exact: false }).check()
-    await btn('Save agent version').click()
+    await editor.getByRole('button', { name: 'Save agent version' }).click()
     await confirm('Save agent version')
     await editor.waitFor({ state: 'hidden' })
   }
