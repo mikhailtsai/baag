@@ -82,7 +82,7 @@ export default {
   'Concurrent tasks': 'Одновременных задач',
   'Reported merge request': 'Запрос на слияние из отчёта',
   'Assignment preview': 'Предварительные назначения',
-  'Last capability report': 'Последний отчёт о возможностях',
+  'Last machine check': 'Последняя проверка машины',
   'Unknown|capacity': 'Нет данных',
   Revoked: 'Отозвано',
   'Release backlog': 'Бэклог релиза',
@@ -169,8 +169,6 @@ export default {
     'Текущие задания не перейдут на эту версию автоматически.',
   'Selected roles lack an approved agent or machine.':
     'Для выбранных ролей не хватает одобренного агента или машины.',
-  'Set BAAG_RUNNER_INSTRUCTIONS on this machine for optional coding instructions. The owner and coding provider can read them. Never include secrets.':
-    'В BAAG_RUNNER_INSTRUCTIONS на этой машине можно задать инструкции для разработки. Их увидят владелец и провайдер модели. Не указывайте секреты.',
   'Replace runner': 'Заменить раннер',
   'Runner instructions': 'Инструкции раннера',
   'Preparing the work plan': 'Подготовка плана',
@@ -352,6 +350,19 @@ export default {
   'Find an example': 'Найти пример',
   'No matching examples': 'Подходящих примеров нет',
   'Pairing requested': 'Запрос на подключение',
+  'Machine check failed': 'Проверка машины не пройдена',
+  'Waiting for the machine check': 'Ожидает проверки машины',
+  'Client version': 'Версия клиента',
+  Tools: 'Инструменты',
+  Isolation: 'Изоляция',
+  Cleanup: 'Очистка',
+  'Resource limits': 'Ограничения ресурсов',
+  Verified: 'Проверено',
+  'Failed, so this machine gets no work': 'Не пройдено, поэтому машина не получает работу',
+  'Isolation not verified: the client runs with the rights of its account, outside a container.':
+    'Изоляция не проверена: клиент работает с правами своей учётной записи, вне контейнера.',
+  'Resource limits not verified: the system reports none.':
+    'Ограничения ресурсов не проверены: система их не сообщает.',
   'Pairing rejected': 'Ошибка сопряжения',
   'Task offered': 'Задача предложена',
   'Task started': 'Задача начата',
@@ -459,8 +470,8 @@ export default {
   'Copy command': 'Скопировать команду',
   'Waiting for your confirmation until': 'Ожидает подтверждения до',
   'Connect a machine': 'Подключить машину',
-  'Run from the repository on the machine that will do the work. Use a separate terminal for each runner. Leave it running.':
-    'Выполните команду из репозитория на машине исполнителя. Для каждого исполнителя откройте отдельный терминал и оставьте его запущенным.',
+  'Invite the runner first. Then run this from the repository on the machine that will do the work, and paste the invitation at the hidden prompt. Use a separate terminal for each runner. Leave it running.':
+    'Сначала пригласите исполнителя. Затем выполните команду из репозитория на его машине и вставьте приглашение в скрытый запрос. Для каждого исполнителя откройте отдельный терминал и оставьте его запущенным.',
   'Runner type': 'Тип исполнителя',
   'Build the offline verifier once. It needs Docker.':
     'Один раз соберите образ проверки без доступа к сети. Нужен Docker.',

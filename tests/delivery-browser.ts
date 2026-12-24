@@ -4,13 +4,16 @@ import { readArtifact } from '../scripts/artifact.ts'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { fixture } from './fixture.ts'
+import { invite, polling, uninvited } from './enroll.ts'
+import { hash } from '../src/store.ts'
+import type { Control } from '../src/delivery/protocol.ts'
 import { uid } from '../src/graph.ts'
 import { studio } from '../src/studio.ts'
 import { apply, publish, ref } from '../src/workflow.ts'
 import { connect, identity, pairing, work } from '../src/runner/client.ts'
 import { inspectSite } from '../src/runner/verify.ts'
 import { maintainBacklogs } from '../src/delivery/backlog.ts'
-import { readRun } from '../src/delivery/control.ts'
+import { control, readRun } from '../src/delivery/control.ts'
 import type { Profile } from '../src/delivery/dispatch.ts'
 
 export async function deliveryBrowser(browser: Browser) {
@@ -54,18 +57,22 @@ export async function deliveryBrowser(browser: Browser) {
       const creds = identity()
       const send = connect(f.origin, id, creds)
       const profile: Profile = { name, machine, harness, version: '1' }
-      return { profile, send, creds, poll: () => send({ op: 'poll', profile }) }
+      return { profile, send, creds, poll: polling(send, profile) }
     }
-    const local = runner('local', 'Workshop')
-    const test = runner('browser', 'Chromium')
-    const source = runner('local', 'Git builder')
+    const local = runner('local', 'workshop')
+    const test = runner('browser', 'chromium')
+    const source = runner('local', 'git-builder')
     source.profile.repository = {
       name: 'Lessons',
       base: 'b'.repeat(40),
       adapter: 'sha256:' + '1'.repeat(64),
       files: [{ path: 'src/lesson.ts', digest: null }],
     }
-    for (const w of [local, test, source]) await w.send(pairing(w.creds, w.profile))
+    const act = (cmd: Control) => f.store.tx(() => control(f.store, p, actor, cmd, Date.now()))
+    for (const w of [local, test, source]) {
+      await w.send(pairing(w.creds, w.profile, invite(act, w.profile.name)))
+      uninvited(f.store, id, hash(w.creds.key))
+    }
     const url = f.origin + '/?project=' + id + '&view=delivery'
     await page.goto(url)
     await page.locator('.buildCounts').waitFor()

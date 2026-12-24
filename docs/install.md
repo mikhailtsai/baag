@@ -31,18 +31,20 @@ Docker builds the UI and runs the tests. A source build needs registry access. B
 
 Use a disposable project, public-safe examples, Node.js 24.10 or newer and Docker. This rehearsal uses the built-in example renderer. For custom code, backup machines or [your own agent](own-agent.md) see [automatic work](automatic-delivery.md). On each runner machine use the matching unpacked release, or a separate checkout with `npm ci`.
 
-Build the disposable browser image. Then open two terminals in the BAAG directory and set `PROJECT_URL` in both to the URL under **Connections → Runners**. Run one command per terminal and leave both processes online.
+Build the disposable browser image. Then open two terminals in the BAAG directory and set `PROJECT_URL` in both to the URL under **Connections → Runners**. There, use **Invite runner** for `verifier` and for `builder`. Paste each invitation in its terminal and leave both processes online.
 
-```sh
+```bash
 npm run runner:browser
-npm run runner -- browser "$PROJECT_URL" verifier
+read -rs -p 'Invitation ' BAAG_RUNNER_TOKEN
+BAAG_RUNNER_TOKEN="$BAAG_RUNNER_TOKEN" npm run runner -- browser "$PROJECT_URL" verifier
 ```
 
-```sh
-npm run runner -- local "$PROJECT_URL" builder
+```bash
+read -rs -p 'Invitation ' BAAG_RUNNER_TOKEN
+BAAG_RUNNER_TOKEN="$BAAG_RUNNER_TOKEN" npm run runner -- local "$PROJECT_URL" builder
 ```
 
-In **Implementation**, pair each runner with its code after matching the profile and fingerprint. Choose **Set up work on release** and the two runners, then confirm. Sign R1 and close the tab. After a few minutes the release shows **Result verified**. A sleeping or disconnected host cannot serve work. For continued operation use [Linux services](delivery/services.md).
+In **Implementation**, pair each runner with its code after matching the profile and fingerprint. [Create an agent](delivery/agents.md#define-the-agents) for each. Choose **Set up work on release**, the two runners and their agents, then confirm. Sign R1 and close the tab. After a few minutes the release shows **Result verified**. A sleeping or disconnected host cannot serve work. For continued operation use [Linux services](delivery/services.md).
 
 ## Routine operations
 
@@ -78,5 +80,5 @@ Restore rejects a running or occupied database. Verify the account, release hist
 
 1. Pause new work and wait for running tasks. Back up the studio and verify the copy. From 0.3 or earlier, first read [what happens to publishing](automatic-delivery.md#if-you-used-publishing-in-03-or-earlier). For builds predating the helper, [archive the stopped volume](archive/ru/local.md#обновление-и-копия) with its key. A raw volume archive requires a manual restore into a fresh volume with the previous image. The helper accepts only its own format.
 2. Stop the old studio. Record its version, Compose project, port, origin, overlays and private configuration. Keep the old release offline. Unpack the verified new distribution in a separate directory and reapply those settings. Run `./baag up` on the same volume. Startup recognizes the previous BAAG schema and refuses unsupported databases.
-3. Run `./baag status`. Check the owner, latest release and previous projects. Update runner software, rebuild the browser image, check all roles and resume work. A changed runner profile needs pairing again.
+3. Run `./baag status`. Check the owner, latest release and previous projects. Update runner software, rebuild the browser image, check all roles and resume work. A changed runner profile needs pairing again. Paired runners keep their identity and check their machine before new work.
 4. If migration fails, stop the new build, preserve both volumes and investigate `./baag logs`. For a controlled rollback restore the matching snapshot into fresh storage using the prior version. Never run an older image against newer data. Avoid `docker compose down -v` on any installation you want to retain.

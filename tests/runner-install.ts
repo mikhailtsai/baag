@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fixture } from './fixture.ts'
+import { healthy } from './enroll.ts'
 import { hash } from '../src/store.ts'
 import { uid } from '../src/graph.ts'
 import { initialize } from '../src/workflow.ts'
@@ -52,10 +53,12 @@ async function start(again: boolean) {
       assert.ok(output.includes(r.id))
       act({ op: 'admit', runner: r.id, code: output.match(/Pairing code (\d{8})/)![1] })
     }
-    await until(() => output.includes('idle'))
+    await until(() => /\bidle\b/.test(output))
     const r = fleet(f.store, project.id)
     assert.equal(r.length, 1)
     assert.equal(r[0].phase, 'ready')
+    // The container is the isolation, and Docker sets its limits.
+    assert.deepEqual(r[0].probe, healthy)
     assert.ok(!again || !output.includes('Pairing code'))
     assert.ok(!output.includes(token))
     const meta = docker('inspect', name)

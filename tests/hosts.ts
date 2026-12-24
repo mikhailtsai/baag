@@ -7,7 +7,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as wait } from 'node:timers/promises'
 import { identity, pairing, signer, work } from '../src/runner/client.ts'
-import { probe } from '../src/runner/harness.ts'
+import { examine, probe } from '../src/runner/harness.ts'
+import { invite } from './enroll.ts'
 import { uid } from '../src/graph.ts'
 import type { Status } from '../src/delivery/control.ts'
 import type { Command, Control, Reply } from '../src/delivery/protocol.ts'
@@ -177,7 +178,7 @@ try {
   assert.equal(login(origin), '200 true')
   const profile = {
     machine: uid(),
-    name: 'Isolated verifier',
+    name: 'verifier',
     harness: 'browser' as const,
     version: await probe('browser'),
   }
@@ -192,12 +193,14 @@ try {
         JSON.stringify(sign(cmd)),
       ),
     )
-  await send(pairing(browser, profile))
+  await send(pairing(browser, profile, invite(op, profile.name, ['qa'])))
   docker([
     'exec',
     '-d',
     '-e',
     'NODE_EXTRA_CA_CERTS=/tmp/cert.pem',
+    '-e',
+    'BAAG_RUNNER_TOKEN=builder.' + invite(op, 'builder', ['dev']),
     worker,
     'sh',
     '-c',
@@ -216,13 +219,32 @@ try {
   for (const r of pool)
     op({ op: 'admit', runner: r.id, code: r.harness === 'browser' ? browser.code : code() })
   const poll = () => send({ op: 'poll', profile })
-  await poll()
-  await until(() => state().runners.every((r) => r.online))
+  assert.equal((await poll()).status, 'probe')
+  await send({ op: 'probe', profile, report: await examine('browser', profile.version, false) })
+  await until(() => state().runners.every((r) => r.online && r.proven))
+  for (const r of pool)
+    op({
+      op: 'saveAgent',
+      revision: 0,
+      profile: {
+        key: r.name,
+        client: r.harness,
+        label: r.name,
+        priority: 10,
+        skills: [],
+        instructions: '',
+        machines: [r.id],
+        tags: r.tags!,
+        areas: [],
+        operations: r.harness === 'browser' ? ['verify'] : ['design', 'build'],
+      },
+    })
   op({
     op: 'automate',
     revision: 0,
     consent: true,
     settings: {
+      agents: pool.map((r) => ({ key: r.name, revision: 1 })),
       builders: [pool.find((r) => r.harness === 'local')!.id],
       browsers: [pool.find((r) => r.harness === 'browser')!.id],
       instructions: '',

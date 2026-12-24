@@ -4,6 +4,7 @@ import { fixture } from './fixture.ts'
 import { studio } from '../src/studio.ts'
 import { uid } from '../src/graph.ts'
 import { ref } from '../src/workflow.ts'
+import { polling } from './enroll.ts'
 import { identity, pairing, connect, work } from '../src/runner/client.ts'
 import { inspectSite } from '../src/runner/verify.ts'
 import { readVersions } from '../src/delivery/version.ts'
@@ -31,7 +32,7 @@ export async function automaticBrowser(browser: Browser) {
       const creds = identity(),
         send = connect(f.origin, id, creds),
         profile = { name, machine: uid(), harness, version: '1' }
-      return { creds, send, profile, poll: () => send({ op: 'poll', profile }) }
+      return { creds, send, profile, poll: polling(send, profile) }
     }
     const local = machine('local', 'local-dev-runner'),
       test = machine('browser', 'qa-runner')

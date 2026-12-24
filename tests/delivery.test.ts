@@ -12,10 +12,11 @@ import { control, status, readRun } from '../src/delivery/control.ts'
 import { applyAllocation } from '../src/delivery/usage.ts'
 import { records, recordAction } from '../src/delivery/records.ts'
 import { artifact, receive } from '../src/delivery/worker-api.ts'
-import { matches, type Profile } from '../src/delivery/dispatch.ts'
-import type { Control, Command } from '../src/delivery/protocol.ts'
+import { matches, proven, type Profile } from '../src/delivery/dispatch.ts'
+import type { Control, Command, ProbeReport } from '../src/delivery/protocol.ts'
 import { identity, signer, pairing } from '../src/runner/client.ts'
 import { example } from '../src/runner/site.ts'
+import { healthy, invite, polling, uninvited } from './enroll.ts'
 
 const origin = 'http://localhost:7410'
 const owner: Agent = { channel: 'web', role: 'owner', name: 'Owner', user: 'o' }
@@ -30,6 +31,7 @@ function fixture(graph = studio()) {
   const p = project(graph)
   store.save(p)
   let now = Date.now()
+  let count = 0
   const act = (cmd: Control, a = owner) => store.tx(() => control(store, p, a, cmd, now))
   const state = () => store.tx(() => status(store, p, true, now))
   function worker(
@@ -41,7 +43,7 @@ function fixture(graph = studio()) {
   ) {
     const profile: Profile = {
       machine,
-      name: harness,
+      name: harness + '-' + ++count,
       harness,
       version: '1',
       ...(resources ? { resources } : {}),
@@ -51,9 +53,10 @@ function fixture(graph = studio()) {
     const id = hash(key.key)
     const sign = signer(origin, p.id, key)
     const send = (cmd: Command) => receive(store, origin, sign(cmd, now), now)
-    const poll = () => send({ op: 'poll', profile })
-    const paired = send(pairing(key, profile))
+    const poll = polling(send, profile)
+    const paired = send(pairing(key, profile, invite(act, profile.name)))
     assert.equal(paired.status, 'pending')
+    uninvited(store, p.id, id)
     const admit: Control = { op: 'admit', runner: id, code: key.code }
     if (auto) act(admit)
     return { poll, send, id, key, profile, sign, admit }
@@ -874,10 +877,25 @@ test('an open runner address accepts only fresh, unused requests signed for this
   const known = f.worker('local')
   const poll = { op: 'poll', profile: known.profile } as const
   const at = (request: unknown, address = origin) => receive(f.store, address, request, f.now())
+  known.poll()
   const packet = known.sign(poll, f.now())
   assert.throws(() => at({ ...packet, message: { op: 'start', lease: 'x' } }), /signature/)
   assert.throws(() => at(packet, 'https://another.example.com'), /signature/)
-  assert.throws(() => at({ ...packet, project: uid() }))
+  // The signature covers the project. Even a project that knows the key refuses the packet.
+  const second = project()
+  f.store.save(second)
+  const unsigned = { message: 'Invalid runner signature', status: 401 }
+  const move = (to: string) => f.store.run('UPDATE runner_keys SET project=? WHERE id=?', to, known.id)
+  move(second.id)
+  assert.throws(() => at({ ...packet, project: second.id }), unsigned)
+  move(f.p.id)
+  const fresh = identity()
+  const ask = signer(
+    origin,
+    f.p.id,
+    fresh,
+  )(pairing(fresh, { ...known.profile, name: 'guest' }, hash('guest')), f.now())
+  assert.throws(() => at({ ...ask, project: second.id }), unsigned)
   assert.equal(at(packet).status, 'idle')
   assert.throws(() => at(packet), /already processed/)
   for (const drift of [-30000, 30000]) assert.throws(() => at(known.sign(poll, f.now() + drift)), /clock/)
@@ -889,9 +907,23 @@ test('an open runner address accepts only fresh, unused requests signed for this
   f.tick(1)
   assert.throws(() => at(ahead), /clock/)
 
-  // A stranger can ask, and gets nothing else.
+  // Without an unused invitation a stranger leaves no trace, even with the project ID.
+  for (let i = 0; i < 20; i++) {
+    const key = identity()
+    const ask = signer(origin, f.p.id, key)
+    const profile = { ...known.profile, name: 'stranger-' + i, machine: uid() }
+    assert.throws(() => at(ask(pairing(key, profile), f.now())), { status: 403 })
+    assert.throws(() => at(ask(pairing(key, profile, hash(uid())), f.now())), { status: 403 })
+  }
+  assert.equal(f.state().runners.length, 1)
+
+  // An invited key that the owner has not admitted can only wait.
   const stranger = f.worker('local', uid(), false)
   assert.equal(stranger.poll().status, 'pending')
+  assert.equal(
+    stranger.send({ op: 'probe', profile: stranger.profile, report: healthy }).status,
+    'pending',
+  )
   const { expires, ...nothing } = stranger.send({ op: 'start', lease: 'x' })
   assert.ok(expires)
   assert.deepEqual(nothing, { status: 'pending' })
@@ -902,4 +934,58 @@ test('an open runner address accepts only fresh, unused requests signed for this
   f.act({ op: 'revoke', runner: known.id })
   assert.throws(() => known.poll(), /revoked/)
   assert.throws(() => known.send(pairing(known.key, known.profile)), /revoked/)
+})
+test('a machine gets work only while its own check holds, and a failed check stops new work', (t) => {
+  const f = fixture()
+  t.after(() => f.store.db.close())
+  const w = f.worker('local')
+  const poll = () => w.send({ op: 'poll', profile: w.profile })
+  const report = (part: Partial<ProbeReport> = {}) =>
+    w.send({ op: 'probe', profile: w.profile, report: { ...healthy, ...part } })
+  const machine = () => f.state().runners.find((r) => r.id === w.id)!
+  f.start([w.id])
+  // Polling alone proves nothing, however often it happens.
+  for (let i = 0; i < 3; i++) assert.deepEqual(poll(), { status: 'probe' })
+  assert.equal(machine().probed, 0)
+  assert.equal(machine().proven, false)
+  for (const part of ['compatibility', 'tools', 'isolation', 'cleanup'] as const)
+    for (const result of ['failed', 'unknown'] as const) {
+      report({ [part]: result })
+      assert.equal(machine().proven, false, part + ' ' + result)
+      assert.deepEqual(poll(), { status: 'idle' })
+      assert.equal(f.state().capacity.find((c) => c.harness === 'local')?.online, 0)
+    }
+  report({ resources: 'failed' })
+  assert.equal(machine().proven, false)
+  assert.equal(
+    f.state().events.some((e) => e.action === 'unproven'),
+    true,
+  )
+  // The studio asks again by itself.
+  f.tick(299999)
+  assert.equal(poll().status, 'idle')
+  f.tick(1)
+  assert.equal(poll().status, 'probe')
+  report({ resources: 'unknown' })
+  const checked = machine().probed
+  const { lease, status } = poll()
+  assert.equal(status, 'offer')
+  assert.equal(machine().probed, checked)
+  w.send({ op: 'start', lease: lease! })
+  w.send({ op: 'finish', lease: lease!, clean: true, output: 'Area brief' })
+  // A check expires, and another process with the same key repeats it.
+  f.tick(6 * 3600000)
+  assert.equal(poll().status, 'probe')
+  report()
+  f.tick(45000)
+  const again = signer(origin, f.p.id, w.key)
+  const restarted = receive(f.store, origin, again({ op: 'poll', profile: w.profile }, f.now()), f.now())
+  assert.equal(restarted.status, 'probe')
+  assert.equal(machine().proven, false)
+})
+test('a client outside a container shows its unknown isolation, a browser may not', () => {
+  const probe = { ...healthy, isolation: 'unknown' } as const
+  for (const harness of ['pi', 'claude', 'agent', 'checker'] as const)
+    assert.equal(proven({ harness, probe }), true)
+  for (const harness of ['local', 'browser'] as const) assert.equal(proven({ harness, probe }), false)
 })

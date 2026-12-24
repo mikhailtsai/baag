@@ -228,20 +228,12 @@ export function issueInvitation(
   )
 }
 export function redeem(db: Store, pid: string, r: Runner, token: string | undefined, now: number) {
+  ensure(token, 'Pair with an invitation issued by the studio', 403)
   const existing = db.get<{ body: string; digest: string; expires: number; runner: string | null }>(
     'SELECT * FROM runner_invitations WHERE project=? AND slug=?',
     pid,
     r.name,
   )
-  if (!token) {
-    ensure(!r.account && !r.installed, 'Named access and host skills require an invitation', 403)
-    ensure(
-      !existing || (!existing.runner && existing.expires <= now),
-      'Pair with the invitation issued by the studio',
-      403,
-    )
-    return
-  }
   ensure(
     existing && existing.expires > now && existing.runner === null && existing.digest === hash(token),
     'Invalid or expired runner invitation',

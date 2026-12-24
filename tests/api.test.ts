@@ -7,6 +7,8 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { identity as workerIdentity, connect, pairing } from '../src/runner/client.ts'
 import { hash } from '../src/store.ts'
 import { fixture } from './fixture.ts'
+import { invite, polling, uninvited } from './enroll.ts'
+import { control } from '../src/delivery/control.ts'
 import { studio } from '../src/studio.ts'
 import { uid } from '../src/graph.ts'
 import { purge, recoveryWindow } from '../src/lifecycle.ts'
@@ -91,9 +93,12 @@ test('automatic delivery requires a new release proof after setup and queues onc
     const key = workerIdentity(),
       send = connect(f.origin, id, key)
     const profile = { name: harness, version: '1', machine: uid(), harness }
-    await send(pairing(key, profile))
+    const secret = hash(uid())
+    await action({ op: 'inviteRunner', slug: harness, tags: [], digest: hash(secret) })
+    await send(pairing(key, profile, secret))
+    uninvited(f.store, id, hash(key.key))
     await action({ op: 'admit', runner: hash(key.key), code: key.code })
-    await send({ op: 'poll', profile })
+    await polling(send, profile)()
     return hash(key.key)
   }
   const settings = {
@@ -128,8 +133,28 @@ test('pairing and execution require distinct owner proofs bound to all launch pa
   const releaseProof = await owner(url + 'confirm', identity)
   const creds = workerIdentity()
   const channel = connect(f.origin, id, creds)
-  const profile = { machine: uid(), version: '1', harness: 'local' as const, name: 'Example' }
-  await channel(pairing(creds, profile))
+  const profile = { machine: uid(), version: '1', harness: 'local' as const, name: 'example' }
+  const poll = polling(channel, profile)
+  const actor = { channel: 'web', role: 'owner', name: 'owner', user: 'owner' } as const
+  const secret = invite(
+    (cmd) => f.store.tx(() => control(f.store, f.store.read(id), actor, cmd, Date.now())),
+    profile.name,
+  )
+  const door = (path: string) =>
+    fetch(f.origin + path, {
+      method: 'POST',
+      headers: { Origin: f.origin, 'Content-Type': 'application/json' },
+      body: '{}',
+    }).then((r) => r.status)
+  // A proxy limits exactly these two paths, so no other spelling may answer.
+  assert.equal(await door('/api/runner'), 400)
+  assert.equal(await door('/mcp'), 401)
+  for (const path of ['/api/runner/', '/API/runner', '/api/Runner', '/api//runner', '/api/%72unner'])
+    assert.equal(await door(path), 404, path)
+  for (const path of ['/mcp/', '/MCP', '/Mcp/']) assert.equal(await door(path), 405, path)
+  await assert.rejects(channel(pairing(creds, profile)), /403/)
+  await channel(pairing(creds, profile, secret))
+  uninvited(f.store, id, hash(creds.key))
   const request = { intent: uid(), cmd: { op: 'admit', runner: hash(creds.key), code: creds.code } }
   const editor = browser(f.origin)
   const { token } = await owner(url + 'connect', { op: 'invite', name: 'author', role: 'editor' })
@@ -142,7 +167,7 @@ test('pairing and execution require distinct owner proofs bound to all launch pa
   await owner(url + 'delivery', { ...request, code: signed.code, password: 'incorrect-password' }, 403)
   await owner(url + 'delivery', { ...request, code: signed.code, password })
   await owner(url + 'delivery', { ...request, code: signed.code, password })
-  assert.equal((await channel({ op: 'poll', profile })).status, 'idle')
+  assert.equal((await poll()).status, 'idle')
   await owner(url + 'publish', { ...identity, code: releaseProof.code, password })
   const snapshot = await owner(url + 'delivery')
   assert.equal(snapshot.plan.release, 1)
@@ -175,7 +200,7 @@ test('pairing and execution require distinct owner proofs bound to all launch pa
   await owner(url + 'delivery/1/output', undefined, 409)
   await owner(url + 'delivery/1/frame/390', undefined, 404)
   assert.equal(f.store.read(id).releases[0].mode, 'spec')
-  assert.equal((await channel({ op: 'poll', profile })).status, 'offer')
+  assert.equal((await poll()).status, 'offer')
 })
 test('recheck invalidates a proof, a later edit invalidates the candidate', async (t) => {
   const f = await fixture()

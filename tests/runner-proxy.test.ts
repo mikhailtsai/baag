@@ -14,6 +14,8 @@ import { studioHeader } from '../src/origin.ts'
 import { Store } from '../src/store.ts'
 import { initialize } from '../src/workflow.ts'
 import { uid } from '../src/graph.ts'
+import { invite } from './enroll.ts'
+import type { Control } from '../src/delivery/protocol.ts'
 import { studio } from '../src/studio.ts'
 
 async function listen(handler: RequestListener) {
@@ -44,6 +46,8 @@ test('a paired runner outlives proxy answers for a restarting studio and stops o
   const owner = { channel: 'web', role: 'owner', name: 'Test', user: uid() } as const
   const p = initialize('Synthetic', studio(), owner)
   store.save(p)
+  const act = (cmd: Control) => store.tx(() => control(store, p, owner, cmd, Date.now()))
+  const token = 'builder.' + invite(act, 'builder')
   const start = (paired: boolean) => {
     const child = spawn(
       process.execPath,
@@ -52,7 +56,7 @@ test('a paired runner outlives proxy answers for a restarting studio and stops o
         env: {
           PATH: process.env.PATH,
           BAAG_RUNNER_DIR: dir,
-          ...(paired ? { BAAG_RUNNER_PAIRED_ONLY: '1' } : {}),
+          ...(paired ? { BAAG_RUNNER_PAIRED_ONLY: '1' } : { BAAG_RUNNER_TOKEN: token }),
         },
         stdio: 'pipe',
         timeout: 60000,
@@ -88,14 +92,14 @@ test('a paired runner outlives proxy answers for a restarting studio and stops o
   first.child.kill()
   await first.closed
   const runner = store.tx(() => status(store, p, true, Date.now())).runners[0].id
-  store.tx(() => control(store, p, owner, { op: 'admit', runner, code }, Date.now()))
+  act({ op: 'admit', runner, code })
   const service = start(true)
   await service.see(/\bidle\b/)
   // Traefik answers 502 or 503 without a pod, 404 without a route. SSO answers 401.
   for (proxy of [502, 404, 401]) await service.see(new RegExp('HTTP ' + proxy + ' from a proxy'))
   proxy = 0
   await service.see(/\bidle\b/)
-  store.tx(() => control(store, p, owner, { op: 'revoke', runner }, Date.now()))
+  act({ op: 'revoke', runner })
   assert.equal((await service.closed)[0], 77)
 })
 

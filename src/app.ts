@@ -361,10 +361,15 @@ export function createApp(store: Store, origin: string, localPassword = false) {
         : {},
     })
   })
-  app.post('/api/runner', (req, res) => {
+  // A proxy opens and limits exactly these two paths. Another case or a trailing
+  // slash must not reach the same code around that limit.
+  const machines = express.Router({ strict: true, caseSensitive: true })
+  app.use(machines)
+  machines.post('/api/runner', (req, res) => {
     if (req.body?.message?.op === 'join') limit('pair')
     res.json(receive(store, origin, req.body))
   })
+  machines.post('/mcp', (req, res) => mcp(req, res, store, origin))
   app.get('/api/projects/:project/delivery/progress', (req, res) => {
     const { pid } = access(req)
     res.json(progress(store, store.read(pid), Date.now()) ?? null)
@@ -847,7 +852,6 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     access(req)
     res.json(result)
   })
-  app.post('/mcp', (req, res) => mcp(req, res, store, origin))
   app.use('/mcp', (_, res) => res.sendStatus(405))
   app.use(express.static('dist', { index: 'index.html' }))
   app.use((err: unknown, _: Request, res: Response, _next: NextFunction) => {

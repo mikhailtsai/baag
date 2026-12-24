@@ -58,16 +58,15 @@ if (selfHosted) {
 }
 const terminals = ['local', 'browser'].map((harness) => {
   const token = hash(uid())
-  if (selfHosted)
-    f.store.tx(() =>
-      control(
-        f.store,
-        p,
-        owner,
-        { op: 'inviteRunner', slug: harness, tags: [harness], digest: hash(token) },
-        Date.now(),
-      ),
-    )
+  f.store.tx(() =>
+    control(
+      f.store,
+      p,
+      owner,
+      { op: 'inviteRunner', slug: harness, tags: [harness], digest: hash(token) },
+      Date.now(),
+    ),
+  )
   const child = spawn(
     process.execPath,
     ['src/runner/client.ts', harness, f.origin + '/?project=' + p.id],
@@ -75,7 +74,7 @@ const terminals = ['local', 'browser'].map((harness) => {
       env: {
         ...process.env,
         BAAG_RUNNER_DIR: dir,
-        BAAG_RUNNER_TOKEN: selfHosted ? harness + '.' + token : '',
+        BAAG_RUNNER_TOKEN: harness + '.' + token,
         BAAG_RUNNER_TOKEN_FILE: '',
       },
       stdio: 'pipe',
@@ -105,41 +104,39 @@ try {
       control(f.store, p, owner, { op: 'admit', runner: runner.id, code: t.code()! }, Date.now()),
     )
   }
-  await until(() => state().runners.every((r) => r.online))
+  await until(() => state().runners.every((r) => r.online && r.proven))
   const { plan, runners } = state()
   assert.ok(plan)
   if (profile) {
     assert.equal(plan.checks.length, selfHosted ? 126 : 39)
     assert.equal(plan.tasks.length, selfHosted ? 13 : 11)
   }
-  if (selfHosted) {
-    for (const r of runners) {
-      const verify = r.harness === 'browser'
-      f.store.tx(() =>
-        control(
-          f.store,
-          p,
-          owner,
-          {
-            op: 'saveAgent',
-            revision: 0,
-            profile: {
-              key: r.harness,
-              client: r.harness,
-              label: r.name,
-              priority: 10,
-              skills: [],
-              instructions: '',
-              machines: [r.id],
-              tags: [r.harness],
-              areas: [],
-              operations: verify ? ['verify'] : ['design', 'build', 'repository'],
-            },
+  for (const r of runners) {
+    const verify = r.harness === 'browser'
+    f.store.tx(() =>
+      control(
+        f.store,
+        p,
+        owner,
+        {
+          op: 'saveAgent',
+          revision: 0,
+          profile: {
+            key: r.harness,
+            client: r.harness,
+            label: r.name,
+            priority: 10,
+            skills: [],
+            instructions: '',
+            machines: [r.id],
+            tags: [r.harness],
+            areas: [],
+            operations: verify ? ['verify'] : ['design', 'build', 'repository'],
           },
-          Date.now(),
-        ),
-      )
-    }
+        },
+        Date.now(),
+      ),
+    )
   }
   console.log('Tasks', plan.tasks.length, 'cases', plan.checks.length)
   f.store.tx(() =>
@@ -151,7 +148,7 @@ try {
         op: 'launch',
         engine: 'local',
         ...(repo ? { source: runners.find((r) => r.harness === 'local')!.source } : {}),
-        ...(selfHosted ? { agents: runners.map((r) => ({ key: r.harness, revision: 1 })) } : {}),
+        agents: runners.map((r) => ({ key: r.harness, revision: 1 })),
         assigned: runners.map((r) => r.id),
         maxStarts: plan.tasks.length,
         plan: plan.id,

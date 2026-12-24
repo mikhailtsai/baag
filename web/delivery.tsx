@@ -102,6 +102,8 @@ const terms: Record<string, Message> = {
   layout: 'Page overflow',
   join: 'Pairing requested',
   denied: 'Pairing rejected',
+  unproven: 'Machine check failed',
+  probing: 'Waiting for the machine check',
   offer: 'Task offered',
   start: 'Task started',
   expired: 'Assignment expired',
@@ -536,9 +538,10 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
             {r.tags && <small>{r.tags.join(' · ')}</small>}
             {r.probed > 0 && (
               <small>
-                {msg('Last capability report')} · {when(r.probed)}
+                {msg('Last machine check')} · {when(r.probed)}
               </small>
             )}
+            {r.probe && <Findings probe={r.probe} harness={r.harness} />}
             {!r.capacity && (
               <small>
                 {msg('Machine limits')} · {msg('Unknown|capacity')}
@@ -573,7 +576,7 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
                     : r.busy
                       ? title('busy')
                       : r.online
-                        ? title('ready')
+                        ? title(r.proven ? 'ready' : r.probe ? 'unproven' : 'probing')
                         : title('offline')}
               </small>
             )}
@@ -653,7 +656,7 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
         <div className="stack">
           <p>
             {msg(
-              'Run from the repository on the machine that will do the work. Use a separate terminal for each runner. Leave it running.',
+              'Invite the runner first. Then run this from the repository on the machine that will do the work, and paste the invitation at the hidden prompt. Use a separate terminal for each runner. Leave it running.',
             )}
           </p>
           <select
@@ -695,9 +698,6 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
             <small>
               {msg(
                 'Install the official CLI and sign in directly on that machine. The studio never asks for its key.',
-              )}{' '}
-              {msg(
-                'Set BAAG_RUNNER_INSTRUCTIONS on this machine for optional coding instructions. The owner and coding provider can read them. Never include secrets.',
               )}
             </small>
           ) : (
@@ -748,19 +748,20 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
           {valid ? (
             <Command
               value={
+                'read -rs BAAG_RUNNER_TOKEN\n' +
                 (own
                   ? 'BAAG_RUNNER_COMMAND=/opt/' + kind + ' '
                   : repository && kind !== 'browser'
                     ? 'BAAG_REPOSITORY="$HOME/baag-repository.json" '
                     : '') +
                 (resources.length ? 'BAAG_RUNNER_RESOURCES=' + resources.join(',') + ' ' : '') +
-                'npm run runner -- ' +
+                'BAAG_RUNNER_TOKEN="$BAAG_RUNNER_TOKEN" npm run runner -- ' +
                 kind +
                 " '" +
                 location.origin +
                 '/?project=' +
                 project +
-                "'"
+                "'\nunset BAAG_RUNNER_TOKEN"
               }
             />
           ) : (
@@ -774,6 +775,45 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
         </div>
       </details>
     </section>
+  )
+}
+const parts = {
+  compatibility: 'Client version',
+  tools: 'Tools',
+  isolation: 'Isolation',
+  cleanup: 'Cleanup',
+  resources: 'Resource limits',
+} as const
+type Machine = Status['runners'][number]
+function Findings({ probe, harness }: { probe: NonNullable<Machine['probe']>; harness: Harness }) {
+  const list = (result: 'verified' | 'failed') =>
+    (Object.keys(parts) as (keyof typeof parts)[])
+      .filter((k) => probe[k] === result)
+      .map((k) => msg(parts[k]))
+      .join(', ')
+  return (
+    <>
+      {list('verified') && (
+        <small>
+          {msg('Verified')} · {list('verified')}
+        </small>
+      )}
+      {list('failed') && (
+        <small>
+          {msg('Failed, so this machine gets no work')} · {list('failed')}
+        </small>
+      )}
+      {probe.isolation === 'unknown' && harness !== 'browser' && harness !== 'local' && (
+        <small>
+          {msg(
+            'Isolation not verified: the client runs with the rights of its account, outside a container.',
+          )}
+        </small>
+      )}
+      {probe.resources === 'unknown' && (
+        <small>{msg('Resource limits not verified: the system reports none.')}</small>
+      )}
+    </>
   )
 }
 function Uncovered({ p, plan }: { p: Workspace['p']; plan: NonNullable<Status['plan']> }) {

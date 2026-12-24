@@ -60,7 +60,7 @@ Traefik lets one address send these paths 20 requests a second, with bursts of 1
 
 ## Connect a runner at home
 
-Copy the project URL from **Connections → Runners** and follow [runner setup](delivery/local.md#pair-a-machine) on your computer. A certificate from a public authority needs no extra settings. While the studio restarts, a paired runner waits and continues by itself.
+Invite the runner under **Connections → Runners**, copy the project URL and follow [runner setup](delivery/local.md#pair-a-machine) on your computer. A certificate from a public authority needs no extra settings. While the studio restarts, a paired runner waits and continues by itself.
 
 ## Back up
 
@@ -96,11 +96,11 @@ unset baag_password
 kubectl -n baag delete pod maintenance
 ```
 
-5. Remove the `replicas` line and apply again. Pair the runners anew and revoke the old ones. Create new MCP tokens.
+5. Remove the `replicas` line and apply again. Invite and pair the runners anew and revoke the old ones. Create new MCP tokens.
 
 ## Upgrade
 
-Back up first. Change `newTag` and run `kubectl apply -k deploy/k3s`. The studio stops for a few seconds, because two of them cannot share one database. Update the runners to the same revision. To go back, restore the copy with the previous image. Never start an older image on newer data.
+Back up first. Change `newTag` and run `kubectl apply -k deploy/k3s`. The studio stops for a few seconds, because two of them cannot share one database. Update the runners to the same revision. They keep their pairing and check their machine before new work. To go back, restore the copy with the previous image. Never start an older image on newer data.
 
 ## If it does not start
 

@@ -1,4 +1,4 @@
-import type { AgentRef, TaskReport, InstalledSkill } from './protocol.ts'
+import type { AgentRef, ProbeReport, TaskReport, InstalledSkill } from './protocol.ts'
 import type { Manifest, Scope } from './repository.ts'
 import { uid, ensure } from '../graph.ts'
 import type { Plan, Task } from './plan.ts'
@@ -45,6 +45,7 @@ export type Runner = Profile & {
   session: string
   seen: number
   probed: number
+  probe?: ProbeReport
   used: number
 }
 export type Lease = {
@@ -113,8 +114,30 @@ export const required = (t: Task, engine: Engine): Harness =>
   t.phase === 'verify' ? verifierOf(engine) : engine
 export const alive = (runner: Runner, now: number) =>
   runner.seen > 0 && runner.seen <= now && now < runner.seen + offlineMs
+// A client that runs with the rights of its operator cannot prove its isolation
+// from the rest of the machine. The owner sees that. Everything else must hold.
+export function proven({ harness, probe }: Pick<Runner, 'harness' | 'probe'>) {
+  return (
+    !!probe &&
+    probe.compatibility === 'verified' &&
+    probe.tools === 'verified' &&
+    probe.cleanup === 'verified' &&
+    probe.resources !== 'failed' &&
+    (probe.isolation === 'verified' ||
+      (probe.isolation === 'unknown' && harness !== 'browser' && harness !== 'local'))
+  )
+}
+export function probeDue(runner: Runner, now: number) {
+  const again = proven(runner) ? 6 * 60 * 60 * 1000 : 5 * 60 * 1000
+  return runner.phase === 'ready' && (!runner.probe || now >= runner.probed + again)
+}
 export function accepting(runner: Runner, now: number) {
-  return runner.phase === 'ready' && alive(runner, now) && now < runner.probed + 86400000
+  return (
+    runner.phase === 'ready' &&
+    alive(runner, now) &&
+    proven(runner) &&
+    now < runner.probed + 24 * 60 * 60 * 1000
+  )
 }
 export function isOccupied(r: Profile, busy: Set<string>) {
   return busy.has(r.machine) || !!r.resources?.some((name) => busy.has('@' + name))

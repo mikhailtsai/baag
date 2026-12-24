@@ -16,6 +16,7 @@ import { signer, type identity } from '../src/runner/client.ts'
 import { example } from '../src/runner/site.ts'
 import { hash, Store } from '../src/store.ts'
 import { apply, publish, ref, type Agent } from '../src/workflow.ts'
+import { polling } from './enroll.ts'
 
 // The released 0.3.0 code wrote these databases (commit 90d478a). Each one stops
 // at another step of a project that ended at verification, on the studio's own
@@ -82,7 +83,7 @@ for (const s of saved)
       const { app: _, ...current } = profile as Profile & { app?: true }
       const sign = signer(origin, s.pid, cred)
       const send = (c: Command) => receive(db, origin, sign(c, now), now)
-      const poll = () => send({ op: 'poll', profile: current })
+      const poll = polling(send, current)
       poll()
       return {
         id,

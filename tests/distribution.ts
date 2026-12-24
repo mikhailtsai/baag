@@ -82,12 +82,16 @@ const call = async (name: string, args: Record<string, unknown> = {}) => {
   assert.ok(!r.isError, name)
   return JSON.parse((r.content as { text: string }[])[0].text)
 }
-function runner(harness: 'local' | 'browser', project: string) {
-  const worker = spawn(process.execPath, ['src/runner/client.ts', harness, project, harness], {
-    cwd,
-    env: { ...env, BAAG_RUNNER_DIR: temp },
-    stdio: 'pipe',
-  })
+function runner(harness: 'local' | 'browser', project: string, invitation: string) {
+  const worker = spawn(
+    process.execPath,
+    ['src/runner/client.ts', harness, project, harness + '-worker'],
+    {
+      cwd,
+      env: { ...env, BAAG_RUNNER_DIR: temp, BAAG_RUNNER_TOKEN: invitation },
+      stdio: 'pipe',
+    },
+  )
   let code = ''
   const closed = once(worker, 'close')
   worker.stdout.on('data', (data) => {
@@ -157,23 +161,41 @@ try {
   assert.equal((await call('review', { candidate: rc.id })).issues.total, 0)
   console.log('OK: first owner, virtual passkey, blank project, real MCP draft and candidate')
   const url = address + '/?project=' + v.id
-  workers.push(runner('local', url), runner('browser', url))
-  await until(async () => workers.every((w) => !!w.code()))
   await page.goto(url + '&view=delivery')
   const dialog = page.locator('dialog')
   const confirm = async (label: string) => {
     await dialog.getByRole('button', { name: label, exact: true }).click()
     await dialog.waitFor({ state: 'hidden' })
   }
-  for (const w of workers) {
+  for (const harness of ['local', 'browser'] as const) {
+    await page.getByLabel('Runner key').fill(harness + '-worker')
+    await page.getByLabel('Tags (comma separated)').fill(harness)
+    await btn('Invite runner').click()
+    await confirm('Invite runner')
+    const invitation = await page.locator('.teamSecret code').first().innerText()
+    const w = runner(harness, url, invitation)
+    workers.push(w)
+    await until(async () => !!w.code())
+    await btn('Hide invitation').click()
+    await btn('Refresh').click()
     await page
       .locator('.worker')
-      .filter({ hasText: w.harness })
+      .filter({ hasText: harness + '-worker' })
       .getByRole('button', { name: 'Connect runner' })
       .first()
       .click()
     await dialog.getByLabel('Pairing code').fill(w.code())
     await confirm('Connect runner')
+    await btn('Create agent').click()
+    const editor = page.locator('.editAgent')
+    await editor.getByLabel('Agent key').fill(harness)
+    await editor.getByLabel('Display name').fill(harness)
+    await editor.getByLabel('Runner client').selectOption(harness)
+    await editor.getByLabel('Required tags').fill(harness)
+    await editor.getByLabel(harness + '-worker', { exact: false }).check()
+    await btn('Save agent version').click()
+    await confirm('Save agent version')
+    await editor.waitFor({ state: 'hidden' })
   }
   await until(async () =>
     Object.values((await call('delivery')).automation.roles).every((r) => r === 'ready'),
@@ -183,6 +205,7 @@ try {
   await panel.getByText('Set up work on release').click()
   for (const label of ['Build runner', 'Test runner'])
     await panel.getByLabel(label).selectOption({ index: 1 })
+  for (const agent of [/local · v1/, /browser · v1/]) await panel.getByLabel(agent).check()
   await btn('Enable automatic work').click()
   await confirm('Enable automatic work')
   const policy = (await call('versions')).delivery

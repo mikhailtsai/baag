@@ -11,7 +11,7 @@ For unattended operation, configure [background runners on Linux](delivery/servi
 ## Set up before the first release
 
 1. [Start the studio](self-hosted.md), create a project, register the owner’s passkey and invite editors or viewers. Configure optional studio models under **Connections → Models**. Coding clients use their own accounts on their own machines. Their charges are independent of the studio’s model limits.
-2. Under **Connections → Runners**, copy the project URL. On each trusted machine use the same [unpacked release](install.md#try-unattended-work-on-one-machine) or run `npm ci` in a matching source checkout. Pair each [runner](delivery/local.md#pair-a-machine) by checking its profile, fingerprint and code.
+2. Under **Connections → Runners**, copy the project URL and invite each runner. On each trusted machine use the same [unpacked release](install.md#try-unattended-work-on-one-machine) or run `npm ci` in a matching source checkout. Pair each [runner](delivery/local.md#pair-a-machine) by checking its profile, fingerprint and code. Then [create its agent](delivery/agents.md#define-the-agents).
 3. In **Automatic work → Set up work on release**, choose who builds and who verifies. Add compatible backups and coding instructions if needed. Check the source scope, recipients and provider costs. Confirm as the owner. Existing releases stay untouched.
 4. Write the specification in the UI or via MCP. Add 1–500 executable outcomes, such as the examples in **Forma Studio**. A change in the settings invalidates an outstanding signature request. Open **Implementation** to see the release, stage, missing roles and errors.
 
@@ -21,7 +21,7 @@ For unattended operation, configure [background runners on Linux](delivery/servi
 | `local`, the model-free renderer of the examples, for a rehearsal | `browser` | A demonstration page |
 | `agent`: [your own program or image](own-agent.md) with your tools, repository and keys | `checker`: your own program, connected separately | A reference such as a commit or an image, with a verdict for every example |
 
-Optional `BAAG_RUNNER_INSTRUCTIONS` contains plain text for Pi or Claude Code, up to 2,000 characters. Set it before pairing. The owner and the coding provider can read it. A changed profile requires a new pairing. Never put secrets into instructions, examples or build inputs. Use `BAAG_RUNNER_RESOURCES` to name exclusive shared resources. The operator must represent shared hardware consistently across projects.
+Write optional coding instructions on the [agent](delivery/agents.md#define-the-agents). The coding provider can read them. A runner that was paired earlier with `BAAG_RUNNER_INSTRUCTIONS` keeps them. Start it with the same value. Never put secrets into instructions, examples or build inputs. Use `BAAG_RUNNER_RESOURCES` to name exclusive shared resources. The operator must represent shared hardware consistently across projects.
 
 ## What happens after approval
 

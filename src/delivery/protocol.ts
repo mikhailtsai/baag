@@ -182,6 +182,19 @@ export const taskReport = z
   })
   .strict()
 export type TaskReport = z.infer<typeof taskReport>
+// What the runner found out about its own machine, without project data. A part
+// that it could not verify is unknown and never counts as a capability.
+const outcome = z.enum(['verified', 'failed', 'unknown'])
+export const probeReport = z
+  .object({
+    compatibility: outcome,
+    tools: outcome,
+    isolation: outcome,
+    cleanup: outcome,
+    resources: outcome,
+  })
+  .strict()
+export type ProbeReport = z.infer<typeof probeReport>
 export const command = z.discriminatedUnion('op', [
   z
     .object({
@@ -193,6 +206,7 @@ export const command = z.discriminatedUnion('op', [
     })
     .strict(),
   z.object({ op: z.literal('poll'), profile }).strict(),
+  z.object({ op: z.literal('probe'), profile, report: probeReport }).strict(),
   z.object({ op: z.literal('start'), lease: id }).strict(),
   z.object({ op: z.literal('renew'), lease: id }).strict(),
   z

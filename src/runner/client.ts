@@ -10,9 +10,16 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { id, uid } from '../graph.ts'
 import { hash } from '../store.ts'
 import { protocol } from '../delivery/plan.ts'
-import { builtReference, bytes, profile, type Command, type Reply } from '../delivery/protocol.ts'
+import {
+  builtReference,
+  bytes,
+  profile,
+  type Command,
+  type ProbeReport,
+  type Reply,
+} from '../delivery/protocol.ts'
 import type { Profile } from '../delivery/dispatch.ts'
-import { prepareAttempt, probe } from './harness.ts'
+import { examine, prepareAttempt, probe } from './harness.ts'
 import { pathToFileURL } from 'node:url'
 
 export function identity() {
@@ -237,6 +244,11 @@ export async function limits(root = '/sys/fs/cgroup') {
   }
   return Object.keys(value).length ? value : undefined
 }
+const described = (report: ProbeReport) =>
+  'Machine check. ' +
+  Object.entries(report)
+    .map(([part, result]) => part + ': ' + result)
+    .join(', ')
 export function invitationParts(value: string) {
   const parts = /^([a-z][a-z0-9_-]{0,62})\.([0-9a-f]{64})$/.exec(value.trim())
   if (!parts) throw Error('Invalid invitation format')
@@ -245,7 +257,9 @@ export function invitationParts(value: string) {
 export async function main(args: string[], signal: AbortSignal) {
   const harness = profile.shape.harness.parse(args[0])
   if (args[1] === '--check') {
-    console.log(harness, await probe(harness))
+    const version = await probe(harness)
+    console.log(harness, version)
+    console.log(described(await examine(harness, version, !!(await limits()))))
     return
   }
   const url = new URL(args[1])
@@ -329,20 +343,22 @@ export async function main(args: string[], signal: AbortSignal) {
   if (repository)
     console.log('Repository', repository.name, repository.base, repository.files.length, 'files')
   if (request?.status === 'pending') console.log('Pairing code', credentials.code)
-  let checked = Date.now()
   let last = ''
   let waiting = ''
   while (!signal.aborted) {
     try {
-      if (Date.now() - checked >= 6 * 60 * 60 * 1000) {
-        if ((await probe(harness)) !== worker.version) throw new HttpFailure(412, true)
-        checked = Date.now()
-      }
       const reply = await send({ op: 'poll', profile: worker })
       if (pairedOnly && reply.status === 'pending') throw new PairingRequired()
       if (last !== reply.status || waiting) console.log(reply.status)
       last = reply.status
       waiting = ''
+      if (reply.status === 'probe') {
+        const report = await examine(harness, worker.version, !!capacity)
+        console.log(described(report))
+        await send({ op: 'probe', profile: worker, report })
+        if (report.compatibility === 'failed') throw new HttpFailure(412, true)
+        continue
+      }
       if (reply.status === 'offer' && reply.lease && !signal.aborted)
         await work(send, worker, reply.lease, signal)
       else await wait(reply.status === 'pending' ? 2500 : 4500, undefined, { signal })
@@ -380,7 +396,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
             : e.status === 410
               ? 'Pairing expired. Run the same command again.'
               : e.status === 403
-                ? 'Access denied. Check the invitation, project or revoked runner identity.'
+                ? 'Access denied. A new runner needs an unused invitation. Check it, the project and the runner identity.'
                 : e.status === 409
                   ? 'Active session or changed profile. Check the existing process before restarting.'
                   : e.message

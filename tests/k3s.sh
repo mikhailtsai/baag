@@ -83,15 +83,41 @@ expect '401 ' "https://$host/mcp/"
 expect '400 1' "${json[@]}" -d '{}' "https://$host/api/runner"
 expect '401 1' "${json[@]}" -d '{}' "https://$host/mcp"
 expect '200 1' -u me:sso "${json[@]}" -d '{"name":"owner","password":"synthetic-password"}' "https://$host/api/login"
-# Several runners at once pass. A flood is cut off before the studio, and the paths recover.
+# Another spelling of an open path is a page for people, not a way around the limit.
+for path in api/runner/ API/runner api/Runner api/runner/x MCP Mcp mcp/x; do
+  expect '401 ' "${json[@]}" -d '{}' "https://$host/$path"
+  # Without that sign-in the studio itself does not take it for a machine path either.
+  got=$(web -u me:sso "${json[@]}" -d '{}' "https://$host/$path")
+  case "$got" in '404 1' | '405 1') ;; *) echo "Answered '$got' at /$path" >&2; exit 1 ;; esac
+done
+# The limit in the manifest: a burst of 100, then 20 a second, for both paths together.
 burst() {
-  web -Z --parallel-max 50 -w '%{http_code}\n' "${json[@]}" -d '{}' "https://$host/api/runner?n=[1-$1]" | sort | uniq -c
+  web -Z --parallel-max 50 -w '%{http_code}\n' "${json[@]}" -d '{}' "https://$host/$1?n=[1-$2]" | sort | uniq -c
 }
-sleep 6
-calm=$(burst 60)
-[ "$calm" = "$(printf '%7d 400' 60)" ] || { echo "Limited normal work: $calm" >&2; exit 1; }
-flood=$(burst 600)
-grep -q ' 429$' <<< "$flood" || { echo "No limit: $flood" >&2; exit 1; }
+passed() { awk -v code="$1" '$2 == code { print $1 }' <<< "$2"; }
+for try in 'api/runner 400' 'mcp 401'; do
+  read -r path answer <<< "$try"
+  sleep 6
+  calm=$(burst "$path" 95)
+  [ "$(passed "$answer" "$calm")" = 95 ] || { echo "Limited normal work at /$path: $calm" >&2; exit 1; }
+  sleep 6
+  started=$(date +%s%N)
+  flood=$(burst "$path" 600)
+  spent=$((($(date +%s%N) - started) / 1000000))
+  through=$(passed "$answer" "$flood")
+  # Requests that came while the flood ran may add 20 a second. The rest is a margin for timing.
+  most=$((100 + 20 * spent / 1000 + 15))
+  [ "$through" -ge 95 ] && [ "$through" -le "$most" ] && [ "$(passed 429 "$flood")" = $((600 - through)) ] ||
+    { echo "Wrong limit at /$path in $spent ms: $flood" >&2; exit 1; }
+  # The paths share one allowance, and it comes back at 20 a second.
+  other=$([ "$path" = mcp ] && echo api/runner || echo mcp)
+  shared=$(burst "$other" 60)
+  [ -n "$(passed 429 "$shared")" ] || { echo "No shared limit at /$other: $shared" >&2; exit 1; }
+  sleep 2
+  back=$(burst "$path" 100)
+  got=$(passed "$answer" "$back")
+  [ "$got" -ge 30 ] && [ "$got" -le 75 ] || { echo "Wrong refill at /$path: $back" >&2; exit 1; }
+done
 until_ok expect '400 1' "${json[@]}" -d '{}' "https://$host/api/runner"
 
 k -n baag exec -i deploy/studio -c studio -- sh scripts/volume.sh backup > "$work/copy.tgz"

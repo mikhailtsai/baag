@@ -15,6 +15,7 @@ import { identity, pairing, signer } from '../src/runner/client.ts'
 import { example } from '../src/runner/site.ts'
 import type { Profile } from '../src/delivery/dispatch.ts'
 import type { AutomationSettings, Command, Control } from '../src/delivery/protocol.ts'
+import { invite, polling, uninvited } from './enroll.ts'
 
 function setup(file = ':memory:') {
   let db = new Store(file),
@@ -29,19 +30,21 @@ function setup(file = ':memory:') {
   const act = (cmd: Control) => db.tx(() => control(db, p, a, cmd, now))
   const state = () => db.tx(() => status(db, p, true, now))
   const tick = (ms = 1) => maintainAutomation(db, (now += ms))
+  let count = 0
   const worker = (kind: Profile['harness']) => {
     const cred = identity(),
       sign = signer(origin, pid, cred)
     const profile = {
       machine: uid(),
       harness: kind,
-      name: kind,
+      name: kind + '-' + ++count,
       version: '1',
     }
     const send = (cmd: Command) => receive(db, origin, sign(cmd, now), now)
     const id = hash(cred.key),
-      poll = () => send({ op: 'poll', profile })
-    send(pairing(cred, profile))
+      poll = polling(send, profile)
+    send(pairing(cred, profile, invite(act, profile.name)))
+    uninvited(db, pid, id)
     act({ op: 'admit', runner: id, code: cred.code })
     poll()
     const start = () => {
@@ -326,7 +329,7 @@ test('a single-use invitation binds one key, expires, and confers no authority t
     }
     const post = (msg: Command) => receive(f.db, origin, send(msg, f.time()), f.time())
     post(pairing(client, profile, secret))
-    return { id: hash(client.key), code: client.code, post, poll: () => post({ op: 'poll', profile }) }
+    return { id: hash(client.key), code: client.code, post, poll: polling(post, profile) }
   }
   f.act(invite)
   assert.throws(() => f.act(invite))

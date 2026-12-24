@@ -32,6 +32,7 @@ import {
   isOccupied,
   fail,
   blockers,
+  proven,
   required,
   type Run,
   type Runner,
@@ -310,6 +311,7 @@ export function control(store: Store, p: Project, a: Agent, op: Control, now: nu
       r.phase = 'ready'
       r.seen = 0
       r.probed = 0
+      delete r.probe
     } else if (op.op === 'clear') {
       const slot = store.get<Slot>('SELECT * FROM runner_slots WHERE project=? AND runner=?', p.id, r.id)
       ensure(
@@ -437,6 +439,8 @@ export function status(store: Store, p: Project, owner: boolean, now: number) {
             installed: r.installed,
             capacity: r.capacity,
             probed: r.probed,
+            probe: r.probe,
+            proven: proven(r),
             model: r.model,
             minutes: r.minutes,
             guidance: r.guidance,

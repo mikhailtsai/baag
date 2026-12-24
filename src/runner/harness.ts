@@ -11,8 +11,15 @@ import { randomUUID } from 'node:crypto'
 import { example, prompt } from './site.ts'
 import type { Harness } from '../delivery/harness.ts'
 import type { Failure, Finding } from '../delivery/dispatch.ts'
-import { builtReference, outputLimit, verdict, type Input } from '../delivery/protocol.ts'
+import {
+  builtReference,
+  outputLimit,
+  verdict,
+  type Input,
+  type ProbeReport,
+} from '../delivery/protocol.ts'
 import { hash } from '../store.ts'
+import { setTimeout as wait } from 'node:timers/promises'
 
 export const browserImage = 'baag-verifier:local'
 type Tool = 'pi' | 'claude' | 'docker' | 'own'
@@ -107,7 +114,14 @@ async function environment(tool: Tool, cwd: string) {
   return env
 }
 // Do not interpolate task text into arguments, paths, logs or commands.
-async function execute(tool: Tool, args: string[], cwd: string, stdin: string, signal: AbortSignal) {
+async function execute(
+  tool: Tool,
+  args: string[],
+  cwd: string,
+  stdin: string,
+  signal: AbortSignal,
+  started?: (pid: number) => void,
+) {
   signal.throwIfAborted()
   const env = await environment(tool, cwd)
   const program = tool === 'own' ? await ownProgram() : tool
@@ -120,6 +134,7 @@ async function execute(tool: Tool, args: string[], cwd: string, stdin: string, s
       stdio: ['pipe', 'pipe', 'ignore'],
       detached: process.platform !== 'win32',
     })
+    if (child.pid) started?.(child.pid)
     let stdout = '',
       overflow = false
     function stop() {
@@ -176,58 +191,164 @@ export function sandbox(name: string, image = browserImage) {
 export async function probe(harness: Harness) {
   const cwd = await mkdtemp(join(tmpdir(), 'baag-probe-'))
   try {
-    if (harness === 'agent' || harness === 'checker') {
-      const version = await execute('own', ['--version'], cwd, '', AbortSignal.timeout(30000))
-      const line = version.split('\n')[0].trim().slice(0, 90)
-      if (!line) throw Error('The program must answer --version')
-      return line
-    }
-    if (harness !== 'browser' && process.env.BAAG_REPOSITORY) {
-      const { source } = readRepository()
-      if (source.adapter) {
-        const active = await execute(
-          'docker',
-          ['image', 'inspect', source.adapter, '--format', '{{.Id}}'],
-          cwd,
-          '',
-          AbortSignal.timeout(15000),
-        )
-        if (active !== source.adapter) throw Error('Build adapter unavailable')
-      }
-    }
-    if (harness === 'local') return 'BAAG 1'
-    const signal = AbortSignal.timeout(30000)
-    if (harness === 'browser') {
-      const image = await execute(
-        'docker',
-        ['image', 'inspect', browserImage, '--format', '{{.Id}}'],
-        cwd,
-        '',
-        signal,
-      )
-      if (!image.startsWith('sha256:')) throw Error('Missing verifier image')
-      const checks = [
-        { item: 'a', title: 'Demo', label: 'Click', expected: 'Done', source: 'a', key: 'case-1' },
-      ]
-      const html = example({ phase: 'build', name: 'Probe', lang: 'en', checks, briefs: [], removed: [] })
-      const result = await execute(
-        'docker',
-        sandbox('baag-probe-' + randomUUID(), image),
-        cwd,
-        JSON.stringify({ phase: 'verify', checks, html }),
-        signal,
-      )
-      if (JSON.parse(result).checks?.[0]?.observed !== 'Done') throw Error('Browser probe failed')
-      return image
-    }
-    const version = await execute(harness, ['--version'], cwd, '', signal)
-    const help = await execute(harness, ['--help'], cwd, '', signal)
-    if (!version || argumentsFor(harness).some((flag) => flag.startsWith('--') && !help.includes(flag)))
-      throw Error('Unsupported harness flags')
-    return version.split('\n')[0].slice(0, 90)
+    return await identify(harness, cwd, 'baag-probe-' + randomUUID())
   } finally {
     await rm(cwd, { recursive: true, force: true })
   }
+}
+async function identify(
+  harness: Harness,
+  cwd: string,
+  container: string,
+  started?: (pid: number) => void,
+) {
+  if (harness === 'agent' || harness === 'checker') {
+    const version = await execute('own', ['--version'], cwd, '', AbortSignal.timeout(30000), started)
+    const line = version.split('\n')[0].trim().slice(0, 90)
+    if (!line) throw Error('The program must answer --version')
+    return line
+  }
+  if (harness !== 'browser' && process.env.BAAG_REPOSITORY) {
+    const { source } = readRepository()
+    if (source.adapter) {
+      const active = await execute(
+        'docker',
+        ['image', 'inspect', source.adapter, '--format', '{{.Id}}'],
+        cwd,
+        '',
+        AbortSignal.timeout(15000),
+      )
+      if (active !== source.adapter) throw Error('Build adapter unavailable')
+    }
+  }
+  if (harness === 'local') return 'BAAG 1'
+  const signal = AbortSignal.timeout(30000)
+  if (harness === 'browser') {
+    const image = await execute(
+      'docker',
+      ['image', 'inspect', browserImage, '--format', '{{.Id}}'],
+      cwd,
+      '',
+      signal,
+    )
+    if (!image.startsWith('sha256:')) throw Error('Missing verifier image')
+    const checks = [
+      { item: 'a', title: 'Demo', label: 'Click', expected: 'Done', source: 'a', key: 'case-1' },
+    ]
+    const html = example({ phase: 'build', name: 'Probe', lang: 'en', checks, briefs: [], removed: [] })
+    const result = await execute(
+      'docker',
+      sandbox(container, image),
+      cwd,
+      JSON.stringify({ phase: 'verify', checks, html }),
+      signal,
+    )
+    if (JSON.parse(result).checks?.[0]?.observed !== 'Done') throw Error('Browser probe failed')
+    return image
+  }
+  const version = await execute(harness, ['--version'], cwd, '', signal, started)
+  const help = await execute(harness, ['--help'], cwd, '', signal, started)
+  if (!version || argumentsFor(harness).some((flag) => flag.startsWith('--') && !help.includes(flag)))
+    throw Error('Unsupported harness flags')
+  return version.split('\n')[0].slice(0, 90)
+}
+// Ask Docker for the limits it really gave a container with the arguments of an attempt.
+async function inspectSandbox(container: string, image: string, cwd: string) {
+  const signal = AbortSignal.timeout(20000)
+  await execute('docker', ['create', ...sandbox(container, image).slice(1)], cwd, '', signal)
+  const [{ HostConfig: host, Config: config, Mounts: mounts }] = JSON.parse(
+    await execute('docker', ['container', 'inspect', container], cwd, '', signal),
+  )
+  return {
+    isolation:
+      host.NetworkMode === 'none' &&
+      host.ReadonlyRootfs === true &&
+      host.Privileged === false &&
+      host.CapDrop?.includes('ALL') === true &&
+      host.SecurityOpt?.some((s: string) => s.startsWith('no-new-privileges')) === true &&
+      config.User === 'node' &&
+      !mounts?.length,
+    resources: host.Memory > 0 && host.NanoCpus > 0 && host.PidsLimit > 0,
+  }
+}
+async function removeContainers(container: string, cwd: string) {
+  const signal = AbortSignal.timeout(12000)
+  const list = ['ps', '-aq', '--filter', 'name=^/' + container]
+  const left = await execute('docker', list, cwd, '', signal)
+  if (left) await execute('docker', ['rm', '-f', ...left.split(/\s+/)], cwd, '', signal)
+  return !(await execute('docker', list, cwd, '', signal))
+}
+// A program that ended may leave others behind in its process group.
+async function endedGroup(pid: number) {
+  if (process.platform === 'win32') return true
+  for (let i = 0; i < 20; i++) {
+    try {
+      process.kill(-pid, 0)
+    } catch (e) {
+      return (e as NodeJS.ErrnoException).code === 'ESRCH'
+    }
+    await wait(100)
+  }
+  process.kill(-pid, 'SIGKILL')
+  return false
+}
+const exists = (path: string) =>
+  lstat(path).then(
+    () => true,
+    () => false,
+  )
+// Check this machine before it gets work. Everything here is synthetic: the
+// report has no project data, and a part without evidence stays unknown.
+export async function examine(harness: Harness, version: string, limited: boolean): Promise<ProbeReport> {
+  const cwd = await mkdtemp(join(tmpdir(), 'baag-probe-'))
+  const container = 'baag-probe-' + randomUUID()
+  const groups: number[] = []
+  const report: ProbeReport = {
+    compatibility: 'unknown',
+    tools: 'failed',
+    isolation: 'unknown',
+    cleanup: 'failed',
+    resources: limited ? 'verified' : 'unknown',
+  }
+  const image =
+    harness === 'browser'
+      ? version
+      : harness !== 'agent' && harness !== 'checker' && process.env.BAAG_REPOSITORY
+        ? readRepository().source.adapter
+        : undefined
+  try {
+    try {
+      const found = await identify(harness, cwd, container, (pid) => groups.push(pid))
+      report.tools = 'verified'
+      report.compatibility = found === version ? 'verified' : 'failed'
+      // The example builder starts no other program. Any other client shares the
+      // machine with its operator unless the runner itself is in a container.
+      const contained =
+        harness === 'local' ||
+        !!process.env.KUBERNETES_SERVICE_HOST ||
+        (await exists('/.dockerenv')) ||
+        (await exists('/run/.containerenv'))
+      if (contained) report.isolation = 'verified'
+      if (image) {
+        const box = await inspectSandbox(container + '-limits', image, cwd)
+        if (!box.isolation) report.isolation = 'failed'
+        else if (harness === 'browser') report.isolation = 'verified'
+        report.resources = box.resources ? 'verified' : 'failed'
+      }
+    } catch {
+      // The parts that were not reached keep their value.
+      if (image && report.tools === 'verified') report.isolation = 'failed'
+    }
+    const gone = image ? await removeContainers(container, cwd) : true
+    const ended = (await Promise.all(groups.map(endedGroup))).every(Boolean)
+    await rm(cwd, { recursive: true, force: true })
+    if (gone && ended && !(await exists(cwd))) report.cleanup = 'verified'
+  } catch {
+    report.cleanup = 'failed'
+  } finally {
+    await rm(cwd, { recursive: true, force: true })
+  }
+  return report
 }
 function toolSecretIn(value: string) {
   return [process.env.ANTHROPIC_API_KEY, process.env.BAAG_BLOCKED_OUTPUT].some(

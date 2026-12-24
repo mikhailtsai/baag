@@ -11,6 +11,8 @@ import { initialize } from '../src/workflow.ts'
 import { uid } from '../src/graph.ts'
 import { studio } from '../src/studio.ts'
 import { fixture } from './fixture.ts'
+import { invite } from './enroll.ts'
+import type { Control } from '../src/delivery/protocol.ts'
 
 test('paired-only services reuse an admitted identity and stop without pairing on a new profile, pending request or revocation', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'baag-daemon-'))
@@ -35,6 +37,8 @@ test('paired-only services reuse an admitted identity and stop without pairing o
     f.close()
     rmSync(dir, { recursive: true, force: true })
   })
+  const act = (cmd: Control) => f.store.tx(() => control(f.store, p, owner, cmd, Date.now()))
+  const token = 'builder.' + invite(act, 'builder')
   const run = (name = 'builder', mode: 'interactive' | 'paired' | 'manager' = 'paired') => {
     const managed = mode === 'manager'
     const settings = join(dir, 'profile')
@@ -85,7 +89,9 @@ test('paired-only services reuse an admitted identity and stop without pairing o
           : {
               PATH: process.env.PATH,
               BAAG_RUNNER_DIR: dir,
-              ...(mode === 'interactive' ? {} : { BAAG_RUNNER_PAIRED_ONLY: '1' }),
+              ...(mode === 'interactive'
+                ? { BAAG_RUNNER_TOKEN: token }
+                : { BAAG_RUNNER_PAIRED_ONLY: '1' }),
             },
         stdio: 'pipe',
         timeout: 20000,
@@ -129,11 +135,13 @@ test('paired-only services reuse an admitted identity and stop without pairing o
   await denied('another-name')
   assert.deepEqual(readdirSync(dir), original)
   assert.equal(live().length, 1)
-  f.store.tx(() => control(f.store, p, owner, { op: 'admit', runner, code }, Date.now()))
+  act({ op: 'admit', runner, code })
   const resumed = run('builder', manager ? 'manager' : 'paired')
   await resumed.see(/\bidle\b/)
-  assert.ok(live().find((r) => r.id === runner)?.online)
-  f.store.tx(() => control(f.store, p, owner, { op: 'revoke', runner }, Date.now()))
+  assert.match(resumed.log(), /Machine check\. .*tools: verified/)
+  const shown = live().find((r) => r.id === runner)
+  assert.ok(shown?.online && shown.proven)
+  act({ op: 'revoke', runner })
   assert.equal((await resumed.closed)[0], 77)
   started = false
   assert.ok(!resumed.log().includes(code))

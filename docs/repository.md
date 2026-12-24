@@ -25,7 +25,7 @@ Check the name, exact commit, file names and hashes. `null` marks a new path tha
 
 ## Authorize a build
 
-Copy the project's URL from **Connections → Runners**. In the same shell choose one builder. For example, after setting `PROJECT_URL` to the copied URL, run one of the following.
+Copy the project's URL from **Connections → Runners**. [Invite](delivery/local.md#pair-a-machine) the builder by its name and set the invitation as `BAAG_RUNNER_TOKEN` for the first start. In the same shell choose one builder. For example, after setting `PROJECT_URL` to the copied URL, run one of the following.
 
 ```sh
 npm run runner -- pi "$PROJECT_URL" lessons-pi

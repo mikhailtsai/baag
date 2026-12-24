@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
@@ -10,10 +10,11 @@ import { proof } from '../src/delivery/results.ts'
 import { receive } from '../src/delivery/worker-api.ts'
 import { uid } from '../src/graph.ts'
 import { identity, pairing, signer } from '../src/runner/client.ts'
-import { perform, probe } from '../src/runner/harness.ts'
+import { examine, perform, probe } from '../src/runner/harness.ts'
 import { hash, Store } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
 import { apply, initialize, publish, ref, type Agent } from '../src/workflow.ts'
+import { invite, polling, uninvited } from './enroll.ts'
 
 const origin = 'http://localhost:7410'
 const owner: Agent = { channel: 'web', role: 'owner', name: 'Owner', user: 'o' }
@@ -83,19 +84,21 @@ function studioWith() {
   let now = Date.now()
   const act = (cmd: Control) => store.tx(() => control(store, p, owner, cmd, now))
   const state = () => store.tx(() => status(store, p, true, now))
+  let count = 0
   function worker(harness: Harness, minutes?: number) {
     const key = identity()
     const sign = signer(origin, p.id, key)
     const profile = {
       machine: uid(),
-      name: harness,
+      name: harness + '-' + ++count,
       harness,
       version: 'team-agent 2.1',
       ...(minutes ? { minutes } : {}),
     }
     const send = (cmd: Command) => receive(store, origin, sign(cmd, now), now)
-    const poll = () => send({ op: 'poll', profile })
-    send(pairing(key, profile))
+    const poll = polling(send, profile)
+    send(pairing(key, profile, invite(act, profile.name)))
+    uninvited(store, p.id, hash(key.key))
     act({ op: 'admit', runner: hash(key.key), code: key.code })
     const take = () => {
       const { lease } = poll()
@@ -256,6 +259,33 @@ test('only the operator names the program, by an absolute path to an executable 
   process.env.BAAG_RUNNER_COMMAND = own.file
   chmodSync(own.file, 0o600)
   await assert.rejects(probe('checker'))
+})
+test('the check of an own program covers its version, its container and what it leaves behind', async (t) => {
+  const own = program(t)
+  const line = 'team-agent 2.1'
+  const inside = existsSync('/.dockerenv') || existsSync('/run/.containerenv')
+  const isolation = inside ? 'verified' : 'unknown'
+  const kubernetes = process.env.KUBERNETES_SERVICE_HOST
+  delete process.env.KUBERNETES_SERVICE_HOST
+  t.after(() => {
+    if (kubernetes) process.env.KUBERNETES_SERVICE_HOST = kubernetes
+    else delete process.env.KUBERNETES_SERVICE_HOST
+  })
+  const good = { compatibility: 'verified', tools: 'verified', isolation, cleanup: 'verified' }
+  assert.deepEqual(await examine('agent', line, true), { ...good, resources: 'verified' })
+  assert.deepEqual(await examine('checker', line, false), { ...good, resources: 'unknown' })
+  assert.equal((await examine('agent', 'team-agent 2.0', true)).compatibility, 'failed')
+  process.env.KUBERNETES_SERVICE_HOST = '10.0.0.1'
+  assert.equal((await examine('agent', line, true)).isolation, 'verified')
+  const source = readFileSync(own.file, 'utf8')
+  // A program that leaves a process running is stopped and gets no work.
+  writeFileSync(own.file, '#!/bin/sh\nsleep 60 >/dev/null 2>&1 &\necho "' + line + '"\n')
+  const messy = await examine('agent', line, true)
+  assert.equal(messy.tools, 'verified')
+  assert.equal(messy.cleanup, 'failed')
+  writeFileSync(own.file, '#!/bin/sh\nexit 3\n')
+  assert.equal((await examine('agent', line, true)).tools, 'failed')
+  writeFileSync(own.file, source)
 })
 test('an own agent gets the time its operator allows, a built-in client cannot ask for more', (t) => {
   program(t)

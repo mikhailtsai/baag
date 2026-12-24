@@ -3,6 +3,7 @@ import type { Browser } from 'playwright-core'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { fixture } from './fixture.ts'
+import { invite, polling, uninvited } from './enroll.ts'
 import { hash } from '../src/store.ts'
 import { uid } from '../src/graph.ts'
 import { studio } from '../src/studio.ts'
@@ -37,12 +38,13 @@ export async function ownEvidence(browser: Browser) {
       const key = identity()
       const send = connect(f.origin, id, key)
       const profile = { name: harness, machine: uid(), harness, version: '1' }
-      await send(pairing(key, profile))
+      await send(pairing(key, profile, invite(act, harness)))
+      uninvited(f.store, id, hash(key.key))
       act({ op: 'admit', runner: hash(key.key), code: key.code })
       return {
         id: hash(key.key),
         async finish(output: unknown) {
-          const { lease } = await send({ op: 'poll', profile })
+          const { lease } = await polling(send, profile)()
           assert.ok(lease)
           await send({ op: 'start', lease })
           await send({ op: 'finish', lease, clean: true, output })

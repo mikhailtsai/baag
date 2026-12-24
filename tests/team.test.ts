@@ -10,6 +10,7 @@ import { selections } from '../src/delivery/matching.ts'
 import { inventory, resolveSkills } from '../src/runner/skills.ts'
 import { limits, invitationParts } from '../src/runner/client.ts'
 import { prepareAttempt } from '../src/runner/harness.ts'
+import { healthy } from './enroll.ts'
 
 test('scope, priority, load and stable tie breaking determine the preview independently of heartbeat order', () => {
   const id = hash('worker')
@@ -98,6 +99,7 @@ test('unreported hardware stays unknown, token parsing is strict, stale attempts
     session: 's',
     seen: 1,
     probed: 1,
+    probe: healthy,
     used: 0,
   }
   offer(job, runner, 2)

@@ -21,6 +21,8 @@ import {
   offer,
   required,
   availability,
+  probeDue,
+  proven,
   offlineMs,
   type Runner,
   type Job,
@@ -173,7 +175,7 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
       return { status: 'pending', expires: worker.expires }
     }
     ensure(r && r.phase !== 'revoked', 'Access revoked', 403)
-    if (c.op === 'poll' || c.op === 'join') {
+    if (c.op === 'poll' || c.op === 'join' || c.op === 'probe') {
       const { name, machine, harness, version, model, resources, repository, guidance, minutes } = r
       const { capacity, ...advertised } = c.profile
       r.capacity = capacity
@@ -220,19 +222,29 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
         409,
       )
       r.session = session
+      // A restart can change the machine behind the same key.
+      r.probed = 0
+      delete r.probe
     }
     const p = store.read(pid)
     const run = reconcile(store, p, now)
     r.seen = now
-    if (c.op === 'poll') r.probed = now
+    if (c.op === 'probe') {
+      r.probe = c.report
+      r.probed = now
+      if (!proven(r)) log(store, pid, now, r.name, 'unproven', id)
+    }
     saveRunner(store, pid, r)
     if (c.op === 'clean') {
       store.run('DELETE FROM runner_slots WHERE runner=? AND lease=? AND expires<=?', r.id, c.lease, now)
       return { status: 'clean' }
     }
+    if (c.op === 'probe') return { status: 'idle' }
     const inspection = observe(store, p, r, c, now)
     if (inspection) return inspection
     if (c.op === 'poll') {
+      if (probeDue(r, now) && !store.get('SELECT lease FROM runner_slots WHERE runner=?', id))
+        return { status: 'probe' }
       if (!run || run.state !== 'running' || r.phase !== 'ready' || !run.assigned.includes(r.id))
         return { status: 'idle' }
       if (reviewPlan(p, run.plan, run.reviewedPlan).state !== 'checked') return { status: 'idle' }

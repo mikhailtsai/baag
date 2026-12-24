@@ -45,6 +45,7 @@ jobs:
         run: |
           npm run runner:browser
           npm run test:distribution -- "$KIT"
+          npm run test:enrollment
       - name: Check the private HTTPS installation
         run: |
           docker build -f "$KIT/Dockerfile.release" -t baag-private:release "$KIT"

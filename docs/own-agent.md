@@ -16,14 +16,19 @@ export BAAG_RUNNER_COMMAND=/srv/agents/team-agent
 npm run runner -- agent --check
 ```
 
-3. Copy the project URL from **Connections → Runners** and start both roles, each in its own terminal.
+3. Under **Connections → Runners** copy the project URL and use **Invite runner** twice, for `team-agent` and `team-checker`. Start each role in its own terminal and paste its invitation.
 
-```sh
-npm run runner -- agent "$PROJECT_URL" team-agent
-npm run runner -- checker "$PROJECT_URL" team-checker
+```bash
+read -rs -p 'Invitation ' BAAG_RUNNER_TOKEN
+BAAG_RUNNER_TOKEN="$BAAG_RUNNER_TOKEN" npm run runner -- agent "$PROJECT_URL" team-agent
 ```
 
-4. Pair each one in the studio by its fingerprint and code. Then authorize work by hand or [on every release](automatic-delivery.md).
+```bash
+read -rs -p 'Invitation ' BAAG_RUNNER_TOKEN
+BAAG_RUNNER_TOKEN="$BAAG_RUNNER_TOKEN" npm run runner -- checker "$PROJECT_URL" team-checker
+```
+
+4. Pair each one in the studio by its fingerprint and code, and [create an agent](delivery/agents.md#define-the-agents) for it. Then authorize work by hand or [on every release](automatic-delivery.md).
 
 An attempt lasts at most ten minutes. If your program needs longer, set `BAAG_RUNNER_MINUTES`, 10 to 240, before pairing. The owner sees the limit when pairing. A new version line or a new limit needs a new pairing.
 
@@ -56,11 +61,17 @@ ENV BAAG_RUNNER_COMMAND=/usr/local/bin/team-agent BAAG_RUNNER_MINUTES=60
 ```
 
 ```sh
-docker run -it --name team-agent -v team-agent:/state --env-file /srv/agents/team.env \
+read -rs -p 'Invitation ' BAAG_RUNNER_TOKEN
+export BAAG_RUNNER_TOKEN
+docker run -it --name team-agent -v team-agent:/state --env-file /srv/agents/team.env -e BAAG_RUNNER_TOKEN \
   registry.example.com/team/agent:7 agent "$PROJECT_URL" team-agent
 ```
 
-The volume keeps the runner's identity. On `localhost` add `--network host`. Give the checker its own container and volume.
+The volume keeps the runner's identity. Later starts need no invitation. On `localhost` add `--network host`. Give the checker its own container and volume.
+
+## The machine check
+
+Before it gets work, and every six hours, the runner starts your program with `--version` in an empty folder. The line must be the one you paired, and nothing may keep running afterwards. The studio shows what was verified. If the runner is not in a container, the studio shows that isolation is not verified, and the owner decides whether to give it work.
 
 ## The contract
 
