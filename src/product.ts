@@ -8,8 +8,10 @@ export type ProductState = Omit<Observation, 'item' | 'at' | 'result'> & {
   // changed means that the description was edited after the comparison.
   state: 'matches' | 'differs' | 'changed'
 }
-// Notes for the author do not change what the product must do.
-function meaning({ accepted: _, source: __, context: ___, notes: ____, ...rest }: Item) {
+// Notes for the author do not change what the product must do, and the Planned
+// mark only says when.
+function meaning(n: Item) {
+  const { accepted: _, source: __, context: ___, notes: ____, later: _____, ...rest } = n
   return rest
 }
 export const sameMeaning = (a?: Item, b?: Item) => !!a && !!b && equal(meaning(a), meaning(b))
@@ -36,7 +38,9 @@ export function productStates(p: Project, graph: Graph): Map<string, ProductStat
   const original = observedItems(p)
   for (const o of p.observations) {
     const current = items.get(o.item)
-    if (!current) continue
+    // Nobody has to compare what is not in the product yet. The statement stays
+    // and counts again when the item is no longer planned.
+    if (!current || current.later) continue
     const { item, at: _, result, ...about } = o
     const exact = sameMeaning(original(o), current)
     const found = states.get(item)

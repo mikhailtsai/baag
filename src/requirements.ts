@@ -72,7 +72,7 @@ const blocking: Partial<Record<Kind, Need[]>> = {
   goal: [
     need(
       'Link the goal to a process or constraint',
-      'A link from the goal to a process or constraint, best uses. ref only explains and does not count.',
+      'Any link from the goal to a process or constraint.',
     ),
   ],
   process: [

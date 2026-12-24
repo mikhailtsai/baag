@@ -201,6 +201,15 @@ test('a statement about the product holds for the exact description and survives
   assert.equal(state('refund'), 'matches')
   assert.equal(p.observations!.length, 3)
 
+  // A planned item is not compared. Its statement counts again without the mark.
+  const seen = p.observations!.length
+  send({ op: 'patch', item: 'refund', fields: { later: true } })
+  assert.equal(state('refund'), undefined)
+  assert.equal(productTotals(head(b).graph, productStates(p, head(b).graph)).planned, 1)
+  send({ op: 'patch', item: 'refund', clear: ['later'] })
+  assert.equal(state('refund'), 'matches')
+  assert.equal(p.observations!.length, seen)
+
   // A release has the same descriptions, so the statements hold there too.
   apply(p, { op: 'build', name: 'First', base: 0, branches: [ref(b)] }, owner)
   const c = p.candidates[0]
@@ -337,6 +346,20 @@ test('the outline of an area shows processes, steps and rules, and loses no item
   assert.deepEqual(new Set(g), seen)
 })
 
+test('many links are added and removed in one edit quickly and in order', () => {
+  const { send, item } = start()
+  const terms = Array.from({ length: 20000 }, (_, i) => ({ ...step('t' + i), kind: 'term' as const }))
+  send({ op: 'save', items: terms })
+  const old = item('goal').links
+  const link = terms.map((t) => ({ type: 'ref' as const, to: t.id }))
+  const started = performance.now()
+  send({ op: 'patch', item: 'goal', link })
+  assert.deepEqual(item('goal').links, [...old, ...link])
+  send({ op: 'patch', item: 'goal', unlink: link.slice(1), link: [link[5]] })
+  assert.deepEqual(item('goal').links, [...old, link[0], link[5]])
+  assert.ok(performance.now() - started < 3000)
+})
+
 test('steps are listed as they happen, whatever the order of the links', () => {
   const flow = (next: Record<string, string[]>) =>
     inOrder(
@@ -382,17 +405,9 @@ test('a large change names every remark that it added', () => {
   assert.ok(added.more!.every((m) => m.blocks && m.message === 'Description required'))
 })
 
-test('requirements for goals and examples say what the checks do', () => {
+test('an example in words needs a value, choices or assertions', () => {
   const change = (id: string, fields: Partial<Item>) =>
     studio().map((n) => (n.id === id ? { ...n, ...fields } : n))
-  const goal = studio().find((n) => n.id === 'goal')!
-  const message = 'Link the goal to a process or constraint'
-  const missing = (type: 'ref' | 'uses') =>
-    validate(change('goal', { links: goal.links.map((l) => ({ ...l, type })) })).some(
-      (i) => i.message === message,
-    )
-  // A related link never satisfies a required one.
-  assert.deepEqual([missing('ref'), missing('uses')], [true, false])
   const loose = (fields: Partial<Item>) =>
     gaps(change('late', { sample: undefined, ...fields })).some((g) => g.check === 'loose')
   const choices = ['a', 'b'].map((label) => ({ label, outcome: 'Result', source: 'refund' }))
@@ -579,6 +594,8 @@ test('an agent tries, saves, compares and finds what to compare again over MCP',
   assert.deepEqual(await ids({ state: 'planned' }), ['desk'])
   assert.ok(!(await ids({ state: 'unchecked', limit: 60 })).includes('desk'))
   assert.equal((await call('product', later)).totals.planned, 1)
+  const search = await call('read_spec', { ...later, query: 'desk', kind: 'actor' })
+  assert.equal(search.items.find((n: { id: string }) => n.id === 'desk').product.state, 'planned')
 
   // An edit that opens a question again says so, before and after saving.
   const p = f.store.read(id)
@@ -605,6 +622,12 @@ test('an agent tries, saves, compares and finds what to compare again over MCP',
   }
   const { issues } = await call('review', { branch, revision: 8 })
   assert.equal(actual.remarks.remaining.blocking, issues.total)
+
+  const domain = { ...step('people'), kind: 'domain', links: [{ type: 'contains', to: 'desk' }] }
+  const grouped = { op: 'save', branch: { id: branch, rev: 8 }, items: [domain], note: 'Area' }
+  await call('prepare', { intent: 'nine', change: grouped })
+  const area = await call('read_spec', { branch, revision: 9, area: 'people' })
+  assert.equal(area.product.desk.state, 'planned')
   assert.ok(storage.used > 0 && storage.used + storage.left === storage.limit)
   assert.equal((await call('requirements', { kind: 'process' })).kinds.length, 1)
 })

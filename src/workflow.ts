@@ -403,25 +403,34 @@ function edited(source: Item, { fields, clear, link, unlink }: Edit): Item {
   const item = { ...source, ...fields }
   for (const field of clear ?? []) delete item[field]
   if (!link && !unlink) return item
-  const links = [...item.links]
-  const find = (l: { type: string; to: string }) =>
-    links.findIndex((x) => x.type === l.type && x.to === l.to)
-  const name = (l: { type: string; to: string }) => source.id + ' ' + l.type + ' ' + l.to
+  // By type and target, because one item can have thousands of links.
+  const key = (l: { type: string; to: string }) => l.type + ' ' + l.to
+  const links = new Set(item.links)
+  const index = new Map<string, Item['links']>()
+  for (const l of item.links) {
+    const same = index.get(key(l))
+    if (same) same.push(l)
+    else index.set(key(l), [l])
+  }
+  const name = (l: { type: string; to: string }) => source.id + ' ' + key(l)
   for (const l of unlink ?? []) {
-    ensure(find(l) >= 0, 'No such link to remove: ' + name(l), 409)
-    links.splice(find(l), 1)
+    const existing = index.get(key(l))?.shift()
+    ensure(existing, 'No such link to remove: ' + name(l), 409)
+    links.delete(existing)
   }
   for (const l of link ?? []) {
-    const existing = links[find(l)]
+    const existing = index.get(key(l))?.[0]
     // The same link again changes nothing. Another label must not get lost.
     ensure(
       !existing || (existing.label ?? '') === (l.label ?? ''),
       'This link exists with another label. Remove it in the same edit: ' + name(l),
       409,
     )
-    if (!existing) links.push(l)
+    if (existing) continue
+    links.add(l)
+    index.set(key(l), [l])
   }
-  return { ...item, links }
+  return { ...item, links: [...links] }
 }
 type Save = Extract<Action, { op: 'save' }>
 const asSave = ({ op: _, branch, note, ...edit }: Extract<Action, { op: 'patch' }>): Save => ({

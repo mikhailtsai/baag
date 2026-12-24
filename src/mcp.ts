@@ -361,8 +361,8 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
             // Items without an entry were never compared with the product.
             product: Object.fromEntries(
               items.flatMap((n) => {
-                const found = states.get(n.id)
-                return found ? [[n.id, found]] : []
+                const found = productState(states, n)
+                return found.state === 'unchecked' ? [] : [[n.id, found]]
               }),
             ),
             ...follow(area.items.length),
@@ -370,17 +370,15 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
         }
         if (list) {
           const matches = lookup(graph, args.query ?? '', args.kind ?? '')
-          const items = matches
-            .slice(offset, offset + limit)
-            .map(({ id, kind, title, context, module, source }) => ({
-              id,
-              kind,
-              title,
-              context,
-              module,
-              source,
-              product: states.get(id) ?? { state: 'unchecked' },
-            }))
+          const items = matches.slice(offset, offset + limit).map((n) => ({
+            id: n.id,
+            kind: n.kind,
+            title: n.title,
+            context: n.context,
+            module: n.module,
+            source: n.source,
+            product: productState(states, n),
+          }))
           return reply({ ...at, offset, total: matches.length, items, ...follow(matches.length) })
         }
         return reply({ ...at, ...about, ...outline(graph), product: productTotals(graph, states) })
