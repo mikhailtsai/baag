@@ -29,7 +29,7 @@ systemctl --user status baag-runner@lessons-builder.service
 journalctl --user -u baag-runner@lessons-builder.service -n 30 --no-pager
 ```
 
-The runner starts in `BAAG_RUNNER_PAIRED_ONLY=1` mode. It can read the existing identity and poll for work. It cannot create a key, request pairing or print a pairing code. If the studio is unreachable, the runner or [service manager](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html#Restart=) retries. Exit 77 stops automatic restart. Check the account, address, profile and permissions. For a new profile repeat interactive pairing. After a revocation only an owner can authorize a replacement.
+The runner starts in `BAAG_RUNNER_PAIRED_ONLY=1` mode. It can read the existing identity and poll for work. It cannot create a key, request pairing or print a pairing code. While the studio restarts, or when a proxy in front of it answers instead, the runner keeps waiting and logs the HTTP status once. If the process itself stops, the [service manager](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html#Restart=) retries. Exit 77 stops automatic restart. Check the account, address, profile and permissions. For a new profile repeat interactive pairing. After a revocation only an owner can authorize a replacement.
 
 To keep the service running after logout and start it at boot, check `loginctl show-user "$USER" -p Linger`. Where the operator permits unattended use, [enable lingering](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html) with `loginctl enable-linger "$USER"`. This affects the entire account. Test after reboot. A sleeping laptop cannot accept work. Supervise any private tunnels separately.
 

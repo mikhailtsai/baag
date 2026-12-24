@@ -1,6 +1,6 @@
 import manifest from '../package.json' with { type: 'json' }
 import { automationStatus, queueRelease, revokeAutomation } from './delivery/automation.ts'
-import { studioOrigin } from './origin.ts'
+import { studioHeader, studioOrigin } from './origin.ts'
 import { languageSchema } from './languages.ts'
 import { inspect } from './inspect-api.ts'
 import { isAdmin, routing, updatePlatform } from './providers.ts'
@@ -90,6 +90,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
       'Cross-Origin-Resource-Policy': 'same-origin',
+      [studioHeader]: '1',
     })
     if (secure && !('encrypted' in req.socket && req.socket.encrypted)) return res.sendStatus(403)
     if (req.get('host') !== url.host || (req.get('origin') && req.get('origin') !== origin))

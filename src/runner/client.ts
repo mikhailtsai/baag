@@ -3,7 +3,7 @@ import { serviceTarget, readHealth } from './service.ts'
 import { deployTarget, checkDeployConfig } from './gitlab.ts'
 import { readRepository } from './repository.ts'
 import { equal } from '../graph.ts'
-import { studioOrigin, websiteOrigin } from '../origin.ts'
+import { studioHeader, studioOrigin, websiteOrigin } from '../origin.ts'
 import { generateKeyPairSync, randomInt, sign } from 'node:crypto'
 import { mkdir, readFile, writeFile, lstat, rm, link } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -54,13 +54,24 @@ export function pairing(
     codeHash: hash(credentials.code),
   }
 }
+// A proxy in front of the studio answers for it during a restart or asks for its
+// own sign-in. Only an answer that the studio marks as its own can stop a runner.
 class HttpFailure extends Error {
   status: number
-  constructor(status: number) {
-    super('Studio returned HTTP ' + status)
+  studio: boolean
+  constructor(status: number, studio: boolean) {
+    super(
+      studio
+        ? 'Studio returned HTTP ' + status
+        : 'The studio address returned HTTP ' +
+            status +
+            ' from a proxy. Check its routing and sign-in rules.',
+    )
     this.status = status
+    this.studio = studio
   }
 }
+const refused = (e: unknown): e is HttpFailure => e instanceof HttpFailure && e.studio && e.status < 500
 export function connect(origin: string, project: string, credentials: ReturnType<typeof identity>) {
   const packet = signer(origin, project, credentials)
   return async (message: Command) => {
@@ -75,7 +86,7 @@ export function connect(origin: string, project: string, credentials: ReturnType
         })
         if (!res.ok) {
           await res.body?.cancel()
-          throw new HttpFailure(res.status)
+          throw new HttpFailure(res.status, res.headers.get(studioHeader) !== null)
         }
         return (await res.json()) as Reply
       } catch (e) {
@@ -158,7 +169,10 @@ async function runOffer(
     if (renewing) return
     renewing = send({ op: 'renew', lease })
       .then((r) => extend(r.expires!))
-      .catch(() => stop.abort())
+      // A restarting studio keeps the lease. The deadline still ends the work.
+      .catch((e) => {
+        if (refused(e)) stop.abort()
+      })
       .finally(() => {
         renewing = undefined
       })
@@ -187,10 +201,20 @@ async function runOffer(
               ? { summary: 'Area brief submitted for ' + input.items.length + ' items.' }
               : { summary: 'Browser verified ' + input.checks.length + ' cases.' }
           : undefined
-      const receipt = await send({ op: 'finish', lease, ...result, ...(report ? { report } : {}) })
+      const finish = { op: 'finish', lease, ...result, ...(report ? { report } : {}) } as const
+      const over = AbortSignal.any([stop.signal, signal])
+      let receipt: Reply | undefined
+      // The studio returns the same receipt for a repeated result.
+      while (!receipt)
+        try {
+          receipt = await send(finish)
+        } catch (e) {
+          if (refused(e) || over.aborted) throw e
+          await wait(2000)
+        }
       console.log(result.failure ?? 'Finished', receipt.receipt)
     } catch (e) {
-      if (!result.clean || !(e instanceof HttpFailure) || e.status !== 409) throw e
+      if (!result.clean || !refused(e) || e.status !== 409) throw e
       await send({ op: 'clean', lease })
       console.log('Stopped and cleaned')
     }
@@ -293,7 +317,7 @@ export async function main(args: string[], signal: AbortSignal) {
     try {
       return await send(pairing(credentials, worker, invitation?.secret))
     } catch (e) {
-      if (e instanceof HttpFailure && e.status === 410) {
+      if (refused(e) && e.status === 410) {
         // Only retire an expired, never admitted request. Revocation is final.
         await rm(path, { force: true })
         throw e
@@ -320,11 +344,12 @@ export async function main(args: string[], signal: AbortSignal) {
   if (request?.status === 'pending') console.log('Pairing code', credentials.code)
   let checked = Date.now()
   let last = ''
+  let waiting = ''
   let checkAt = 0
   while (!signal.aborted) {
     try {
       if (Date.now() - checked >= 6 * 60 * 60 * 1000) {
-        if ((await probe(harness)) !== worker.version) throw new HttpFailure(412)
+        if ((await probe(harness)) !== worker.version) throw new HttpFailure(412, true)
         checked = Date.now()
       }
       const observation =
@@ -338,18 +363,23 @@ export async function main(args: string[], signal: AbortSignal) {
         ...(observation !== undefined ? { observation } : {}),
       })
       if (pairedOnly && reply.status === 'pending') throw new PairingRequired()
-      if (last !== reply.status) console.log(reply.status)
+      if (last !== reply.status || waiting) console.log(reply.status)
       last = reply.status
+      waiting = ''
       if (reply.status === 'offer' && reply.lease && !signal.aborted)
         await work(send, worker, reply.lease, signal)
       else await wait(reply.status === 'pending' ? 2500 : 4500, undefined, { signal })
     } catch (e) {
       if (signal.aborted) break
       if (e instanceof PairingRequired) throw e
-      if (!pairedOnly && e instanceof HttpFailure && e.status === 410) await rm(path, { force: true })
-      if (e instanceof HttpFailure && e.status !== 409) throw e
-      if (e instanceof HttpFailure && last !== 'offer') throw e
-      console.error('Waiting to reconcile with the studio')
+      if (refused(e)) {
+        if (!pairedOnly && e.status === 410) await rm(path, { force: true })
+        if (e.status !== 409 || last !== 'offer') throw e
+      }
+      const reason =
+        'Waiting to reconcile with the studio' + (e instanceof HttpFailure ? '. ' + e.message : '')
+      if (waiting !== reason) console.error(reason)
+      waiting = reason
       await wait(5000)
     }
   }
@@ -363,19 +393,20 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   } catch (e) {
     const blocked =
       pairedOnly &&
-      (e instanceof PairingRequired ||
-        (e instanceof HttpFailure && [401, 403, 404, 410, 412].includes(e.status)))
+      (e instanceof PairingRequired || (refused(e) && [401, 403, 404, 410, 412].includes(e.status)))
     console.error(
       blocked
         ? 'No matching authorized runner. Check the project, account and profile. Pair interactively if required.'
         : e instanceof HttpFailure
-          ? e.status === 410
-            ? 'Pairing expired. Run the same command again.'
-            : e.status === 403
-              ? 'Access denied. Check the invitation, project or revoked runner identity.'
-              : e.status === 409
-                ? 'Active session or changed profile. Check the existing process before restarting.'
-                : e.message
+          ? !e.studio
+            ? e.message
+            : e.status === 410
+              ? 'Pairing expired. Run the same command again.'
+              : e.status === 403
+                ? 'Access denied. Check the invitation, project or revoked runner identity.'
+                : e.status === 409
+                  ? 'Active session or changed profile. Check the existing process before restarting.'
+                  : e.message
           : 'Check runner dependencies, profile and URL. Usage: npm run runner -- pi|claude|local|browser|devops <project URL> [name]',
     )
     process.exitCode = blocked ? 77 : 1

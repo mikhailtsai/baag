@@ -1,6 +1,9 @@
 import { isIP } from 'node:net'
 import { ensure } from './graph.ts'
 
+// Marks every studio answer, so a runner can tell it from a proxy in front.
+export const studioHeader = 'x-baag-studio'
+
 // Only exact origins are eligible for WebAuthn, cookies and signed packets.
 // No Host or Forwarded header can choose the identity of this installation.
 export function studioOrigin(value: string) {
