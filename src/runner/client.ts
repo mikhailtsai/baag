@@ -80,7 +80,8 @@ export function connect(origin: string, project: string, credentials: ReturnType
           redirect: 'error',
           headers: { Origin: origin, 'Content-Type': 'application/json' },
           body: JSON.stringify(packet(message)),
-          signal: AbortSignal.timeout(6000),
+          // An assignment and its result carry the whole page.
+          signal: AbortSignal.timeout(message.op === 'start' || message.op === 'finish' ? 30000 : 6000),
         })
         if (!res.ok) {
           await res.body?.cancel()

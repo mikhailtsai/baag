@@ -26,21 +26,25 @@ export async function inspectSite(browser: Browser, { html, checks, repository }
   let invalid = false
   let finding: Finding | undefined
   try {
-    const page = await context.newPage()
-    page.setDefaultTimeout(3000)
-    page.on('pageerror', () => {
-      invalid = true
-    })
-    page.on('download', () => {
-      invalid = true
-    })
-    page.on('popup', () => {
-      invalid = true
-    })
-    page.on('dialog', async (d) => {
-      invalid = true
-      await d.dismiss()
-    })
+    const open = async () => {
+      const page = await context.newPage()
+      page.setDefaultTimeout(3000)
+      page.on('pageerror', () => {
+        invalid = true
+      })
+      page.on('download', () => {
+        invalid = true
+      })
+      page.on('popup', () => {
+        invalid = true
+      })
+      page.on('dialog', async (d) => {
+        invalid = true
+        await d.dismiss()
+      })
+      return page
+    }
+    let page = await open()
     await context.route('**/*', async (route) => {
       const req = route.request()
       const asset = assets.get(req.url())
@@ -71,7 +75,14 @@ export async function inspectSite(browser: Browser, { html, checks, repository }
     })
     for (const width of [1280, 390] as const) {
       await page.setViewportSize({ width, height: 840 })
-      for (const check of checks) {
+      for (const [i, check] of checks.entries()) {
+        // One browser process keeps the memory of the pages it has left. A new
+        // tab returns it, or a large release would exhaust the container.
+        if (i && i % 25 === 0) {
+          await page.close()
+          page = await open()
+          await page.setViewportSize({ width, height: 840 })
+        }
         finding = { key: check.key, width, reason: 'initial' }
         await page.goto(offlineUrl, { waitUntil: 'domcontentloaded' })
         const button = page.locator('button[data-case="' + check.key + '"]')

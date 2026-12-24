@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { equal, ensure, id, title } from '../graph.ts'
+import { maxPackageBytes, maxSourceBytes } from '../limits.ts'
 import { hash } from '../store.ts'
 import { stableJson } from './plan.ts'
 
@@ -56,7 +57,7 @@ const file = z
     path,
     text: z
       .string()
-      .max(400000)
+      .max(maxSourceBytes)
       .refine((v) => !v.includes('\0') && Buffer.from(v).toString('utf8') === v),
   })
   .strict()
@@ -106,7 +107,7 @@ export function inspectBundle(data: unknown, scope?: Scope) {
       web.every((f) => /^public\/.+\.(?:css|js|mjs|html|txt|json|svg)$/.test(f.path)),
     'A static site under public/ is required',
   )
-  ensure(Buffer.byteLength(stableJson(p)) <= 550000, 'Package too large')
+  ensure(Buffer.byteLength(stableJson(p)) <= maxPackageBytes, 'Package too large')
   return p
 }
 export function changedPaths(b: Bundle) {

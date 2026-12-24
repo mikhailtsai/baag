@@ -4,7 +4,8 @@ import { z } from 'zod'
 import { equal, ensure } from '../graph.ts'
 import { hash, type Store } from '../store.ts'
 import type { Job, Run } from './dispatch.ts'
-import { builtReference, outputLimit, verdict } from './protocol.ts'
+import { builtReference, verdict } from './protocol.ts'
+import { outputLimit } from '../limits.ts'
 
 export function output(store: Store, run: Run, id: string) {
   const previous = store.get<{ output: string }>(

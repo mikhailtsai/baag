@@ -20,7 +20,7 @@ The **Implementation** page also offers personal bookings when the installed rel
 
 | Observation | Action |
 | --- | --- |
-| Awaiting browser evidence | Check the selected browser and the operation deadline. A second switch is blocked. The UI requests a five-minute window. |
+| Awaiting browser evidence | Check the selected browser and the operation deadline. A second switch is blocked. The UI requests five minutes, and more for a release with many exact checks. |
 | Checking recovery | A failed switch returned to the previous package. A fresh check must confirm that copy. A first installation without a previous package returns to an empty target. |
 | Installation unconfirmed | Inspect the machine and outstanding assignment. After cleanup, use **Recheck installation**. A late result cannot confirm a new attempt. |
 | Observation expired | Evidence is valid for 24 hours. Recheck the copy. Access stays closed until fresh evidence arrives. |
@@ -71,7 +71,7 @@ A project with its history can use 256 MiB. An unchanged item is stored once, bu
 
 An MCP request can have 3 MB. Send a larger import in several saves, or import it as a file in the studio.
 
-One automatic build still covers 1 to 500 exact checks, because one browser run has to finish them in a single attempt. A larger release can be approved as usual. To build it automatically, mark later parts as planned.
+One build covers 1 to 3000 exact checks, because a single browser attempt confirms them all. The time for that attempt grows with their number, up to 2 hours 40 minutes. A larger release can be approved and tried as a prototype, but not built automatically. Pi and Claude Code still have ten minutes and one answer for the whole page. For a release with many checks use [your own agent](own-agent.md).
 
 ## Move a project or retire it
 

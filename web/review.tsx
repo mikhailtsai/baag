@@ -1,5 +1,5 @@
 import { systemText } from './locales/system.ts'
-import { changeKind, releaseLabel } from './terms.ts'
+import { changeKind, labels, releaseLabel } from './terms.ts'
 import { msg, locale } from './i18n.ts'
 import { Brief, Processes } from './brief.tsx'
 import { reviewBase, returnComparison, summary } from '../src/review.ts'
@@ -29,6 +29,7 @@ import { type Candidate, type Project, type Release, releaseGraph, blocked } fro
 import { api, when, words, type Me } from './api.ts'
 import { Dialog, Message, Rows, Tag } from './ui.tsx'
 import { acceptance } from '../src/acceptance.ts'
+import { areasOf } from '../src/atlas.ts'
 import { buildable, maxChecks } from '../src/limits.ts'
 import type { Todo } from '../src/fixes.ts'
 import { useMissing } from './missing.tsx'
@@ -41,7 +42,24 @@ function Readiness({ graph }: { graph: Graph }) {
   const open = all.filter((t) => !t.accepted && !t.blocks)
   const settled = all.filter((t) => t.accepted)
   const planned = graph.filter((n) => n.later)
-  const checks = useMemo(() => acceptance(graph).length, [graph])
+  const cases = useMemo(() => acceptance(graph), [graph])
+  const checks = cases.length
+  // Where to look first when a release has too many checks.
+  const largest = useMemo(() => {
+    if (checks <= maxChecks) return []
+    const { owner } = areasOf(graph)
+    const counts = new Map<string, number>()
+    for (const c of cases) {
+      const area = owner.get(c.item)!
+      const name = !area.generic
+        ? area.name
+        : area.generic === 'shared'
+          ? msg('Shared items')
+          : labels[area.generic]
+      counts.set(name, (counts.get(name) ?? 0) + 1)
+    }
+    return [...counts].sort((a, b) => b[1] - a[1]).slice(0, 3)
+  }, [graph, cases])
   const titles = useMemo(() => new Map(graph.map((n) => [n.id, n.title])), [graph])
   const name = (id?: string) => titles.get(id ?? '')
   const list = (title: string, items: Todo[]) =>
@@ -76,6 +94,12 @@ function Readiness({ graph }: { graph: Graph }) {
                   'Mark later parts as planned, or keep fewer exact examples. You can still approve it.',
                 )
               : msg('Add an example with options or an exact value. You can still approve it.')}
+            {largest.length > 0 && (
+              <>
+                <br />
+                {msg('Most checks')} · {largest.map(([name, n]) => name + ' ' + n).join(' · ')}
+              </>
+            )}
           </span>
         </p>
       )}

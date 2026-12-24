@@ -71,7 +71,7 @@ const messages: [en: string, ru: string][] = [
   ['Build not found', 'Нет сборки'],
   ['Screenshot unavailable', 'Нет снимка'],
   ['A self-contained HTML page is required', 'Нужен автономный HTML'],
-  ['Include 1 to 500 test cases', 'Нужно от 1 до 500 проверяемых вариантов'],
+  ['Include at least one test case', 'Нужен хотя бы один проверяемый вариант'],
   ['Build and verification steps are required', 'Нужны сборка и проверка'],
   ['Refresh the plan', 'Обновите план'],
   ['Request already processed', 'Повтор запроса'],

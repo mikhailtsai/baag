@@ -16,6 +16,7 @@ import { matches, type Profile } from '../src/delivery/dispatch.ts'
 import type { Control, Command } from '../src/delivery/protocol.ts'
 import { identity, signer, pairing } from '../src/runner/client.ts'
 import { example } from '../src/runner/site.ts'
+import { browserMs, maxChecks } from '../src/limits.ts'
 
 const origin = 'http://localhost:7410'
 const owner: Agent = { channel: 'web', role: 'owner', name: 'Owner', user: 'o' }
@@ -867,4 +868,85 @@ test('AC21 changes to removed scope, cross-area links, cases or added task right
   corrupt((p) => Object.assign(p.tasks[0], { permission: 'extra' }), 'scope')
   corrupt((p) => p.tasks[0].requires.push('build'), 'dependencies')
   corrupt((p) => (p.id = uid()), 'source')
+})
+// Eight outcomes in each example, as a whole business has them.
+function manyCases(count: number) {
+  const extra = Array.from({ length: count / 8 }, (_, i) => ({
+    id: 'case-' + i,
+    kind: 'example' as const,
+    title: 'Refund case ' + i,
+    text: 'What the client sees in case ' + i,
+    links: [{ type: 'tests' as const, to: 'refund' }],
+    choices: Array.from({ length: 8 }, (_, k) => ({
+      label: 'Choose ' + i + '.' + k,
+      outcome: 'Клиент видит результат выбора ' + i + '.' + k,
+      source: 'refund',
+    })),
+    context: '',
+    source: '',
+  }))
+  return [...studio(), ...extra]
+}
+test('a release with 2000 exact checks is built, verified and recorded', (t) => {
+  const f = fixture(manyCases(2000))
+  t.after(() => f.store.db.close())
+  const w = f.worker()
+  const b = f.worker('browser')
+  f.start([w.id, b.id])
+  const plan = f.state().plan!
+  assert.ok(plan.checks.length >= 2000)
+  assert.equal(f.state().planReview.state, 'checked')
+  for (const task of plan.tasks) {
+    const active = task.phase === 'verify' ? b : w
+    const lease = active.poll().lease!
+    const { input } = active.send({ op: 'start', lease })
+    // The page opens anew for each check, so a larger release takes longer.
+    if (input!.phase === 'verify')
+      for (let minute = 0; minute < 40; minute += 0.5) {
+        f.tick(30000)
+        active.send({ op: 'renew', lease })
+      }
+    const output =
+      input!.phase === 'verify'
+        ? {
+            digest: hash(input!.html),
+            checks: input!.checks.map((c) => ({ key: c.key, observed: c.expected })),
+          }
+        : example(input!)
+    active.send({ op: 'finish', lease, output, clean: true })
+  }
+  assert.equal(f.state().run?.state, 'verified')
+})
+test('the time for a browser check grows with the release and still ends', (t) => {
+  assert.equal(browserMs(1), 600000)
+  assert.equal(browserMs(500), 600000)
+  assert.ok(browserMs(1500) >= 40 * 60000)
+  assert.ok(browserMs(maxChecks) < 4 * 60 * 60000)
+  const f = fixture()
+  t.after(() => f.store.db.close())
+  const w = f.worker()
+  const b = f.worker('browser')
+  f.start([w.id, b.id])
+  for (const task of f.state().plan!.tasks.slice(0, -1)) {
+    const lease = w.poll().lease!
+    const { input } = w.send({ op: 'start', lease })
+    assert.equal(input!.phase, task.phase)
+    w.send({ op: 'finish', lease, output: example(input as never), clean: true })
+  }
+  const lease = b.poll().lease!
+  b.send({ op: 'start', lease })
+  assert.throws(() => {
+    for (let i = 0; i < 21; i++) {
+      f.tick(30000)
+      b.send({ op: 'renew', lease })
+    }
+  })
+})
+test('a release above the maximum is approved but not built', (t) => {
+  const f = fixture(manyCases(maxChecks + 8))
+  t.after(() => f.store.db.close())
+  const w = f.worker()
+  const b = f.worker('browser')
+  assert.deepEqual(f.state().planReview, { state: 'rejected', issue: 'criteria' })
+  assert.throws(() => f.start([w.id, b.id]))
 })

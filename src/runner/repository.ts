@@ -1,3 +1,4 @@
+import { maxSourceBytes } from '../limits.ts'
 import { execFileSync } from 'node:child_process'
 import { isAbsolute, join } from 'node:path'
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
@@ -47,7 +48,7 @@ function git(directory: string, args: string[], input?: string, index?: string) 
       input,
       stdio: ['pipe', 'pipe', 'pipe'],
       timeout: 10000,
-      maxBuffer: 600000,
+      maxBuffer: maxSourceBytes + 200000,
       env: {
         PATH: process.env.PATH,
         LANG: 'C',
@@ -93,7 +94,7 @@ export function readRepository(expected?: Manifest) {
     )
     const binary = git(directory, ['cat-file', 'blob', oid])
     size += binary.length
-    ensure(size <= 400000, 'Repository selection exceeds 400000 bytes')
+    ensure(size <= maxSourceBytes, 'Repository selection exceeds ' + maxSourceBytes + ' bytes')
     const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(binary)
     ensure(!text.includes('\0'), 'Binary files are outside this profile')
     contents.push({ path, text })

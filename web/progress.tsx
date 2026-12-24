@@ -23,7 +23,7 @@ const problems: Record<string, Message> = {
   agentUnavailable: 'An agent version has been revoked. Choose a replacement before resuming.',
   needBuilder: 'Waiting for an approved builder.',
   needBrowser: 'Waiting for an available browser or checker.',
-  criteria: 'Add 1–500 test cases in a new release.',
+  criteria: 'Add 1–3000 test cases in a new release.',
   workBlocked: 'Check the plan, the available capacity and the selected agents.',
   lost: 'The runner stopped responding. Check the machine and confirm cleanup.',
 }

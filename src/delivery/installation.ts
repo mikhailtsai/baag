@@ -9,6 +9,7 @@ import { example, executableRules } from '../runner/site.ts'
 import { begin, leaseMs, matches, offer, type Job, type Run, type Runner } from './dispatch.ts'
 import { artifact, output, validateOutput } from './results.ts'
 import { releasePlan } from './plan.ts'
+import { installationMs } from '../limits.ts'
 import type { Command, Reply, SiteCommand } from './protocol.ts'
 
 const day = 86400000
@@ -247,7 +248,6 @@ export function switchSite(
 ) {
   const old = settleSite(store, p.id, now)
   ensure(!old?.check && cmd.revision === (old?.revision ?? 0), 'Refresh the installation status', 409)
-  ensure(cmd.until > now + 30000 && cmd.until <= now + 600000, 'The deployment window closed', 409)
   const observer = pool.find((r) => r.id === cmd.observer)
   // A copy that was open before can be checked by any browser agent the owner
   // approves today. The build that made it may be older than the current team.
@@ -264,6 +264,16 @@ export function switchSite(
   ensure(
     target && target.plan === cmd.plan && target.digest === cmd.digest,
     'The package or its criteria changed',
+    409,
+  )
+  // A larger package needs more time in the browser.
+  const checks = Math.max(
+    run?.plan.checks.length ?? 0,
+    getRun(store, p.id, target.run).plan.checks.length,
+  )
+  ensure(
+    cmd.until > now + 30000 && cmd.until <= now + Math.max(600000, installationMs(checks)),
+    'The deployment window closed',
     409,
   )
   if (cmd.op !== 'observe' && old?.current) {

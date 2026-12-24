@@ -65,7 +65,7 @@ test('canonical bundle includes each selected file once and binds the approved s
   ]) {
     assert.throws(() => inspectBundle({ ...b, ...delta }, scope))
   }
-  assert.throws(() => repositoryPackage(scope, [{ ...files[0], text: 'я'.repeat(300000) }, files[1]]))
+  assert.throws(() => repositoryPackage(scope, [{ ...files[0], text: 'я'.repeat(1100000) }, files[1]]))
   assert.throws(() => applyChanges([files[0]], scope, { changes: [{ path: 'private.txt', text: 'x' }] }))
   assert.throws(() => applyChanges([files[0]], scope, { changes: [files[0]] }))
   assert.throws(() => applyChanges(files, scope, { changes: [{ ...files[0], text: 'a\0b' }] }))

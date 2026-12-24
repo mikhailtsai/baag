@@ -63,7 +63,7 @@ import { ownerCommand } from './delivery/protocol.ts'
 import { artifact, frame, receive } from './delivery/worker-api.ts'
 import { proof } from './delivery/results.ts'
 import { mcp } from './mcp.ts'
-import { maxProjectBytes } from './limits.ts'
+import { maxProjectBytes, maxRunnerBytes } from './limits.ts'
 
 const loginName = z
   .string()
@@ -115,6 +115,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
   app.post('/api/transfer', (req, res) => {
     res.json(importHistory(store, requireUser(req).id, req.body))
   })
+  app.use('/api/runner', express.json({ limit: maxRunnerBytes }))
   app.use(express.json({ limit: '3mb' }))
   const deviceCookie = cookie + '_device'
   function cookieValue(req: Request, name: string) {

@@ -26,6 +26,7 @@ import {
   type Job,
   type Run,
 } from './dispatch.ts'
+import { browserMs } from '../limits.ts'
 import { bytes, command, packet, type Reply, type Input } from './protocol.ts'
 
 import { output, validateOutput } from './results.ts'
@@ -283,7 +284,8 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
         begin(job, now)
       } else {
         ensure(l.started !== undefined, 'Start not confirmed', 409)
-        l.expires = Math.min(l.started + maxWorkMs(r), now + leaseMs)
+        const work = r.harness === 'browser' ? browserMs(run.plan.checks.length) : maxWorkMs(r)
+        l.expires = Math.min(l.started + work, now + leaseMs)
       }
       store.run('UPDATE runner_slots SET started=1,expires=? WHERE lease=?', l.expires, l.id)
       saveRun(store, pid, run, now)

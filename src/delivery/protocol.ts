@@ -363,4 +363,3 @@ export type Reply = {
   profile?: Profile
   receipt?: string
 }
-export const outputLimit = 600000

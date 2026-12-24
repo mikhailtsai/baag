@@ -188,7 +188,7 @@ export default {
   'Production deployment': 'Выкладка в рабочую среду',
   'Automation stopped': 'Автоматическая поставка остановлена',
   'Waiting for an approved builder.': 'Ожидаем разрешённого сборщика.',
-  'Add 1–500 test cases in a new release.': 'В новом релизе укажите от 1 до 500 проверяемых сценариев.',
+  'Add 1–3000 test cases in a new release.': 'В новом релизе укажите от 1 до 3000 проверяемых сценариев.',
   'The runner stopped responding. Check the machine and confirm cleanup.':
     'Раннер перестал отвечать. Проверьте машину и подтвердите очистку.',
   Development: 'Разработка',
@@ -321,8 +321,8 @@ export default {
   'Try before building': 'Попробовать до сборки',
   'Draft prototype': 'Прототип черновика',
   'Changes to screens': 'Изменения экранов',
-  'No interactive cases for this selection. Use 1–500 examples with explicit outcomes.':
-    'Для показа нужен хотя бы один вариант с явным результатом. Поддерживается до 500 вариантов.',
+  'No interactive cases for this selection. Add an example with an explicit outcome.':
+    'Для показа нужен хотя бы один вариант с явным результатом.',
   'Compare with R': 'Сравнить с R',
   'Scenarios affected': 'Затронуто вариантов',
   'This prototype uses explicit rules and examples. It does not create a release candidate or perform real operations.':
@@ -351,8 +351,9 @@ export default {
     'Для проверки установленной копии нужен свободный браузерный раннер.',
   'Only project members can open this app. A browser checks the installed copy before it becomes available.':
     'Приложение увидят участники проекта после проверки установленной копии в браузере.',
-  'Authorize this local operation for five minutes. A failed replacement restores the previous package. Up to two browser checks.':
-    'Разрешите операцию в локальной среде на пять минут. При сбое замены система вернёт предыдущий пакет. До двух проверок в браузере.',
+  'Time allowed, minutes': 'Отведённое время, минут',
+  'Authorize this local operation once. A failed replacement restores the previous package. Up to two browser checks.':
+    'Разрешите эту операцию в локальной среде один раз. При сбое замены система вернёт предыдущий пакет. До двух проверок в браузере.',
   Observation: 'Наблюдение',
   'Package or criteria changed': 'Изменился пакет или критерии проверки',
   'Runner access revoked': 'Доступ раннера отозван',
@@ -411,8 +412,9 @@ export default {
   'Test scenarios at two screen widths': 'Проверить сценарии на двух ширинах экрана',
   'Prepare requirements': 'Подготовить требования',
   'Depends on': 'Предыдущие шаги',
-  'This profile requires 1–500 test cases. Add a choice and its expected result to an example, or review the scope.':
-    'Для этого профиля нужно от 1 до 500 проверочных случаев. Задайте в примере варианты действий с результатами или уточните объём.',
+  'This profile requires 1–3000 test cases. Add a choice and its expected result to an example, or review the scope.':
+    'Для этого профиля нужно от 1 до 3000 проверочных случаев. Задайте в примере варианты действий с результатами или уточните объём.',
+  'Most checks': 'Больше всего проверок',
   'Local build': 'Локальная сборка',
   'Build with': 'Исполнитель сборки',
   'This builds an interactive example from declared cases. It cannot confirm the rest of the product.':

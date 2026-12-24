@@ -13,7 +13,7 @@ import {
   Server,
   Terminal,
 } from 'lucide-react'
-import { buildable } from '../src/limits.ts'
+import { buildable, installationMs } from '../src/limits.ts'
 import { msg, type Message } from './i18n.ts'
 import { api, when, workspace, type Workspace, type Me } from './api.ts'
 import type { Manifest } from '../src/delivery/repository.ts'
@@ -836,6 +836,7 @@ function Installation({ data, work, ask }: { data: Status; work: Workspace; ask:
   const [machine, choose] = useState('')
   const owner = work.role === 'owner'
   const ready = state === 'confirmed' || state === 'restored'
+  const window = installationMs(data.plan?.checks.length ?? 0)
   const free = data.runners.filter(
     (r) => r.phase === 'ready' && r.online && !r.busy && r.harness === 'browser',
   )
@@ -855,15 +856,16 @@ function Installation({ data, work, ask }: { data: Status; work: Workspace; ask:
             digest: pkg.digest,
             plan: pkg.plan,
             observer: browser.id,
-            until: data.now + 300000,
+            until: data.now + window,
             recover: true,
           },
           text: [
             work.p.name + ' · R' + pkg.release,
             browser.name + ' · ' + browser.id.slice(0, 12),
             pkg.digest,
+            msg('Time allowed, minutes') + ' · ' + Math.round(window / 60000),
             msg(
-              'Authorize this local operation for five minutes. A failed replacement restores the previous package. Up to two browser checks.',
+              'Authorize this local operation once. A failed replacement restores the previous package. Up to two browser checks.',
             ),
             pkg.interactive
               ? msg(
@@ -1570,7 +1572,7 @@ function Order({
         {capped && !imported && (
           <p className="notice warning">
             {msg(
-              'This profile requires 1–500 test cases. Add a choice and its expected result to an example, or review the scope.',
+              'This profile requires 1–3000 test cases. Add a choice and its expected result to an example, or review the scope.',
             )}
           </p>
         )}

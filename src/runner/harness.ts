@@ -11,7 +11,8 @@ import { randomUUID } from 'node:crypto'
 import { example, prompt } from './site.ts'
 import type { Harness } from '../delivery/harness.ts'
 import type { Failure, Finding } from '../delivery/dispatch.ts'
-import { builtReference, outputLimit, verdict, type Input } from '../delivery/protocol.ts'
+import { builtReference, verdict, type Input } from '../delivery/protocol.ts'
+import { outputLimit } from '../limits.ts'
 import { hash } from '../store.ts'
 
 export const browserImage = 'baag-verifier:local'
@@ -164,7 +165,7 @@ export function sandbox(name: string, image = browserImage) {
     '--cap-drop=ALL',
     '--security-opt=no-new-privileges',
     '--pids-limit=180',
-    '--memory=768m',
+    '--memory=1536m',
     '--cpus=1',
     '--shm-size=128m',
     '--env=HOME=/tmp',

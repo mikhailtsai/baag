@@ -13,7 +13,7 @@ For unattended operation, configure [background runners on Linux](delivery/servi
 1. [Start the studio](self-hosted.md), create a project, register the owner’s passkey and invite editors or viewers. Configure optional studio models under **Connections → Models**. Coding clients use their own accounts on their own machines. Their charges are independent of the studio’s model limits.
 2. Under **Connections → Runners**, copy the project URL. On each trusted machine use the same [unpacked release](install.md#try-unattended-work-on-one-machine) or run `npm ci` in a matching source checkout. Pair each [runner](delivery/local.md#pair-a-machine) by checking its profile, fingerprint and code.
 3. In **Automatic work → Set up work on release**, choose who builds and who verifies. Add compatible backups and coding instructions if needed. Check the source scope, recipients and provider costs. Confirm as the owner. Existing releases stay untouched.
-4. Write the specification in the UI or via MCP. Add 1–500 executable outcomes, such as the examples in **Forma Studio**. A change in the settings invalidates an outstanding signature request. Open **Implementation** to see the release, stage, missing roles and errors.
+4. Write the specification in the UI or via MCP. Add 1–3000 executable outcomes, such as the examples in **Forma Studio**. A change in the settings invalidates an outstanding signature request. Open **Implementation** to see the release, stage, missing roles and errors.
 
 | Who builds | Who verifies | What the result is |
 | --- | --- | --- |

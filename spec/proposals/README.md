@@ -2,6 +2,13 @@
 
 A proposal is not approved. It becomes a release only when the owner builds a candidate from it and approves it in BAAG.
 
+## R9 · Larger releases can be built
+
+**Proposed.** [`r9.json`](r9.json) follows R8, keeps its 536 items and changes four.
+
+- **More exact checks in one build** (VS1, VS-2, VS-3). The maximum is 3,000 instead of 500. It follows from the time of one browser attempt, not from the size of a specification. A draft prototype has no maximum.
+- **Time follows the number of checks** (P4). A browser attempt still has ten minutes for up to 500 checks and gets more for a larger release.
+
 ## R8 · Predictable changes and a comparison with the product
 
 **Proposed.** [`r8.json`](r8.json) keeps all 513 items of R7, adds 23 and describes what the next version of BAAG does.

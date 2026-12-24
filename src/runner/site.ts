@@ -4,16 +4,25 @@ import { built, stableJson, type Case } from '../delivery/plan.ts'
 
 export function executableRules(graph: Graph, checks: Case[]): RuleInput[] {
   const nodes = new Map(graph.map((n) => [n.id, n]))
+  const cases = new Map<string, Case[]>()
+  for (const c of checks) {
+    const example = c.sample ? nodes.get(c.sample) : undefined
+    for (const rule of new Set([example?.facts?.rule, example?.sample?.rule]))
+      if (rule) {
+        if (!cases.has(rule)) cases.set(rule, [])
+        cases.get(rule)!.push(c)
+      }
+  }
   return built(graph).flatMap(({ id, title, table, conditions }): RuleInput[] => {
     if (conditions) {
-      const samples = checks.flatMap((c) => {
+      const samples = (cases.get(id) ?? []).flatMap((c) => {
         const s = c.sample && nodes.get(c.sample)?.facts
         return s && s.rule === id ? [{ key: c.key, values: s.values }] : []
       })
       return samples.length ? [{ id, title, conditions, samples }] : []
     }
     if (!table) return []
-    const samples = checks.flatMap((c) => {
+    const samples = (cases.get(id) ?? []).flatMap((c) => {
       const s = c.sample && nodes.get(c.sample)?.sample
       return s && s.rule === id ? [{ key: c.key, input: s.input }] : []
     })

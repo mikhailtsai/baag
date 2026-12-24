@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { acceptance } from '../src/acceptance.ts'
 import { missing } from '../src/fixes.ts'
-import { gaps } from '../src/gaps.ts'
+import { gaps, openGaps } from '../src/gaps.ts'
 import { consistent, graphSchema, validate, type Graph, type Item } from '../src/graph.ts'
+import { browserMs, maxChecks, maxProjectMiB } from '../src/limits.ts'
+import { checkSources, presentationSchema } from '../src/presentation.ts'
 import { summary } from '../src/review.ts'
 import { serialize } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
@@ -135,4 +138,22 @@ test('a signed-in person imports and edits a large specification, a stranger can
 test('a project above its byte limit is refused with a clear message', () => {
   assert.equal(serialize({ a: 'я' }, 10, 'Too large'), '{"a":"я"}')
   assert.throws(() => serialize({ a: 'яя' }, 10, 'Too large'), { status: 413, message: 'Too large' })
+})
+
+test('the specification of BAAG promises exactly the limits of the code', () => {
+  const { items, base, presentation } = JSON.parse(readFileSync('spec/proposals/r9.json', 'utf8'))
+  const graph = graphSchema.parse(items)
+  assert.equal(base, 8)
+  assert.deepEqual(validate(graph), [])
+  assert.deepEqual(openGaps(graph), [])
+  checkSources(presentationSchema.parse(presentation), graph)
+  const rows = (id: string) => graph.find((n) => n.id === id)!.table!.rows
+  assert.equal(rows('SZ1')[0].max, maxProjectMiB)
+  assert.equal(rows('VS1')[1].min, 1)
+  assert.equal(rows('VS1')[1].max, maxChecks)
+  const attempt = graph.find((n) => n.id === 'P4')!.text
+  assert.equal(browserMs(500), 10 * 60000)
+  assert.equal(browserMs(1500), 50 * 60000)
+  assert.equal(browserMs(maxChecks), 160 * 60000)
+  assert.match(attempt, /ten minutes.*50 minutes for 1,500 checks and 2 hours 40 minutes for 3,000/s)
 })

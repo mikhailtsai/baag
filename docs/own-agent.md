@@ -25,7 +25,7 @@ npm run runner -- checker "$PROJECT_URL" team-checker
 
 4. Pair each one in the studio by its fingerprint and code. Then authorize work by hand or [on every release](automatic-delivery.md).
 
-An attempt lasts at most ten minutes. If your program needs longer, set `BAAG_RUNNER_MINUTES`, 10 to 240, before pairing. The owner sees the limit when pairing. A new version line or a new limit needs a new pairing.
+An attempt lasts at most ten minutes. If your program needs longer, set `BAAG_RUNNER_MINUTES`, 10 to 240, before pairing. A task can name up to 3000 checks. The owner sees the limit when pairing. A new version line or a new limit needs a new pairing.
 
 ## Connect a Docker image
 
@@ -64,7 +64,7 @@ The volume keeps the runner's identity. On `localhost` add `--network host`. Giv
 
 ## The contract
 
-For each attempt the runner starts the program without arguments in an empty folder. The program reads one JSON object from standard input, writes one JSON object to standard output and exits with code 0. Standard error is discarded, so write your own log. An answer has at most 600,000 characters.
+For each attempt the runner starts the program without arguments in an empty folder. The program reads one JSON object from standard input, writes one JSON object to standard output and exits with code 0. Standard error is discarded, so write your own log. An answer has at most 2,500,000 characters.
 
 Every task has `format: "baag-task-1"` and a `phase`.
 
