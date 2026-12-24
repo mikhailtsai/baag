@@ -10,15 +10,23 @@ export const jobs = ['decision', 'draft', 'vision'] as const
 export type Job = (typeof jobs)[number]
 const vendors = ['opencode', 'openai', 'jev', 'gemini', 'openrouter'] as const
 type Vendor = (typeof vendors)[number]
-const levels = ['auto', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+const levels = ['auto', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
 export type Effort = (typeof levels)[number]
-const modelName = z
+export const modelName = z
   .string()
   .trim()
   .min(1)
   .max(150)
   .regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:/-]*$/)
-const choice = z.object({ provider: id, model: modelName, effort: z.enum(levels) }).strict()
+// OpenCode serves some models only through Chat Completions.
+const choice = z
+  .object({
+    provider: id,
+    model: modelName,
+    effort: z.enum(levels),
+    format: z.literal('chat').optional(),
+  })
+  .strict()
 export type Assignment = z.infer<typeof choice>
 export type Profile = { model: string; jobs: Job[]; levels: Effort[] }
 export type Provider = {
@@ -26,6 +34,8 @@ export type Provider = {
   name: string
   host: string
   profiles: Profile[]
+  // Tasks that accept any model of this provider. Its profiles are then only suggestions.
+  open?: Job[]
   source: 'environment' | 'stored' | 'missing' | 'local' | 'custom'
   enabled: boolean
   local: boolean
@@ -107,27 +117,28 @@ const api: Record<Vendor, { name: string; host: string; env: string }> = {
   openrouter: { name: 'OpenRouter', host: 'openrouter.ai', env: 'OPENROUTER_API_KEY' },
 }
 const normal: Effort[] = ['low', 'medium', 'high']
-const astra: Effort[] = [...normal, 'xhigh', 'max']
 const multimodal: Job[] = ['draft', 'vision']
+// This model runs on the OpenCode Go plan, which has an address of its own.
+export const goModel = 'deepseek-v4.1-flash'
+// What each API can do, whichever model it runs. Semantic checks need fixed answers
+// with probabilities, so they stay with the APIs that return them.
+const open: Record<Vendor, Job[]> = {
+  opencode: multimodal,
+  openai: multimodal,
+  jev: ['decision'],
+  gemini: [...jobs],
+  openrouter: multimodal,
+}
 const profiles = (v: Vendor): Profile[] => {
   const models: Record<Vendor, Profile[]> = {
-    opencode: [
-      { model: 'gpt-6.3-astra', jobs: multimodal, levels: astra },
-      { model: 'deepseek-v4.1-flash', jobs: ['draft'], levels: [] },
-    ],
-    openai: [
-      { model: 'gpt-6.3-astra', jobs: multimodal, levels: astra },
-      { model: 'gpt-5-mini', jobs: multimodal, levels: ['minimal', ...normal] },
-    ],
+    opencode: [{ model: goModel, jobs: ['draft'], levels: [] }],
+    openai: [],
     jev: [{ model: process.env.JEV_MODEL || 'jev-latest', jobs: ['decision'], levels: [] }],
     gemini: [
       { model: 'gemini-decision-2', jobs: ['decision'], levels: [] },
       { model: 'gemini-3.5-flash', jobs: multimodal, levels: ['minimal', ...normal] },
     ],
-    openrouter: [
-      { model: 'openai/gpt-6.3-astra', jobs: multimodal, levels: astra },
-      { model: 'openai/gpt-5-mini', jobs: multimodal, levels: ['minimal', ...normal] },
-    ],
+    openrouter: [],
   }
   return models[v]
 }
@@ -185,6 +196,7 @@ function catalog(data: State) {
       name,
       host,
       profiles: profiles(v),
+      open: open[v],
       project,
       enabled: ready && !data.disabled.includes(v),
       source: binding ? 'stored' : ready ? 'environment' : 'missing',
@@ -232,8 +244,12 @@ function catalog(data: State) {
 }
 function selected(providers: Provider[], job: Job, a: Assignment) {
   const provider = providers.find((p) => p.id === a.provider && p.enabled)
-  const profile = provider?.profiles.find((m) => m.model === a.model && m.jobs.includes(job))
-  if (!provider || !profile || (a.effort !== 'auto' && !profile.levels.includes(a.effort))) return null
+  if (!provider || (a.format && provider.id !== 'opencode')) return null
+  const go = provider.id === 'opencode' && a.model === goModel
+  if (provider.open && !go)
+    return provider.open.includes(job) && (job !== 'decision' || a.effort === 'auto') ? provider : null
+  const profile = provider.profiles.find((m) => m.model === a.model && m.jobs.includes(job))
+  if (!profile || (a.effort !== 'auto' && !profile.levels.includes(a.effort))) return null
   return provider
 }
 export function ceiling(store: Store) {
@@ -288,7 +304,7 @@ function seal(store: Store, provider: Vendor, secret: string, first: boolean) {
   const encrypted = Buffer.concat([cipher.update(secret, 'utf8'), cipher.final()])
   return Buffer.concat([nonce, cipher.getAuthTag(), encrypted]).toString('base64url')
 }
-export function credentials(store: Store, route: Route) {
+export function credentials(store: Store, route: Pick<Route, 'provider'>) {
   const { data } = read(store)
   const v = vendors.find((k) => k === route.provider)
   if (!v) return { url: data.locals.find((l) => l.id === route.provider)?.url }
@@ -328,7 +344,7 @@ export function updatePlatform(store: Store, a: Agent, raw: unknown) {
       for (const { provider, model } of op.limits) {
         ensure(
           providers.some(
-            (v) => v.id === provider && !v.local && v.profiles.some((p) => p.model === model),
+            (v) => v.id === provider && !v.local && (v.open || v.profiles.some((p) => p.model === model)),
           ),
           'Check the assigned model.',
         )

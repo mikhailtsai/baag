@@ -2,6 +2,12 @@
 
 Software versions identify the code that runs a BAAG installation. Each project has its own numbering for the specifications its owner has approved. The [BAAG project history](spec/approved/README.md) tracks those decisions separately.
 
+## Unreleased
+
+- **Choose any model.** BAAG no longer keeps its own list of OpenAI, OpenCode and OpenRouter models. **Connections → Models** shows what your key can use, and you can type any other name. Every reasoning level is offered; the provider refuses one that its model lacks. Semantic checks accept any model name of TypeSafe.ai or Gemini, because they need the fixed answers of those APIs.
+- Assignments made earlier stay as they are. OpenAI shut down `gpt-5-mini` on December 11, 2026, so choose another model where it is assigned.
+- Daily limits list the assigned models and those that already have a limit. A newly assigned model starts at zero until you set its limit.
+
 ## 0.4.0 · Local build
 
 **BAAG ends at the project.** It keeps the specification, coordinates independent agents and records a verified result. It no longer publishes. This version follows [R7](spec/approved/README.md#changes-in-r7).

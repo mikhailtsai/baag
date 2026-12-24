@@ -83,7 +83,9 @@ export async function post(url: string, input: unknown, key?: string, goSession?
     throw new Problem(
       r.status === 422
         ? 'The text is too long for this model'
-        : 'Provider rejected the request (' + r.status + ')',
+        : [400, 404].includes(r.status)
+          ? 'Provider rejected the request. Check the model name and reasoning level.'
+          : 'Provider rejected the request (' + r.status + ')',
       502,
     )
   return r.json()
@@ -93,8 +95,9 @@ export async function compare(
   a: Pick<Item, 'text'>,
   b: Pick<Item, 'text'>,
   env = process.env,
+  assigned?: string,
 ) {
-  const model = configured(env)[provider]
+  const model = assigned ?? configured(env)[provider]
   ensure(model, 'Model not connected', 503)
   const data = { premise: a.text, hypothesis: b.text }
   const questions = { relation: { type: 'choice', instructions, criteria } }
