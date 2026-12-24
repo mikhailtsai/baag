@@ -1053,11 +1053,13 @@ export default {
   'Provider and model': 'Провайдер и модель',
   'Provider ·': 'Провайдер ·',
   'Any model your key can use': 'Любая модель, доступная вашему ключу',
-  'Could not load the list. Type the exact model name.':
-    'Не удалось загрузить список. Введите точное название модели.',
   'Loading models': 'Загружаю список моделей',
-  'Choose from the list or type an exact name. The provider decides which reasoning levels a model accepts.':
-    'Выберите из списка или введите точное название. Какая глубина рассуждения доступна модели, решает провайдер.',
+  'Choose a model': 'Выберите модель',
+  'Load again': 'Загрузить снова',
+  'not in the provider’s list': 'нет в списке провайдера',
+  'The provider no longer lists this model. Choose another one.':
+    'Провайдер больше не предлагает эту модель. Выберите другую.',
+  'The provider lists no models for this task.': 'У провайдера нет моделей для этой задачи.',
   'until|date': 'до',
   'Model ·': 'Модель ·',
   Unassigned: 'Не назначена',

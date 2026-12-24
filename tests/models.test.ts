@@ -123,6 +123,18 @@ test('model lists keep only what a task can use and prefer what the provider say
       ['maker/odd', undefined],
     ],
   )
+  const jev = {
+    models: [
+      { name: 'old', release_date: '2026-01-01' },
+      { name: 'new', release_date: '2026-09-15' },
+    ],
+  }
+  assert.deepEqual(
+    offers('jev', jev, now).map((o) => o.id),
+    ['new', 'old'],
+  )
+  const google = { publisherModels: [{ name: 'publishers/google/models/a-model' }] }
+  assert.equal(offers('gemini', google, now)[0].id, 'a-model')
   const gone = [{ id: 'x', shutdown_date: '2026-12-11' }]
   assert.deepEqual(offers('openai', { data: gone }, now), [])
   assert.throws(() => offers('openai', { error: 'no' }))

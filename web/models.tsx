@@ -1,5 +1,5 @@
 import { msg } from './i18n.ts'
-import { useId, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   CheckCircle2,
   Cpu,
@@ -67,16 +67,13 @@ export function modelTitle(model: string) {
   const names: Record<string, string> = {
     'multilingual-MiniLMv2-L6-mnli-xnli@ca5daf3-int8': 'MiniLM · NLI',
     'qwen3-1.7b-local': 'Qwen3 1.7B',
-    'gemini-decision-2': 'Gemini Decision 2',
-    'gemini-3.5-flash': 'Gemini 3.5 Flash',
-    'jev-latest': 'JEV (latest)',
-    'deepseek-v4.1-flash': 'DeepSeek V4.1 Flash · Go',
   }
   return Object.hasOwn(names, model) ? names[model] : model
 }
-const tag = (r: Assignment | null) => (r ? [r.provider, r.model].join('|') : '')
+const tag = (r: Assignment | null) => (r ? [r.provider, r.model, r.format].join('|') : '')
 const efforts = Object.keys(levels).filter((l) => l !== 'auto') as Effort[]
-type Listing = Offer[] | 'loading' | 'failed'
+type Listing = { models?: Offer[]; error?: string }
+const pick = (o: Pick<Offer, 'id' | 'format'>) => (o.format ?? '') + '|' + o.id
 type Command = Record<string, unknown>
 type Save = (command: Command) => Promise<void>
 function Connection({
@@ -294,25 +291,23 @@ function JobRow({
   limited: boolean
   blocked: boolean
   listing: Record<string, Listing>
-  load: (provider: string) => void
+  load: (provider: string, again?: boolean) => void
 }) {
-  const list = useId()
   const [plan, change] = useState<Assignment | null>(active ? choice : null)
   const [confirm, ask] = useState<string>()
   const [message, notify] = useState('')
   const [error, fail] = useState('')
   const candidates = providers.filter((p) => (p.open ?? p.profiles.flatMap((m) => m.jobs)).includes(job))
   const current = candidates.find((p) => plan?.provider === p.id)
-  const suggested = current?.profiles.filter((m) => m.jobs.includes(job)) ?? []
-  const listed = current && listing[current.id]
-  const offers: Offer[] = [
-    ...suggested.map((m) => ({ id: m.model })),
-    ...(Array.isArray(listed) ? listed : []).filter(
-      (o) => (job !== 'vision' || o.images !== false) && !suggested.some((m) => m.model === o.id),
-    ),
-  ]
-  const depth =
-    !current || job === 'decision' ? [] : current.open ? efforts : (suggested[0]?.levels ?? [])
+  const source = current?.open && current.enabled ? current.id : undefined
+  const listed = source ? listing[source] : undefined
+  const offers = listed?.models?.filter((o) => job !== 'vision' || o.images !== false)
+  const chosen = plan?.model ? pick({ id: plan.model, format: plan.format }) : ''
+  const gone = !!offers && !!chosen && !offers.some((o) => pick(o) === chosen)
+  useEffect(() => {
+    if (source) load(source)
+  }, [source])
+  const depth = !current || job === 'decision' ? [] : current.open ? efforts : current.profiles[0].levels
   const dirty = tag(plan) !== tag(choice) || plan?.effort !== choice?.effort
   const unavailable = !!plan && !current?.enabled
   const Icon = { decision: ShieldCheck, draft: TextCursorInput, vision: Image }[job]
@@ -330,8 +325,7 @@ function JobRow({
     reset()
     try {
       if (dirty) {
-        const format = offers.find((o) => o.id === plan?.model)?.format ?? plan?.format
-        await save({ op: 'assign', job, choice: plan && { ...plan, format } })
+        await save({ op: 'assign', job, choice: plan })
       } else {
         await probe()
         notify(msg('The provider returned a valid test response.'))
@@ -360,17 +354,8 @@ function JobRow({
             onChange={(e) => {
               reset()
               const next = candidates.find((p) => p.id === e.target.value)
-              const only = next?.profiles.filter((m) => m.jobs.includes(job)) ?? []
-              change(
-                next
-                  ? {
-                      provider: next.id,
-                      model: !next.open || job === 'decision' ? (only[0]?.model ?? '') : '',
-                      effort: 'auto',
-                    }
-                  : null,
-              )
-              if (next?.open) load(next.id)
+              const model = next?.open ? '' : (next?.profiles[0].model ?? '')
+              change(next ? { provider: next.id, model, effort: 'auto' } : null)
             }}
           >
             <option value="">{msg('Unassigned')}</option>
@@ -382,34 +367,44 @@ function JobRow({
               </option>
             ))}
           </select>
-          {plan && current?.open && (
-            <>
-              <input
-                aria-label={msg('Model ·') + ' ' + title}
-                className="modelInput"
-                list={list}
-                autoComplete="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                maxLength={150}
-                placeholder={msg('Model ID')}
-                disabled={busy}
-                value={plan.model}
-                onFocus={() => load(current.id)}
-                onChange={(e) => {
-                  reset()
-                  const model = e.target.value.trim()
-                  change({ provider: plan.provider, model, effort: plan.effort })
-                }}
-              />
-              <datalist id={list}>
-                {offers.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.ends ? msg('until|date') + ' ' + o.ends.slice(0, 10) : modelTitle(o.id)}
-                  </option>
-                ))}
-              </datalist>
-            </>
+          {plan && source && (
+            <select
+              className="modelChoice"
+              aria-label={msg('Model ·') + ' ' + title}
+              title={plan.model}
+              disabled={busy || !offers}
+              value={chosen}
+              onChange={(e) => {
+                reset()
+                const next = offers?.find((o) => pick(o) === e.target.value)
+                if (next)
+                  change({
+                    provider: plan.provider,
+                    model: next.id,
+                    effort: plan.effort,
+                    ...(next.format && { format: next.format }),
+                  })
+              }}
+            >
+              {!chosen && (
+                <option value="" disabled>
+                  {listed?.error || offers ? msg('Choose a model') : msg('Loading models')}
+                </option>
+              )}
+              {chosen && (gone || !offers) && (
+                <option value={chosen}>
+                  {plan.model}
+                  {gone ? ' · ' + msg('not in the provider’s list') : ''}
+                </option>
+              )}
+              {offers?.map((o) => (
+                <option key={pick(o)} value={pick(o)}>
+                  {o.id}
+                  {o.format === 'go' ? ' · Go' : ''}
+                  {o.ends ? ' · ' + msg('until|date') + ' ' + o.ends.slice(0, 10) : ''}
+                </option>
+              ))}
+            </select>
           )}
         </label>
         <label>
@@ -452,19 +447,23 @@ function JobRow({
           </button>
         )}
       </div>
+      {source && listed?.error ? (
+        <div className="jobHint" role="alert">
+          {listed.error}{' '}
+          <button className="subtle" onClick={() => load(source, true)}>
+            {msg('Load again')}
+          </button>
+        </div>
+      ) : gone ? (
+        <small role="status">{msg('The provider no longer lists this model. Choose another one.')}</small>
+      ) : (
+        offers?.length === 0 && <small>{msg('The provider lists no models for this task.')}</small>
+      )}
       {unavailable ? (
         <small>{msg('Connection unavailable. Select another model.')}</small>
       ) : dirty ? (
         <div className="jobHint">
-          {current?.open && listed === 'loading'
-            ? msg('Loading models')
-            : current?.open && listed === 'failed'
-              ? msg('Could not load the list. Type the exact model name.')
-              : current?.open && job !== 'decision'
-                ? msg(
-                    'Choose from the list or type an exact name. The provider decides which reasoning levels a model accepts.',
-                  )
-                : msg('Change for all projects')}{' '}
+          {msg('Change for all projects')}{' '}
           <button
             className="subtle"
             onClick={() => {
@@ -538,18 +537,13 @@ export function Models({ work, run, busy, reload }: Common) {
     .filter((v, i, all) => all.findIndex((x) => x.provider === v.provider && x.model === v.model) === i)
   const [listing, setListing] = useState<Record<string, Listing>>({})
   const asked = useRef(new Set<string>())
-  function load(provider: string) {
-    if (asked.current.has(provider)) return
+  function load(provider: string, again = false) {
+    if (asked.current.has(provider) && !again) return
     asked.current.add(provider)
     const put = (v: Listing) => setListing((all) => ({ ...all, [provider]: v }))
-    put('loading')
-    api<{ models: Offer[] }>(url + 'providers/' + provider + '/models').then(
-      (r) => put(r.models),
-      () => {
-        // Ask again the next time the field is opened.
-        asked.current.delete(provider)
-        put('failed')
-      },
+    put({})
+    api<{ models: Offer[] }>(url + 'providers/' + provider + '/models').then(put, (e) =>
+      put({ error: (e as Error).message }),
     )
   }
   const amount = (provider: string, model: string) =>
@@ -578,7 +572,9 @@ export function Models({ work, run, busy, reload }: Common) {
     fail('')
     try {
       await api(url + 'providers', { ...command, revision: config!.revision })
-      if (command.op === 'connect') asked.current.delete(String(command.provider))
+      // Another key can have other models.
+      if (command.op === 'connect' && asked.current.has(String(command.provider)))
+        load(String(command.provider), true)
       await reload()
       tell(
         command.op === 'connect'

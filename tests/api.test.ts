@@ -610,6 +610,9 @@ test('installation routes apply across projects and bind consent to the selected
     if (String(dest).startsWith(f.origin + '/')) return send(dest, opt)
     const url = String(dest)
     if (url.endsWith('/v1/models')) {
+      if (url.includes('opencode.ai/inference/go/'))
+        return Response.json({ data: [{ id: 'go-model', api: { 'chat-completions': {} } }] })
+      if (url.includes('opencode.ai')) return Response.json({ data: [{ id: 'main-model' }] })
       asked.push({ url, auth: (opt.headers as Record<string, string>).authorization })
       return url.includes('openai.com')
         ? Response.json({
@@ -717,7 +720,10 @@ test('installation routes apply across projects and bind consent to the selected
   assert.deepEqual(asked, [
     { url: 'https://api.openai.com/v1/models', auth: 'Bearer ' + secret + 'openai' },
   ])
-  assert.deepEqual((await owner(url + 'providers/gemini/models')).models, [])
+  assert.deepEqual((await owner(url + 'providers/opencode/models')).models, [
+    { id: 'main-model' },
+    { id: 'go-model', format: 'go' },
+  ])
   await owner(url + 'providers/openrouter/models', undefined, 502)
   await owner(url + 'providers/missing/models', undefined, 404)
   await save({ op: 'budget', limit: 12 })
@@ -731,6 +737,10 @@ test('installation routes apply across projects and bind consent to the selected
   await call('draft')
   assert.equal(sent.at(-1)!.url, 'https://opencode.ai/inference/openai/v1/chat/completions')
   assert.equal(sent.at(-1)!.auth, 'Bearer ' + secret + 'opencode')
+  await save({ op: 'assign', job: 'draft', choice: { ...chat, model: 'go-model', format: 'go' } })
+  await call('draft')
+  assert.equal(sent.at(-1)!.url, 'https://opencode.ai/inference/go/openai/v1/chat/completions')
+  assert.equal(sent.at(-1)!.body.model, 'go-model')
   await provider(
     { op: 'assign', job: 'decision', choice: { provider: 'openai', model: 'model-new', effort: 'auto' } },
     400,
@@ -767,7 +777,7 @@ test('installation routes apply across projects and bind consent to the selected
   assert.equal((await call('draft')).result.text, 'local text')
   assert.equal(sent.at(-1)!.auth, undefined)
   assert.equal(sent.at(-1)!.body.reasoning_effort, 'low')
-  assert.equal((await owner(url)).calls, 9)
+  assert.equal((await owner(url)).calls, 10)
   assert.equal((await owner(other)).calls, 0)
   const invited = browser(f.origin)
   const { token } = await owner(url + 'connect', { op: 'invite', name: 'second-owner', role: 'editor' })
