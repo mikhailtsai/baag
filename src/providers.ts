@@ -18,13 +18,13 @@ export const modelName = z
   .min(1)
   .max(150)
   .regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:/-]*$/)
-// OpenCode serves some models only through Chat Completions.
+// How OpenCode serves the model: Chat Completions, or the Go plan with its own address.
 const choice = z
   .object({
     provider: id,
     model: modelName,
     effort: z.enum(levels),
-    format: z.literal('chat').optional(),
+    format: z.enum(['chat', 'go']).optional(),
   })
   .strict()
 export type Assignment = z.infer<typeof choice>
@@ -34,7 +34,7 @@ export type Provider = {
   name: string
   host: string
   profiles: Profile[]
-  // Tasks that accept any model of this provider. Its profiles are then only suggestions.
+  // Tasks that accept any model of this provider. The provider itself lists them.
   open?: Job[]
   source: 'environment' | 'stored' | 'missing' | 'local' | 'custom'
   enabled: boolean
@@ -118,8 +118,6 @@ const api: Record<Vendor, { name: string; host: string; env: string }> = {
 }
 const normal: Effort[] = ['low', 'medium', 'high']
 const multimodal: Job[] = ['draft', 'vision']
-// This model runs on the OpenCode Go plan, which has an address of its own.
-export const goModel = 'deepseek-v4.1-flash'
 // What each API can do, whichever model it runs. Semantic checks need fixed answers
 // with probabilities, so they stay with the APIs that return them.
 const open: Record<Vendor, Job[]> = {
@@ -129,19 +127,6 @@ const open: Record<Vendor, Job[]> = {
   gemini: [...jobs],
   openrouter: multimodal,
 }
-const profiles = (v: Vendor): Profile[] => {
-  const models: Record<Vendor, Profile[]> = {
-    opencode: [{ model: goModel, jobs: ['draft'], levels: [] }],
-    openai: [],
-    jev: [{ model: process.env.JEV_MODEL || 'jev-latest', jobs: ['decision'], levels: [] }],
-    gemini: [
-      { model: 'gemini-decision-2', jobs: ['decision'], levels: [] },
-      { model: 'gemini-3.5-flash', jobs: multimodal, levels: ['minimal', ...normal] },
-    ],
-    openrouter: [],
-  }
-  return models[v]
-}
 export function isAdmin(store: Store, user: string) {
   return !!store.get('SELECT 1 FROM platform WHERE owner=?', user)
 }
@@ -150,7 +135,14 @@ function read(store: Store) {
     'SELECT revision,body FROM platform WHERE singleton=1',
   )
   ensure(row, 'Create an owner first', 403)
-  if (row.body) return { revision: row.revision, data: JSON.parse(row.body) as State }
+  if (row.body) {
+    const data = JSON.parse(row.body) as State
+    // Versions up to 0.4.0 knew one Go model by its name and saved no format.
+    const old = data.assignments.draft
+    if (old?.provider === 'opencode' && old.model === 'deepseek-v4.1-flash' && !old.format)
+      old.format = 'go'
+    return { revision: row.revision, data }
+  }
   const cfg = configured()
   const primary = cfg.local ? 'local' : cfg.jev ? 'jev' : cfg.gemini ? 'gemini' : null
   const data: State = {
@@ -195,7 +187,7 @@ function catalog(data: State) {
       id: v,
       name,
       host,
-      profiles: profiles(v),
+      profiles: [],
       open: open[v],
       project,
       enabled: ready && !data.disabled.includes(v),
@@ -245,8 +237,7 @@ function catalog(data: State) {
 function selected(providers: Provider[], job: Job, a: Assignment) {
   const provider = providers.find((p) => p.id === a.provider && p.enabled)
   if (!provider || (a.format && provider.id !== 'opencode')) return null
-  const go = provider.id === 'opencode' && a.model === goModel
-  if (provider.open && !go)
+  if (provider.open)
     return provider.open.includes(job) && (job !== 'decision' || a.effort === 'auto') ? provider : null
   const profile = provider.profiles.find((m) => m.model === a.model && m.jobs.includes(job))
   if (!profile || (a.effort !== 'auto' && !profile.levels.includes(a.effort))) return null
