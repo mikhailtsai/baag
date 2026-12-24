@@ -14,7 +14,7 @@ BAAG describes itself in its own format. The owner approves every release here. 
 
 ## Continue the BAAG project
 
-**Import [`spec/baag-project.json`](../baag-project.json).** It holds the approved releases R1 to R7. Numbering continues, so your next approval creates R8.
+**Import [`spec/baag-project.json`](../baag-project.json).** It holds the approved releases R1 to R7 and the open draft of [R8](../proposals/README.md). Numbering continues, so your next approval creates R8.
 
 1. Run `./baag up` and open [the studio](http://localhost:7410). For a separate installation with its own data use `COMPOSE_PROJECT_NAME=baag-rehearsal BAAG_PORT=7412 ./baag up`.
 2. Register an owner or choose **New project**. Select **Start with → Import snapshot or history (JSON)** and open the file. Check seven releases, then choose **Create project**.

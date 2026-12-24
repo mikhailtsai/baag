@@ -2,9 +2,9 @@
 
 A proposal is not approved. It becomes a release only when the owner builds a candidate from it and approves it in BAAG.
 
-## R10 · Predictable changes and a comparison with the product
+## R8 · Predictable changes and a comparison with the product
 
-**Proposed.** [`r10.json`](r10.json) adds 23 items and describes what the next version of BAAG does.
+**Proposed.** [`r8.json`](r8.json) keeps all 513 items of R7, adds 23 and describes what the next version of BAAG does.
 
 - **Change only what you name** (CH1). An agent replaces an item only if it names it. Many edits fit into one revision, and a trial run stores nothing.
 - **Compare the description with the product** (PC1, W33). An agent states whether an item matches the product, for which version and where. BAAG notices when the description changes afterwards and lists what a change of the code affects. It does not read the code itself.
@@ -39,7 +39,7 @@ To read it, create a project, choose **Start with → Import snapshot or history
 
 ## The next proposal
 
-Save it as `r8.json` with the same fields. `npm run spec` checks that it has no unexplained gap. `npm run spec:project` adds it to the importable project as an open draft.
+Save it as the next `r<number>.json` with the same fields. `npm run spec` checks that it has no unexplained gap. `npm run spec:project` adds it to the importable project as an open draft.
 
 ## Earlier proposals
 

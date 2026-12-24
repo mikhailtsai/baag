@@ -339,9 +339,9 @@ test('an agent tries, saves, compares and finds what to compare again over MCP',
 })
 
 test('the specification of BAAG describes these rules without defects', () => {
-  const proposal = JSON.parse(readFileSync('spec/proposals/r10.json', 'utf8'))
+  const proposal = JSON.parse(readFileSync('spec/proposals/r8.json', 'utf8'))
   const graph = graphSchema.parse(proposal.items)
-  assert.equal(proposal.base, 9)
+  assert.equal(proposal.base, 7)
   assert.deepEqual(validate(graph), [])
   assert.deepEqual(openGaps(graph), [])
   checkSources(presentationSchema.parse(proposal.presentation), graph)
