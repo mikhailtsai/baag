@@ -4,11 +4,9 @@
 
 On Linux you can [run an approved profile in the background](services.md) after pairing.
 
-For [application delivery](../product-service.md), rebuild the browser image with `npm run runner:browser`. Pair upgraded builders without a Git selection, pair the new verifier and choose a dedicated DevOps target. A changed profile needs a new pairing.
+These instructions describe manual mode. To start the entire cycle when the owner approves a release, configure [automatic work](../automatic-delivery.md).
 
-These instructions describe manual mode. To start the entire cycle when the owner approves a release, configure [automatic delivery](../automatic-delivery.md).
-
-Use this profile on a trusted development installation. Without a Git selection it produces **one self-contained HTML application**. For a multi-file product see [repository builds](../repository.md). A [separate visitor website](../self-hosted.md#optional-website-for-visitors) is optional. It leaves your checkout, production credentials and deployed services alone. A specification release remains an immutable snapshot. A separate owner decision authorizes work on the current release.
+Use this profile on a trusted development installation. Without a Git selection it produces **one self-contained HTML application**. For a multi-file product see [repository builds](../repository.md). It leaves your checkout, production credentials and deployed services alone. To build with your own tools or image, [bring your own agent](../own-agent.md). A specification release remains an immutable snapshot. A separate owner decision authorizes work on the current release.
 
 ## Choose a result
 
@@ -17,6 +15,7 @@ Use this profile on a trusted development installation. Without a Git selection 
 | Rehearsal | Fixed renderer for examples in an exported graph, followed by a disposable browser | None |
 | Local example | The same renderer through the work queue, plus a browser runner | None |
 | Pi or Claude Code | One design task per area, one application build from their briefs and a separate browser task | Selected release content including notes and examples, briefs, and prior output on a correction |
+| Own agent | [Your program or image](../own-agent.md) for the briefs and the build, and your own checker | Whatever your program sends |
 
 The two model clients are **alternatives for a given run**. Neither receives a shell command from the project. The shipped profile disables their tools and passes work through standard input in a temporary directory. It asks the assistant to generate source. Only the separate browser container runs that source. The owner reviews the result before any further use.
 
@@ -52,7 +51,7 @@ Model requests use that client's account and policy. The JEV and drafting quotas
 
 ## Start and verify
 
-1. Add concrete choices, table assertions or numeric samples. The profile accepts 1–500 cases. In **Implementation** inspect the release changes, area tasks, dependencies and runner availability. The second comparison uses the release behind the last browser-tested build. It cannot infer the state of a deployed product. An absent baseline is unknown.
+1. Add concrete choices, table assertions or numeric samples. The profile accepts 1–500 cases. In **Implementation** inspect the release changes, area tasks, dependencies and runner availability. The second comparison uses the release behind the last browser-tested build. It does not describe what runs. The project can [report that](../running-version.md). An absent baseline is unknown.
    **Examples outside the browser check** lists the release examples without an executable case. Search by ID, title or text. A separate API or manual test may still cover the requirement. The read-only MCP tool `delivery` pages through these items in `uncovered`. Each `read` object pins `read_spec` to the same release.
 2. Select the builder and machines. A missing browser can join later. Pause and resume with the newly assigned machine. A connected machine outside the authorized set cannot claim work. Only the owner can authorize or expand the scope. A newer release supersedes an unfinished run without authorizing the next one.
 3. By default each task may start once. Optionally authorize up to three starts per task. A browser failure identifies the case, viewport width and failed step. A correction receives the previous source and diagnostic. Repeated failures can require a different machine. Pause to change machines or increase the one-start policy. Cancellation ends the run for that release.
@@ -70,7 +69,7 @@ Pi and Claude Code can return one structured design question tied to a requireme
 | --- | --- |
 | Missing or offline | Check the selected profile, assignment, clock and terminal. A runner stops receiving work after 45 seconds of silence. |
 | Offer lost | An unconfirmed offer expires after 15 seconds without spending an attempt. |
-| Work interrupted | A confirmed grant must be renewed within 60 seconds. A task has a hard ten-minute bound. A separate presence poll never renews a grant. |
+| Work interrupted | A confirmed grant must be renewed within 60 seconds. A task has a hard ten-minute bound. An own agent can be paired with up to four hours. A separate presence poll never renews a grant. |
 | Machine still busy | Stop the process and inspect its temporary environment. Use **Confirm cleanup** only after it is clean. A started task without confirmed cleanup keeps the slot quarantined. |
 | Retry pending | First and second delays are 30 and 120 seconds. Two identical failures hold the run. A third start is the last. |
 | Replaced or revoked | A revoked key cannot reconnect. Use a distinct name to request a new pairing and verify it again. |

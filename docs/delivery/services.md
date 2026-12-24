@@ -1,8 +1,8 @@
 # Keep runners online with systemd
 
-[Pair a machine](local.md) · [Automatic delivery](../automatic-delivery.md) · [Application server](../product-service.md)
+[Pair a machine](local.md) · [Automatic work](../automatic-delivery.md) · [Own agents](../own-agent.md)
 
-The optional [user service](../../examples/systemd/baag-runner@.service) runs one approved profile. Start one instance per role, for example `lessons-builder`, `lessons-browser` and `lessons-deploy`. The studio and product containers have their own lifecycle.
+The optional [user service](../../examples/systemd/baag-runner@.service) runs one approved profile. Start one instance per role, for example `lessons-builder` and `lessons-browser`. The studio container has its own lifecycle.
 
 1. Use the operating system account and checkout that will do the work. Pair [in the foreground](local.md#pair-a-machine). Verify the fingerprint and code as the project owner. Wait until the runner is visible and idle. Stop the foreground process with Ctrl+C. A recent session holds the identity for up to 45 seconds after its last heartbeat. An active lease can delay the handover longer.
 2. From the checkout, install the template and edit a [private profile](../../examples/systemd/runner.env.example). In the commands below, change `lessons-builder` for each instance.
@@ -19,7 +19,7 @@ fi
 ${EDITOR:-vi} "$profile"
 ```
 
-3. Set the absolute checkout path, project URL, original runner name and exact harness (`local`, `pi`, `claude`, `browser` or `devops`). Match the original model, instructions, resources, key directory and optional repository. Set `PATH` to find Node.js and any necessary CLI, Git or Docker binaries. Use absolute paths in the [environment file](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#EnvironmentFile=). Shell expressions and `~` are not expanded. Keep secrets out of the file. For deployment set exactly one path, `BAAG_PRODUCT_SOCKET` or `BAAG_DEPLOY_CONFIG`. Review credentials available to the service account before allowing charged work.
+3. Set the absolute checkout path, project URL, original runner name and exact harness (`local`, `pi`, `claude`, `agent`, `browser` or `checker`). Match the original model, instructions, resources, key directory and optional repository. Set `PATH` to find Node.js and any necessary CLI, Git or Docker binaries. Use absolute paths in the [environment file](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#EnvironmentFile=). Shell expressions and `~` are not expanded. Keep secrets out of the file. For an own agent or checker set `BAAG_RUNNER_COMMAND` and the original `BAAG_RUNNER_MINUTES`. This service passes its environment to that program, so put its secrets in a file that only the program reads. Review credentials available to the service account before allowing charged work.
 4. Start the service and confirm availability in **Implementation**.
 
 ```sh

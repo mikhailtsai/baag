@@ -50,7 +50,7 @@ docker image inspect --format '{{.Id}}' baag-lessons-builder:local
 
 Add the resulting `sha256:…` value as `"adapter"` in the private JSON selection. Recheck and pair the builder on the machine with that image. Use only images the operator has reviewed and loaded locally. Docker access is privileged. The runner never pulls a requested image from the network or mounts the checkout into the container.
 
-The image must have a `node` user and accept `{"files":[{"path":"src/app.ts","text":"..."}]}` on standard input. Write a JSON array of `{"path":"public/…","text":"…"}` records to standard output. The same file name constraints apply. Include a non-empty `public/index.html`. The container has a read-only root, writable temporary directory, no network and bounded resources. Keep the canonical bundle (metadata, sources and optional web output combined) at or below 550,000 bytes. The published website contains only the resulting public tree. Everything copied into that tree can be read by visitors.
+The image must have a `node` user and accept `{"files":[{"path":"src/app.ts","text":"..."}]}` on standard input. Write a JSON array of `{"path":"public/…","text":"…"}` records to standard output. The same file name constraints apply. Include a non-empty `public/index.html`. The container has a read-only root, writable temporary directory, no network and bounded resources. Keep the canonical bundle (metadata, sources and optional web output combined) at or below 550,000 bytes. The browser checks only this public tree. Publish only this tree, and keep out of it everything that visitors must not read.
 
 ## Review the result and create a product branch
 

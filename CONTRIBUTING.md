@@ -23,7 +23,7 @@ npm run test:hosts
 npm run test:self-hosted
 ```
 
-The [self-hosted workflow](.github/workflows/self-hosted.yml) exercises first setup, MCP, owner approval, deployments, upgrades, recovery and a private HTTPS network with isolated test credentials. These checks need no paid accounts. For Pi and Claude Code protocol checks, install both CLIs and run `BAAG_TEST_REPO=1 npm run test:harness` with a local test provider.
+The [self-hosted workflow](.github/workflows/self-hosted.yml) exercises first setup, MCP, owner approval, unattended work, recovery and a private HTTPS network with isolated test credentials. These checks need no paid accounts. For Pi and Claude Code protocol checks, install both CLIs and run `BAAG_TEST_REPO=1 npm run test:harness` with a local test provider.
 
 ## Build a distribution
 

@@ -35,7 +35,8 @@ test('current documents and the proposal are in English', () => {
     const found = text.match(/\p{Script=Cyrillic}{2,}/gu)?.filter((w) => w !== 'мин')
     assert.deepEqual(found ?? [], [], file)
   }
-  assert.doesNotMatch(readFileSync('spec/proposals/r6.json', 'utf8'), /\p{Script=Cyrillic}/u)
+  for (const n of [6, 7])
+    assert.doesNotMatch(readFileSync(`spec/proposals/r${n}.json`, 'utf8'), /\p{Script=Cyrillic}/u)
 })
 test('the importable BAAG project holds exactly the approved releases and any open proposal', () => {
   const saved = historySchema.parse(JSON.parse(readFileSync('spec/baag-project.json', 'utf8')))

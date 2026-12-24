@@ -12,7 +12,7 @@ configMapGenerator:
 images:
   - name: baag-studio
     newName: ghcr.io/mikhailtsai/baag
-    newTag: 0.3.0
+    newTag: 0.4.0
 # Your sign-in for people. Name the Traefik middleware as <namespace>-<name>@kubernetescrd.
 # patches:
 #   - target: { kind: Ingress, name: studio }

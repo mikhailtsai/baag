@@ -2,7 +2,7 @@
 
 [Run in k3s](k3s.md) · [Install or upgrade](install.md) · [Git and offline builds](repository.md) · [Runner setup](delivery/local.md) · [Backup and recovery](operations.md)
 
-The default Compose file exposes the studio at `http://localhost:7410` on loopback. No product listener runs by default. You can use the complete editor and MCP without a coding account, a runner or a model. To work from a second computer, choose a stable private HTTPS address or a [loopback tunnel](delivery/local.md#pair-a-machine).
+The default Compose file exposes the studio at `http://localhost:7410` on loopback. You can use the complete editor and MCP without a coding account, a runner or a model. To work from a second computer, choose a stable private HTTPS address or a [loopback tunnel](delivery/local.md#pair-a-machine).
 
 ## First start on a private network
 
@@ -37,14 +37,14 @@ docker compose -f compose.yaml -f compose.https.yaml up -d --wait studio
 curl --fail "$BAAG_HTTPS_ORIGIN/api/health"
 ```
 
-From a second computer open the exact origin. Sign in as `owner`, create the project and enroll a passkey under **Settings**. A domain installation requires a provisioned owner and personal passkeys for owner confirmations. The server terminates TLS itself. It rejects a different host or browser origin. If you move a localhost installation to another DNS name, back up first. Existing passkeys are scoped to their old relying party. Plan [account recovery](operations.md) for each affected member, revoke old tokens and enroll the new keys. Reconnect runners for the new origin. Review stored publications before enabling an address on a restored installation.
+From a second computer open the exact origin. Sign in as `owner`, create the project and enroll a passkey under **Settings**. A domain installation requires a provisioned owner and personal passkeys for owner confirmations. The server terminates TLS itself. It rejects a different host or browser origin. If you move a localhost installation to another DNS name, back up first. Existing passkeys are scoped to their old relying party. Plan [account recovery](operations.md) for each affected member, revoke old tokens and enroll the new keys. Reconnect runners for the new origin.
 
 ## Connect another machine
 
 1. Use **Connections → MCP agent**. Store the project token in the client's secret store and use the exact studio URL followed by `/mcp`. The client needs DNS, network access and trust in the issuer. Never put the token in a URL.
 2. On the build and browser machines check out the same BAAG revision. Install Node.js 24.10 or later and run `npm ci`. For a private certificate authority set `NODE_EXTRA_CA_CERTS=/path/to/ca.pem` in the runner environment before starting Node. Keep the server's private key on the server. Do not disable certificate verification.
 3. Copy the project URL from **Connections → Runners**. On the builder run `npm run runner -- local "$PROJECT_URL" builder` to try the model-free example, or use [Pi, Claude Code](delivery/local.md#use-an-existing-client) or [a Git checkout](repository.md). On the browser machine run `npm run runner:browser` once, then `npm run runner -- browser "$PROJECT_URL" verifier`. The browser runner needs Docker access. No runner needs the studio volume. Keep the processes running.
-4. Check each fingerprint, code, profile and project against the terminal. Pair each identity as the project owner. For future releases you can now [authorize automatic delivery](automatic-delivery.md). For manual delivery open **Implementation**, inspect the plan, selected recipients and start budget, then grant work separately. A verified package can be installed for a fresh check of the internal copy. Review the evidence at desktop and phone widths. When the first tested scenario still matches the previous verified build, compare the two frames. **Request a design change** opens a blocking question in a new specification draft. Publishing the revised specification still requires the owner.
+4. Check each fingerprint, code, profile and project against the terminal. Pair each identity as the project owner. For future releases you can now [authorize automatic work](automatic-delivery.md). For manual work open **Implementation**, inspect the plan, selected recipients and start budget, then grant work separately. A verified package can be installed for a fresh check of the internal copy. Review the evidence at desktop and phone widths. When the first tested scenario still matches the previous verified build, compare the two frames. **Request a design change** opens a blocking question in a new specification draft. Publishing the revised specification still requires the owner.
 
 ## Put your own sign-in in front
 
@@ -64,29 +64,6 @@ A reverse proxy can require its own sign-in before the studio. Runners and MCP c
 - When the proxy session ends, an open studio page cannot load data until you refresh it.
 - A runner that meets the sign-in page keeps waiting. It logs the HTTP status, or only `Waiting to reconcile with the studio` after a redirect.
 
-## Optional website for visitors
-
-For saved progress, use a [dedicated application server](product-service.md) with its own deployment runner, storage and backup. The static target below is independent of the application server.
-
-The product listener serves static assets from **one project**. Every visitor who can reach that address can read those files and run their scripts without a BAAG account. Use a dedicated, clean hostname without unrelated cookies, secrets, service workers or other applications. Never include sensitive examples, notes or credentials in published files. If you need to inspect individual builds before publication, use manual mode. The server has no studio API, MCP or booking routes on that listener. Running generated scripts can still affect visitors. Use reviewed content and appropriate network controls.
-
-Set `BAAG_SITE_PROJECT` to the value of `project` in the project URL. Pick **one** configuration.
-
-- For localhost, use `docker compose -f compose.yaml -f compose.site.yaml up -d --build --wait studio`. The website uses `http://127.0.0.1:7411` while the studio uses `localhost`.
-- For a private network, keep the studio settings above and supply a different HTTPS DNS name. Neither name may be a subdomain of the other. For example, put the site on a separate domain you control.
-
-```sh
-export BAAG_SITE_PORT=7411
-export BAAG_SITE_ORIGIN=https://lessons.example.net:7411
-export BAAG_SITE_CERT_FILE=/srv/baag/tls/lessons-chain.pem
-export BAAG_SITE_KEY_FILE=/srv/baag/tls/lessons-key.pem
-docker compose -f compose.yaml -f compose.https.yaml -f compose.site.https.yaml up -d --build --wait studio
-```
-
-A new address returns 404 until the first publication. In manual mode the owner chooses **Publish website** for a recently verified installation of the latest release. Review the origin, package digest and full list of public files. The studio keeps the last two published sets. **Restore previous website** swaps them. **Take website offline** removes both from the address. The private installation and specification release are independent. Removing a private installation leaves the published website online. Archiving the project clears the publication.
-
-The server reads each file back through its local listener about every 30 seconds and compares the response with the selected bytes. Observations expire after 90 seconds. Check DNS, certificates and access from a visitor machine separately. If an observation fails, investigate or choose rollback explicitly. Stopping a listener or removing its Compose overlay preserves the recorded choice. To retire an address permanently, take it offline in BAAG first. A different address needs a new decision.
-
 ## Test boundaries
 
 ```sh
@@ -96,8 +73,8 @@ npm run test:hosts
 npm run test:self-hosted
 ```
 
-The host test builds a fresh local image by default. To test an existing image, set `BAAG_TEST_IMAGE` to its tag or digest. The combined specification test runs all 77 example outcomes from R3 and four proposals through a synthetic Git project, one build and two browser checks.
+The host test builds a fresh local image by default. To test an existing image, set `BAAG_TEST_IMAGE` to its tag or digest. The combined specification test runs all 77 example outcomes from R3 and four proposals through a synthetic Git project, one build, one check of the result and one check of the copy opened in the studio.
 
-The host test uses Docker and OpenSSL (`BAAG_TEST_OPENSSL` can point at the executable). It creates its own private network and temporary certificate. Three isolated containers exercise studio, builder and test client communication, a studio restart after the release, automatic installation, publication and independent site checks. The test driver launches disposable offline Chromium processes. One Docker host cannot test physical host failures. For real machines repeat setup, restart the studio between build and verification, confirm that one work order remains and test the site from a separate client.
+The host test uses Docker and OpenSSL (`BAAG_TEST_OPENSSL` can point at the executable). It creates its own private network and temporary certificate. Three isolated containers exercise studio, builder and test client communication, a studio restart after the release and an independent browser check. The test driver launches a disposable offline Chromium process. One Docker host cannot test physical host failures. For real machines repeat setup, restart the studio between build and verification and confirm that one work order remains.
 
-This deployment runs one studio and SQLite volume. It has no failover control plane, automatic DNS provisioning, managed cloud service or general-purpose application server. Keep a tested [recovery procedure](operations.md) and the exact image revision with your backups.
+This installation runs one studio and SQLite volume. It has no failover control plane, automatic DNS provisioning, managed cloud service or general-purpose application server. Keep a tested [recovery procedure](operations.md) and the exact image revision with your backups.
