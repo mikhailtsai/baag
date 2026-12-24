@@ -104,4 +104,4 @@ These 70 outcomes, 39 retained from R4 and 17 architecture and migration outcome
 
 The [architecture change set](../../spec/proposals/architecture.json) replaces records by ID on R4 and appends new records in file order. It adds 102 items and revises 55. No items were removed. R4 and earlier releases retain their original text. The new material is in English. The previous change sets remain available as provenance.
 
-[Import the R5 snapshot](../../spec/approved/README.md#continue-the-baag-project) to start a new project from these requirements. Applying proposals again would duplicate earlier work. [Setup and agent boundaries](../delivery/agents.md) describe how to check the implementation independently.
+[Import the BAAG project](../../spec/approved/README.md#continue-the-baag-project) to start a new project from these requirements. Applying proposals again would duplicate earlier work. [Setup and agent boundaries](../delivery/agents.md) describe how to check the implementation independently.

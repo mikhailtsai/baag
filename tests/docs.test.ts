@@ -36,7 +36,7 @@ test('current documents and the proposal are in English', () => {
   }
   assert.doesNotMatch(readFileSync('spec/proposals/r6.json', 'utf8'), /\p{Script=Cyrillic}/u)
 })
-test('the importable BAAG project holds exactly the approved releases and the current proposal', () => {
+test('the importable BAAG project holds exactly the approved releases and any open proposal', () => {
   const saved = historySchema.parse(JSON.parse(readFileSync('spec/baag-project.json', 'utf8')))
   verifyHistory(saved)
   assert.deepEqual(saved, projectHistory(saved.contents.releases.map((r) => r.time)))

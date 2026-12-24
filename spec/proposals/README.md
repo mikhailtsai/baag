@@ -4,7 +4,7 @@ A proposal is not approved. It becomes a release only when the owner builds a ca
 
 ## R6 · One process to describe, build and check
 
-[`r6.json`](r6.json) contains the whole specification: 560 items and 3,435 links. It keeps all 482 items of [R5](../approved/R5.json) with the same identifiers and adds 78.
+**Approved.** The [release record](../approved/README.md#changes-in-r6) says how. [`r6.json`](r6.json) stays as it was proposed and contains the whole specification: 560 items and 3,435 links. It keeps all 482 items of [R5](../approved/R5.json) with the same identifiers and adds 78.
 
 - **Plain English throughout.** 325 items were still in Russian. They and 55 more were rewritten in short sentences with one term for one thing. 102 items did not change.
 - **One guided start.** [PW1](r6.json) asks about a process one question at a time.
@@ -15,11 +15,13 @@ A proposal is not approved. It becomes a release only when the owner builds a ca
 - **Upgrades keep applications.** UP-1 shows what happens to an installed application, an unfinished build and a changed package.
 - **One size for one build.** VS1 sets the limit at 500 exact checks. R6 itself has 220.
 
-`npm run spec` checks that the proposal has no unexplained gap. One gap is explained: the visitor uses the published product directly, so nobody performs that step inside the studio before it.
+One gap is explained: the visitor uses the published product directly, so nobody performs that step inside the studio before it.
 
-To review it, create a project, choose **Start with → Import snapshot or history (JSON)** and select [`spec/baag-project.json`](../baag-project.json). It holds the approved releases R1 to R5 and an open draft with R6. **Compare** shows every difference from R5. If you approve it there, the release gets the number R6.
+To read it, create a project, choose **Start with → Import snapshot or history (JSON)** and select [`spec/baag-project.json`](../baag-project.json). It holds the approved releases R1 to R6. **Compare** shows every difference from R5.
 
-`npm run spec:project` builds that file again after the proposal changes.
+## The next proposal
+
+Save it as `r7.json` with the same fields. `npm run spec` checks that it has no unexplained gap. `npm run spec:project` adds it to the importable project as an open draft.
 
 ## Earlier proposals
 

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readArtifact, releaseDocument } from '../scripts/artifact.ts'
 import { answers, findFault } from '../src/conditions.ts'
 import { acceptance, releasePlan } from '../src/delivery/plan.ts'
 import { reviewPlan } from '../src/delivery/review.ts'
@@ -304,10 +305,13 @@ test('planned items stay described, leave the delivery plan and are listed there
   assert.ok(validate(g).some((i) => i.id === 'ask' && i.message.includes('planned step')))
 })
 
-test('the BAAG R6 proposal has no defects and no unexplained gaps, and only planned work is left out', () => {
+test('BAAG R6 is the proposal unchanged, has no defects and no unexplained gaps, and only planned work is left out', () => {
   const proposal = JSON.parse(readFileSync('spec/proposals/r6.json', 'utf8'))
   const graph = graphSchema.parse(proposal.items)
   assert.equal(proposal.base, 5)
+  const archive = readArtifact('spec/approved/R6.json')
+  assert.deepEqual(archive.graph, graph)
+  assert.equal(releaseDocument(archive), readFileSync('spec/approved/R6.md', 'utf8'))
   assert.equal(proposal.language, 'en')
   assert.doesNotMatch(JSON.stringify(proposal), /\p{Script=Cyrillic}/u)
   assert.deepEqual(validate(graph), [])

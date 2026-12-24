@@ -4,7 +4,7 @@ Software versions identify the code that runs a BAAG installation. Each project 
 
 ## 0.3.0 · Local build
 
-The specification comes first. [R6](spec/proposals/README.md) is proposed and this version follows it.
+The specification comes first. This version follows [R6](spec/approved/README.md#changes-in-r6).
 
 - **Describe a process** one question at a time. Answers become linked items with the names you typed. Nothing is invented.
 - **What is missing** lists gaps by 17 exact checks, those that block a release first, with the fix in place. Write a reason if a gap is right as it is.

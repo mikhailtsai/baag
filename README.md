@@ -26,7 +26,7 @@ If you already have an installation, create and verify a [backup](docs/install.m
 
 ### See BAAG describe itself
 
-Choose **Start with → Import snapshot or history (JSON)** and select [`spec/baag-project.json`](spec/baag-project.json). One file brings the five approved releases and the open proposal for R6. **Compare** shows what R6 changes. [What is in R6](spec/proposals/README.md).
+Choose **Start with → Import snapshot or history (JSON)** and select [`spec/baag-project.json`](spec/baag-project.json). One file brings the six approved releases. **Compare** shows what R6 changed. [What is in R6](spec/proposals/README.md).
 
 ## Install the packaged version 0.1.0
 
