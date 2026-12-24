@@ -1,6 +1,6 @@
 # Run an offline build
 
-[Installation](../../README.md#run-locally) · [Target architecture](../archive/ru/delivery/runners.md)
+[Installation](../../README.md#run-this-version) · [Target architecture](../archive/ru/delivery/runners.md)
 
 On Linux you can [run an approved profile in the background](services.md) after pairing.
 

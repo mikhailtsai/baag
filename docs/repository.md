@@ -60,7 +60,7 @@ After verification the project owner can download `BAAG-R1.baag.json`, see the c
 npm run repository -- branch /private/downloads/BAAG-R1.baag.json "$VERIFIED_SHA256"
 ```
 
-The command checks the exact bytes, source manifest, base commit and resulting changed paths. It creates `baag/r1-<first 16 digest characters>` in the product repository using a temporary index. It leaves the checked-out branch, staged edits and working files in place. Repeating the same command returns the existing matching branch. A mismatch stops the operation. Review the diff, run project-specific tests and decide whether to merge. BAAG never pushes that branch. The optional [website publication](self-hosted.md#optional-website-for-visitors) is an independent decision.
+The command checks the exact bytes, source manifest, base commit and resulting changed paths. It creates `baag/r1-<first 16 digest characters>` in the product repository using a temporary index. It leaves the checked-out branch, staged edits and working files in place. Repeating the same command returns the existing matching branch. A mismatch stops the operation. Review the diff, run project-specific tests and decide whether to merge. BAAG never pushes that branch. Publishing the result is up to [your project](automatic-delivery.md).
 
 ## Repeat the checks
 

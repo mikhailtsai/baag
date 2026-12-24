@@ -1,6 +1,6 @@
 # Running a local BAAG installation
 
-[Setup](../README.md#run-locally) · [Runners](delivery/local.md) · [Current coverage](quality/r5.md)
+[Setup](../README.md#run-this-version) · [Runners](delivery/local.md) · [Current coverage](quality/r5.md)
 
 Use a trusted operator account. These examples use the loopback setup. See [private HTTPS hosting](self-hosted.md) for access across machines. The installation administrator owns provider settings. A project owner controls releases, work orders, runner access, the copy opened in the studio and project retirement. A machine operator can read the database and its secrets. Restrict that role accordingly.
 

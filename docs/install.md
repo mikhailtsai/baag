@@ -1,19 +1,19 @@
-# Install and maintain BAAG v0.1.0
+# Install and maintain BAAG
 
-[Download and verify](../README.md#run-locally) · [Private HTTPS](self-hosted.md) · [Operations](operations.md) · [Security](../SECURITY.md)
+[Download and verify](../README.md#install-the-packaged-version-010) · [Private HTTPS](self-hosted.md) · [Operations](operations.md) · [Security](../SECURITY.md)
 
 ## Choose an installation
 
 Use Linux with Docker, a current Compose plugin and a local volume that supports SQLite locking. The release has been exercised on Linux x86-64. Check `docker compose version` first. Use one running studio per data directory. The default installation, `baag-local`, binds to `http://localhost:7410`. Set `BAAG_PORT` before startup to use a different port. Set `COMPOSE_PROJECT_NAME` as well if you want **independent data**.
 
-- For a single computer use the [verified archive](../README.md#run-locally). Choose `baag-0.1.0.tar.gz` in the release assets. The two automatic source downloads require a source build. The archive includes `REVISION`, the UI, runtime packages and an npm CycloneDX inventory. Docker fetches a pinned Node base image. The checksums detect damaged downloads. Get all three assets from the trusted release page.
-- For other machines [provision an administrator offline and set up HTTPS](self-hosted.md) before exposing a port. Keep the studio on a trusted network. Choose the final origin before enrolling passkeys. 
+- For a single computer use the [verified archive](../README.md#install-the-packaged-version-010). Choose `baag-0.1.0.tar.gz` in the release assets. The two automatic source downloads require a source build. The archive includes `REVISION`, the UI, runtime packages and an npm CycloneDX inventory. Docker fetches a pinned Node base image. The checksums detect damaged downloads. Get all three assets from the trusted release page.
+- For other machines [provision an administrator offline and set up HTTPS](self-hosted.md) before exposing a port. Keep the studio on a trusted network. Choose the final origin before enrolling passkeys.
 - Keep the distribution intact. Compose automatically picks up `compose.override.yaml` for the packaged studio. With explicit `-f` arguments or `COMPOSE_FILE`, insert it immediately after `compose.yaml` to keep using the packaged build. Omit it in a source checkout. Optional product, verifier and model images have separate builds and require downloads.
 
 ## Install from source
 
 ```sh
-git clone --depth 1 --branch v0.1.0 https://github.com/mikhailtsai/baag.git
+git clone --depth 1 https://github.com/mikhailtsai/baag.git
 cd baag
 ./baag up
 ```
@@ -22,7 +22,7 @@ Docker builds the UI and runs the tests. A source build needs registry access. B
 
 ## From a blank database to a first release
 
-1. Run `./baag status`. Expect version `0.1.0`, schema `1` and `ownerConfigured: false` on a fresh local installation. There is no preset password. Open [MCP setup](http://localhost:7410/?setup=mcp&lang=en), choose **Create a project for an agent**, register the first administrator and name a project. Choose **Example · Forma Studio ** to try the cancellation scenario. Link a passkey in **Settings**.
+1. Run `./baag status`. Expect version `0.4.0`, schema `3` and `ownerConfigured: false` on a fresh local installation. There is no preset password. Open [MCP setup](http://localhost:7410/?setup=mcp&lang=en), choose **Create a project for an agent**, register the first administrator and name a project. Choose **Example · Forma Studio ** to try the cancellation scenario. Link a passkey in **Settings**.
 2. In **Connections** create a token for this project, save it in the MCP client and use the displayed configuration. Ask the agent to read `versions`, prepare a draft, check its candidate with `review` and send you the review link. Keep the token out of prompts. A browser-only workflow also works.
 3. Try both sides of a decision in **Scenarios**, review the changes and resolve blocking issues. If you want the first release to start work by itself, [set that up](automatic-delivery.md) **before** signing. Otherwise R1 records the specification and leaves implementation on hold. The project owner approves with a passkey. An MCP client can read `versions.delivery` and `delivery`.
 4. Invite editors and viewers as needed. External model calls start disabled. The administrator can configure providers, assignments and daily limits under **Connections → Models**. A coding runner uses its own account.
