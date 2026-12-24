@@ -1,8 +1,8 @@
 # BAAG modules
 
-[English graph and migration guide](model/refactoring.md) · [Русский](architecture.md#модули-baag) · [Backlog and agent setup](delivery/agents.md) · [Current installation](install.md) · [Current delivery](automatic-delivery.md)
+[English graph and migration guide](model/refactoring.md) · [Backlog and agent setup](delivery/agents.md) · [Current installation](install.md) · [Current delivery](automatic-delivery.md)
 
-**Self-hosted architecture in 0.2.0.** The studio ships as a modular monolith in a single repository. A single container with persistent storage serves the UI and MCP, lets owners publish specifications and prepares a backlog. Operators can add runners on the same computer or on other machines. Eight modules share the studio. Six coordinate product work and two provide access and operations. Each owns a specific set of decisions.
+**Self-hosted architecture in 0.3.0.** The studio ships as a modular monolith in a single repository. A single container with persistent storage serves the UI and MCP, lets owners publish specifications and prepares a backlog. Operators can add runners on the same computer or on other machines. Eight modules share the studio. Six coordinate product work and two provide access and operations. Each owns a specific set of decisions.
 
 ```mermaid
 flowchart TB
@@ -53,7 +53,7 @@ Each module changes its own records through explicit operations. The studio supp
 
 ## Migration
 
-The [R4 domain map](architecture.md#кто-за-что-отвечает) has nine domains. [R5](model/refactoring.md#map) adds B10 Backlog and acceptance and B11 Execution agents. It moves existing records by stable ID. Delivery policy still governs the target, evidence and recovery. Splitting processes is a separate operational decision.
+The [R4 domain map](archive/ru/architecture.md#кто-за-что-отвечает) has nine domains. [R5](model/refactoring.md#map) adds B10 Backlog and acceptance and B11 Execution agents. It moves existing records by stable ID. Delivery policy still governs the target, evidence and recovery. Splitting processes is a separate operational decision.
 
 Version 0.2.0 persists [backlog revisions](../src/delivery/backlog.ts), stores [agent versions and invitations](../src/delivery/agents.ts) separately, and uses the [same selection rules](../src/delivery/matching.ts) in the owner preview and server dispatch. The [orchestrator](../src/delivery/automation.ts) drives approved release policies. The [worker protocol](../src/delivery/worker-api.ts) rechecks the signed recipient and lease before providing inputs. Existing 0.1.0 machine registrations can keep their original mode. Invited machines always need an explicit approved agent.
 

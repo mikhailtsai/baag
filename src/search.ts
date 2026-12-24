@@ -1,4 +1,5 @@
 import { labels, type Graph, type Kind } from './graph.ts'
+import { labels as russian } from './russian.ts'
 
 const normalize = (s: string) => s.toLocaleLowerCase('ru').replaceAll('ё', 'е')
 export function lookup(g: Graph, q: string, kind: Kind | '') {
@@ -12,6 +13,7 @@ export function lookup(g: Graph, q: string, kind: Kind | '') {
         [
           title,
           labels[n.kind],
+          russian[n.kind],
           n.kind,
           n.module?.summary,
           ...n.links.flatMap((l) => (l.label ? [l.label] : [])),

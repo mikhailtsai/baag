@@ -1,6 +1,6 @@
 # Run an offline build
 
-[Русский](local.ru.md) · [Installation](../../README.md#run-locally) · [Target architecture](runners.md)
+[Installation](../../README.md#run-locally) · [Target architecture](../archive/ru/delivery/runners.md)
 
 On Linux you can [run an approved profile in the background](services.md) after pairing.
 
@@ -52,7 +52,7 @@ Model requests use that client's account and policy. The JEV and drafting quotas
 
 ## Start and verify
 
-1. Add concrete choices, table assertions or numeric samples. The profile accepts 1–128 cases. In **Implementation** inspect the release changes, area tasks, dependencies and runner availability. The second comparison uses the release behind the last browser-tested build. It cannot infer the state of a deployed product. An absent baseline is unknown.
+1. Add concrete choices, table assertions or numeric samples. The profile accepts 1–500 cases. In **Implementation** inspect the release changes, area tasks, dependencies and runner availability. The second comparison uses the release behind the last browser-tested build. It cannot infer the state of a deployed product. An absent baseline is unknown.
    **Examples outside the browser check** lists the release examples without an executable case. Search by ID, title or text. A separate API or manual test may still cover the requirement. The read-only MCP tool `delivery` pages through these items in `uncovered`. Each `read` object pins `read_spec` to the same release.
 2. Select the builder and machines. A missing browser can join later. Pause and resume with the newly assigned machine. A connected machine outside the authorized set cannot claim work. Only the owner can authorize or expand the scope. A newer release supersedes an unfinished run without authorizing the next one.
 3. By default each task may start once. Optionally authorize up to three starts per task. A browser failure identifies the case, viewport width and failed step. A correction receives the previous source and diagnostic. Repeated failures can require a different machine. Pause to change machines or increase the one-start policy. Cancellation ends the run for that release.

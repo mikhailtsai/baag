@@ -30,24 +30,24 @@ export function routes(store: Store, p: Project) {
 export function setPolicy(store: Store, pid: string, a: Agent, data: unknown) {
   personal(a)
   const settings = settingsSchema.parse(data)
-  ensure(settings.limit === null || settings.limit <= ceiling(store).limit, 'Выше лимита установки')
+  ensure(settings.limit === null || settings.limit <= ceiling(store).limit, 'Above the installation limit')
   ensure(
     !settings.mcpCompare ||
       (routing(store).tasks.decision?.provider === 'local' && !settings.disabled.includes('local')),
-    'Нужна локальная модель сравнения',
+    'Local comparison model required',
   )
   store.tx(() => {
     const p = store.read(pid)
-    ensure(settings.revision === policy(p).revision, 'Настройки изменились. Обновите страницу.', 409)
+    ensure(settings.revision === policy(p).revision, 'Settings changed. Refresh the page.', 409)
     p.models = { ...settings, revision: settings.revision + 1 }
     logEvent(
       p,
       a.name,
-      'Изменены настройки моделей · MCP ' +
-        (settings.mcpCompare ? 'с локальным сравнением' : 'без сравнения') +
-        ' · лимит ' +
-        (settings.limit ?? 'по настройкам установки') +
-        ' · отключены ' +
+      'Model settings changed · MCP ' +
+        (settings.mcpCompare ? 'with local comparison' : 'without comparison') +
+        ' · limit ' +
+        (settings.limit ?? 'set by the installation') +
+        ' · disabled ' +
         (settings.disabled.join(', ') || '—'),
     )
     store.save(p)
@@ -115,10 +115,10 @@ export function reserveCall(
     const now = Date.now()
     ensure(
       !store.get('SELECT id FROM evaluations WHERE id=?', run),
-      'Запрос уже принят. Откройте журнал моделей.',
+      'Request accepted already. Open the model log.',
       409,
     )
-    if (!task.local) ensure(allowance(store, p, task, now).remaining > 0, 'Лимит вызовов исчерпан', 429)
+    if (!task.local) ensure(allowance(store, p, task, now).remaining > 0, 'Call limit reached', 429)
     store.run(
       'INSERT INTO evaluations(id,project,author,branch,revision,source,target,provider,status,time,assignment) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
       run,
@@ -158,14 +158,14 @@ export async function evaluateModel(
 ) {
   const p = store.read(pid)
   const cfg = routes(store, p)
-  ensure(a.role !== 'viewer', 'Только чтение', 403)
+  ensure(a.role !== 'viewer', 'Read only', 403)
   const probe = 'probe' in body
   const job: Job = 'job' in body ? body.job : body.provider === 'llm' ? 'draft' : 'decision'
   const catalog = routing(store)
   const task = catalog.tasks[job]
   if (probe || job !== 'decision' || task?.provider !== 'local') personal(a)
   if (a.channel === 'mcp')
-    ensure(policy(p).mcpCompare && task?.provider === 'local', 'Локальное сравнение недоступно', 403)
+    ensure(policy(p).mcpCompare && task?.provider === 'local', 'Local comparison unavailable', 403)
   if (
     'provider' in body &&
     (body.provider === 'jev' ||
@@ -174,36 +174,36 @@ export async function evaluateModel(
     cfg.limit === 0 &&
     probe
   )
-    throw new Problem('Лимит вызовов исчерпан', 429)
-  ensure(task, 'Назначьте модель этой задаче в подключениях')
+    throw new Problem('Call limit reached', 429)
+  ensure(task, 'Assign a model to this task in Connections')
   if ('routeKey' in body)
-    ensure(body.routeKey === task.key, 'Назначение изменилось. Проверьте модель и адресата заново.', 409)
+    ensure(body.routeKey === task.key, 'Assignment changed. Verify the model and recipient again.', 409)
   else {
-    ensure(body.provider === task.provider, 'Назначение изменилось. Обновите страницу.', 409)
+    ensure(body.provider === task.provider, 'Assignment changed. Refresh the page.', 409)
     ensure(
       task.local || catalog.revision === 0,
-      'Для внешней модели обновите страницу и подтвердите адресата',
+      'Refresh and confirm the external provider',
       409,
     )
   }
   const category = job === 'decision' ? (task.provider as (typeof providers)[number]) : 'llm'
-  ensure(!policy(p).disabled.includes(category), 'Модель отключена в проекте')
-  let source = job === 'vision' ? sampleImage : 'Студия открыта утром.'
-  let target = job === 'decision' ? 'По утрам студия работает.' : undefined
+  ensure(!policy(p).disabled.includes(category), 'Model disabled in this project')
+  let source = job === 'vision' ? sampleImage : 'The studio is open in the morning.'
+  let target = job === 'decision' ? 'In the mornings the studio is open.' : undefined
   if (!probe) {
     const b = find(p.branches, body.branch)
-    ensure(b.state === 'open' && ref(b).rev === body.revision, 'Изменилась версия ветки', 409)
+    ensure(b.state === 'open' && ref(b).rev === body.revision, 'Branch version changed', 409)
     const graph = head(b).graph
     const card = find(graph, body.source)
     const image = 'image' in body ? body.image : undefined
-    ensure(job === 'vision' ? !!image : !image, 'Проверьте вложение')
+    ensure(job === 'vision' ? !!image : !image, 'Check the attachment')
     source = job === 'vision' ? image! : card.text
     if (job === 'vision') imageData(source)
-    ensure(source.trim(), 'Нужно описание')
+    ensure(source.trim(), 'Description required')
     if (job === 'decision') {
       target = find(graph, body.target ?? '').text
-      ensure(body.target !== card.id && target.trim(), 'Выберите два разных непустых текста')
-    } else ensure(!body.target, 'Лишнее описание')
+      ensure(body.target !== card.id && target.trim(), 'Select two different, nonempty texts')
+    } else ensure(!body.target, 'Extra description')
   }
   const run = body.intent
   reserveCall(store, p, a, task, job, run, {
@@ -223,6 +223,6 @@ export async function evaluateModel(
   } catch (err) {
     store.run("UPDATE evaluations SET status='failed' WHERE id=? AND status='pending'", run)
     if (err instanceof Problem) throw err
-    throw new Problem('Нет достоверного ответа. Проверьте настройки модели или продолжите вручную.', 502)
+    throw new Problem('No reliable answer. Check model settings or proceed manually.', 502)
   }
 }

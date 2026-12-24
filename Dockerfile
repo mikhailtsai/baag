@@ -28,7 +28,7 @@ COPY --from=packages /app/node_modules/quickjs-emscripten-core ./node_modules/qu
 COPY --from=packages /app/node_modules/zod ./node_modules/zod
 COPY src/product/ ./src/product/
 COPY package.json ./
-COPY src/site-policy.ts src/process-lock.ts ./src/
+COPY src/site-policy.ts src/process-lock.ts src/limits.ts ./src/
 RUN chmod -R a+rX package.json src
 USER node
 EXPOSE 7420

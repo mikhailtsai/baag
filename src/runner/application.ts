@@ -20,23 +20,49 @@ export function serviceExample(input: Build): Application {
   const ru = input.lang === 'ru'
   const esc = (v: string) =>
     v.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
+  const ruleOf = (key: string) => input.rules?.find((r) => r.samples.some((s) => s.key === key))
+  // One shape for both tables. Every row lists one cell per input field.
+  const tables = Object.fromEntries(
+    (input.rules ?? []).map((r) => [
+      r.id,
+      r.conditions
+        ? {
+            fields: r.conditions.facts.map((_, i) => 'v' + i),
+            rows: r.conditions.rows.map((row) => ({
+              cells: r.conditions.facts.map((f) => row.when[f.id] ?? null),
+              result: row.result,
+            })),
+          }
+        : {
+            fields: ['value'],
+            rows: r.table.rows.map(({ min, lower, max, upper, result }) => ({
+              cells: [{ min, lower, max, upper }],
+              result,
+            })),
+          },
+    ]),
+  )
   const trials = input.checks.map((c) => {
-    const rule = input.rules?.find((r) => r.samples.some((s) => s.key === c.key))
-    const n = rule?.samples.find((s) => s.key === c.key)?.input
+    const rule = ruleOf(c.key)
+    const values = rule?.conditions
+      ? rule.samples.find((s) => s.key === c.key)!.values
+      : { value: rule?.samples.find((s) => s.key === c.key)?.input }
+    // Fact IDs may be any text. Application fields need plain names.
+    const fields = rule?.conditions?.facts.map((f, i) => ['v' + i, values[f.id as keyof typeof values]])
     return {
       key: c.key,
       action: 'tryExample',
       input: {
         example: checksum(JSON.stringify([c.item, c.label, c.expected])).slice(0, 24),
-        ...(n !== undefined ? { value: n } : {}),
+        ...(rule ? (fields ? Object.fromEntries(fields) : values) : {}),
       },
     }
   })
   const catalog = trials.map(({ key, input: args }, i) => {
-    const rule = input.rules?.find((r) => r.samples.some((s) => s.key === key))
+    const rule = ruleOf(key)
     return {
       id: args.example,
-      ...(rule ? { rows: rule.table.rows } : { reply: input.checks[i].expected }),
+      ...(rule ? { rule: rule.id } : { reply: input.checks[i].expected }),
     }
   })
   const server =
@@ -44,13 +70,17 @@ export function serviceExample(input: Build): Application {
    const examples=` +
     JSON.stringify(catalog) +
     `
+   const tables=` +
+    JSON.stringify(tables) +
+    `
+   const fits=(cell,n)=>cell===null||(Array.isArray(cell)?cell.includes(n):typeof n==='number'&&(cell.min===null||n>cell.min||(n===cell.min&&cell.lower))&&(cell.max===null||n<cell.max||(n===cell.max&&cell.upper)))
    const example=examples.find(row=>row.id===input.example)
    if(action!=='tryExample'||!example)throw Error()
    let result=example.reply
-   if(example.rows){
-    const n=input.value
-    if(typeof n!=='number')throw Error()
-    const matching=example.rows.filter(r=>(r.min===null||n>r.min||(n===r.min&&r.lower))&&(r.max===null||n<r.max||(n===r.max&&r.upper)))
+   if(example.rule){
+    const {fields,rows}=tables[example.rule]
+    if(fields.some(name=>input[name]===undefined))throw Error()
+    const matching=rows.filter(r=>r.cells.every((cell,i)=>fits(cell,input[fields[i]])))
     if(matching.length!==1)throw Error()
     result=matching[0].result
    }

@@ -1,6 +1,6 @@
 # Run BAAG on your own machines
 
-[Install or upgrade](install.md) · [Git and offline builds](repository.md) · [Runner setup](delivery/local.md) · [Backup and recovery](operations.md) · [По-русски](self-hosted.ru.md)
+[Install or upgrade](install.md) · [Git and offline builds](repository.md) · [Runner setup](delivery/local.md) · [Backup and recovery](operations.md)
 
 The default Compose file exposes the studio at `http://localhost:7410` on loopback. No product listener runs by default. You can use the complete editor and MCP without a coding account, a runner or a model. To work from a second computer, choose a stable private HTTPS address or a [loopback tunnel](delivery/local.md#pair-a-machine).
 

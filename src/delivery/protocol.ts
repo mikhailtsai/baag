@@ -9,7 +9,7 @@ import { z } from 'zod'
 import { id } from '../graph.ts'
 import { engines, protocol, type Case } from './plan.ts'
 import { failures, type Profile, type Finding } from './dispatch.ts'
-import type { Graph } from '../graph.ts'
+import type { Graph, Item } from '../graph.ts'
 
 const printable = z
   .string()
@@ -259,6 +259,7 @@ export const automationSettings = z
 export type AutomationSettings = z.infer<typeof automationSettings>
 export const ownerCommand = z.discriminatedUnion('op', [
   ...teamCommand.options,
+  z.object({ op: z.literal('grantOwner'), user: id, member: z.string().max(64) }).strict(),
   z
     .object({
       op: z.literal('replaceRunner'),
@@ -338,9 +339,18 @@ export type Control = z.infer<typeof ownerCommand>
 export type RuleInput = {
   id: string
   title: string
-  table: NonNullable<Graph[number]['table']>
-  samples: { key: string; input: number }[]
-}
+} & (
+  | {
+      table: NonNullable<Item['table']>
+      conditions?: undefined
+      samples: { key: string; input: number }[]
+    }
+  | {
+      conditions: NonNullable<Item['conditions']>
+      table?: undefined
+      samples: { key: string; values: Record<string, string | number> }[]
+    }
+)
 export type Input =
   | { phase: 'design'; name: string; area: string; items: Graph; context?: Graph; instructions?: string }
   | { phase: 'deploy'; target: GitlabTarget; bundle: PublishedBundle }

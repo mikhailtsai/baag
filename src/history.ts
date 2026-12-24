@@ -1,14 +1,17 @@
 import { z } from 'zod'
-import { ensure, graphSchema, id, title, validate } from './graph.ts'
+import { ensure, graphSchema, id, title, consistent } from './graph.ts'
 import { languageSchema } from './languages.ts'
 import { presentationSchema, checkSources } from './presentation.ts'
 
-const question = z.object({ item: id, body: title, answer: z.string().max(4000).optional() }).strict()
+// A question made from a change request joins the marked text and the comment.
+const question = z
+  .object({ item: id, body: z.string().trim().min(1).max(1600), answer: z.string().max(4000).optional() })
+  .strict()
 const snapshot = z
   .object({
     base: z.number().int().min(0),
     time: z.number().int().nonnegative(),
-    note: title,
+    note: z.string().trim().min(1).max(400),
     graph: graphSchema,
     questions: z.array(question),
   })
@@ -50,10 +53,10 @@ export type HistoryBundle = z.infer<typeof historySchema>
 // Validate the full release sequence before creating the project. Drafts may
 // still have outstanding edits. Their bases must be present in the archive.
 export function checkHistory(c: HistoryBundle['contents']) {
-  ensure(c.drafts.length + c.releases.length > 0, 'В пакете нет проекта')
+  ensure(c.drafts.length + c.releases.length > 0, 'Empty project file')
   let previous = 0
   for (const [i, r] of c.releases.entries()) {
-    ensure(r.number === i + 1 && !validate(r.graph).length, 'Неполная история релизов')
+    ensure(r.number === i + 1 && !consistent(r.graph).length, 'Incomplete release history')
     const candidate = r.candidateNumber ?? r.number
     ensure(candidate > previous, 'Invalid candidate sequence')
     previous = candidate
@@ -62,6 +65,6 @@ export function checkHistory(c: HistoryBundle['contents']) {
   for (const draft of c.drafts)
     ensure(
       draft.versions.every((v) => v.base <= c.releases.length),
-      'Неполная история релизов',
+      'Incomplete release history',
     )
 }

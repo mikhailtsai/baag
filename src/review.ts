@@ -29,9 +29,9 @@ export function summary(before: Graph, after: Graph) {
   const inScope = (n: Item) => direct.has(n.id) || affected.has(n.id)
   const coverage = {
     cells: after.reduce((a, n) => a + (n.assertions?.length ?? 0), 0),
-    numbers: after.filter((n) => n.sample).length,
+    numbers: after.filter((n) => n.sample || n.facts).length,
     examples: after.filter((n) => n.kind === 'example').length,
-    formal: after.filter((n) => n.kind === 'example' && (n.sample || n.assertions)).length,
+    formal: after.filter((n) => n.kind === 'example' && (n.sample || n.facts || n.assertions)).length,
   }
   return { changes, counts, paths, direct, immediate, affected, inScope, coverage }
 }

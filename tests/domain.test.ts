@@ -12,10 +12,10 @@ test('the two-hour boundary belongs to exactly one band', () => {
   assert.equal(evaluate(rows, 119)[0].result, 'No refund')
   assert.equal(evaluate(rows, 120)[0].result, 'Return one credit')
   rows[0].upper = true
-  assert.ok(validate(g).some((i) => i.message.includes('Пересекаются')))
+  assert.ok(validate(g).some((i) => i.message.includes('Overlapping')))
   rows[0].upper = false
   rows[1].lower = false
-  assert.ok(validate(g).some((i) => i.message.includes('Пропущен случай')))
+  assert.ok(validate(g).some((i) => i.message.includes('Missing case')))
   rows[0].upper = true
   assert.ok(validate(g).some((i) => i.id === 'boundary' && i.other === 'refund'))
 })
@@ -23,7 +23,7 @@ test('structural defects remain visible, free text does not invent formal constr
   const g = studio()
   g.find((i) => i.id === 'refund')!.text = 'Текст, который нужно проверить вручную.'
   assert.deepEqual(validate(g), [])
-  assert.ok(validate(g.filter((n) => n.id !== 'late')).some((i) => i.message.includes('числового')))
+  assert.ok(validate(g.filter((n) => n.id !== 'late')).some((i) => i.message.includes('numeric example')))
   assert.ok(validate(g.filter((n) => n.id !== 'balance')).some((i) => i.id === 'step'))
   assert.ok(validate(g.filter((n) => n.kind !== 'actor')).some((i) => i.id === 'step'))
   assert.throws(() => graphSchema.parse([...g, g[0]]))
@@ -117,7 +117,7 @@ test('containment must be acyclic while process navigation can repeat', () => {
   step.links.push({ type: 'next', to: 'process' })
   assert.deepEqual(validate(g), [])
   step.links.push({ type: 'contains', to: 'process' })
-  assert.ok(validate(g).some((v) => v.message.includes('Цикл')))
+  assert.ok(validate(g).some((v) => v.message.includes('cycle')))
 })
 test('a rebase preserves the original base of old revisions', () => {
   const p = initialize('Test', studio(), a)
@@ -188,7 +188,7 @@ test('candidate explanations are source-bound and cannot override issues or appr
       ...data,
       presentation: { ...presentation, topics: [{ ...topic, items }] },
     })
-    assert.throws(() => apply(p, cmd, a), /ссылк/)
+    assert.throws(() => apply(p, cmd, a), /link/)
   }
   assert.equal(p.candidates.length, 0)
   apply(p, preparation.parse(req), { ...a, role: 'editor', channel: 'mcp' })

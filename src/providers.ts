@@ -138,7 +138,7 @@ function read(store: Store) {
   const row = store.get<{ revision: number; body: string | null }>(
     'SELECT revision,body FROM platform WHERE singleton=1',
   )
-  ensure(row, 'Сначала создайте владельца', 403)
+  ensure(row, 'Create an owner first', 403)
   if (row.body) return { revision: row.revision, data: JSON.parse(row.body) as State }
   const cfg = configured()
   const primary = cfg.local ? 'local' : cfg.jev ? 'jev' : cfg.gemini ? 'gemini' : null
@@ -169,7 +169,7 @@ function localBase(raw: string) {
       !url.search &&
       !url.hash &&
       ['/', '/v1', '/v1/'].includes(url.pathname),
-    'Укажите локальный адрес с портом от 1024 и путём /v1. В Docker используйте host.docker.internal.',
+    'Use a local address with a port of 1024 or higher and path /v1. In Docker use host.docker.internal.',
   )
   return url.origin + '/v1'
 }
@@ -271,11 +271,11 @@ function vault(store: Pick<Store, 'memoryKey' | 'file'>, creating: boolean) {
   const path = store.file + '.model-key'
   try {
     const bytes = readFileSync(path)
-    ensure(bytes.length === 32, 'Проверьте ключ установки')
+    ensure(bytes.length === 32, 'Check the installation key')
     return bytes
   } catch (e) {
     if (!creating || (e as NodeJS.ErrnoException).code !== 'ENOENT')
-      throw new Problem('Нет ключа хранилища моделей. Восстановите его из резервной копии.', 503)
+      throw new Problem('Model storage key missing. Restore from backup.', 503)
     const bytes = randomBytes(32)
     writeFileSync(path, bytes, { flag: 'wx', mode: 0o600 })
     return bytes
@@ -304,7 +304,7 @@ function unlock(store: Pick<Store, 'memoryKey' | 'file'>, v: string, secret: str
     decipher.setAuthTag(b.subarray(12, 28))
     return Buffer.concat([decipher.update(b.subarray(28)), decipher.final()]).toString('utf8')
   } catch {
-    throw new Problem('Не удалось открыть ключ провайдера. Проверьте хранилище установки.', 503)
+    throw new Problem('Could not open the provider key. Check installation storage.', 503)
   }
 }
 // Check stored bindings offline without returning any credentials or calling providers.
@@ -317,11 +317,11 @@ export function verifyModelVault(file: string, body: string | null) {
 }
 export function updatePlatform(store: Store, a: Agent, raw: unknown) {
   personal(a)
-  ensure(isAdmin(store, a.user), 'Только владелец установки', 403)
+  ensure(isAdmin(store, a.user), 'Installation owner only', 403)
   const op = operation.parse(raw)
   return store.tx(() => {
     const { revision, data } = read(store)
-    ensure(op.revision === revision, 'Настройки изменились. Обновите страницу.', 409)
+    ensure(op.revision === revision, 'Settings changed. Refresh the page.', 409)
     const providers = catalog(data)
     if (op.op === 'daily') {
       const seen = new Set<string>()
@@ -330,23 +330,23 @@ export function updatePlatform(store: Store, a: Agent, raw: unknown) {
           providers.some(
             (v) => v.id === provider && !v.local && v.profiles.some((p) => p.model === model),
           ),
-          'Проверьте назначение модели',
+          'Check the assigned model.',
         )
         const key = provider + '|' + model
-        ensure(!seen.has(key), 'Модель указана дважды')
+        ensure(!seen.has(key), 'The model is listed twice.')
         seen.add(key)
       }
       data.daily = op.limits
       delete data.limit
     } else if (op.op === 'budget') {
       const { cap } = ceiling(store)
-      ensure(cap === null || op.limit <= cap, 'Выше предела, заданного на сервере')
+      ensure(cap === null || op.limit <= cap, 'Above the server limit')
       data.limit = op.limit
       delete data.daily
     } else if (op.op === 'connect') {
       ensure(
         op.provider === 'gemini' ? !!op.project : !op.project,
-        'Укажите проект Google Cloud только для Gemini',
+        'Specify a Google Cloud project only for Gemini',
       )
       data.stored[op.provider] = {
         secret: seal(store, op.provider, op.secret, Object.keys(data.stored).length === 0),
@@ -354,22 +354,22 @@ export function updatePlatform(store: Store, a: Agent, raw: unknown) {
       }
       data.disabled = data.disabled.filter((v) => v !== op.provider)
     } else if (op.op === 'local') {
-      ensure(data.locals.length < 16, 'Можно добавить до 16 локальных провайдеров')
+      ensure(data.locals.length < 16, 'Up to 16 local providers can be added')
       ensure(
         !providers.some((p) => p.name.toLowerCase() === op.details.name.toLowerCase()),
-        'Название уже занято',
+        'This name is already taken',
       )
       data.locals.push({ ...op.details, id: uid(), url: localBase(op.details.url) })
     } else if (op.op === 'assign') {
       if (op.choice)
         ensure(
           selected(providers, op.job, op.choice),
-          'Провайдер, модель или глубина не подходят для задачи',
+          'Provider, model, or reasoning level incompatible with this task',
         )
       data.assignments[op.job] = op.choice
     } else {
       const target = providers.find((p) => p.id === op.provider)
-      ensure(target && target.source !== 'missing', 'Подключение не найдено')
+      ensure(target && target.source !== 'missing', 'Connection not found')
       if (op.op === 'enable') data.disabled = data.disabled.filter((v) => v !== target.id)
       else {
         if (target.source === 'custom') data.locals = data.locals.filter((p) => p.id !== target.id)

@@ -109,7 +109,8 @@
   font:
     11px/1.5 ui-monospace,
     monospace;
-  width: 17px;
+  min-width: 17px;
+  white-space: nowrap;
 }
 .indexItem small {
   margin-left: auto;

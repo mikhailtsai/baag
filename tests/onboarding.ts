@@ -17,7 +17,8 @@ export async function onboarding(browser: Browser) {
   const shot = (name: string) => p.screenshot({ path: 'test-results/' + name + '.png' })
   try {
     await p.goto(f.origin)
-    await click('Начать с MCP')
+    await click('Подключения')
+    await click('Создать проект для агента')
     assert.equal(await p.getByLabel('Начать с', { exact: true }).inputValue(), 'empty')
     await p.getByLabel('Логин').fill('local-owner')
     await p.getByLabel('Пароль').fill(uid())

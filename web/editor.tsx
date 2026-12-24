@@ -15,6 +15,8 @@ import {
 } from '../src/graph.ts'
 import { labels, relations } from './terms.ts'
 import { Dialog, Message } from './ui.tsx'
+import { exact, incoming, results, type Incoming } from '../src/fixes.ts'
+import { ConditionsEditor, emptyConditions, FactInputs, RangeInputs } from './table.tsx'
 
 const newBand = (): Band => ({ id: uid(), min: null, max: null, lower: true, upper: false, result: '' })
 export function Editor({
@@ -25,14 +27,17 @@ export function Editor({
   error,
   busy,
   from,
+  linked,
 }: {
   graph: Graph
   initial?: Item
-  save: (n: Item) => void
+  save: (n: Item, incoming: Incoming[]) => void
   close: () => void
   error: string
   busy: boolean
   from?: Item
+  // Unsaved links to this item, kept after a conflict.
+  linked?: Incoming[]
 }) {
   const [n, set] = useState<Item>(
     initial ?? {
@@ -45,6 +50,7 @@ export function Editor({
       links: from ? [{ type: 'ref', to: from.id }] : [],
     },
   )
+  const [links, relink] = useState(() => linked ?? incoming(graph, n.id))
   const [validation, invalid] = useState('')
   const update = (delta: Partial<Item>) => set((v) => ({ ...v, ...delta }))
   useEffect(() => {
@@ -60,8 +66,9 @@ export function Editor({
       table: next.length ? { ...n.table, unit: n.table?.unit ?? msg('min'), rows: next } : undefined,
     })
   }
-  const rules = graph.filter((i) => i.table)
   const index = new Map(graph.map((item) => [item.id, item]))
+  const rules = graph.filter((i) => i.table || i.conditions)
+  const tested = index.get(n.facts?.rule ?? n.sample?.rule ?? '')
   return (
     <Dialog title={initial ? msg('Edit item') : msg('New item')} wide close={close}>
       <form
@@ -71,7 +78,10 @@ export function Editor({
           if (!parsed.success)
             return invalid(msg('Fill in all required fields and each interval result.'))
           invalid('')
-          save(parsed.data)
+          save(
+            parsed.data,
+            links.filter((l) => l.from),
+          )
         }}
       >
         <div className="grid2">
@@ -85,6 +95,8 @@ export function Editor({
                   kind: e.target.value as Kind,
                   sample: undefined,
                   table: undefined,
+                  conditions: undefined,
+                  facts: undefined,
                   assertions: undefined,
                   choices: undefined,
                   module: undefined,
@@ -172,24 +184,38 @@ export function Editor({
             )}
           </div>
         )}
-        {n.kind === 'rule' && (
+        {(n.kind === 'rule' || n.kind === 'constraint') && (
           <div className="stack callout">
-            <div className="spread">
-              <b>{msg('Decision table')}</b>
-              <button
-                type="button"
-                className="subtle"
-                onClick={() => rows([...(n.table?.rows ?? []), newBand()])}
+            <label>
+              {msg('What decides?')}
+              <select
+                value={n.conditions ? 'facts' : n.table ? 'number' : ''}
+                onChange={(e) =>
+                  update({
+                    conditions: e.target.value === 'facts' ? emptyConditions() : undefined,
+                    table:
+                      e.target.value === 'number'
+                        ? { unit: '', rows: [newBand(), newBand()] }
+                        : undefined,
+                  })
+                }
               >
-                <Plus /> {msg('Interval')}{' '}
-              </button>
-            </div>
+                <option value="">{msg('Only the description')}</option>
+                <option value="number">{msg('Ranges of one number')}</option>
+                <option value="facts">{msg('Several facts together')}</option>
+              </select>
+            </label>
+            {n.conditions && (
+              <ConditionsEditor value={n.conditions} change={(conditions) => update({ conditions })} />
+            )}
             {n.table && (
               <>
                 <label>
                   {msg('Unit')}{' '}
                   <input
                     required
+                    maxLength={160}
+                    placeholder={msg('For example, hours')}
                     value={n.table.unit}
                     onChange={(e) => update({ table: { ...n.table!, unit: e.target.value } })}
                   />
@@ -197,71 +223,17 @@ export function Editor({
                 <small>
                   {msg('Leave the outer bound empty for an open-ended interval. Cover all numbers.')}{' '}
                 </small>
-                <label>
-                  {msg('Cancellation in minutes')}
-                  <select
-                    value={n.table.cancellation?.creditRow ?? ''}
-                    onChange={(e) =>
-                      update({
-                        table: {
-                          ...n.table!,
-                          cancellation: e.target.value ? { creditRow: e.target.value } : undefined,
-                        },
-                      })
-                    }
-                  >
-                    <option value="">{msg('No balance changes')}</option>
-                    {n.table.rows.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {msg('Return one credit')} · {r.result}
-                      </option>
-                    ))}
-                  </select>
-                </label>
                 {n.table.rows.map((r, i) => {
                   const change = (d: Partial<Band>) =>
                     rows(n.table!.rows.map((b) => (b.id === r.id ? { ...b, ...d } : b)))
                   return (
-                    <div className="flow bands" key={r.id}>
-                      <select
-                        aria-label={msg('Lower bound') + ' ' + (i + 1)}
-                        value={+r.lower}
-                        onChange={(e) => change({ lower: !!+e.target.value })}
-                      >
-                        <option value={1}>≥</option>
-                        <option value={0}>&gt;</option>
-                      </select>
-                      <input
-                        type="number"
-                        step="any"
-                        placeholder="−∞"
-                        aria-label={msg('From') + ' ' + (i + 1)}
-                        value={r.min ?? ''}
-                        onChange={(e) =>
-                          change({ min: e.target.value === '' ? null : e.target.valueAsNumber })
-                        }
-                      />
-                      <select
-                        aria-label={msg('Upper bound') + ' ' + (i + 1)}
-                        value={+r.upper}
-                        onChange={(e) => change({ upper: !!+e.target.value })}
-                      >
-                        <option value={1}>≤</option>
-                        <option value={0}>&lt;</option>
-                      </select>
-                      <input
-                        type="number"
-                        step="any"
-                        aria-label={msg('To') + ' ' + (i + 1)}
-                        placeholder="+∞"
-                        value={r.max ?? ''}
-                        onChange={(e) =>
-                          change({ max: e.target.value === '' ? null : e.target.valueAsNumber })
-                        }
-                      />
+                    <div className="flow band" key={r.id}>
+                      <RangeInputs value={r} change={change} suffix={' ' + (i + 1)} />
                       <input
                         required
+                        maxLength={160}
                         placeholder={msg('Result')}
+                        aria-label={msg('Result') + ' ' + (i + 1)}
                         value={r.result}
                         onChange={(e) => change({ result: e.target.value })}
                       />
@@ -276,6 +248,36 @@ export function Editor({
                     </div>
                   )
                 })}
+                <button
+                  type="button"
+                  className="subtle"
+                  onClick={() => rows([...n.table!.rows, newBand()])}
+                >
+                  <Plus /> {msg('Interval')}{' '}
+                </button>
+                {['min', 'мин'].includes(n.table.unit) && (
+                  <label>
+                    {msg('Cancellation in minutes')}
+                    <select
+                      value={n.table.cancellation?.creditRow ?? ''}
+                      onChange={(e) =>
+                        update({
+                          table: {
+                            ...n.table!,
+                            cancellation: e.target.value ? { creditRow: e.target.value } : undefined,
+                          },
+                        })
+                      }
+                    >
+                      <option value="">{msg('No balance changes')}</option>
+                      {n.table.rows.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {msg('Return one credit')} · {r.result}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
               </>
             )}
           </div>
@@ -487,23 +489,19 @@ export function Editor({
         {n.kind === 'example' && rules.length > 0 && (
           <>
             <label>
-              {msg('Numeric example')}{' '}
+              {msg('Exact example of a rule table')}{' '}
               <select
-                value={n.sample?.rule ?? ''}
+                value={tested?.id ?? ''}
                 onChange={(e) => {
-                  const rule = e.target.value,
-                    links = n.links.filter((l) => l.to !== rule || l.type !== 'tests')
+                  const rule = index.get(e.target.value)
                   update(
                     rule
-                      ? {
-                          sample: { rule, input: 0, expected: '' },
-                          links: [...links, { type: 'tests', to: rule }],
-                        }
-                      : { sample: undefined },
+                      ? exact(n, rule, rule.conditions ? {} : 0, '')
+                      : { sample: undefined, facts: undefined },
                   )
                 }}
               >
-                <option value="">{msg('No numeric condition')}</option>
+                <option value="">{msg('No exact value')}</option>
                 {rules.map((r) => (
                   <option value={r.id} key={r.id}>
                     {r.title}
@@ -511,27 +509,51 @@ export function Editor({
                 ))}
               </select>
             </label>
-            {n.sample && (
-              <div className="grid2">
-                <label>
-                  {msg('Input value')}{' '}
-                  <input
-                    type="number"
-                    step="any"
-                    required
-                    value={n.sample.input}
-                    onChange={(e) => update({ sample: { ...n.sample!, input: e.target.valueAsNumber } })}
+            {tested && (n.sample || n.facts) && (
+              <>
+                {n.facts && tested.conditions && (
+                  <FactInputs
+                    facts={tested.conditions.facts}
+                    values={n.facts.values}
+                    change={(values) => update({ facts: { ...n.facts!, values } })}
                   />
-                </label>
+                )}
+                {n.sample && (
+                  <label>
+                    {msg('Input value')} {tested.table?.unit && '· ' + tested.table.unit}
+                    <input
+                      type="number"
+                      step="any"
+                      required
+                      value={Number.isNaN(n.sample.input) ? '' : n.sample.input}
+                      onChange={(e) =>
+                        update({ sample: { ...n.sample!, input: e.target.valueAsNumber } })
+                      }
+                    />
+                  </label>
+                )}
                 <label>
                   {msg('Expected result')}{' '}
-                  <input
+                  <select
                     required
-                    value={n.sample.expected}
-                    onChange={(e) => update({ sample: { ...n.sample!, expected: e.target.value } })}
-                  />
+                    value={(n.facts ?? n.sample)!.expected}
+                    onChange={(e) =>
+                      update(
+                        n.facts
+                          ? { facts: { ...n.facts, expected: e.target.value } }
+                          : { sample: { ...n.sample!, expected: e.target.value } },
+                      )
+                    }
+                  >
+                    <option value="">{msg('Select a result')}</option>
+                    {[...new Set([...results(tested), (n.facts ?? n.sample)!.expected])]
+                      .filter(Boolean)
+                      .map((r) => (
+                        <option key={r}>{r}</option>
+                      ))}
+                  </select>
                 </label>
-              </div>
+              </>
             )}
           </>
         )}
@@ -611,6 +633,80 @@ export function Editor({
             )
           })}
         </div>
+        <div className="stack">
+          <div className="spread">
+            <b>{msg('Incoming links')}</b>
+            <button
+              type="button"
+              className="subtle"
+              disabled={!graph.some((g) => g.id !== n.id)}
+              onClick={() => relink([...links, { type: 'ref', from: '' }])}
+            >
+              <Link2 /> {msg('Add incoming link')}{' '}
+            </button>
+          </div>
+          {links.map((l, i) => {
+            const change = (d: Partial<Incoming>) =>
+              relink(links.map((v, j) => (i === j ? { ...v, ...d } : v)))
+            const allowed = pairRules[l.type]?.[0]
+            return (
+              <div key={i}>
+                <div className="flow">
+                  <select
+                    aria-label={msg('Incoming links') + ' ' + (i + 1)}
+                    required
+                    value={l.from}
+                    onChange={(e) => change({ from: e.target.value })}
+                  >
+                    <option value="">{msg('Select an item')}</option>
+                    {graph
+                      .filter((t) => n.id !== t.id && (!allowed || allowed.includes(t.kind)))
+                      .map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.title} · {labels[t.kind]}
+                        </option>
+                      ))}
+                  </select>
+                  <select
+                    aria-label={msg('Link') + ' ← ' + (i + 1)}
+                    value={l.type}
+                    onChange={(e) => {
+                      const type = e.target.value as Relation
+                      const kinds = pairRules[type]?.[0]
+                      const kind = index.get(l.from)?.kind
+                      change({ type, from: kinds && kind && !kinds.includes(kind) ? '' : l.from })
+                    }}
+                  >
+                    {(Object.keys(relations) as Relation[])
+                      .filter((t) => !pairRules[t] || pairRules[t]![1].includes(n.kind))
+                      .map((t) => (
+                        <option key={t} value={t}>
+                          {relations[t]}
+                        </option>
+                      ))}
+                  </select>
+                  <button
+                    className="icon"
+                    type="button"
+                    aria-label={msg('Remove link') + ' ← ' + (i + 1)}
+                    onClick={() => relink(links.filter((_, j) => j !== i))}
+                  >
+                    <X />
+                  </button>
+                </div>
+                {(l.label !== undefined || l.type === 'next') && (
+                  <input
+                    aria-label={msg('Link label') + ' ← ' + (i + 1)}
+                    placeholder={msg('Link label')}
+                    value={l.label ?? ''}
+                    maxLength={160}
+                    onChange={(e) => change({ label: e.target.value || undefined })}
+                  />
+                )}
+              </div>
+            )
+          })}
+        </div>
         {n.notes?.map((note, i) => (
           <details key={i}>
             <summary>
@@ -674,6 +770,14 @@ export function Editor({
           <Plus />
           {msg('Add note')}{' '}
         </button>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={!!n.later}
+            onChange={(e) => update({ later: e.target.checked || undefined })}
+          />
+          {msg('Planned. Described now, built later')}
+        </label>
         <label>
           {msg('Source')}{' '}
           <input

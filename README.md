@@ -1,30 +1,36 @@
 # BAAG — Business as a Graph
 
-[Русская версия](README.ru.md) · [Download v0.1.0](https://github.com/mikhailtsai/baag/releases/tag/v0.1.0) · [Installation and backups](docs/install.md) · [BAAG specification R5](spec/approved/README.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
+[Describe a product](docs/describe.md) · [Install and back up](docs/install.md) · [BAAG’s own specification](spec/approved/README.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
 
-BAAG lets a team describe a product, try its rules and approve changes in one place. Connect goals, processes, screens, decisions and examples in a versioned graph. Work in the browser or ask an MCP agent to prepare a branch and send a review link. The project owner signs the release in the browser.
-
-**Try a decision before accepting it.** A studio refunds a class credit for cancellations at least two hours before class. Change 120 minutes to 119 to see who loses a credit and why. Ask a question or request a change while the scenario is open.
+BAAG helps a team say exactly how a product works before it is built. You describe processes, rules, screens and examples in plain words. BAAG links them, shows what is missing, lets you try the rules and keeps every approved version. If you connect machines, it can also build, check and publish the result.
 
 ![Forma Studio shows the rule that returns a credit at 120 minutes](docs/images/forma.png)
 
-**Delivery is optional.** Connect runners and choose a target before approval to have BAAG build, test and publish a website or a small [application with per-browser progress](docs/product-service.md). The [automatic delivery guide](docs/automatic-delivery.md) covers role assignment, backups and retries. A release with the default settings saves the specification and starts no work.
+## How it works
 
-## Run 0.2.0 from this checkout
+1. **Describe a process.** Answer one question at a time: who acts, what happens next, what can go wrong, which rule decides. You need no AI, code or machine.
+2. **Work through what is missing.** Exact checks find a step nobody performs, a rule without an example at its boundary, a combination without an answer. Each gap opens its fix right there.
+3. **Try the rules.** Change 120 minutes to 119 and see who loses a credit and why.
+4. **Approve.** The owner sees what is open, explained and planned, and signs in person. An approved version never changes.
+5. **Build it, if you want.** Connected machines plan, build, check every example in a browser and publish. The default is to save the specification and start nothing.
 
-Use `./baag up` with Docker Compose, then open [the studio](http://localhost:7410). Keep the named data volume. On an existing 0.1.0 installation, create and verify a [backup](docs/install.md#backup-and-restore) before starting this version. Startup upgrades the database to schema 2. To return to 0.1.0 use its original backup and an empty volume.
+An [MCP agent](docs/mcp.md) can do steps 1 and 2 with you. It can never approve.
 
-Choose **Implementation → Release backlog** to prepare tasks without machines. The [setup guide](docs/delivery/agents.md) walks through a Docker runner, versioned agents, restricted host accounts, browser verification and optional publication. The GitHub download below is the previous packaged version.
+Start with the [short guide for the person who knows the business](docs/describe.md).
 
-### Continue developing BAAG itself
+## Run this version
 
-Create the first owner in 0.2.0, choose **Start with → Import snapshot or history (JSON)** and select [`spec/approved/R5.json`](spec/approved/R5.json). This one file contains the entire BAAG specification. Check **BAAG R5 · 482 items** and choose **Create project**. In **Specification → Map** inspect the modules and release paths. Connect MCP with a new token to work on the initial draft.
+You need Docker with Compose. Run `./baag up` in this checkout and open [the studio](http://localhost:7410). The first person to register becomes the administrator. Choose **Describe a process**, or look at the [example product](http://localhost:7410/?example=studio&lang=en#view=tour) without signing in.
 
-The snapshot is the source for a new project. Your first approval creates local R1. See the [import guide](spec/approved/README.md#continue-the-baag-project) and the [R5 implementation review](docs/quality/r5.md).
+If you already have an installation, create and verify a [backup](docs/install.md#backup-and-restore) first.
 
-## Run locally
+### See BAAG describe itself
 
-Use a new directory on a Linux host with Docker and a current Compose plugin, curl, GNU tar and sha256sum. The [v0.1.0 distribution](https://github.com/mikhailtsai/baag/releases/tag/v0.1.0) includes the built UI and runtime dependencies. Docker pulls the base image on first use. You can start without installing Node.js or connecting a paid model.
+Choose **Start with → Import snapshot or history (JSON)** and select [`spec/baag-project.json`](spec/baag-project.json). One file brings the five approved releases and the open proposal for R6. **Compare** shows what R6 changes. [What is in R6](spec/proposals/README.md).
+
+## Install the packaged version 0.1.0
+
+Version 0.1.0 is the last packaged release. Use a new directory on a Linux host with Docker and a current Compose plugin, curl, GNU tar and sha256sum. The [v0.1.0 distribution](https://github.com/mikhailtsai/baag/releases/tag/v0.1.0) includes the built UI and runtime dependencies. Docker pulls the base image on first use. You can start without installing Node.js or connecting a paid model.
 
 ```sh
 (
@@ -42,14 +48,6 @@ Use a new directory on a Linux host with Docker and a current Compose plugin, cu
 ```
 
 Run subsequent commands inside `baag-0.1.0`. Use `./baag status` to check the installation and `./baag stop` to stop the studio. For [installation from source, upgrades and recovery](docs/install.md) or [a private HTTPS address](docs/self-hosted.md), follow the linked steps before creating accounts.
-
-1. Open [Forma Studio](http://localhost:7410/?example=studio&lang=en#view=tour). Try the English cancellation example without signing in. You can also [explore its graph](http://localhost:7410/?example=studio&lang=en#view=map) and [preview a candidate](http://localhost:7410/?example=studio&review=1&lang=en).
-2. Go to [first setup](http://localhost:7410/?setup=mcp). Choose **Create a project for an agent**. The first user on an empty installation becomes its administrator. Projects start empty by default. Choose **Example · Forma Studio (English)** for a copy or import a JSON snapshot. Keep this installation on loopback.
-3. Choose the language for new project content. The sidebar controls your interface language. English is the default and fallback. The studio example stays in English with either English or Russian menus.
-4. Connect your client under **Connections → MCP agent**. Store the token privately. Ask the agent to call `versions`, review the current specification, and propose a change on a branch. You can also edit in the browser. Paid models are optional.
-5. Use **Scenarios** to try the requirements. Check the candidate overview and complete comparison. Only the owner can approve, with a personal passkey. Approval freezes the specification and closes included branches.
-
-Before building a candidate, select branches and choose **Try before building**. Compare the working draft and its base at phone and desktop widths. The MCP tool `preview` provides project links for the same revisions.
 
 ## Deliver a working product
 
@@ -73,32 +71,33 @@ For a checked build, an owner can authorize a separate installation. A browser r
 
 An operator can attach [selected Git files](docs/repository.md), pin an offline build image and create a review branch in the product repository. An owner can also [publish a static site](docs/self-hosted.md#optional-website-for-visitors), check its status, restore the previous publication or take it offline. This static target serves files only.
 
-[Operating guide](docs/operations.md) covers the private target, recovery, project history, resource reservations and usage limits. The [R4 local profile](docs/local-profile.ru.md) and [implementation coverage](docs/quality/implementation.md) track the requirements in Russian.
+[Operating guide](docs/operations.md) covers the private target, recovery, project history, resource reservations and usage limits. The [R5 implementation review](docs/quality/r5.md) records what was checked.
 
 ## Review a change with a decision model
 
-Open **Checks** on a draft or candidate. BAAG prepares questions locally, including comparisons between a rule and its tested boundaries, missing failure and retry outcomes, and whether a prototype could help. An MCP client can read the findings with `review` and share `semantic.ownerUrl`. Only the owner can preview and send a batch in the browser.
+Open **What is missing** on a draft or candidate. BAAG prepares questions locally, including comparisons between a rule and its tested boundaries, missing failure and retry outcomes, and whether a prototype could help. An MCP client can read the findings with `review` and share `semantic.ownerUrl`. Only the owner can preview and send a batch in the browser.
 
 In [Connections → Models](http://localhost:7410/?setup=models), the installation administrator can assign [JEV](https://api.typesafe.ai/docs) or Gemini Decision to checks, and DeepSeek V4.1 Flash through [OpenCode Go](https://opencode.ai/docs/console/go/) to drafts. External calls start disabled on a fresh installation. Optional daily limits apply **per project, provider and model**, reset at **00:00 UTC** and include connection tests and failed attempts. A batch costs one attempt. Provider billing and subscription limits apply separately.
 
-Review is advisory by default. The owner can require a semantic review in **Checks → Project review policy**. A strict candidate with conflicts or incomplete evidence needs further work or a recorded personal review. Formal issues still block release. [Review workflow and examples](docs/semantic-review.md).
+Review is advisory by default. The owner can require a semantic review in **What is missing → Project review policy**. A strict candidate with conflicts or incomplete evidence needs further work or a recorded personal review. Formal issues still block release. [Review workflow and examples](docs/semantic-review.md).
 
 ## Explore a large map
 
-Open **Specification → Map** on a branch, candidate or release. **Architecture** shows responsibilities and handoffs. In **Processes**, choose a scenario to see where work stops and why. Use **Participants**, **Data** and **Dependencies** to trace who acts, what changes and which other items rely on a decision. **Full graph** keeps every item accessible. The [BAAG example](docs/model/refactoring.md#read-a-snapshot) shows how to author these views in any project.
+**Architecture** shows responsibilities and handoffs. **Processes** shows where work stops and why. **Actors**, **Data** and **Dependencies** trace who acts, what changes and what else relies on a decision. **Full graph** keeps every item. The [BAAG example](docs/model/refactoring.md#read-a-snapshot) shows how to author these views.
 
-**Link overview** keeps every item visible, shows a subset of short links within each area, and draws one curve per connected pair of areas. Zoom in to explore an area. Hover over a point or select it to see all its incoming and outgoing links. Use **Direct links** to hide the background connections or **All links** to show every relationship. **Whole project** clears the selection and fits the map back into view.
+## Languages
+
+The interface is in English and Russian. Each project has its own language for its content. Documents in this repository are in English. Earlier Russian notes are in the [archive](docs/archive/README.md).
 
 ## Development
 
-The [module boundaries](docs/modules.md) explain how the studio and runners work together. The [backlog and agent guide](docs/delivery/agents.md) covers planning before connecting machines. For the released runner workflow, see [runner setup](docs/delivery/local.md).
-
-The repository keeps the [BAAG specification](spec/approved/README.md) as project documentation. The editor loads it only through an explicit JSON import. Working documents in [docs](docs/) can evolve separately. [Product tours and languages](docs/tours.md) explains scenario data, MCP feedback, and localization. Detailed [installation](docs/local.md), [MCP setup](docs/mcp.md), [architecture](docs/architecture.md), and [acceptance criteria](docs/quality/acceptance.md) are currently in Russian.
-
-For local development use Node.js 24.10 or newer, run `npm ci`, then `npm run build` and `npm test`. The Docker browser suite uses an isolated test database and bundled Chromium.
+[Modules](docs/modules.md) explain how the studio and the runners work together. Use Node.js 24.10 or newer.
 
 ```sh
+npm ci
+npm run build
+npm test
 docker compose -p baag-test -f compose.test.yaml run --rm --build test
 ```
 
-See [release notes](CHANGELOG.md), [contributor checks](CONTRIBUTING.md) and [private vulnerability reports](SECURITY.md). The code and specification are distributed under the [Apache License 2.0](LICENSE).
+`npm run spec` checks that approved releases are intact and that the proposal has no unexplained gap. See the [release notes](CHANGELOG.md), [contributor checks](CONTRIBUTING.md) and [private vulnerability reports](SECURITY.md).

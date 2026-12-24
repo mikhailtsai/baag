@@ -1,19 +1,24 @@
 import { areasOf } from '../atlas.ts'
+import * as graphNames from '../graph.ts'
+import * as russian from '../russian.ts'
 import type { Graph, Item } from '../graph.ts'
 
-export type ScopeVersion = 1 | 2
+// 1 has no shared context. 2 adds it. 3 also leaves planned items out.
+export type ScopeVersion = 1 | 2 | 3
 type Brief = { area: string; items: string[]; context?: string[] }
 
 // Project actors, decisions and module headings provide reference material.
 // Only a domain (or a real unassigned requirement) creates a unit of work.
 export function scopeOf(graph: Graph, name: string, language: string, version: ScopeVersion) {
   const { areas, owner } = areasOf(graph)
+  const planned = new Set(version >= 3 ? graph.filter((n) => n.later).map((n) => n.id) : [])
   const domains = new Set(areas.flatMap((a) => (a.root ? [a.root.id] : [])))
   const hasDomains = domains.size > 0
   const shared = new Map<string, Item>()
-  if (version === 2 && hasDomains)
+  if (version >= 2 && hasDomains)
     for (const n of graph)
       if (
+        !planned.has(n.id) &&
         !owner.get(n.id)?.root &&
         (n.kind === 'actor' ||
           n.kind === 'decision' ||
@@ -25,16 +30,25 @@ export function scopeOf(graph: Graph, name: string, language: string, version: S
   const owned = new Map<string, number>()
   const rows = graph.some((n) => n.kind === 'domain' || n.context)
     ? areas
-    : [{ name, items: graph, root: undefined }]
+    : [{ name, items: graph, root: undefined, generic: undefined }]
   for (const row of rows) {
-    const items = row.items.filter((n) => !shared.has(n.id)).map((n) => n.id)
+    const items = row.items.filter((n) => !shared.has(n.id) && !planned.has(n.id)).map((n) => n.id)
     if (!items.length) continue
     let area = row.name
+    // Plans signed before version 3 stored Russian names of generic groups.
+    const names = version < 3 || language === 'ru' ? russian.labels : graphNames.labels
+    if (row.generic)
+      area =
+        row.generic !== 'shared'
+          ? names[row.generic]
+          : version < 3 || language === 'ru'
+            ? 'Общие элементы'
+            : 'Shared items'
     // Preserve the exact legacy display value in signed plans, including
     // projects without domains that used the old fallback as a context name.
-    if (version === 1 && !row.root && language !== 'ru' && row.name === 'Общие элементы')
+    if (version === 1 && row.generic === 'shared' && language !== 'ru')
       area = 'Shared items'
-    if (version === 2 && !row.root && hasDomains)
+    if (version >= 2 && !row.root && hasDomains)
       area = language === 'ru' ? 'Требования без области' : 'Unassigned requirements'
     for (const id of items) owned.set(id, briefs.length)
     briefs.push({ area, items })
@@ -63,5 +77,5 @@ export function scopeOf(graph: Graph, name: string, language: string, version: S
       if (c.size) briefs[i].context = [...c]
     })
   }
-  return { briefs, owned, shared }
+  return { briefs, owned, shared, planned }
 }

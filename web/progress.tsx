@@ -46,7 +46,7 @@ const problems: Record<string, Message> = {
   installationFailed:
     'Installation was not verified. Check the browser and the last installation result.',
   targetChanged: 'The target changed. Automatic deployment cannot overwrite it.',
-  criteria: 'Add 1–128 test cases in a new release.',
+  criteria: 'Add 1–500 test cases in a new release.',
   deliveryBlocked: 'Check the installation, available capacity and package integrity.',
   lost: 'The runner stopped responding. Check the machine and confirm cleanup.',
 }

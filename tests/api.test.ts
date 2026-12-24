@@ -1,5 +1,5 @@
 import { maintainAutomation } from '../src/delivery/automation.ts'
-import { compileBaag } from '../scripts/baag.ts'
+import { readArtifact } from '../scripts/artifact.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -240,7 +240,17 @@ test('MCP reads only released by default, allows explicit drafts, never approves
       return JSON.parse((result.content as { text: string }[])[0].text)
     }
     assert.equal((await call('read_spec')).release, null)
-    assert.equal((await call('read_spec', { branch: branch.id })).graph.length, 10)
+    const draft = await call('read_spec', { branch: branch.id })
+    assert.equal(draft.graph, undefined)
+    assert.equal(draft.total, 10)
+    assert.equal(draft.rev, 1)
+    assert.ok(draft.processes.length)
+    const page = await call('read_spec', { branch: branch.id, offset: 0, limit: 6 })
+    assert.equal(page.items.length, 6)
+    assert.deepEqual(page.next, { branch: branch.id, revision: 1, offset: 6, limit: 6 })
+    const rest = await call('read_spec', page.next)
+    assert.equal(rest.items.length, 4)
+    assert.equal(rest.next, undefined)
     assert.equal((await call('versions')).id, id)
     const delivery = await call('delivery')
     assert.equal(delivery.release, 0)
@@ -336,7 +346,10 @@ test('MCP searches BAAG and reads one card at an exact revision without exposing
   t.after(f.close)
   const owner = browser(f.origin)
   await owner('login', { name: 'owner', password: uid() })
-  const { id } = await owner('projects', { name: 'BAAG', graph: compileBaag() })
+  const { id } = await owner('projects', {
+    name: 'BAAG',
+    graph: readArtifact('spec/approved/R1.json').graph,
+  })
   const branch = f.store.read(id).branches[0].id
   const { token } = await owner('projects/' + id + '/connect', { op: 'key', scope: 'read' })
   const c = new Client({ name: 'BAAG', version: '1' })
@@ -374,7 +387,10 @@ test('first draft via MCP, exact patch, conflicting role, link, review and repai
   t.after(f.close)
   const owner = browser(f.origin)
   await owner('login', { name: 'user', password: uid() })
-  const { id } = await owner('projects', { name: 'BAAG', graph: compileBaag() })
+  const { id } = await owner('projects', {
+    name: 'BAAG',
+    graph: readArtifact('spec/approved/R1.json').graph,
+  })
   const url = 'projects/' + id + '/'
   const { token } = await owner(url + 'connect', { op: 'key', scope: 'write', label: 'Agent' })
   const c = new Client({ name: 'MCP-test', version: '1' })
@@ -429,14 +445,14 @@ test('first draft via MCP, exact patch, conflicting role, link, review and repai
       change: { op: 'build', name: 'Test', base: 0, branches: [{ id: branch, rev }] },
     })
   const blocked = await build(2)
-  assert.equal(blocked.status, 'На доработке')
+  assert.equal(blocked.status, 'Needs changes')
   const report = await call('review', { candidate: blocked.id })
   assert.equal(report.url, blocked.url)
   await owner(url + 'confirm', { intent: uid(), candidate: blocked.id, review: 1 }, 409)
   await call('prepare', patch(2, item.text))
   const ok = await build(3)
-  assert.equal(ok.status, 'Готов к решению')
-  assert.equal((await call('review', { candidate: blocked.id })).status, 'Устарел')
+  assert.equal(ok.status, 'Ready for review')
+  assert.equal((await call('review', { candidate: blocked.id })).status, 'Out of date')
   assert.deepEqual((await call('read_spec', { candidate: ok.id, item: 'RL1' })).item, item)
   assert.equal(f.store.read(id).releases.length, 0)
 })
@@ -469,7 +485,9 @@ test('only owner can probe, manage access and cap connections. MCP comparison st
   await owner(url + 'models', config, 409)
   await owner(url + 'evaluate', { ...probe, provider: 'jev' }, 429)
   await owner(url + 'evaluate', probe)
-  assert.deepEqual(calls, [{ premise: 'Студия открыта утром.', hypothesis: 'По утрам студия работает.' }])
+  assert.deepEqual(calls, [
+    { premise: 'The studio is open in the morning.', hypothesis: 'In the mornings the studio is open.' },
+  ])
   const w = await editor(url)
   assert.equal(w.p.models, undefined)
   assert.equal(w.available, undefined)

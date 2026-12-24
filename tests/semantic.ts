@@ -40,7 +40,8 @@ export async function semanticReview(browser: Browser) {
   }
   try {
     await page.goto(f.origin)
-    await click('Начать с MCP')
+    await click('Подключения')
+    await click('Создать проект для агента')
     await page.getByLabel('Логин').fill('owner')
     await page.getByLabel('Пароль').fill(uid())
     await page.getByLabel('Название проекта').fill('Мой испанский')

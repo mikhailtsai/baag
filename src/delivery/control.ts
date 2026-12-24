@@ -25,7 +25,7 @@ import { transition } from '../lifecycle.ts'
 import { settleSite, siteStatus, switchSite, withdraw } from './installation.ts'
 import { equal, ensure, uid } from '../graph.ts'
 import { hash, type Store } from '../store.ts'
-import { personal, type Agent, type Project } from '../workflow.ts'
+import { logEvent, personal, type Agent, type Project } from '../workflow.ts'
 import {
   alive,
   availability,
@@ -119,15 +119,15 @@ function confirmFleet(assigned: string[], available: Runner[], engine: Engine, s
           (r) => r.id === id && r.phase === 'ready' && (r.harness === engine || r.harness === 'browser'),
         ),
       ),
-    'Состав исполнителей изменился',
+    'The selected runners have changed',
     409,
   )
-  ensure(assigned.length > 0, 'Выберите хотя бы одного исполнителя')
+  ensure(assigned.length > 0, 'Select at least one runner')
   const builders = available.filter((r) => assigned.includes(r.id) && r.harness === engine)
   ensure(
     (!source || builders.length > 0) &&
       builders.every((r) => (r.repository ? sourceKey(r.repository) : undefined) === source),
-    'Репозиторий не совпадает с поручением',
+    'The runner repository differs from the approved source',
     409,
   )
   return builders[0]?.repository
@@ -143,13 +143,17 @@ export function launchOrder(
 ) {
   const run = reconcile(store, p, now)
   const pool = fleet(store, p.id)
-  ensure(p.releases.length > (p.importedThrough ?? 0), 'Нужен собственный релиз этой установки', 409)
+  ensure(p.releases.length > (p.importedThrough ?? 0), 'Publish a new release here to start work', 409)
   const plan = preview(store, p)
   const reviewed = requireReview(p, plan)
-  ensure(plan && plan.id === op.plan && (!run || run.plan.release !== plan.release), 'Обновите план', 409)
+  ensure(
+    plan && plan.id === op.plan && (!run || run.plan.release !== plan.release),
+    'Refresh the plan',
+    409,
+  )
   ensure(
     op.maxStarts === plan.tasks.length || op.maxStarts === 3 * plan.tasks.length,
-    'Недопустимое число попыток',
+    'Invalid attempt limit',
   )
   const b = readBacklog(store, p.id, p.releases.length)
   if (b)
@@ -196,6 +200,16 @@ export function control(store: Store, p: Project, a: Agent, op: Control, now: nu
   const record = (subject: string) => {
     log(store, p.id, now, a.name, op.op, subject)
     return { id: p.id }
+  }
+  if (op.op === 'grantOwner') {
+    // A second owner must be able to confirm decisions in person at once.
+    const member = store.agent(p.id, op.user)
+    ensure(member.name === op.member && member.role !== 'owner', 'This member has changed', 409)
+    ensure(store.user(op.user).credential, 'The new owner first registers a passkey in settings', 409)
+    store.run("UPDATE members SET role='owner' WHERE project=? AND user=?", p.id, op.user)
+    logEvent(p, a.name, 'Ownership granted · ' + member.name)
+    store.save(p)
+    return record(op.user)
   }
   if (op.op === 'backlogPolicy') {
     setPreparation(store, p.id, a.user, op)
@@ -272,13 +286,13 @@ export function control(store: Store, p: Project, a: Agent, op: Control, now: nu
     )
       stopForManualAction(store, p, now)
     else if (op.op !== 'pause' && op.op !== 'resume')
-      ensure(false, 'Сначала остановите автоматическую поставку', 409)
+      ensure(false, 'Turn off automatic delivery first', 409)
     else if (op.op === 'resume')
       ensure(
         !op.agents &&
           (!op.assigned ||
             equal([...op.assigned].sort(), [...(readRun(store, p.id)?.assigned ?? [])].sort())),
-        'Сначала остановите автоматическую поставку',
+        'Turn off automatic delivery first',
         409,
       )
   }
@@ -290,9 +304,13 @@ export function control(store: Store, p: Project, a: Agent, op: Control, now: nu
   if (op.op === 'launch') return launchOrder(store, p, a.name, op, now)
   if ('runner' in op) {
     const r = pool.find((n) => n.id === op.runner)
-    ensure(r, 'Исполнитель не найден', 404)
+    ensure(r, 'Runner not found', 404)
     if (op.op === 'admit') {
-      ensure(r.phase === 'pending' && now < r.expires && r.attempts < 5, 'Запрос подключения истёк', 409)
+      ensure(
+        r.phase === 'pending' && now < r.expires && r.attempts < 5,
+        'This pairing request expired',
+        409,
+      )
       if (hash(op.code) !== r.codeHash) {
         r.attempts++
         if (r.attempts === 5) r.phase = 'revoked'
@@ -308,14 +326,14 @@ export function control(store: Store, p: Project, a: Agent, op: Control, now: nu
       const slot = store.get<Slot>('SELECT * FROM runner_slots WHERE project=? AND runner=?', p.id, r.id)
       ensure(
         slot && slot.lease === op.lease && slot.expires <= now,
-        'Занято действующим назначением',
+        'An active lease holds this slot',
         409,
       )
       store.run('DELETE FROM runner_slots WHERE lease=?', slot.lease)
     } else {
       ensure(
         r.phase !== 'revoked' && (r.phase !== 'pending' || op.op === 'revoke'),
-        'Недоступное состояние',
+        'Action unavailable in this state',
         409,
       )
       r.phase = op.op === 'drain' ? 'draining' : op.op === 'enable' ? 'ready' : 'revoked'
@@ -336,23 +354,19 @@ export function control(store: Store, p: Project, a: Agent, op: Control, now: nu
       run.id === op.run &&
       run.revision === op.revision &&
       (run.state === 'paused' || run.state === 'running'),
-    'Цикл изменился',
+    'The run changed',
     409,
   )
   if (op.op === 'resume') {
-    ensure(
-      run.state === 'paused' && run.plan.release === p.releases.length,
-      'Нет приостановленного цикла',
-      409,
-    )
-    ensure(!run.jobs.some((j) => j.question), 'Сначала уточните требование в новой версии', 409)
+    ensure(run.state === 'paused' && run.plan.release === p.releases.length, 'No paused run', 409)
+    ensure(!run.jobs.some((j) => j.question), 'Clarify this requirement in a new release first', 409)
     requireReview(p, run.plan, run.reviewedPlan)
     const assigned = op.assigned ?? run.assigned
     confirmFleet(assigned, pool, run.engine, run.repository && sourceKey(run.repository.source))
     if (op.maxStarts !== undefined) {
       ensure(
         op.maxStarts === run.maxStarts || op.maxStarts === 3 * run.jobs.length,
-        'Недопустимое число попыток',
+        'Invalid attempt limit',
         409,
       )
       run.maxStarts = op.maxStarts
@@ -362,13 +376,13 @@ export function control(store: Store, p: Project, a: Agent, op: Control, now: nu
         const harness = required(run.plan.tasks[i], run.engine)
         ensure(
           j.attempts < 3 && run.jobs.every((x) => x.result || x.attempts < 3),
-          'Лимит запусков исчерпан',
+          'Task start limit reached',
           409,
         )
         ensure(
           !assigned.includes(j.failedRunner!) &&
             pool.some((r) => r.harness === harness && assigned.includes(r.id)),
-          'Требуется замена исполнителя',
+          'Replace the failed runner first',
           409,
         )
         delete j.held

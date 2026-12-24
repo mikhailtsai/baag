@@ -71,7 +71,7 @@ function getRun(store: Store, pid: string, id: string): Run {
     pid,
     id,
   )
-  ensure(row, 'Нет подтверждённого результата', 409)
+  ensure(row, 'No confirmed result', 409)
   return JSON.parse(row.body)
 }
 export function candidatePackage(run: Run) {
@@ -103,7 +103,7 @@ function verifyPackage(p: Project, ref: Package, run: Run, html: string) {
       equal(expected.removed, run.plan.removed) &&
       equal(expected.checks, run.plan.checks) &&
       hash(html) === ref.digest,
-    'Пакет или критерии изменились',
+    'The package or its criteria changed',
     409,
   )
   if (run.service) inspectApplication(html, run.plan.checks)
@@ -112,7 +112,7 @@ function verifyPackage(p: Project, ref: Package, run: Run, html: string) {
       run.repository.project === p.id &&
         run.repository.plan === ref.plan &&
         run.repository.release === ref.release,
-      'Пакет или критерии изменились',
+      'The package or its criteria changed',
       409,
     )
     inspectBundle(JSON.parse(html), run.repository)
@@ -129,7 +129,7 @@ function verifyPackage(p: Project, ref: Package, run: Run, html: string) {
         removed: [],
         briefs: [],
       }) === html,
-      'Пакет или критерии изменились',
+      'The package or its criteria changed',
       409,
     )
   }
@@ -140,7 +140,7 @@ function installed(store: Store, p: Project, ref: Package) {
     p.id,
     ref.run,
   )?.body
-  ensure(html, 'Нет подтверждённого результата', 409)
+  ensure(html, 'No confirmed result', 409)
   const run = getRun(store, p.id, ref.run)
   verifyPackage(p, ref, run, html)
   return { run, html }
@@ -150,7 +150,7 @@ function reserve(store: Store, pid: string, s: Site, r: Runner, now: number) {
     r.harness === 'browser' &&
       r.id === s.observer &&
       !store.get('SELECT machine FROM runner_slots WHERE machine=?', r.machine),
-    'Нужен свободный браузер',
+    'An idle browser runner is required',
     409,
   )
   s.check = {
@@ -216,7 +216,7 @@ export function withdraw(
   const s = settleSite(store, pid, now)
   ensure(
     s?.current && s.current.digest === digest && s.revision === revision && !s.check,
-    'Обновите состояние поставки',
+    'Refresh the installation status',
     409,
   )
   const id = uid()
@@ -247,12 +247,12 @@ export function switchSite(
   now: number,
 ) {
   const old = settleSite(store, p.id, now)
-  ensure(!old?.check && cmd.revision === (old?.revision ?? 0), 'Обновите состояние поставки', 409)
-  ensure(cmd.until > now + 30000 && cmd.until <= now + 600000, 'Окно поставки закрыто', 409)
+  ensure(!old?.check && cmd.revision === (old?.revision ?? 0), 'Refresh the installation status', 409)
+  ensure(cmd.until > now + 30000 && cmd.until <= now + 600000, 'The deployment window closed', 409)
   const observer = pool.find((r) => r.id === cmd.observer)
   ensure(
     observer && roleAllowed(store, p.id, run?.agents, observer, 'verify'),
-    'Нужен свободный браузер',
+    'An idle browser runner is required',
     409,
   )
   const target =
@@ -263,7 +263,7 @@ export function switchSite(
         : old?.previous
   ensure(
     target && target.plan === cmd.plan && target.digest === cmd.digest,
-    'Пакет или критерии изменились',
+    'The package or its criteria changed',
     409,
   )
   if (cmd.op !== 'observe' && old?.current) {
@@ -272,22 +272,22 @@ export function switchSite(
         now >= old.seen &&
         now - old.seen < day &&
         ['confirmed', 'restored'].includes(old.state),
-      'Сначала проверьте установленную версию',
+      'Check the installed version first',
       409,
     )
-    ensure(target.run !== old.current.run, 'Версия уже установлена', 409)
+    ensure(target.run !== old.current.run, 'This version is already installed', 409)
     installed(store, p, old.current)
   }
   if (cmd.op === 'install') {
     ensure(
       run && target.release === p.releases.length && run.plan.candidate === p.releases.at(-1)?.candidate,
-      'Обновите план',
+      'Refresh the plan',
       409,
     )
     const html = artifact(store, run)
     verifyPackage(p, target, run, html)
     const proof = run.jobs.at(-1)!
-    ensure(proof.result && proof.result.time <= now, 'Срок проверки истёк', 409)
+    ensure(proof.result && proof.result.time <= now, 'The verification expired', 409)
     validateOutput(run, proof, JSON.parse(output(store, run, 'verify')))
     store.run('INSERT OR IGNORE INTO installed_packages VALUES(?,?,?)', p.id, target.run, html)
   }
@@ -307,7 +307,7 @@ export function switchSite(
   }
   ensure(
     reserveStarts(store, p.id, s.id, s.previous && s.op !== 'observe' ? 2 : 1, now, s.until),
-    'Недостаточно резерва на поставку и восстановление',
+    'Insufficient time, capacity or budget for installation and recovery',
     409,
   )
   reserve(store, p.id, s, observer, now)
@@ -370,7 +370,7 @@ export function live(store: Store, p: Project, now: number) {
       now >= s.seen &&
       now - s.seen < day &&
       (s.state === 'confirmed' || s.state === 'restored'),
-    'Сначала проверьте установленную версию',
+    'Check the installed version first',
     409,
   )
   return { ...installed(store, p, s.current), ref: s.current, revision: s.revision }
@@ -390,7 +390,7 @@ export function observe(store: Store, p: Project, r: Runner, c: Command, now: nu
       l.id,
       l.machine,
     ),
-    'Назначение недействительно',
+    'Invalid assignment',
     409,
   )
   const { run, html } = installed(store, p, s.current)
@@ -398,7 +398,7 @@ export function observe(store: Store, p: Project, r: Runner, c: Command, now: nu
     if (c.op === 'start') {
       if (l.started === undefined) debit(store, p.id, s.id, now)
       begin(j, now)
-    } else ensure(l.started !== undefined, 'Не подтверждено', 409)
+    } else ensure(l.started !== undefined, 'Start not confirmed', 409)
     l.expires = Math.min(s.until, now + leaseMs)
     store.run('UPDATE runner_slots SET started=1,expires=? WHERE lease=?', l.expires, l.id)
     save(store, p.id, s, now, false)
@@ -420,7 +420,7 @@ export function observe(store: Store, p: Project, r: Runner, c: Command, now: nu
   }
   ensure(
     l.started !== undefined && !!c.failure !== (c.output !== undefined),
-    'Нет подтверждённой попытки или результата',
+    'Missing attempt or result',
     409,
   )
   const receipt = uid()

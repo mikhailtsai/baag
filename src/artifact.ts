@@ -16,7 +16,7 @@ export const artifactSchema = z
   .strict()
 export type Artifact = z.infer<typeof artifactSchema>
 export function released(p: Project, number: number): Artifact {
-  ensure(Number.isSafeInteger(number) && number > 0, 'Нужен номер релиза')
+  ensure(Number.isSafeInteger(number) && number > 0, 'A release number is required')
   return {
     format: 'baag-release-1',
     name: p.name,

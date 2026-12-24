@@ -117,7 +117,7 @@ test('owner-only consent is pinned to the route, actual packet, revision and rou
   for (const agent of [{ ...owner, channel: 'mcp' } as const, { ...owner, role: 'editor' } as const])
     await assert.rejects(
       inspect(store, p.id, () => agent, r),
-      /владельца/,
+      /owner/,
     )
   for (const [key, value] of Object.entries({
     routeKey: 'other',
@@ -165,14 +165,14 @@ test('strict mode needs evidence or a personal review, cannot override formal er
   apply(p, { op: 'strict', previous: false, enabled: true }, owner)
   const c = build(p)
   assert.deepEqual(c.issues, [])
-  assert.throws(() => ready(p, c), /смысловая/)
+  assert.throws(() => ready(p, c), /semantic checks/)
   store.save(p)
   await review()
   const updated = read()
   const rc = updated.candidates[0]
   assert.equal(rc.review, 2)
   assert.ok(blocked(updated, rc))
-  assert.throws(() => publish(updated, rc, owner, uid(), Date.now()), /смысловая/)
+  assert.throws(() => publish(updated, rc, owner, uid(), Date.now()), /semantic checks/)
   apply(updated, { op: 'recheck', candidate: rc.id }, owner)
   const signoff = {
     op: 'signoff',
@@ -196,9 +196,9 @@ test('failed attempts consume the daily counter, duplicate intents do not, UTC r
   const { p, store, review, request, tasks, limits, change } = setup(t, 1)
   const mock = t.mock.method(globalThis, 'fetch', async () => Response.json({ answers: {} }))
   const req = request()
-  await assert.rejects(review(req), /ответа|противоречив/)
-  await assert.rejects(review(req), /уже принят/)
-  await assert.rejects(review(), /исчерпан/)
+  await assert.rejects(review(req), /response/)
+  await assert.rejects(review(req), /accepted already/)
+  await assert.rejects(review(), /used up|limit/i)
   assert.equal(mock.mock.callCount(), 1)
   const used = allowance(store, p, decision)
   assert.equal(used.remaining, 0)
@@ -225,7 +225,7 @@ test('failed attempts consume the daily counter, duplicate intents do not, UTC r
       consent: true,
     })
   await probe()
-  await assert.rejects(probe(), /исчерпан/)
+  await assert.rejects(probe(), /used up|limit/i)
   assert.equal(allowance(store, p, draft).used, 1)
   change({ op: 'budget', limit: 3 })
   assert.equal(allowance(store, p, draft).remaining, 1)
@@ -242,7 +242,7 @@ test('a late answer after a configuration or content change is not attached', as
     mutate()
     return fake(url, opts)
   })
-  await assert.rejects(review(), /изменилось/)
+  await assert.rejects(review(), /changed/)
   mutate = () => {
     const b = p.branches[0]
     apply(
@@ -258,7 +258,7 @@ test('a late answer after a configuration or content change is not attached', as
     )
     store.save(p)
   }
-  await assert.rejects(review(), /версия/)
+  await assert.rejects(review(), /version|draft/i)
   assert.equal(allowance(store, p, decision).used, 2)
   assert.ok(read().branches[0].versions.every((v) => !v.rounds))
 })
@@ -442,6 +442,6 @@ test('only a close vote can be rephrased, once per model and revision, with rene
     inspectionStatus(plan, branch, { provider: 'gemini', model: 'gemini-decision-2' }).next,
     [1],
   )
-  await assert.rejects(review(), /Нет вопросов/)
+  await assert.rejects(review(), /no pending questions/)
   assert.equal(allowance(store, p, decision).used, 2)
 })

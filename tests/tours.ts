@@ -30,11 +30,11 @@ export async function tours(browser: Browser) {
     await page.getByLabel('Входное значение').waitFor()
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto(f.origin + '/?example=studio#view=tour')
-    await has('Return one credit')
-    await click('119 min')
-    await has('No refund')
+    await has('Вернуть одно занятие')
+    await click('119 мин')
+    await has('Без возврата')
     await page.getByLabel('Входное значение').fill('120')
-    await has('Return one credit')
+    await has('Вернуть одно занятие')
     await fits()
     await shot('tour-number')
     await page.setViewportSize({ width: 1330, height: 880 })
@@ -53,14 +53,14 @@ export async function tours(browser: Browser) {
     const p = f.store.read(project)
     assert.equal(p.language, 'ru')
     assert.equal(p.branches[0].versions[0].graph.length, 10)
-    assert.doesNotMatch(JSON.stringify(p.branches[0].versions[0].graph), /\p{Script=Cyrillic}/u)
+    assert.equal(p.branches[0].versions[0].graph[0].title, 'Заполненные занятия')
     const actor = { name: 'demo-local', user: 'demo', channel: 'web', role: 'owner' } as const
     apply(p, { op: 'build', branches: [ref(p.branches[0])], base: 0, name: 'Studio R1' }, actor)
     publish(p, p.candidates[0], actor, uid(), Date.now())
     f.store.save(p)
     await page.goto(f.origin + '/?project=' + project + '#view=tour')
-    await has('Return one credit')
-    await click('119 min')
+    await has('Вернуть одно занятие')
+    await click('119 мин')
     await click('Ask a question')
     await page.locator('.tourDiscuss textarea').fill('What happens at 119?')
     await click('Send question')
@@ -87,7 +87,7 @@ export async function tours(browser: Browser) {
     const review = await call('review', { candidate: v.pendingQuestions[0].at.id })
     const question = review.discussions.items[0]
     assert.equal(question.item, 'refund')
-    assert.equal(question.selection, '119 min')
+    assert.equal(question.selection, '119 мин')
     await call('prepare', {
       intent: uid(),
       change: { op: 'reply', discussion: question.id, body: 'Посещение списывается.' },

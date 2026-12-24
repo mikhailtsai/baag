@@ -86,7 +86,7 @@ function questionFor(store: Store, p: Project, run: Run, j: Job, data: unknown) 
   }
   if (!parsed || typeof parsed !== 'object' || !('clarification' in parsed)) return
   const { item, question } = clarification.parse(parsed).clarification
-  ensure(task.items.includes(item), 'Вопрос вне области задачи', 409)
+  ensure(task.items.includes(item), 'Question is outside the task scope', 409)
   const agent: Agent = { user: run.id, name: 'BAAG · ' + run.engine, role: 'editor', channel: 'web' }
   const base = run.plan.release
   const id = apply(
@@ -119,7 +119,7 @@ function verifyIdentity(key: string, signature: string, data: Buffer) {
 export function receive(store: Store, origin: string, payload: unknown, now = Date.now()): Reply {
   const { signature, ...envelope } = packet.parse(payload)
   const { runner: id, project: pid, nonce, session, time } = envelope
-  ensure(Math.abs(now - time) < 30000, 'Проверьте часы машины', 401)
+  ensure(Math.abs(now - time) < 30000, 'Check the machine clock', 401)
   const c = command.parse(envelope.message)
   return store.tx(() => {
     store.active(pid)
@@ -132,13 +132,13 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
     const key = r?.key ?? (c.op === 'join' ? c.key : undefined)
     ensure(
       key && hash(key) === id && verifyIdentity(key, signature, bytes(origin, envelope)),
-      'Недействительная подпись исполнителя',
+      'Invalid runner signature',
       401,
     )
     store.run('DELETE FROM runner_nonces WHERE expires<=?', now)
     ensure(
       store.run('INSERT OR IGNORE INTO runner_nonces VALUES(?,?)', id + nonce, now + 60000).changes === 1,
-      'Повтор запроса',
+      'Request already processed',
       409,
     )
     if (c.op === 'join' && !r) {
@@ -150,14 +150,14 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
           (c.profile.harness === 'devops') === !!c.profile.target &&
           (!c.profile.target || !('service' in c.profile.target) || c.profile.target.projectId === pid) &&
           (!['browser', 'devops'].includes(c.profile.harness) || !c.profile.repository),
-        'Репозиторий не совпадает с поручением',
+        'The runner repository differs from the approved source',
         409,
       )
-      ensure(store.get('SELECT id FROM projects WHERE id=?', pid), 'Проект не найден', 404)
-      ensure(!store.get('SELECT id FROM runner_keys WHERE id=?', id), 'Ключ уже привязан', 409)
+      ensure(store.get('SELECT id FROM projects WHERE id=?', pid), 'Project not found', 404)
+      ensure(!store.get('SELECT id FROM runner_keys WHERE id=?', id), 'This key is already paired', 409)
       ensure(
         fleet(store, pid).filter((x) => x.phase === 'pending' && x.expires > now).length < 16,
-        'Слишком много запросов',
+        'Too many requests',
         429,
       )
       const worker: Runner = {
@@ -178,7 +178,7 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
       log(store, pid, now, 'system', 'join', id)
       return { status: 'pending', expires: worker.expires }
     }
-    ensure(r && r.phase !== 'revoked', 'Доступ отозван', 403)
+    ensure(r && r.phase !== 'revoked', 'Access revoked', 403)
     if (c.op === 'poll' || c.op === 'join') {
       const { name, machine, harness, version, model, resources, repository, target, guidance, app } = r
       const { capacity, ...advertised } = c.profile
@@ -198,12 +198,12 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
           ...(target ? { target } : {}),
           ...(repository ? { repository } : {}),
         }),
-        'Профиль изменился. Подключите заново.',
+        'The profile changed. Pair the runner again.',
         409,
       )
     }
     if (r.phase === 'pending') {
-      ensure(r.expires > now, 'Запрос подключения истёк', 410)
+      ensure(r.expires > now, 'This pairing request expired', 410)
       return { status: 'pending', expires: r.expires }
     }
     if (c.op === 'join') return { status: r.phase }
@@ -214,7 +214,7 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
         c.lease,
       )
       if (saved) {
-        ensure(hash(JSON.stringify(c)) === saved.request, 'Результат не совпадает с квитанцией', 409)
+        ensure(hash(JSON.stringify(c)) === saved.request, 'The result differs from the receipt', 409)
         return { status: 'received', receipt: saved.receipt }
       }
     }
@@ -223,7 +223,7 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
         c.op === 'poll' &&
           (!r.seen || now >= r.seen + offlineMs) &&
           !store.get('SELECT machine FROM runner_slots WHERE runner=? AND expires>?', r.id, now),
-        'Идентичность уже используется',
+        'This runner identity is in use',
         409,
       )
       r.session = session
@@ -236,7 +236,7 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
       if (c.observation !== undefined) {
         ensure(
           r.harness === 'devops' && r.target && 'service' in r.target,
-          'Назначение недействительно',
+          'Invalid assignment',
           409,
         )
         r.serviceSeen = { at: now, result: c.observation }
@@ -279,7 +279,7 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
       log(store, pid, now, r.name, 'offer', j.id)
       return { status: 'offer', lease: l.id, expires: l.expires }
     }
-    ensure(run?.state === 'running', 'Цикл остановлен', 409)
+    ensure(run?.state === 'running', 'The run has stopped', 409)
     const job = run.jobs.find((j) => j.lease?.id === c.lease)
     const l = job?.lease
     ensure(
@@ -288,7 +288,7 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
         matches(l, r, c.lease, now) &&
         recipients(store, pid, run, run.jobs.indexOf(job), [r]).includes(r.id) &&
         store.get('SELECT lease FROM runner_slots WHERE machine=? AND lease=?', r.machine, l.id),
-      'Назначение недействительно',
+      'Invalid assignment',
       409,
     )
     if (c.op === 'start' || c.op === 'renew') {
@@ -300,7 +300,7 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
         }
         begin(job, now)
       } else {
-        ensure(l.started !== undefined, 'Не подтверждено', 409)
+        ensure(l.started !== undefined, 'Start not confirmed', 409)
         l.expires = Math.min(l.started + maxWorkMs, now + leaseMs)
       }
       store.run('UPDATE runner_slots SET started=1,expires=? WHERE lease=?', l.expires, l.id)
@@ -316,7 +316,7 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
     }
     ensure(
       l.started !== undefined && !!c.failure !== (c.output !== undefined),
-      'Нет подтверждённой попытки или результата',
+      'Missing attempt or result',
       409,
     )
     ensure(
@@ -324,7 +324,7 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
         (c.failure === 'test' &&
           job.id === 'verify' &&
           run.plan.checks.some((test) => test.key === c.finding!.key)),
-      'Неизвестная проверка',
+      'Unknown test case',
       409,
     )
     const receipt = uid()

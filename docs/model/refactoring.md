@@ -19,7 +19,7 @@ Eight project-level contexts group eleven domains. The map shows the title of ea
 | `baag-access` | B1 Projects and access | W2 controls membership and X8 authorizes operations. |
 | `baag-operations` | B9 Operations | W25 makes blocked work visible. SH01 describes setup. |
 
-People and services appear under **Participants**. The two project-wide decisions describe the architecture and future extensions. Neither participants nor decisions form an extra domain. The optional extensions in `ARCH-FUTURE` can return proposals to a branch. They have no authority to release or deploy.
+People and services appear under **Actors**. The two project-wide decisions describe the architecture and future extensions. Neither actors nor decisions form an extra domain. The optional extensions in `ARCH-FUTURE` can return proposals to a branch. They have no authority to release or deploy.
 
 The map reads explicit `contains` edges from a project-level context to domains. A context inside a domain still describes its local vocabulary. A domain with two parent groups makes the overview ambiguous, so the map shows individual areas. Switching levels preserves node IDs, links and selection. Only edits to the specification can move an obligation into a different planning area. AG1 and AX1 capture these expectations.
 
@@ -31,7 +31,7 @@ All six views use the same branch revision, candidate or approved release. They 
 | --- | --- |
 | Architecture | Start with the approved release. Follow the labelled requests from Orchestration and open any module to inspect its domains. |
 | Processes | Choose an AX3 scenario or a process. Compare the last step of a successful delivery with a stopped or uncertain one. |
-| Participants | Select a person or service to see its declared involvement. Participation conveys no access rights. |
+| Actors | Select a person or service to see its declared involvement. Participation conveys no access rights. |
 | Data | Select an object such as BO3 to see who reads or changes it. |
 | Dependencies | Start with BG07. Expand an affected item to see one shortest path back to the selected item. References appear separately. |
 | Full graph | Switch between modules and domains while keeping the selection. R5 has 482 items and 2,971 directed links. |

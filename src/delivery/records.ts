@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { evaluate, id, uid, ensure, equal } from '../graph.ts'
 import { releaseGraph, type Agent, type Project } from '../workflow.ts'
 import type { Store } from '../store.ts'
+import { built } from '../acceptance.ts'
 import { live } from './installation.ts'
 
 export const recordCommand = z.discriminatedUnion('op', [
@@ -29,11 +30,11 @@ type Outcome = {
 type Booking = { id: string; rule: string; starts: number; result: string | null }
 function rules(store: Store, p: Project, now: number) {
   const { ref, revision } = live(store, p, now)
-  ensure(ref.interactive, 'Нужен локальный профиль правил', 409)
+  ensure(ref.interactive, 'Local rules are required', 409)
   return {
     ref,
     revision,
-    tables: releaseGraph(p, ref.release).flatMap((n) =>
+    tables: built(releaseGraph(p, ref.release)).flatMap((n) =>
       n.table?.cancellation
         ? [{ rule: n.id, title: n.title, rows: n.table.rows, creditRow: n.table.cancellation.creditRow }]
         : [],
@@ -67,15 +68,15 @@ export function records(store: Store, p: Project, a: Agent, now: number) {
 // a balance. The conditional row update is the sole ledger entry.
 export function recordAction(store: Store, p: Project, a: Agent, c: RecordCommand, now: number) {
   store.active(p.id)
-  ensure(a.channel === 'web' && a.role !== 'viewer', 'Только чтение', 403)
+  ensure(a.channel === 'web' && a.role !== 'viewer', 'Read only', 403)
   const { ref, revision, tables } = rules(store, p, now)
   if (c.op === 'book') {
     ensure(
       revision === c.revision && tables.some((t) => t.rule === c.rule),
-      'Обновите состояние поставки',
+      'Refresh the installation status',
       409,
     )
-    ensure(c.starts > now && c.starts <= now + 366 * 86400000, 'Укажите время в ближайшем году')
+    ensure(c.starts > now && c.starts <= now + 366 * 86400000, 'Choose a future time within one year')
     const id = uid()
     store.run(
       'INSERT INTO reservations VALUES(?,?,?,?,?,NULL,?)',
@@ -94,13 +95,13 @@ export function recordAction(store: Store, p: Project, a: Agent, c: RecordComman
     a.user,
     c.booking,
   )
-  ensure(b, 'Запись не найдена', 404)
+  ensure(b, 'Booking not found', 404)
   if (b.result) return { final: JSON.parse(b.result) as Outcome }
   const rule = tables.find((t) => t.rule === b.rule)
-  ensure(rule, 'Правило недоступно в этой версии', 409)
-  ensure(now < b.starts, 'Событие уже началось', 409)
+  ensure(rule, 'Rule unavailable in this version', 409)
+  ensure(now < b.starts, 'This event has started', 409)
   const matches = evaluate(rule.rows, (b.starts - now) / 60000)
-  ensure(matches.length === 1, 'Нет однозначного решения', 409)
+  ensure(matches.length === 1, 'The decision is ambiguous', 409)
   const row = matches[0]
   const terms: Outcome = {
     rule: b.rule,
@@ -135,7 +136,7 @@ export function recordAction(store: Store, p: Project, a: Agent, c: RecordComman
   )
   ensure(
     q && q.expires > now && equal(JSON.parse(q.body), terms),
-    'Условия изменились. Проверьте их ещё раз.',
+    'Terms changed. Check them again.',
     409,
   )
   ensure(
@@ -144,7 +145,7 @@ export function recordAction(store: Store, p: Project, a: Agent, c: RecordComman
       JSON.stringify({ ...terms, time: now }),
       b.id,
     ).changes === 1,
-    'Обновите проект и сверьте название',
+    'Refresh and verify the project name',
     409,
   )
   store.run('DELETE FROM quotes WHERE booking=?', b.id)

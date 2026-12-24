@@ -1,3 +1,4 @@
+import { maxChecks } from '../limits.ts'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 
@@ -40,7 +41,7 @@ export const artifact = z
     cases: z
       .array(actionInput.extend({ key: z.string().regex(/^case-\d+$/) }))
       .min(1)
-      .max(128),
+      .max(maxChecks),
   })
   .strict()
 export type Application = z.infer<typeof artifact>
@@ -84,7 +85,7 @@ export const deployment = z
     checks: z
       .array(z.object({ key: z.string().max(32), expected: z.string().max(4096) }).strict())
       .min(1)
-      .max(128),
+      .max(maxChecks),
   })
   .strict()
 export type Deployment = z.infer<typeof deployment>

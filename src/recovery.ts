@@ -2,7 +2,7 @@ import { revokeAutomation } from './delivery/automation.ts'
 import { backup, DatabaseSync } from 'node:sqlite'
 import { statSync, chmodSync, linkSync, mkdtempSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { ensure, validate, uid } from './graph.ts'
+import { ensure, consistent, uid } from './graph.ts'
 import { unpack } from './snapshots.ts'
 import { Store, passwordHash, type User } from './store.ts'
 import { releaseGraph, type Project } from './workflow.ts'
@@ -21,7 +21,7 @@ export function verify(db: DatabaseSync) {
         i + 1 === r.num && p.candidates.find((c) => c.id === r.candidate)?.published === r.num,
         'Invalid release chain',
       )
-      ensure(!validate(releaseGraph(p, r.num)).length, 'Invalid release graph')
+      ensure(!consistent(releaseGraph(p, r.num)).length, 'Invalid release graph')
       releases++
     }
   }
@@ -100,8 +100,8 @@ export function recover(source: string, authority: string, destination: string) 
         for (const row of old.prepare('SELECT id,body FROM projects').iterate()) {
           const id = String(row.id)
           const life = policy.get(id)
-          const account = authorized.get(id)?.user
-          if (!account || life?.state === 'closing' || tombstone.get(id)) {
+          const owners = authorized.all(id).map((r) => String(r.user))
+          if (!owners.length || life?.state === 'closing' || tombstone.get(id)) {
             skipped++
             continue
           }
@@ -111,9 +111,9 @@ export function recover(source: string, authority: string, destination: string) 
           for (const c of p.candidates) if (!c.published) c.stale = true
           p.models = { revision: 1, disabled: [], limit: 0, mcpCompare: false }
           p.importedThrough = p.releases.length
-          copyOwner(String(account))
+          owners.forEach(copyOwner)
           fresh.save(p)
-          fresh.run('INSERT INTO members VALUES(?,?,?)', id, String(account), 'owner')
+          for (const user of owners) fresh.run('INSERT INTO members VALUES(?,?,?)', id, user, 'owner')
           fresh.run("INSERT INTO lifecycle VALUES(?,'archived',1,0)", id)
           const outstanding = old
             .prepare(
@@ -165,6 +165,7 @@ export async function resetAccount(store: Store, login: string, password: string
     ensure(u, 'Account unavailable')
     store.run('DELETE FROM challenges WHERE sid IN (SELECT sid FROM sessions WHERE user=?)', u.id)
     store.run('DELETE FROM sessions WHERE user=?', u.id)
+    store.run('DELETE FROM devices WHERE user=?', u.id)
     revokeAutomation(store, u.id, Date.now())
     store.run('DELETE FROM keys WHERE user=?', u.id)
     store.run('DELETE FROM invites WHERE name=? COLLATE NOCASE', login)

@@ -3,7 +3,6 @@ import { msg, languages, switchLanguage, locale, type Language } from './i18n.ts
 import { DraftPrototype } from './prototype.tsx'
 import { Tour } from './tour.tsx'
 import { ProjectSwitch } from './projects.tsx'
-import { Expectations } from './brief.tsx'
 import { lazy, Suspense, useState, useMemo, useEffect, useRef, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -45,15 +44,19 @@ import { type Item, type Graph, uid, validate, graphSchema, Problem } from '../s
 import { historySchema, checkHistory, type HistoryBundle } from '../src/history.ts'
 import { stableJson } from '../src/stable.ts'
 import { artifactSchema, type Artifact } from '../src/artifact.ts'
+import { systemText } from './locales/system.ts'
 import { labels, relations, versionLabel } from './terms.ts'
 import { initialize, apply, releaseGraph, head, ref, type Branch, type Action } from '../src/workflow.ts'
 import { candidateState as stateOf } from './terms.ts'
 import { studio, studioName } from '../src/studio.ts'
 import { workspace as fetchWorkspace, api, when, words, type Workspace, type Me } from './api.ts'
-import { Brand, Dialog, Tag, Empty, Row, roles, Message, interval } from './ui.tsx'
+import { Brand, Dialog, Tag, Empty, Row, roles, Message } from './ui.tsx'
 import { Inspection } from './inspection.tsx'
 import { inspectionStatus, inspectionPlan } from '../src/inspection.ts'
-import { Checks, Changes, Report, ReleaseDialog } from './review.tsx'
+import { Changes, Report, ReleaseDialog } from './review.tsx'
+import { Missing, useMissing } from './missing.tsx'
+import { Details, Planned } from './table.tsx'
+import { withIncoming, type Incoming } from '../src/fixes.ts'
 import { Process } from './process.tsx'
 import { Editor } from './editor.tsx'
 import { lookup } from '../src/search.ts'
@@ -97,9 +100,9 @@ function setRoute(id: string, map = false, replace = false, tour = false, lens?:
 function publicProject() {
   const project = initialize(
     studioName,
-    studio(),
+    studio(locale),
     { user: 'demo', role: 'owner', name: 'Example', channel: 'web' },
-    'en',
+    locale,
   )
   if (publicReview)
     apply(
@@ -108,7 +111,7 @@ function publicProject() {
         op: 'build',
         base: 0,
         branches: [ref(project.branches[0])],
-        name: 'Booking cancellation policy',
+        name: msg('Booking cancellation policy'),
       },
       { user: 'preview', name: 'Preview', role: 'editor', channel: 'web' },
     )
@@ -207,7 +210,15 @@ function App() {
   const [template, setTemplate] = useState('empty')
   const defaultName = template === 'studio' ? studioName : (snapshot?.name ?? msg('My project'))
   const [question, ask] = useState('')
-  const [conflict, setConflict] = useState<{ theirs: Graph; ours: Item; branch: Branch }>()
+  const [conflict, setConflict] = useState<{
+    theirs: Graph
+    ours: Item
+    linked: Incoming[]
+    branch: Branch
+  }>()
+  const [linked, relink] = useState<Incoming[]>()
+  // The list of gaps reopens after an edit that started there.
+  const [resume, comeBack] = useState(false)
   const [version, setVersion] = useState(0)
   const [login, setLogin] = useState(''),
     [password, secret] = useState('')
@@ -225,11 +236,13 @@ function App() {
   const large = largeGraph(graph)
   const lens = mapLens ?? (graph.some((n) => n.module) ? 'architecture' : 'graph')
   const current = graph.find((n) => n.id === focus)
-  const issues = [
-    ...validate(graph),
-    ...(revision?.questions ?? [])
-      .filter((q) => !q.answer)
-      .map((q) => ({ id: q.item, message: msg('Question for owner ·') + ' ' + q.body })),
+  const todos = useMissing(graph)
+  const openTodos = todos.filter((t) => !t.accepted)
+  const questions = [
+    ...(revision?.questions ?? []).filter((q) => !q.answer),
+    ...(candidate?.issues ?? [])
+      .filter((i) => !todos.some((t) => t.message === i.message))
+      .map((i, n) => ({ id: String(n), item: i.id ?? '', body: systemText(i.message) })),
   ]
   const evidence = candidate ?? revision
   const attention = useMemo(() => {
@@ -240,7 +253,7 @@ function App() {
     )
   }, [p, candidate, evidence])
   const hasSemantic = !!(work && (candidate || branch) && !version && graph.length > 0)
-  const alerts = (candidate?.issues.length ?? issues.length) + attention
+  const alerts = openTodos.length + questions.length + attention
   const active = p.branches.filter((b) => b.state === 'open')
   const owner = work?.role === 'owner',
     write = work && work.role !== 'viewer'
@@ -250,7 +263,7 @@ function App() {
   const name = candidate ? versionLabel(candidate) + ' · ' + candidate.name : branch?.name
   const present = filter ? lookup(graph, filter, '') : graph
   const initialGraph = () =>
-    template === 'studio' ? studio() : template === 'import' ? (imported ?? []) : []
+    template === 'studio' ? studio(projectLanguage) : template === 'import' ? (imported ?? []) : []
   const status = visiting
     ? msg('Preview')
     : candidate
@@ -269,6 +282,7 @@ function App() {
     setSide(false)
   }
   function close() {
+    comeBack(false)
     setModal(null)
     setError('')
   }
@@ -560,25 +574,39 @@ function App() {
     if (done) done(result.id, w)
     else toast(msg('Saved'))
   }
-  function edit(n?: Item) {
+  // Saves several items in one revision and leaves the current dialog open.
+  async function saveItems(items: Graph, note: string) {
+    try {
+      await api(base + '/change', {
+        intent: uid(),
+        cmd: { op: 'save', branch: ref(branch!), note: note.slice(0, 160), items, remove: [] },
+      })
+    } finally {
+      await load(p.id)
+    }
+  }
+  function edit(n?: Item, links?: Incoming[]) {
     if (visiting) {
       start()
       return
     }
     setEditing(n)
+    relink(links)
     open('edit')
   }
-  async function saveItem(n: Item, b = branch!) {
+  async function saveItem(n: Item, links: Incoming[], b = branch!) {
+    const back = resume
     try {
       await change(
         {
           op: 'save',
           branch: ref(b),
           note: ((editing ? msg('Changed') : msg('Added')) + ' · ' + n.title).slice(0, 160),
-          items: [n],
+          items: [n, ...withIncoming(graph, n.id, links)],
           remove: [],
         },
         () => {
+          if (back) return open('checks')
           select(n.id)
           if (mode === 'read') setRoute(n.id, false, true)
           else {
@@ -592,7 +620,7 @@ function App() {
       if (e.status !== 409) throw e
       const w = await fetchWorkspace(base)
       const other = w.p.branches.find((x) => x.id === b.id)!
-      setConflict({ branch: other, theirs: head(other).graph, ours: n })
+      setConflict({ branch: other, theirs: head(other).graph, ours: n, linked: links })
       open('conflict')
     }
   }
@@ -679,7 +707,7 @@ function App() {
           }}
         >
           <option value="empty">{msg('Empty project')}</option>
-          <option value="studio">{msg('Example · Forma Studio (English)')}</option>
+          <option value="studio">{msg('Example · Forma Studio')}</option>
           <option value="import">{msg('Import snapshot or history (JSON)')}</option>
         </select>
       </label>
@@ -892,14 +920,7 @@ function App() {
           <div className="flow">
             {visiting ? (
               <>
-                {me.first && page !== 'connect' ? (
-                  <button className="btn setupLink" onClick={connectFirst}>
-                    <Cable />
-                    {msg('Start with MCP')}{' '}
-                  </button>
-                ) : (
-                  <span className="demo">{msg('View only')}</span>
-                )}
+                <span className="demo">{msg('View only')}</span>
                 <button className="btn primary" onClick={start}>
                   {me.first || me.user ? msg('Get started') : msg('Sign in')}
                   <ArrowRight />
@@ -933,7 +954,9 @@ function App() {
                     </button>
                   )}
                 {write &&
-                  ((page === 'graph' && !candidate) || page === 'branches' || page === 'releases') && (
+                  ((page === 'graph' && !candidate && graph.length > 0) ||
+                    page === 'branches' ||
+                    page === 'releases') && (
                     <button className="btn primary" onClick={build}>
                       <GitPullRequest />
                       {msg('Build candidate|action')}{' '}
@@ -1038,13 +1061,26 @@ function App() {
                     <GitCompareArrows />
                   </button>
                 </div>
+                {editable && graph.length > 0 && (
+                  <button
+                    className="btn"
+                    title={msg('Describe a process')}
+                    aria-label={msg('Describe a process')}
+                    onClick={() => open('process')}
+                  >
+                    <Workflow />
+                    <span className="wideText">{msg('Describe a process')}</span>
+                  </button>
+                )}
                 <button
                   className="btn"
+                  data-checks
                   onClick={() => open('checks')}
-                  title={msg('Specification checks')}
+                  title={msg('What is missing')}
+                  aria-label={msg('What is missing') + (alerts ? ' · ' + alerts : '')}
                 >
                   {alerts ? <AlertTriangle className="orange" /> : <CheckCircle2 className="green" />}
-                  <span className="wideText">{msg('Checks')}</span>
+                  <span className="wideText">{msg('What is missing')}</span>
                   {alerts || null}
                 </button>
               </div>
@@ -1228,20 +1264,45 @@ function App() {
                       )}
                     </div>
                     {!graph.length ? (
-                      <Empty>
-                        <h2>{msg('Start with a goal')}</h2>
-                        <p>
-                          {msg(
-                            'Describe what should change for your customer. Then add a process and participants.',
-                          )}{' '}
-                        </p>
-                        {editable && (
-                          <button className="btn primary" onClick={() => open('process')}>
-                            <Plus />
-                            {msg('Describe a process')}{' '}
-                          </button>
+                      <div className="firstScreen stack">
+                        <h1>{msg('Describe how your product works')}</h1>
+                        {editable ? (
+                          <>
+                            <p>
+                              {msg(
+                                'Answer a few questions about one process. You do not need AI, code or a machine.',
+                              )}
+                            </p>
+                            <button className="btn primary" onClick={() => open('process')}>
+                              <Workflow />
+                              {msg('Describe a process')}{' '}
+                            </button>
+                            <h4>{msg('Other ways to start')}</h4>
+                            <div className="flow wrap">
+                              <button className="btn" onClick={() => go('connect', 'mcp')}>
+                                <Cable />
+                                {msg('Connect an agent')}
+                              </button>
+                              <button
+                                className="btn"
+                                onClick={() => {
+                                  startProject(false)
+                                  setTemplate('import')
+                                }}
+                              >
+                                <Download />
+                                {msg('Import a history')}
+                              </button>
+                              <a className="btn" href="/?example=studio">
+                                <BookOpen />
+                                {msg('See an example product')}
+                              </a>
+                            </div>
+                          </>
+                        ) : (
+                          <p>{msg('Nothing is described here yet.')}</p>
                         )}
-                      </Empty>
+                      </div>
                     ) : mode === 'map' && lens !== 'graph' ? (
                       <MapReader
                         key={locationKey + '-' + version}
@@ -1270,7 +1331,10 @@ function App() {
                   {current && (
                     <aside className={'inspector ' + (mobileInfo ? 'visible' : '')} key={current.id}>
                       <div className="spread">
-                        <Tag kind={current.kind} module={!!current.module} />
+                        <div className="flow">
+                          <Tag kind={current.kind} module={!!current.module} />
+                          {current.later && <Planned />}
+                        </div>
                         <div className="flow">
                           {editable && (
                             <button
@@ -1312,27 +1376,9 @@ function App() {
                       ) : (
                         <p className="bodyText">{current.text || msg('No description')}</p>
                       )}
-                      {current.table && (
-                        <section>
-                          <h4>
-                            {msg('Conditions ·')} {current.table.unit}
-                          </h4>
-                          <div className="bands">
-                            {current.table.rows.map((r, i) => (
-                              <div key={i}>
-                                <b>{interval(r)}</b>
-                                <span>{r.result}</span>
-                              </div>
-                            ))}
-                          </div>
-                        </section>
-                      )}
-                      <Expectations item={current} />
-                      {current.sample && (
-                        <section className="callout">
-                          {current.sample.input} → {current.sample.expected}
-                        </section>
-                      )}
+                      <section className="stack">
+                        <Details item={current} graph={graph} />
+                      </section>
                       <section className="links">
                         <h4>{msg('Links')}</h4>
                         {current.links.map((l, i) => {
@@ -1778,6 +1824,8 @@ function App() {
         )}
       {modal === 'process' && (
         <Process
+          graph={graph}
+          memory={'guide:' + p.id + ':' + branch!.id}
           language={p.language ?? 'ru'}
           {...{ busy, error }}
           close={closeModal}
@@ -1786,8 +1834,10 @@ function App() {
               change(
                 { op: 'save', branch: ref(branch!), note: msg('Process description'), items, remove: [] },
                 () => {
-                  pick(items[0].id)
+                  sessionStorage.removeItem('guide:' + p.id + ':' + branch!.id)
+                  if (mode === 'tour') display(large ? 'read' : 'map')
                   toast(msg('Description saved'))
+                  open('checks')
                 },
               ),
             )
@@ -1798,8 +1848,9 @@ function App() {
         <Editor
           graph={graph}
           initial={editing}
-          save={(n) => run(() => saveItem(n))}
-          close={closeModal}
+          linked={linked}
+          save={(n, links) => run(() => saveItem(n, links))}
+          close={() => (resume ? open('checks') : closeModal())}
           busy={busy}
           error={error}
         />
@@ -1862,11 +1913,33 @@ function App() {
           !branchChoice.length,
         )}
       {modal === 'checks' && (
-        <Dialog title={msg('Specification checks')} close={close} wide>
-          <Checks
-            semantic={hasSemantic}
-            issues={candidate?.issues ?? issues}
-            g={graph}
+        <Dialog title={msg('What is missing')} close={closeModal} wide>
+          <Missing
+            graph={graph}
+            questions={questions}
+            busy={busy}
+            error={error}
+            answer={
+              editable && owner
+                ? (id) => {
+                    ask(id)
+                    open('answer')
+                  }
+                : undefined
+            }
+            build={editable && graph.length > 0 ? build : undefined}
+            edit={
+              editable
+                ? {
+                    save: (items, note) => run(() => saveItems(items, note)),
+                    open: (n) => {
+                      edit(n)
+                      comeBack(true)
+                    },
+                    describe: () => open('process'),
+                  }
+                : undefined
+            }
             pick={(k) => {
               close()
               if (large) read(k)
@@ -2080,7 +2153,7 @@ function App() {
               {msg('Keep current version')}{' '}
             </button>
             {conflict.branch.state === 'open' && (
-              <button className="btn primary" onClick={() => edit(conflict.ours)}>
+              <button className="btn primary" onClick={() => edit(conflict.ours, conflict.linked)}>
                 {msg('Continue with my version')}{' '}
               </button>
             )}

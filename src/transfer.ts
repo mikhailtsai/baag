@@ -7,11 +7,11 @@ import { checkHistory, historySchema, historyContents, type HistoryBundle } from
 
 export function packHistory(data: HistoryBundle['contents']): HistoryBundle {
   const contents = historyContents.parse(data)
-  ensure(Buffer.byteLength(JSON.stringify(contents)) <= 31 * 1024 * 1024, 'Превышен размер переноса', 413)
+  ensure(Buffer.byteLength(JSON.stringify(contents)) <= 31 * 1024 * 1024, 'Transfer size exceeded', 413)
   return { contents, digest: hash(stableJson(contents)) }
 }
 export function verifyHistory(history: HistoryBundle) {
-  ensure(hash(stableJson(history.contents)) === history.digest, 'Контрольная сумма не совпадает')
+  ensure(hash(stableJson(history.contents)) === history.digest, 'File integrity check failed')
   checkHistory(history.contents)
 }
 
@@ -67,7 +67,7 @@ export function importHistory(store: Store, user: string, input: unknown) {
     )
     if (existing) {
       const access = store.agent(existing.project, user)
-      ensure(access.role === 'owner', 'Только владелец', 403)
+      ensure(access.role === 'owner', 'Owner only', 403)
       return { id: existing.project, repeated: true }
     }
     const p: Project = {

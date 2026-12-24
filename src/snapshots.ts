@@ -54,7 +54,7 @@ export function unpack(stored: Project | Packed): Project {
   const { bank, blocks, branches, candidates, ...p } = stored
   function block(i: number) {
     const text = blocks[i]
-    if (text === undefined) throw Error('Отсутствует блок текста ' + i)
+    if (text === undefined) throw Error('Missing text block ' + i)
     return text
   }
   const entries = bank.map(({ text, notes, ...meta }) => {
@@ -64,7 +64,7 @@ export function unpack(stored: Project | Packed): Project {
   })
   const read = (i: number) => {
     const item = entries[i]
-    if (!item) throw Error('Отсутствует ревизия элемента ' + i)
+    if (!item) throw Error('Missing item revision ' + i)
     return item
   }
   return {

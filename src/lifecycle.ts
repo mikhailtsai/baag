@@ -16,17 +16,17 @@ export function transition(
   const current = store.lifecycle(pid)
   const closing = c.op === 'closeProject'
   const restore = c.op === 'restoreProject'
-  ensure(c.name === p.name && c.revision === current.revision, 'Обновите проект и сверьте название', 409)
+  ensure(c.name === p.name && c.revision === current.revision, 'Refresh and verify the project name', 409)
   ensure(
     restore
       ? current.state !== 'active'
       : closing
         ? current.state === 'archived'
         : current.state === 'active',
-    'Недоступное состояние',
+    'Action unavailable in this state',
     409,
   )
-  ensure(!current.deadline || now < current.deadline, 'Срок восстановления истёк', 410)
+  ensure(!current.deadline || now < current.deadline, 'The recovery window has ended', 410)
   ensure(
     !settleSite(store, pid, now)?.check &&
       !store.get('SELECT lease FROM runner_slots WHERE project=?', pid) &&
@@ -35,7 +35,7 @@ export function transition(
         "SELECT id FROM delivery_runs WHERE project=? AND json_extract(body,'$.state')='running'",
         pid,
       ),
-    'Сначала остановите исполнение и дождитесь очистки и сверки',
+    'Stop work first and wait for cleanup and reconciliation',
     409,
   )
   if (!restore) {

@@ -1,3 +1,4 @@
+import { buildable } from '../limits.ts'
 import { maintainBacklogs, readBacklog, openBacklog, type Preparation } from './backlog.ts'
 import { eligible } from './matching.ts'
 import { profiles, validateTeam, roleAllowed, lookupProfile, selectRole, assign } from './agents.ts'
@@ -254,11 +255,13 @@ export function stopForManualAction(db: Store, p: Project, now: number) {
   retire(db, p.id, policy, now)
   save(db, p.id, policy)
 }
-export function revokeAutomation(db: Store, owner: string, now: number) {
+// Without a project, stop everything this person authorized.
+export function revokeAutomation(db: Store, owner: string, now: number, only?: string) {
   for (const { project } of db.all<{ project: string }>(
     "SELECT project FROM delivery_policy WHERE json_extract(body,'$.owner')=?",
     owner,
   )) {
+    if (only && project !== only) continue
     const policy = read(db, project)
     retire(db, project, policy, now)
     save(db, project, { owner: '', revision: policy.revision + 1 })
@@ -296,13 +299,13 @@ function replaceRunner(
       !s.browsers.includes(to) &&
       !siteStatus(db, p, now).until &&
       !db.get('SELECT runner FROM runner_slots WHERE runner=?', from),
-    'Состав исполнителей изменился',
+    'The selected runners have changed',
     409,
   )
   if (group) {
     ensure(
       c.stage === 'plan' || c.stage === 'build' || (c.stage === 'install' && group === s.browsers),
-      'Состав исполнителей изменился',
+      'The selected runners have changed',
       409,
     )
     group[group.indexOf(from)] = to
@@ -315,7 +318,7 @@ function replaceRunner(
   } else {
     ensure(
       c.stage === 'deploy' && 'runner' in d && d.runner === from && equal(d.target, next.target),
-      'Состав исполнителей изменился',
+      'The selected runners have changed',
       409,
     )
     d.runner = to
@@ -333,7 +336,7 @@ export function configure(
 ) {
   const policy = read(db, p.id)
   const c = policy.cycle
-  ensure(op.revision === policy.revision, 'Настройки поставки изменились', 409)
+  ensure(op.revision === policy.revision, 'Delivery settings changed. Check the settings again.', 409)
   if (op.op === 'automate') {
     const s = op.settings
     const pool = fleet(db, p.id)
@@ -368,16 +371,20 @@ export function configure(
                 r.harness === 'devops' &&
                 equal(r.target, d.target),
             )),
-      'Проверьте исполнителей и адрес поставки',
+      'Check the selected runners and deployment target',
       409,
     )
-    ensure(!active(c), 'Сначала остановите автоматическую поставку', 409)
+    ensure(!active(c), 'Turn off automatic delivery first', 409)
     validateTeam(db, p.id, s, pool)
     policy.settings = s
     policy.owner = a.user
     delete policy.cycle
   } else {
-    ensure(policy.settings && op.release === (c?.release ?? 0), 'Настройки поставки изменились', 409)
+    ensure(
+      policy.settings && op.release === (c?.release ?? 0),
+      'Delivery settings changed. Check the settings again.',
+      409,
+    )
     if (op.op === 'stopAutomation') {
       retire(db, p.id, policy, now)
       delete policy.settings
@@ -389,7 +396,7 @@ export function configure(
           c.reason &&
           !c.job?.lease &&
           authorized(db, p.id, policy),
-        'Обновите состояние поставки',
+        'Refresh the installation status',
         409,
       )
       if (op.op === 'replaceRunner') {
@@ -401,7 +408,7 @@ export function configure(
           (c.stage === 'install' || c.stage === 'deploy') &&
             !siteStatus(db, p, now).until &&
             c.reason !== 'targetChanged',
-          'Обновите состояние поставки',
+          'Refresh the installation status',
           409,
         )
       if (c.job && c.stage === 'deploy')
@@ -422,7 +429,7 @@ export function configure(
 // Persist the intent with the release, even if planning, runners or GitLab are offline.
 export function queueRelease(db: Store, p: Project, actor: Agent, revision: number, now: number) {
   const policy = read(db, p.id)
-  ensure(policy.revision === revision, 'Настройки поставки изменились', 409)
+  ensure(policy.revision === revision, 'Delivery settings changed. Check the settings again.', 409)
   if (!policy.settings) {
     if (policy.preparation) openBacklog(db, p, policy.preparation, now)
     return
@@ -430,7 +437,7 @@ export function queueRelease(db: Store, p: Project, actor: Agent, revision: numb
   if (policy.cycle?.release === p.releases.length) return
   ensure(
     policy.owner === actor.user && authorized(db, p.id, policy),
-    'Настройки поставки изменились',
+    'Delivery settings changed. Check the settings again.',
     409,
   )
   openBacklog(db, p, 'automatic', now)
@@ -485,7 +492,7 @@ function advance(
   if (c.stage === 'plan') {
     const backlog = readBacklog(db, p.id, c.release)
     if (backlog && !backlog.ready) return 'reviewUnavailable'
-    if (!plan.checks.length || plan.checks.length > 128) return 'criteria'
+    if (!buildable(plan.checks.length)) return 'criteria'
     if (run?.plan.release === c.release) return 'source'
     const builder = pool.find((r) => s.builders.includes(r.id) && r.phase === 'ready')
     if (!builder) return 'needBuilder'
@@ -695,7 +702,7 @@ export function deployWork(db: Store, p: Project, r: Runner, cmd: Command, now: 
     !equal(d.target, r.target) ||
     !authorized(db, p.id, policy)
   ) {
-    ensure(cmd.op === 'poll', 'Назначение недействительно', 409)
+    ensure(cmd.op === 'poll', 'Invalid assignment', 409)
     return idle
   }
   const j = (c.job ??= { id: 'deploy', attempts: 0, generation: 0 })
@@ -712,7 +719,7 @@ export function deployWork(db: Store, p: Project, r: Runner, cmd: Command, now: 
   const installed = live(db, p, now)
   ensure(
     installed.ref.run === c.run && installed.ref.digest === c.digest,
-    'Пакет или критерии изменились',
+    'The package or its criteria changed',
     409,
   )
   if (cmd.op === 'poll') {
@@ -752,13 +759,13 @@ export function deployWork(db: Store, p: Project, r: Runner, cmd: Command, now: 
         lease.id,
         p.id,
       ),
-    'Назначение недействительно',
+    'Invalid assignment',
     409,
   )
   const identity = { run: c.run, project: p.id, release: c.release, digest: c.digest }
   ensure(
     d.kind === 'service' ? equal(d.target, installed.run.service?.target) : !installed.run.service,
-    'Пакет или критерии изменились',
+    'The package or its criteria changed',
     409,
   )
   const payload: Extract<Input, { phase: 'deploy' }> =
@@ -785,12 +792,12 @@ export function deployWork(db: Store, p: Project, r: Runner, cmd: Command, now: 
       ensure(
         r.phase === 'ready' &&
           reviewPlan(p, installed.run.plan, installed.run.reviewedPlan).state === 'checked',
-        'План не прошёл проверку',
+        'Plan rejected',
         409,
       )
       if (lease.started === undefined) debit(db, p.id, lease.id, now)
       begin(j, now)
-    } else ensure(lease.started !== undefined, 'Не подтверждено', 409)
+    } else ensure(lease.started !== undefined, 'Start not confirmed', 409)
     lease.expires = Math.min(lease.started! + maxWorkMs, now + leaseMs)
     db.run('UPDATE runner_slots SET started=1,expires=? WHERE lease=?', lease.expires, lease.id)
     save(db, p.id, policy)
@@ -806,7 +813,7 @@ export function deployWork(db: Store, p: Project, r: Runner, cmd: Command, now: 
       lease.started !== undefined &&
       !cmd.finding &&
       !!cmd.failure !== (cmd.output !== undefined),
-    'Нет подтверждённой попытки или результата',
+    'Missing attempt or result',
     409,
   )
   const receipt = uid()
@@ -824,11 +831,12 @@ export function deployWork(db: Store, p: Project, r: Runner, cmd: Command, now: 
       j.attempts < 3 &&
       ['gitlabDenied', 'gitlabAuth', 'gitlabUnavailable', 'siteUnconfirmed'].includes(c.reason)
     )
-      c.retryAt = now + (j.attempts === 1 ? 60000 : 300000)
+      // AD05: an address needs more time to recover than a build.
+      c.retryAt = now + (j.attempts === 1 ? 60_000 : 300_000)
   } else {
     ensure(
       equal(cmd.output, { observed: hash(JSON.stringify(payload.bundle)) }),
-      'Пакет или критерии изменились',
+      'The package or its criteria changed',
       409,
     )
     c.observed = now

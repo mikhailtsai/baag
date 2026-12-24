@@ -1,5 +1,6 @@
 // Only shape and declared relations determine the questions. No interpretation
 // of arbitrary prose happens while assembling a review or its disclosure.
+import { answers, describeValues } from './conditions.ts'
 import { diff, equal, evaluate, type Graph, type Item } from './graph.ts'
 
 export const inspectionRubric = 'review-1'
@@ -66,7 +67,9 @@ export function inspectionPlan(before: Graph, after: Graph) {
   )
   const numbers = new Set(
     changed
-      .filter(({ from, to }) => !equal(from?.table, to?.table) || !equal(from?.sample, to?.sample))
+      .filter(({ from, to }) =>
+        (['table', 'sample', 'conditions', 'facts'] as const).some((k) => !equal(from?.[k], to?.[k])),
+      )
       .map((c) => c.id),
   )
   const current = new Map(after.map((i) => [i.id, i]))
@@ -100,6 +103,21 @@ export function inspectionPlan(before: Graph, after: Graph) {
             b:
               'At exactly ' +
               input(item.sample.input, target.table.unit) +
+              ', the actual result is: ' +
+              rows[0].result,
+          })
+      } else if (item.facts?.rule === target.id && target.conditions && l.type === 'tests') {
+        if (!compare && !numbers.has(item.id) && !numbers.has(target.id)) continue
+        const rows = answers(target.conditions, item.facts.values)
+        if (rows.length === 1)
+          samples.push({
+            kind: 'sample',
+            item: target.id,
+            other: item.id,
+            a: target.text,
+            b:
+              'For ' +
+              describeValues(target.conditions, item.facts.values) +
               ', the actual result is: ' +
               rows[0].result,
           })

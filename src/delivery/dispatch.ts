@@ -182,7 +182,7 @@ export function matches(
 export function offer(job: Job, runner: Runner, now: number) {
   ensure(
     !job.lease && !job.result && job.attempts < 3 && accepting(runner, now),
-    'Работа недоступна',
+    'This task is unavailable',
     409,
   )
   job.lease = {
@@ -199,7 +199,7 @@ export function offer(job: Job, runner: Runner, now: number) {
 }
 export function begin(job: Job, now: number) {
   const l = job.lease
-  ensure(l && now < l.expires, 'Предложение истекло', 409)
+  ensure(l && now < l.expires, 'The offer expired', 409)
   if (l.started === undefined) {
     job.attempts++
     l.started = now
@@ -223,13 +223,14 @@ export function recordAttempt(
     ...result,
   })
 }
+const retryDelay = (attempts: number) => (attempts === 1 ? 30_000 : 120_000)
 export function fail(job: Job, reason: Failure, now: number) {
   if (job.lease?.started !== undefined) {
     recordAttempt(job, now, { failure: reason })
     job.failedRunner = job.lease.runner
     job.held = job.failure === reason || job.attempts >= 3 || reason === 'cleanup'
     job.failure = reason
-    job.retryAt = now + (job.attempts === 1 ? 30000 : 120000)
+    job.retryAt = now + retryDelay(job.attempts)
   }
   delete job.lease
 }

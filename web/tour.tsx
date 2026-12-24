@@ -19,6 +19,9 @@ import { firstEdition } from './edition.ts'
 import { msg } from './i18n.ts'
 import { interval } from './ui.tsx'
 import { RichText } from './text.tsx'
+import { answers, describeValues } from '../src/conditions.ts'
+import { rowValues } from '../src/fixes.ts'
+import { Details, FactInputs } from './table.tsx'
 import './tour.css'
 
 type Props = {
@@ -175,16 +178,24 @@ function TryScene({ scene, props, children }: { scene: Scene; props: Props; chil
   const [selected, choose] = useState<number>()
   const [number, type] = useState(String(scene.samples?.[0]?.input ?? ''))
   const numeric = scene.kind === 'number'
+  const table = scene.kind === 'facts' ? scene.item.conditions : undefined
+  const [facts, fill] = useState(() => (table ? rowValues(table, table.rows[0]) : {}))
+  const complete = !!table && Object.keys(facts).length === table.facts.length
+  const cases = complete ? answers(table, facts) : []
+  const found = cases.length === 1 ? cases[0] : undefined
   const option = selected == null ? undefined : scene.options[selected]
   const result = numeric ? tryNumber(scene, number) : undefined
   const source = option?.source ?? scene.item
-  const value = numeric ? result?.row?.result : option?.outcome
-  const selection = numeric
-    ? number && (number + ' ' + scene.item.table!.unit).slice(0, 160)
-    : option?.label
+  const value = table ? found?.result : numeric ? result?.row?.result : option?.outcome
+  const typed = numeric || !!table
+  const selection = table
+    ? complete && describeValues(table, facts).slice(0, 160)
+    : numeric
+      ? number && (number + ' ' + scene.item.table!.unit).slice(0, 160)
+      : option?.label
   const descriptive = scene.kind === 'process' || scene.kind === 'reading'
   const label =
-    scene.kind === 'number'
+    scene.kind === 'number' || scene.kind === 'facts'
       ? msg('Change the input')
       : scene.kind === 'table'
         ? scene.options[0]?.evidence
@@ -201,13 +212,15 @@ function TryScene({ scene, props, children }: { scene: Scene; props: Props; chil
         <h1>{scene.title}</h1>
         <RichText text={scene.prompt} pick={props.open} />
       </div>
-      {(numeric || scene.options.length > 0) && (
+      {(typed || scene.options.length > 0) && (
         <>
           <div className="choiceHint">
             <h3>{label}</h3>
             {!descriptive && <small>{msg('Practice only · nothing is sent')}</small>}
           </div>
-          {numeric ? (
+          {table ? (
+            <FactInputs facts={table.facts} values={facts} change={fill} />
+          ) : numeric ? (
             <div className="tourNumeric">
               <label>
                 <input
@@ -240,12 +253,12 @@ function TryScene({ scene, props, children }: { scene: Scene; props: Props; chil
               ))}
             </div>
           )}
-          <div className={'tourResult' + (option || numeric ? ' shown' : '')} aria-live="polite">
+          <div className={'tourResult' + (option || typed ? ' shown' : '')} aria-live="polite">
             <Lightbulb aria-hidden />
             <div>
               <h3>
                 {option?.headline ??
-                  (numeric || scene.kind === 'table'
+                  (typed || scene.kind === 'table'
                     ? msg('According to the table')
                     : descriptive
                       ? msg('According to the specification')
@@ -255,9 +268,13 @@ function TryScene({ scene, props, children }: { scene: Scene; props: Props; chil
                 <RichText text={value} pick={props.open} />
               ) : (
                 <p>
-                  {numeric && !result
-                    ? msg('Enter a number to try the rule.')
-                    : option || numeric
+                  {(numeric && !result) || (table && !complete)
+                    ? msg(
+                        table
+                          ? 'Fill in every value to see the outcome.'
+                          : 'Enter a number to try the rule.',
+                      )
+                    : option || typed
                       ? msg('No unique result. Review the rule.')
                       : msg('Select an option above to see the outcome.')}
                 </p>
@@ -282,12 +299,7 @@ function TryScene({ scene, props, children }: { scene: Scene; props: Props; chil
         <div className="stack">
           {option?.evidence && <b>{option.evidence}</b>}
           {source !== scene.item && <RichText text={source.text} pick={props.open} />}
-          {numeric &&
-            scene.item.table!.rows.map((r) => (
-              <div key={r.id}>
-                {interval(r)} {scene.item.table!.unit} → {r.result}
-              </div>
-            ))}
+          {typed && <Details item={scene.item} graph={[]} />}
           <button className="textBtn" onClick={() => props.open(source.id)}>
             {msg('Open source item')} · {source.title}
             <ArrowRight size={15} />
@@ -400,7 +412,7 @@ export function Tour(props: Props) {
               {msg('of')} {total - offset}
             </span>
             <progress value={index + 1 - offset} max={total - offset} />
-            {scene.planned && <b>{msg('Planned')}</b>}
+            {(scene.planned || scene.item.later) && <b>{msg('Planned')}</b>}
           </div>
           <TryScene key={index} scene={scene} props={props}>
             <nav className="tourNavigation">

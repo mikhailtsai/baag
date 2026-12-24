@@ -16,7 +16,7 @@ export function occupied(store: Store, pid: string) {
   return set
 }
 export function reserveMachine(store: Store, pid: string, r: Runner, l: Lease) {
-  ensure(!isOccupied(r, occupied(store, pid)), 'Занято действующим назначением', 409)
+  ensure(!isOccupied(r, occupied(store, pid)), 'An active lease holds this slot', 409)
   store.run('INSERT INTO runner_slots VALUES(?,?,?,?,?,0)', r.machine, pid, r.id, l.id, l.expires)
   for (const name of r.resources ?? [])
     store.run('INSERT INTO resource_slots VALUES(?,?,?)', pid, name, l.id)

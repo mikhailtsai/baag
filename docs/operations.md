@@ -1,6 +1,6 @@
 # Running a local BAAG installation
 
-[Setup](../README.md#run-locally) · [Runners](delivery/local.md) · [Current coverage](quality/implementation.md) · [Правила и примеры на русском](local-profile.ru.md)
+[Setup](../README.md#run-locally) · [Runners](delivery/local.md) · [Current coverage](quality/r5.md)
 
 Use a trusted operator account. These examples use the loopback setup. See [private HTTPS hosting](self-hosted.md) for access across machines and an optional product origin. The installation administrator owns provider settings. A project owner controls releases, work orders, runner access, the local target and project retirement. A machine operator can read the database and its secrets. Restrict that role accordingly.
 
@@ -69,7 +69,7 @@ A confirmed start counts once even after interruption. An unused hold returns to
 
 ## Back up and recover
 
-**Before an upgrade**, follow the [backup and restore procedure](install.md#backup-and-restore) for a verified studio archive with its model key. On an earlier build, stop the service and [archive the whole volume](local.md#обновление-и-копия). Preserve the matching image or source revision and configuration separately. Use separate private storage for a recovery drill. Never run two studios against one database.
+**Before an upgrade**, follow the [backup and restore procedure](install.md#backup-and-restore) for a verified studio archive with its model key. On an earlier build, stop the service and [archive the whole volume](archive/ru/local.md#обновление-и-копия). Preserve the matching image or source revision and configuration separately. Use separate private storage for a recovery drill. Never run two studios against one database.
 
 **Database snapshot.** Run the following in a private directory with sufficient space. Use the matching code version, Node.js 24.10 or newer, and existing source paths. The command uses SQLite backup, checks database integrity, release numbers, published candidates and released graphs, and creates a new owner-only file. It refuses to overwrite a destination. A database snapshot alone omits the provider key file.
 

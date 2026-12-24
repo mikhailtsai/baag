@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
+import { posix } from 'node:path'
+import test from 'node:test'
+import { projectHistory } from '../scripts/project.ts'
+import { historySchema } from '../src/history.ts'
+import { verifyHistory } from '../src/transfer.ts'
+
+const list = existsSync('.git')
+  ? execFileSync('git', ['ls-files', '-co', '--exclude-standard', '*.md'], { encoding: 'utf8' })
+      .trim()
+      .split('\n')
+  : ['README.md', 'CONTRIBUTING.md', 'CHANGELOG.md', 'docs/describe.md', 'docs/install.md', 'docs/mcp.md']
+const files = list.filter((f) => existsSync(f))
+
+// A container build receives only the documents that the tests read.
+const partial = !existsSync('README.md') && 'The documents are not complete here'
+
+test('repository links lead to existing files', { skip: partial }, () => {
+  for (const file of files) {
+    if (/^spec\/approved\/R/.test(file)) continue
+    for (const [, target] of readFileSync(file, 'utf8').matchAll(/\]\(([^)\s#]+)(?:#[^)\s]*)?\)/g)) {
+      if (/^[a-z]+:/.test(target)) continue
+      const path = posix.join(posix.dirname(file), target)
+      assert.ok(existsSync(path), file + ' → ' + target)
+    }
+  }
+})
+test('current documents and the proposal are in English', () => {
+  for (const file of files) {
+    if (/^(docs\/archive\/ru|spec\/approved\/R)/.test(file)) continue
+    const text = readFileSync(file, 'utf8').replace(/\]\([^)]*\)/g, '')
+    const found = text.match(/\p{Script=Cyrillic}{2,}/gu)?.filter((w) => w !== 'мин')
+    assert.deepEqual(found ?? [], [], file)
+  }
+  assert.doesNotMatch(readFileSync('spec/proposals/r6.json', 'utf8'), /\p{Script=Cyrillic}/u)
+})
+test('the importable BAAG project holds exactly the approved releases and the current proposal', () => {
+  const saved = historySchema.parse(JSON.parse(readFileSync('spec/baag-project.json', 'utf8')))
+  verifyHistory(saved)
+  assert.deepEqual(saved, projectHistory(saved.contents.releases.map((r) => r.time)))
+})

@@ -99,7 +99,7 @@ test('installation admin and sealed credentials survive an upgrade and restart',
     assert.equal(readFileSync(file).includes('fixture-only'), false)
     assert.equal(readFileSync(file + '.model-key').length, 32)
     rmSync(file + '.model-key')
-    assert.throws(() => credentials(reopened, route), /хранилище/)
+    assert.throws(() => credentials(reopened, route), /installation storage/)
   } finally {
     reopened.db.close()
   }

@@ -18,17 +18,17 @@ export function output(store: Store, run: Run, id: string) {
       hash(previous.output) ===
         (run.jobs.find((j) => j.id === id)?.result?.digest ??
           run.jobs.find((j) => j.id === id)?.previous),
-    'Нет подтверждённого результата',
+    'No confirmed result',
     409,
   )
   return previous.output
 }
 export function artifact(store: Store, run: Run) {
-  ensure(run.state === 'verified', 'Сначала нужна проверка', 409)
+  ensure(run.state === 'verified', 'Verify the build first', 409)
   return output(store, run, 'build')
 }
 export function frame(store: Store, run: Run, width: 390 | 1280) {
-  ensure(run.state === 'verified' && run.jobs.at(-1)?.result?.images, 'Нет снимка', 404)
+  ensure(run.state === 'verified' && run.jobs.at(-1)?.result?.images, 'Screenshot unavailable', 404)
   const { frames } = JSON.parse(output(store, run, 'verify'))
   return Buffer.from(frames[width === 390 ? 1 : 0], 'base64')
 }
@@ -39,11 +39,11 @@ export function priorApplication(db: Store, run: Run) {
     run.service.base,
     run.service.target.projectId,
   )
-  ensure(row, 'Нет подтверждённого результата', 409)
+  ensure(row, 'No confirmed result', 409)
   const previous = JSON.parse(row.body) as Run
   ensure(
     previous.service?.target.service === run.service.target.service,
-    'Пакет или критерии изменились',
+    'The package or its criteria changed',
     409,
   )
   return artifact(db, previous)
@@ -74,7 +74,7 @@ export function validateOutput(run: Run, job: Job, value: unknown, store?: Store
           proof.checks,
           run.plan.checks.map((c) => ({ key: c.key, observed: c.expected })),
         ),
-      'Проверка не совпадает с заданием',
+      'The evidence does not match this task',
       409,
     )
     return JSON.stringify(proof)
@@ -83,7 +83,7 @@ export function validateOutput(run: Run, job: Job, value: unknown, store?: Store
     const app = inspectApplication(value, run.plan.checks)
     const prior = store && priorApplication(store, run)
     if (prior)
-      ensure(sameShape(JSON.parse(prior).initial, app.initial), 'Пакет или критерии изменились', 409)
+      ensure(sameShape(JSON.parse(prior).initial, app.initial), 'The package or its criteria changed', 409)
     return stableJson(app)
   }
   if (run.repository && job.id === 'build') {
@@ -99,7 +99,7 @@ export function validateOutput(run: Run, job: Job, value: unknown, store?: Store
   if (job.id === 'build')
     ensure(
       data.toLowerCase().startsWith('<!doctype html>') && data.toLowerCase().endsWith('</html>'),
-      'Нужен автономный HTML',
+      'A self-contained HTML page is required',
     )
   return data
 }
