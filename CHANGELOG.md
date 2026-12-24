@@ -15,6 +15,7 @@ The specification comes first. This version follows [R6](spec/approved/README.md
 - Failed sign-ins from an unknown browser no longer lock out the owner's own browser. An invitation lasts exactly 48 hours.
 - MCP: `read_spec` starts with an outline instead of the whole graph, `review` returns gaps with their fixes, `prepare` can clear a field.
 - The history of a project with a long change request can be exported again.
+- Run the studio [in k3s](docs/k3s.md) with your own sign-in in front and runners on other machines. A version tag publishes a studio image.
 - A paired runner waits while the studio restarts behind a proxy, instead of stopping on its 502 or 404. It keeps running work and sends a finished result once the studio is back, within the lease.
 - Repository documents are in English. Earlier Russian notes moved to [docs/archive](docs/archive/README.md).
 

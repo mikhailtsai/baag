@@ -1,6 +1,6 @@
 # Run BAAG on your own machines
 
-[Install or upgrade](install.md) · [Git and offline builds](repository.md) · [Runner setup](delivery/local.md) · [Backup and recovery](operations.md)
+[Run in k3s](k3s.md) · [Install or upgrade](install.md) · [Git and offline builds](repository.md) · [Runner setup](delivery/local.md) · [Backup and recovery](operations.md)
 
 The default Compose file exposes the studio at `http://localhost:7410` on loopback. No product listener runs by default. You can use the complete editor and MCP without a coding account, a runner or a model. To work from a second computer, choose a stable private HTTPS address or a [loopback tunnel](delivery/local.md#pair-a-machine).
 
@@ -57,6 +57,7 @@ A reverse proxy can require its own sign-in before the studio. Runners and MCP c
 
 `GET /api/health` returns only the version and can stay behind the sign-in. Check it from inside the container with `node src/health.ts`. Limit request rates or source addresses on the exempt paths where you can: pairing accepts 20 requests a minute for the whole installation.
 
+- In Traefik give the exempt route an explicit priority. By default the longer rule wins, and a rule for `/mcp` is shorter than one for the whole host. The [k3s manifests](k3s.md) do this.
 - Keep the public `Host` and `Origin` headers unchanged and connect to the studio over HTTPS. The studio refuses plain HTTP and any other host, even behind a proxy.
 - Allow request bodies of 3 MB, and 32 MB for `/api/transfer` if you import project history.
 - The proxy's sign-in does not replace the studio account or the owner's passkey. People sign in to both.
