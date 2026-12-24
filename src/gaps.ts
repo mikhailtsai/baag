@@ -1,5 +1,5 @@
 import { boundaries } from './conditions.ts'
-import type { Graph, Issue, Item } from './graph.ts'
+import { groupItems, targetsOf, type Graph, type Issue, type Item } from './graph.ts'
 
 // Exact rules only. A gap points at something an author can see and fix. It
 // never claims that a wording is wrong, and an empty list is not a proof.
@@ -81,14 +81,9 @@ export function structure(g: Graph): Issue[] {
     const ends = new Set(
       steps.filter((s) => !targets(s).length || targets(s).some((t) => !own.has(t))).map((s) => s.id),
     )
-    for (let grown = true; grown;) {
-      grown = false
-      for (const s of steps)
-        if (!ends.has(s.id) && targets(s).some((t) => ends.has(t))) {
-          ends.add(s.id)
-          grown = true
-        }
-    }
+    // Walk back from the ends. A Set also yields what is added during the walk.
+    const before = groupItems(steps, targets)
+    for (const id of ends) for (const s of before.get(id) ?? []) ends.add(s.id)
     const stuck = steps.find((s) => !ends.has(s.id))
     if (stuck)
       issues.push({
@@ -142,7 +137,10 @@ export function gaps(g: Graph): Gap[] {
     })
   }
   const into = (n: Item, type: string) => (incoming.get(n.id) ?? []).filter((l) => l.type === type)
-  const samples = g.filter((n) => n.kind === 'example')
+  const examples = g.filter((n) => n.kind === 'example')
+  const testing = groupItems(examples, (e) => targetsOf(e, 'tests'))
+  const samples = groupItems(examples, (e) => [e.sample?.rule])
+  const factual = groupItems(examples, (e) => [e.facts?.rule])
 
   for (const process of g) {
     if (process.kind !== 'process') continue
@@ -155,7 +153,7 @@ export function gaps(g: Graph): Gap[] {
     const tested = new Set<string>(steps.map((s) => s.id))
     for (const s of [process, ...steps])
       for (const l of s.links) if (l.type === 'applies') tested.add(l.to)
-    const about = samples.filter((e) => e.links.some((l) => l.type === 'tests' && tested.has(l.to)))
+    const about = [...new Set([...tested].flatMap((id) => testing.get(id) ?? []))]
     const results = new Set(about.map((e) => e.sample?.expected ?? e.facts?.expected ?? e.id))
     if (
       !steps.some((s) => new Set(targets(s)).size > 1) &&
@@ -180,14 +178,14 @@ export function gaps(g: Graph): Gap[] {
             edges.set(String(edge), {
               value: edge,
               unit: n.table.unit,
-              tried: samples.some((e) => e.sample?.rule === n.id && e.sample.input === edge),
+              tried: !!samples.get(n.id)?.some((e) => e.sample!.input === edge),
             })
       for (const fact of n.conditions?.facts ?? [])
         for (const edge of boundaries(n.conditions!, fact))
           edges.set(fact.id + ':' + edge, {
             value: edge,
             unit: fact.unit ?? '',
-            tried: samples.some((e) => e.facts?.rule === n.id && e.facts.values[fact.id] === edge),
+            tried: !!factual.get(n.id)?.some((e) => e.facts!.values[fact.id] === edge),
           })
       const missed = [...edges.values()].filter((e) => !e.tried)
       if (missed.length)

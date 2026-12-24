@@ -27,7 +27,7 @@ import { relations } from './terms.ts'
 import { InspectionNotice } from './inspection.tsx'
 import { type Candidate, type Project, type Release, releaseGraph, blocked } from '../src/workflow.ts'
 import { api, when, words, type Me } from './api.ts'
-import { Dialog, Message, Tag } from './ui.tsx'
+import { Dialog, Message, Rows, Tag } from './ui.tsx'
 import { acceptance } from '../src/acceptance.ts'
 import { buildable, maxChecks } from '../src/limits.ts'
 import type { Todo } from '../src/fixes.ts'
@@ -42,7 +42,8 @@ function Readiness({ graph }: { graph: Graph }) {
   const settled = all.filter((t) => t.accepted)
   const planned = graph.filter((n) => n.later)
   const checks = useMemo(() => acceptance(graph).length, [graph])
-  const name = (id?: string) => graph.find((n) => n.id === id)?.title
+  const titles = useMemo(() => new Map(graph.map((n) => [n.id, n.title])), [graph])
+  const name = (id?: string) => titles.get(id ?? '')
   const list = (title: string, items: Todo[]) =>
     items.length > 0 && (
       <details>
@@ -50,11 +51,13 @@ function Readiness({ graph }: { graph: Graph }) {
           {title} · {items.length}
         </summary>
         <ul>
-          {items.map((t, i) => (
-            <li key={i}>
-              {name(t.id)} · {t.accepted ?? systemText(t.message)}
-            </li>
-          ))}
+          <Rows items={items}>
+            {(t, i) => (
+              <li key={i}>
+                {name(t.id)} · {t.accepted ?? systemText(t.message)}
+              </li>
+            )}
+          </Rows>
         </ul>
       </details>
     )
@@ -198,11 +201,13 @@ export function Changes({
                   {i ? msg('Dependencies in the new version') : msg('Dependencies in the base')} ·{' '}
                   {paths[key].length}
                 </summary>
-                {paths[key].map((p) => (
-                  <small key={p.join('/')}>
-                    {p.map((k) => (i ? after : before).find((n) => n.id === k)?.title).join(' → ')}
-                  </small>
-                ))}
+                <Rows items={paths[key]}>
+                  {(p) => (
+                    <small key={p.join('/')}>
+                      {p.map((k) => (i ? after : before).find((n) => n.id === k)?.title).join(' → ')}
+                    </small>
+                  )}
+                </Rows>
               </details>
             ),
         )}

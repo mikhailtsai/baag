@@ -136,8 +136,8 @@ export const preparation = z.union([
     .object({
       op: z.literal('save'),
       branch: reference,
-      items: z.array(nodeSchema).max(1500),
-      remove: z.array(id).max(1500),
+      items: z.array(nodeSchema),
+      remove: z.array(id),
       note: title,
     })
     .strict(),
@@ -597,9 +597,15 @@ export function apply(p: Project, x: Action, a: Agent): string {
     ensure(new Set(ids).size === ids.length, 'Duplicate change to one item')
     const nodes = new Map(prev.graph.map((n) => [n.id, n]))
     for (const k of x.remove) ensure(nodes.delete(k), 'Cannot find the item to delete')
+    // An item keeps its type for the whole branch, also after it was removed.
+    // Usually the last version has it. Otherwise look through the earlier ones.
+    const kinds = new Map(prev.graph.map((n) => [n.id, n.kind]))
+    const missing = new Set(x.items.flatMap((n) => (kinds.has(n.id) ? [] : [n.id])))
+    if (missing.size)
+      for (const { graph } of b.versions)
+        for (const n of graph) if (missing.has(n.id) && !kinds.has(n.id)) kinds.set(n.id, n.kind)
     for (const item of x.items) {
-      const prior = b.versions.flatMap((v) => v.graph).find((i) => i.id === item.id)
-      ensure(!prior || prior.kind === item.kind, 'Item type cannot be changed')
+      ensure((kinds.get(item.id) ?? item.kind) === item.kind, 'Item type cannot be changed')
       nodes.set(item.id, item)
     }
     const graph = graphSchema.parse([...nodes.values()])

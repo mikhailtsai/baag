@@ -171,7 +171,7 @@ const messages: [en: string, ru: string][] = [
   ['Sign-in required', 'Нужен вход'],
   ['Project access denied', 'Нет доступа к проекту'],
   ['Project not found', 'Нет проекта'],
-  ['A local project can use up to 64 MiB', 'Лимит локального проекта 64 МиБ'],
+  ['A project with its history can use up to 256 MiB', 'Проект вместе с историей может занимать до 256 МиБ'],
   ['Confirmation expired. Review the conditions again.', 'Срок подтверждения истёк. Просмотрите условия ещё раз.'],
   ['Request ID already used for different content', 'Номер намерения уже использован с другим содержанием'],
   ['Agents cannot make personal decisions', 'Личное решение недоступно агенту'],

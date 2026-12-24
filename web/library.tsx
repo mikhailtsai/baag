@@ -29,7 +29,7 @@ import {
 } from 'lucide-react'
 import { kinds, type Graph, type Item, type Kind, type Relation } from '../src/graph.ts'
 import { relations } from './terms.ts'
-import { Tag, Icons } from './ui.tsx'
+import { Rows, Tag, Icons } from './ui.tsx'
 import { RichText } from './text.tsx'
 import './library.css'
 import { lookup } from '../src/search.ts'
@@ -439,9 +439,13 @@ export function Library({
               </select>
             </label>
             <div className="directoryList">
-              {matches.map((n) => (
-                <Entry key={n.id} n={n} pick={choose} active={n === current} />
-              ))}
+              <Rows
+                key={kind + ':' + query}
+                items={matches}
+                reach={current ? matches.indexOf(current) : 0}
+              >
+                {(n) => <Entry key={n.id} n={n} pick={choose} active={n === current} />}
+              </Rows>
               {!matches.length && <p>{msg('Try a different search or reset the filter.')}</p>}
             </div>
           </>
