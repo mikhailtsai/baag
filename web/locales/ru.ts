@@ -1,4 +1,15 @@
 export default {
+  'Compared with the product. It works as described': 'Сверено с продуктом. Он работает так, как описано',
+  'The product works differently': 'Продукт работает иначе',
+  'The description changed after it was compared with the product':
+    'Описание изменили после сверки с продуктом',
+  'A difference does not block a release. Decide whether the description or the product is right.':
+    'Расхождение не мешает выпустить релиз. Решите, что правильно: описание или продукт.',
+  'How it works': 'Как это работает',
+  'Rules outside of these processes': 'Правила вне этих процессов',
+  step: 'шаг',
+  steps: 'шага',
+  'steps|many': 'шагов',
   'Source snapshot': 'Исходный снимок',
   'This copy starts as a draft. Your first approval creates R1. The original release stays unchanged.':
     'Копия откроется как черновик. Первое утверждение создаст R1. Исходный релиз останется без изменений.',

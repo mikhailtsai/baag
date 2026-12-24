@@ -285,6 +285,21 @@ export class Store {
     )
     return result
   }
+  // Applies a change to a copy that is never saved.
+  rehearse(pid: string, a: Agent, cmd: Extract<Action, { op: 'save' | 'patch' }>) {
+    this.active(pid)
+    ensure(a.role !== 'viewer', 'Read only', 403)
+    const p = this.read(pid)
+    const b = find(p.branches, apply(p, cmd, a))
+    const before = b.versions[cmd.branch.rev - 1].graph
+    return { before, after: head(b).graph, items: outcome(before, head(b).graph) }
+  }
+  bytes(pid: string) {
+    return this.get<{ size: number }>(
+      'SELECT length(CAST(body AS BLOB)) AS size FROM projects WHERE id=?',
+      pid,
+    )!.size
+  }
   act(pid: string, a: Agent, intent: string, cmd: Action) {
     this.active(pid)
     ensure(a.role !== 'viewer', 'Read only', 403)

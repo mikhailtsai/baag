@@ -229,8 +229,17 @@ test('MCP reads only released by default, allows explicit drafts, never approves
     assert.deepEqual(
       list.tools.map((i) => i.name).sort(),
       scope === 'read'
-        ? ['delivery', 'preview', 'read_spec', 'review', 'versions']
-        : ['delivery', 'prepare', 'preview', 'read_spec', 'review', 'versions'],
+        ? ['delivery', 'preview', 'product', 'read_spec', 'requirements', 'review', 'versions']
+        : [
+            'delivery',
+            'prepare',
+            'preview',
+            'product',
+            'read_spec',
+            'requirements',
+            'review',
+            'versions',
+          ],
     )
     async function call(name: string, args: Record<string, unknown> = {}) {
       const result = await c.callTool({ name, arguments: args })

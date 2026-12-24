@@ -31,6 +31,8 @@ import { kinds, type Graph, type Item, type Kind, type Relation } from '../src/g
 import { relations } from './terms.ts'
 import { Rows, Tag, Icons } from './ui.tsx'
 import { RichText } from './text.tsx'
+import { areaOutline, type RuleView } from '../src/outline.ts'
+import { ProductNote, type States } from './product.tsx'
 import './library.css'
 import { lookup } from '../src/search.ts'
 
@@ -252,6 +254,77 @@ function Overview({
     </>
   )
 }
+function Examples({ items, pick }: { items: Graph; pick: Pick }) {
+  if (!items.length) return null
+  return (
+    <details>
+      <summary>
+        {msg('Examples')} <small>{items.length}</small>
+      </summary>
+      {items.map((n) => (
+        <Entry key={n.id} n={n} pick={pick} />
+      ))}
+    </details>
+  )
+}
+function RuleEntries({ rules, pick }: { rules: RuleView[]; pick: Pick }) {
+  return rules.map(({ rule, examples }) => (
+    <div key={rule.id}>
+      <Entry n={rule} pick={pick} />
+      <Examples items={examples} pick={pick} />
+    </div>
+  ))
+}
+// Processes, their steps and rules. Examples stay closed inside their rule.
+function AreaOutline({
+  view: { processes, rules },
+  pick,
+}: {
+  view: ReturnType<typeof areaOutline>
+  pick: Pick
+}) {
+  return (
+    <section className="areaOutline">
+      <h2>{msg('How it works')}</h2>
+      {processes.map(({ process, steps, rules, examples }) => (
+        <details key={process.id} open={processes.length < 4}>
+          <summary>
+            {process.title}
+            <small>{words(steps.length, msg('step'), msg('steps'), msg('steps|many'))}</small>
+          </summary>
+          <Entry n={process} pick={pick} hint={msg('Description')} />
+          <RuleEntries rules={rules} pick={pick} />
+          <Examples items={examples} pick={pick} />
+          <ol>
+            {steps.map(({ step, actors, rules, examples }) => (
+              <li key={step.id}>
+                <Entry n={step} pick={pick} hint={actors.map((a) => a.title).join(', ')} />
+                {rules.length > 0 && (
+                  <details>
+                    <summary>
+                      {msg('Rules')} <small>{rules.length}</small>
+                    </summary>
+                    <RuleEntries rules={rules} pick={pick} />
+                  </details>
+                )}
+                <Examples items={examples} pick={pick} />
+              </li>
+            ))}
+          </ol>
+        </details>
+      ))}
+      {rules.length > 0 && (
+        <details open={!processes.length}>
+          <summary>
+            {msg('Rules outside of these processes')}
+            <small>{rules.length}</small>
+          </summary>
+          <RuleEntries rules={rules} pick={pick} />
+        </details>
+      )}
+    </section>
+  )
+}
 function Connections({
   graph,
   n,
@@ -263,6 +336,15 @@ function Connections({
   pick: Pick
   members?: Graph
 }) {
+  const view = useMemo(
+    () => (n.kind === 'domain' && members ? areaOutline(graph, members) : undefined),
+    [graph, n, members],
+  )
+  const outlined = !!view && view.processes.length + view.rules.length > 0
+  // What the outline shows is not repeated in the lists below.
+  const placed = outlined
+    ? new Set(members!.filter((m) => !view.rest.includes(m)).map((m) => m.id))
+    : undefined
   const groups = new Map<string, Item[]>()
   const seen = new Set<string>()
   const get = (id: string) => graph.find((n) => n.id === id)
@@ -286,13 +368,15 @@ function Connections({
       'goal',
       'step',
     ] as Kind[]) {
-      for (const member of members) if (member.kind === kind) add(categories[kind], member)
+      for (const member of outlined ? view.rest : members)
+        if (member.kind === kind) add(categories[kind], member)
     }
   }
   for (const l of n.links.toSorted(
     (a, b) => Number(b.type === 'contains') - Number(a.type === 'contains'),
   )) {
     const target = get(l.to)
+    if (l.type === 'contains' && placed?.has(l.to)) continue
     const label =
       l.type === 'ref' && target
         ? categories[target.kind]
@@ -302,24 +386,28 @@ function Connections({
     add(l.label ? label + ' · ' + l.label : label, target)
   }
   for (const t of graph) for (const edge of t.links) if (edge.to === n.id) add(inverse[edge.type], t)
-  if (!groups.size) return null
+  const outline = outlined && <AreaOutline view={view} pick={pick} />
+  if (!groups.size) return outline || null
   return (
-    <section className="linkedRecords">
-      <h2>{msg('Links')}</h2>
-      {[...groups.entries()].map(([label, nodes], i) => (
-        <details key={label} open={i < 2 || nodes.length <= 2}>
-          <summary>
-            {label}
-            <small>{nodes.length}</small>
-          </summary>
-          <div>
-            {nodes.map((node) => (
-              <Entry key={node.id} n={node} pick={pick} />
-            ))}
-          </div>
-        </details>
-      ))}
-    </section>
+    <>
+      {outline}
+      <section className="linkedRecords">
+        <h2>{msg('Links')}</h2>
+        {[...groups.entries()].map(([label, nodes], i) => (
+          <details key={label} open={i < 2 || nodes.length <= 2}>
+            <summary>
+              {label}
+              <small>{nodes.length}</small>
+            </summary>
+            <div>
+              {nodes.map((node) => (
+                <Entry key={node.id} n={node} pick={pick} />
+              ))}
+            </div>
+          </details>
+        ))}
+      </section>
+    </>
   )
 }
 
@@ -330,6 +418,7 @@ export function Library({
   name,
   actions,
   discussion,
+  states,
   onMap,
   onTour,
   add,
@@ -340,6 +429,7 @@ export function Library({
   name: string
   actions?: ReactNode
   discussion?: ReactNode
+  states: States
   onMap: () => void
   onTour: () => void
   add?: () => void
@@ -546,6 +636,7 @@ export function Library({
                 </div>
                 <h1>{current.title}</h1>
               </div>
+              <ProductNote state={states.get(current.id)} />
               <RichText text={current.text || msg('No description')} pick={choose} />
               <Details item={current} graph={graph} />
               {current.source && (

@@ -339,7 +339,9 @@ test('consolidation requires pinned, fully represented sources and leaves their 
   })
   const retire = () => ({ op: 'consolidate', branch: ref(dest), sources }) as const
   assert.throws(() => apply(p, retire(), a))
-  apply(p, { op: 'save', branch: ref(dest), items: updates, remove: [], note: 'All' }, a)
+  const known = new Set(base.map((n) => n.id))
+  const replace = updates.flatMap((n) => (known.has(n.id) ? [n.id] : []))
+  apply(p, { op: 'save', branch: ref(dest), items: updates, remove: [], replace, note: 'All' }, a)
   assert.throws(() => apply(p, { ...retire(), sources: [sources[0], { ...sources[1], rev: 1 }] }, a))
   assert.throws(() => apply(p, retire(), { ...a, name: 'Another author' }))
   assert.ok(p.branches.every((b) => b.state === 'open'))

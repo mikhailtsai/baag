@@ -2,10 +2,12 @@ import { languageSchema, type Language } from './languages.ts'
 import { presentationSchema, checkSources, type Presentation } from './presentation.ts'
 import type { ModelSettings } from './integrations.ts'
 import { inspectionPlan, inspectionStatus, type Reviewable } from './inspection.ts'
+import { observedItems, sameMeaning } from './product.ts'
 import { z } from 'zod'
 import {
   id,
   title,
+  edge,
   graphSchema,
   nodeSchema,
   ensure,
@@ -16,6 +18,7 @@ import {
   diff,
   type Graph,
   type Issue,
+  type Item,
 } from './graph.ts'
 export type Role = 'owner' | 'editor' | 'viewer'
 export interface Agent {
@@ -93,6 +96,7 @@ export type Project = {
   strict?: boolean
   language?: Language
   discussions?: Discussion[]
+  observations?: Observation[]
   models?: ModelSettings
   id: string
   name: string
@@ -114,6 +118,77 @@ export type Discussion = {
   time: number
   reply?: { body: string; author: string; time: number }
 }
+// Named like the versions in read_spec.
+const observedAt = z.union([
+  z.object({ release: z.number().int().positive() }).strict(),
+  z.object({ branch: id, revision: z.number().int().positive() }).strict(),
+])
+// A statement about the product, made outside of BAAG. It is not a part of the
+// specification, so it needs no branch and changes no candidate.
+export type Observation = {
+  item: string
+  at: z.infer<typeof observedAt>
+  result: 'matches' | 'differs'
+  // The commit, build or release of the product that was compared.
+  version: string
+  note?: string
+  places?: string[]
+  author: string
+  time: number
+}
+// One edit of an existing item. Everything it does not name stays as it is.
+const editShape = {
+  item: id,
+  fields: z
+    .object({
+      title,
+      text: nodeSchema.shape.text,
+      context: z.string().max(80),
+      source: z.string().max(800),
+      links: nodeSchema.shape.links,
+      notes: nodeSchema.shape.notes,
+      table: nodeSchema.shape.table,
+      sample: nodeSchema.shape.sample,
+      conditions: nodeSchema.shape.conditions,
+      facts: nodeSchema.shape.facts,
+      later: nodeSchema.shape.later,
+      accepted: nodeSchema.shape.accepted,
+      assertions: nodeSchema.shape.assertions,
+      choices: nodeSchema.shape.choices,
+      module: nodeSchema.shape.module,
+    })
+    .partial()
+    .strict()
+    .default({}),
+  // Remove optional fields, for example to take the Planned mark off.
+  clear: z
+    .array(
+      z.enum([
+        'table',
+        'conditions',
+        'sample',
+        'facts',
+        'assertions',
+        'choices',
+        'notes',
+        'module',
+        'later',
+        'accepted',
+      ]),
+    )
+    .max(10)
+    .optional(),
+  // Add or remove single links without sending the others.
+  link: z.array(edge).min(1).optional(),
+  unlink: z
+    .array(edge.omit({ label: true }))
+    .min(1)
+    .optional(),
+}
+type Edit = z.infer<z.ZodObject<typeof editShape>>
+const edits = (v: Edit) => Object.keys(v.fields).length || v.clear?.length || v.link || v.unlink
+const whole = (v: Edit) => !(v.fields.links && (v.link || v.unlink))
+const wholeMessage = 'Send either all links or the links to add and remove'
 export const preparation = z.union([
   z
     .object({
@@ -136,60 +211,46 @@ export const preparation = z.union([
     .object({
       op: z.literal('save'),
       branch: reference,
-      items: z.array(nodeSchema),
-      remove: z.array(id),
+      items: z.array(nodeSchema).default([]),
+      remove: z.array(id).default([]),
       // Items of this save that an agent replaces on purpose.
       replace: z.array(id).optional(),
+      // Edits of other existing items in the same revision.
+      edits: z
+        .array(
+          z.object(editShape).strict().refine(edits, 'No fields to edit').refine(whole, wholeMessage),
+        )
+        .optional(),
       note: title,
     })
     .strict(),
   z
-    .object({
-      op: z.literal('patch'),
-      branch: reference,
-      item: id,
-      note: title,
-      fields: z
-        .object({
-          title,
-          text: nodeSchema.shape.text,
-          context: z.string().max(80),
-          source: z.string().max(800),
-          links: nodeSchema.shape.links,
-          notes: nodeSchema.shape.notes,
-          table: nodeSchema.shape.table,
-          sample: nodeSchema.shape.sample,
-          conditions: nodeSchema.shape.conditions,
-          facts: nodeSchema.shape.facts,
-          later: nodeSchema.shape.later,
-          accepted: nodeSchema.shape.accepted,
-          assertions: nodeSchema.shape.assertions,
-          choices: nodeSchema.shape.choices,
-          module: nodeSchema.shape.module,
-        })
-        .partial()
-        .strict(),
-      // Remove optional fields, for example to take the Planned mark off.
-      clear: z
-        .array(
-          z.enum([
-            'table',
-            'conditions',
-            'sample',
-            'facts',
-            'assertions',
-            'choices',
-            'notes',
-            'module',
-            'later',
-            'accepted',
-          ]),
-        )
-        .max(10)
-        .optional(),
-    })
+    .object({ op: z.literal('patch'), branch: reference, note: title, ...editShape })
     .strict()
-    .refine((v) => Object.keys(v.fields).length || v.clear?.length, 'No fields to edit'),
+    .refine(edits, 'No fields to edit')
+    .refine(whole, wholeMessage),
+  z
+    .object({
+      op: z.literal('observe'),
+      at: observedAt,
+      version: title,
+      items: z
+        .array(
+          z
+            .object({
+              item: id,
+              // unknown withdraws an earlier statement.
+              result: z.enum(['matches', 'differs', 'unknown']),
+              note: comment.optional(),
+              places: z.array(z.string().trim().min(1).max(400)).max(50).optional(),
+            })
+            .strict()
+            .refine((v) => v.result !== 'differs' || v.note, 'Say how the product differs'),
+        )
+        .min(1)
+        .max(500),
+    })
+    .strict(),
   z.object({ op: z.literal('question'), branch: reference, item: id, body: title }).strict(),
   z.object({ op: z.literal('rebase'), branch: reference, base: z.number().int().nonnegative() }).strict(),
   z
@@ -253,6 +314,12 @@ export function releaseGraph(p: Project, num = p.releases.length) {
   const release = p.releases.find((r) => r.num === num)
   ensure(release, 'Release not found', 404)
   return find(p.candidates, release.candidate).graph
+}
+export function snapshot(p: Project, at: Observation['at']): Graph {
+  if ('release' in at) return releaseGraph(p, at.release)
+  const version = find(p.branches, at.branch).versions[at.revision - 1]
+  ensure(version, 'Version not found', 404)
+  return version.graph
 }
 export function head(b: Branch) {
   return b.versions[b.versions.length - 1]
@@ -332,6 +399,30 @@ export function personal(a: Agent) {
     403,
   )
 }
+function edited(source: Item, { fields, clear, link, unlink }: Edit): Item {
+  const item = { ...source, ...fields }
+  for (const field of clear ?? []) delete item[field]
+  if (!link && !unlink) return item
+  const links = [...item.links]
+  const find = (l: { type: string; to: string }) =>
+    links.findIndex((x) => x.type === l.type && x.to === l.to)
+  const name = (l: { type: string; to: string }) => source.id + ' ' + l.type + ' ' + l.to
+  for (const l of unlink ?? []) {
+    ensure(find(l) >= 0, 'No such link to remove: ' + name(l), 409)
+    links.splice(find(l), 1)
+  }
+  for (const l of link ?? []) {
+    const existing = links[find(l)]
+    // The same link again changes nothing. Another label must not get lost.
+    ensure(
+      !existing || (existing.label ?? '') === (l.label ?? ''),
+      'This link exists with another label. Remove it in the same edit: ' + name(l),
+      409,
+    )
+    if (!existing) links.push(l)
+  }
+  return { ...item, links }
+}
 // What a save did to the items, by ID. Items sent without a difference are left out.
 export function outcome(before: Graph, after: Graph) {
   const changes = diff(before, after)
@@ -392,6 +483,30 @@ export function apply(p: Project, x: Action, a: Agent): string {
     personal(a)
     p.language = x.language
     return done(p.id, local('Project language', 'Язык проекта') + ' · ' + x.language)
+  }
+  if (x.op === 'observe') {
+    const items = new Map(snapshot(p, x.at).map((n) => [n.id, n]))
+    const names = new Set(x.items.map((o) => o.item))
+    ensure(names.size === x.items.length, 'Duplicate change to one item')
+    for (const id of names) ensure(items.has(id), 'Item not found in this version: ' + id, 404)
+    // One statement stays for each wording of an item. The new one replaces it.
+    const original = observedItems(p)
+    const kept = (p.observations ?? []).filter(
+      (o) => !names.has(o.item) || !sameMeaning(original(o), items.get(o.item)),
+    )
+    const time = Date.now()
+    for (const { result, ...o } of x.items)
+      if (result !== 'unknown')
+        kept.push({ ...o, result, at: x.at, version: x.version, author: actor, time })
+    p.observations = kept
+    return done(
+      p.id,
+      local('Compared with the product', 'Сверка с продуктом') +
+        ' · ' +
+        x.version +
+        ' · ' +
+        x.items.length,
+    )
   }
   if (x.op === 'reply') {
     const thread = find(p.discussions ?? [], x.discussion)
@@ -597,15 +712,11 @@ export function apply(p: Project, x: Action, a: Agent): string {
       b.base,
     )
   } else if (x.op === 'patch') {
-    const item = { ...find(prev.graph, x.item), ...x.fields }
-    for (const field of x.clear ?? []) delete item[field]
-    return apply(
-      p,
-      { op: 'save', branch: x.branch, items: [item], remove: [], replace: [item.id], note: x.note },
-      a,
-    )
+    const { op: _, branch, note, ...edit } = x
+    return apply(p, { op: 'save', branch, items: [], remove: [], edits: [edit], note }, a)
   } else if (x.op === 'save') {
-    const ids = [...x.items.map((n) => n.id), ...x.remove]
+    const edits = x.edits ?? []
+    const ids = [...x.items.map((n) => n.id), ...x.remove, ...edits.map((e) => e.item)]
     ensure(new Set(ids).size === ids.length, 'Duplicate change to one item')
     const nodes = new Map(prev.graph.map((n) => [n.id, n]))
     const replace = new Set(x.replace)
@@ -641,6 +752,11 @@ export function apply(p: Project, x: Action, a: Agent): string {
     for (const item of x.items) {
       ensure((kinds.get(item.id) ?? item.kind) === item.kind, 'Item type cannot be changed')
       nodes.set(item.id, item)
+    }
+    for (const edit of edits) {
+      const item = nodes.get(edit.item)
+      ensure(item, 'Cannot find the item to edit: ' + edit.item, 404)
+      nodes.set(edit.item, edited(item, edit))
     }
     const graph = graphSchema.parse([...nodes.values()])
     if (equal(graph, prev.graph)) return b.id

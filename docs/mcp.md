@@ -40,6 +40,8 @@ bearer_token_env_var = "BAAG_MCP_TOKEN"
 | `preview` | A prototype of selected branch revisions before a candidate is built |
 | `prepare` | Changes a branch, asks a question, builds or rechecks a candidate. Needs the right to prepare |
 | `delivery` | The plan, the runners and the version the project reports. Read only |
+| `requirements` | What blocks a release and what is advised for each kind of item, and which links it can have. Read it before the first save |
+| `product` | Where the product works differently, what was never compared, and what to compare again after its code changed |
 | `compare_local` | Compares two items with a local model, if the owner allowed it |
 
 ## Change one field
@@ -79,7 +81,56 @@ bearer_token_env_var = "BAAG_MCP_TOKEN"
 }
 ```
 
-The answer to `save` and `patch` lists the IDs in `items` as `created`, `changed` and `removed`.
+The answer to `save` and `patch` lists the IDs in `items` as `created`, `changed` and `removed`. Its `remarks` hold what this change added to the list of missing things, also on items it did not touch. Pass `dryRun: true` next to `change` to get the same answer without saving.
+
+## Many edits in one revision
+
+`edits` holds any number of partial edits. Each one takes `item` and what `patch` takes. `link` and `unlink` change single links and leave the others alone. This adds a step together with the person who performs it.
+
+```json
+{
+  "intent": "example-edits-001",
+  "change": {
+    "op": "save",
+    "branch": { "id": "branch_id", "rev": 3 },
+    "items": [
+      { "id": "S70", "kind": "step", "title": "Call the customer", "text": "The customer knows the new time.", "links": [] }
+    ],
+    "edits": [
+      { "item": "dispatcher", "link": [{ "type": "acts", "to": "S70" }] },
+      { "item": "W6", "link": [{ "type": "contains", "to": "S70" }], "fields": { "title": "Move a delivery" } }
+    ],
+    "note": "Call the customer after a move"
+  }
+}
+```
+
+## Compare with the product
+
+BAAG does not read your code. An agent that does can record what it found. It needs no branch and changes no candidate.
+
+```json
+{
+  "intent": "example-observe-001",
+  "change": {
+    "op": "observe",
+    "at": { "release": 4 },
+    "version": "3f9c2ab",
+    "items": [
+      { "item": "R12", "result": "matches", "places": ["src/orders/limits.ts"] },
+      { "item": "S14", "result": "differs", "note": "The form offers only checked addresses. The server accepts any.", "places": ["src/api/", "web/form.tsx:40"] }
+    ]
+  }
+}
+```
+
+`version` is any text, best the full commit. A place is a file, with or without a line, or a folder. `unknown` withdraws an earlier result. `read_spec` shows the result with each item.
+
+After the code changed, call `product` to see the `versions` that were compared. Take the files changed since one of them, for example with `git diff --name-only 3f9c2ab`, and pass both as `since` and `files`. You get the items to compare again. An item without a place is always among them.
+
+A difference stays visible to the owner until a new result replaces it. It does not block a release. The owner decides whether the description or the product is right.
+
+## Gaps that are right
 
 A gap that is right as it is gets `accepted` with the author's reason. An agent never invents a business answer to close a gap.
 
