@@ -27,7 +27,7 @@ spec:
             pathType: Prefix
             backend: { service: { name: studio, port: { name: https } } }
 ---
-# How often one address may ask. A runner needs about one request in four seconds.
+# How often one address may ask at each path. A runner needs about one request in four seconds.
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:

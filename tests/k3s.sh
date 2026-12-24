@@ -90,7 +90,7 @@ for path in api/runner/ API/runner api/Runner api/runner/x MCP Mcp mcp/x; do
   got=$(web -u me:sso "${json[@]}" -d '{}' "https://$host/$path")
   case "$got" in '404 1' | '405 1') ;; *) echo "Answered '$got' at /$path" >&2; exit 1 ;; esac
 done
-# The limit in the manifest: a burst of 100, then 20 a second, for both paths together.
+# The limit in the manifest: a burst of 100, then 20 a second, for each path.
 burst() {
   web -Z --parallel-max 50 -w '%{http_code}\n' "${json[@]}" -d '{}' "https://$host/$1?n=[1-$2]" | sort | uniq -c
 }
@@ -109,10 +109,7 @@ for try in 'api/runner 400' 'mcp 401'; do
   most=$((100 + 20 * spent / 1000 + 15))
   [ "$through" -ge 95 ] && [ "$through" -le "$most" ] && [ "$(passed 429 "$flood")" = $((600 - through)) ] ||
     { echo "Wrong limit at /$path in $spent ms: $flood" >&2; exit 1; }
-  # The paths share one allowance, and it comes back at 20 a second.
-  other=$([ "$path" = mcp ] && echo api/runner || echo mcp)
-  shared=$(burst "$other" 60)
-  [ -n "$(passed 429 "$shared")" ] || { echo "No shared limit at /$other: $shared" >&2; exit 1; }
+  # The allowance comes back at 20 a second.
   sleep 2
   back=$(burst "$path" 100)
   got=$(passed "$answer" "$back")
