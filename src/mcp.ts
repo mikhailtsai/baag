@@ -9,7 +9,18 @@ import { routing } from './providers.ts'
 import { evaluateModel, routes, policy } from './integrations.ts'
 import { inspectionPlan, inspectionStatus } from './inspection.ts'
 import { summary, reviewBase, returnComparison } from './review.ts'
-import { preparation, ref, snapshot, releaseGraph, find, stateOf, blocked, fresh } from './workflow.ts'
+import {
+  preparation,
+  ref,
+  outcome,
+  saved,
+  snapshot,
+  releaseGraph,
+  find,
+  stateOf,
+  blocked,
+  fresh,
+} from './workflow.ts'
 import { automationStatus } from './delivery/automation.ts'
 import { progress, readRun, status as deliveryStatus } from './delivery/control.ts'
 import { proof } from './delivery/results.ts'
@@ -361,7 +372,15 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
           const matches = lookup(graph, args.query ?? '', args.kind ?? '')
           const items = matches
             .slice(offset, offset + limit)
-            .map(({ id, kind, title, context, module }) => ({ id, kind, title, context, module }))
+            .map(({ id, kind, title, context, module, source }) => ({
+              id,
+              kind,
+              title,
+              context,
+              module,
+              source,
+              product: states.get(id) ?? { state: 'unchecked' },
+            }))
           return reply({ ...at, offset, total: matches.length, items, ...follow(matches.length) })
         }
         return reply({ ...at, ...about, ...outline(graph), product: productTotals(graph, states) })
@@ -567,7 +586,8 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
       for (const { version } of states.values()) versions.set(version, (versions.get(version) ?? 0) + 1)
       ensure(!since || versions.has(since), 'Nothing was compared with this version. See versions.', 404)
       const wanted = (n: Graph[number], found?: ProductState) => {
-        if (since) return found?.version === since && found.state !== 'changed' && touched(found, files!)
+        if (since)
+          return found?.state === 'changed' || (found?.version === since && touched(found, files!))
         if (state === 'unchecked') return !found && !n.later
         return state ? found?.state === state : found?.state === 'differs' || found?.state === 'changed'
       }
@@ -586,8 +606,13 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
           title,
           ...(states.get(id) ?? { state: 'unchecked' }),
         })),
+        // Compared with another version, so these files say nothing about them.
+        ...(since && {
+          otherVersions: [...states.values()].filter((s) => s.version !== since && s.state !== 'changed')
+            .length,
+        }),
         guidance: since
-          ? 'Compare these items with the product again and record the result with observe. Items of since that are not listed name only places outside of files.'
+          ? 'Compare these items with the product again and record the result with observe. Listed are items whose description changed after their comparison, and items compared with since that name a place among files or no place. Items compared with since that are not listed name only places outside of files. Nothing is said about otherVersions, ask for each of versions with its own files, or about items that were never compared.'
           : 'A statement is only as current as its version. Read the item before you rely on it, and never change a requirement only because the product differs: the owner decides which of them is right.',
       })
     },
@@ -618,43 +643,62 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
     )
   }
   if (registered.a.role !== 'viewer') {
+    // A tool of its own: a server that does not know it refuses the call. An
+    // unknown argument of prepare would be dropped there, and the change saved.
+    srv.registerTool(
+      'try_change',
+      {
+        description:
+          'Try a save or a patch and store nothing. It takes the same change as prepare, checks all that saving checks and answers with the created, changed and removed items and the remarks that the change would add.',
+        inputSchema: z.strictObject({ change: preparation }),
+      },
+      ({ change }) => {
+        const { project, a } = access()
+        ensure(change.op === 'save' || change.op === 'patch', 'Only save and patch can be tried')
+        const { before, after } = store.rehearse(project, a, change)
+        return reply({ saved: false, items: outcome(before, after), remarks: feedback(before, after) })
+      },
+    )
     srv.registerTool(
       'prepare',
       {
         description:
-          'Use versions first. Write project content in its language. Inspect changeRequests and returnedCandidates with review, then work on their latest branch heads. Check sinceReturn after rebuilding. Inspect pendingQuestions with review for the referenced snapshot and use reply for a team answer. A reply never resolves an owner decision. For architecture, use project context items with module {layer,summary}, contains to domain items and labeled uses to other modules. Attach choices to examples with tested sources. A rule that depends on one number uses table and examples with sample. A rule that depends on several facts uses conditions and examples with facts. Mark behavior that is described and not built yet with later: true. After every save read review.issues and review.gaps and fix what they name. An optional path lists step IDs in order, each linked by uses from the example and reachable via next from the previous step. Read requirements before the first save. Use patch with item, branch {id,rev}, fields and note to preserve other fields, clear to remove optional ones, link and unlink to add or remove single links. For several edits in one revision use save with edits, a list of the same fields, next to new items. save and patch answer with the remarks that this change added. With dryRun they answer the same and save nothing. After you compared items with the product itself, record it with observe: at {release} or {branch, revision}, version for the commit or build, and for each item the result matches or differs, a note and the places in the code. save adds items. It refuses an ID that already belongs to another item, unless replace lists that ID. Then the whole item is replaced, so read it first. The answer to save and patch names the created, changed and removed items. After checking every source, consolidate can archive your own addition-only drafts already incorporated in a pinned destination branch. It never merges content or approves a release. Check review before build. For build, include a concise presentation in the owner’s language with real examples and item references. Mark availability only if verified. Use a unique intent per operation and reuse it only for an identical retry. Give the candidate URL to the owner for manual approval.',
-        inputSchema: {
+          'Use versions first. Write project content in its language. Inspect changeRequests and returnedCandidates with review, then work on their latest branch heads. Check sinceReturn after rebuilding. Inspect pendingQuestions with review for the referenced snapshot and use reply for a team answer. A reply never resolves an owner decision. For architecture, use project context items with module {layer,summary}, contains to domain items and labeled uses to other modules. Attach choices to examples with tested sources. A rule that depends on one number uses table and examples with sample. A rule that depends on several facts uses conditions and examples with facts. Mark behavior that is described and not built yet with later: true. After every save read review.issues and review.gaps and fix what they name. An optional path lists step IDs in order, each linked by uses from the example and reachable via next from the previous step. Read requirements before the first save. Use patch with item, branch {id,rev}, fields and note to preserve other fields, clear to remove optional ones, link and unlink to add or remove single links. For several edits in one revision use save with edits, a list of the same fields, next to new items. save and patch answer with the remarks that this change added. To see this answer without saving, send the same change to try_change. After you compared items with the product itself, record it with observe: at {release} or {branch, revision}, version for the commit or build, and for each item the result matches or differs, a note and the places in the code. save adds items. It refuses an ID that already belongs to another item, unless replace lists that ID. Then the whole item is replaced, so read it first. The answer to save and patch names the created, changed and removed items. After checking every source, consolidate can archive your own addition-only drafts already incorporated in a pinned destination branch. It never merges content or approves a release. Check review before build. For build, include a concise presentation in the owner’s language with real examples and item references. Mark availability only if verified. Use a unique intent per operation and reuse it only for an identical retry. Give the candidate URL to the owner for manual approval.',
+        // An unknown argument could mean “do not save”, so it is refused.
+        inputSchema: z.strictObject({
           intent: id,
           change: preparation,
-          // Only for save and patch.
-          dryRun: z.boolean().optional(),
-        },
+        }),
       },
-      ({ intent, change, dryRun }) => {
+      ({ intent, change }) => {
         const { project, a } = access()
-        if (dryRun) {
-          ensure(change.op === 'save' || change.op === 'patch', 'Only save and patch have a dry run')
-          const { before, after, items } = store.rehearse(project, a, change)
-          return reply({ dryRun: true, saved: false, items, remarks: feedback(before, after) })
-        }
         const result = store.act(project, a, intent, change)
         const p = store.read(project)
         if (change.op === 'observe') {
           const graph = snapshot(p, change.at)
           return reply({ ...change.at, product: productTotals(graph, productStates(p, graph)) })
         }
-        const saved = change.op === 'save' || change.op === 'patch' ? change.branch : undefined
-        // A repeated request reports its own revision, even if the branch went on.
-        const versions = saved && find(p.branches, saved.id).versions
-        const before = versions?.[saved!.rev - 1]
-        const after =
-          result.items && Object.values(result.items).some((ids) => ids.length)
-            ? versions?.[saved!.rev]
-            : before
+        // Computed again, so a repeated request gets the answer about its own
+        // revision, also if an earlier version of BAAG made it.
+        const edit = change.op === 'save' || change.op === 'patch' ? change : undefined
+        const before = edit && find(p.branches, edit.branch.id).versions[edit.branch.rev - 1].graph
+        const after = edit && saved(before!, edit)
+        const items = edit && outcome(before!, after!)
         const candidate = p.candidates.some((c) => c.id === result.id)
         const current = candidate ? find(p.candidates, result.id) : undefined
+        const branch = candidate ? undefined : find(p.branches, result.id)
+        const revision = () => {
+          if (result.rev) return result.rev
+          // A receipt of an earlier version has no revision.
+          if (change.op === 'branch') return 1
+          if (!('branch' in change)) return branch!.versions.length
+          const same = change.op === 'consolidate' || (items && !Object.values(items).flat().length)
+          return change.branch.rev + (same ? 0 : 1)
+        }
+        const made = branch && { id: branch.id, rev: revision() }
         return reply({
-          ...result,
+          id: result.id,
+          ...(items ? { items } : {}),
           url: link(project, candidate ? 'candidate' : 'branch', result.id),
           ...(current
             ? {
@@ -665,8 +709,12 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
                 issues: current.issues.length,
                 review: current.review,
               }
-            : { head: ref(find(p.branches, result.id)) }),
-          ...(before && after ? { remarks: feedback(before.graph, after.graph) } : {}),
+            : {
+                head: made,
+                // Only after a repeated request: the branch went on since.
+                ...(branch!.versions.length > made!.rev ? { latest: ref(branch!) } : {}),
+              }),
+          ...(before && after ? { remarks: feedback(before, after) } : {}),
         })
       },
     )

@@ -7,7 +7,7 @@ import { feedback } from '../src/feedback.ts'
 import { checks, gaps, openGaps } from '../src/gaps.ts'
 import { graphSchema, kinds, uid, validate, type Graph, type Item } from '../src/graph.ts'
 import { maxProjectMiB } from '../src/limits.ts'
-import { areaOutline } from '../src/outline.ts'
+import { areaOutline, byKind } from '../src/outline.ts'
 import { productStates, productTotals, touched } from '../src/product.ts'
 import { explainedMessages, requirements } from '../src/requirements.ts'
 import { checkSources, presentationSchema } from '../src/presentation.ts'
@@ -91,6 +91,65 @@ test('the answer names new remarks, also on items that were not touched', () => 
   assert.ok(feedback(before, cut).new.items.some((t) => t.id !== 'client'))
 })
 
+test('a new remark with the words of an old one is reported', () => {
+  const row = (id: string, min: number | null, max: number | null, result: string) => ({
+    id,
+    min,
+    lower: min !== null,
+    max,
+    upper: false,
+    result,
+  })
+  const rule = (...rows: ReturnType<typeof row>[]): Item => ({
+    ...step('fee'),
+    kind: 'rule',
+    table: { unit: 'hours', rows },
+  })
+  const example: Item = {
+    ...step('low'),
+    kind: 'example',
+    links: [{ type: 'tests', to: 'fee' }],
+    sample: { rule: 'fee', input: 1, expected: 'No' },
+  }
+  const table = rule(row('a', null, 5, 'No'), row('b', 5, 9, 'Yes'), row('c', 9, null, 'No'))
+  const words = 'Missing numeric example for «No»'
+  // One of two equal remarks more.
+  const more = feedback([...studio(), table, example], [...studio(), table])
+  assert.equal(more.new.items.filter((t) => t.message === words).length, 1)
+  // One went and another came.
+  const high = { ...example, sample: { ...example.sample!, input: 10 } }
+  const other = feedback([...studio(), table, example], [...studio(), table, high])
+  assert.equal(other.new.items.filter((t) => t.message === words).length, 1)
+  assert.ok(other.resolved >= 1)
+})
+
+test('an answer of the owner stays until its item changes', () => {
+  const { p, b, send, item } = start()
+  apply(p, { op: 'question', branch: ref(b), item: 'refund', body: 'How long?' }, agent)
+  const question = head(b).questions[0].id
+  apply(p, { op: 'answer', branch: ref(b), question, answer: 'A day' }, owner)
+  const answer = () => head(b).questions[0].answer
+  send({ op: 'save', items: [item('refund'), step('call')] })
+  send({
+    op: 'save',
+    items: [step('more')],
+    edits: [{ item: 'refund', fields: { title: item('refund').title } }],
+  })
+  assert.equal(answer(), 'A day')
+  send({ op: 'patch', item: 'refund', fields: { text: 'New' } })
+  assert.equal(answer(), undefined)
+})
+
+test('a refusal names every item that is in the way', () => {
+  const { send } = start()
+  const many = Array.from({ length: 30 }, (_, i) => step('own-' + i))
+  send({ op: 'save', items: many })
+  assert.throws(
+    () => send({ op: 'save', items: many.map((n) => ({ ...n, title: 'Other' })) }),
+    (e: Error) => many.every((n) => e.message.includes(n.id + ' «')),
+  )
+})
+
 test('a statement about the product holds for the exact description and survives everything else', () => {
   const { p, b, send, item } = start()
   const at = { branch: b.id, revision: 1 }
@@ -109,6 +168,10 @@ test('a statement about the product holds for the exact description and survives
   )
 
   // Notes for the author are not a new requirement. A new text is.
+  const notes = [{ title: 'Call', text: 'Ask the desk', source: '' }]
+  send({ op: 'patch', item: 'refund', fields: { notes } })
+  assert.equal(state('refund'), 'matches')
+  send({ op: 'patch', item: 'refund', clear: ['notes'] })
   send({ op: 'patch', item: 'refund', fields: { source: 'Letter' } })
   assert.equal(state('refund'), 'matches')
   const { text } = item('refund')
@@ -116,7 +179,7 @@ test('a statement about the product holds for the exact description and survives
   assert.equal(state('refund'), 'changed')
   observe([{ item: 'refund', result: 'differs', note: 'Not built' }], agent, {
     branch: b.id,
-    revision: 3,
+    revision: 5,
   })
   assert.equal(state('refund'), 'differs')
   // Back to the earlier text, its own statement counts again.
@@ -243,6 +306,12 @@ test('the outline of an area shows processes, steps and rules, and loses no item
   assert.deepEqual(new Set(g), seen)
 })
 
+test('the lists of an area page miss no kind of item', () => {
+  const all = kinds.map((kind) => ({ ...step(kind), kind }))
+  assert.deepEqual(new Set(byKind(all)), new Set(all))
+  assert.equal(byKind(all).length, all.length)
+})
+
 test('an agent tries, saves, compares and finds what to compare again over MCP', async (t) => {
   const f = await fixture(false)
   t.after(f.close)
@@ -280,9 +349,10 @@ test('an agent tries, saves, compares and finds what to compare again over MCP',
   const versions = () => f.store.read(id).branches[0].versions.length
   const change = { op: 'save', branch: { id: branch, rev: 1 }, items: [step('call')], note: 'Call' }
 
-  const tried = await call('prepare', { intent: 'one', change, dryRun: true })
+  const tried = await call('try_change', { change })
+  // Nobody saves by mistake with an argument that this version does not know.
+  assert.ok((await raw('prepare', { intent: 'one', change, dryRun: true })).failed)
   assert.equal(versions(), 1)
-  // A trial takes no intent, so the same one can save.
   const saved = await call('prepare', { intent: 'one', change })
   assert.equal(versions(), 2)
   assert.deepEqual(saved.items, tried.items)
@@ -300,7 +370,27 @@ test('an agent tries, saves, compares and finds what to compare again over MCP',
   assert.equal((await call('prepare', { intent: 'two', change: fix })).remarks.resolved, 1)
   assert.deepEqual(await call('prepare', { intent: 'one', change }).then((r) => r.remarks), saved.remarks)
   const branchOnly = { op: 'branch', name: 'No', base: 0 }
-  assert.ok((await raw('prepare', { intent: 'three', change: branchOnly, dryRun: true })).failed)
+  assert.ok((await raw('try_change', { change: branchOnly })).failed)
+  // A trial fails where the save would, also at the size of the project.
+  const next = { ...change, branch: { id: branch, rev: 3 }, items: [step('more')] }
+  const limit = f.store.projectBytes
+  f.store.projectBytes = f.store.bytes(id)
+  for (const [name, args] of [
+    ['try_change', {}],
+    ['prepare', { intent: 'large' }],
+  ] as const)
+    assert.match((await raw(name, { ...args, change: next })).text, /can use up to/)
+  f.store.projectBytes = limit
+
+  // A repeated request is answered about its own revision.
+  const again = await call('prepare', { intent: 'one', change })
+  assert.deepEqual([again.head.rev, again.latest.rev, saved.head.rev], [2, 3, 2])
+  assert.deepEqual(again.items, saved.items)
+  // The version before this one kept only the ID in its receipt.
+  f.store.run("UPDATE receipts SET result=json_object('id',?) WHERE intent='one'", branch)
+  assert.deepEqual(await call('prepare', { intent: 'one', change }), again)
+  const unchanged = { op: 'save', branch: { id: branch, rev: 3 }, items: [], note: 'Nothing' }
+  assert.equal((await call('prepare', { intent: 'same', change: unchanged })).head.rev, 3)
 
   const at = { branch, revision: 3 }
   const observed = await call('prepare', {
@@ -329,11 +419,31 @@ test('an agent tries, saves, compares and finds what to compare again over MCP',
   assert.deepEqual(await ids({ since: 'abc', files: ['src/refund.ts'] }), ['goal', 'refund'])
   assert.deepEqual(await ids({ since: 'abc', files: ['web/form.tsx'] }), ['goal', 'step'])
   assert.ok((await raw('product', { since: 'other', files: ['a'] })).failed)
+  const found = await call('read_spec', { ...at, query: 'refund', kind: 'rule' })
+  const refund = found.items.find((n: { id: string }) => n.id === 'refund')
+  assert.deepEqual(
+    [refund.source, refund.product.state],
+    [studio().find((n) => n.id === 'refund')!.source, 'matches'],
+  )
   assert.ok((await raw('product', { since: 'abc' })).failed)
   assert.equal((await ids({ state: 'unchecked', limit: 60 })).length, studio().length - 2)
   assert.equal((await call('read_spec', { ...at, item: 'step' })).product.note, 'Asks twice')
   assert.equal((await call('read_spec', { ...at, item: 'client' })).product.state, 'unchecked')
   const { storage } = await call('review', at)
+  // A changed description needs a comparison, whatever files changed.
+  const edit = {
+    op: 'patch',
+    branch: { id: branch, rev: 3 },
+    item: 'refund',
+    fields: { text: 'New' },
+    note: 'N',
+  }
+  await call('prepare', { intent: 'five', change: edit })
+  const elsewhere = { op: 'observe', at: { branch, revision: 4 }, version: 'def' }
+  const client = [{ item: 'client', result: 'matches', places: ['a'] }]
+  await call('prepare', { intent: 'six', change: { ...elsewhere, items: client } })
+  assert.deepEqual(await ids({ since: 'abc', files: ['other'] }), ['goal', 'refund'])
+  assert.equal((await call('product', { since: 'abc', files: ['other'] })).otherVersions, 1)
   assert.ok(storage.used > 0 && storage.used + storage.left === storage.limit)
   assert.equal((await call('requirements', { kind: 'process' })).kinds.length, 1)
 })

@@ -16,7 +16,6 @@ import {
   apply,
   find,
   head,
-  outcome,
 } from './workflow.ts'
 import type { WebAuthnCredential } from '@simplewebauthn/server'
 
@@ -61,6 +60,7 @@ export class Store {
   db: DatabaseSync
   file: string
   memoryKey?: Buffer
+  projectBytes = maxProjectBytes
   constructor(file: string) {
     this.file = file
     if (file === ':memory:') this.memoryKey = randomBytes(32)
@@ -232,10 +232,14 @@ export class Store {
     ensure(row, 'Project not found', 404)
     return unpack(JSON.parse(row.body))
   }
+  // A project that is too large is refused here, before anything is stored.
+  private body(p: Project) {
+    return serialize(pack(p), this.projectBytes, 'A project with its history can use up to 256 MiB')
+  }
   save(p: Project) {
     this.active(p.id)
     ensure(!this.get('SELECT project FROM tombstones WHERE project=?', p.id), 'Project deleted', 410)
-    const body = serialize(pack(p), maxProjectBytes, 'A project with its history can use up to 256 MiB')
+    const body = this.body(p)
     this.run(
       'INSERT INTO projects VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body',
       p.id,
@@ -285,14 +289,14 @@ export class Store {
     )
     return result
   }
-  // Applies a change to a copy that is never saved.
+  // Applies a change to a copy that is never saved. It fails where a save would.
   rehearse(pid: string, a: Agent, cmd: Extract<Action, { op: 'save' | 'patch' }>) {
     this.active(pid)
     ensure(a.role !== 'viewer', 'Read only', 403)
     const p = this.read(pid)
     const b = find(p.branches, apply(p, cmd, a))
-    const before = b.versions[cmd.branch.rev - 1].graph
-    return { before, after: head(b).graph, items: outcome(before, head(b).graph) }
+    this.body(p)
+    return { before: b.versions[cmd.branch.rev - 1].graph, after: head(b).graph }
   }
   bytes(pid: string) {
     return this.get<{ size: number }>(
@@ -354,9 +358,9 @@ export class Store {
             })
         }
         this.save(p)
-        if (cmd.op !== 'save' && cmd.op !== 'patch') return { id }
-        const b = find(p.branches, id)
-        return { id, items: outcome(b.versions[cmd.branch.rev - 1].graph, head(b).graph) }
+        // A repeated request names the revision that it made, not the latest one.
+        const b = p.branches.find((b) => b.id === id)
+        return b ? { id, rev: b.versions.length } : { id }
       }),
     )
   }

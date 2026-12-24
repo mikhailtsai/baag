@@ -31,7 +31,7 @@ import { kinds, type Graph, type Item, type Kind, type Relation } from '../src/g
 import { relations } from './terms.ts'
 import { Rows, Tag, Icons } from './ui.tsx'
 import { RichText } from './text.tsx'
-import { areaOutline, type RuleView } from '../src/outline.ts'
+import { areaOutline, byKind, type RuleView } from '../src/outline.ts'
 import { ProductNote, type States } from './product.tsx'
 import './library.css'
 import { lookup } from '../src/search.ts'
@@ -355,22 +355,8 @@ function Connections({
     groups.get(title)!.push(node)
   }
   if (n.kind === 'domain' && members) {
-    for (const kind of [
-      'process',
-      'screen',
-      'rule',
-      'constraint',
-      'exchange',
-      'decision',
-      'object',
-      'term',
-      'example',
-      'goal',
-      'step',
-    ] as Kind[]) {
-      for (const member of outlined ? view.rest : members)
-        if (member.kind === kind) add(categories[kind], member)
-    }
+    for (const member of byKind(outlined ? view.rest : members))
+      if (member !== n) add(categories[member.kind], member)
   }
   for (const l of n.links.toSorted(
     (a, b) => Number(b.type === 'contains') - Number(a.type === 'contains'),

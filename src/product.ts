@@ -9,7 +9,7 @@ export type ProductState = Omit<Observation, 'item' | 'at' | 'result'> & {
   state: 'matches' | 'differs' | 'changed'
 }
 // Notes for the author do not change what the product must do.
-function meaning({ accepted: _, source: __, context: ___, ...rest }: Item) {
+function meaning({ accepted: _, source: __, context: ___, notes: ____, ...rest }: Item) {
   return rest
 }
 export const sameMeaning = (a?: Item, b?: Item) => !!a && !!b && equal(meaning(a), meaning(b))

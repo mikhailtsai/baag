@@ -423,6 +423,29 @@ function edited(source: Item, { fields, clear, link, unlink }: Edit): Item {
   }
   return { ...item, links }
 }
+type Save = Extract<Action, { op: 'save' }>
+const asSave = ({ op: _, branch, note, ...edit }: Extract<Action, { op: 'patch' }>): Save => ({
+  op: 'save',
+  branch,
+  items: [],
+  remove: [],
+  edits: [edit],
+  note,
+})
+// The items after a save. Without the history, so a repeated request can be
+// answered from the revision it started from.
+export function saved(before: Graph, cmd: Extract<Action, { op: 'save' | 'patch' }>): Graph {
+  const { items, remove, edits } = cmd.op === 'patch' ? asSave(cmd) : cmd
+  const nodes = new Map(before.map((n) => [n.id, n]))
+  for (const k of remove) ensure(nodes.delete(k), 'Cannot find the item to delete')
+  for (const item of items) nodes.set(item.id, item)
+  for (const edit of edits ?? []) {
+    const item = nodes.get(edit.item)
+    ensure(item, 'Cannot find the item to edit: ' + edit.item, 404)
+    nodes.set(edit.item, edited(item, edit))
+  }
+  return graphSchema.parse([...nodes.values()])
+}
 // What a save did to the items, by ID. Items sent without a difference are left out.
 export function outcome(before: Graph, after: Graph) {
   const changes = diff(before, after)
@@ -712,8 +735,7 @@ export function apply(p: Project, x: Action, a: Agent): string {
       b.base,
     )
   } else if (x.op === 'patch') {
-    const { op: _, branch, note, ...edit } = x
-    return apply(p, { op: 'save', branch, items: [], remove: [], edits: [edit], note }, a)
+    return apply(p, asSave(x), a)
   } else if (x.op === 'save') {
     const edits = x.edits ?? []
     const ids = [...x.items.map((n) => n.id), ...x.remove, ...edits.map((e) => e.item)]
@@ -732,16 +754,11 @@ export function apply(p: Project, x: Action, a: Agent): string {
       ensure(
         !taken.length,
         'Nothing was saved. These IDs already belong to other items: ' +
-          taken
-            .slice(0, 20)
-            .map((n) => n.id + ' «' + n.title + '»')
-            .join(', ') +
-          (taken.length > 20 ? ' and ' + (taken.length - 20) + ' more' : '') +
+          taken.map((n) => n.id + ' «' + n.title + '»').join(', ') +
           '. Give a new item an unused ID. To replace an item on purpose, read it and list its ID in replace. To change some fields, use patch.',
         409,
       )
     }
-    for (const k of x.remove) ensure(nodes.delete(k), 'Cannot find the item to delete')
     // An item keeps its type for the whole branch, also after it was removed.
     // Usually the last version has it. Otherwise look through the earlier ones.
     const kinds = new Map(prev.graph.map((n) => [n.id, n.kind]))
@@ -749,22 +766,17 @@ export function apply(p: Project, x: Action, a: Agent): string {
     if (missing.size)
       for (const { graph } of b.versions)
         for (const n of graph) if (missing.has(n.id) && !kinds.has(n.id)) kinds.set(n.id, n.kind)
-    for (const item of x.items) {
+    for (const item of x.items)
       ensure((kinds.get(item.id) ?? item.kind) === item.kind, 'Item type cannot be changed')
-      nodes.set(item.id, item)
-    }
-    for (const edit of edits) {
-      const item = nodes.get(edit.item)
-      ensure(item, 'Cannot find the item to edit: ' + edit.item, 404)
-      nodes.set(edit.item, edited(item, edit))
-    }
-    const graph = graphSchema.parse([...nodes.values()])
+    const graph = saved(prev.graph, x)
     if (equal(graph, prev.graph)) return b.id
+    // An answer belongs to the item it was given for. It holds until this changes.
+    const touched = new Set(diff(prev.graph, graph).map((c) => c.id))
     v = revision(
       graph,
       x.note,
       prev.questions.map((q) => {
-        if (!q.answer || !ids.includes(q.item)) return q
+        if (!q.answer || !touched.has(q.item)) return q
         const { answer, answeredBy, ...rest } = q
         return rest
       }),
