@@ -138,6 +138,8 @@ export const preparation = z.union([
       branch: reference,
       items: z.array(nodeSchema),
       remove: z.array(id),
+      // Items of this save that an agent replaces on purpose.
+      replace: z.array(id).optional(),
       note: title,
     })
     .strict(),
@@ -329,6 +331,12 @@ export function personal(a: Agent) {
     'The owner must take this action personally on the website',
     403,
   )
+}
+// What a save did to the items, by ID. Items sent without a difference are left out.
+export function outcome(before: Graph, after: Graph) {
+  const changes = diff(before, after)
+  const ids = (kind: string) => changes.flatMap((c) => (c.kind === kind ? [c.id] : []))
+  return { created: ids('Added'), changed: ids('Changed'), removed: ids('Removed') }
 }
 export function apply(p: Project, x: Action, a: Agent): string {
   ensure(a.role !== 'viewer', 'Read only', 403)
@@ -591,11 +599,37 @@ export function apply(p: Project, x: Action, a: Agent): string {
   } else if (x.op === 'patch') {
     const item = { ...find(prev.graph, x.item), ...x.fields }
     for (const field of x.clear ?? []) delete item[field]
-    return apply(p, { op: 'save', branch: x.branch, items: [item], remove: [], note: x.note }, a)
+    return apply(
+      p,
+      { op: 'save', branch: x.branch, items: [item], remove: [], replace: [item.id], note: x.note },
+      a,
+    )
   } else if (x.op === 'save') {
     const ids = [...x.items.map((n) => n.id), ...x.remove]
     ensure(new Set(ids).size === ids.length, 'Duplicate change to one item')
     const nodes = new Map(prev.graph.map((n) => [n.id, n]))
+    const replace = new Set(x.replace)
+    for (const k of replace)
+      ensure(nodes.has(k) && x.items.some((n) => n.id === k), 'Nothing to replace with the ID ' + k)
+    // An agent chooses its own IDs and can take one that is already in use. The
+    // studio gives new items a unique ID, and a person opens the item to edit it.
+    if (a.channel === 'mcp') {
+      const taken = x.items.flatMap((n) => {
+        const old = nodes.get(n.id)
+        return old && !replace.has(n.id) && !equal(old, n) ? [old] : []
+      })
+      ensure(
+        !taken.length,
+        'Nothing was saved. These IDs already belong to other items: ' +
+          taken
+            .slice(0, 20)
+            .map((n) => n.id + ' «' + n.title + '»')
+            .join(', ') +
+          (taken.length > 20 ? ' and ' + (taken.length - 20) + ' more' : '') +
+          '. Give a new item an unused ID. To replace an item on purpose, read it and list its ID in replace. To change some fields, use patch.',
+        409,
+      )
+    }
     for (const k of x.remove) ensure(nodes.delete(k), 'Cannot find the item to delete')
     // An item keeps its type for the whole branch, also after it was removed.
     // Usually the last version has it. Otherwise look through the earlier ones.

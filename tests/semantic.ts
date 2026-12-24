@@ -206,6 +206,7 @@ export async function semanticReview(browser: Browser) {
           text: n.id === 's' ? body : 'Показать +1 за первый успех. При повторе счёт не меняется.',
         })),
       remove: [],
+      replace: ['s', 'screen'],
     })
     const pendingReturn = (await call('versions')).returnedCandidates[0]
     assert.deepEqual(pendingReturn.refs, [head])

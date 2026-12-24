@@ -59,6 +59,28 @@ bearer_token_env_var = "BAAG_MCP_TOKEN"
 }
 ```
 
+## Add or replace whole items
+
+`save` adds items. If an ID already belongs to another item, BAAG saves nothing and names that item. To replace it on purpose, read it first and list its ID in `replace`. An item sent without a difference needs no permission.
+
+```json
+{
+  "intent": "example-save-001",
+  "change": {
+    "op": "save",
+    "branch": { "id": "branch_id", "rev": 2 },
+    "items": [
+      { "id": "W6", "kind": "process", "title": "Prepare a change", "text": "An agent prepares a branch.", "links": [{ "type": "contains", "to": "S6" }] }
+    ],
+    "replace": ["W6"],
+    "remove": [],
+    "note": "Rewrite the process"
+  }
+}
+```
+
+The answer to `save` and `patch` lists the IDs in `items` as `created`, `changed` and `removed`.
+
 A gap that is right as it is gets `accepted` with the author's reason. An agent never invents a business answer to close a gap.
 
 ## Before the owner decides
@@ -73,4 +95,4 @@ Call `versions` again. If `delivery.automatic` is on, tell the owner that approv
 | 401, or a request to sign in with OAuth | The Bearer header, the variable, the token's end date and whether it was revoked |
 | 403 | The host, the user and the role. After a change of role create a new token |
 | No `prepare` | The token is read only |
-| 409 | The branch changed. Read the latest version and compare |
+| 409 | Read the message. Either the branch changed, so read the latest version and compare, or an ID already belongs to another item |

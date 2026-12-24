@@ -7,7 +7,17 @@ import { lstatSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { ensure, uid, equal } from './graph.ts'
 import { maxProjectBytes } from './limits.ts'
-import { type Action, type Advice, type Role, type Project, type Agent, apply } from './workflow.ts'
+import {
+  type Action,
+  type Advice,
+  type Role,
+  type Project,
+  type Agent,
+  apply,
+  find,
+  head,
+  outcome,
+} from './workflow.ts'
 import type { WebAuthnCredential } from '@simplewebauthn/server'
 
 export const secret = () => randomBytes(32).toString('base64url')
@@ -329,7 +339,9 @@ export class Store {
             })
         }
         this.save(p)
-        return { id }
+        if (cmd.op !== 'save' && cmd.op !== 'patch') return { id }
+        const b = find(p.branches, id)
+        return { id, items: outcome(b.versions[cmd.branch.rev - 1].graph, head(b).graph) }
       }),
     )
   }

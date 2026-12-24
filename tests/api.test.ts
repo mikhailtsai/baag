@@ -10,7 +10,7 @@ import { fixture } from './fixture.ts'
 import { studio } from '../src/studio.ts'
 import { uid } from '../src/graph.ts'
 import { purge, recoveryWindow } from '../src/lifecycle.ts'
-import { ref } from '../src/workflow.ts'
+import { head, ref } from '../src/workflow.ts'
 
 function browser(origin: string) {
   let cookie = ''
@@ -453,6 +453,79 @@ test('first draft via MCP, exact patch, conflicting role, link, review and repai
   assert.equal((await call('review', { candidate: blocked.id })).status, 'Out of date')
   assert.deepEqual((await call('read_spec', { candidate: ok.id, item: 'RL1' })).item, item)
   assert.equal(f.store.read(id).releases.length, 0)
+})
+test('an agent cannot replace an item without naming it, and learns what a save did', async (t) => {
+  const f = await fixture()
+  t.after(f.close)
+  const { owner, url, branch } = await setup(f)
+  const { token } = await owner(url + 'connect', { op: 'key', scope: 'write', label: 'Agent' })
+  const c = new Client({ name: 'MCP-test', version: '1' })
+  t.after(() => c.close())
+  await c.connect(
+    new StreamableHTTPClientTransport(new URL(f.origin + '/mcp'), {
+      requestInit: { headers: { authorization: 'Bearer ' + token } },
+    }),
+  )
+  const project = url.split('/')[1]
+  const latest = () => f.store.read(project).branches.find((b) => b.id === branch.id)!
+  const send = async (args: unknown) => {
+    const r = await c.callTool({ name: 'prepare', arguments: args as Record<string, unknown> })
+    const { text } = (r.content as { text: string }[])[0]
+    return r.isError ? { error: text } : JSON.parse(text)
+  }
+  const request = (change: Record<string, unknown>) => ({
+    intent: uid(),
+    change: { op: 'save', branch: ref(latest()), remove: [], note: 'Terms', ...change },
+  })
+  const term = (id: string, text: string) => ({ id, kind: 'term', title: 'Term ' + id, text, links: [] })
+
+  const first = request({ items: [term('t1', 'One'), term('t2', 'Two')] })
+  const created = await send(first)
+  assert.deepEqual(created.items, { created: ['t1', 't2'], changed: [], removed: [] })
+  assert.deepEqual((await send(first)).items, created.items)
+
+  // Nothing of a refused save is kept, not even its new items.
+  const before = latest()
+  const { error } = await send(request({ items: [term('t3', 'Three'), term('t1', 'Another')] }))
+  assert.match(error, /Nothing was saved.*t1 «Term t1»/)
+  assert.doesNotMatch(error, /t3/)
+  assert.deepEqual(latest(), before)
+
+  // Only an existing item of the same save can be listed.
+  for (const replace of [['t3'], ['t2'], ['t1', 'unknown']])
+    assert.match(
+      (await send(request({ items: [term('t3', 'Three'), term('t1', 'Another')], replace }))).error,
+      /Nothing to replace with the ID/,
+    )
+  assert.deepEqual(latest(), before)
+
+  // An unchanged item needs no permission and is not reported.
+  const mixed = await send(
+    request({
+      items: [term('t1', 'Another'), term('t2', 'Two'), term('t3', 'Three')],
+      replace: ['t1'],
+    }),
+  )
+  assert.deepEqual(mixed.items, { created: ['t3'], changed: ['t1'], removed: [] })
+  const removed = await send(request({ items: [], remove: ['t2'] }))
+  assert.deepEqual(removed.items, { created: [], changed: [], removed: ['t2'] })
+  const patched = await send({
+    intent: uid(),
+    change: {
+      op: 'patch',
+      branch: ref(latest()),
+      item: 't1',
+      fields: { text: 'Patched' },
+      note: 'Text',
+    },
+  })
+  assert.deepEqual(patched.items, { created: [], changed: ['t1'], removed: [] })
+
+  // A person opens the item before editing it, so the studio needs no list.
+  const edited = { ...head(latest()).graph.find((n) => n.id === 't1')!, text: 'By hand' }
+  const cmd = { op: 'save', branch: ref(latest()), items: [edited], remove: [], note: 'Text' }
+  await owner(url + 'change', { intent: uid(), cmd })
+  assert.equal(head(latest()).graph.find((n) => n.id === 't1')!.text, 'By hand')
 })
 test('only owner can probe, manage access and cap connections. MCP comparison stays local', async (t) => {
   const f = await fixture()
