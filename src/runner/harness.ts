@@ -310,14 +310,15 @@ export async function examine(harness: Harness, version: string, limited: boolea
     cleanup: 'failed',
     resources: limited ? 'verified' : 'unknown',
   }
-  const image =
-    harness === 'browser'
-      ? version
-      : harness !== 'agent' && harness !== 'checker' && process.env.BAAG_REPOSITORY
-        ? readRepository().source.adapter
-        : undefined
+  let image: string | undefined
   try {
     try {
+      image =
+        harness === 'browser'
+          ? version
+          : harness !== 'agent' && harness !== 'checker' && process.env.BAAG_REPOSITORY
+            ? readRepository().source.adapter
+            : undefined
       const found = await identify(harness, cwd, container, (pid) => groups.push(pid))
       report.tools = 'verified'
       report.compatibility = found === version ? 'verified' : 'failed'
