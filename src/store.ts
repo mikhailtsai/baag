@@ -16,7 +16,9 @@ import {
   apply,
   find,
   head,
+  snapshot,
 } from './workflow.ts'
+import { productStates, productTotals } from './product.ts'
 import type { WebAuthnCredential } from '@simplewebauthn/server'
 
 export const secret = () => randomBytes(32).toString('base64url')
@@ -296,7 +298,7 @@ export class Store {
     const p = this.read(pid)
     const b = find(p.branches, apply(p, cmd, a))
     this.body(p)
-    return { before: b.versions[cmd.branch.rev - 1].graph, after: head(b).graph }
+    return { before: b.versions[cmd.branch.rev - 1], after: head(b) }
   }
   bytes(pid: string) {
     return this.get<{ size: number }>(
@@ -358,6 +360,11 @@ export class Store {
             })
         }
         this.save(p)
+        // Later statements must not change the answer to a repeated request.
+        if (cmd.op === 'observe') {
+          const graph = snapshot(p, cmd.at)
+          return { id, product: productTotals(graph, productStates(p, graph)) }
+        }
         // A repeated request names the revision that it made, not the latest one.
         const b = p.branches.find((b) => b.id === id)
         return b ? { id, rev: b.versions.length } : { id }

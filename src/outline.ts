@@ -4,6 +4,31 @@ export type RuleView = { rule: Item; examples: Graph }
 export type StepView = { step: Item; actors: Graph; rules: RuleView[]; examples: Graph }
 export type ProcessView = { process: Item; steps: StepView[]; rules: RuleView[]; examples: Graph }
 
+// Steps as they happen. The order of the links only decides between branches
+// and where a loop starts.
+export function inOrder(steps: Graph) {
+  const own = new Set(steps.map((s) => s.id))
+  const waiting = new Map(steps.map((s) => [s.id, new Set<string>()]))
+  for (const s of steps)
+    for (const to of targetsOf(s, 'next')) if (own.has(to) && to !== s.id) waiting.get(to)!.add(s.id)
+  const reached = new Set<string>()
+  const left = new Set(steps)
+  const ordered: Graph = []
+  while (left.size) {
+    const open = [...left]
+    // Usually everything before a step is done. In a loop something never is.
+    const next =
+      open.find((s) => !waiting.get(s.id)!.size) ?? open.find((s) => reached.has(s.id)) ?? open[0]
+    left.delete(next)
+    ordered.push(next)
+    for (const to of targetsOf(next, 'next')) {
+      waiting.get(to)?.delete(next.id)
+      reached.add(to)
+    }
+  }
+  return ordered
+}
+
 // An area as people read it: processes, their steps, the rules of each step and
 // the examples of each rule. rest holds the members that have no place there.
 export function areaOutline(graph: Graph, members: Graph) {
@@ -32,7 +57,7 @@ export function areaOutline(graph: Graph, members: Graph) {
       show([process])
       return {
         process,
-        steps: show(linked(process, 'contains', ['step'])).map((step) => ({
+        steps: show(inOrder(linked(process, 'contains', ['step']))).map((step) => ({
           step,
           actors: acting.get(step.id) ?? [],
           rules: applied(step),

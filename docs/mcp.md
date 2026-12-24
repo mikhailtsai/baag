@@ -82,7 +82,7 @@ bearer_token_env_var = "BAAG_MCP_TOKEN"
 }
 ```
 
-The answer to `save` and `patch` lists the IDs in `items` as `created`, `changed` and `removed`. Its `remarks` hold what this change added to the list of missing things, also on items it did not touch. A repeated request gets the answer about the revision it made: `head` names it, and `latest` appears if the branch went on.
+The answer to `save` and `patch` lists the IDs in `items` as `created`, `changed` and `removed`. Its `remarks` hold what this change added to the list of missing things, also on items it did not touch, and the owner’s questions that it opened again. The first 50 are in `new.items` with their fix. `new.more` lists the others by message with the IDs of their items. A repeated request gets the answer about the revision it made: `head` names it, and `latest` appears if the branch went on.
 
 To see the answer before saving, send the same `change` to `try_change`, without an `intent`. It refuses what `prepare` would refuse and stores nothing.
 
@@ -129,7 +129,7 @@ BAAG does not read your code. An agent that does can record what it found. It ne
 
 `version` is any text, best the full commit. A place is a file, with or without a line, or a folder. `unknown` withdraws an earlier result. `read_spec` shows the result with each item.
 
-After the code changed, call `product` to see the `versions` that were compared. Take the files changed since one of them, for example with `git diff --name-only 3f9c2ab`, and pass both as `since` and `files`. You get the items to compare again. Items without a place and items whose description changed are always among them. `otherVersions` counts the items that were compared with another version: ask for each of `versions` with its own files.
+After the code changed, call `product` to see the `versions` that were compared. Take the files changed since one of them, for example with `git diff --name-only 3f9c2ab`, and pass both as `since` and `files`. You get the items to compare again. Items without a place and items whose description changed are always among them. `otherVersions` counts the items that were compared with another version: ask for each of `versions` with its own files. If the answer has `next`, pass it with the same `files` for the following page. You can record results between two pages.
 
 A difference stays visible to the owner until a new result replaces it. It does not block a release. The owner decides whether the description or the product is right.
 

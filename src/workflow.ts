@@ -742,23 +742,33 @@ export function apply(p: Project, x: Action, a: Agent): string {
     ensure(new Set(ids).size === ids.length, 'Duplicate change to one item')
     const nodes = new Map(prev.graph.map((n) => [n.id, n]))
     const replace = new Set(x.replace)
-    for (const k of replace)
-      ensure(nodes.has(k) && x.items.some((n) => n.id === k), 'Nothing to replace with the ID ' + k)
+    const sent = new Set(x.items.map((n) => n.id))
+    const absent = [...replace].filter((k) => !nodes.has(k) || !sent.has(k))
     // An agent chooses its own IDs and can take one that is already in use. The
     // studio gives new items a unique ID, and a person opens the item to edit it.
-    if (a.channel === 'mcp') {
-      const taken = x.items.flatMap((n) => {
-        const old = nodes.get(n.id)
-        return old && !replace.has(n.id) && !equal(old, n) ? [old] : []
-      })
-      ensure(
-        !taken.length,
-        'Nothing was saved. These IDs already belong to other items: ' +
-          taken.map((n) => n.id + ' «' + n.title + '»').join(', ') +
-          '. Give a new item an unused ID. To replace an item on purpose, read it and list its ID in replace. To change some fields, use patch.',
-        409,
-      )
-    }
+    const taken =
+      a.channel !== 'mcp'
+        ? []
+        : x.items.flatMap((n) => {
+            const old = nodes.get(n.id)
+            return old && !replace.has(n.id) && !equal(old, n) ? [old] : []
+          })
+    // One refusal names everything in the way, so one correction is enough.
+    ensure(
+      !absent.length && !taken.length,
+      'Nothing was saved.' +
+        (taken.length
+          ? ' These IDs already belong to other items: ' +
+            taken.map((n) => n.id + ' «' + n.title + '»').join(', ') +
+            '. Give a new item an unused ID. To replace an item on purpose, read it and list its ID in replace. To change some fields, use patch.'
+          : '') +
+        (absent.length
+          ? ' Nothing to replace with these IDs: ' +
+            absent.join(', ') +
+            '. replace names items that exist in the branch and are sent whole in items.'
+          : ''),
+      taken.length ? 409 : 400,
+    )
     // An item keeps its type for the whole branch, also after it was removed.
     // Usually the last version has it. Otherwise look through the earlier ones.
     const kinds = new Map(prev.graph.map((n) => [n.id, n.kind]))

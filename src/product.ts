@@ -45,14 +45,12 @@ export function productStates(p: Project, graph: Graph): Map<string, ProductStat
   }
   return states
 }
+// A planned item is not in the product yet, so nobody has to compare it.
+export const productState = (states: Map<string, ProductState>, n: Item) =>
+  states.get(n.id) ?? { state: n.later ? ('planned' as const) : ('unchecked' as const) }
 export function productTotals(graph: Graph, states: Map<string, ProductState>) {
-  const totals = { matches: 0, differs: 0, changed: 0, unchecked: 0 }
-  for (const n of graph) {
-    const found = states.get(n.id)
-    if (found) totals[found.state]++
-    // Planned items are not in the product yet.
-    else if (!n.later) totals.unchecked++
-  }
+  const totals = { matches: 0, differs: 0, changed: 0, unchecked: 0, planned: 0 }
+  for (const n of graph) totals[productState(states, n).state]++
   return totals
 }
 
@@ -64,8 +62,24 @@ const path = (s: string) =>
     .replace(/\/+$/, '')
 // A place is a file, with or without a line, or a folder. Without a place
 // nobody can tell, so every change of the product asks for a new comparison.
-export function touched(state: Pick<ProductState, 'places'>, files: string[]) {
-  if (!state.places?.length) return true
-  const places = state.places.map(path)
-  return files.map(path).some((f) => places.some((p) => f === p || f.startsWith(p + '/')))
+// The files are sorted once, because a project can have many statements.
+export function touching(files: string[]) {
+  const sorted = [...new Set(files.map(path))].sort()
+  // The first file that is not before the text. A folder is followed by its files.
+  const from = (text: string) => {
+    let low = 0
+    let high = sorted.length
+    while (low < high) {
+      const middle = (low + high) >> 1
+      if (sorted[middle] < text) low = middle + 1
+      else high = middle
+    }
+    return sorted[low]
+  }
+  return ({ places }: Pick<ProductState, 'places'>) =>
+    !places?.length ||
+    places.map(path).some(
+      // The root of the product holds every file.
+      (p) => !p || p === '.' || from(p) === p || from(p + '/')?.startsWith(p + '/'),
+    )
 }

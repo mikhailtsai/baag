@@ -505,7 +505,7 @@ test('an agent cannot replace an item without naming it, and learns what a save 
   for (const replace of [['t3'], ['t2'], ['t1', 'unknown']])
     assert.match(
       (await send(request({ items: [term('t3', 'Three'), term('t1', 'Another')], replace }))).error,
-      /Nothing to replace with the ID/,
+      /Nothing to replace with these IDs: t3/,
     )
   assert.deepEqual(latest(), before)
 

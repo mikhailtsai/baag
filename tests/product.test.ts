@@ -3,12 +3,12 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { feedback } from '../src/feedback.ts'
+import { feedback as compare } from '../src/feedback.ts'
 import { checks, gaps, openGaps } from '../src/gaps.ts'
 import { graphSchema, kinds, uid, validate, type Graph, type Item } from '../src/graph.ts'
 import { maxProjectMiB } from '../src/limits.ts'
-import { areaOutline, byKind } from '../src/outline.ts'
-import { productStates, productTotals, touched } from '../src/product.ts'
+import { areaOutline, byKind, inOrder } from '../src/outline.ts'
+import { productStates, productTotals, touching } from '../src/product.ts'
 import { explainedMessages, requirements } from '../src/requirements.ts'
 import { checkSources, presentationSchema } from '../src/presentation.ts'
 import { pack, unpack } from '../src/snapshots.ts'
@@ -27,6 +27,8 @@ const step = (id: string): Item => ({
   context: '',
   source: '',
 })
+const state = (graph: Graph) => ({ graph, questions: [] })
+const feedback = (before: Graph, after: Graph) => compare(state(before), state(after))
 const start = () => {
   const p = initialize('Test', studio(), owner, 'en')
   const b = p.branches[0]
@@ -148,6 +150,18 @@ test('a refusal names every item that is in the way', () => {
     () => send({ op: 'save', items: many.map((n) => ({ ...n, title: 'Other' })) }),
     (e: Error) => many.every((n) => e.message.includes(n.id + ' «')),
   )
+  // Also next to a wrong replacement.
+  assert.throws(
+    () =>
+      send({
+        op: 'save',
+        items: many.map((n) => ({ ...n, title: 'Other' })),
+        replace: ['none', 'own-1', 'nobody'],
+      }),
+    (e: Error) =>
+      many.every((n) => e.message.includes(n.id + ' «') === (n.id !== 'own-1')) &&
+      /none, nobody/.test(e.message),
+  )
 })
 
 test('a statement about the product holds for the exact description and survives everything else', () => {
@@ -220,11 +234,24 @@ test('a statement about the product holds for the exact description and survives
 })
 
 test('changed files select files, lines and folders, never a similar name', () => {
-  const at = (...places: string[]) => touched({ places }, ['src/orders/limits.ts', './web/form.tsx'])
+  const touched = touching(['src/orders/limits.ts', './web/form.tsx', 'src/orders-old/a.ts'])
+  const at = (...places: string[]) => touched({ places })
   assert.ok(at('src/orders/limits.ts:12-20'))
-  assert.ok(at('src/orders/') && at('src') && at('web/form.tsx'))
-  assert.ok(!at('src/order') && !at('src/orders/limits') && !at('form.tsx'))
-  assert.ok(touched({}, ['any']))
+  assert.ok(at('src/orders/') && at('src') && at('web/form.tsx') && at('.') && at('./'))
+  assert.ok(!at('src/order') && !at('src/orders/limits') && !at('form.tsx') && !at('zzz') && !at('a'))
+  assert.ok(at('zzz', 'web'))
+  assert.ok(touched({}))
+  assert.ok(!touching([])({ places: ['src'] }))
+})
+
+test('many statements and many changed files are compared quickly', () => {
+  const files = Array.from({ length: 10000 }, (_, i) => `src/part${i % 100}/file${i}.ts`)
+  const places = Array.from({ length: 50 }, (_, i) => `lib/none${i}.ts:${i + 1}`)
+  const start = performance.now()
+  const touched = touching(files)
+  for (let i = 0; i < 2000; i++) assert.ok(!touched({ places }))
+  // The first version needed about 25 seconds for this.
+  assert.ok(performance.now() - start < 3000)
 })
 
 test('every message of the blocking checks is explained in the requirements', () => {
@@ -272,6 +299,10 @@ test('a time from the table of a linked rule is not a gap', () => {
   assert.equal(odd([rule('refund', 24, text), courier])[0].detail, '2 hours')
   assert.deepEqual(odd([rule('refund', 24, text, [{ type: 'ref', to: 'courier' }]), courier]), [])
   assert.deepEqual(odd([rule('refund', 24, text + ' [Courier](#item=courier)'), courier]), [])
+  // A table of another unit says nothing about time.
+  const weight = { ...rule('weight', 2, 'Weight'), table: { ...courier.table!, unit: 'kg' } }
+  const zero = 'Refund 0 hours before.'
+  assert.equal(odd([rule('refund', 24, zero, [{ type: 'ref', to: 'weight' }]), weight]).length, 1)
   assert.equal(
     odd([rule('refund', 24, 'After 3 hours', [{ type: 'ref', to: 'courier' }]), courier]).length,
     1,
@@ -304,6 +335,68 @@ test('the outline of an area shows processes, steps and rules, and loses no item
     ...rest,
   ])
   assert.deepEqual(new Set(g), seen)
+})
+
+test('steps are listed as they happen, whatever the order of the links', () => {
+  const flow = (next: Record<string, string[]>) =>
+    inOrder(
+      Object.entries(next).map(([id, to]) => ({
+        ...step(id),
+        links: to.map((to) => ({ type: 'next' as const, to })),
+      })),
+    )
+      .map((s) => s.id)
+      .join(' ')
+  assert.equal(flow({ step: ['middle'], end: [], middle: ['end'] }), 'step middle end')
+  assert.equal(flow({ d: [], c: ['d'], b: ['d'], a: ['b', 'c'] }), 'a c b d')
+  // A loop with an entry, a loop without one, and links that leave the process.
+  assert.equal(flow({ d: [], c: ['d', 'b'], b: ['c'], a: ['b'] }), 'a b c d')
+  assert.equal(flow({ a: ['b'], b: ['a', 'other'] }), 'a b')
+  const g = studio().map((n) =>
+    n.id === 'process'
+      ? {
+          ...n,
+          links: [...['end', 'middle'].map((to) => ({ type: 'contains' as const, to })), ...n.links],
+        }
+      : n.id === 'step'
+        ? { ...n, links: [...n.links, { type: 'next' as const, to: 'middle' }] }
+        : n,
+  )
+  g.push(step('end'), { ...step('middle'), links: [{ type: 'next', to: 'end' }] })
+  assert.deepEqual(
+    areaOutline(g, g).processes[0].steps.map((s) => s.step.id),
+    ['step', 'middle', 'end'],
+  )
+})
+
+test('a large change names every remark that it added', () => {
+  const terms = Array.from({ length: 60 }, (_, i) => ({
+    ...step('t' + i),
+    kind: 'term' as const,
+    text: '',
+  }))
+  const added = feedback(studio(), [...studio(), ...terms]).new
+  assert.equal(added.total, 60)
+  const named = [...added.items.map((t) => t.id), ...added.more!.flatMap((m) => m.items)]
+  assert.deepEqual(new Set(named), new Set(terms.map((t) => t.id)))
+  assert.ok(added.more!.every((m) => m.blocks && m.message === 'Description required'))
+})
+
+test('requirements for goals and examples say what the checks do', () => {
+  const change = (id: string, fields: Partial<Item>) =>
+    studio().map((n) => (n.id === id ? { ...n, ...fields } : n))
+  const goal = studio().find((n) => n.id === 'goal')!
+  const message = 'Link the goal to a process or constraint'
+  const missing = (type: 'ref' | 'uses') =>
+    validate(change('goal', { links: goal.links.map((l) => ({ ...l, type })) })).some(
+      (i) => i.message === message,
+    )
+  // A related link never satisfies a required one.
+  assert.deepEqual([missing('ref'), missing('uses')], [true, false])
+  const loose = (fields: Partial<Item>) =>
+    gaps(change('late', { sample: undefined, ...fields })).some((g) => g.check === 'loose')
+  const choices = ['a', 'b'].map((label) => ({ label, outcome: 'Result', source: 'refund' }))
+  assert.deepEqual([loose({}), loose({ choices })], [true, false])
 })
 
 test('the lists of an area page miss no kind of item', () => {
@@ -411,6 +504,7 @@ test('an agent tries, saves, compares and finds what to compare again over MCP',
     differs: 1,
     changed: 0,
     unchecked: studio().length - 2,
+    planned: 0,
   })
   assert.equal(versions(), 3)
   const ids = async (args: object) =>
@@ -429,6 +523,32 @@ test('an agent tries, saves, compares and finds what to compare again over MCP',
   assert.equal((await ids({ state: 'unchecked', limit: 60 })).length, studio().length - 2)
   assert.equal((await call('read_spec', { ...at, item: 'step' })).product.note, 'Asks twice')
   assert.equal((await call('read_spec', { ...at, item: 'client' })).product.state, 'unchecked')
+  // The next page holds although the first one was compared again meanwhile.
+  const page = await call('product', { ...at, since: 'abc', files: ['x'], limit: 1 })
+  assert.equal(page.next, undefined)
+  const observe = (intent: string, items: object[], revision = 3, version = 'abc') =>
+    call('prepare', { intent, change: { op: 'observe', at: { branch, revision }, version, items } })
+  const differ = [
+    { item: 'client', result: 'differs', note: 'A' },
+    { item: 'desk', result: 'differs', note: 'B' },
+  ]
+  const recorded = await observe('p1', differ)
+  const first = await call('product', { ...at, state: 'differs', limit: 1 })
+  await observe('p2', [{ item: first.items[0].id, result: 'matches' }])
+  const second = await call('product', { ...first.next, limit: 60 })
+  assert.deepEqual([first.items[0].id, ...second.items.map((n: { id: string }) => n.id)].sort(), [
+    'client',
+    'desk',
+    'step',
+  ])
+  // A repeated statement answers as the first time and records nothing.
+  assert.deepEqual(await observe('p1', differ), recorded)
+  assert.equal((await call('read_spec', { ...at, item: first.items[0].id })).product.state, 'matches')
+  await observe('p3', [
+    { item: 'client', result: 'unknown' },
+    { item: 'desk', result: 'unknown' },
+  ])
+  assert.ok((await raw('product', { offset: 1 })).failed)
   const { storage } = await call('review', at)
   // A changed description needs a comparison, whatever files changed.
   const edit = {
@@ -444,6 +564,47 @@ test('an agent tries, saves, compares and finds what to compare again over MCP',
   await call('prepare', { intent: 'six', change: { ...elsewhere, items: client } })
   assert.deepEqual(await ids({ since: 'abc', files: ['other'] }), ['goal', 'refund'])
   assert.equal((await call('product', { since: 'abc', files: ['other'] })).otherVersions, 1)
+
+  // A planned item is called planned everywhere.
+  const plan = {
+    op: 'patch',
+    branch: { id: branch, rev: 4 },
+    item: 'desk',
+    fields: { later: true },
+    note: 'P',
+  }
+  await call('prepare', { intent: 'seven', change: plan })
+  const later = { branch, revision: 5 }
+  assert.equal((await call('read_spec', { ...later, item: 'desk' })).product.state, 'planned')
+  assert.deepEqual(await ids({ state: 'planned' }), ['desk'])
+  assert.ok(!(await ids({ state: 'unchecked', limit: 60 })).includes('desk'))
+  assert.equal((await call('product', later)).totals.planned, 1)
+
+  // An edit that opens a question again says so, before and after saving.
+  const p = f.store.read(id)
+  apply(p, { op: 'question', branch: { id: branch, rev: 5 }, item: 'goal', body: 'How long?' }, agent)
+  const question = head(p.branches[0]).questions[0].id
+  apply(p, { op: 'answer', branch: { id: branch, rev: 6 }, question, answer: 'A day' }, owner)
+  f.store.save(p)
+  const reopen = {
+    op: 'patch',
+    branch: { id: branch, rev: 7 },
+    item: 'goal',
+    fields: { title: 'Other' },
+    note: 'R',
+  }
+  const expected = await call('try_change', { change: reopen })
+  const actual = await call('prepare', { intent: 'eight', change: reopen })
+  for (const { remarks } of [
+    expected,
+    actual,
+    await call('prepare', { intent: 'eight', change: reopen }),
+  ]) {
+    assert.equal(remarks.new.items[0].message, 'Question for owner · How long?')
+    assert.equal(remarks.new.items[0].blocks, true)
+  }
+  const { issues } = await call('review', { branch, revision: 8 })
+  assert.equal(actual.remarks.remaining.blocking, issues.total)
   assert.ok(storage.used > 0 && storage.used + storage.left === storage.limit)
   assert.equal((await call('requirements', { kind: 'process' })).kinds.length, 1)
 })

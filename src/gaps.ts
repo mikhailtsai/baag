@@ -122,15 +122,22 @@ function namedTimes(text: string) {
   })
 }
 
-// Every time that the table of a rule decides on, in seconds.
+// Every time that the table of a rule decides on, in seconds. A table of
+// kilograms says nothing about time.
 function edgesOf(rule?: Item) {
   if (rule?.kind !== 'rule' && rule?.kind !== 'constraint') return []
-  const edges = (rule.table?.rows ?? [])
-    .flatMap((r) => [r.min, r.max])
-    .filter((v) => v !== null)
-    .map((v) => v * seconds(rule.table!.unit))
-  for (const fact of rule.conditions?.facts ?? [])
-    for (const v of boundaries(rule.conditions!, fact)) edges.push(v * seconds(fact.unit ?? ''))
+  const edges: number[] = []
+  const add = (unit: string, values: number[]) => {
+    const scale = seconds(unit)
+    if (scale) edges.push(...values.map((v) => v * scale))
+  }
+  const { table, conditions } = rule
+  if (table)
+    add(
+      table.unit,
+      table.rows.flatMap((r) => [r.min, r.max]).filter((v) => v !== null),
+    )
+  for (const fact of conditions?.facts ?? []) add(fact.unit ?? '', boundaries(conditions!, fact))
   return edges
 }
 

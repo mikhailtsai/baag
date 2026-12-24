@@ -72,7 +72,7 @@ const blocking: Partial<Record<Kind, Need[]>> = {
   goal: [
     need(
       'Link the goal to a process or constraint',
-      'Any link from the goal to a process or constraint.',
+      'A link from the goal to a process or constraint, best uses. ref only explains and does not count.',
     ),
   ],
   process: [
@@ -131,16 +131,22 @@ const computed = [
 ]
 // Advice never blocks a release. The owner sees what stays open.
 const advice: Record<Check, { kinds: Kind[]; rule: string }> = {
-  unreachable: { kinds: ['step'], rule: 'Every step after the first has an incoming next.' },
+  unreachable: {
+    kinds: ['step'],
+    rule: 'Every step has an incoming next, except the first one that the process contains.',
+  },
   unused: {
     kinds: ['rule', 'constraint'],
     rule: 'A step, process, screen or data item links to the rule with applies.',
   },
   hidden: { kinds: ['screen'], rule: 'The screen names who can open it with visibleTo.' },
-  unwritten: { kinds: ['object'], rule: 'If a step reads the data, some step changes it.' },
+  unwritten: {
+    kinds: ['object'],
+    rule: 'If a step links to the data with reads, some step links to it with changes.',
+  },
   idle: {
     kinds: ['actor'],
-    rule: 'The actor acts, observes, sees a screen or takes part in an exchange.',
+    rule: 'The actor has acts or observes, or a screen links to it with visibleTo, or an exchange with sender or recipient.',
   },
   duplicate: {
     kinds: kinds.filter((k) => k !== 'term'),
@@ -156,7 +162,7 @@ const advice: Record<Check, { kinds: Kind[]; rule: string }> = {
   },
   loose: {
     kinds: ['example'],
-    rule: 'An example that tests only a rule with a table has sample or facts.',
+    rule: 'An example that tests only rules with table or conditions has sample or facts. Choices and assertions are enough too.',
   },
   exception: {
     kinds: ['process'],

@@ -30,7 +30,7 @@ import { gaps } from './gaps.ts'
 import { todos } from './fixes.ts'
 import { acceptance } from './delivery/plan.ts'
 import { feedback } from './feedback.ts'
-import { productStates, productTotals, touched, type ProductState } from './product.ts'
+import { productState, productStates, productTotals, touching } from './product.ts'
 import { requirements } from './requirements.ts'
 import { buildable, maxChecks, maxProjectBytes } from './limits.ts'
 import { id, ensure, kinds, validate, type Graph } from './graph.ts'
@@ -342,7 +342,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
               .filter((l) => l.to === item.id)
               .map((l) => ({ from: n.id, title: n.title, type: l.type, label: l.label })),
           )
-          return reply({ ...at, item, incoming, product: states.get(item.id) ?? { state: 'unchecked' } })
+          return reply({ ...at, item, incoming, product: productState(states, item) })
         }
         const offset = args.offset ?? 0
         const limit = args.limit ?? 20
@@ -554,19 +554,21 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
     'product',
     {
       description:
-        'How the running product compares with the specification, as agents and people stated it with observe in prepare. BAAG does not read the product. differs: the product behaves in another way. changed: the item was edited after the comparison. Without state you get differs and changed. To find what a change of the product made doubtful, take a version from versions, list the files changed since then and pass both as since and files. By default reads the current release, or the initial draft before the first one.',
-      inputSchema: {
+        'How the running product compares with the specification, as agents and people stated it with observe in prepare. BAAG does not read the product. differs: the product behaves in another way. changed: the item was edited after the comparison. Without state you get differs and changed. To find what a change of the product made doubtful, take a version from versions, list the files changed since then and pass both as since and files. By default reads the current release, or the initial draft before the first one. planned items are not in the product yet. If there is a next, pass it for the following page, with the same files.',
+      inputSchema: z.strictObject({
         release: z.number().int().positive().optional(),
         branch: id.optional(),
         revision: z.number().int().positive().optional(),
-        state: z.enum(['matches', 'differs', 'changed', 'unchecked']).optional(),
+        state: z.enum(['matches', 'differs', 'changed', 'unchecked', 'planned']).optional(),
         since: z.string().trim().min(1).max(160).optional(),
         files: z.array(z.string().max(400)).max(10000).optional(),
-        offset: z.number().int().min(0).default(0),
+        // The last item of the previous page. An offset would skip items if
+        // somebody records a comparison between two pages.
+        after: id.optional(),
         limit: z.number().int().min(1).max(60).default(20),
-      },
+      }),
     },
-    ({ release, branch, revision, state, since, files, offset, limit }) => {
+    ({ release, branch, revision, state, since, files, after, limit }) => {
       ensure(!(release && branch) && (!revision || branch), 'Choose one version')
       ensure(!since === !files && !(since && state), 'Pass since together with files and without state')
       const p = store.read(access().project)
@@ -584,35 +586,44 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
       const states = productStates(p, graph)
       const versions = new Map<string, number>()
       for (const { version } of states.values()) versions.set(version, (versions.get(version) ?? 0) + 1)
-      ensure(!since || versions.has(since), 'Nothing was compared with this version. See versions.', 404)
-      const wanted = (n: Graph[number], found?: ProductState) => {
-        if (since)
-          return found?.state === 'changed' || (found?.version === since && touched(found, files!))
-        if (state === 'unchecked') return !found && !n.later
-        return state ? found?.state === state : found?.state === 'differs' || found?.state === 'changed'
-      }
-      const order = { differs: 0, changed: 1, matches: 2 }
-      const rank = (n: Graph[number]) => order[states.get(n.id)?.state ?? 'matches']
-      const items = graph.filter((n) => wanted(n, states.get(n.id))).sort((a, b) => rank(a) - rank(b))
+      // On a later page the comparisons with since may all be replaced already.
+      ensure(
+        !since || after || versions.has(since),
+        'Nothing was compared with this version. See versions.',
+        404,
+      )
+      const touched = since ? touching(files!) : undefined
+      const of = (n: Graph[number]) => productState(states, n)
+      const wanted = graph.filter((n) => {
+        const found = of(n)
+        if (touched)
+          return (
+            found.state === 'changed' || ('version' in found && found.version === since && touched(found))
+          )
+        return state ? found.state === state : found.state === 'differs' || found.state === 'changed'
+      })
+      // The order of the specification, which statements do not change.
+      const start = after ? graph.findIndex((n) => n.id === after) + 1 : 0
+      ensure(!after || start, 'Item not found in this version: ' + after, 404)
+      const following = new Set(graph.slice(start))
+      const rest = wanted.filter((n) => following.has(n))
+      const items = rest.slice(0, limit)
       return reply({
         ...at,
         totals: productTotals(graph, states),
         versions: [...versions].map(([version, items]) => ({ version, items })),
-        offset,
-        total: items.length,
-        items: items.slice(offset, offset + limit).map(({ id, kind, title }) => ({
-          id,
-          kind,
-          title,
-          ...(states.get(id) ?? { state: 'unchecked' }),
-        })),
+        total: wanted.length,
+        items: items.map((n) => ({ id: n.id, kind: n.kind, title: n.title, ...of(n) })),
+        ...(rest.length > limit && {
+          next: { ...at, state, since, after: items.at(-1)!.id, limit },
+        }),
         // Compared with another version, so these files say nothing about them.
         ...(since && {
           otherVersions: [...states.values()].filter((s) => s.version !== since && s.state !== 'changed')
             .length,
         }),
         guidance: since
-          ? 'Compare these items with the product again and record the result with observe. Listed are items whose description changed after their comparison, and items compared with since that name a place among files or no place. Items compared with since that are not listed name only places outside of files. Nothing is said about otherVersions, ask for each of versions with its own files, or about items that were never compared.'
+          ? 'Compare these items with the product again and record the result with observe. Pass files again with next. Listed are items whose description changed after their comparison, and items compared with since that name a place among files or no place. Items compared with since that are not listed name only places outside of files. Nothing is said about otherVersions, ask for each of versions with its own files, or about items that were never compared.'
           : 'A statement is only as current as its version. Read the item before you rely on it, and never change a requirement only because the product differs: the owner decides which of them is right.',
       })
     },
@@ -656,7 +667,11 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
         const { project, a } = access()
         ensure(change.op === 'save' || change.op === 'patch', 'Only save and patch can be tried')
         const { before, after } = store.rehearse(project, a, change)
-        return reply({ saved: false, items: outcome(before, after), remarks: feedback(before, after) })
+        return reply({
+          saved: false,
+          items: outcome(before.graph, after.graph),
+          remarks: feedback(before, after),
+        })
       },
     )
     srv.registerTool(
@@ -674,16 +689,15 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
         const { project, a } = access()
         const result = store.act(project, a, intent, change)
         const p = store.read(project)
-        if (change.op === 'observe') {
-          const graph = snapshot(p, change.at)
-          return reply({ ...change.at, product: productTotals(graph, productStates(p, graph)) })
-        }
-        // Computed again, so a repeated request gets the answer about its own
-        // revision, also if an earlier version of BAAG made it.
+        if (change.op === 'observe') return reply({ ...change.at, product: result.product })
+        // Found again, so a repeated request gets the answer about its own
+        // revision, also if an earlier version of BAAG made it. A save that
+        // changes nothing makes no revision, and the next one is not its own.
         const edit = change.op === 'save' || change.op === 'patch' ? change : undefined
-        const before = edit && find(p.branches, edit.branch.id).versions[edit.branch.rev - 1].graph
-        const after = edit && saved(before!, edit)
-        const items = edit && outcome(before!, after!)
+        const versions = edit && find(p.branches, edit.branch.id).versions
+        const before = versions?.[edit!.branch.rev - 1]
+        const items = edit && outcome(before!.graph, saved(before!.graph, edit))
+        const after = items && Object.values(items).flat().length ? versions![edit!.branch.rev] : before
         const candidate = p.candidates.some((c) => c.id === result.id)
         const current = candidate ? find(p.candidates, result.id) : undefined
         const branch = candidate ? undefined : find(p.branches, result.id)

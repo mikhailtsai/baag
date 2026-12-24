@@ -498,7 +498,10 @@ export function consistent(g: Graph): Issue[] {
     }
     if (
       n.kind === 'goal' &&
-      !n.links.some((l) => ['process', 'constraint'].includes(index.get(l.to)?.kind ?? ''))
+      !n.links.some(
+        // Related only explains. It never replaces a required link.
+        (l) => l.type !== 'ref' && ['process', 'constraint'].includes(index.get(l.to)?.kind ?? ''),
+      )
     )
       issue('Link the goal to a process or constraint', undefined, linkFix.uses)
     if (
