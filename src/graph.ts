@@ -2,6 +2,7 @@ import { marked } from 'marked'
 import { z } from 'zod'
 import { answers, describeRow, describeValues, findFault } from './conditions.ts'
 import { checks, structure } from './gaps.ts'
+import { maxItems, maxLinks } from './limits.ts'
 import { linkFix, bandValue, rowValues, type Fix } from './fixes.ts'
 
 export const kinds = [
@@ -129,7 +130,7 @@ export const nodeSchema = z
       .array(z.object({ title, text: z.string().max(40000), source: z.string().max(800) }).strict())
       .max(30)
       .optional(),
-    links: z.array(edge).max(150),
+    links: z.array(edge).max(maxLinks),
     context: z.string().max(80).default(''),
     source: z.string().max(800).default(''),
     module: z
@@ -169,7 +170,7 @@ export const nodeSchema = z
   .strict()
 export const graphSchema = z
   .array(nodeSchema)
-  .max(1500)
+  .max(maxItems)
   .refine((a) => new Set(a.map((n) => n.id)).size === a.length, 'Duplicate ID')
 export type Item = z.infer<typeof nodeSchema>
 export type Band = z.infer<typeof band>

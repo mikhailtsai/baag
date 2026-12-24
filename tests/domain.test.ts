@@ -19,6 +19,24 @@ test('the two-hour boundary belongs to exactly one band', () => {
   rows[0].upper = true
   assert.ok(validate(g).some((i) => i.id === 'boundary' && i.other === 'refund'))
 })
+test('a specification of a large business fits one snapshot', () => {
+  const terms = Array.from({ length: 2000 }, (_, i) => ({
+    id: 'term-' + i,
+    kind: 'term',
+    title: 'Term ' + i,
+    text: '',
+    links: [],
+  }))
+  const role = {
+    id: 'clerk',
+    kind: 'actor',
+    title: 'Clerk',
+    text: '',
+    links: Array.from({ length: 200 }, (_, i) => ({ type: 'acts', to: 'step-' + i })),
+  }
+  assert.equal(graphSchema.parse([...terms, role]).length, 2001)
+})
+
 test('structural defects remain visible, free text does not invent formal constraints', () => {
   const g = studio()
   g.find((i) => i.id === 'refund')!.text = 'Текст, который нужно проверить вручную.'

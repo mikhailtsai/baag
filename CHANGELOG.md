@@ -4,6 +4,7 @@ Software versions identify the code that runs a BAAG installation. Each project 
 
 ## Unreleased
 
+- **Room for a large business.** One snapshot holds up to 5000 elements instead of 1500, and one element up to 500 links instead of 150, so a whole product and its roles fit one project.
 - **Choose any model.** BAAG no longer keeps its own list of provider models. For each task **Connections → Models** offers the models that the provider lists for your key. If the list does not load, the page says why and can load it again. Every reasoning level is offered; the provider refuses one that its model lacks. Semantic checks use TypeSafe.ai or Gemini, because they need the fixed answers of those APIs.
 - Assignments made earlier stay as they are. OpenAI shut down `gpt-5-mini` on December 11, 2026, so choose another model where it is assigned. A saved model that its provider no longer lists is marked.
 - Daily limits list the assigned models and those that already have a limit. A newly assigned model starts at zero until you set its limit.

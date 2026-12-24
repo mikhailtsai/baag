@@ -3,6 +3,7 @@ import { presentationSchema, checkSources, type Presentation } from './presentat
 import type { ModelSettings } from './integrations.ts'
 import { inspectionPlan, inspectionStatus, type Reviewable } from './inspection.ts'
 import { z } from 'zod'
+import { maxItems } from './limits.ts'
 import {
   id,
   title,
@@ -136,8 +137,8 @@ export const preparation = z.union([
     .object({
       op: z.literal('save'),
       branch: reference,
-      items: z.array(nodeSchema).max(1500),
-      remove: z.array(id).max(1500),
+      items: z.array(nodeSchema).max(maxItems),
+      remove: z.array(id).max(maxItems),
       note: title,
     })
     .strict(),
