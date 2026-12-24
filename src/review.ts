@@ -1,4 +1,4 @@
-import { diff, impact, type Graph, type Item } from './graph.ts'
+import { diff, groupItems, impact, targetsOf, type Graph, type Item } from './graph.ts'
 import { find, releaseGraph, type Project, type Candidate } from './workflow.ts'
 
 // On first import, distinguish the starting contents from changes made while
@@ -40,6 +40,14 @@ export function summary(before: Graph, after: Graph) {
 // "contains" order is for reading, it does not imply a linear execution.
 export function journeys(g: Graph) {
   const nodes = new Map(g.map((n) => [n.id, n]))
+  const order = new Map(g.map((n, i) => [n, i]))
+  const performing = groupItems(g, (n) => (n.kind === 'actor' ? targetsOf(n, 'acts') : []))
+  const testing = groupItems(g, (n) => (n.kind === 'example' ? targetsOf(n, 'tests') : []))
+  // In the order of the specification, each item once.
+  const linked = (groups: Map<string, Graph>, ids: Set<string>) =>
+    [...new Set([...ids].flatMap((id) => groups.get(id) ?? []))].sort(
+      (a, b) => order.get(a)! - order.get(b)!,
+    )
   return g
     .filter((n) => n.kind === 'process')
     .map((process) => {
@@ -48,14 +56,10 @@ export function journeys(g: Graph) {
         return l.type === 'contains' && target?.kind === 'step' ? [target] : []
       })
       const ids = new Set([process.id, ...steps.map((s) => s.id)])
-      const actors = g.filter(
-        (n) => n.kind === 'actor' && n.links.some((l) => l.type === 'acts' && ids.has(l.to)),
-      )
+      const actors = linked(performing, ids)
       for (const n of [process, ...steps])
         for (const link of n.links) if (link.type === 'applies') ids.add(link.to)
-      const examples = g.filter(
-        (n) => n.kind === 'example' && n.links.some((l) => l.type === 'tests' && ids.has(l.to)),
-      )
+      const examples = linked(testing, ids)
       return { process, steps, actors, examples }
     })
 }

@@ -1,13 +1,14 @@
 import { z } from 'zod'
 import { ensure, title, uid } from './graph.ts'
+import { maxTransferBytes } from './limits.ts'
 import { releaseGraph, type Project } from './workflow.ts'
-import { hash, type Store } from './store.ts'
+import { hash, serialize, type Store } from './store.ts'
 import { stableJson } from './stable.ts'
 import { checkHistory, historySchema, historyContents, type HistoryBundle } from './history.ts'
 
 export function packHistory(data: HistoryBundle['contents']): HistoryBundle {
   const contents = historyContents.parse(data)
-  ensure(Buffer.byteLength(JSON.stringify(contents)) <= 31 * 1024 * 1024, 'Transfer size exceeded', 413)
+  serialize(contents, maxTransferBytes, 'Transfer size exceeded')
   return { contents, digest: hash(stableJson(contents)) }
 }
 export function verifyHistory(history: HistoryBundle) {

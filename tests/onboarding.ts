@@ -71,14 +71,46 @@ export async function onboarding(browser: Browser) {
       await p.locator('dialog').getByRole('button', { name: 'Подключить', exact: true }).click()
       await p.locator('dialog').waitFor({ state: 'detached' })
       const vision = p.getByLabel('Модель · Анализ изображений')
-      await vision.selectOption('openai|gpt-6.3-astra')
+      // The list comes from the provider. A failure says why and can be repeated.
+      let listed = ['gpt-6.1-terra', 'words-only']
+      let fails = true
+      await p.route('**/providers/openai/models', (r) =>
+        fails
+          ? r.fulfill({
+              status: 502,
+              json: {
+                error: 'The provider refused this key. Check the key and its permission to list models.',
+              },
+            })
+          : r.fulfill({ json: { models: listed.map((id) => ({ id, images: id !== 'words-only' })) } }),
+      )
+      const row = p.locator('.assignment').filter({ hasText: 'Анализ изображений' })
+      await p.getByLabel('Провайдер · Анализ изображений').selectOption('openai')
+      await row.getByText('Провайдер отклонил ключ.', { exact: false }).waitFor()
+      await shot('models-refused')
+      assert.ok(await row.getByRole('button', { name: 'Сохранить', exact: true }).isDisabled())
+      fails = false
+      await row.getByRole('button', { name: 'Загрузить снова' }).click()
+      await vision.selectOption('|gpt-6.1-terra')
+      assert.deepEqual(await vision.locator('option').allTextContents(), ['gpt-6.1-terra'])
+      assert.equal(await p.locator('.modelPage input[list]').count(), 0)
+      await shot('models-choice')
       await p.getByLabel('Рассуждение · Анализ изображений').selectOption('high')
       await click('Сохранить')
       await p.getByText('Назначение сохранено для всех проектов.').waitFor()
       await p.reload()
       await p.locator('.modelPage').waitFor()
-      assert.equal(await vision.inputValue(), 'openai|gpt-6.3-astra')
+      assert.equal(await vision.inputValue(), '|gpt-6.1-terra')
       assert.equal(await p.getByLabel('Рассуждение · Анализ изображений').inputValue(), 'high')
+      // A saved model can disappear. The others stay in reach.
+      listed = ['another-model']
+      await p.reload()
+      await row.getByText('Провайдер больше не предлагает эту модель.', { exact: false }).waitFor()
+      await shot('models-gone')
+      assert.deepEqual(await vision.locator('option').allTextContents(), [
+        'gpt-6.1-terra · нет в списке провайдера',
+        'another-model',
+      ])
       await p.getByLabel('Общий предел на проект').fill('10')
       await click('Сохранить предел')
       await p.getByText('Использовано 0 из 10', { exact: false }).waitFor()

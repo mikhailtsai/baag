@@ -1,0 +1,116 @@
+import { z } from 'zod'
+import { ensure, Problem } from './graph.ts'
+import { credentials, isAdmin, modelName, routing, type Assignment } from './providers.ts'
+import { personal, type Agent } from './workflow.ts'
+import type { Store } from './store.ts'
+
+// BAAG keeps no model names of its own. The provider says what its key can use.
+const lists: Record<string, string> = {
+  openai: 'https://api.openai.com/v1/models',
+  opencode: 'https://opencode.ai/inference/v1/models',
+  openrouter: 'https://openrouter.ai/api/v1/models',
+  jev: 'https://api.typesafe.ai/v1/models',
+  gemini: 'https://aiplatform.googleapis.com/v1beta1/publishers/google/models?pageSize=200',
+}
+const goList = 'https://opencode.ai/inference/go/v1/models'
+const names = z.array(z.string()).optional().catch(undefined)
+const text = z.string().nullish().catch(undefined)
+const entry = z.object({
+  id: text,
+  name: text,
+  type: text,
+  created: z.number().nullish().catch(undefined),
+  release_date: text,
+  shutdown_date: text,
+  modalities: z.object({ input: names, output: names }).nullish().catch(undefined),
+  architecture: z
+    .object({ input_modalities: names, output_modalities: names })
+    .nullish()
+    .catch(undefined),
+  api: z.record(z.string(), z.unknown()).nullish().catch(undefined),
+})
+const entries = z.array(entry).max(5000)
+const reply = z.union([
+  z.object({ data: entries }).transform((r) => r.data),
+  z.object({ models: entries }).transform((r) => r.models),
+  z.object({ publisherModels: entries }).transform((r) => r.publisherModels),
+])
+// images is absent when the provider does not say. OpenAI lists names only.
+export type Offer = { id: string; images?: boolean; ends?: string; format?: Assignment['format'] }
+
+export function offers(provider: string, raw: unknown, now = Date.now(), go = false): Offer[] {
+  return reply
+    .parse(raw)
+    .map((m) => ({
+      ...m,
+      // Google returns publishers/google/models/NAME, TypeSafe.ai only a name.
+      id: m.id ?? m.name?.split('/').at(-1) ?? '',
+      since: m.created ?? (Date.parse(m.release_date ?? '') / 1000 || 0),
+    }))
+    .filter((m) => {
+      const output = m.modalities?.output ?? m.architecture?.output_modalities
+      const protocols = go ? ['chat-completions'] : ['responses', 'chat-completions']
+      return (
+        modelName.safeParse(m.id).success &&
+        (!m.type || m.type === 'chat') &&
+        (!output || output.includes('text')) &&
+        !(m.shutdown_date && Date.parse(m.shutdown_date) <= now) &&
+        (provider !== 'opencode' || !m.api || protocols.some((k) => k in m.api!))
+      )
+    })
+    .sort((a, b) => b.since - a.since || a.id.localeCompare(b.id))
+    .map((m) => ({
+      id: m.id,
+      images: (m.modalities?.input ?? m.architecture?.input_modalities)?.includes('image'),
+      ends: m.shutdown_date ?? undefined,
+      format: go
+        ? 'go'
+        : provider === 'opencode' && m.api && !('responses' in m.api)
+          ? 'chat'
+          : undefined,
+    }))
+}
+
+async function ask(url: string, headers: Record<string, string>): Promise<unknown> {
+  let r: Response
+  try {
+    r = await fetch(url, { headers, redirect: 'error', signal: AbortSignal.timeout(10000) })
+  } catch {
+    throw new Problem('The studio could not reach the provider. Check its outgoing connections.', 502)
+  }
+  ensure(
+    r.status !== 401 && r.status !== 403,
+    'The provider refused this key. Check the key and its permission to list models.',
+    502,
+  )
+  ensure(r.ok, 'The provider did not return its models', 502)
+  return r.json()
+}
+
+// Reads names only. No project text is sent, no model runs and no call is counted.
+export async function availableModels(store: Store, a: Agent, provider: string): Promise<Offer[]> {
+  personal(a)
+  ensure(isAdmin(store, a.user), 'Installation owner only', 403)
+  ensure(
+    routing(store).providers.some((p) => p.id === provider && p.enabled) &&
+      Object.hasOwn(lists, provider),
+    'Connection not found',
+    404,
+  )
+  const { token, project } = credentials(store, { provider })
+  ensure(token, 'Missing provider key')
+  const headers: Record<string, string> = { authorization: 'Bearer ' + token }
+  if (provider === 'gemini' && project) headers['x-goog-user-project'] = project
+  try {
+    const found = offers(provider, await ask(lists[provider], headers))
+    if (provider !== 'opencode') return found
+    // Not every key has the Go plan. The main list stands without it.
+    const extra = await ask(goList, headers)
+      .then((raw) => offers(provider, raw, Date.now(), true))
+      .catch(() => [])
+    return [...found, ...extra]
+  } catch (e) {
+    if (e instanceof Problem) throw e
+    throw new Problem('The provider did not return its models', 502)
+  }
+}

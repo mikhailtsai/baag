@@ -124,6 +124,9 @@
   text-overflow: ellipsis;
   padding: 9px;
 }
+.taskFields .modelChoice {
+  margin-top: 6px;
+}
 .taskFields select:disabled {
   background: #f5f6fa;
   color: #64718b;

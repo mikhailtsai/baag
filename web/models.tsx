@@ -1,5 +1,5 @@
 import { msg } from './i18n.ts'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   CheckCircle2,
   Cpu,
@@ -17,6 +17,7 @@ import {
   Orbit,
   Server,
 } from 'lucide-react'
+import type { Offer } from '../src/catalog.ts'
 import type { Assignment, Effort, Job, Provider, Route } from '../src/providers.ts'
 import { api, when } from './api.ts'
 import { uid } from '../src/graph.ts'
@@ -37,6 +38,7 @@ const guidance = {
 }
 const levels: Record<Effort, string> = {
   auto: msg('Model default'),
+  none: msg('None'),
   minimal: msg('Minimal'),
   low: msg('Low'),
   medium: msg('Medium'),
@@ -65,16 +67,13 @@ export function modelTitle(model: string) {
   const names: Record<string, string> = {
     'multilingual-MiniLMv2-L6-mnli-xnli@ca5daf3-int8': 'MiniLM · NLI',
     'qwen3-1.7b-local': 'Qwen3 1.7B',
-    'gemini-decision-2': 'Gemini Decision 2',
-    'gemini-3.5-flash': 'Gemini 3.5 Flash',
-    'jev-latest': 'JEV (latest)',
-    'deepseek-v4.1-flash': 'DeepSeek V4.1 Flash · Go',
-    'gpt-6.3-astra': 'GPT-6.3 Astra',
-    'gpt-5-mini': 'GPT-5 mini',
   }
   return Object.hasOwn(names, model) ? names[model] : model
 }
-const tag = (r: Assignment | null) => (r ? [r.provider, r.model].join('|') : '')
+const tag = (r: Assignment | null) => (r ? [r.provider, r.model, r.format].join('|') : '')
+const efforts = Object.keys(levels).filter((l) => l !== 'auto') as Effort[]
+type Listing = { models?: Offer[]; error?: string }
+const pick = (o: Pick<Offer, 'id' | 'format'>) => (o.format ?? '') + '|' + o.id
 type Command = Record<string, unknown>
 type Save = (command: Command) => Promise<void>
 function Connection({
@@ -136,7 +135,11 @@ function Connection({
               <Brand id={p.id} />
               <div>
                 <b>{p.host}</b>
-                <small>{p.profiles.map((v) => modelTitle(v.model)).join(' · ')}</small>
+                <small>
+                  {p.open
+                    ? msg('Any model your key can use')
+                    : p.profiles.map((v) => modelTitle(v.model)).join(' · ')}
+                </small>
               </div>
             </div>
             {remove ? (
@@ -275,6 +278,8 @@ function JobRow({
   probe,
   limited,
   blocked,
+  listing,
+  load,
 }: {
   job: Job
   providers: Provider[]
@@ -285,17 +290,26 @@ function JobRow({
   probe: () => Promise<void>
   limited: boolean
   blocked: boolean
+  listing: Record<string, Listing>
+  load: (provider: string, again?: boolean) => void
 }) {
   const [plan, change] = useState<Assignment | null>(active ? choice : null)
   const [confirm, ask] = useState<string>()
   const [message, notify] = useState('')
   const [error, fail] = useState('')
-  const candidates = providers.flatMap((p) =>
-    p.profiles.filter((m) => m.jobs.includes(job)).map((m) => ({ p, m })),
-  )
-  const current = candidates.find(({ p, m }) => plan?.provider === p.id && plan.model === m.model)
+  const candidates = providers.filter((p) => (p.open ?? p.profiles.flatMap((m) => m.jobs)).includes(job))
+  const current = candidates.find((p) => plan?.provider === p.id)
+  const source = current?.open && current.enabled ? current.id : undefined
+  const listed = source ? listing[source] : undefined
+  const offers = listed?.models?.filter((o) => job !== 'vision' || o.images !== false)
+  const chosen = plan?.model ? pick({ id: plan.model, format: plan.format }) : ''
+  const gone = !!offers && !!chosen && !offers.some((o) => pick(o) === chosen)
+  useEffect(() => {
+    if (source) load(source)
+  }, [source])
+  const depth = !current || job === 'decision' ? [] : current.open ? efforts : current.profiles[0].levels
   const dirty = tag(plan) !== tag(choice) || plan?.effort !== choice?.effort
-  const unavailable = !!plan && !current?.p.enabled
+  const unavailable = !!plan && !current?.enabled
   const Icon = { decision: ShieldCheck, draft: TextCursorInput, vision: Image }[job]
   const title = taskNames[job]
   const reset = () => {
@@ -310,8 +324,9 @@ function JobRow({
     }
     reset()
     try {
-      if (dirty) await save({ op: 'assign', job, choice: plan })
-      else {
+      if (dirty) {
+        await save({ op: 'assign', job, choice: plan })
+      } else {
         await probe()
         notify(msg('The provider returned a valid test response.'))
       }
@@ -332,40 +347,81 @@ function JobRow({
         <label>
           <span>{msg('Provider and model')}</span>
           <select
-            title={current?.m.model}
-            aria-label={msg('Model ·') + ' ' + title}
+            title={plan?.model}
+            aria-label={msg('Provider ·') + ' ' + title}
             disabled={busy}
-            value={tag(plan)}
+            value={plan?.provider ?? ''}
             onChange={(e) => {
               reset()
-              const next = candidates.find(({ p, m }) => p.id + '|' + m.model === e.target.value)
-              change(next ? { provider: next.p.id, model: next.m.model, effort: 'auto' } : null)
+              const next = candidates.find((p) => p.id === e.target.value)
+              const model = next?.open ? '' : (next?.profiles[0].model ?? '')
+              change(next ? { provider: next.id, model, effort: 'auto' } : null)
             }}
           >
             <option value="">{msg('Unassigned')}</option>
-            {candidates.map(({ p, m }) => (
-              <option key={p.id + m.model} value={p.id + '|' + m.model} disabled={!p.enabled}>
-                {p.name} · {modelTitle(m.model)}
+            {candidates.map((p) => (
+              <option key={p.id} value={p.id} disabled={!p.enabled}>
+                {p.name}
+                {p.open ? '' : ' · ' + modelTitle(p.profiles[0].model)}
                 {!p.enabled ? ' ' + msg('— connect') : ''}
               </option>
             ))}
           </select>
+          {plan && source && (
+            <select
+              className="modelChoice"
+              aria-label={msg('Model ·') + ' ' + title}
+              title={plan.model}
+              disabled={busy || !offers}
+              value={chosen}
+              onChange={(e) => {
+                reset()
+                const next = offers?.find((o) => pick(o) === e.target.value)
+                if (next)
+                  change({
+                    provider: plan.provider,
+                    model: next.id,
+                    effort: plan.effort,
+                    ...(next.format && { format: next.format }),
+                  })
+              }}
+            >
+              {!chosen && (
+                <option value="" disabled>
+                  {listed?.error || offers ? msg('Choose a model') : msg('Loading models')}
+                </option>
+              )}
+              {chosen && (gone || !offers) && (
+                <option value={chosen}>
+                  {plan.model}
+                  {gone ? ' · ' + msg('not in the provider’s list') : ''}
+                </option>
+              )}
+              {offers?.map((o) => (
+                <option key={pick(o)} value={pick(o)}>
+                  {o.id}
+                  {o.format === 'go' ? ' · Go' : ''}
+                  {o.ends ? ' · ' + msg('until|date') + ' ' + o.ends.slice(0, 10) : ''}
+                </option>
+              ))}
+            </select>
+          )}
         </label>
         <label>
           <span>{msg('Reasoning')}</span>
           <select
             aria-label={msg('Reasoning ·') + ' ' + title}
             value={plan?.effort ?? 'auto'}
-            disabled={busy || !current?.m.levels.length}
+            disabled={busy || !depth.length}
             onChange={(e) => {
               reset()
               if (plan) change({ ...plan, effort: e.target.value as Effort })
             }}
           >
             <option value="auto">
-              {!current ? '—' : !current.m.levels.length ? msg('Unavailable') : levels.auto}
+              {!current ? '—' : !depth.length ? msg('Unavailable') : levels.auto}
             </option>
-            {current?.m.levels.map((l) => (
+            {depth.map((l) => (
               <option value={l} key={l}>
                 {levels[l]}
               </option>
@@ -373,7 +429,11 @@ function JobRow({
           </select>
         </label>
         {dirty ? (
-          <button className="btn primary" disabled={busy || unavailable} onClick={() => act()}>
+          <button
+            className="btn primary"
+            disabled={busy || unavailable || plan?.model === ''}
+            onClick={() => act()}
+          >
             {msg('Save')}{' '}
           </button>
         ) : (
@@ -387,6 +447,18 @@ function JobRow({
           </button>
         )}
       </div>
+      {source && listed?.error ? (
+        <div className="jobHint" role="alert">
+          {listed.error}{' '}
+          <button className="subtle" onClick={() => load(source, true)}>
+            {msg('Load again')}
+          </button>
+        </div>
+      ) : gone ? (
+        <small role="status">{msg('The provider no longer lists this model. Choose another one.')}</small>
+      ) : (
+        offers?.length === 0 && <small>{msg('The provider lists no models for this task.')}</small>
+      )}
       {unavailable ? (
         <small>{msg('Connection unavailable. Select another model.')}</small>
       ) : dirty ? (
@@ -409,7 +481,7 @@ function JobRow({
       ) : (
         !active && (
           <small>
-            {candidates.some((c) => c.p.enabled)
+            {candidates.some((p) => p.enabled)
               ? msg('Compatible models are available. Select one from the list.')
               : msg('Connect a compatible provider and select a model.')}
           </small>
@@ -453,10 +525,27 @@ export function Models({ work, run, busy, reload }: Common) {
   const [cap, setCap] = useState(String(config?.daily ? 0 : (config?.limit ?? 0)))
   const [daily, setDaily] = useState(!!config?.daily)
   const [limits, setLimits] = useState<Record<string, string>>({})
-  const external =
-    config?.providers
-      .filter((v) => v.enabled && !v.local)
-      .flatMap((v) => v.profiles.map((m) => ({ provider: v.id, name: v.name, model: m.model }))) ?? []
+  // Any model can be assigned, so the limits list what is in use or already has a limit.
+  const external = [
+    ...tasks.map((job) => config?.assignments[job]),
+    ...(config?.daily ?? []).filter((d) => d.limit > 0),
+  ]
+    .flatMap((v) => {
+      const p = v && config?.providers.find((p) => p.id === v.provider && p.enabled && !p.local)
+      return v && p ? [{ provider: p.id, name: p.name, model: v.model }] : []
+    })
+    .filter((v, i, all) => all.findIndex((x) => x.provider === v.provider && x.model === v.model) === i)
+  const [listing, setListing] = useState<Record<string, Listing>>({})
+  const asked = useRef(new Set<string>())
+  function load(provider: string, again = false) {
+    if (asked.current.has(provider) && !again) return
+    asked.current.add(provider)
+    const put = (v: Listing) => setListing((all) => ({ ...all, [provider]: v }))
+    put({})
+    api<{ models: Offer[] }>(url + 'providers/' + provider + '/models').then(put, (e) =>
+      put({ error: (e as Error).message }),
+    )
+  }
   const amount = (provider: string, model: string) =>
     limits[provider + '|' + model] ??
     String(config?.daily?.find((d) => d.provider === provider && d.model === model)?.limit ?? 0)
@@ -483,6 +572,9 @@ export function Models({ work, run, busy, reload }: Common) {
     fail('')
     try {
       await api(url + 'providers', { ...command, revision: config!.revision })
+      // Another key can have other models.
+      if (command.op === 'connect' && asked.current.has(String(command.provider)))
+        load(String(command.provider), true)
       await reload()
       tell(
         command.op === 'connect'
@@ -611,6 +703,8 @@ export function Models({ work, run, busy, reload }: Common) {
                     save={save}
                     busy={waiting}
                     limited={!!task && !task.local && (work.quotas[job]?.remaining ?? 0) <= 0}
+                    listing={listing}
+                    load={load}
                     blocked={
                       !!task &&
                       policy.disabled.includes(

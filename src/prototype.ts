@@ -4,7 +4,7 @@ import { acceptance } from './delivery/plan.ts'
 import { example, executableRules } from './runner/site.ts'
 import { ensure } from './graph.ts'
 import { gaps } from './gaps.ts'
-import { todo } from './fixes.ts'
+import { todos } from './fixes.ts'
 import { buildable, maxChecks } from './limits.ts'
 
 export const selection = z
@@ -32,7 +32,7 @@ export function draftReport(p: Project, base: number, branches: Reference[]) {
     changed: changes.length,
     screens: screens.map((c) => ({ id: c.id, before: c.from?.title, after: c.to?.title })),
     issues,
-    gaps: gaps(graph).map((gap) => todo(gap, graph)),
+    gaps: todos(gaps(graph), graph),
     affected,
     checks: checks.length,
     before: before.length,

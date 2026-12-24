@@ -2,6 +2,14 @@
 
 Software versions identify the code that runs a BAAG installation. Each project has its own numbering for the specifications its owner has approved. The [BAAG project history](spec/approved/README.md) tracks those decisions separately.
 
+## Unreleased
+
+- **Room for a large specification.** The number of items in a project and of links in an item is no longer limited. Checks that searched the whole specification for each item now take time in proportion to its size, and long lists open in portions.
+- A project with its history can use 256 MiB instead of 64 MiB. Signed-in people can send and import that much in one request, so a proxy in front of the studio needs [the same limit](docs/self-hosted.md#put-your-own-sign-in-in-front). The memory limit in the k3s manifest is now 4 GiB, see [how much a large project needs](docs/operations.md#large-specifications).
+- **Choose any model.** BAAG no longer keeps its own list of provider models. For each task **Connections → Models** offers the models that the provider lists for your key. If the list does not load, the page says why and can load it again. Every reasoning level is offered; the provider refuses one that its model lacks. Semantic checks use TypeSafe.ai or Gemini, because they need the fixed answers of those APIs.
+- Assignments made earlier stay as they are. OpenAI shut down `gpt-5-mini` on December 11, 2026, so choose another model where it is assigned. A saved model that its provider no longer lists is marked.
+- Daily limits list the assigned models and those that already have a limit. A newly assigned model starts at zero until you set its limit.
+
 ## 0.4.0 · Local build
 
 **BAAG ends at the project.** It keeps the specification, coordinates independent agents and records a verified result. It no longer publishes. This version follows [R7](spec/approved/README.md#changes-in-r7).

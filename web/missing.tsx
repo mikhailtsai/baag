@@ -7,7 +7,7 @@ import { describeValues } from '../src/conditions.ts'
 import { msg, type Message } from './i18n.ts'
 import { systemText } from './locales/system.ts'
 import { labels } from './terms.ts'
-import { Message as Failure, Tag } from './ui.tsx'
+import { Message as Failure, Rows, Tag } from './ui.tsx'
 import { FactInputs, NumberInput } from './table.tsx'
 
 type Save = (items: Item[], note: string) => void
@@ -390,7 +390,8 @@ export function Missing({ graph, edit, questions = [], answer, pick, build, busy
     count(graph)
     chosen.current?.scrollIntoView({ block: 'nearest' })
   }, [graph])
-  const find = (id?: string) => graph.find((n) => n.id === id)
+  const index = useMemo(() => new Map(graph.map((n) => [n.id, n])), [graph])
+  const find = (id?: string) => index.get(id ?? '')
   function repair(t: Todo) {
     if (!edit) return
     const { save } = edit
@@ -497,7 +498,9 @@ export function Missing({ graph, edit, questions = [], answer, pick, build, busy
           )}
         </div>
       ))}
-      {open.map(row)}
+      <Rows items={open} reach={active}>
+        {row}
+      </Rows>
       {!blocking.length && !questions.length && build && (
         <button className="btn primary" onClick={build}>
           {msg('Build candidate|action')}
@@ -509,30 +512,32 @@ export function Missing({ graph, edit, questions = [], answer, pick, build, busy
           <summary>
             {msg('Explained')} · {settled.length}
           </summary>
-          {settled.map((t) => {
-            const n = find(t.id)!
-            return (
-              <div className="gap" key={keyOf(t)}>
-                <span>
-                  {systemText(t.message)}
-                  <small>
-                    {n.title} · {t.accepted}
-                  </small>
-                </span>
-                {edit && (
-                  <button
-                    className="subtle"
-                    disabled={busy}
-                    onClick={() =>
-                      edit.save([explained(n, t.check!, '')], msg('Changed') + ' · ' + n.title)
-                    }
-                  >
-                    {msg('Check again')}
-                  </button>
-                )}
-              </div>
-            )
-          })}
+          <Rows items={settled}>
+            {(t) => {
+              const n = find(t.id)!
+              return (
+                <div className="gap" key={keyOf(t)}>
+                  <span>
+                    {systemText(t.message)}
+                    <small>
+                      {n.title} · {t.accepted}
+                    </small>
+                  </span>
+                  {edit && (
+                    <button
+                      className="subtle"
+                      disabled={busy}
+                      onClick={() =>
+                        edit.save([explained(n, t.check!, '')], msg('Changed') + ' · ' + n.title)
+                      }
+                    >
+                      {msg('Check again')}
+                    </button>
+                  )}
+                </div>
+              )
+            }}
+          </Rows>
         </details>
       )}
       <small>

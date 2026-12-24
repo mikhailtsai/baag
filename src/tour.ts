@@ -1,4 +1,4 @@
-import { diff, evaluate, indexCells, type Graph, type Item } from './graph.ts'
+import { diff, evaluate, groupItems, indexCells, type Graph, type Item } from './graph.ts'
 import { answers, describeValues } from './conditions.ts'
 import { journeys } from './review.ts'
 
@@ -25,6 +25,9 @@ export type Scene = {
 // a process is a reading aid, never an execution order inferred from prose.
 export function scenarios(graph: Graph): Scene[] {
   const nodes = new Map(graph.map((n) => [n.id, n]))
+  const examples = graph.filter((n) => n.kind === 'example')
+  const sampled = groupItems(examples, (n) => [n.sample?.rule])
+  const factual = groupItems(examples, (n) => [n.facts?.rule])
   const scenes: Scene[] = []
   const cache = new Map<string, ReturnType<typeof indexCells>>()
   for (const item of graph) {
@@ -40,30 +43,26 @@ export function scenarios(graph: Graph): Scene[] {
         scenes.push({ kind: 'choice', item, title: item.title, prompt: item.text, options })
     }
     if (item.table && (item.kind === 'rule' || item.kind === 'constraint')) {
-      const samples = graph.flatMap((n) =>
-        n.kind === 'example' &&
-        n.sample?.rule === item.id &&
+      const samples = (sampled.get(item.id) ?? []).flatMap((n) =>
         n.links.some((l) => l.type === 'tests' && l.to === item.id)
-          ? [{ ...n.sample, example: n.id }]
+          ? [{ ...n.sample!, example: n.id }]
           : [],
       )
       scenes.push({ kind: 'number', item, title: item.title, prompt: item.text, options: [], samples })
     }
     if (item.conditions && (item.kind === 'rule' || item.kind === 'constraint')) {
       const table = item.conditions
-      const options = graph.flatMap((n) => {
-        if (n.kind !== 'example' || n.facts?.rule !== item.id) return []
-        const found = answers(table, n.facts.values)
+      const options = (factual.get(item.id) ?? []).map((n) => {
+        const { values, expected } = n.facts!
+        const found = answers(table, values)
         const outcome = found.length === 1 ? found[0].result : ''
-        return [
-          {
-            label: describeValues(table, n.facts.values),
-            outcome,
-            source: item,
-            example: n.id,
-            mismatch: outcome !== n.facts.expected,
-          },
-        ]
+        return {
+          label: describeValues(table, values),
+          outcome,
+          source: item,
+          example: n.id,
+          mismatch: outcome !== expected,
+        }
       })
       scenes.push({ kind: 'facts', item, title: item.title, prompt: item.text, options })
     }

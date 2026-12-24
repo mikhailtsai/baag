@@ -50,7 +50,7 @@ import { initialize, apply, releaseGraph, head, ref, type Branch, type Action } 
 import { candidateState as stateOf } from './terms.ts'
 import { studio, studioName } from '../src/studio.ts'
 import { workspace as fetchWorkspace, api, when, words, type Workspace, type Me } from './api.ts'
-import { Brand, Dialog, Tag, Empty, Row, roles, Message } from './ui.tsx'
+import { Brand, Dialog, Tag, Empty, Row, Rows, roles, Message } from './ui.tsx'
 import { Inspection } from './inspection.tsx'
 import { inspectionStatus, inspectionPlan } from '../src/inspection.ts'
 import { Changes, Report, ReleaseDialog } from './review.tsx'
@@ -238,10 +238,11 @@ function App() {
   const current = graph.find((n) => n.id === focus)
   const todos = useMissing(graph)
   const openTodos = todos.filter((t) => !t.accepted)
+  const reported = new Set(todos.map((t) => t.message))
   const questions = [
     ...(revision?.questions ?? []).filter((q) => !q.answer),
     ...(candidate?.issues ?? [])
-      .filter((i) => !todos.some((t) => t.message === i.message))
+      .filter((i) => !reported.has(i.message))
       .map((i, n) => ({ id: String(n), item: i.id ?? '', body: systemText(i.message) })),
   ]
   const evidence = candidate ?? revision
@@ -1236,16 +1237,18 @@ function App() {
                         {filter && mode === 'map' && (
                           <div className="results">
                             {!present.length && <small>{msg('No results')}</small>}
-                            {present.map((n) => (
-                              <Row
-                                key={n.id}
-                                n={n}
-                                onClick={() => {
-                                  pick(n.id)
-                                  search('')
-                                }}
-                              />
-                            ))}
+                            <Rows key={filter} items={present}>
+                              {(n) => (
+                                <Row
+                                  key={n.id}
+                                  n={n}
+                                  onClick={() => {
+                                    pick(n.id)
+                                    search('')
+                                  }}
+                                />
+                              )}
+                            </Rows>
                           </div>
                         )}
                       </div>
@@ -1315,15 +1318,21 @@ function App() {
                       <GraphMap graph={graph} selected={current?.id} pick={pick} />
                     ) : (
                       <div className="scroll items">
-                        {present.map((n) => (
-                          <div key={n.id} className={focus === n.id ? 'chosen' : ''}>
-                            <Row
-                              n={n}
-                              extra={labels[n.kind] + ' · ' + n.text.slice(0, 125)}
-                              onClick={() => pick(n.id)}
-                            />
-                          </div>
-                        ))}
+                        <Rows
+                          key={filter}
+                          items={present}
+                          reach={present.findIndex((n) => n.id === focus)}
+                        >
+                          {(n) => (
+                            <div key={n.id} className={focus === n.id ? 'chosen' : ''}>
+                              <Row
+                                n={n}
+                                extra={labels[n.kind] + ' · ' + n.text.slice(0, 125)}
+                                onClick={() => pick(n.id)}
+                              />
+                            </div>
+                          )}
+                        </Rows>
                         {!present.length && <Empty>{msg('No results')}</Empty>}
                       </div>
                     )}
