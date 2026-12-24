@@ -44,4 +44,9 @@ The built-in website, GitLab Pages and the application server are gone. Before y
 1. Set up your own way to publish, for example a job in your pipeline. The old website address stops answering after the upgrade.
 2. [Back up](install.md#backup-and-restore) the studio. Take a last copy of an application server's own data with the tools of the old version. BAAG 0.4 does not read or delete that data.
 
-The upgrade turns off automatic work in every project that had a publishing target, pauses its running work and revokes `devops` runners and agents. It never reads an old permission as a new, smaller one. Turn automatic work on again under **Implementation**. Projects that used **Through verification only** continue without a change. Specifications, releases, results and history stay.
+The upgrade turns off automatic work in every project that had a publishing target, pauses its running work and revokes `devops` runners and agents. It never reads an old permission as a new, smaller one. Turn automatic work on again under **Implementation**. Projects that used **Through verification only** continue without a change.
+
+- A paused build resumes under **Implementation** with the same builder and browser. An unfinished build for the application server is cancelled. Publish a new release to build again.
+- A checked copy in the studio stays. If an application server version was in use instead, the local copy before it returns as unconfirmed. **Recheck installation** opens it.
+
+Specifications, releases, results and history stay.

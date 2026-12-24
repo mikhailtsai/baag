@@ -24,6 +24,7 @@ import { RichText } from './text.tsx'
 import { Dialog } from './ui.tsx'
 import { uid } from '../src/graph.ts'
 import type { Status } from '../src/delivery/control.ts'
+import type { Proof } from '../src/delivery/results.ts'
 import { engines, verifierOf, type Engine, type Harness } from '../src/delivery/harness.ts'
 import type { Control } from '../src/delivery/protocol.ts'
 import './delivery.css'
@@ -990,6 +991,79 @@ function Installation({ data, work, ask }: { data: Status; work: Workspace; ask:
     </section>
   )
 }
+// Loaded on demand, for the current release and for every earlier one.
+function Evidence({
+  project,
+  release,
+  details,
+}: {
+  project: string
+  release: number
+  details?: boolean
+}) {
+  const [proof, show] = useState<Proof>()
+  const [error, fail] = useState('')
+  const path = 'projects/' + project + '/delivery/' + release
+  async function load() {
+    if (proof) return
+    fail('')
+    try {
+      show(await api(path + '/proof'))
+    } catch (e) {
+      fail((e as Error).message)
+    }
+  }
+  return (
+    <details onToggle={(e) => e.currentTarget.open && void load()}>
+      <summary>{msg('Evidence for each example')}</summary>
+      {error && <p role="alert">{error}</p>}
+      {proof && details && (
+        <>
+          {proof.result && <Reference result={proof.result} />}
+          <small>
+            {proof.time && when(proof.time)} · {proof.digest?.slice(0, 16)}
+          </small>
+        </>
+      )}
+      {proof?.examples.map((c) => (
+        <div key={c.key}>
+          <p>
+            <b>{c.title}</b> · {c.label} → {c.expected}
+          </p>
+          <small>{c.evidence ?? msg('The checker confirmed this example without a comment.')}</small>
+        </div>
+      ))}
+      {proof?.images &&
+        details &&
+        [1280, 390].map((width) => (
+          <a
+            key={width}
+            className="textBtn"
+            target="_blank"
+            rel="noopener noreferrer"
+            href={'/api/' + path + '/frame/' + width}
+          >
+            {msg('Screenshot')} · {width} px
+          </a>
+        ))}
+    </details>
+  )
+}
+function Reference({ result }: { result: NonNullable<Proof['result']> }) {
+  return (
+    <>
+      <p>
+        {result.reference.kind} · <code>{result.reference.id}</code>
+      </p>
+      {result.summary && <p>{result.summary}</p>}
+      {result.reference.url && (
+        <a className="textBtn" target="_blank" rel="noopener noreferrer" href={result.reference.url}>
+          {result.reference.url}
+        </a>
+      )}
+    </>
+  )
+}
 function DesignQuestion({
   project,
   plan,
@@ -1280,39 +1354,9 @@ function Order({
       {run?.result && (
         <section className="panel stack">
           <h2>{run.state === 'verified' ? msg('Verified result') : msg('Submitted result')}</h2>
-          <p>
-            {run.result.reference.kind} · <code>{run.result.reference.id}</code>
-          </p>
-          {run.result.summary && <p>{run.result.summary}</p>}
-          {run.result.reference.url && (
-            <a
-              className="textBtn"
-              target="_blank"
-              rel="noopener noreferrer"
-              href={run.result.reference.url}
-            >
-              {run.result.reference.url}
-            </a>
-          )}
-          {data.evidence && (
-            <details>
-              <summary>
-                {msg('Evidence for each example')} · {data.evidence.length}
-              </summary>
-              {data.evidence.map(({ key, evidence }) => {
-                const check = plan?.checks.find((c) => c.key === key)
-                return (
-                  <div key={key}>
-                    <p>
-                      <b>{check?.title}</b> · {check?.label} → {check?.expected}
-                    </p>
-                    <small>
-                      {evidence ?? msg('The checker confirmed this example without a comment.')}
-                    </small>
-                  </div>
-                )
-              })}
-            </details>
+          <Reference result={run.result} />
+          {run.state === 'verified' && (
+            <Evidence key={run.id} project={work.p.id} release={plan.release} />
           )}
         </section>
       )}
@@ -1892,20 +1936,25 @@ export default function Delivery({
             <section className="panel stack">
               <h2>{msg('Build history')}</h2>
               {data.history.map((entry) => (
-                <div key={entry.id} className="spread">
-                  <div>
-                    <b>
-                      R{entry.release} · {labels[entry.engine]}
-                    </b>
-                    <small>
-                      {title(entry.state)} · {when(entry.time)}
-                    </small>
+                <div key={entry.id} className="stack">
+                  <div className="spread">
+                    <div>
+                      <b>
+                        R{entry.release} · {labels[entry.engine]}
+                      </b>
+                      <small>
+                        {title(entry.state)} · {when(entry.time)}
+                      </small>
+                    </div>
+                    {entry.state === 'verified' && owner && (
+                      <a className="btn" download href={'/api/' + path + '/' + entry.release + '/output'}>
+                        <Download />
+                        {msg('Download source')}
+                      </a>
+                    )}
                   </div>
-                  {entry.state === 'verified' && owner && (
-                    <a className="btn" download href={'/api/' + path + '/' + entry.release + '/output'}>
-                      <Download />
-                      {msg('Download source')}
-                    </a>
+                  {entry.state === 'verified' && (
+                    <Evidence project={work.p.id} release={entry.release} details />
                   )}
                 </div>
               ))}

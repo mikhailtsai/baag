@@ -1,4 +1,4 @@
-import { lookupProfile, roleAllowed, selectRole } from './agents.ts'
+import { lookupProfile, profiles, roleAllowed, selectRole } from './agents.ts'
 import { inspectBundle } from './repository.ts'
 import { reserveMachine } from './resources.ts'
 import { reserveStarts, debit, releaseStarts } from './usage.ts'
@@ -190,7 +190,9 @@ export function settleSite(store: Store, pid: string, now: number, revoked?: str
   const s = read(store, pid)
   const l = s?.check?.lease
   if (s && l) {
-    if (revoked === l.runner || s.agents?.some((x) => !lookupProfile(store, pid, x)))
+    const { agent } = s.check!
+    // Only the agent that runs this check matters, not the rest of its team.
+    if (revoked === l.runner || (agent && !lookupProfile(store, pid, agent)))
       revert(store, pid, s, now, 'revoked')
     else if (now >= s.until || now >= l.expires || now < s.started) revert(store, pid, s, now, 'timeout')
   }
@@ -247,11 +249,12 @@ export function switchSite(
   ensure(!old?.check && cmd.revision === (old?.revision ?? 0), 'Refresh the installation status', 409)
   ensure(cmd.until > now + 30000 && cmd.until <= now + 600000, 'The deployment window closed', 409)
   const observer = pool.find((r) => r.id === cmd.observer)
-  ensure(
-    observer && roleAllowed(store, p.id, run?.agents, observer, 'verify'),
-    'An idle browser runner is required',
-    409,
-  )
+  // A copy that was open before can be checked by any browser agent the owner
+  // approves today. The build that made it may be older than the current team.
+  const active = profiles(store, p.id).filter((a) => a.revoked === null)
+  const teams = [run?.agents, ...(cmd.op === 'install' ? [] : [undefined, active])]
+  const team = teams.findIndex((refs) => observer && roleAllowed(store, p.id, refs, observer, 'verify'))
+  ensure(observer && team !== -1, 'An idle browser runner is required', 409)
   const target =
     cmd.op === 'install'
       ? run && candidatePackage(run)
@@ -295,7 +298,7 @@ export function switchSite(
     owner,
     op: cmd.op,
     observer: observer.id,
-    agents: run?.agents,
+    agents: teams[team]?.map(({ key, revision }) => ({ key, revision })),
     started: now,
     until: cmd.until,
     state: 'checking',

@@ -16,7 +16,7 @@ import {
   stopForManualAction,
 } from './automation.ts'
 import { runningVersion, setVersionSource } from './version.ts'
-import { artifact, builtResult, reportedEvidence } from './results.ts'
+import { artifact, builtResult } from './results.ts'
 import { changedPaths, inspectBundle, sourceKey } from './repository.ts'
 import { reviewPlan, requireReview } from './review.ts'
 import { occupied } from './resources.ts'
@@ -536,7 +536,6 @@ export function status(store: Store, p: Project, owner: boolean, now: number) {
     capacity,
     jobs,
     history,
-    evidence: run && reportedEvidence(store, run),
     run: run && {
       id: run.id,
       revision: run.revision,

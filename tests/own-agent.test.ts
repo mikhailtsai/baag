@@ -3,9 +3,10 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
-import { control, status } from '../src/delivery/control.ts'
+import { control, readRun, status } from '../src/delivery/control.ts'
 import type { Harness } from '../src/delivery/harness.ts'
 import type { Command, Control, Input } from '../src/delivery/protocol.ts'
+import { proof } from '../src/delivery/results.ts'
 import { receive } from '../src/delivery/worker-api.ts'
 import { uid } from '../src/graph.ts'
 import { identity, pairing, signer } from '../src/runner/client.ts'
@@ -126,7 +127,16 @@ function studioWith() {
       consent: true,
     })
   }
-  return { store, p, act, state, worker, launch, tick: (ms: number) => (now += ms) }
+  function next() {
+    apply(p, { op: 'branch', name: 'Next', base: 1 }, owner)
+    const branch = p.branches.at(-1)!
+    const fields = { title: 'Next policy' }
+    apply(p, { op: 'patch', branch: ref(branch), item: 'refund', fields, note: 'Next' }, owner)
+    apply(p, { op: 'build', branches: [ref(branch)], name: 'Next', base: 1 }, owner)
+    publish(p, p.candidates.at(-1)!, owner, uid(), now)
+    store.save(p)
+  }
+  return { store, p, act, state, worker, launch, next, tick: (ms: number) => (now += ms) }
 }
 const buildTask: Input = {
   phase: 'build',
@@ -155,20 +165,20 @@ test('an own agent builds and a separate own checker verifies the reference it r
   assert.equal(f.state().run?.state, 'running')
   assert.deepEqual(f.state().run?.result, built)
   assert.equal(browser.poll().lease, undefined)
-  assert.equal(f.state().evidence, undefined)
+  const evidence = () => proof(f.store, readRun(f.store, f.p.id, 1)!).examples.map((c) => c.evidence)
+  assert.throws(evidence, /Verify the build first/)
   own.mode('proof')
   await checker.work()
   const s = f.state()
   assert.equal(s.run?.state, 'verified')
   assert.deepEqual(s.run?.result, built)
   // Everyone in the project sees what confirmed each example.
-  assert.deepEqual(
-    s.evidence,
-    s.plan!.checks.map(({ key }, i) => ({
-      key,
-      evidence: i ? undefined : 'Shown: One credit returned',
-    })),
-  )
+  const shown = s.plan!.checks.map((_, i) => (i ? undefined : 'Shown: One credit returned'))
+  assert.deepEqual(evidence(), shown)
+  // A later release does not hide it.
+  f.next()
+  assert.equal(f.state().run, undefined)
+  assert.deepEqual(evidence(), shown)
   // There is no package to install: the source never reached the studio.
   assert.equal(s.site.proposal, undefined)
   assert.equal(s.running.state, 'unset')

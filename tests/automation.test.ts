@@ -459,3 +459,54 @@ test('automation assigns versioned agents before polling and verifies the submit
   assert.equal(f.state().jobs?.[0].acceptance, 'accepted')
   assert.equal(f.state().automation.cycle?.stage, 'verified')
 })
+
+test('revoking another agent leaves a check of the local copy running, revoking its own ends it', (t) => {
+  const f = setup()
+  t.after(() => f.db.db.close())
+  const save = (key: string, client: 'local' | 'browser', machine: string) => {
+    f.act({
+      op: 'saveAgent',
+      revision: 0,
+      profile: {
+        key,
+        label: key,
+        priority: 10,
+        areas: [],
+        skills: [],
+        instructions: '',
+        tags: [],
+        machines: [machine],
+        client,
+        operations: client === 'local' ? ['build', 'design'] : ['verify'],
+      },
+    })
+    return { key, revision: 1 }
+  }
+  const agents = [save('builder', 'local', f.builder.id), save('qa', 'browser', f.browser.id)]
+  f.enable({ ...f.settings, agents })
+  f.release()
+  f.build()
+  const check = (op: 'install' | 'observe') => {
+    f.browser.poll()
+    const { site } = f.state()
+    const target = (op === 'install' ? site.proposal : site.current)!
+    const { digest, plan } = target
+    const observer = f.browser.id
+    const until = f.time() + 300000
+    f.act({ op, revision: site.revision, digest, plan, observer, until, recover: true })
+  }
+  check('install')
+  f.act({ op: 'revokeAgent', agent: agents[0] })
+  assert.equal(f.state().site.state, 'checking')
+  const { input, finish } = f.browser.start()
+  assert.equal(input.phase, 'verify')
+  finish({
+    digest: hash(input.html),
+    checks: input.checks.map((c) => ({ key: c.key, observed: c.expected })),
+  })
+  assert.equal(f.state().site.state, 'confirmed')
+  check('observe')
+  f.act({ op: 'revokeAgent', agent: agents[1] })
+  assert.equal(f.state().site.state, 'unknown')
+  assert.equal(f.state().site.reason, 'revoked')
+})

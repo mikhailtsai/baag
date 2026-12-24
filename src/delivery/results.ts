@@ -36,12 +36,36 @@ export function builtResult(store: Store, run: Run) {
   if (!run.jobs.find((j) => j.id === 'build')?.result) return
   return builtReference.parse(JSON.parse(output(store, run, 'build')))
 }
-// What the own checker reported for each example of a verified result.
-export function reportedEvidence(store: Store, run: Run) {
-  if (run.engine !== 'agent' || run.state !== 'verified') return
-  const { checks } = z.object({ checks: verdict }).parse(JSON.parse(output(store, run, 'verify')))
-  return checks.map(({ key, evidence }) => ({ key, evidence }))
+// What confirmed a verified result, also after later releases. A browser records
+// the outcome it saw, an own checker may add its own words.
+export function proof(store: Store, run: Run) {
+  ensure(run.state === 'verified', 'Verify the build first', 409)
+  const { result, history } = run.jobs.at(-1)!
+  const { checks } = z
+    .object({
+      checks: z.array(
+        z.object({ key: z.string(), observed: z.string().optional(), evidence: z.string().optional() }),
+      ),
+    })
+    .parse(JSON.parse(output(store, run, 'verify')))
+  const found = new Map(checks.map((c) => [c.key, c.evidence ?? c.observed]))
+  return {
+    release: run.plan.release,
+    time: result?.time ?? history?.at(-1)?.ended,
+    digest: run.jobs.find((j) => j.id === 'build')?.result?.digest,
+    images: !!result?.images,
+    result: builtResult(store, run),
+    examples: run.plan.checks.map(({ key, item, title, label, expected }) => ({
+      key,
+      item,
+      title,
+      label,
+      expected,
+      evidence: found.get(key),
+    })),
+  }
 }
+export type Proof = ReturnType<typeof proof>
 // An own agent returns a reference and an own checker returns a verdict. The
 // studio checks that both are complete. It cannot repeat the work.
 function validateOwn(run: Run, job: Job, value: unknown) {

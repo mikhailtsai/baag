@@ -1,4 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
+import { fail, type Run } from './delivery/dispatch.ts'
+import type { AgentRef } from './delivery/protocol.ts'
 
 // Until schema 3 the studio also published: to its own website, to GitLab Pages
 // and to an application server. Now its work ends at a verified result.
@@ -27,9 +29,64 @@ export function endAtVerifiedResult(db: DatabaseSync, now: number) {
  DELETE FROM runner_slots WHERE runner IN (SELECT id FROM runner_keys WHERE json_extract(body,'$.harness')='devops');
  UPDATE delivery_runs SET body=json_set(body,'$.state','cancelled')
   WHERE json_extract(body,'$.service') IS NOT NULL AND json_extract(body,'$.state') IN ('running','paused');
+ DELETE FROM challenges;
  DROP TABLE IF EXISTS websites;
  `)
+  forgetPublishers(db)
+  endStoppedWork(db, now)
   keepLocalCopies(db, now)
+}
+type Row = { id: string; body: string }
+// A team often had a publisher next to its builder and browser. Work that goes on
+// must not wait for that agent, and the owner must be able to resume the rest.
+function forgetPublishers(db: DatabaseSync) {
+  const gone = db
+    .prepare(
+      "SELECT project,agent,revision FROM agent_profiles WHERE json_extract(body,'$.client')='devops'",
+    )
+    .all()
+    .map((a) => [a.project, a.agent, a.revision].join())
+  for (const [table, key, at] of [
+    ['delivery_runs', 'id', 'body'],
+    ['installations', 'project', 'body'],
+    ['delivery_policy', 'project', 'settings'],
+  ]) {
+    const rows = db.prepare(`SELECT ${key} AS id,project,body FROM ${table}`).all() as (Row & {
+      project: string
+    })[]
+    for (const { id, project, body } of rows) {
+      const record = JSON.parse(body)
+      const team: { agents?: AgentRef[] } | undefined = at === 'body' ? record : record.settings
+      const kept = team?.agents?.filter((a) => !gone.includes([project, a.key, a.revision].join()))
+      if (!team?.agents || kept!.length === team.agents.length) continue
+      team.agents = kept
+      db.prepare(`UPDATE ${table} SET body=? WHERE ${key}=?`).run(JSON.stringify(record), id)
+    }
+  }
+}
+function free(db: DatabaseSync, lease: { id: string; started?: number }, now: number) {
+  if (lease.started === undefined) db.prepare('DELETE FROM runner_slots WHERE lease=?').run(lease.id)
+  else db.prepare('UPDATE runner_slots SET expires=? WHERE lease=?').run(now, lease.id)
+}
+// The same end as after Pause: no task keeps a machine or looks unfinished.
+function endStoppedWork(db: DatabaseSync, now: number) {
+  const rows = db
+    .prepare(
+      "SELECT id,body FROM delivery_runs WHERE json_extract(body,'$.state') IN ('paused','cancelled')",
+    )
+    .all() as Row[]
+  for (const { id, body } of rows) {
+    const run: Pick<Run, 'jobs' | 'revision'> = JSON.parse(body)
+    const open = run.jobs?.filter((j) => j.lease) ?? []
+    if (!open.length) continue
+    for (const j of open) {
+      free(db, j.lease!, now)
+      db.prepare('UPDATE start_ledger SET held=0 WHERE operation=?').run(j.lease!.id)
+      fail(j, 'interrupted', now)
+    }
+    run.revision++
+    db.prepare('UPDATE delivery_runs SET body=? WHERE id=?').run(JSON.stringify(run), id)
+  }
 }
 type Installed = {
   id: string
@@ -54,10 +111,7 @@ function keepLocalCopies(db: DatabaseSync, now: number) {
     if (!s.current?.service && !s.previous?.service) continue
     if (s.previous?.service) delete s.previous
     if (s.current?.service) {
-      const lease = s.check?.lease
-      if (lease?.started === undefined)
-        db.prepare('DELETE FROM runner_slots WHERE lease=?').run(lease?.id ?? '')
-      else db.prepare('UPDATE runner_slots SET expires=? WHERE lease=?').run(now, lease.id)
+      if (s.check?.lease) free(db, s.check.lease, now)
       db.prepare('UPDATE start_ledger SET held=0 WHERE operation=?').run(s.id)
       s.current = s.previous
       delete s.previous

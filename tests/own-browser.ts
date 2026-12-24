@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import type { Browser } from 'playwright-core'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { fixture } from './fixture.ts'
 import { hash } from '../src/store.ts'
 import { uid } from '../src/graph.ts'
@@ -85,6 +87,36 @@ export async function ownEvidence(browser: Browser) {
       plan.checks.length - 1,
     )
     await result.screenshot({ path: 'test-results/own-evidence.png' })
+    // After the next release the history still opens it.
+    apply(p, { op: 'branch', name: 'Next', base: 1 }, owner)
+    const branch = p.branches.at(-1)!
+    const fields = { title: 'Next policy' }
+    apply(p, { op: 'patch', branch: ref(branch), item: 'refund', fields, note: 'Next' }, owner)
+    apply(p, { op: 'build', base: 1, name: 'Next', branches: [ref(branch)] }, owner)
+    publish(p, p.candidates.at(-1)!, owner, uid(), Date.now())
+    f.store.save(p)
+    await page.reload()
+    const history = page.locator('section').filter({
+      has: page.getByRole('heading', { name: 'Build history', exact: true }),
+    })
+    await history.getByText('Evidence for each example').click()
+    await history.getByText('Shown: <b>One credit returned</b>', { exact: true }).waitFor()
+    await history.getByText('c'.repeat(40), { exact: true }).waitFor()
+    assert.equal(await result.count(), 0)
+    await history.screenshot({ path: 'test-results/history-evidence.png' })
+    const { token } = await post('projects/' + id + '/connect', { op: 'key', scope: 'read' })
+    const client = new Client({ name: 'Evidence', version: '1' })
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(f.origin + '/mcp'), {
+        requestInit: { headers: { authorization: 'Bearer ' + token } },
+      }),
+    )
+    const answer = await client.callTool({ name: 'delivery', arguments: { release: 1, limit: 1 } })
+    await client.close()
+    const past = JSON.parse((answer.content as { text: string }[])[0].text)
+    assert.deepEqual(past.result, built)
+    assert.equal(past.evidence.total, plan.checks.length)
+    assert.equal(past.evidence.items[0].evidence, 'Shown: <b>One credit returned</b>')
     console.log('OK: evidence of an own checker for each verified example')
   } finally {
     await page.close()
