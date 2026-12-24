@@ -160,7 +160,7 @@ const advice: Record<Check, { kinds: Kind[]; rule: string }> = {
   },
   exception: {
     kinds: ['process'],
-    rule: 'The process shows a second outcome: a fork, an example with choices or two examples.',
+    rule: 'The process shows a second outcome. Either a step has next to two different steps. Or an example has choices, or two examples have different results, where these examples test a step of the process or a rule that the process or its steps apply. Two examples in words always count as different.',
   },
   screen: { kinds: ['screen', 'exchange'], rule: 'A project with steps has a screen or an exchange.' },
 }

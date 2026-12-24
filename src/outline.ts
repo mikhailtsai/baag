@@ -1,4 +1,4 @@
-import { groupItems, targetsOf, type Graph, type Item } from './graph.ts'
+import { groupItems, kinds, targetsOf, type Graph, type Item, type Kind } from './graph.ts'
 
 export type RuleView = { rule: Item; examples: Graph }
 export type StepView = { step: Item; actors: Graph; rules: RuleView[]; examples: Graph }
@@ -47,3 +47,21 @@ export function areaOutline(graph: Graph, members: Graph) {
     .map(view)
   return { processes, rules, rest: members.filter((n) => !shown.has(n.id)) }
 }
+
+// What a reader looks for first. Every other kind follows, so none can be missed.
+const first: Kind[] = [
+  'process',
+  'actor',
+  'screen',
+  'rule',
+  'constraint',
+  'exchange',
+  'decision',
+  'object',
+  'term',
+  'example',
+  'goal',
+  'step',
+]
+export const byKind = (items: Graph) =>
+  [...new Set([...first, ...kinds])].flatMap((kind) => items.filter((n) => n.kind === kind))

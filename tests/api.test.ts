@@ -238,6 +238,7 @@ test('MCP reads only released by default, allows explicit drafts, never approves
             'read_spec',
             'requirements',
             'review',
+            'try_change',
             'versions',
           ],
     )

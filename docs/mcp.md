@@ -35,9 +35,10 @@ bearer_token_env_var = "BAAG_MCP_TOKEN"
 | Tool | What it does |
 | --- | --- |
 | `versions` | Project, access, releases, open branches, returned candidates, questions. Start here |
-| `read_spec` | Without arguments, an outline of areas and processes. `area` returns its full items page by page, `query` and `kind` a paged index, `item` one card with its incoming links. Pass `next` to continue in the same version |
+| `read_spec` | Without arguments, an outline of areas and processes. `area` returns its full items page by page, `query` and `kind` a paged index with sources and the comparison with the product, `item` one card with its incoming links. Pass `next` to continue in the same version |
 | `review` | What is missing, with the fix for each gap. Also the exact checks, changes, impact and semantic questions of a branch revision or a candidate |
 | `preview` | A prototype of selected branch revisions before a candidate is built |
+| `try_change` | What a `save` or `patch` would do, without saving. Needs the right to prepare |
 | `prepare` | Changes a branch, asks a question, builds or rechecks a candidate. Needs the right to prepare |
 | `delivery` | The plan, the runners and the version the project reports. Read only |
 | `requirements` | What blocks a release and what is advised for each kind of item, and which links it can have. Read it before the first save |
@@ -81,7 +82,9 @@ bearer_token_env_var = "BAAG_MCP_TOKEN"
 }
 ```
 
-The answer to `save` and `patch` lists the IDs in `items` as `created`, `changed` and `removed`. Its `remarks` hold what this change added to the list of missing things, also on items it did not touch. Pass `dryRun: true` next to `change` to get the same answer without saving.
+The answer to `save` and `patch` lists the IDs in `items` as `created`, `changed` and `removed`. Its `remarks` hold what this change added to the list of missing things, also on items it did not touch. A repeated request gets the answer about the revision it made: `head` names it, and `latest` appears if the branch went on.
+
+To see the answer before saving, send the same `change` to `try_change`, without an `intent`. It refuses what `prepare` would refuse and stores nothing.
 
 ## Many edits in one revision
 
@@ -126,7 +129,7 @@ BAAG does not read your code. An agent that does can record what it found. It ne
 
 `version` is any text, best the full commit. A place is a file, with or without a line, or a folder. `unknown` withdraws an earlier result. `read_spec` shows the result with each item.
 
-After the code changed, call `product` to see the `versions` that were compared. Take the files changed since one of them, for example with `git diff --name-only 3f9c2ab`, and pass both as `since` and `files`. You get the items to compare again. An item without a place is always among them.
+After the code changed, call `product` to see the `versions` that were compared. Take the files changed since one of them, for example with `git diff --name-only 3f9c2ab`, and pass both as `since` and `files`. You get the items to compare again. Items without a place and items whose description changed are always among them. `otherVersions` counts the items that were compared with another version: ask for each of `versions` with its own files.
 
 A difference stays visible to the owner until a new result replaces it. It does not block a release. The owner decides whether the description or the product is right.
 
