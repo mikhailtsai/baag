@@ -46,6 +46,23 @@ From a second computer open the exact origin. Sign in as `owner`, create the pro
 3. Copy the project URL from **Connections → Runners**. On the builder run `npm run runner -- local "$PROJECT_URL" builder` to try the model-free example, or use [Pi, Claude Code](delivery/local.md#use-an-existing-client) or [a Git checkout](repository.md). On the browser machine run `npm run runner:browser` once, then `npm run runner -- browser "$PROJECT_URL" verifier`. The browser runner needs Docker access. No runner needs the studio volume. Keep the processes running.
 4. Check each fingerprint, code, profile and project against the terminal. Pair each identity as the project owner. For future releases you can now [authorize automatic delivery](automatic-delivery.md). For manual delivery open **Implementation**, inspect the plan, selected recipients and start budget, then grant work separately. A verified package can be installed for a fresh check of the internal copy. Review the evidence at desktop and phone widths. When the first tested scenario still matches the previous verified build, compare the two frames. **Request a design change** opens a blocking question in a new specification draft. Publishing the revised specification still requires the owner.
 
+## Put your own sign-in in front
+
+A reverse proxy can require its own sign-in before the studio. Runners and MCP clients have no browser and cannot follow a sign-in page. Exempt these exact paths and nothing else on the studio host:
+
+| Path               | Client                             | What protects it                                                                            |
+| ------------------ | ---------------------------------- | ------------------------------------------------------------------------------------------- |
+| `POST /api/runner` | Every runner, for pairing and work | A signature from the runner's own key, valid for 30 seconds. The owner admits each new key. |
+| `POST /mcp`        | MCP agents, if you use them        | A project token in `Authorization`. The proxy must pass this header through.                |
+
+`GET /api/health` returns only the version and can stay behind the sign-in. Check it from inside the container with `node src/health.ts`. Limit request rates or source addresses on the exempt paths where you can: pairing accepts 20 requests a minute for the whole installation.
+
+- Keep the public `Host` and `Origin` headers unchanged and connect to the studio over HTTPS. The studio refuses plain HTTP and any other host, even behind a proxy.
+- Allow request bodies of 3 MB, and 32 MB for `/api/transfer` if you import project history.
+- The proxy's sign-in does not replace the studio account or the owner's passkey. People sign in to both.
+- When the proxy session ends, an open studio page cannot load data until you refresh it.
+- A runner that meets the sign-in page keeps waiting. It logs the HTTP status, or only `Waiting to reconcile with the studio` after a redirect.
+
 ## Optional website for visitors
 
 For saved progress, use a [dedicated application server](product-service.md) with its own deployment runner, storage and backup. The static target below is independent of the application server.
