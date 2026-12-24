@@ -605,9 +605,22 @@ test('installation routes apply across projects and bind consent to the selected
   const secret = 'test-only-' + uid()
   const send = globalThis.fetch
   const sent: { url: string; auth?: string; body: any }[] = []
+  const asked: { url: string; auth?: string }[] = []
   t.mock.method(globalThis, 'fetch', async (dest: URL, opt: RequestInit) => {
     if (String(dest).startsWith(f.origin + '/')) return send(dest, opt)
     const url = String(dest)
+    if (url.endsWith('/v1/models')) {
+      asked.push({ url, auth: (opt.headers as Record<string, string>).authorization })
+      return url.includes('openai.com')
+        ? Response.json({
+            data: [
+              { id: 'model-old', created: 1, shutdown_date: '2020-01-01' },
+              { id: 'model-new', created: 3, shutdown_date: null },
+              { id: 'model-mid', created: 2, shutdown_date: '2999-01-01' },
+            ],
+          })
+        : new Response('no', { status: 503 })
+    }
     sent.push({
       url,
       auth: (opt.headers as Record<string, string>).authorization,
@@ -696,6 +709,36 @@ test('installation routes apply across projects and bind consent to the selected
     assert.equal(sent.at(-1)!.body.reasoning.effort, 'medium')
     assert.ok(sent.at(-1)!.url.endsWith('/v1/responses'))
   }
+  // The provider names its models. BAAG accepts any of them and counts no call.
+  assert.deepEqual((await owner(url + 'providers/openai/models')).models, [
+    { id: 'model-new' },
+    { id: 'model-mid', ends: '2999-01-01' },
+  ])
+  assert.deepEqual(asked, [
+    { url: 'https://api.openai.com/v1/models', auth: 'Bearer ' + secret + 'openai' },
+  ])
+  assert.deepEqual((await owner(url + 'providers/gemini/models')).models, [])
+  await owner(url + 'providers/openrouter/models', undefined, 502)
+  await owner(url + 'providers/missing/models', undefined, 404)
+  await save({ op: 'budget', limit: 12 })
+  await assign('draft', 'openai', 'a-model-released-tomorrow', 'none')
+  await call('draft')
+  assert.equal(sent.at(-1)!.body.model, 'a-model-released-tomorrow')
+  assert.deepEqual(sent.at(-1)!.body.reasoning, { effort: 'none' })
+  const chat = { provider: 'opencode', model: 'open-model', effort: 'low', format: 'chat' }
+  await provider({ op: 'assign', job: 'draft', choice: { ...chat, provider: 'openai' } }, 400)
+  await save({ op: 'assign', job: 'draft', choice: chat })
+  await call('draft')
+  assert.equal(sent.at(-1)!.url, 'https://opencode.ai/inference/openai/v1/chat/completions')
+  assert.equal(sent.at(-1)!.auth, 'Bearer ' + secret + 'opencode')
+  await provider(
+    { op: 'assign', job: 'decision', choice: { provider: 'openai', model: 'model-new', effort: 'auto' } },
+    400,
+  )
+  await assign('decision', 'gemini', 'another-decision-model')
+  await call('decision', { target: 'boundary' })
+  assert.equal(sent.at(-1)!.body.model, 'another-decision-model')
+  await assign('draft', 'openrouter', 'openai/gpt-6.3-astra', 'medium')
   await assign('vision', 'gemini', 'gemini-3.5-flash', 'low')
   assert.equal((await call('vision', { image: sampleImage })).result.text, 'visible')
   assert.equal(sent.at(-1)!.body.generationConfig.thinkingConfig.thinkingLevel, 'LOW')
@@ -724,7 +767,7 @@ test('installation routes apply across projects and bind consent to the selected
   assert.equal((await call('draft')).result.text, 'local text')
   assert.equal(sent.at(-1)!.auth, undefined)
   assert.equal(sent.at(-1)!.body.reasoning_effort, 'low')
-  assert.equal((await owner(url)).calls, 6)
+  assert.equal((await owner(url)).calls, 9)
   assert.equal((await owner(other)).calls, 0)
   const invited = browser(f.origin)
   const { token } = await owner(url + 'connect', { op: 'invite', name: 'second-owner', role: 'editor' })
@@ -732,6 +775,7 @@ test('installation routes apply across projects and bind consent to the selected
   const owned = 'projects/' + (await invited('projects', { name: 'My project', graph: [] })).id + '/'
   assert.equal((await invited(owned)).platform, undefined)
   await invited(owned + 'providers', { op: 'budget', revision, limit: 5 }, 403)
+  await invited(owned + 'providers/openai/models', undefined, 403)
 })
 
 test('history transfer is atomic, detects corruption and repeated imports and never creates a local approval or carries rights', async (t) => {

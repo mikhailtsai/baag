@@ -1004,6 +1004,7 @@ export default {
   'Suggest a revision to an item description': 'Предложить редакцию описания в карточке',
   'Analyze an uploaded screenshot or diagram': 'Разобрать загруженный скриншот или схему',
   'Model default': 'Как у модели',
+  None: 'Без рассуждения',
   Minimal: 'Минимальная',
   Low: 'Низкая',
   Medium: 'Средняя',
@@ -1050,6 +1051,14 @@ export default {
   Enable: 'Включить',
   'The provider returned a valid test response.': 'Получен корректный ответ на тестовый запрос.',
   'Provider and model': 'Провайдер и модель',
+  'Provider ·': 'Провайдер ·',
+  'Any model your key can use': 'Любая модель, доступная вашему ключу',
+  'Could not load the list. Type the exact model name.':
+    'Не удалось загрузить список. Введите точное название модели.',
+  'Loading models': 'Загружаю список моделей',
+  'Choose from the list or type an exact name. The provider decides which reasoning levels a model accepts.':
+    'Выберите из списка или введите точное название. Какая глубина рассуждения доступна модели, решает провайдер.',
+  'until|date': 'до',
   'Model ·': 'Модель ·',
   Unassigned: 'Не назначена',
   '— connect': '— подключите',

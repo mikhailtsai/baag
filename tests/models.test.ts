@@ -1,3 +1,4 @@
+import { offers } from '../src/catalog.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { compare, configured, draft, interpret } from '../src/models.ts'
@@ -78,4 +79,51 @@ test('a generative model may only return a complete draft', async (t) => {
   assert.deepEqual(await draft('Оригинал', cfg), { model: 'test', text: 'Предложение' })
   await assert.rejects(draft('Оригинал', { ...cfg, LLM_URL: 'http://external.invalid' }))
   assert.equal(request.mock.callCount(), 2)
+})
+
+test('model lists keep only what a task can use and prefer what the provider says', () => {
+  const now = Date.parse('2026-12-24')
+  const text = { input: ['text'], output: ['text'] }
+  assert.deepEqual(
+    offers(
+      'opencode',
+      {
+        data: [
+          { id: 'a', type: 'chat', modalities: text, api: { responses: {} } },
+          { id: 'b', type: 'chat', modalities: text, api: { 'chat-completions': {} } },
+          { id: 'c', type: 'chat', modalities: text, api: { messages: {} } },
+          { id: 'd', type: 'embedding' },
+        ],
+      },
+      now,
+    ),
+    [
+      { id: 'a', images: false, ends: undefined, format: undefined },
+      { id: 'b', images: false, ends: undefined, format: 'chat' },
+    ],
+  )
+  const io = (input: string[], output: string[]) => ({
+    architecture: { input_modalities: input, output_modalities: output },
+  })
+  assert.deepEqual(
+    offers(
+      'openrouter',
+      {
+        data: [
+          { id: 'maker/sees', created: 2, ...io(['text', 'image'], ['text']) },
+          { id: 'maker/draws', created: 3, ...io(['text'], ['image']) },
+          { id: 'maker/odd', created: 1, architecture: 'changed' },
+          { id: 'not a name', created: 4 },
+        ],
+      },
+      now,
+    ).map((o) => [o.id, o.images]),
+    [
+      ['maker/sees', true],
+      ['maker/odd', undefined],
+    ],
+  )
+  const gone = [{ id: 'x', shutdown_date: '2026-12-11' }]
+  assert.deepEqual(offers('openai', { data: gone }, now), [])
+  assert.throws(() => offers('openai', { error: 'no' }))
 })

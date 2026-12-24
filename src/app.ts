@@ -3,6 +3,7 @@ import { automationStatus, queueRelease, revokeAutomation } from './delivery/aut
 import { studioHeader, studioOrigin } from './origin.ts'
 import { languageSchema } from './languages.ts'
 import { inspect } from './inspect-api.ts'
+import { availableModels } from './catalog.ts'
 import { isAdmin, routing, updatePlatform } from './providers.ts'
 import { historyBundle, importHistory } from './transfer.ts'
 import { prototype, draftReport, selection } from './prototype.ts'
@@ -827,6 +828,10 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     const { a } = access(req)
     updatePlatform(store, a, req.body)
     res.json({ ok: true })
+  })
+  app.get('/api/projects/:project/providers/:provider/models', async (req, res) => {
+    const { a } = access(req)
+    res.json({ models: await availableModels(store, a, req.params.provider) })
   })
   app.post('/api/projects/:project/models', (req, res) => {
     const { pid, a } = access(req)

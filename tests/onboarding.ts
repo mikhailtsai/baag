@@ -71,13 +71,35 @@ export async function onboarding(browser: Browser) {
       await p.locator('dialog').getByRole('button', { name: 'Подключить', exact: true }).click()
       await p.locator('dialog').waitFor({ state: 'detached' })
       const vision = p.getByLabel('Модель · Анализ изображений')
-      await vision.selectOption('openai|gpt-6.3-astra')
+      // The list comes from the provider. Without it any name can be typed.
+      let listed = false
+      await p.route('**/providers/openai/models', (r) =>
+        listed
+          ? r.fulfill({
+              json: { models: [{ id: 'gpt-6.1-terra' }, { id: 'words-only', images: false }] },
+            })
+          : r.fulfill({ status: 502, json: { error: 'The provider did not return its models' } }),
+      )
+      await p.getByLabel('Провайдер · Анализ изображений').selectOption('openai')
+      await p.getByText('Не удалось загрузить список', { exact: false }).waitFor()
+      const row = p.locator('.assignment').filter({ hasText: 'Анализ изображений' })
+      assert.ok(await row.getByRole('button', { name: 'Сохранить', exact: true }).isDisabled())
+      listed = true
+      await vision.blur()
+      await vision.focus()
+      await row.locator('datalist option').first().waitFor({ state: 'attached' })
+      assert.deepEqual(
+        await row.locator('datalist option').evaluateAll((all) => all.map((o) => (o as any).value)),
+        ['gpt-6.1-terra'],
+      )
+      await vision.fill('gpt-6.1-terra')
+      await shot('models-choice')
       await p.getByLabel('Рассуждение · Анализ изображений').selectOption('high')
       await click('Сохранить')
       await p.getByText('Назначение сохранено для всех проектов.').waitFor()
       await p.reload()
       await p.locator('.modelPage').waitFor()
-      assert.equal(await vision.inputValue(), 'openai|gpt-6.3-astra')
+      assert.equal(await vision.inputValue(), 'gpt-6.1-terra')
       assert.equal(await p.getByLabel('Рассуждение · Анализ изображений').inputValue(), 'high')
       await p.getByLabel('Общий предел на проект').fill('10')
       await click('Сохранить предел')
