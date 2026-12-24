@@ -199,8 +199,19 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
     },
     ({ offset, limit }) => {
       const p = store.read(access().project)
-      const { backlog, plan, run, jobs, capacity, site, running, usage, planReview, automation } =
-        store.tx(() => deliveryStatus(store, p, false, Date.now()))
+      const {
+        backlog,
+        plan,
+        run,
+        jobs,
+        capacity,
+        site,
+        running,
+        usage,
+        planReview,
+        automation,
+        evidence,
+      } = store.tx(() => deliveryStatus(store, p, false, Date.now()))
       const nodes = new Map(releaseGraph(p).map((n) => [n.id, n]))
       const page = <T>(items: T[]) => ({
         total: items.length,
@@ -216,6 +227,8 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
         planReview,
         backlog,
         automation,
+        // Text from the project's own checker for each example.
+        evidence: evidence && page(evidence),
         // The project's own statement. Never evidence for the verified result.
         running,
         localInstallation: site,

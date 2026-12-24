@@ -1294,6 +1294,26 @@ function Order({
               {run.result.reference.url}
             </a>
           )}
+          {data.evidence && (
+            <details>
+              <summary>
+                {msg('Evidence for each example')} · {data.evidence.length}
+              </summary>
+              {data.evidence.map(({ key, evidence }) => {
+                const check = plan?.checks.find((c) => c.key === key)
+                return (
+                  <div key={key}>
+                    <p>
+                      <b>{check?.title}</b> · {check?.label} → {check?.expected}
+                    </p>
+                    <small>
+                      {evidence ?? msg('The checker confirmed this example without a comment.')}
+                    </small>
+                  </div>
+                )
+              })}
+            </details>
+          )}
         </section>
       )}
       <Installation data={data} work={work} ask={ask} />

@@ -36,6 +36,12 @@ export function builtResult(store: Store, run: Run) {
   if (!run.jobs.find((j) => j.id === 'build')?.result) return
   return builtReference.parse(JSON.parse(output(store, run, 'build')))
 }
+// What the own checker reported for each example of a verified result.
+export function reportedEvidence(store: Store, run: Run) {
+  if (run.engine !== 'agent' || run.state !== 'verified') return
+  const { checks } = z.object({ checks: verdict }).parse(JSON.parse(output(store, run, 'verify')))
+  return checks.map(({ key, evidence }) => ({ key, evidence }))
+}
 // An own agent returns a reference and an own checker returns a verdict. The
 // studio checks that both are complete. It cannot repeat the work.
 function validateOwn(run: Run, job: Job, value: unknown) {

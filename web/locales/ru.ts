@@ -1628,6 +1628,9 @@ export default {
   'The specification is released. Review the plan and choose who can build and verify it. Work ends at a verified result.':
     'Спецификация выпущена. Проверьте план и выберите, кто соберёт и проверит результат. На проверенном результате работа заканчивается.',
   'Verified result': 'Проверенный результат',
+  'Evidence for each example': 'Доказательства по каждому примеру',
+  'The checker confirmed this example without a comment.':
+    'Проверяющий подтвердил этот пример без пояснения.',
   'Submitted result': 'Сданный результат',
   'Check every example': 'Проверить каждый пример',
   'Your own agent returns a reference to its result. An own checker confirms every example.':

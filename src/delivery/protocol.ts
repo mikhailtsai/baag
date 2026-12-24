@@ -162,6 +162,8 @@ export const builtReference = z.object({ reference, summary: evidence.optional()
 export const verdict = z
   .array(z.object({ key: id, passed: z.boolean(), evidence: evidence.optional() }).strict())
   .max(maxChecks)
+  // Two verdicts for one example contradict each other or hide a mistake.
+  .refine((checks) => new Set(checks.map((c) => c.key)).size === checks.length)
 // Optional runner-supplied evidence. Never follow a link or interpret it as a pass.
 export const taskReport = z
   .object({

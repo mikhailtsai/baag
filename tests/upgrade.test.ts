@@ -56,6 +56,63 @@ test('an application installed in 0.2.0 keeps working after the upgrade', (t) =>
   assert.throws(() => records(store, p, owner, now))
 })
 
+// 0.3.0 kept one record per project for a local copy and for a version on an
+// application server. Only the second kind goes away.
+test('an upgrade keeps the local copy whatever was installed before or after it', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'baag-installed-'))
+  const file = join(dir, 'studio.sqlite')
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const old = new Store(file)
+  const local = { run: 'l', release: 2, plan: 'p', digest: 'd', interactive: true }
+  const service = { run: 's', release: 1, plan: 'q', digest: 'e', interactive: false, service: true }
+  const site = { id: 'op', revision: 7, op: 'install', state: 'confirmed', seen: 5, until: 9 }
+  const lease = { id: 'lease', runner: 'b', started: 3 }
+  const bodies = {
+    plain: { ...site, current: local, previous: { ...local, release: 1 } },
+    after: { ...site, current: local, previous: service },
+    before: { ...site, current: service, previous: local },
+    trial: {
+      ...site,
+      state: 'checking',
+      check: { id: 'verify', lease },
+      current: service,
+      previous: local,
+    },
+    only: { ...site, current: service },
+    both: { ...site, current: service, previous: service },
+  }
+  for (const [id, body] of Object.entries(bodies)) {
+    old.run('INSERT INTO projects VALUES(?,?,?)', id, id, '{}')
+    old.run('INSERT INTO installations VALUES(?,?)', id, JSON.stringify(body))
+  }
+  const far = Date.now() + 1e9
+  old.run("INSERT INTO runner_slots VALUES('m','trial','b','lease',?,1)", far)
+  old.run("INSERT INTO start_ledger VALUES('trial','op',1,?,1,1)", far)
+  old.db.exec('PRAGMA user_version=2')
+  old.db.close()
+
+  for (let i = 0; i < 2; i++) {
+    const db = new Store(file)
+    const read = (id: string) =>
+      JSON.parse(db.get<{ body: string }>('SELECT body FROM installations WHERE project=?', id)!.body)
+    assert.deepEqual(read('plain'), bodies.plain)
+    const { previous: _, ...kept } = bodies.after
+    assert.deepEqual(read('after'), kept)
+    // A copy that was not open never opens by itself.
+    const returned = { id: 'op', revision: 8, op: 'install', until: 9, state: 'unknown', current: local }
+    assert.deepEqual(read('before'), returned)
+    assert.deepEqual(read('trial'), returned)
+    const { current: __, ...empty } = { ...returned, state: 'empty' }
+    assert.deepEqual(read('only'), empty)
+    assert.deepEqual(read('both'), empty)
+    const slot = db.get<{ expires: number }>('SELECT expires FROM runner_slots')!
+    assert.ok(slot.expires < far)
+    assert.equal(db.get<{ held: number }>('SELECT held FROM start_ledger')!.held, 0)
+    assert.equal(db.all('SELECT * FROM installation_events').length, 4)
+    db.db.close()
+  }
+})
+
 // Schema 2 could publish: to its own website, to GitLab and to an application
 // server. The upgrade must end those permissions and keep the history.
 test('an upgrade switches publishing off, ends its access and keeps verification running', (t) => {

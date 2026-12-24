@@ -52,6 +52,9 @@ else if (task.phase === 'build') say(${JSON.stringify(built)})
 else {
   if (task.result.reference.id !== '${commit}') process.exit(4)
   const checks = task.checks.map((c) => ({ key: c.key, passed: true }))
+  if (mode === 'proof') checks[0].evidence = 'Shown: One credit returned'
+  if (mode === 'twice') checks.unshift({ ...checks[0], passed: false })
+  if (mode === 'again') checks.push(checks[0])
   if (mode === 'skip') checks.pop()
   if (mode === 'extra') checks.push({ key: 'invented', passed: true })
   if (mode === 'fail') checks[0] = { ...checks[0], passed: false, evidence: 'Shown: No refund' }
@@ -138,7 +141,7 @@ const run = (harness: Harness, input: Input, ms = 10000) =>
   perform(harness, 'team-agent 2.1', undefined, input, AbortSignal.timeout(ms))
 
 test('an own agent builds and a separate own checker verifies the reference it returned', async (t) => {
-  program(t)
+  const own = program(t)
   assert.equal(await probe('agent'), 'team-agent 2.1')
   const f = studioWith()
   t.after(() => f.store.db.close())
@@ -152,10 +155,20 @@ test('an own agent builds and a separate own checker verifies the reference it r
   assert.equal(f.state().run?.state, 'running')
   assert.deepEqual(f.state().run?.result, built)
   assert.equal(browser.poll().lease, undefined)
+  assert.equal(f.state().evidence, undefined)
+  own.mode('proof')
   await checker.work()
   const s = f.state()
   assert.equal(s.run?.state, 'verified')
   assert.deepEqual(s.run?.result, built)
+  // Everyone in the project sees what confirmed each example.
+  assert.deepEqual(
+    s.evidence,
+    s.plan!.checks.map(({ key }, i) => ({
+      key,
+      evidence: i ? undefined : 'Shown: One credit returned',
+    })),
+  )
   // There is no package to install: the source never reached the studio.
   assert.equal(s.site.proposal, undefined)
   assert.equal(s.running.state, 'unset')
@@ -209,7 +222,7 @@ test('a verdict must name every example once, and any other answer fails the att
     clean: true,
     output: { digest: hash(verifyTask.html), checks: [{ key: 'case-1', passed: true }] },
   })
-  for (const mode of ['skip', 'extra', 'text']) {
+  for (const mode of ['skip', 'extra', 'twice', 'again', 'text']) {
     own.mode(mode)
     assert.deepEqual(await run('checker', verifyTask), { clean: true, failure: 'invalid' }, mode)
   }
