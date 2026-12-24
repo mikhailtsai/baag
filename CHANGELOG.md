@@ -2,9 +2,23 @@
 
 Software versions identify the code that runs a BAAG installation. Each project has its own numbering for the specifications its owner has approved. The [BAAG project history](spec/approved/README.md) tracks those decisions separately.
 
+## 0.4.0 · Local build
+
+**BAAG ends at the project.** It keeps the specification, coordinates independent agents and records a verified result. It no longer publishes. This version follows [R7](spec/approved/README.md#changes-in-r7).
+
+- **Bring your own agent.** Any program or Docker image can prepare, build or check. It reads one JSON task and writes one JSON answer. [The contract](docs/own-agent.md) fits on one page. A separate checker verifies the result, and an attempt can take up to four hours if its operator allows it.
+- **Evidence stays open.** The build history shows what confirmed each example, also for earlier releases. The MCP tool `delivery` takes `release` for the same.
+- **Running version.** A project can publish its version at one address. The studio reads it about once a minute, without a key, and shows it next to the approved release. [How to report it](docs/running-version.md).
+- Run the studio [in k3s](docs/k3s.md) with your own sign-in in front and runners on other machines. A version tag publishes a studio image.
+- A paired runner waits while the studio restarts behind a proxy, instead of stopping on its 502 or 404. It keeps running work and sends a finished result once the studio is back, within the lease.
+
+**Removed.** The studio's own website, GitLab Pages, the application server, the `devops` runner and the `BAAG_SITE_*`, `BAAG_PRODUCT_SOCKET` and `BAAG_DEPLOY_CONFIG` settings. The MCP tool `delivery` has `running` instead of `production`, and `versions` no longer has `delivery.origin`.
+
+**Before you upgrade.** The database moves to schema 3, which 0.3.0 cannot open, so [back up](docs/install.md#backup-and-restore) first. If the studio published for you, set up your own pipeline first: the old address stops answering. Automatic work with a publishing target is turned off, its running work pauses and `devops` access is revoked. Automatic work that ended at verification continues. [Details](docs/automatic-delivery.md#if-you-used-publishing-in-03-or-earlier).
+
 ## 0.3.0 · Local build
 
-The specification comes first. [R6](spec/proposals/README.md) is proposed and this version follows it.
+The specification comes first. This version follows [R6](spec/approved/README.md#changes-in-r6).
 
 - **Describe a process** one question at a time. Answers become linked items with the names you typed. Nothing is invented.
 - **What is missing** lists gaps by 17 exact checks, those that block a release first, with the fix in place. Write a reason if a gap is right as it is.
@@ -38,4 +52,4 @@ First packaged self-hosted release under the Apache License 2.0.
 - Publish checked static files to a dedicated website or GitLab Pages. Run small server applications with isolated business logic and a separate database for per-browser progress. Track blocked stages and retry failed deployments.
 - Install with Docker Compose, inspect health and version, verify snapshots and restore into empty storage. The studio recognizes earlier unversioned BAAG data and records schema version 1.
 
-See [installation and upgrade instructions](docs/install.md), [supported application boundaries](docs/product-service.md) and [security guidance](SECURITY.md). Keep a backup of the current volume and a matching copy of any application data before upgrading.
+See [installation and upgrade instructions](docs/install.md) and [security guidance](SECURITY.md). Keep a backup of the current volume before upgrading.

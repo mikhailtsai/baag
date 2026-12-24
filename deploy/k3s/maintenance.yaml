@@ -1,0 +1,33 @@
+# A shell next to the data for restore and account recovery. Stop the studio first,
+# use the same image and delete this pod afterwards. See docs/k3s.md.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: maintenance
+  namespace: baag
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile: { type: RuntimeDefault }
+  containers:
+    - name: maintenance
+      image: ghcr.io/mikhailtsai/baag:0.4.0
+      command: [sleep, '3600']
+      securityContext:
+        readOnlyRootFilesystem: true
+        allowPrivilegeEscalation: false
+        capabilities: { drop: [ALL] }
+      volumeMounts:
+        - { name: data, mountPath: /app/.data }
+        - { name: tmp, mountPath: /tmp }
+  volumes:
+    - name: data
+      persistentVolumeClaim: { claimName: data }
+    - name: tmp
+      emptyDir: {}

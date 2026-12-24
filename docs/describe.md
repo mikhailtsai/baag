@@ -44,4 +44,4 @@ Tick **Planned** on an item that you describe now and build later. It stays in t
 
 **Scenarios** lets you change a number or choose an action and see the outcome. **Build candidate** freezes the text for the owner. The report shows open remarks, explained ones, planned items and whether the release can be built automatically. Only an owner approves, in person.
 
-BAAG describes itself the same way. Import the [R6 proposal](../spec/proposals/README.md) to look around in a complete specification.
+BAAG describes itself the same way. Import [its history](../spec/approved/README.md#continue-the-baag-project) to look around in a complete specification.

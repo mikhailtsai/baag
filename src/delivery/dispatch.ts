@@ -1,13 +1,13 @@
-import type { ServiceTarget, Observation } from '../product/contract.ts'
-import type { GitlabTarget, AgentRef, TaskReport, InstalledSkill } from './protocol.ts'
+import type { AgentRef, TaskReport, InstalledSkill } from './protocol.ts'
 import type { Manifest, Scope } from './repository.ts'
 import { uid, ensure } from '../graph.ts'
-import type { Plan, Task, Harness, Engine } from './plan.ts'
+import type { Plan, Task } from './plan.ts'
+import { verifierOf, type Harness, type Engine } from './harness.ts'
 
 export const offerMs = 15_000,
   offlineMs = 45_000,
-  leaseMs = 60_000,
-  maxWorkMs = 600_000
+  leaseMs = 60_000
+export const maxWorkMs = (r: Pick<Profile, 'minutes'>) => (r.minutes ?? 10) * 60_000
 export const failures = [
   'tool',
   'invalid',
@@ -18,16 +18,6 @@ export const failures = [
   'interrupted',
   'sensitive',
   'clarification',
-  'schemaConflict',
-  'serviceConflict',
-  'serviceCheck',
-  'gitlabAuth',
-  'gitlabDenied',
-  'gitlabRejected',
-  'gitlabUnavailable',
-  'gitlabConflict',
-  'siteUnconfirmed',
-  'deployConfig',
 ] as const
 export type Failure = (typeof failures)[number]
 export type Profile = {
@@ -35,12 +25,11 @@ export type Profile = {
   harness: Harness
   machine: string
   repository?: Manifest
-  target?: GitlabTarget | ServiceTarget
   version: string
   account?: string
   installed?: InstalledSkill[]
   model?: string
-  app?: true
+  minutes?: number
   capacity?: { cpu?: number; memoryMiB?: number }
   guidance?: string
   resources?: string[]
@@ -54,7 +43,6 @@ export type Runner = Profile & {
   codeHash?: string
   attempts: number
   session: string
-  serviceSeen?: { at: number; result: Observation }
   seen: number
   probed: number
   used: number
@@ -71,8 +59,9 @@ export type Lease = {
 }
 export type Finding = {
   key: string
-  width: 390 | 1280
+  width?: 390 | 1280
   reason: 'initial' | 'action' | 'outcome' | 'layout'
+  evidence?: string
 }
 type Attempt = {
   number: number
@@ -107,7 +96,8 @@ export type Run = {
   plan: Plan
   reviewedPlan?: string
   instructions?: string
-  service?: { target: ServiceTarget; base: string | null }
+  // Written by versions that ran an application server. Only history keeps it.
+  service?: unknown
   repository?: Scope
   engine: Engine
   jobs: Job[]
@@ -119,7 +109,8 @@ export type Run = {
   maxStarts: number
   assigned: string[]
 }
-export const required = (t: Task, engine: Engine): Harness => (t.phase === 'verify' ? 'browser' : engine)
+export const required = (t: Task, engine: Engine): Harness =>
+  t.phase === 'verify' ? verifierOf(engine) : engine
 export const alive = (runner: Runner, now: number) =>
   runner.seen > 0 && runner.seen <= now && now < runner.seen + offlineMs
 export function accepting(runner: Runner, now: number) {

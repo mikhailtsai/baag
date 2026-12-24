@@ -39,11 +39,7 @@ export function saveProfile(
   )
   ensure((current?.revision ?? 0) === op.revision, 'Refresh the current agent version', 409)
   const operations =
-    a.client === 'browser'
-      ? ['verify']
-      : a.client === 'devops'
-        ? ['deploy']
-        : ['design', 'build', 'repository']
+    a.client === 'browser' || a.client === 'checker' ? ['verify'] : ['design', 'build', 'repository']
   ensure(
     a.operations.every((x) => operations.includes(x)) && a.operations.some((x) => x !== 'repository'),
     'Check the allowed operations',
@@ -55,8 +51,9 @@ export function saveProfile(
   ensure(!a.installed?.some((x) => a.skills.some((s) => s.key === x.key)), 'Do not repeat a skill name')
   const coding = a.client === 'pi' || a.client === 'claude'
   ensure(
-    coding || (!a.model && !a.instructions && !a.skills.length && !a.installed),
-    'Only coding clients accept a model, instructions and skills',
+    (coding || (!a.model && !a.installed)) &&
+      (coding || a.client === 'agent' || (!a.instructions && !a.skills.length)),
+    'This client accepts no model, instructions or skills',
   )
   ensure(
     a.machines.every((id) => pool.some((r) => r.id === id && r.phase === 'ready' && eligible(a, r))),
@@ -79,8 +76,7 @@ function pinned(db: Store, pid: string, refs: AgentRef[]) {
   })
 }
 export function validateTeam(db: Store, pid: string, s: AutomationSettings, pool: Runner[]) {
-  const target = s.destination
-  const ids = [...s.builders, ...s.browsers, ...('runner' in target ? [target.runner] : [])]
+  const ids = [...s.builders, ...s.browsers]
   if (!s.agents) {
     ensure(
       !pool.some((r) => r.tags && ids.includes(r.id)),
@@ -90,7 +86,7 @@ export function validateTeam(db: Store, pid: string, s: AutomationSettings, pool
     return
   }
   const agents = pinned(db, pid, s.agents)
-  function covered(group: string[], phase: Task['phase'] | 'deploy') {
+  function covered(group: string[], phase: Task['phase']) {
     return pool.some(
       (r) =>
         group.includes(r.id) &&
@@ -98,10 +94,7 @@ export function validateTeam(db: Store, pid: string, s: AutomationSettings, pool
     )
   }
   ensure(
-    covered(s.builders, 'design') &&
-      covered(s.builders, 'build') &&
-      covered(s.browsers, 'verify') &&
-      (!('runner' in target) || covered([target.runner], 'deploy')),
+    covered(s.builders, 'design') && covered(s.builders, 'build') && covered(s.browsers, 'verify'),
     'Check agent coverage for every required role',
     409,
   )
@@ -162,7 +155,7 @@ export function selectRole(
   pid: string,
   refs: AgentRef[] | undefined,
   r: Runner,
-  phase: 'deploy' | 'verify',
+  phase: 'verify',
 ) {
   return refs
     ?.flatMap((ref) => {
@@ -178,7 +171,7 @@ export function roleAllowed(
   pid: string,
   refs: AgentRef[] | undefined,
   r: Runner,
-  phase: 'deploy' | 'verify',
+  phase: 'verify',
 ) {
   return refs ? !!selectRole(db, pid, refs, r, phase) : !r.tags
 }

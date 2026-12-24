@@ -1,13 +1,9 @@
-import {
-  target as productTarget,
-  observation,
-  type ServiceTarget,
-  type Deployment,
-} from '../product/contract.ts'
 import { manifest, type Scope } from './repository.ts'
 import { z } from 'zod'
+import { maxChecks } from '../limits.ts'
 import { id } from '../graph.ts'
-import { engines, protocol, type Case } from './plan.ts'
+import { protocol, type Case } from './plan.ts'
+import { engines, verifiers } from './harness.ts'
 import { failures, type Profile, type Finding } from './dispatch.ts'
 import type { Graph, Item } from '../graph.ts'
 
@@ -17,36 +13,6 @@ const printable = z
   .min(1)
   .max(90)
   .regex(/^[^\p{C}]+$/u)
-const secureOrigin = z
-  .string()
-  .max(300)
-  .refine((value) => {
-    try {
-      const u = new URL(value)
-      return (
-        u.origin === value &&
-        (u.protocol === 'https:' ||
-          (u.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(u.hostname)))
-      )
-    } catch {
-      return false
-    }
-  })
-export const gitlabTarget = z
-  .object({
-    host: secureOrigin,
-    project: z.number().int().positive().safe(),
-    branch: z
-      .string()
-      .min(1)
-      .max(120)
-      .regex(/^[a-zA-Z0-9_][a-zA-Z0-9_.\/-]*$/)
-      .refine((v) => !v.includes('..')),
-    origin: secureOrigin,
-  })
-  .strict()
-  .refine((v) => new URL(v.host).hostname !== new URL(v.origin).hostname)
-export type GitlabTarget = z.infer<typeof gitlabTarget>
 const skillMetadata = z
   .object({ key: id, version: printable, digest: z.string().regex(/^[0-9a-f]{64}$/) })
   .strict()
@@ -59,15 +25,15 @@ export type InstalledSkill = z.infer<typeof skillMetadata>
 export const profile = z
   .object({
     name: printable,
-    harness: z.enum([...engines, 'browser', 'devops']),
-    target: z.union([gitlabTarget, productTarget]).optional(),
+    harness: z.enum([...engines, ...verifiers]),
     machine: id,
     repository: manifest.optional(),
     version: printable,
     account: id.optional(),
     installed: installed.optional(),
     model: printable.optional(),
-    app: z.literal(true).optional(),
+    // The operator of an own agent can allow it more time than a built-in client.
+    minutes: z.number().int().min(10).max(240).optional(),
     capacity: z
       .object({
         cpu: z.number().positive().finite().optional(),
@@ -111,9 +77,9 @@ export const agentSchema = z
       .max(8)
       .refine((a) => new Set(a.map((s) => s.key)).size === a.length),
     operations: z
-      .array(z.enum(['design', 'build', 'verify', 'deploy', 'repository']))
+      .array(z.enum(['design', 'build', 'verify', 'repository']))
       .min(1)
-      .max(5)
+      .max(4)
       .refine((a) => new Set(a).size === a.length),
     parallel: z.number().int().min(1).max(32).optional(),
     priority: z.number().int().min(1).max(100),
@@ -158,13 +124,46 @@ export function bytes(origin: string, p: Omit<Packet, 'signature'>) {
     JSON.stringify([origin, p.version, p.project, p.runner, p.session, p.nonce, p.time, p.message]),
   )
 }
+const evidence = z.string().trim().min(1).max(500)
 export const finding = z
   .object({
     key: id,
-    width: z.union([z.literal(1280), z.literal(390)]),
+    // A browser says at which width. An own checker can say what it saw.
+    width: z.union([z.literal(1280), z.literal(390)]).optional(),
     reason: z.enum(['initial', 'action', 'outcome', 'layout']),
+    evidence: evidence.optional(),
   })
   .strict()
+const cleanUrl = z
+  .string()
+  .max(500)
+  .refine((value) => {
+    try {
+      const u = new URL(value)
+      return u.protocol === 'https:' && !u.username && !u.password && !u.search && !u.hash
+    } catch {
+      return false
+    }
+  })
+// What an own agent built. BAAG keeps the reference and never fetches it.
+export const reference = z
+  .object({
+    kind: z.string().regex(/^[a-z][a-z0-9 -]{0,29}$/),
+    id: z
+      .string()
+      .min(1)
+      .max(300)
+      .regex(/^[^\p{C}\s]+$/u),
+    url: cleanUrl.optional(),
+  })
+  .strict()
+export type Reference = z.infer<typeof reference>
+export const builtReference = z.object({ reference, summary: evidence.optional() }).strict()
+export const verdict = z
+  .array(z.object({ key: id, passed: z.boolean(), evidence: evidence.optional() }).strict())
+  .max(maxChecks)
+  // Two verdicts for one example contradict each other or hide a mistake.
+  .refine((checks) => new Set(checks.map((c) => c.key)).size === checks.length)
 // Optional runner-supplied evidence. Never follow a link or interpret it as a pass.
 export const taskReport = z
   .object({
@@ -173,27 +172,12 @@ export const taskReport = z
       .string()
       .regex(/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/)
       .optional(),
-    mergeRequest: z
-      .string()
-      .max(500)
-      .url()
-      .refine((value) => {
-        try {
-          const u = new URL(value)
-          return (
-            u.protocol === 'https:' &&
-            !u.username &&
-            !u.password &&
-            !u.search &&
-            !u.hash &&
-            /^\/[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)+\/(-\/merge_requests|pull)\/[1-9][0-9]*$/.test(
-              u.pathname,
-            )
-          )
-        } catch {
-          return false
-        }
-      })
+    mergeRequest: cleanUrl
+      .refine((value) =>
+        /^\/[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)+\/(-\/merge_requests|pull)\/[1-9][0-9]*$/.test(
+          new URL(value).pathname,
+        ),
+      )
       .optional(),
   })
   .strict()
@@ -208,7 +192,7 @@ export const command = z.discriminatedUnion('op', [
       invitation: fingerprint.optional(),
     })
     .strict(),
-  z.object({ op: z.literal('poll'), profile, observation: observation.optional() }).strict(),
+  z.object({ op: z.literal('poll'), profile }).strict(),
   z.object({ op: z.literal('start'), lease: id }).strict(),
   z.object({ op: z.literal('renew'), lease: id }).strict(),
   z
@@ -247,16 +231,22 @@ export const automationSettings = z
     agents: agents.optional(),
     builders: assignedRole,
     browsers: assignedRole,
-    destination: z.discriminatedUnion('kind', [
-      z.object({ kind: z.literal('verification') }).strict(),
-      z.object({ kind: z.literal('studio'), origin: secureOrigin }).strict(),
-      z.object({ kind: z.literal('service'), runner: fingerprint, target: productTarget }).strict(),
-      z.object({ kind: z.literal('gitlab'), runner: fingerprint, target: gitlabTarget }).strict(),
-    ]),
     instructions: z.string().trim().max(2000),
   })
   .strict()
 export type AutomationSettings = z.infer<typeof automationSettings>
+// Where a project reports its running version. See version.ts for how it is read.
+export const sourceUrl = z
+  .string()
+  .max(500)
+  .refine((value) => {
+    try {
+      const u = new URL(value)
+      return ['https:', 'http:'].includes(u.protocol) && !u.username && !u.password && !u.hash
+    } catch {
+      return false
+    }
+  }, 'Use an HTTP or HTTPS address without a name or password')
 export const ownerCommand = z.discriminatedUnion('op', [
   ...teamCommand.options,
   z.object({ op: z.literal('grantOwner'), user: id, member: z.string().max(64) }).strict(),
@@ -279,7 +269,7 @@ export const ownerCommand = z.discriminatedUnion('op', [
     .strict(),
   z
     .object({
-      op: z.enum(['stopAutomation', 'retryDelivery']),
+      op: z.literal('stopAutomation'),
       revision: z.number().int().positive(),
       release: z.number().int().nonnegative(),
     })
@@ -287,11 +277,9 @@ export const ownerCommand = z.discriminatedUnion('op', [
   siteCommand,
   z
     .object({
-      op: z.enum(['publishSite', 'revertSite', 'unpublishSite']),
-      origin: z.string().max(320),
+      op: z.literal('versionSource'),
       revision: z.number().int().nonnegative(),
-      digest: fingerprint,
-      stage: z.number().int().positive().optional(),
+      url: sourceUrl.nullable(),
     })
     .strict(),
   z
@@ -353,12 +341,9 @@ export type RuleInput = {
 )
 export type Input =
   | { phase: 'design'; name: string; area: string; items: Graph; context?: Graph; instructions?: string }
-  | { phase: 'deploy'; target: GitlabTarget; bundle: PublishedBundle }
-  | { phase: 'deploy'; service: true; target: ServiceTarget; bundle: Deployment }
   | {
       phase: 'build'
       instructions?: string
-      service?: { previous?: string }
       repository?: Scope
       name: string
       lang: string
@@ -368,15 +353,7 @@ export type Input =
       removed: string[]
       repair?: { finding: Finding; previous: string }
     }
-  | { phase: 'verify'; checks: Case[]; html: string; repository?: boolean; service?: boolean }
-export type PublishedBundle = {
-  format: 'baag-site-1'
-  project: string
-  release: number
-  run: string
-  digest: string
-  files: { path: string; text: string }[]
-}
+  | { phase: 'verify'; checks: Case[]; html: string; repository?: boolean }
 export type Reply = {
   status: string
   lease?: string

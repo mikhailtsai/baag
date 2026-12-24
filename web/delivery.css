@@ -300,18 +300,14 @@
 .designFeedback .btn {
   margin-top: 12px;
 }
-.website code {
-  overflow-wrap: anywhere;
-}
-
-.website pre {
+.running pre {
   max-width: 100%;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .automation .roleGrid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 .roleGrid > div {

@@ -25,7 +25,6 @@ function handle() {
     db.run("INSERT INTO members VALUES(?,?,'owner')", p.id, actor.user)
     return p.id
   }
-  db.website = { origin: 'https://lessons.test:7411', project: request.id }
   const p = project()
   if (request.op === 'release') {
     const now = Date.now()

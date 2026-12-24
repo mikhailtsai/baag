@@ -1,3 +1,4 @@
+import { endAtVerifiedResult } from './migrate.ts'
 import { pack, unpack } from './snapshots.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { randomBytes, createHash, scrypt, timingSafeEqual } from 'node:crypto'
@@ -28,19 +29,16 @@ export function credential(u: User): WebAuthnCredential | undefined {
 }
 export type Session = { id: string; sid: string; name: string }
 export const studioId = 0x42414147 // BAAG
-// A v1 dispatcher must never open a volume with agent-scoped grants.
-export const schemaVersion = 2
-export const readableSchema = (version: unknown) => version === 1 || version === schemaVersion
+// An earlier dispatcher must never open a volume with agent-scoped permissions or
+// with work that ends at a verified result.
+export const schemaVersion = 3
+export const readableSchema = (version: unknown) =>
+  version === 1 || version === 2 || version === schemaVersion
 
 export class Store {
   db: DatabaseSync
   file: string
   memoryKey?: Buffer
-  website?: {
-    project: string
-    origin: string
-    observation?: { revision: number; time: number; ok: boolean }
-  }
   constructor(file: string) {
     this.file = file
     if (file === ':memory:') this.memoryKey = randomBytes(32)
@@ -110,7 +108,7 @@ export class Store {
  CREATE TABLE IF NOT EXISTS backlogs(project TEXT NOT NULL REFERENCES projects,release INTEGER NOT NULL,revision INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(project,release,revision));
  CREATE TABLE IF NOT EXISTS agent_profiles(project TEXT NOT NULL REFERENCES projects,agent TEXT NOT NULL,revision INTEGER NOT NULL,body TEXT NOT NULL,revoked INTEGER,PRIMARY KEY(project,agent,revision));
  CREATE TABLE IF NOT EXISTS runner_invitations(project TEXT NOT NULL REFERENCES projects,slug TEXT NOT NULL,digest TEXT UNIQUE NOT NULL,body TEXT NOT NULL,expires INTEGER NOT NULL,runner TEXT,PRIMARY KEY(project,slug));
- CREATE TABLE IF NOT EXISTS websites(project TEXT PRIMARY KEY REFERENCES projects,revision INTEGER NOT NULL,origin TEXT NOT NULL,current TEXT,previous TEXT,changed INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS version_sources(project TEXT PRIMARY KEY REFERENCES projects,body TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS installation_events(project TEXT NOT NULL REFERENCES projects,time INTEGER NOT NULL,operation TEXT NOT NULL,state TEXT NOT NULL,body TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS delivery_log(project TEXT NOT NULL REFERENCES projects,time INTEGER NOT NULL,actor TEXT NOT NULL,action TEXT NOT NULL,subject TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS evaluations(id TEXT PRIMARY KEY,project TEXT,author TEXT,branch TEXT,revision INTEGER,source TEXT,target TEXT,provider TEXT,status TEXT,result TEXT,time INTEGER);
@@ -125,6 +123,7 @@ export class Store {
       if (!columns.some((c) => c.name === 'lastUsed'))
         this.db.exec('ALTER TABLE keys ADD COLUMN lastUsed INTEGER')
       if (id === 0) this.db.exec('PRAGMA application_id=' + studioId)
+      if (legacy && Number(version) < 3) endAtVerifiedResult(this.db, Date.now())
       if (version !== schemaVersion) this.db.exec('PRAGMA user_version=' + schemaVersion)
       this.db.exec('COMMIT')
     } catch (error) {

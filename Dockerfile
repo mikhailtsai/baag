@@ -21,24 +21,12 @@ RUN chmod -R a+rX . && mkdir test-results && chown node:node test-results
 USER node
 CMD ["node","tests/browser.ts"]
 
-FROM base AS product
-COPY --from=packages /app/node_modules/@jitl ./node_modules/@jitl
-COPY --from=packages /app/node_modules/quickjs-emscripten ./node_modules/quickjs-emscripten
-COPY --from=packages /app/node_modules/quickjs-emscripten-core ./node_modules/quickjs-emscripten-core
-COPY --from=packages /app/node_modules/zod ./node_modules/zod
-COPY src/product/ ./src/product/
-COPY package.json ./
-COPY src/site-policy.ts src/process-lock.ts src/limits.ts ./src/
-RUN chmod -R a+rX package.json src
-USER node
-EXPOSE 7420
-CMD ["node","src/product/server.ts"]
-
 FROM chromium AS verifier
 COPY --from=packages /app/node_modules/playwright-core ./node_modules/playwright-core
-COPY --from=product /app .
+COPY package.json ./
+COPY src/site-policy.ts ./src/site-policy.ts
 COPY src/runner/verify.ts ./src/runner/verify.ts
-RUN chmod -R a+rX src/runner
+RUN chmod -R a+rX package.json src
 ENV BAAG_BROWSER_CONTAINER=1
 USER node
 CMD ["node","src/runner/verify.ts"]

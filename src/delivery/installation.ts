@@ -1,5 +1,4 @@
-import { lookupProfile, roleAllowed, selectRole } from './agents.ts'
-import { inspectApplication } from '../product/contract.ts'
+import { lookupProfile, profiles, roleAllowed, selectRole } from './agents.ts'
 import { inspectBundle } from './repository.ts'
 import { reserveMachine } from './resources.ts'
 import { reserveStarts, debit, releaseStarts } from './usage.ts'
@@ -19,7 +18,6 @@ type Package = {
   plan: string
   digest: string
   interactive: boolean
-  service?: boolean
   repository?: boolean
 }
 type Site = {
@@ -76,14 +74,14 @@ function getRun(store: Store, pid: string, id: string): Run {
 }
 export function candidatePackage(run: Run) {
   const digest = run.jobs.find((j) => j.id === 'build')?.result?.digest
-  if (!digest || run.state !== 'verified') return
+  // A reference stays with the project. Only a package can open in the studio.
+  if (!digest || run.state !== 'verified' || run.engine === 'agent' || run.service) return
   return {
     run: run.id,
     release: run.plan.release,
     plan: run.plan.id,
     digest,
-    interactive: run.engine === 'local' && !run.repository && !run.service,
-    ...(run.service ? { service: true } : {}),
+    interactive: run.engine === 'local' && !run.repository,
     ...(run.repository ? { repository: true } : {}),
   }
 }
@@ -106,7 +104,6 @@ function verifyPackage(p: Project, ref: Package, run: Run, html: string) {
     'The package or its criteria changed',
     409,
   )
-  if (run.service) inspectApplication(html, run.plan.checks)
   if (run.repository) {
     ensure(
       run.repository.project === p.id &&
@@ -193,7 +190,9 @@ export function settleSite(store: Store, pid: string, now: number, revoked?: str
   const s = read(store, pid)
   const l = s?.check?.lease
   if (s && l) {
-    if (revoked === l.runner || s.agents?.some((x) => !lookupProfile(store, pid, x)))
+    const { agent } = s.check!
+    // Only the agent that runs this check matters, not the rest of its team.
+    if (revoked === l.runner || (agent && !lookupProfile(store, pid, agent)))
       revert(store, pid, s, now, 'revoked')
     else if (now >= s.until || now >= l.expires || now < s.started) revert(store, pid, s, now, 'timeout')
   }
@@ -250,11 +249,12 @@ export function switchSite(
   ensure(!old?.check && cmd.revision === (old?.revision ?? 0), 'Refresh the installation status', 409)
   ensure(cmd.until > now + 30000 && cmd.until <= now + 600000, 'The deployment window closed', 409)
   const observer = pool.find((r) => r.id === cmd.observer)
-  ensure(
-    observer && roleAllowed(store, p.id, run?.agents, observer, 'verify'),
-    'An idle browser runner is required',
-    409,
-  )
+  // A copy that was open before can be checked by any browser agent the owner
+  // approves today. The build that made it may be older than the current team.
+  const active = profiles(store, p.id).filter((a) => a.revoked === null)
+  const teams = [run?.agents, ...(cmd.op === 'install' ? [] : [undefined, active])]
+  const team = teams.findIndex((refs) => observer && roleAllowed(store, p.id, refs, observer, 'verify'))
+  ensure(observer && team !== -1, 'An idle browser runner is required', 409)
   const target =
     cmd.op === 'install'
       ? run && candidatePackage(run)
@@ -298,7 +298,7 @@ export function switchSite(
     owner,
     op: cmd.op,
     observer: observer.id,
-    agents: run?.agents,
+    agents: teams[team]?.map(({ key, revision }) => ({ key, revision })),
     started: now,
     until: cmd.until,
     state: 'checking',
@@ -412,7 +412,6 @@ export function observe(store: Store, p: Project, r: Runner, c: Command, now: nu
               phase: 'verify',
               checks: run.plan.checks,
               html,
-              ...(run.service ? { service: true } : {}),
               ...(run.repository ? { repository: true } : {}),
             }
           : undefined,

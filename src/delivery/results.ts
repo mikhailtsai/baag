@@ -1,11 +1,10 @@
-import { inspectApplication, sameShape } from '../product/contract.ts'
 import { inspectBundle } from './repository.ts'
 import { stableJson } from './plan.ts'
 import { z } from 'zod'
 import { equal, ensure } from '../graph.ts'
 import { hash, type Store } from '../store.ts'
 import type { Job, Run } from './dispatch.ts'
-import { outputLimit } from './protocol.ts'
+import { builtReference, outputLimit, verdict } from './protocol.ts'
 
 export function output(store: Store, run: Run, id: string) {
   const previous = store.get<{ output: string }>(
@@ -32,31 +31,67 @@ export function frame(store: Store, run: Run, width: 390 | 1280) {
   const { frames } = JSON.parse(output(store, run, 'verify'))
   return Buffer.from(frames[width === 390 ? 1 : 0], 'base64')
 }
-export function priorApplication(db: Store, run: Run) {
-  if (!run.service?.base) return
-  const row = db.get<{ body: string }>(
-    'SELECT body FROM delivery_runs WHERE id=? AND project=?',
-    run.service.base,
-    run.service.target.projectId,
-  )
-  ensure(row, 'No confirmed result', 409)
-  const previous = JSON.parse(row.body) as Run
+export function builtResult(store: Store, run: Run) {
+  if (run.engine !== 'agent') return
+  if (!run.jobs.find((j) => j.id === 'build')?.result) return
+  return builtReference.parse(JSON.parse(output(store, run, 'build')))
+}
+// What confirmed a verified result, also after later releases. A browser records
+// the outcome it saw, an own checker may add its own words.
+export function proof(store: Store, run: Run) {
+  ensure(run.state === 'verified', 'Verify the build first', 409)
+  const { result, history } = run.jobs.at(-1)!
+  const { checks } = z
+    .object({
+      checks: z.array(
+        z.object({ key: z.string(), observed: z.string().optional(), evidence: z.string().optional() }),
+      ),
+    })
+    .parse(JSON.parse(output(store, run, 'verify')))
+  const found = new Map(checks.map((c) => [c.key, c.evidence ?? c.observed]))
+  return {
+    release: run.plan.release,
+    time: result?.time ?? history?.at(-1)?.ended,
+    digest: run.jobs.find((j) => j.id === 'build')?.result?.digest,
+    images: !!result?.images,
+    result: builtResult(store, run),
+    examples: run.plan.checks.map(({ key, item, title, label, expected }) => ({
+      key,
+      item,
+      title,
+      label,
+      expected,
+      evidence: found.get(key),
+    })),
+  }
+}
+export type Proof = ReturnType<typeof proof>
+// An own agent returns a reference and an own checker returns a verdict. The
+// studio checks that both are complete. It cannot repeat the work.
+function validateOwn(run: Run, job: Job, value: unknown) {
+  if (job.id === 'build')
+    return stableJson(builtReference.parse(typeof value === 'string' ? JSON.parse(value) : value))
+  const build = run.jobs.find((j) => j.id === 'build')!
+  const proof = z.object({ digest: z.string(), checks: verdict }).strict().parse(value)
   ensure(
-    previous.service?.target.service === run.service.target.service,
-    'The package or its criteria changed',
+    proof.digest === build.result?.digest &&
+      equal(
+        proof.checks.map(({ key, passed }) => ({ key, passed })),
+        run.plan.checks.map(({ key }) => ({ key, passed: true })),
+      ),
+    'The evidence does not match this task',
     409,
   )
-  return artifact(db, previous)
+  return JSON.stringify(proof)
 }
-export function validateOutput(run: Run, job: Job, value: unknown, store?: Store) {
+export function validateOutput(run: Run, job: Job, value: unknown) {
+  if (run.engine === 'agent' && (job.id === 'build' || job.id === 'verify'))
+    return validateOwn(run, job, value)
   if (job.id === 'verify') {
     const build = run.jobs.find((j) => j.id === 'build')!
     const proof = z
       .object({
         digest: z.string(),
-        service: z
-          .array(z.object({ key: z.string(), revision: z.literal(1), result: z.string() }).strict())
-          .optional(),
         frames: z.array(z.string().min(8).max(200000).base64().startsWith('/9j/')).length(2).optional(),
         checks: z.array(z.object({ key: z.string(), observed: z.string() }).strict()),
       })
@@ -64,12 +99,6 @@ export function validateOutput(run: Run, job: Job, value: unknown, store?: Store
       .parse(value)
     ensure(
       proof.digest === build.result?.digest &&
-        (run.service
-          ? equal(
-              proof.service,
-              run.plan.checks.map((c) => ({ key: c.key, revision: 1, result: c.expected })),
-            )
-          : !proof.service) &&
         equal(
           proof.checks,
           run.plan.checks.map((c) => ({ key: c.key, observed: c.expected })),
@@ -78,13 +107,6 @@ export function validateOutput(run: Run, job: Job, value: unknown, store?: Store
       409,
     )
     return JSON.stringify(proof)
-  }
-  if (run.service && job.id === 'build') {
-    const app = inspectApplication(value, run.plan.checks)
-    const prior = store && priorApplication(store, run)
-    if (prior)
-      ensure(sameShape(JSON.parse(prior).initial, app.initial), 'The package or its criteria changed', 409)
-    return stableJson(app)
   }
   if (run.repository && job.id === 'build') {
     const bundle = inspectBundle(typeof value === 'string' ? JSON.parse(value) : value, run.repository)

@@ -14,8 +14,6 @@ import { inspectBundle } from '../src/delivery/repository.ts'
 import { hash } from '../src/store.ts'
 import assert from 'node:assert/strict'
 import { probe, perform } from '../src/runner/harness.ts'
-import { serviceExample } from '../src/runner/application.ts'
-import { inspectApplication } from '../src/product/contract.ts'
 import { example } from '../src/runner/site.ts'
 
 const home = await mkdtemp(join(tmpdir(), 'baag-cli-test-'))
@@ -180,23 +178,6 @@ try {
     assert.ok(seen > 0)
     assert.equal(tools, false)
     assert.ok(result.clean && result.output === html)
-    const previous = serviceExample(job)
-    const app = { ...previous, initial: { ...previous.initial, points: 0 } }
-    response = JSON.stringify(app)
-    const resultApp = await perform(
-      h,
-      version,
-      h === 'pi' ? 'fixture/lesson' : undefined,
-      { ...job, service: { previous: JSON.stringify(previous) } },
-      AbortSignal.timeout(25000),
-    )
-    assert.equal(resultApp.failure, undefined)
-    assert.deepEqual(inspectApplication(resultApp.output, cases), app)
-    assert.ok(
-      context.includes('baag-app-1') && context.includes('baag.act') && context.includes('previous'),
-    )
-    assert.equal(tools, false)
-    console.log(h, 'application and server contract received, additive update validated')
     const script = html.split('<script>').at(-1)!.split('</script>')[0]
     const page = html.replace('<script>' + script + '</script>', '<script src="/app.js"></script>')
     response = JSON.stringify({

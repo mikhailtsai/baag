@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { readArtifact, releaseDocument } from '../scripts/artifact.ts'
 import { answers, findFault } from '../src/conditions.ts'
 import { acceptance, releasePlan } from '../src/delivery/plan.ts'
 import { reviewPlan } from '../src/delivery/review.ts'
@@ -304,26 +305,46 @@ test('planned items stay described, leave the delivery plan and are listed there
   assert.ok(validate(g).some((i) => i.id === 'ask' && i.message.includes('planned step')))
 })
 
-test('the BAAG R6 proposal has no defects and no unexplained gaps, and only planned work is left out', () => {
-  const proposal = JSON.parse(readFileSync('spec/proposals/r6.json', 'utf8'))
-  const graph = graphSchema.parse(proposal.items)
-  assert.equal(proposal.base, 5)
-  assert.equal(proposal.language, 'en')
-  assert.doesNotMatch(JSON.stringify(proposal), /\p{Script=Cyrillic}/u)
-  assert.deepEqual(validate(graph), [])
-  assert.deepEqual(openGaps(graph), [])
-  checkSources(presentationSchema.parse(proposal.presentation), graph)
-  // Stable addresses. Nothing from the approved release disappears or changes its type.
-  const approved = graphSchema.parse(JSON.parse(readFileSync('spec/approved/R5.json', 'utf8')).graph)
-  for (const old of approved) assert.equal(at(graph, old.id)?.kind, old.kind, old.id)
-  const p = released(graph)
-  const plan = releasePlan(p)
-  assert.equal(reviewPlan(p, plan).state, 'checked')
-  assert.deepEqual(
-    plan.planned,
-    graph.filter((x) => x.later).map((x) => x.id),
+// Everything about publishing, its targets, visitors and rollouts.
+const removedInR7 =
+  'W19 W20 H10 H12 O19 O21 O29 S39 S40 S41 S42 S43 X8 X9 J9 J10 D3 D5 AC36 AC37 AC38 AC39 AC40 AC51 ARCH-FUTURE BG11 BX11 SH06 ST06 SH07 ST07 AD04 AT04 AD05 AT05 AD06 AT06 PS01 PT01 PS02 PT02 PS03 PT03 PS04 PT04 PS05 PT05 PS06 PT06 H19 S64 O31 E27 PS06-1 PS06-2 D6 D6-1 D4-1'.split(
+    ' ',
   )
-})
+for (const [release, left] of [
+  [6, []],
+  [7, removedInR7],
+] as const)
+  test(`BAAG R${release} is the proposal unchanged, has no defects and no unexplained gaps, and only planned work is left out`, () => {
+    const proposal = JSON.parse(readFileSync(`spec/proposals/r${release}.json`, 'utf8'))
+    const graph = graphSchema.parse(proposal.items)
+    assert.equal(proposal.base, release - 1)
+    const archive = readArtifact(`spec/approved/R${release}.json`)
+    assert.deepEqual(archive.graph, graph)
+    assert.equal(releaseDocument(archive), readFileSync(`spec/approved/R${release}.md`, 'utf8'))
+    assert.equal(proposal.language, 'en')
+    assert.doesNotMatch(JSON.stringify(proposal), /\p{Script=Cyrillic}/u)
+    assert.deepEqual(validate(graph), [])
+    assert.deepEqual(openGaps(graph), [])
+    checkSources(presentationSchema.parse(proposal.presentation), graph)
+    // Stable addresses. Nothing leaves the approved release unnoticed or changes its type.
+    const approved = graphSchema.parse(
+      JSON.parse(readFileSync(`spec/approved/R${release - 1}.json`, 'utf8')).graph,
+    )
+    const ids = new Set(graph.map((x) => x.id))
+    assert.deepEqual(
+      approved.filter((x) => !ids.has(x.id)).map((x) => x.id),
+      left,
+    )
+    for (const old of approved)
+      if (ids.has(old.id)) assert.equal(at(graph, old.id).kind, old.kind, old.id)
+    const p = released(graph)
+    const plan = releasePlan(p)
+    assert.equal(reviewPlan(p, plan).state, 'checked')
+    assert.deepEqual(
+      plan.planned,
+      graph.filter((x) => x.later).map((x) => x.id),
+    )
+  })
 
 test('the guide turns plain answers into linked items and leaves skipped answers as gaps', () => {
   const first = clinic()

@@ -1,9 +1,11 @@
 # Approved BAAG specifications
 
-BAAG describes itself in its own format. The owner approves every release here. The next one, **R6**, is a [proposal](../proposals/r6.json) until the owner approves it. It is written in plain English, corrects contradictions of R5 and has no unexplained gaps. See [what changes in R6](../proposals/README.md).
+BAAG describes itself in its own format. The owner approves every release here. **R7** is current. It is written in plain English and has no gaps.
 
 | Release | Graph | Review copy | Scope |
 | --- | --- | --- | --- |
+| R7 | [JSON](R7.json) | [Markdown](R7.md) | 513 items, 3,051 links, 11 domains, 8 modules |
+| R6 | [JSON](R6.json) | [Markdown](R6.md) | 560 items, 3,435 links, 11 domains, 8 modules |
 | R5 | [JSON](R5.json) | [Markdown](R5.md) | 482 items, 2,971 links, 11 domains, 8 modules |
 | R4 | [JSON](R4.json) | [Markdown](R4.md) | 380 items, 2,234 links, 9 product areas |
 | R3 | [JSON](R3.json) | [Markdown](R3.md) | 360 items, 2,168 links, 9 product areas |
@@ -12,17 +14,43 @@ BAAG describes itself in its own format. The owner approves every release here. 
 
 ## Continue the BAAG project
 
-**Import [`spec/baag-project.json`](../baag-project.json).** It holds the approved releases R1 to R5 and an open draft with the R6 proposal. Numbering continues, so your next approval creates R6.
+**Import [`spec/baag-project.json`](../baag-project.json).** It holds the approved releases R1 to R7. Numbering continues, so your next approval creates R8.
 
 1. Run `./baag up` and open [the studio](http://localhost:7410). For a separate installation with its own data use `COMPOSE_PROJECT_NAME=baag-rehearsal BAAG_PORT=7412 ./baag up`.
-2. Register an owner or choose **New project**. Select **Start with → Import snapshot or history (JSON)** and open the file. Check five releases and one open draft, then choose **Create project**.
-3. Open the draft. **What is missing** shows no open gap. **Compare** shows every difference from R5.
-4. For MCP, create a token under **Connections**. A useful first request is “Read versions and the open draft. Explain PW1 and QG1.”
-5. Build a candidate, read its report and decide. Automatic delivery is off by default.
+2. Register an owner or choose **New project**. Select **Start with → Import snapshot or history (JSON)** and open the file. Check seven releases, then choose **Create project**.
+3. Open R7. **Compare** shows every difference from R6.
+4. For MCP, create a token under **Connections**. A useful first request is “Read versions and the current release. Explain PW1 and QG1.”
+5. To change something, open a branch from R7, build a candidate, read its report and decide. Automatic work is off by default.
 
-To start again at R1 from a single release, import [R5.json](R5.json) instead. [R5.md](R5.md) is its text copy.
+To start again at R1 from a single release, import [R7.json](R7.json) instead. [R7.md](R7.md) is its text copy.
 
-The snapshot contains the name, source number, language and authored graph. Account settings, discussions, release presentations, decisions made during approval, keys, runners and deployments stay outside it. The [private project transfer](../../docs/operations.md#move-a-project-or-retire-it) preserves release numbers, presentations and drafts. A [private backup](../../docs/install.md#backup-and-restore) restores the installation. Keep both outside Git.
+The snapshot contains the name, source number, language and authored graph. Account settings, discussions, release presentations, decisions made during approval, keys and runners stay outside it. The [private project transfer](../../docs/operations.md#move-a-project-or-retire-it) preserves release numbers, presentations and drafts. A [private backup](../../docs/install.md#backup-and-restore) restores the installation. Keep both outside Git.
+
+## Changes in R7
+
+R7 ends BAAG at the project. It adds 11 items, updates 189 and removes 58. [What it changes and why](../proposals/README.md).
+
+**How it was approved.** Like R6, outside a studio.
+
+- **Decision.** On 24 December 2026 (UTC) the owner decided in the project conversation that BAAG ends at the project, that agents may be anything including custom Docker images, and that a project reports its running version itself. The owner confirmed the exact text by merging the pull request that added this record.
+- **Record.** Claude wrote the specification, exported it with `npm run release:docs` and prepared this record. Claude did not approve it.
+- **Subject.** The graph equals [`r7.json`](../proposals/r7.json) item for item. SHA-256 of `R7.json`: `5649f7cab38444eebd577592cb5d794ccd2b4803a7b95c44e79a089a9fdf1eb5`.
+- **What does not exist.** There was no candidate in a studio, no candidate number and no passkey receipt.
+
+BAAG 0.4.0 follows R7. The 15 items marked Planned are not built.
+
+## Changes in R6
+
+R6 adds 78 items, updates 380 and removes none. [What it changes and why](../proposals/README.md).
+
+**How it was approved.** The owner of this repository decided it outside a studio, because BAAG was not installed anywhere at that time.
+
+- **Decision.** On 24 December 2026 (UTC) the owner asked in the project conversation for R6 to be recorded as approved, and confirmed the exact text by merging the pull request that added this record.
+- **Record.** Claude wrote the specification, exported it with `npm run release:docs` and prepared this record. Claude did not approve it.
+- **Subject.** The graph equals [`r6.json`](../proposals/r6.json) item for item. SHA-256 of `R6.json`: `5ba26892713045d619e00685f6ddc1de5443dcc4eaf531650ffa01162685428f`.
+- **What does not exist.** There was no candidate in a studio, no candidate number and no passkey receipt. None was made up afterwards. The studio numbers imported releases by itself, so it shows RC-6. An imported R6 is history and starts no delivery.
+
+BAAG 0.3.0 followed R6. Its 18 items marked Planned are not built. The [R5 implementation review](../../docs/quality/r5.md) names further limits that still hold, such as richer task contracts, a general credential broker and automatic merge requests.
 
 ## Changes in R5
 
@@ -52,4 +80,4 @@ R2 preserves all R1 items and adds five items and thirteen links. The exported g
 
 Export only an approved release from the owner interface. Review its text, links, labels, examples and notes for private details. Use `npm run release:docs -- /path/to/release.json /path/to/new-directory` to generate a JSON snapshot and Markdown copy without overwriting previous files. The optional final argument `en` or `ru` selects the review headings for older exports.
 
-Keep earlier records intact. A new installation can have its own R1. Record a separate lineage for a restarted sequence rather than overwriting an existing R1 or assigning a fictitious approval number. Only extend this series with the next actual approval from the same history. Run `npm run spec` and `npm test` before committing.
+Keep earlier records intact. A new installation can have its own R1. Record a separate lineage for a restarted sequence rather than overwriting an existing R1 or assigning a fictitious approval number. Only extend this series with the next actual approval from the same history. If the owner decides outside a studio, say so as R6 and R7 do, and let the owner merge the record in person. Run `npm run spec` and `npm test` before committing.

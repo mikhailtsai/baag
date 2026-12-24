@@ -2,7 +2,9 @@
 
 [Module boundaries](../modules.md) · [Approved R5](../../spec/approved/R5.json) · [Agent setup](../delivery/agents.md) · [Implementation review](../quality/r5.md)
 
-**Approved specification R5.** Start at `ARCH` in the specification. A school has approved a Spanish exercise. The owner wants to see who will implement it, why a machine might be idle and which build students can actually use.
+**How R5 was designed.** The current specification ends at a verified result, so the steps about a target and GitLab below are history. See [what changed](../../CHANGELOG.md).
+
+Start at `ARCH` in the specification. A school has approved a Spanish exercise. The owner wants to see who will implement it, why a machine might be idle and which build students can actually use.
 
 ## Map
 
@@ -95,7 +97,7 @@ The English revision incorporates four earlier proposals into a single R4 branch
 | --- | --- | --- | --- |
 | Self-hosted setup, Git and website | SH01–SH07 and ST01–ST07 | 14 | [Installation and repository inputs](../self-hosted.md) |
 | Automatic delivery | AD01–AD06 and AT01–AT06 | 12 | [Target, retries and confirmation](../automatic-delivery.md) |
-| Application service | PS01–PS06 and PT01–PT06 | 12 | [Progress, upgrades and recovery](../product-service.md) |
+| Application service | PS01–PS06 and PT01–PT06 | 12 | [Earlier Russian text](../archive/ru/product-service.ru.md) |
 | Backlog, agents and runners | BO1–BO3, BE1–BE3, BG01–BG12 and BX01–BX12 | 32 | [Agent setup](../delivery/agents.md) |
 
 These 70 outcomes, 39 retained from R4 and 17 architecture and migration outcomes give 126 preview cases. AX3 provides seven paths. AX4 covers three planning cases. The [regression test](../../tests/architecture.test.ts) checks all four sources against the approved R5 graph.
@@ -104,4 +106,4 @@ These 70 outcomes, 39 retained from R4 and 17 architecture and migration outcome
 
 The [architecture change set](../../spec/proposals/architecture.json) replaces records by ID on R4 and appends new records in file order. It adds 102 items and revises 55. No items were removed. R4 and earlier releases retain their original text. The new material is in English. The previous change sets remain available as provenance.
 
-[Import the R5 snapshot](../../spec/approved/README.md#continue-the-baag-project) to start a new project from these requirements. Applying proposals again would duplicate earlier work. [Setup and agent boundaries](../delivery/agents.md) describe how to check the implementation independently.
+[Import the BAAG project](../../spec/approved/README.md#continue-the-baag-project) to start a new project from these requirements. Applying proposals again would duplicate earlier work. [Setup and agent boundaries](../delivery/agents.md) describe how to check the implementation independently.

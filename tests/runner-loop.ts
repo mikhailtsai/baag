@@ -7,7 +7,6 @@ import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { repositoryFixture } from './git-fixture.ts'
 import { saveBranch, readRepository } from '../src/runner/repository.ts'
-import { assets } from '../src/delivery/publication.ts'
 import { inspectBundle } from '../src/delivery/repository.ts'
 import { fixture } from './fixture.ts'
 import { readFileSync } from 'node:fs'
@@ -191,31 +190,9 @@ try {
     assert.equal(b.source.base, git('rev-parse', 'HEAD'))
     assert.ok(!html.includes('unselected fixture marker') && !html.includes('staged local change'))
     assert.equal(pkg.interactive, false)
-    const origin = 'http://127.0.0.1:7411'
-    f.store.website = { project: p.id, origin }
     const before = state()
     assert.ok(html.includes('source only fixture'))
-    assert.deepEqual(
-      before.publicationFiles?.map((i) => i.path),
-      ['public/app.js', 'public/index.html'],
-    )
     assert.deepEqual(before.run?.changedFiles, ['public/index.html'])
-    f.store.tx(() =>
-      control(
-        f.store,
-        p,
-        owner,
-        { op: 'publishSite', origin, revision: 0, stage: before.site.revision, digest: pkg.digest },
-        Date.now(),
-      ),
-    )
-    const site = assets(f.store)!
-    assert.deepEqual(
-      site.files,
-      b.files.filter((f) => f.path.startsWith('public/')),
-    )
-    assert.ok(!JSON.stringify(site).includes('source only fixture'))
-    console.log('OK: only the approved public files reached the website')
     assert.throws(() => saveBranch(html + ' ', pkg.digest))
     const snapshot = git('status', '--porcelain')
     const refName = saveBranch(html, pkg.digest)

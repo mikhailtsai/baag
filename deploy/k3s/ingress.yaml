@@ -1,0 +1,51 @@
+# Traefik ends the public TLS with the Secret studio-tls and opens a second TLS
+# connection to the studio. That one uses the private certificate studio-internal.
+apiVersion: traefik.io/v1alpha1
+kind: ServersTransport
+metadata:
+  name: studio
+spec:
+  serverName: baag.example.org
+  # Newer Traefik also has rootCAs. This older name also works before Traefik 3.4.
+  rootCAsSecrets: [studio-internal]
+---
+# People. Put your sign-in on this one.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: studio
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+spec:
+  ingressClassName: traefik
+  tls: [{ hosts: [baag.example.org], secretName: studio-tls }]
+  rules:
+    - host: baag.example.org
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: studio, port: { name: https } } }
+---
+# Runners and MCP agents cannot pass a sign-in page. They sign requests or send a token.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: machines
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    # Traefik prefers the longer rule by default, and /mcp is shorter than the rule for people.
+    traefik.ingress.kubernetes.io/router.priority: '1000'
+spec:
+  ingressClassName: traefik
+  tls: [{ hosts: [baag.example.org], secretName: studio-tls }]
+  rules:
+    - host: baag.example.org
+      http:
+        paths:
+          - path: /api/runner
+            pathType: Exact
+            backend: { service: { name: studio, port: { name: https } } }
+          - path: /mcp
+            pathType: Exact
+            backend: { service: { name: studio, port: { name: https } } }

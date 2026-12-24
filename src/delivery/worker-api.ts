@@ -1,6 +1,4 @@
 import { lookupProfile, agentBusy, redeem, recipients, agentInstructions } from './agents.ts'
-import { websiteOrigin } from '../origin.ts'
-import { deployWork } from './automation.ts'
 import { occupied, reserveMachine } from './resources.ts'
 import { reserveStarts, debit } from './usage.ts'
 import { reviewPlan, requireReview } from './review.ts'
@@ -30,7 +28,7 @@ import {
 } from './dispatch.ts'
 import { bytes, command, packet, type Reply, type Input } from './protocol.ts'
 
-import { priorApplication, output, validateOutput } from './results.ts'
+import { output, validateOutput } from './results.ts'
 export { artifact, frame } from './results.ts'
 
 function input(store: Store, p: Project, r: Run, j: Job): Input {
@@ -39,7 +37,6 @@ function input(store: Store, p: Project, r: Run, j: Job): Input {
   if (task.phase === 'verify')
     return {
       phase: 'verify',
-      ...(r.service ? { service: true } : {}),
       checks: r.plan.checks,
       html: output(store, r, 'build'),
       ...(r.repository ? { repository: true } : {}),
@@ -47,7 +44,6 @@ function input(store: Store, p: Project, r: Run, j: Job): Input {
   if (task.phase === 'build')
     return {
       phase: 'build',
-      ...(r.service ? { service: { previous: priorApplication(store, r) } } : {}),
       ...(instructions ? { instructions } : {}),
       ...(r.repository ? { repository: r.repository } : {}),
       name: r.plan.name,
@@ -72,6 +68,7 @@ function input(store: Store, p: Project, r: Run, j: Job): Input {
     ...(context.size ? { context: graph.filter((n) => context.has(n.id)) } : {}),
   }
 }
+const own = (h: Runner['harness']) => h === 'agent' || h === 'checker'
 const clarification = z
   .object({ clarification: z.object({ item: itemId, question: title }).strict() })
   .strict()
@@ -142,14 +139,11 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
       409,
     )
     if (c.op === 'join' && !r) {
-      if (c.profile.target && 'service' in c.profile.target)
-        websiteOrigin(c.profile.target.origin, new URL(origin))
       ensure(
         (!c.profile.installed || ['pi', 'claude'].includes(c.profile.harness)) &&
           (!c.profile.guidance || c.profile.harness === 'pi' || c.profile.harness === 'claude') &&
-          (c.profile.harness === 'devops') === !!c.profile.target &&
-          (!c.profile.target || !('service' in c.profile.target) || c.profile.target.projectId === pid) &&
-          (!['browser', 'devops'].includes(c.profile.harness) || !c.profile.repository),
+          (!c.profile.minutes || own(c.profile.harness)) &&
+          (!c.profile.repository || ['pi', 'claude', 'local'].includes(c.profile.harness)),
         'The runner repository differs from the approved source',
         409,
       )
@@ -180,7 +174,7 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
     }
     ensure(r && r.phase !== 'revoked', 'Access revoked', 403)
     if (c.op === 'poll' || c.op === 'join') {
-      const { name, machine, harness, version, model, resources, repository, target, guidance, app } = r
+      const { name, machine, harness, version, model, resources, repository, guidance, minutes } = r
       const { capacity, ...advertised } = c.profile
       r.capacity = capacity
       ensure(
@@ -193,9 +187,8 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
           ...(r.account ? { account: r.account } : {}),
           ...(r.installed ? { installed: r.installed } : {}),
           ...(guidance ? { guidance } : {}),
-          ...(app ? { app } : {}),
+          ...(minutes ? { minutes } : {}),
           ...(resources ? { resources } : {}),
-          ...(target ? { target } : {}),
           ...(repository ? { repository } : {}),
         }),
         'The profile changed. Pair the runner again.',
@@ -231,23 +224,12 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
     const p = store.read(pid)
     const run = reconcile(store, p, now)
     r.seen = now
-    if (c.op === 'poll') {
-      r.probed = now
-      if (c.observation !== undefined) {
-        ensure(
-          r.harness === 'devops' && r.target && 'service' in r.target,
-          'Invalid assignment',
-          409,
-        )
-        r.serviceSeen = { at: now, result: c.observation }
-      }
-    }
+    if (c.op === 'poll') r.probed = now
     saveRunner(store, pid, r)
     if (c.op === 'clean') {
       store.run('DELETE FROM runner_slots WHERE runner=? AND lease=? AND expires<=?', r.id, c.lease, now)
       return { status: 'clean' }
     }
-    if (r.harness === 'devops') return deployWork(store, p, r, c, now)
     const inspection = observe(store, p, r, c, now)
     if (inspection) return inspection
     if (c.op === 'poll') {
@@ -301,7 +283,7 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
         begin(job, now)
       } else {
         ensure(l.started !== undefined, 'Start not confirmed', 409)
-        l.expires = Math.min(l.started + maxWorkMs, now + leaseMs)
+        l.expires = Math.min(l.started + maxWorkMs(r), now + leaseMs)
       }
       store.run('UPDATE runner_slots SET started=1,expires=? WHERE lease=?', l.expires, l.id)
       saveRun(store, pid, run, now)
@@ -352,9 +334,7 @@ export function receive(store: Store, origin: string, payload: unknown, now = Da
     const question =
       !sensitive && c.clean && !c.failure ? questionFor(store, p, run, job, c.output) : undefined
     const value =
-      c.failure || !c.clean || sensitive || question
-        ? undefined
-        : validateOutput(run, job, c.output, store)
+      c.failure || !c.clean || sensitive || question ? undefined : validateOutput(run, job, c.output)
     if (value !== undefined) {
       job.result = {
         runner: r.id,

@@ -15,8 +15,8 @@ import {
   ownsCycle,
   stopForManualAction,
 } from './automation.ts'
-import { website, publishWebsite, publicationFiles } from './publication.ts'
-import { artifact } from './results.ts'
+import { runningVersion, setVersionSource } from './version.ts'
+import { artifact, builtResult } from './results.ts'
 import { changedPaths, inspectBundle, sourceKey } from './repository.ts'
 import { reviewPlan, requireReview } from './review.ts'
 import { occupied } from './resources.ts'
@@ -37,7 +37,7 @@ import {
   type Runner,
   type Job,
 } from './dispatch.ts'
-import { type Engine } from './plan.ts'
+import { engines, verifierOf, verifiers, type Engine } from './harness.ts'
 import type { Control } from './protocol.ts'
 
 export function log(store: Store, pid: string, now: number, actor: string, op: string, subject: string) {
@@ -116,7 +116,10 @@ function confirmFleet(assigned: string[], available: Runner[], engine: Engine, s
     new Set(assigned).size === assigned.length &&
       assigned.every((id) =>
         available.some(
-          (r) => r.id === id && r.phase === 'ready' && (r.harness === engine || r.harness === 'browser'),
+          (r) =>
+            r.id === id &&
+            r.phase === 'ready' &&
+            (r.harness === engine || r.harness === verifierOf(engine)),
         ),
       ),
     'The selected runners have changed',
@@ -139,7 +142,6 @@ export function launchOrder(
   op: Extract<Control, { op: 'launch' }>,
   now: number,
   instructions?: string,
-  target?: NonNullable<Run['service']>['target'],
 ) {
   const run = reconcile(store, p, now)
   const pool = fleet(store, p.id)
@@ -159,18 +161,7 @@ export function launchOrder(
   if (b)
     ensure(b.ready && b.plan?.id === plan.id, 'Accept the reviewed backlog before starting work', 409)
   const source = confirmFleet(op.assigned, pool, op.engine, op.source)
-  const previous =
-    target &&
-    store.get<{ id: string }>(
-      `SELECT r.id FROM delivery_runs r
-       JOIN delivery_results receipt ON receipt.run=r.id
-       WHERE r.project=? AND receipt.job='deploy' AND receipt.output IS NOT NULL
-         AND json_extract(r.body,'$.service.target.service')=? ORDER BY r.release DESC LIMIT 1`,
-      p.id,
-      target.service,
-    )
   const r: Run = {
-    ...(target ? { service: { target, base: previous?.id ?? null } } : {}),
     id: uid(),
     state: 'running',
     owner: owner,
@@ -210,6 +201,10 @@ export function control(store: Store, p: Project, a: Agent, op: Control, now: nu
     logEvent(p, a.name, 'Ownership granted · ' + member.name)
     store.save(p)
     return record(op.user)
+  }
+  if (op.op === 'versionSource') {
+    setVersionSource(store, p.id, a.name, op.revision, op.url)
+    return record(op.url ?? '')
   }
   if (op.op === 'backlogPolicy') {
     setPreparation(store, p.id, a.user, op)
@@ -277,13 +272,7 @@ export function control(store: Store, p: Project, a: Agent, op: Control, now: nu
     return record(ref.key + ' @ ' + ref.revision)
   }
   if (ownsCycle(store, p.id) && !('runner' in op)) {
-    if (
-      op.op === 'cancel' ||
-      op.op === 'withdraw' ||
-      op.op === 'unpublishSite' ||
-      op.op === 'revertSite' ||
-      op.op === 'rollback'
-    )
+    if (op.op === 'cancel' || op.op === 'withdraw' || op.op === 'rollback')
       stopForManualAction(store, p, now)
     else if (op.op !== 'pause' && op.op !== 'resume')
       ensure(false, 'Turn off automatic delivery first', 409)
@@ -296,7 +285,6 @@ export function control(store: Store, p: Project, a: Agent, op: Control, now: nu
         409,
       )
   }
-  if ('origin' in op) return publishWebsite(store, p, a.name, op, now)
   const pool = fleet(store, p.id)
   const run = reconcile(store, p, now)
   if (op.op === 'withdraw') return withdraw(store, p.id, a.name, op.revision, op.digest, now)
@@ -417,8 +405,7 @@ export function progress(db: Store, p: Project, now: number) {
     total: run?.jobs.length ?? b?.plan?.tasks.length ?? 0,
     submitted: run?.jobs.filter((j) => j.result).length ?? 0,
     accepted: run?.state === 'verified',
-    observed: c?.stage === 'live' && automation.observed,
-    observedAt: c?.observed,
+    running: runningVersion(db, p, false, now),
     issue:
       c?.reason ??
       run?.jobs.find((j) => j.held)?.failure ??
@@ -432,7 +419,7 @@ export function status(store: Store, p: Project, owner: boolean, now: number) {
   const pool = fleet(store, p.id)
   const records = slots(store)
   const busy = occupied(store, p.id)
-  const capacity = (['pi', 'claude', 'local', 'browser'] as const).map((harness) => {
+  const capacity = [...engines, ...verifiers].map((harness) => {
     const { count, online, free, status } = availability(harness, pool, busy, now, run?.assigned)
     return { harness, count, online, free, status }
   })
@@ -451,10 +438,9 @@ export function status(store: Store, p: Project, owner: boolean, now: number) {
             capacity: r.capacity,
             probed: r.probed,
             model: r.model,
-            app: r.app,
+            minutes: r.minutes,
             guidance: r.guidance,
             resources: r.resources,
-            target: r.target,
             repository: r.repository,
             source: r.repository && sourceKey(r.repository),
             harness: r.harness,
@@ -507,7 +493,7 @@ export function status(store: Store, p: Project, owner: boolean, now: number) {
     try {
       changedFiles = changedPaths(inspectBundle(JSON.parse(artifact(store, run)), run.repository))
     } catch {
-      // A failed integrity check must not hide the controls to withdraw a site.
+      // A failed integrity check must not hide the rest of the page.
     }
   }
   const prior =
@@ -543,8 +529,7 @@ export function status(store: Store, p: Project, owner: boolean, now: number) {
     candidate: p.releases.at(-1)?.candidate,
     planReview: reviewPlan(p, plan, run?.reviewedPlan),
     site: siteStatus(store, p, now, run),
-    website: website(store, p.id, now),
-    publicationFiles: owner ? publicationFiles(store, p, now) : undefined,
+    running: runningVersion(store, p, owner, now),
     usage: usage(store, p.id, now),
     plan,
     runners,
@@ -561,7 +546,7 @@ export function status(store: Store, p: Project, owner: boolean, now: number) {
       maxStarts: run.maxStarts,
       agents: run.agents,
       assigned: owner ? run.assigned : [],
-      service: !!run.service,
+      result: builtResult(store, run),
       repository: owner ? run.repository?.source : undefined,
       source: run.repository && sourceKey(run.repository.source),
       base: run.repository?.source.base,

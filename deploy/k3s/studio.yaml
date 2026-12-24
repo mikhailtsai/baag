@@ -1,0 +1,109 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: baag
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data
+spec:
+  # SQLite needs a local disk with file locks. Do not use NFS.
+  storageClassName: local-path
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: studio
+  annotations:
+    # The studio accepts only HTTPS, also from Traefik.
+    traefik.ingress.kubernetes.io/service.serversscheme: https
+    traefik.ingress.kubernetes.io/service.serverstransport: baag-studio@kubernetescrd
+spec:
+  selector: { app: studio }
+  ports:
+    - { name: https, port: 7410, targetPort: https }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: studio
+spec:
+  # One studio per database. A second one refuses to start.
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: studio }
+  template:
+    metadata:
+      labels: { app: studio }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 35
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        # Creates the administrator from the optional Secret. Does nothing to an existing one.
+        - name: owner
+          image: baag-studio
+          command: [sh, -c]
+          args:
+            - |
+              [ -f /owner/password ] || exit 0
+              node scripts/maintenance.ts init-owner /app/.data/baag.sqlite "$(cat /owner/name)" < /owner/password ||
+                echo 'No administrator created. One exists already, or the name or password was refused.'
+          securityContext: &locked
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: data, mountPath: /app/.data }
+            - { name: owner, mountPath: /owner, readOnly: true }
+      containers:
+        - name: studio
+          image: baag-studio
+          env:
+            - name: DOMAIN
+              valueFrom:
+                configMapKeyRef: { name: studio, key: domain }
+            - { name: BAAG_ORIGIN, value: https://$(DOMAIN) }
+            - { name: BAAG_TLS_CERT, value: /tls/tls.crt }
+            - { name: BAAG_TLS_KEY, value: /tls/tls.key }
+          # Optional settings from .env.example, such as MODEL_CALL_LIMIT.
+          envFrom:
+            - secretRef: { name: studio-env, optional: true }
+          ports:
+            - { name: https, containerPort: 7410 }
+          readinessProbe: &health
+            exec: { command: [node, src/health.ts] }
+            periodSeconds: 15
+            timeoutSeconds: 5
+          livenessProbe:
+            <<: *health
+            initialDelaySeconds: 15
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 1Gi }
+          securityContext: *locked
+          volumeMounts:
+            - { name: data, mountPath: /app/.data }
+            - { name: tls, mountPath: /tls, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: data }
+        - name: tls
+          secret: { secretName: studio-internal, defaultMode: 0440 }
+        - name: owner
+          secret: { secretName: studio-owner, optional: true, defaultMode: 0440 }
+        - name: tmp
+          emptyDir: {}

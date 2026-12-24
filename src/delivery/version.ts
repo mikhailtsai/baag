@@ -1,0 +1,158 @@
+import { lookup } from 'node:dns'
+import { request as http, type RequestOptions } from 'node:http'
+import { request as https } from 'node:https'
+import { BlockList, isIP, type LookupFunction } from 'node:net'
+import { z } from 'zod'
+import { ensure } from '../graph.ts'
+import type { Store } from '../store.ts'
+import type { Project } from '../workflow.ts'
+import { sourceUrl } from './protocol.ts'
+
+// The project says which version runs. BAAG reads one address without a key,
+// shows the answer as a statement of the project and never writes there.
+export const readEvery = 60_000
+export const currentFor = 5 * 60_000
+const bodyLimit = 16 * 1024
+
+export const versionManifest = z
+  .object({
+    version: z
+      .string()
+      .trim()
+      .min(1)
+      .max(90)
+      .regex(/^[^\p{C}]+$/u)
+      .optional(),
+    release: z.number().int().positive().safe().optional(),
+  })
+  .refine((v) => v.version !== undefined || v.release !== undefined)
+export type VersionManifest = z.infer<typeof versionManifest>
+type Source = {
+  revision: number
+  owner: string
+  url: string | null
+  tried?: number
+  failed?: number
+  seen?: VersionManifest & { time: number }
+}
+function read(db: Store, pid: string): Source {
+  const row = db.get<{ body: string }>('SELECT body FROM version_sources WHERE project=?', pid)
+  return row ? JSON.parse(row.body) : { revision: 0, owner: '', url: null }
+}
+function save(db: Store, pid: string, s: Source) {
+  db.run('INSERT OR REPLACE INTO version_sources VALUES(?,?)', pid, JSON.stringify(s))
+}
+export function setVersionSource(
+  db: Store,
+  pid: string,
+  owner: string,
+  revision: number,
+  url: string | null,
+) {
+  ensure(read(db, pid).revision === revision, 'The version address changed. Refresh the page.', 409)
+  // A reading belongs to its address. Never carry it over to another one.
+  save(db, pid, { revision: revision + 1, owner, url })
+}
+export function runningVersion(db: Store, p: Project, owner: boolean, now: number) {
+  const { revision, url, seen, failed } = read(db, p.id)
+  const recent = !!seen && seen.time <= now && now - seen.time < currentFor
+  return {
+    revision,
+    url: owner ? url : undefined,
+    state: !url
+      ? ('unset' as const)
+      : recent
+        ? ('running' as const)
+        : seen || failed
+          ? ('unknown' as const)
+          : ('waiting' as const),
+    seen,
+    failed: !!failed,
+    current: recent && seen.release !== undefined ? seen.release === p.releases.length : undefined,
+  }
+}
+
+// Cloud metadata services answer on link-local addresses with credentials.
+const refused = new BlockList()
+refused.addSubnet('0.0.0.0', 8)
+refused.addSubnet('169.254.0.0', 16)
+refused.addSubnet('224.0.0.0', 3)
+refused.addAddress('100.100.100.200')
+refused.addAddress('::', 'ipv6')
+refused.addAddress('fd00:ec2::254', 'ipv6')
+refused.addSubnet('fe80::', 10, 'ipv6')
+refused.addSubnet('ff00::', 8, 'ipv6')
+export const reachable = (address: string) =>
+  !refused.check(address, isIP(address) === 6 ? 'ipv6' : 'ipv4')
+
+// Check the address that the connection uses, not an earlier answer from DNS.
+const guarded: LookupFunction = (host, options, done) =>
+  lookup(host, { ...options, all: true }, (error, found) => {
+    const allowed = (found ?? []).filter((a) => reachable(a.address))
+    if (error || !allowed.length) return done(error ?? Error('Address refused'), '', 4)
+    if (options.all) return done(null, allowed)
+    done(null, allowed[0].address, allowed[0].family)
+  })
+export function fetchVersion(address: string, timeout = 5000): Promise<VersionManifest> {
+  const url = new URL(sourceUrl.parse(address))
+  const literal = url.hostname.replace(/^\[|\]$/g, '')
+  if (isIP(literal) && !reachable(literal)) return Promise.reject(Error('Address refused'))
+  const options: RequestOptions = {
+    lookup: guarded,
+    agent: false,
+    headers: { Accept: 'application/json', 'User-Agent': 'BAAG' },
+    signal: AbortSignal.timeout(timeout),
+  }
+  return new Promise((resolve, reject) => {
+    const req = (url.protocol === 'https:' ? https : http)(url, options, (res) => {
+      if (res.statusCode !== 200) {
+        res.destroy()
+        return reject(Error('Unexpected status'))
+      }
+      const parts: Buffer[] = []
+      let size = 0
+      res.on('error', reject)
+      res.on('data', (part: Buffer) => {
+        size += part.length
+        if (size > bodyLimit) res.destroy(Error('Answer too long'))
+        else parts.push(part)
+      })
+      res.on('end', () => {
+        try {
+          resolve(versionManifest.parse(JSON.parse(Buffer.concat(parts).toString('utf8'))))
+        } catch (error) {
+          reject(error)
+        }
+      })
+    })
+    req.on('error', reject)
+    req.end()
+  })
+}
+// A failed reading keeps the last good one. Its age decides what is shown.
+export async function readVersions(db: Store, now = Date.now, fetch = fetchVersion) {
+  const due = db
+    .all<{ project: string }>('SELECT project FROM version_sources')
+    .map(({ project }) => ({ project, source: read(db, project) }))
+    .filter(
+      ({ project, source: s }) =>
+        s.url &&
+        (s.tried === undefined || s.tried > now() || now() - s.tried >= readEvery) &&
+        db.lifecycle(project).state === 'active',
+    )
+  await Promise.all(
+    due.map(async ({ project, source }) => {
+      save(db, project, { ...source, tried: now() })
+      const answer = await fetch(source.url!).catch(() => undefined)
+      if (!db.db.isOpen) return
+      const latest = read(db, project)
+      if (latest.revision !== source.revision) return
+      const time = now()
+      if (answer) {
+        latest.seen = { ...answer, time }
+        delete latest.failed
+      } else latest.failed = time
+      save(db, project, latest)
+    }),
+  )
+}

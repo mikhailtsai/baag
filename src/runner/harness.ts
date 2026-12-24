@@ -1,23 +1,30 @@
 import { resolveSkills } from './skills.ts'
 import type { InstalledSkill } from '../delivery/protocol.ts'
-import { activate, serviceTarget } from './service.ts'
-import { inspectApplication, sameShape } from '../product/contract.ts'
-import { serviceExample, servicePrompt } from './application.ts'
-import { deployGitlab, deployTarget } from './gitlab.ts'
 import { readRepository, applyChanges, repositoryPackage } from './repository.ts'
 import { files } from '../delivery/repository.ts'
+import { z } from 'zod'
 import { spawn } from 'node:child_process'
-import { mkdtemp, rm, mkdir, copyFile, chmod, lstat } from 'node:fs/promises'
+import { access, mkdtemp, rm, mkdir, copyFile, chmod, lstat, stat, constants } from 'node:fs/promises'
 import { tmpdir, homedir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { example, prompt } from './site.ts'
-import type { Harness } from '../delivery/plan.ts'
+import type { Harness } from '../delivery/harness.ts'
 import type { Failure, Finding } from '../delivery/dispatch.ts'
-import { outputLimit, type Input } from '../delivery/protocol.ts'
+import { builtReference, outputLimit, verdict, type Input } from '../delivery/protocol.ts'
+import { hash } from '../store.ts'
 
 export const browserImage = 'baag-verifier:local'
-type Tool = 'pi' | 'claude' | 'docker'
+type Tool = 'pi' | 'claude' | 'docker' | 'own'
+// Only the operator names the program, in the runner's own environment. No
+// release, instruction, studio setting or model answer can reach this choice.
+async function ownProgram() {
+  const path = process.env.BAAG_RUNNER_COMMAND
+  if (!path || !isAbsolute(path)) throw Error('Set BAAG_RUNNER_COMMAND to an absolute path')
+  if (!(await stat(path)).isFile()) throw Error('BAAG_RUNNER_COMMAND is not a file')
+  await access(path, constants.X_OK)
+  return path
+}
 export function argumentsFor(tool: 'pi' | 'claude', model?: string) {
   const args =
     tool === 'pi'
@@ -56,6 +63,12 @@ export function argumentsFor(tool: 'pi' | 'claude', model?: string) {
   return model ? [...args, '--model', model] : args
 }
 async function environment(tool: Tool, cwd: string) {
+  if (tool === 'own') {
+    // The operator's program keeps the operator's environment. The settings and
+    // the identity of the runner itself are not its business.
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('BAAG_')))
+    return { ...env, TMPDIR: cwd }
+  }
   const keys = ['PATH', 'HOME', 'USER', 'LANG', 'XDG_CONFIG_HOME', 'XDG_RUNTIME_DIR', 'TMPDIR']
   if (tool === 'pi') keys.push('PI_CODING_AGENT_DIR')
   if (tool === 'claude') keys.push('CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL')
@@ -97,9 +110,10 @@ async function environment(tool: Tool, cwd: string) {
 async function execute(tool: Tool, args: string[], cwd: string, stdin: string, signal: AbortSignal) {
   signal.throwIfAborted()
   const env = await environment(tool, cwd)
+  const program = tool === 'own' ? await ownProgram() : tool
   signal.throwIfAborted()
   return new Promise<string>((resolve, reject) => {
-    const child = spawn(tool, args, {
+    const child = spawn(program, args, {
       cwd,
       shell: false,
       env,
@@ -162,14 +176,11 @@ export function sandbox(name: string, image = browserImage) {
 export async function probe(harness: Harness) {
   const cwd = await mkdtemp(join(tmpdir(), 'baag-probe-'))
   try {
-    if (harness === 'devops') {
-      if (process.env.BAAG_PRODUCT_SOCKET) {
-        if (process.env.BAAG_DEPLOY_CONFIG) throw Error('Choose only one deployment target')
-        await serviceTarget()
-        return 'BAAG service 1'
-      }
-      deployTarget()
-      return 'GitLab Files API v4 · BAAG 1'
+    if (harness === 'agent' || harness === 'checker') {
+      const version = await execute('own', ['--version'], cwd, '', AbortSignal.timeout(30000))
+      const line = version.split('\n')[0].trim().slice(0, 90)
+      if (!line) throw Error('The program must answer --version')
+      return line
     }
     if (harness !== 'browser' && process.env.BAAG_REPOSITORY) {
       const { source } = readRepository()
@@ -198,17 +209,15 @@ export async function probe(harness: Harness) {
       const checks = [
         { item: 'a', title: 'Demo', label: 'Click', expected: 'Done', source: 'a', key: 'case-1' },
       ]
-      const html = JSON.stringify(
-        serviceExample({ phase: 'build', name: 'Probe', lang: 'en', checks, briefs: [], removed: [] }),
-      )
+      const html = example({ phase: 'build', name: 'Probe', lang: 'en', checks, briefs: [], removed: [] })
       const result = await execute(
         'docker',
         sandbox('baag-probe-' + randomUUID(), image),
         cwd,
-        JSON.stringify({ phase: 'verify', checks, html, service: true }),
+        JSON.stringify({ phase: 'verify', checks, html }),
         signal,
       )
-      if (JSON.parse(result).service?.[0]?.result !== 'Done') throw Error('Browser probe failed')
+      if (JSON.parse(result).checks?.[0]?.observed !== 'Done') throw Error('Browser probe failed')
       return image
     }
     const version = await execute(harness, ['--version'], cwd, '', signal)
@@ -250,6 +259,57 @@ export async function prepareAttempt() {
 export async function perform(...args: Parameters<Awaited<ReturnType<typeof prepareAttempt>>['run']>) {
   return (await prepareAttempt()).run(...args)
 }
+const area = z.object({ brief: z.string().trim().min(1).max(8000) }).strict()
+// The whole contract with an own program: one JSON object in, one JSON object
+// out. See docs/own-agent.md.
+async function performOwn(
+  harness: 'agent' | 'checker',
+  input: Input,
+  cwd: string,
+  signal: AbortSignal,
+): Promise<Omit<Result, 'clean'>> {
+  if ((input.phase === 'verify') !== (harness === 'checker')) throw Error('Different runner required')
+  const task =
+    input.phase === 'verify'
+      ? { phase: input.phase, checks: input.checks, result: JSON.parse(input.html) }
+      : input.phase === 'build' && input.repair
+        ? { ...input, repair: { ...input.repair, previous: JSON.parse(input.repair.previous) } }
+        : input
+  const raw = await execute('own', [], cwd, JSON.stringify({ format: 'baag-task-1', ...task }), signal)
+  if (toolSecretIn(raw)) return { failure: 'sensitive' }
+  try {
+    const answer: unknown = JSON.parse(raw)
+    if (input.phase === 'build') return { output: builtReference.parse(answer) }
+    if (input.phase === 'design')
+      return answer && typeof answer === 'object' && 'clarification' in answer
+        ? { output: JSON.stringify(answer) }
+        : { output: area.parse(answer).brief }
+    const given = new Map(
+      z
+        .object({ checks: verdict })
+        .strict()
+        .parse(answer)
+        .checks.map((c) => [c.key, c]),
+    )
+    const checks = input.checks.flatMap(({ key }) => given.get(key) ?? [])
+    // A missing or an unknown example is an incomplete check, never a pass.
+    if (checks.length !== input.checks.length || given.size !== checks.length)
+      return { failure: 'invalid' }
+    const failed = checks.find((c) => !c.passed)
+    if (failed)
+      return {
+        failure: 'test',
+        finding: {
+          key: failed.key,
+          reason: 'outcome',
+          ...(failed.evidence ? { evidence: failed.evidence } : {}),
+        },
+      }
+    return { output: { digest: hash(input.html), checks } }
+  } catch {
+    return { failure: 'invalid' }
+  }
+}
 async function performIn(
   cwd: string,
   harness: Harness,
@@ -275,14 +335,8 @@ async function performIn(
         instructions: [input.instructions, resolveSkills(installed)].filter(Boolean).join('\n\n'),
       }
     }
-    if (input.phase === 'deploy') {
-      if (harness !== 'devops') throw Error('Different runner required')
-      Object.assign(
-        result,
-        'service' in input
-          ? await activate(input.target, input.bundle, signal)
-          : await deployGitlab(input, signal),
-      )
+    if (harness === 'agent' || harness === 'checker') {
+      Object.assign(result, await performOwn(harness, input, cwd, signal))
     } else if (input.phase === 'verify') {
       if (harness !== 'browser' || !version.startsWith('sha256:')) throw Error('Wrong runner')
       browserRunning = true
@@ -293,23 +347,6 @@ async function performIn(
         result.failure = 'test'
         result.finding = report.finding
       } else result.output = report
-    } else if (input.phase === 'build' && input.service) {
-      if (input.repository || harness === 'browser' || harness === 'devops')
-        throw Error('Different runner required')
-      const raw =
-        harness === 'local'
-          ? JSON.stringify(serviceExample(input))
-          : await execute(harness, argumentsFor(harness, model), cwd, servicePrompt(input), signal)
-      if (toolSecretIn(raw)) return { failure: 'sensitive', clean: true }
-      let app
-      try {
-        app = inspectApplication(raw, input.checks)
-      } catch {
-        return { failure: 'invalid', clean: true }
-      }
-      if (input.service.previous && !sameShape(JSON.parse(input.service.previous).initial, app.initial))
-        return { failure: 'schemaConflict', clean: true }
-      result.output = app
     } else if (input.phase === 'build' && input.repository) {
       const scope = input.repository
       const { contents } = readRepository(scope.source)

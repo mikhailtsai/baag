@@ -96,19 +96,17 @@ test('automatic delivery requires a new release proof after setup and queues onc
     await send({ op: 'poll', profile })
     return hash(key.key)
   }
-  const origin = 'http://127.0.0.1:7411'
-  f.store.website = { project: id, origin }
   const settings = {
     builders: [await admit('local')],
     browsers: [await admit('browser')],
     instructions: '',
-    destination: { kind: 'studio', origin },
   }
   await action({ op: 'automate', revision: 0, consent: true, settings })
   await owner(url + 'publish', { ...identity, code: old.code, password }, 409)
   assert.equal(f.store.read(id).releases.length, 0)
   const proof = await owner(url + 'confirm', identity)
-  assert.equal(proof.automation.origin, origin)
+  assert.equal(proof.automation.enabled, true)
+  assert.equal(proof.automation.recipients.length, 2)
   const request = { ...identity, code: proof.code, password }
   const receipts = await Promise.all([owner(url + 'publish', request), owner(url + 'publish', request)])
   assert.deepEqual(receipts[0], receipts[1])

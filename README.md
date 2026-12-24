@@ -2,7 +2,7 @@
 
 [Describe a product](docs/describe.md) · [Install and back up](docs/install.md) · [BAAG’s own specification](spec/approved/README.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
 
-BAAG helps a team say exactly how a product works before it is built. You describe processes, rules, screens and examples in plain words. BAAG links them, shows what is missing, lets you try the rules and keeps every approved version. If you connect machines, it can also build, check and publish the result.
+BAAG helps a team say exactly how a product works before it is built. You describe processes, rules, screens and examples in plain words. BAAG links them, shows what is missing, lets you try the rules and keeps every approved version. If you connect agents, it hands them the approved work and checks what they return.
 
 ![Forma Studio shows the rule that returns a credit at 120 minutes](docs/images/forma.png)
 
@@ -12,7 +12,7 @@ BAAG helps a team say exactly how a product works before it is built. You descri
 2. **Work through what is missing.** Exact checks find a step nobody performs, a rule without an example at its boundary, a combination without an answer. Each gap opens its fix right there.
 3. **Try the rules.** Change 120 minutes to 119 and see who loses a credit and why.
 4. **Approve.** The owner sees what is open, explained and planned, and signs in person. An approved version never changes.
-5. **Build it, if you want.** Connected machines plan, build, check every example in a browser and publish. The default is to save the specification and start nothing.
+5. **Build it, if you want.** Connected agents prepare, build and check every example. An agent can be Claude Code, Pi or [any program or Docker image of your own](docs/own-agent.md). The default is to save the specification and start nothing.
 
 An [MCP agent](docs/mcp.md) can do steps 1 and 2 with you. It can never approve.
 
@@ -26,7 +26,7 @@ If you already have an installation, create and verify a [backup](docs/install.m
 
 ### See BAAG describe itself
 
-Choose **Start with → Import snapshot or history (JSON)** and select [`spec/baag-project.json`](spec/baag-project.json). One file brings the five approved releases and the open proposal for R6. **Compare** shows what R6 changes. [What is in R6](spec/proposals/README.md).
+Choose **Start with → Import snapshot or history (JSON)** and select [`spec/baag-project.json`](spec/baag-project.json). One file brings every approved release. **Compare** shows what changed between two of them. [What changed last](spec/proposals/README.md).
 
 ## Install the packaged version 0.1.0
 
@@ -49,15 +49,13 @@ Version 0.1.0 is the last packaged release. Use a new directory on a Linux host 
 
 Run subsequent commands inside `baag-0.1.0`. Use `./baag status` to check the installation and `./baag stop` to stop the studio. For [installation from source, upgrades and recovery](docs/install.md) or [a private HTTPS address](docs/self-hosted.md), follow the linked steps before creating accounts.
 
-## Deliver a working product
+## From a release to a verified result
 
-Open **Implementation** to preview the work for a released specification. The plan groups requirements by area, shows changes and identifies missing runners. Manual mode leaves work on hold until the owner authorizes it.
+Open **Implementation** to preview the work for a released specification. The plan groups requirements by area, shows changes and identifies missing runners. Manual mode leaves work on hold until the owner authorizes it. To start work with every approval, [set it up once](docs/automatic-delivery.md).
 
-For a quiz or calculator with progress saved between visits, choose the [application server](docs/product-service.md). This target runs an isolated server function with its own SQLite database and verifies updates at the product address. Each browser has a separate 30-day identity. The application server is optional.
+Use **Connections → Runners** to pair [Pi](https://github.com/earendil-works/pi), [Claude Code](https://code.claude.com/docs/en/headless), the model-free example builder or [your own agent](docs/own-agent.md). A separate runner checks the result: a disposable browser in Docker, or your own checker. The owner chooses the machines and authorizes the run. [Runner setup and limits](docs/delivery/local.md) covers local accounts, optional remote machines, retries and isolation.
 
-To go from approval to a verified static website, [configure automatic delivery](docs/automatic-delivery.md) before the first release. Select development and browser runners, backups and a dedicated website or GitLab Pages target. Once the owner approves the specification, the server handles the plan, build, browser checks, installation and publication. Track blocked steps and retry deployment from **Implementation**.
-
-Use **Connections → Runners** to pair [Pi](https://github.com/earendil-works/pi), [Claude Code](https://code.claude.com/docs/en/headless), or the model-free example builder. A separate browser runner checks the result in a disposable Docker container. The owner chooses the machines and authorizes the run. [Runner setup and limits](docs/delivery/local.md) covers local accounts, optional remote machines, retries, and isolation.
+**BAAG ends at the project.** It describes, coordinates and records. Publishing is up to your pipeline, your agent or a person, and BAAG holds no keys for it. The project can [report which version runs](docs/running-version.md), and the studio shows it next to the approved release.
 
 For an offline rehearsal of an exported example, use a [source checkout](docs/install.md#install-from-source), Node.js 24.10 or newer and Docker. The commands write a new HTML file and leave project history untouched.
 
@@ -67,11 +65,9 @@ npm run runner:browser
 npm run rehearse -- spec/approved/R5.json /tmp/baag-r5.html en
 ```
 
-For a checked build, an owner can authorize a separate installation. A browser runner verifies the installed copy before it opens to the team. Try **Local rules and examples** with Forma Studio to book and cancel a class and check the local credit balance. Compare verified screens or request a design change on a new specification branch. Generated source is available as an owner-only download.
+An owner can open a checked page inside the studio after one more browser check. Try **Local rules and examples** with Forma Studio to book and cancel a class and check the local credit balance. Compare verified screens or request a design change on a new specification branch. Generated source is available as an owner-only download. An operator can attach [selected Git files](docs/repository.md), pin an offline build image and create a review branch in the product repository.
 
-An operator can attach [selected Git files](docs/repository.md), pin an offline build image and create a review branch in the product repository. An owner can also [publish a static site](docs/self-hosted.md#optional-website-for-visitors), check its status, restore the previous publication or take it offline. This static target serves files only.
-
-[Operating guide](docs/operations.md) covers the private target, recovery, project history, resource reservations and usage limits. The [R5 implementation review](docs/quality/r5.md) records what was checked.
+[Operating guide](docs/operations.md) covers recovery, project history, resource reservations and usage limits.
 
 ## Review a change with a decision model
 

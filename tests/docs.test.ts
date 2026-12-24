@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { posix } from 'node:path'
 import test from 'node:test'
+import { isDeepStrictEqual } from 'node:util'
 import { projectHistory } from '../scripts/project.ts'
 import { historySchema } from '../src/history.ts'
 import { verifyHistory } from '../src/transfer.ts'
@@ -34,10 +35,15 @@ test('current documents and the proposal are in English', () => {
     const found = text.match(/\p{Script=Cyrillic}{2,}/gu)?.filter((w) => w !== 'мин')
     assert.deepEqual(found ?? [], [], file)
   }
-  assert.doesNotMatch(readFileSync('spec/proposals/r6.json', 'utf8'), /\p{Script=Cyrillic}/u)
+  for (const n of [6, 7])
+    assert.doesNotMatch(readFileSync(`spec/proposals/r${n}.json`, 'utf8'), /\p{Script=Cyrillic}/u)
 })
-test('the importable BAAG project holds exactly the approved releases and the current proposal', () => {
+test('the importable BAAG project holds exactly the approved releases and any open proposal', () => {
   const saved = historySchema.parse(JSON.parse(readFileSync('spec/baag-project.json', 'utf8')))
   verifyHistory(saved)
-  assert.deepEqual(saved, projectHistory(saved.contents.releases.map((r) => r.time)))
+  // A printed difference of two whole histories needs gigabytes of memory.
+  assert.ok(
+    isDeepStrictEqual(saved, projectHistory(saved.contents.releases.map((r) => r.time))),
+    'Rebuild spec/baag-project.json with npm run spec:project',
+  )
 })

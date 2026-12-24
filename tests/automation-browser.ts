@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict'
-import { createServer } from 'node:http'
-import { once } from 'node:events'
 import type { Browser } from 'playwright-core'
 import { fixture } from './fixture.ts'
 import { studio } from '../src/studio.ts'
@@ -8,14 +6,13 @@ import { uid } from '../src/graph.ts'
 import { ref } from '../src/workflow.ts'
 import { identity, pairing, connect, work } from '../src/runner/client.ts'
 import { inspectSite } from '../src/runner/verify.ts'
-import { checkWebsite, websiteHandler } from '../src/website.ts'
+import { readVersions } from '../src/delivery/version.ts'
 import { maintainAutomation, automationStatus } from '../src/delivery/automation.ts'
 
 export async function automaticBrowser(browser: Browser) {
   const f = await fixture(true)
   const page = await browser.newPage({ viewport: { width: 1360, height: 980 }, locale: 'en-US' })
   page.setDefaultTimeout(5500)
-  const site = createServer()
   const shot = (name: string) => page.screenshot({ path: 'test-results/' + name + '.png' })
   try {
     const password = uid()
@@ -29,13 +26,6 @@ export async function automaticBrowser(browser: Browser) {
     }
     await post('login', { name: 'operator', password })
     const { id } = await post('projects', { name: 'Forma Studio', graph: studio() })
-    site.listen(0, '127.0.0.1')
-    await once(site, 'listening')
-    const addr = site.address()
-    assert.ok(addr && typeof addr !== 'string')
-    const origin = 'http://127.0.0.1:' + addr.port
-    f.store.website = { project: id, origin }
-    site.on('request', websiteHandler(f.store, new URL(origin)))
     const base = 'projects/' + id + '/'
     const machine = (harness: 'local' | 'browser', name: string) => {
       const creds = identity(),
@@ -89,17 +79,16 @@ export async function automaticBrowser(browser: Browser) {
     }
     await btn('Refresh').click()
     const panel = page.locator('.automation')
-    await panel.getByText('Set up delivery on release').click()
+    await panel.getByText('Set up work on release').click()
     await panel.getByLabel('Build runner').selectOption({ index: 1 })
     await panel.getByLabel('Test runner').selectOption({ index: 1 })
-    await panel.getByLabel('Deployment target').selectOption('studio')
-    assert.equal(await btn('Enable automatic delivery').isEnabled(), false)
+    assert.equal(await btn('Enable automatic work').isEnabled(), false)
     await panel.getByLabel(/local · v1/).check()
     await panel.getByLabel(/browser · v1/).check()
     await panel.evaluate((e) => e.scrollIntoView({ block: 'start', behavior: 'instant' }))
     await shot('automatic-setup')
-    await btn('Enable automatic delivery').click()
-    await confirm('Enable automatic delivery')
+    await btn('Enable automatic work').click()
+    await confirm('Enable automatic work')
     await panel.getByText('On release', { exact: true }).waitFor()
     assert.equal(await page.getByRole('heading', { name: 'Release backlog', exact: true }).count(), 1)
     assert.equal(await page.getByLabel('After each release').count(), 0)
@@ -117,28 +106,18 @@ export async function automaticBrowser(browser: Browser) {
     await btn('Approve release').click()
     await dialog.getByRole('checkbox').check()
     await btn('Request confirmation').click()
-    await dialog.getByText(origin).waitFor()
+    const warning = dialog.locator('.deliveryNotice')
+    await warning.getByText('Publishing stays with your project.', { exact: false }).waitFor()
     await shot('automatic-approval')
     await page.setViewportSize({ width: 390, height: 844 })
-    const warning = dialog.locator('.deliveryNotice')
     await warning.scrollIntoViewIfNeeded()
-    assert.ok(
-      await warning.evaluate((e) => {
-        const address = e.querySelector('b')!.getBoundingClientRect()
-        return (
-          address.width > 160 &&
-          address.top >= e.querySelector('p')!.getBoundingClientRect().bottom &&
-          e.scrollWidth <= e.clientWidth + 1
-        )
-      }),
-    )
+    assert.ok(await warning.evaluate((e) => e.scrollWidth <= e.clientWidth + 1))
     await shot('automatic-approval-phone')
     await page.setViewportSize({ width: 1360, height: 980 })
     await dialog.locator('input[type=password]').fill(password)
     const published = page.waitForResponse((r) => r.url().endsWith('/publish'))
     await btn('Release R1').click()
     assert.equal((await published).status(), 200)
-    const ctx = page.context()
     const status = () => automationStatus(f.store, id, true, Date.now()).cycle!
     const tick = () => maintainAutomation(f.store, Date.now())
     await page.goto('about:blank')
@@ -148,43 +127,55 @@ export async function automaticBrowser(browser: Browser) {
       assert.ok(l.lease)
       await work(local.send, local.profile, l.lease, AbortSignal.timeout(10000))
     }
-    for (let i = 0; i < 2; i++) {
-      assert.equal((await ctx.request.get(origin)).status(), 404)
-      const { lease } = await test.poll()
-      assert.ok(lease)
-      const { input } = await test.send({ op: 'start', lease })
-      assert.ok(input?.phase === 'verify')
-      const output = await inspectSite(browser, input)
-      assert.ok(output.checks)
-      await test.send({ op: 'finish', lease, clean: true, output })
-      tick()
-    }
-    assert.equal(status().stage, 'observe')
-    await checkWebsite(f.store, new URL(origin), addr.port)
+    const { lease } = await test.poll()
+    assert.ok(lease)
+    const { input } = await test.send({ op: 'start', lease })
+    assert.ok(input?.phase === 'verify')
+    const output = await inspectSite(browser, input)
+    assert.ok(output.checks)
+    await test.send({ op: 'finish', lease, clean: true, output })
     tick()
-    assert.equal(status().stage, 'live')
-    await page.goto(origin)
-    await page.getByRole('spinbutton').fill('120')
-    await btn('Calculate').click()
-    assert.equal(await page.locator('form output').textContent(), 'Return one credit')
+    assert.equal(status().stage, 'verified')
+    assert.equal((await test.poll()).status, 'idle')
     await page.goto(url + '&lang=ru')
-    await page.locator('.deliveryProgress').getByText('Публикация проверена', { exact: false }).waitFor()
+    await page.locator('.deliveryProgress').getByText('Результат проверен', { exact: false }).waitFor()
     await page.locator('.deliveryProgress').click()
-    await panel.getByText('Публикация проверена', { exact: false }).waitFor()
-    await shot('automatic-live')
+    await panel.getByText('Результат проверен', { exact: false }).waitFor()
+
+    // The project publishes in its own way and only reports its version.
+    const version = page.locator('.running')
+    await version.getByText('Адрес версии не задан').waitFor()
+    await version.getByText('Задать адрес версии').click()
+    await version.getByLabel('Адрес версии').fill('https://user:secret@shop.example.com/version.json')
+    await btn('Сохранить адрес').click()
+    await dialog.getByLabel('Пароль учётной записи').fill(password)
+    await dialog.locator('form .primary').click()
+    await dialog.locator('[role=alert]').waitFor()
+    await page.keyboard.press('Escape')
+    await version.getByLabel('Адрес версии').fill('https://shop.example.com/version.json')
+    await btn('Сохранить адрес').click()
+    await dialog.getByLabel('Пароль учётной записи').fill(password)
+    await dialog.locator('form .primary').click()
+    await version.getByText('Ждём первое чтение').waitFor()
+    await readVersions(f.store, Date.now, async () => ({ version: '1.4.2', release: 1 }))
+    await btn('Обновить').first().click()
+    await version.getByText('R1 · 1.4.2').waitFor()
+    await version.getByText('Работает текущий релиз.').waitFor()
+    await version.scrollIntoViewIfNeeded()
+    await shot('running-version')
+    await panel.scrollIntoViewIfNeeded()
+    await shot('automatic-verified')
     await page.setViewportSize({ width: 390, height: 844 })
     assert.ok(await panel.evaluate((e) => e.scrollWidth <= e.clientWidth + 1))
     await shot('automatic-phone')
     console.log(
-      'OK: owner configures delivery before R1, approval launches work, two browser passes and product observed without further owner actions',
+      'OK: owner configures delivery before R1, approval launches work, the browser check completes it without further owner actions',
     )
   } catch (e) {
     await shot('automatic-failure')
     throw e
   } finally {
     await page.close()
-    site.close()
-    site.closeAllConnections()
     f.close()
   }
 }

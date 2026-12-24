@@ -1,0 +1,29 @@
+# Set the domain and the image here. See docs/k3s.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: baag
+resources:
+  - studio.yaml
+  - ingress.yaml
+configMapGenerator:
+  - name: studio
+    literals:
+      - domain=baag.example.org
+images:
+  - name: baag-studio
+    newName: ghcr.io/mikhailtsai/baag
+    newTag: 0.4.0
+# Your sign-in for people. Name the Traefik middleware as <namespace>-<name>@kubernetescrd.
+# patches:
+#   - target: { kind: Ingress, name: studio }
+#     patch: |
+#       - op: add
+#         path: /metadata/annotations/traefik.ingress.kubernetes.io~1router.middlewares
+#         value: auth-sso@kubernetescrd
+replacements:
+  - source: { kind: ConfigMap, name: studio, fieldPath: data.domain }
+    targets:
+      - select: { kind: Ingress }
+        fieldPaths: [spec.rules.0.host, spec.tls.0.hosts.0]
+      - select: { kind: ServersTransport }
+        fieldPaths: [spec.serverName]

@@ -1,5 +1,5 @@
 import { compatible, selections } from '../src/delivery/matching.ts'
-import type { Engine } from '../src/delivery/plan.ts'
+import { isEngine } from '../src/delivery/harness.ts'
 import { useEffect, useState } from 'react'
 import { ClipboardList, Copy, Plus, Server, UserRoundCog } from 'lucide-react'
 import type { AgentProfile, AgentRef, Control } from '../src/delivery/protocol.ts'
@@ -23,14 +23,14 @@ const clients = {
   claude: 'Claude Code',
   local: msg('Local rules and examples'),
   browser: msg('Browser check'),
-  devops: 'DevOps',
+  agent: msg('Own agent'),
+  checker: msg('Own checker'),
 }
 const actions: Record<AgentProfile['operations'][number], Message> = {
   design: 'Prepare area brief',
   build: 'Build application',
   repository: 'Read selected repository files',
-  verify: 'Browser tests',
-  deploy: 'Deployment',
+  verify: 'Verification',
 }
 const modes = {
   off: 'Save specification only',
@@ -316,8 +316,7 @@ export function Invitation({ data, ask, project }: Props & { project: string }) 
 }
 
 function blank(client: AgentProfile['client'] = 'pi'): AgentProfile {
-  const operations: AgentProfile['operations'] =
-    client === 'browser' ? ['verify'] : client === 'devops' ? ['deploy'] : ['design', 'build']
+  const operations: AgentProfile['operations'] = isEngine(client) ? ['design', 'build'] : ['verify']
   return {
     key: '',
     label: '',
@@ -380,12 +379,9 @@ function Edit({ data, ask, version, close }: Props & { version?: Version; close:
   const editSkill = (i: number, values: Partial<AgentProfile['skills'][number]>) =>
     patch({ skills: a.skills.map((s, k) => (i === k ? { ...s, ...values } : s)) })
   const revision = version?.revision ?? 0
-  const ops: AgentProfile['operations'] =
-    a.client === 'browser'
-      ? ['verify']
-      : a.client === 'devops'
-        ? ['deploy']
-        : ['design', 'build', 'repository']
+  const ops: AgentProfile['operations'] = isEngine(a.client)
+    ? ['design', 'build', 'repository']
+    : ['verify']
   const valid =
     (!a.areas.length || (a.operations.includes('design') && !a.operations.includes('build'))) &&
     a.operations.some((op) => op !== 'repository') &&
@@ -727,17 +723,16 @@ export function covered(data: Status, machines: Machine[], refs: AgentRef[]) {
   const profiles = data.agents.filter((a) => a.revoked === null && refs.some((x) => same(x, a)))
   if (profiles.length !== refs.length) return false
   const allowed = (r: Machine) => profiles.filter((a) => matches(a, r) && a.machines.includes(r.id))
-  const builders = machines.filter((r) => !['devops', 'browser'].includes(r.harness))
+  const builders = machines.filter((r) => isEngine(r.harness))
   return (
     machines.every((r) => allowed(r).length > 0) &&
-    machines.some((r) => r.harness === 'browser') &&
+    machines.some((r) => !isEngine(r.harness)) &&
     builders.some((r) => allowed(r).some((a) => a.operations.includes('design'))) &&
     builders.some((r) => allowed(r).some((a) => a.operations.includes('build') && !a.areas.length))
   )
 }
 export function previewAssignments(data: Status, machines: Machine[], refs: AgentRef[]) {
-  const engine = machines.find((r) => r.harness !== 'browser' && r.harness !== 'devops')?.harness as
-    Engine | undefined
+  const engine = machines.map((r) => r.harness).find(isEngine)
   if (!refs.length || !engine || !data.plan) return []
   const agents = data.agents
     .filter((a) => a.revoked === null && refs.some((x) => same(a, x)))

@@ -1,0 +1,182 @@
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { createServer, type RequestListener } from 'node:http'
+import test, { type TestContext } from 'node:test'
+import { control, status } from '../src/delivery/control.ts'
+import {
+  currentFor,
+  fetchVersion,
+  reachable,
+  readEvery,
+  readVersions,
+  type VersionManifest,
+} from '../src/delivery/version.ts'
+import { sourceUrl, type Control } from '../src/delivery/protocol.ts'
+import { uid } from '../src/graph.ts'
+import { Store } from '../src/store.ts'
+import { studio } from '../src/studio.ts'
+import { apply, initialize, publish, ref, type Agent } from '../src/workflow.ts'
+
+const owner: Agent = { channel: 'web', role: 'owner', name: 'Owner', user: 'o' }
+async function serve(t: TestContext, handler: RequestListener) {
+  const server = createServer(handler).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => {
+    server.close()
+    server.closeAllConnections()
+  })
+  const address = server.address()
+  assert.ok(address && typeof address === 'object')
+  return 'http://127.0.0.1:' + address.port
+}
+function fixture(t: TestContext) {
+  const store = new Store(':memory:')
+  t.after(() => store.db.close())
+  const p = initialize('Shop', studio(), owner)
+  apply(p, { op: 'build', branches: [ref(p.branches[0])], name: 'First', base: 0 }, owner)
+  publish(p, p.candidates[0], owner, uid(), Date.now())
+  store.save(p)
+  let now = Date.now()
+  let answer: VersionManifest | undefined
+  let reads = 0
+  const act = (cmd: Control, a = owner) => store.tx(() => control(store, p, a, cmd, now))
+  const running = (isOwner = true) => store.tx(() => status(store, p, isOwner, now)).running
+  return {
+    store,
+    p,
+    act,
+    running,
+    tick: (ms: number) => (now += ms),
+    reads: () => reads,
+    set: (url: string | null, revision = running().revision, a = owner) =>
+      act({ op: 'versionSource', revision, url }, a),
+    async read(value: VersionManifest | undefined) {
+      answer = value
+      await readVersions(
+        store,
+        () => now,
+        async () => {
+          reads++
+          if (!answer) throw Error('No answer')
+          return answer
+        },
+      )
+    },
+  }
+}
+const url = 'https://shop.example.com/version.json'
+
+test('the running version is what the project reports, never a guess', async (t) => {
+  const f = fixture(t)
+  assert.equal(f.running().state, 'unset')
+  await f.read({ release: 1 })
+  assert.equal(f.reads(), 0)
+  f.set(url)
+  assert.equal(f.running().state, 'waiting')
+  await f.read({ release: 1, version: '1.4.2' })
+  assert.equal(f.running().state, 'running')
+  assert.equal(f.running().current, true)
+  await f.read({ release: 1 })
+  assert.equal(f.reads(), 1, 'one reading a minute')
+  f.tick(readEvery)
+  await f.read({ release: 7 })
+  assert.equal(f.running().current, false)
+  assert.equal(f.running().seen?.version, undefined)
+  f.tick(readEvery)
+  await f.read({ version: '1.4.2' })
+  assert.equal(f.running().current, undefined, 'a version alone is compared with nothing')
+  assert.equal(f.store.all('SELECT * FROM delivery_runs').length, 0, 'a reading starts no work')
+})
+test('a reading counts for less than five minutes and stays visible with its time', async (t) => {
+  const f = fixture(t)
+  f.set(url)
+  await f.read({ release: 1 })
+  const { time } = f.running().seen!
+  f.tick(currentFor - 1)
+  await f.read(undefined)
+  assert.equal(f.running().state, 'running')
+  assert.equal(f.running().failed, true)
+  f.tick(1)
+  assert.equal(f.running().state, 'unknown')
+  assert.equal(f.running().current, undefined)
+  assert.deepEqual(f.running().seen, { release: 1, time })
+  f.tick(readEvery)
+  await f.read({ release: 1 })
+  assert.equal(f.running().state, 'running')
+  assert.equal(f.running().failed, false)
+})
+test('only the owner sets the address, and a new one starts without the earlier reading', async (t) => {
+  const f = fixture(t)
+  assert.throws(() => f.set(url, 0, { ...owner, role: 'editor' }))
+  assert.throws(() => f.set(url, 0, { ...owner, channel: 'mcp' }))
+  f.set(url)
+  assert.equal(f.running(false).url, undefined)
+  assert.equal(f.running().url, url)
+  assert.throws(() => f.set(null, 0), /changed/)
+  await f.read({ release: 1 })
+  f.set('https://shop.example.com/other.json')
+  assert.equal(f.running().state, 'waiting')
+  assert.equal(f.running().seen, undefined)
+  f.set(null)
+  assert.equal(f.running().state, 'unset')
+})
+test('an address changed during a reading does not receive its answer', async (t) => {
+  const f = fixture(t)
+  f.set(url)
+  await readVersions(f.store, Date.now, async () => {
+    f.set('https://shop.example.com/other.json')
+    return { release: 1 }
+  })
+  assert.equal(f.running().state, 'waiting')
+})
+test('an address with a password, another protocol or a fragment is refused', () => {
+  for (const value of [
+    'https://user:secret@shop.example.com/version.json',
+    'https://user@shop.example.com/version.json',
+    'file:///etc/passwd',
+    'ftp://shop.example.com/version.json',
+    'version.json',
+  ])
+    assert.equal(sourceUrl.safeParse(value).success, false, value)
+  assert.ok(sourceUrl.safeParse('http://shop.internal:8080/version').success)
+})
+test('cloud metadata and link-local addresses are never read', async () => {
+  for (const address of [
+    '169.254.169.254',
+    '100.100.100.200',
+    '0.0.0.0',
+    '224.0.0.1',
+    'fe80::1',
+    'fd00:ec2::254',
+    '::ffff:169.254.169.254',
+  ])
+    assert.equal(reachable(address), false, address)
+  // The studio may live next to the project, so private networks stay allowed.
+  for (const address of ['127.0.0.1', '10.0.0.5', '192.168.1.4', '93.184.216.34', 'fd12::5'])
+    assert.equal(reachable(address), true, address)
+  await assert.rejects(fetchVersion('http://169.254.169.254/latest/meta-data'), /refused/)
+  await assert.rejects(fetchVersion('http://[::ffff:a9fe:a9fe]/'), /refused/)
+})
+test('one plain request without a key reads a small JSON object and follows nothing', async (t) => {
+  let redirected = false
+  const seen: string[] = []
+  const origin = await serve(t, (req, res) => {
+    seen.push(req.method!)
+    assert.equal(req.headers.authorization, undefined)
+    assert.equal(req.headers.cookie, undefined)
+    if (req.url === '/good') return res.end('{"version":" 1.4.2 ","release":7,"commit":"ignored"}')
+    if (req.url === '/away') return res.writeHead(302, { location: '/target' }).end()
+    if (req.url === '/target') redirected = true
+    if (req.url === '/long') return res.end(JSON.stringify({ version: '1', pad: 'x'.repeat(20000) }))
+    if (req.url === '/empty') return res.end('{}')
+    if (req.url === '/text') return res.end('1.4.2')
+    if (req.url === '/slow') return
+    res.writeHead(404).end('{"release":7}')
+  })
+  assert.deepEqual(await fetchVersion(origin + '/good'), { version: '1.4.2', release: 7 })
+  for (const path of ['/away', '/long', '/empty', '/text', '/missing'])
+    await assert.rejects(fetchVersion(origin + path), path)
+  await assert.rejects(fetchVersion(origin + '/slow', 200))
+  assert.equal(redirected, false)
+  assert.ok(seen.every((m) => m === 'GET'))
+})

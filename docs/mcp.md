@@ -39,7 +39,7 @@ bearer_token_env_var = "BAAG_MCP_TOKEN"
 | `review` | What is missing, with the fix for each gap. Also the exact checks, changes, impact and semantic questions of a branch revision or a candidate |
 | `preview` | A prototype of selected branch revisions before a candidate is built |
 | `prepare` | Changes a branch, asks a question, builds or rechecks a candidate. Needs the right to prepare |
-| `delivery` | The plan, the runners and the state of the installed product. Read only |
+| `delivery` | The plan, the runners and the version the project reports. Read only |
 | `compare_local` | Compares two items with a local model, if the owner allowed it |
 
 ## Change one field
@@ -63,7 +63,7 @@ A gap that is right as it is gets `accepted` with the author's reason. An agent 
 
 ## Before the owner decides
 
-Call `versions` again. If `delivery.automatic` is on, tell the owner that approval also starts delivery to `delivery.origin` and may cost money. Send the link from `review`. If a candidate came back, read its reason, change the branch, build again and check `sinceReturn`.
+Call `versions` again. If `delivery.automatic` is on, tell the owner that approval also starts work and may cost money. Send the link from `review`. If a candidate came back, read its reason, change the branch, build again and check `sinceReturn`.
 
 ## If something fails
 

@@ -2,9 +2,18 @@
 
 A proposal is not approved. It becomes a release only when the owner builds a candidate from it and approves it in BAAG.
 
+## R7 · A specification and any agents
+
+**Approved.** The [release record](../approved/README.md#changes-in-r7) says how. [`r7.json`](r7.json) stays as it was proposed and contains the whole specification: 513 items and 3,051 links.
+
+- **BAAG ends at a verified result** (D1, J13). Publishing differs from project to project. A built-in way fits one kind of product, needs its keys and makes BAAG responsible for a place it does not own. The website of the studio, GitLab Pages, the application server and everything about targets, visitors and rollouts left the specification.
+- **Any program can be an agent** (AR1). It gets the approved work as JSON and answers with a brief, a reference to the result or a verdict for every example. A separate checker verifies, never the author. BAAG does not know what is inside.
+- **The project reports its version** (RV1). BAAG reads one address, compares the release number and shows the answer with its time. It is a statement of the project, not a check.
+- **Fewer promises.** 58 items left and 11 came. The one gap that R6 had to explain left with the published product.
+
 ## R6 · One process to describe, build and check
 
-[`r6.json`](r6.json) contains the whole specification: 560 items and 3,435 links. It keeps all 482 items of [R5](../approved/R5.json) with the same identifiers and adds 78.
+**Approved.** The [release record](../approved/README.md#changes-in-r6) says how. [`r6.json`](r6.json) stays as it was proposed and contains the whole specification: 560 items and 3,435 links. It keeps all 482 items of [R5](../approved/R5.json) with the same identifiers and adds 78.
 
 - **Plain English throughout.** 325 items were still in Russian. They and 55 more were rewritten in short sentences with one term for one thing. 102 items did not change.
 - **One guided start.** [PW1](r6.json) asks about a process one question at a time.
@@ -15,11 +24,13 @@ A proposal is not approved. It becomes a release only when the owner builds a ca
 - **Upgrades keep applications.** UP-1 shows what happens to an installed application, an unfinished build and a changed package.
 - **One size for one build.** VS1 sets the limit at 500 exact checks. R6 itself has 220.
 
-`npm run spec` checks that the proposal has no unexplained gap. One gap is explained: the visitor uses the published product directly, so nobody performs that step inside the studio before it.
+One gap is explained: the visitor uses the published product directly, so nobody performs that step inside the studio before it.
 
-To review it, create a project, choose **Start with → Import snapshot or history (JSON)** and select [`spec/baag-project.json`](../baag-project.json). It holds the approved releases R1 to R5 and an open draft with R6. **Compare** shows every difference from R5. If you approve it there, the release gets the number R6.
+To read it, create a project, choose **Start with → Import snapshot or history (JSON)** and select [`spec/baag-project.json`](../baag-project.json). It holds every approved release. **Compare** shows the difference between any two.
 
-`npm run spec:project` builds that file again after the proposal changes.
+## The next proposal
+
+Save it as `r8.json` with the same fields. `npm run spec` checks that it has no unexplained gap. `npm run spec:project` adds it to the importable project as an open draft.
 
 ## Earlier proposals
 

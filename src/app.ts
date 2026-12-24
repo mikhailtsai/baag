@@ -1,6 +1,6 @@
 import manifest from '../package.json' with { type: 'json' }
 import { automationStatus, queueRelease, revokeAutomation } from './delivery/automation.ts'
-import { studioOrigin } from './origin.ts'
+import { studioHeader, studioOrigin } from './origin.ts'
 import { languageSchema } from './languages.ts'
 import { inspect } from './inspect-api.ts'
 import { isAdmin, routing, updatePlatform } from './providers.ts'
@@ -60,6 +60,7 @@ import {
 } from './delivery/control.ts'
 import { ownerCommand } from './delivery/protocol.ts'
 import { artifact, frame, receive } from './delivery/worker-api.ts'
+import { proof } from './delivery/results.ts'
 import { mcp } from './mcp.ts'
 
 const loginName = z
@@ -90,6 +91,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
       'Cross-Origin-Resource-Policy': 'same-origin',
+      [studioHeader]: '1',
     })
     if (secure && !('encrypted' in req.socket && req.socket.encrypted)) return res.sendStatus(403)
     if (req.get('host') !== url.host || (req.get('origin') && req.get('origin') !== origin))
@@ -532,9 +534,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       personal(a)
       res.set(
         'Content-Disposition',
-        'attachment; filename="package-r' +
-          ref.release +
-          (ref.repository || ref.service ? '.baag.json"' : '.html.txt"'),
+        'attachment; filename="package-r' + ref.release + (ref.repository ? '.baag.json"' : '.html.txt"'),
       )
       return res.type('text/plain').send(html)
     }
@@ -553,6 +553,12 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     res.set('Content-Security-Policy', "sandbox; default-src 'none'")
     res.type('image/jpeg').send(frame(store, run, width === '390' ? 390 : 1280))
   })
+  app.get('/api/projects/:project/delivery/:release/proof', (req, res) => {
+    const { pid } = access(req)
+    const run = readRun(store, pid, z.coerce.number().int().positive().parse(req.params.release))
+    ensure(run, 'Build not found', 404)
+    res.json(proof(store, run))
+  })
   app.get('/api/projects/:project/delivery/:release/output', (req, res) => {
     const { pid, a } = access(req)
     personal(a)
@@ -564,7 +570,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       'Content-Disposition',
       'attachment; filename="BAAG-R' +
         release +
-        (run.repository || run.service ? '.baag.json"' : '.html.txt"'),
+        (run.repository || run.service || run.engine === 'agent' ? '.baag.json"' : '.html.txt"'),
     )
     res.set('Content-Security-Policy', "sandbox; default-src 'none'")
     res.type('text/plain').send(artifact(store, run))
@@ -718,13 +724,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     ensure(body.review === c.review, 'The review has changed', 409)
     const options = await confirmationOptions(u)
     const { settings, replacements: _, ...automation } = automationStatus(store, pid, true, Date.now())
-    const recipients = settings
-      ? [
-          ...settings.builders,
-          ...settings.browsers,
-          ...('runner' in settings.destination ? [settings.destination.runner] : []),
-        ]
-      : []
+    const recipients = settings ? [...settings.builders, ...settings.browsers] : []
     res.json({
       ...store.challenge(u.sid, {
         op: 'publish',
