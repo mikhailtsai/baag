@@ -94,26 +94,25 @@ done
 burst() {
   web -Z --parallel-max 50 -w '%{http_code}\n' "${json[@]}" -d '{}' "https://$host/$1?n=[1-$2]" | sort | uniq -c
 }
-passed() { awk -v code="$1" '$2 == code { print $1 }' <<< "$2"; }
+passed() { awk -v code="$1" '$2 == code { n = $1 } END { print n + 0 }' <<< "$2"; }
 for try in 'api/runner 400' 'mcp 401'; do
   read -r path answer <<< "$try"
   sleep 6
   calm=$(burst "$path" 95)
   [ "$(passed "$answer" "$calm")" = 95 ] || { echo "Limited normal work at /$path: $calm" >&2; exit 1; }
   sleep 6
-  started=$(date +%s%N)
-  flood=$(burst "$path" 600)
-  spent=$((($(date +%s%N) - started) / 1000000))
-  through=$(passed "$answer" "$flood")
-  # Requests that came while the flood ran may add 20 a second. The rest is a margin for timing.
-  most=$((100 + 20 * spent / 1000 + 15))
-  [ "$through" -ge 95 ] && [ "$through" -le "$most" ] && [ "$(passed 429 "$flood")" = $((600 - through)) ] ||
-    { echo "Wrong limit at /$path in $spent ms: $flood" >&2; exit 1; }
-  # The allowance comes back at 20 a second.
-  sleep 2
-  back=$(burst "$path" 100)
-  got=$(passed "$answer" "$back")
-  [ "$got" -ge 30 ] && [ "$got" -le 75 ] || { echo "Wrong refill at /$path: $back" >&2; exit 1; }
+  # Over five seconds or more the burst and the steady rate show apart from each other.
+  started=$(date +%s%N) sent=0 through=0 refused=0 spent=0
+  while [ "$spent" -lt 5000 ]; do
+    flood=$(burst "$path" 300)
+    sent=$((sent + 300))
+    through=$((through + $(passed "$answer" "$flood")))
+    refused=$((refused + $(passed 429 "$flood")))
+    spent=$((($(date +%s%N) - started) / 1000000))
+  done
+  fair=$((100 + 20 * spent / 1000))
+  [ $((through + refused)) = "$sent" ] && [ "$through" -ge $((fair - 30)) ] && [ "$through" -le $((fair + 30)) ] ||
+    { echo "Wrong limit at /$path: $through of $sent passed in $spent ms, expected about $fair" >&2; exit 1; }
 done
 until_ok expect '400 1' "${json[@]}" -d '{}' "https://$host/api/runner"
 
