@@ -2,6 +2,15 @@
 
 A proposal is not approved. It becomes a release only when the owner builds a candidate from it and approves it in BAAG.
 
+## R10 · Predictable changes and a comparison with the product
+
+**Proposed.** [`r10.json`](r10.json) adds 23 items and describes what the next version of BAAG does.
+
+- **Change only what you name** (CH1). An agent replaces an item only if it names it. Many edits fit into one revision, and a trial run stores nothing.
+- **Compare the description with the product** (PC1, W33). An agent states whether an item matches the product, for which version and where. BAAG notices when the description changes afterwards and lists what a change of the code affects. It does not read the code itself.
+- **Read an area from its processes** (AO1). Examples open inside their rule.
+- **Known in advance** (QG1, SZ1). Requirements can be read before writing. A project with its history can use 256 MiB, and the number of items has no limit.
+
 ## R7 · A specification and any agents
 
 **Approved.** The [release record](../approved/README.md#changes-in-r7) says how. [`r7.json`](r7.json) stays as it was proposed and contains the whole specification: 513 items and 3,051 links.

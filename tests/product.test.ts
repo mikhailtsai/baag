@@ -4,11 +4,13 @@ import test from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { feedback } from '../src/feedback.ts'
-import { checks, gaps } from '../src/gaps.ts'
-import { kinds, uid, validate, type Graph, type Item } from '../src/graph.ts'
+import { checks, gaps, openGaps } from '../src/gaps.ts'
+import { graphSchema, kinds, uid, validate, type Graph, type Item } from '../src/graph.ts'
+import { maxProjectMiB } from '../src/limits.ts'
 import { areaOutline } from '../src/outline.ts'
 import { productStates, productTotals, touched } from '../src/product.ts'
 import { explainedMessages, requirements } from '../src/requirements.ts'
+import { checkSources, presentationSchema } from '../src/presentation.ts'
 import { pack, unpack } from '../src/snapshots.ts'
 import { studio } from '../src/studio.ts'
 import { apply, head, initialize, preparation, publish, ref, type Agent } from '../src/workflow.ts'
@@ -334,4 +336,17 @@ test('an agent tries, saves, compares and finds what to compare again over MCP',
   const { storage } = await call('review', at)
   assert.ok(storage.used > 0 && storage.used + storage.left === storage.limit)
   assert.equal((await call('requirements', { kind: 'process' })).kinds.length, 1)
+})
+
+test('the specification of BAAG describes these rules without defects', () => {
+  const proposal = JSON.parse(readFileSync('spec/proposals/r10.json', 'utf8'))
+  const graph = graphSchema.parse(proposal.items)
+  assert.equal(proposal.base, 9)
+  assert.deepEqual(validate(graph), [])
+  assert.deepEqual(openGaps(graph), [])
+  checkSources(presentationSchema.parse(proposal.presentation), graph)
+  assert.doesNotMatch(JSON.stringify(proposal), /\p{Script=Cyrillic}/u)
+  // The size it promises is the size that the studio allows.
+  const size = graph.find((n) => n.id === 'SZ1')!.table!
+  assert.equal(size.rows[0].max, maxProjectMiB)
 })
