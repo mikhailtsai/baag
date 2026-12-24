@@ -41,16 +41,10 @@ jobs:
           echo "KIT=$RUNNER_TEMP/baag-release/baag-$version" >> "$GITHUB_ENV"
       - name: Check the browser UI without network access
         run: docker compose -p baag-ci -f compose.test.yaml run --rm --build test
-      - name: Verify first setup, MCP, passkey approval, unattended delivery and recovery
+      - name: Verify first setup, MCP, passkey approval, unattended work and recovery
         run: |
           npm run runner:browser
           npm run test:distribution -- "$KIT"
-      - name: Verify service deployment and progress across upgrades
-        run: |
-          # The host-side fixture serves dist/ from this checkout.
-          mkdir -p dist
-          cp -R "$KIT/dist/." dist/
-          npm run test:product
       - name: Check the private HTTPS installation
         run: |
           docker build -f "$KIT/Dockerfile.release" -t baag-private:release "$KIT"

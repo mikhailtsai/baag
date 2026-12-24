@@ -84,10 +84,6 @@ export default {
   'Assignment preview': 'Предварительные назначения',
   'Last capability report': 'Последний отчёт о возможностях',
   'Unknown|capacity': 'Нет данных',
-  'Through verification only': 'Только до проверки',
-  'Build verified, publication disabled': 'Сборка проверена, публикация отключена',
-  'Approval starts work and browser checks only. Coding providers may charge your account.':
-    'Утверждение запускает только разработку и проверки в браузере. Провайдеры могут списать средства.',
   Revoked: 'Отозвано',
   'Release backlog': 'Бэклог релиза',
   'Prepare backlog': 'Подготовить бэклог',
@@ -173,92 +169,22 @@ export default {
     'Текущие задания не перейдут на эту версию автоматически.',
   'Selected roles lack an approved agent or machine.':
     'Для выбранных ролей не хватает одобренного агента или машины.',
-  'No recent confirmation from the product. Check the application server and its DevOps runner.':
-    'Нет свежего подтверждения от продукта. Проверьте сервер приложения и его DevOps-раннер.',
-  'Update and pair the build and browser runners with application support.':
-    'Обновите и подключите раннеры разработки и проверки с поддержкой серверных приложений.',
-  'Application server': 'Сервер приложения',
-  'This update would remove a field or change its type. Preserve existing data fields in the next release.':
-    'Обновление удаляет поле или меняет его тип. Сохраните прежние поля данных в следующем релизе.',
-  'The product version or installation changed. Compare the running version before deploying.':
-    'Версия продукта или установка изменилась. Перед деплоем сверьте работающую версию.',
-  'Server actions did not match the approved examples. Check the application logic.':
-    'Действия на сервере расходятся с утверждёнными примерами. Проверьте логику приложения.',
-  'This runs server logic with private per-browser storage. Up to three starts per task. Coding providers receive project contents and previous source and may charge your account.':
-    'Сервер выполнит логику приложения с отдельными данными каждого браузера. До трёх запусков на задачу. Провайдеры разработки получают материалы проекта и предыдущий код. Возможны расходы.',
-  'Progress is stored separately for each browser. Keep the product service and its database running.':
-    'Прогресс сохраняется отдельно для каждого браузера. Оставьте сервис продукта и базу данных запущенными.',
-  'Use a builder without a Git selection for a server application.':
-    'Для серверного приложения выберите сборщик без привязки к Git.',
-  'The app runs at its own address with a private SQLite database. Each visitor keeps their own progress in this browser.':
-    'Приложение получит отдельный адрес и базу SQLite. Каждый посетитель сохраняет свой прогресс в этом браузере.',
-  'Run the product separately from the studio. Keep the private control socket on the DevOps machine. The browser address below is for a local installation.':
-    'Запустите приложение отдельно от студии. Закрытый сокет управления оставьте на машине DevOps. Пример ниже рассчитан на локальную установку.',
-  'Set a dedicated HTTPS origin and a trusted certificate for the application server.':
-    'Для сервера приложения укажите отдельный адрес HTTPS и доверенный сертификат.',
-  'Install the latest browser verifier with npm run runner:browser and pair it before enabling delivery.':
-    'Соберите актуальный образ командой npm run runner:browser и подключите браузерный раннер до включения поставки.',
-  'Last deployment. Current status unknown.': 'Последний деплой. Текущее состояние неизвестно.',
   'Set BAAG_RUNNER_INSTRUCTIONS on this machine for optional coding instructions. The owner and coding provider can read them. Never include secrets.':
     'В BAAG_RUNNER_INSTRUCTIONS на этой машине можно задать инструкции для разработки. Их увидят владелец и провайдер модели. Не указывайте секреты.',
   'Replace runner': 'Заменить раннер',
   'Runner instructions': 'Инструкции раннера',
-  'This runner will take the same role for this and future releases. The source and destination stay fixed. Provider charges may apply.':
-    'Раннер получит ту же роль для этого и будущих релизов. Исходники и адрес назначения сохранятся. Возможны расходы у провайдера.',
-  'The local builder publishes a demonstration of the examples in your specification. Choose Pi or Claude Code to generate an implementation.':
-    'Локальный сборщик опубликует демонстрацию примеров из спецификации. Для генерации реализации выберите Pi или Claude Code.',
   'Preparing the work plan': 'Подготовка плана',
-  'Build and browser tests': 'Сборка и проверка в браузере',
-  'Checking the installed copy': 'Проверка установленной копии',
   'Production deployment': 'Выкладка в рабочую среду',
-  'Verifying the website': 'Сверка опубликованных файлов',
-  'Deployment verified': 'Публикация проверена',
   'Automation stopped': 'Автоматическая поставка остановлена',
   'Waiting for an approved builder.': 'Ожидаем разрешённого сборщика.',
-  'Waiting for an available browser.': 'Ожидаем свободный браузер.',
-  'Waiting for the selected DevOps runner.': 'Ожидаем выбранный DevOps-раннер.',
-  'GitLab denied deployment (403). Check the project role and protected branch rules.':
-    'GitLab запретил деплой (403). Проверьте роль в проекте и права на запись в защищённую ветку.',
-  'GitLab rejected the token (401). Replace it on the DevOps machine.':
-    'GitLab отклонил токен (401). Замените его на машине DevOps.',
-  'GitLab rejected the write. Check the project, branch and token permissions.':
-    'GitLab отклонил запись. Проверьте проект, ветку и права токена.',
-  'Could not confirm the GitLab request. The runner will check the remote file before writing.':
-    'Нет подтверждения от GitLab. Перед записью раннер сверит удалённый файл.',
-  'The deployment project contains a different or newer package. Check the target.':
-    'В проекте деплоя уже есть другой или более новый пакет. Проверьте назначение.',
-  'The release is not visible at the product address. Check the pipeline and site.':
-    'По адресу продукта нет нужной версии. Проверьте пайплайн и сайт.',
-  'Check the DevOps configuration, file permissions and local token.':
-    'Проверьте настройки DevOps, права файла и токен на машине.',
-  'Installation was not verified. Check the browser and the last installation result.':
-    'Установка не подтверждена. Проверьте браузер и итог последней установки.',
-  'The target changed. Automatic deployment cannot overwrite it.':
-    'Цель изменилась. Автоматическая перезапись заблокирована.',
   'Add 1–500 test cases in a new release.': 'В новом релизе укажите от 1 до 500 проверяемых сценариев.',
-  'Check the installation, available capacity and package integrity.':
-    'Проверьте установку, доступность ресурсов и целостность пакета.',
   'The runner stopped responding. Check the machine and confirm cleanup.':
     'Раннер перестал отвечать. Проверьте машину и подтвердите очистку.',
   Development: 'Разработка',
-  'Browser tests': 'Проверка в браузере',
-  Deployment: 'Деплой',
-  'Each future release you approve starts work, browser checks and deployment without further prompts.':
-    'Каждый следующий релиз после вашего утверждения запускает работу, проверки и деплой без дополнительных подтверждений.',
-  'Visitors can read every published file. Up to three starts per task. Coding providers can receive project content and charge your account.':
-    'Посетители смогут прочитать все опубликованные файлы. На задачу даётся до трёх попыток. Провайдеры агентов могут получать содержимое проекта и списывать средства.',
-  'Automatic delivery': 'Автоматическая поставка',
   'On release': 'При выпуске релиза',
   'Manual mode': 'Ручной режим',
-  'Next attempt': 'Следующая попытка',
-  'Retry this step with the same verified build. No new development tasks.':
-    'Повторить этот этап с уже проверенной сборкой. Задачи разработки повторяться не будут.',
-  'Retry this step': 'Повторить этап',
-  'Turn off automation': 'Отключить автопоставку',
-  'Stop future automatic work and pending deployment. An external request already sent may still complete. Published files stay online.':
-    'Остановить автоматическую работу и ожидающий деплой. Уже отправленный запрос может завершиться. Опубликованный сайт останется доступен.',
+  'Turn off automation': 'Отключить автоматику',
   'Builder instructions': 'Инструкции для разработки',
-  'Set up delivery on release': 'Настроить поставку при выпуске релиза',
   'Pair runners below, then select who can process future releases. A busy or offline runner can rejoin later.':
     'Подключите раннеры ниже и выберите, кому поручить следующие релизы. Занятый или отключённый раннер сможет присоединиться позже.',
   'Build runner': 'Сборщик',
@@ -267,15 +193,6 @@ export default {
     'Правила проекта, если нужны. Не вставляйте ключи и пароли.',
   'Test runner': 'Раннер для проверок',
   'Backup runners': 'Резервные раннеры',
-  'Deployment target': 'Куда публиковать',
-  'Select a target': 'Выберите назначение',
-  'Connect a DevOps runner or set up a separate product website on the server.':
-    'Подключите DevOps-раннер или настройте на сервере отдельный адрес сайта продукта.',
-  'Enable automatic delivery': 'Включить автопоставку',
-  'Put the GitLab target and private token file path in a local configuration. Use a dedicated deployment project. The token stays on this machine.':
-    'В локальной конфигурации укажите отдельный проект деплоя GitLab и путь к закрытому файлу с токеном. Токен остаётся на этой машине.',
-  'Approval starts work and publishes verified files at the configured address. Coding providers may charge your account.':
-    'Утверждение запустит работу и публикацию проверенных файлов по указанному адресу. Провайдеры агентов могут списать средства.',
   'One or more runners are unavailable. The affected step will wait.':
     'Часть раннеров недоступна. Соответствующий этап будет ждать.',
   'Check the delivery settings before signing.': 'Перед подписью проверьте условия поставки.',
@@ -289,7 +206,6 @@ export default {
   'using the same DNS name and a trusted certificate.': 'по тому же DNS-имени с доверенным сертификатом.',
   'The selected offline builder compiles committed sources without a model.':
     'Выбранный сборщик обработает исходники из коммита без обращения к модели.',
-  'Files to publish': 'Файлы для публикации',
   'Request a design change': 'Запросить изменение дизайна',
   'Open feedback branch': 'Открыть ветку с замечанием',
   'What should change in this scenario?': 'Что изменить в этом сценарии?',
@@ -297,17 +213,6 @@ export default {
     'Создастся ветка с требованием, шириной экрана и отпечатком проверенного пакета. Релиз сохранится без изменений.',
   'Create feedback branch': 'Создать ветку с замечанием',
   'Previous tested build': 'Предыдущая проверенная сборка',
-  'Publish website': 'Опубликовать сайт',
-  'Restore previous website': 'Вернуть предыдущий сайт',
-  'Take website offline': 'Отключить сайт',
-  'Files verified over HTTP': 'Файлы проверены по HTTP',
-  'Waiting for an HTTP check': 'Ожидание проверки по HTTP',
-  'Website verification failed': 'Не удалось проверить сайт',
-  'Product website': 'Сайт продукта',
-  'Anyone who can reach this address can open the website without signing in. Review the files before publishing. The studio and private records stay separate.':
-    'Все, кому доступен этот адрес, смогут открыть сайт без входа. Перед публикацией проверьте файлы. Студия и личные записи останутся закрытыми.',
-  'Remove both website versions from this address. Your private installation stays available.':
-    'Обе версии сайта станут недоступны по этому адресу. Внутренняя установка сохранится.',
   'Selected files': 'Выбрано файлов',
   'Changed files': 'Изменено файлов',
   'Base commit': 'Исходный коммит',
@@ -414,7 +319,6 @@ export default {
   'Open separately': 'Открыть отдельно',
   'Working draft': 'Черновая версия',
   'Preview issues': 'Замечания к черновику',
-  'Local installation': 'Локальная установка',
   'Install locally': 'Установить локально',
   'Recheck installation': 'Проверить установку',
   'Roll back installation': 'Вернуть прошлую версию',
@@ -436,14 +340,8 @@ export default {
     'Для проверки установленной копии нужен свободный браузерный раннер.',
   'Only project members can open this app. A browser checks the installed copy before it becomes available.':
     'Приложение увидят участники проекта после проверки установленной копии в браузере.',
-  'This step makes the package available to the owner for download. Publishing a website requires a separate decision.':
-    'Пакет сможет скачать владелец. Для публикации сайта требуется отдельное решение.',
   'Authorize this local operation for five minutes. A failed replacement restores the previous package. Up to two browser checks.':
     'Разрешите операцию в локальной среде на пять минут. При сбое замены система вернёт предыдущий пакет. До двух проверок в браузере.',
-  'This closes the private installation. A published website stays online until you take it offline.':
-    'Закроется внутренняя установка. Опубликованный сайт продолжит работу до отдельного отключения.',
-  'The live package differs from the approved specification.':
-    'Установленная версия отличается от утверждённой спецификации.',
   Observation: 'Наблюдение',
   'Package or criteria changed': 'Изменился пакет или критерии проверки',
   'Runner access revoked': 'Доступ раннера отозван',
@@ -489,8 +387,6 @@ export default {
     'Эти машины могут передать содержание спецификации провайдеру выбранного клиента. Действуют тарифы и квоты вашей учётной записи, отдельно от лимитов моделей студии.',
   'Preview only': 'Предварительный план',
   'What would it take to build this release?': 'Что нужно для реализации релиза',
-  'The specification is released. Review the plan and choose who can build and test the site. Installation and publication each require a separate decision.':
-    'Спецификация выпущена. Проверьте план и выберите, кто соберёт и проверит сайт. Установку и публикацию нужно подтвердить по отдельности.',
   'First release items': 'Элементов в первом релизе',
   'Changes since release': 'Изменений с релиза',
   'Product areas': 'Областей продукта',
@@ -523,7 +419,6 @@ export default {
   'Browser check': 'Проверка в браузере',
   'In progress': 'В работе',
   Paused: 'Приостановлено',
-  'Browser checks passed': 'Проверки в браузере пройдены',
   Cancelled: 'Отменено',
   'Newer release': 'Вышел новый релиз',
   Offline: 'Нет связи',
@@ -560,8 +455,6 @@ export default {
   'Pairing code': 'Код подключения',
   'First stop the process and remove the temporary environment on that machine. Confirm only after you have inspected it.':
     'Сначала остановите процесс и удалите временную среду на машине. Подтвердите только после личной проверки.',
-  'This authorizes one local build through browser verification. It does not authorize production deployment.':
-    'Разрешение действует на одну локальную сборку до проверки в браузере. Выкладка в рабочую среду не разрешается.',
   'Register a passkey in Settings': 'Зарегистрировать ключ доступа в настройках',
   'Copy command': 'Скопировать команду',
   'Waiting for your confirmation until': 'Ожидает подтверждения до',
@@ -1698,4 +1591,73 @@ export default {
   'the patient cannot come': 'пациент не может прийти',
   'the time is free and the patient knows it': 'время свободно, и пациент об этом знает',
   'Booking cancellation policy': 'Правила отмены записи',
+  Verification: 'Проверка',
+  'Each release you approve starts work and ends with a verified result. Publishing stays with your project. Coding providers may charge your account.':
+    'Каждый утверждённый релиз запускает работу и заканчивается проверенным результатом. Публикация остаётся за вашим проектом. Провайдеры моделей могут списывать средства.',
+  'Automatic work': 'Автоматическая работа',
+  'The local builder makes a demonstration of the examples in your specification. Choose a coding client or your own agent for an implementation.':
+    'Локальный сборщик делает демонстрацию примеров из спецификации. Для реализации выберите ассистента для кода или своего агента.',
+  'This runner will take the same role for this and future releases. The source stays fixed. Provider charges may apply.':
+    'Исполнитель займёт ту же роль для этого и следующих релизов. Источник не изменится. Возможны расходы у провайдера.',
+  'Stop future automatic work and running tasks. Verified results stay.':
+    'Остановить будущую автоматическую работу и текущие задачи. Проверенные результаты останутся.',
+  'Set up work on release': 'Настроить работу по релизу',
+  'Enable automatic work': 'Включить автоматическую работу',
+  'Own agent': 'Свой агент',
+  'Own checker': 'Свой проверяющий',
+  'Running version': 'Работающая версия',
+  'Automatic publishing removed': 'Автоматическая публикация убрана',
+  'Every example passed': 'Все примеры пройдены',
+  'Check failed': 'Проверка не пройдена',
+  'This authorizes one build and its verification. Publishing the result stays with your project.':
+    'Вы разрешаете одну сборку и её проверку. Публикация результата остаётся за вашим проектом.',
+  'Time limit in minutes': 'Лимит времени в минутах',
+  'Your own program or Docker image does the work. It gets one JSON task on standard input and answers with one JSON object. Its keys and tools stay on that machine.':
+    'Работу делает ваша программа или Docker-образ. Она получает задачу в JSON на стандартный ввод и отвечает одним объектом JSON. Её ключи и инструменты остаются на той машине.',
+  'An own agent needs an own checker. The author never confirms the result.':
+    'Своему агенту нужен свой проверяющий. Автор не подтверждает собственный результат.',
+  'An own checker returns a verdict for every example.':
+    'Свой проверяющий возвращает вердикт по каждому примеру.',
+  'Format of the task and the answer': 'Формат задачи и ответа',
+  'This step makes the package available to the owner for download.':
+    'После этого шага владелец сможет скачать пакет.',
+  'Checked copy in the studio': 'Проверенная копия в студии',
+  'The installed copy differs from the current release.':
+    'Установленная копия отличается от текущего релиза.',
+  'This closes the private installation.': 'Закрытая установка станет недоступна.',
+  'The specification is released. Review the plan and choose who can build and verify it. Work ends at a verified result.':
+    'Спецификация выпущена. Проверьте план и выберите, кто соберёт и проверит результат. На проверенном результате работа заканчивается.',
+  'Verified result': 'Проверенный результат',
+  'Submitted result': 'Сданный результат',
+  'Check every example': 'Проверить каждый пример',
+  'Your own agent returns a reference to its result. An own checker confirms every example.':
+    'Свой агент возвращает ссылку на результат. Свой проверяющий подтверждает каждый пример.',
+  'Building and verification': 'Сборка и проверка',
+  'Result verified': 'Результат проверен',
+  'Waiting for an available browser or checker.': 'Ждём свободный браузер или проверяющего.',
+  'Check the plan, the available capacity and the selected agents.':
+    'Проверьте план, свободные места и выбранных агентов.',
+  'Approval starts work and ends with a verified result. Publishing stays with your project. Coding providers may charge your account.':
+    'Утверждение запускает работу, она закончится проверенным результатом. Публикация остаётся за вашим проектом. Провайдеры моделей могут списывать средства.',
+  'No version address': 'Адрес версии не задан',
+  'Waiting for the first reading': 'Ждём первое чтение',
+  'Reported by the project': 'Сообщает проект',
+  'Running version unknown': 'Работающая версия неизвестна',
+  'BAAG reads this address about once a minute. It never writes there and sends no key.':
+    'BAAG читает этот адрес примерно раз в минуту. Он ничего туда не пишет и не отправляет ключей.',
+  'The running version will be unknown. Verified results stay unchanged.':
+    'Работающая версия будет неизвестна. Проверенные результаты не изменятся.',
+  'Read at': 'Прочитано',
+  'Last read at': 'Последнее чтение',
+  'The current release is running.': 'Работает текущий релиз.',
+  'Another release is running, not the current one.': 'Работает другой релиз, не текущий.',
+  'The last reading failed. Check the address and the format of the answer.':
+    'Последнее чтение не удалось. Проверьте адрес и формат ответа.',
+  'Set the version address': 'Задать адрес версии',
+  'Change the address': 'Изменить адрес',
+  'BAAG ends at a verified result. Your project publishes it in its own way and can report here which version runs. The answer is a small JSON object with a version, a release number or both.':
+    'BAAG заканчивается на проверенном результате. Проект публикует его по-своему и может сообщать сюда, какая версия работает. Ответ — небольшой объект JSON с версией, номером релиза или с обоими.',
+  'Version address': 'Адрес версии',
+  'Save the address': 'Сохранить адрес',
+  'Remove the address': 'Убрать адрес',
 }

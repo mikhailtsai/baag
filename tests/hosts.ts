@@ -61,7 +61,7 @@ try {
       '-subj',
       '/CN=studio.test',
       '-addext',
-      'subjectAltName=DNS:studio.test,DNS:lessons.test',
+      'subjectAltName=DNS:studio.test',
       '-out',
       cert,
       '-keyout',
@@ -76,14 +76,6 @@ try {
         ? [
             '--network-alias',
             'studio.test',
-            '--network-alias',
-            'lessons.test',
-            '-e',
-            'BAAG_SITE_ORIGIN=https://lessons.test:7411',
-            '-e',
-            'BAAG_SITE_CERT=/tmp/cert.pem',
-            '-e',
-            'BAAG_SITE_KEY=/tmp/key.pem',
             '-e',
             'BAAG_BIND=0.0.0.0',
             '-e',
@@ -141,8 +133,7 @@ try {
     pass,
   )
   id = op()
-  const start = () =>
-    docker(['exec', '-d', '-e', 'BAAG_SITE_PROJECT=' + id, server, 'node', 'src/server.ts'])
+  const start = () => docker(['exec', '-d', server, 'node', 'src/server.ts'])
   start()
   const ping = () =>
     exec(
@@ -165,8 +156,6 @@ try {
         '-i',
         '-e',
         'NODE_EXTRA_CA_CERTS=/tmp/cert.pem',
-        '-e',
-        'BAAG_SITE_ORIGIN=https://lessons.test:7411',
         tester,
         'node',
         '--input-type=module',
@@ -229,7 +218,6 @@ try {
   const poll = () => send({ op: 'poll', profile })
   await poll()
   await until(() => state().runners.every((r) => r.online))
-  const address = 'https://lessons.test:7411'
   op({
     op: 'automate',
     revision: 0,
@@ -237,7 +225,6 @@ try {
     settings: {
       builders: [pool.find((r) => r.harness === 'local')!.id],
       browsers: [pool.find((r) => r.harness === 'browser')!.id],
-      destination: { kind: 'studio', origin: address },
       instructions: '',
     },
   })
@@ -251,57 +238,25 @@ try {
     ).release,
     1,
   )
-  // No owner commands from here through verified publication.
+  // No owner commands from here through the verified result.
   await until(() => !!state().jobs)
   await until(() => state().jobs!.find((j) => j.id === 'build')?.status === 'done')
   // Restart the studio before the browser obtains the first assignment.
   docker(['restart', '-t', '1', server])
   start()
   await until(ping)
-  const verify = async () => {
-    const task = await poll()
-    assert.equal(task.status, 'offer')
-    await work(send, profile, task.lease!, AbortSignal.timeout(45000))
-  }
-  await verify()
+  const task = await poll()
+  assert.equal(task.status, 'offer')
+  await work(send, profile, task.lease!, AbortSignal.timeout(45000))
+  await until(() => state().automation.cycle?.stage === 'verified')
   const first = state()
   assert.equal(first.run?.state, 'verified')
   assert.equal(first.history.length, 1)
-  const pkg = first.site.proposal!
-  const site = (path = '/') =>
-    remote(
-      `const r=await fetch(process.env.BAAG_SITE_ORIGIN+${JSON.stringify(path)})
-    console.log(r.status,r.headers.get('set-cookie')===null,r.headers.get('x-baag-site')??'-')`,
-      '',
-    )
-  assert.equal(site(), '404 true -')
-  await until(() => state().site.state === 'checking')
-  await verify()
-  assert.equal(state().site.state, 'confirmed')
-  assert.equal(state().site.current?.digest, pkg.digest)
-  await until(() => state().automation.cycle?.stage === 'live')
-  const published = state().website!
-  assert.equal(site(), '200 true ' + published.current!.digest)
-  for (const url of ['/api/health', '/mcp', '/.data/baag.sqlite']) assert.equal(site(url), '404 true -')
-  const status = () =>
-    remote(
-      `import fs from 'node:fs'
-    const {id,password}=JSON.parse(fs.readFileSync(0,'utf8'))
-    const origin=process.env.BAAG_ORIGIN
-    const login=await fetch(origin+'/api/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({name:'operator',password})})
-    const res=await fetch(origin+'/api/projects/'+id+'/delivery',{headers:{cookie:login.headers.get('set-cookie').split(';')[0]}})
-    console.log((await res.json()).website.state)`,
-      JSON.stringify({ id, password: pass }),
-    )
-  await until(() => status() === 'serving')
-  op({ op: 'unpublishSite', origin: address, revision: published.revision, digest: published.withdraw! })
-  assert.equal(site(), '404 true -')
-  assert.equal(state().site.state, 'confirmed')
+  assert.equal(first.running.state, 'unset')
+  assert.equal((await poll()).status, 'idle')
+  console.log('OK: automatic work after R1 with the UI closed ends at a verified result')
   console.log(
-    'OK: automatic delivery after R1 with the UI closed, verified at its own HTTPS origin, then withdrawn by owner',
-  )
-  console.log(
-    'OK: private TLS studio, separate CLI builder, independent client, restart, two isolated checks, one confirmed release',
+    'OK: private TLS studio, separate CLI builder, independent client, restart, one isolated check',
   )
 } finally {
   for (const name of machines)

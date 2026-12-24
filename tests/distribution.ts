@@ -156,13 +156,6 @@ try {
   const rc = await action({ op: 'build', base: 0, name: 'First class', branches: [saved.head] })
   assert.equal((await call('review', { candidate: rc.id })).issues.total, 0)
   console.log('OK: first owner, virtual passkey, blank project, real MCP draft and candidate')
-  env.BAAG_SITE_PROJECT = v.id
-  env.BAAG_SITE_PORT = await port()
-  env.COMPOSE_FILE = 'compose.yaml:compose.override.yaml:compose.site.yaml'
-  cmd('up')
-  assert.equal((await call('versions')).current, 0)
-  const site = 'http://127.0.0.1:' + env.BAAG_SITE_PORT
-  assert.equal((await fetch(site)).status, 404)
   const url = address + '/?project=' + v.id
   workers.push(runner('local', url), runner('browser', url))
   await until(async () => workers.every((w) => !!w.code()))
@@ -187,36 +180,28 @@ try {
   )
   await btn('Refresh').click()
   const panel = page.locator('.automation')
-  await panel.getByText('Set up delivery on release').click()
+  await panel.getByText('Set up work on release').click()
   for (const label of ['Build runner', 'Test runner'])
     await panel.getByLabel(label).selectOption({ index: 1 })
-  await panel.getByLabel('Deployment target').selectOption('studio')
-  await btn('Enable automatic delivery').click()
-  await confirm('Enable automatic delivery')
+  await btn('Enable automatic work').click()
+  await confirm('Enable automatic work')
   const policy = (await call('versions')).delivery
   assert.ok(policy.automatic)
-  assert.equal(policy.origin, site)
   await page.goto(rc.url)
   await btn('Approve release').click()
   await dialog.getByRole('checkbox').check()
   await btn('Request confirmation').click()
-  await dialog.getByText(site, { exact: false }).waitFor()
+  await dialog.getByText('Publishing stays with your project.', { exact: false }).waitFor()
   const published = page.waitForResponse((r) => r.url().endsWith('/publish'))
   await btn('Release R1').click()
   assert.equal((await published).status(), 200)
   await page.close()
-  await until(async () => (await call('delivery')).production === 'observed')
-  const guest = await browser.newPage()
-  await guest.goto(site)
-  await guest.getByRole('spinbutton').fill('120')
-  await guest.getByRole('button', { name: 'Calculate' }).click()
-  await guest
-    .locator('form output')
-    .filter({ hasText: /^Return one credit$/ })
-    .waitFor()
+  await until(async () => (await call('delivery')).automation.cycle?.stage === 'verified')
+  const report = await call('delivery')
+  assert.equal(report.running.state, 'unset')
   assert.equal((await call('versions')).current, 1)
   console.log(
-    'OK: delivery authorized with a passkey, browser closed, real runners published the correct result at a separate origin',
+    'OK: delivery authorized with a passkey, browser closed, real runners delivered a verified result',
   )
   for (const w of workers) w.worker.kill()
   await Promise.all(workers.map((w) => w.closed))

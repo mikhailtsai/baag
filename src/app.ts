@@ -533,9 +533,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       personal(a)
       res.set(
         'Content-Disposition',
-        'attachment; filename="package-r' +
-          ref.release +
-          (ref.repository || ref.service ? '.baag.json"' : '.html.txt"'),
+        'attachment; filename="package-r' + ref.release + (ref.repository ? '.baag.json"' : '.html.txt"'),
       )
       return res.type('text/plain').send(html)
     }
@@ -565,7 +563,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       'Content-Disposition',
       'attachment; filename="BAAG-R' +
         release +
-        (run.repository || run.service ? '.baag.json"' : '.html.txt"'),
+        (run.repository || run.engine === 'agent' ? '.baag.json"' : '.html.txt"'),
     )
     res.set('Content-Security-Policy', "sandbox; default-src 'none'")
     res.type('text/plain').send(artifact(store, run))
@@ -719,13 +717,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     ensure(body.review === c.review, 'The review has changed', 409)
     const options = await confirmationOptions(u)
     const { settings, replacements: _, ...automation } = automationStatus(store, pid, true, Date.now())
-    const recipients = settings
-      ? [
-          ...settings.builders,
-          ...settings.browsers,
-          ...('runner' in settings.destination ? [settings.destination.runner] : []),
-        ]
-      : []
+    const recipients = settings ? [...settings.builders, ...settings.browsers] : []
     res.json({
       ...store.challenge(u.sid, {
         op: 'publish',

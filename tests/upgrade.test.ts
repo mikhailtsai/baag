@@ -55,3 +55,99 @@ test('an application installed in 0.2.0 keeps working after the upgrade', (t) =>
   assert.equal(site().reason, 'drift')
   assert.throws(() => records(store, p, owner, now))
 })
+
+// Schema 2 could publish: to its own website, to GitLab and to an application
+// server. The upgrade must end those permissions and keep the history.
+test('an upgrade switches publishing off, ends its access and keeps verification running', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'baag-schema-'))
+  const file = join(dir, 'studio.sqlite')
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const old = new Store(file)
+  const add = (id: string, settings: object, cycle: object, run: object) => {
+    old.run('INSERT INTO projects VALUES(?,?,?)', id, id, '{}')
+    old.run(
+      'INSERT INTO delivery_policy VALUES(?,?)',
+      id,
+      JSON.stringify({ revision: 4, owner: 'o', settings, cycle }),
+    )
+    old.run(
+      'INSERT INTO delivery_runs VALUES(?,?,1,?)',
+      'run-' + id,
+      id,
+      JSON.stringify({ state: 'running', ...run }),
+    )
+  }
+  const settings = { builders: ['b'], browsers: ['c'], instructions: 'Short labels' }
+  add(
+    'checks',
+    { ...settings, destination: { kind: 'verification' } },
+    { release: 1, stage: 'build' },
+    {},
+  )
+  add(
+    'site',
+    { ...settings, destination: { kind: 'studio', origin: 'https://shop.example.com' } },
+    { release: 1, stage: 'build', reason: 'browsers', job: { id: 'j' } },
+    {},
+  )
+  add(
+    'gitlab',
+    { ...settings, destination: { kind: 'gitlab', runner: 'd' } },
+    { release: 1, stage: 'live', observed: 5, webRevision: 2 },
+    { state: 'verified' },
+  )
+  add('service', { ...settings, destination: { kind: 'service', runner: 'd' } }, {}, { service: {} })
+  const runner = (id: string, body: object) =>
+    old.run('INSERT INTO runner_keys VALUES(?,?,?)', id, 'gitlab', JSON.stringify(body))
+  runner('d', { harness: 'devops', phase: 'ready' })
+  runner('b', { harness: 'pi', phase: 'ready', app: true, serviceSeen: 9 })
+  old.run("INSERT INTO runner_slots VALUES('m','gitlab','d','lease',1,1)")
+  const agent = (key: string, client: string) =>
+    old.run(
+      'INSERT INTO agent_profiles VALUES(?,?,1,?,NULL)',
+      'gitlab',
+      key,
+      JSON.stringify({ key, client }),
+    )
+  agent('publisher', 'devops')
+  agent('developer', 'pi')
+  old.db.exec('CREATE TABLE websites(project TEXT PRIMARY KEY, current TEXT); PRAGMA user_version=2')
+  old.db.close()
+
+  for (let i = 0; i < 2; i++) {
+    const db = new Store(file)
+    const body = (table: string, key: string, id: string) =>
+      JSON.parse(db.get<{ body: string }>(`SELECT body FROM ${table} WHERE ${key}=?`, id)!.body)
+    const policy = (id: string) => body('delivery_policy', 'project', id)
+    const state = (id: string) => body('delivery_runs', 'id', 'run-' + id).state
+    assert.deepEqual(policy('checks'), {
+      revision: 4,
+      owner: 'o',
+      settings,
+      cycle: { release: 1, stage: 'build' },
+    })
+    assert.equal(state('checks'), 'running')
+    // An order that also allowed publishing is never read as a smaller order.
+    assert.deepEqual(policy('site'), {
+      revision: 5,
+      owner: 'o',
+      cycle: { release: 1, stage: 'stopped' },
+    })
+    assert.equal(state('site'), 'paused')
+    assert.deepEqual(policy('gitlab').cycle, { release: 1, stage: 'verified' })
+    assert.equal(state('gitlab'), 'verified')
+    assert.equal(state('service'), 'cancelled')
+    assert.equal(policy('service').settings, undefined)
+    assert.equal(body('runner_keys', 'id', 'd').phase, 'revoked')
+    assert.deepEqual(body('runner_keys', 'id', 'b'), { harness: 'pi', phase: 'ready' })
+    assert.equal(db.all('SELECT * FROM runner_slots').length, 0)
+    const agents = db.all<{ agent: string; revoked: number | null }>(
+      'SELECT agent,revoked FROM agent_profiles ORDER BY agent',
+    )
+    assert.equal(agents[0].revoked, null)
+    assert.ok(agents[1].revoked)
+    assert.equal(db.all("SELECT * FROM delivery_log WHERE action='publishingRemoved'").length, 3)
+    assert.equal(db.get("SELECT name FROM sqlite_schema WHERE name='websites'"), undefined)
+    db.db.close()
+  }
+})

@@ -127,7 +127,7 @@ test('read-only checks and restore accept a v1 backup, first startup upgrades it
     for (const table of ['backlogs', 'agent_profiles', 'runner_invitations'])
       assert.deepEqual(next.all('SELECT * FROM ' + table), [])
     next.db.close()
-    assert.equal(checkInstallation(target).schema, 2)
+    assert.equal(checkInstallation(target).schema, 3)
     assert.ok(checkInstallation(target).ownerConfigured)
   }
   assert.equal(checkInstallation(file).schema, 1)

@@ -17,13 +17,14 @@ import { buildable } from '../src/limits.ts'
 import { msg, type Message } from './i18n.ts'
 import { api, when, workspace, type Workspace, type Me } from './api.ts'
 import type { Manifest } from '../src/delivery/repository.ts'
-import { targetLabel, Automation, automationLabel, cycleActive } from './automation.tsx'
+import { Running } from './running.tsx'
+import { Automation, automationLabel, cycleActive } from './automation.tsx'
 import { Bookings } from './bookings.tsx'
 import { RichText } from './text.tsx'
 import { Dialog } from './ui.tsx'
 import { uid } from '../src/graph.ts'
 import type { Status } from '../src/delivery/control.ts'
-import type { Engine, Harness } from '../src/delivery/plan.ts'
+import { engines, verifierOf, type Engine, type Harness } from '../src/delivery/harness.ts'
 import type { Control } from '../src/delivery/protocol.ts'
 import './delivery.css'
 import {
@@ -38,11 +39,12 @@ import {
 import type { AgentRef } from '../src/delivery/protocol.ts'
 
 const labels: Record<Harness, string> = {
-  devops: 'DevOps · GitLab',
   pi: 'Pi',
   claude: 'Claude Code',
   local: msg('Local rules and examples'),
   browser: msg('Browser check'),
+  agent: msg('Own agent'),
+  checker: msg('Own checker'),
 }
 const terms: Record<string, Message> = {
   agentBusy: 'Agent concurrency limit reached',
@@ -54,9 +56,10 @@ const terms: Record<string, Message> = {
   inviteRunner: 'Invite runner',
   cancelInvitation: 'Cancel invitation',
   replaceRunner: 'Replace runner',
-  automate: 'Enable automatic delivery',
+  automate: 'Enable automatic work',
   stopAutomation: 'Turn off automation',
-  retryDelivery: 'Retry this step',
+  versionSource: 'Running version',
+  publishingRemoved: 'Automatic publishing removed',
   plannerUnavailable: 'Planner unavailable. Specifications and history are still available.',
   reviewUnavailable: 'Plan review unavailable. Preview is available. No new tasks can start.',
   rejected: 'Plan rejected. The release, tasks or checks do not match.',
@@ -67,9 +70,6 @@ const terms: Record<string, Message> = {
   criteria: 'Test coverage changed',
   fingerprint: 'Plan fingerprint changed',
   install: 'Install locally',
-  publishSite: 'Publish website',
-  revertSite: 'Restore previous website',
-  unpublishSite: 'Take website offline',
   rollback: 'Roll back installation',
   observe: 'Recheck installation',
   withdraw: 'Remove from local use',
@@ -106,7 +106,7 @@ const terms: Record<string, Message> = {
   expired: 'Assignment expired',
   running: 'In progress',
   paused: 'Paused',
-  verified: 'Browser checks passed',
+  verified: 'Every example passed',
   cancelled: 'Cancelled',
   superseded: 'Newer release',
   offline: 'Offline',
@@ -134,7 +134,7 @@ const terms: Record<string, Message> = {
   timeout: 'Time limit',
   invalid: 'Invalid output',
   lost: 'Lease expired',
-  test: 'Browser check failed',
+  test: 'Check failed',
   cleanup: 'Cleanup required',
   interrupted: 'Interrupted',
   draining: 'Draining',
@@ -240,7 +240,7 @@ function Confirmation({
         {cmd.op === 'launch' && (
           <p>
             {msg(
-              'This authorizes one local build through browser verification. It does not authorize production deployment.',
+              'This authorizes one build and its verification. Publishing the result stays with your project.',
             )}
           </p>
         )}
@@ -485,8 +485,7 @@ function Files({ source, changed }: { source: Manifest; changed?: string[] }) {
 }
 function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask }) {
   const [kind, choose] = useState<Harness>('pi')
-  const [service, setService] = useState(false)
-  const localService = kind === 'devops' && service
+  const own = kind === 'agent' || kind === 'checker'
   const [names, type] = useState('')
   const [repository, attach] = useState(false)
   const resources = names.trim() ? names.split(',').map((n) => n.trim()) : []
@@ -502,8 +501,7 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
           <Server />
           <div>
             <strong>
-              {r.name} ·{' '}
-              {r.target && 'service' in r.target ? msg('Application server') : labels[r.harness]}
+              {r.name} · {labels[r.harness]}
             </strong>
             <small>
               {r.version} {r.model} · {r.id.slice(0, 12)}
@@ -513,7 +511,11 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
                 {msg('Runner instructions')} · {r.guidance}
               </small>
             )}
-            {r.target && <small>{targetLabel(r.target)}</small>}
+            {r.minutes && (
+              <small>
+                {msg('Time limit in minutes')} · {r.minutes}
+              </small>
+            )}
             {r.repository && <Files source={r.repository} />}
             {r.account && (
               <small>
@@ -585,16 +587,14 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
                     text:
                       r.name +
                       ' · ' +
-                      (r.target && 'service' in r.target
-                        ? msg('Application server')
-                        : labels[r.harness]) +
+                      labels[r.harness] +
                       ' · ' +
                       r.version +
                       ' ' +
                       (r.model ?? '') +
                       '\n' +
                       (r.resources?.join(', ') ?? '') +
-                      (r.target ? '\n' + targetLabel(r.target) : '') +
+                      (r.minutes ? '\n' + msg('Time limit in minutes') + ' · ' + r.minutes : '') +
                       (r.repository
                         ? '\nGit · ' +
                           r.repository.name +
@@ -657,78 +657,33 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
           </p>
           <select
             aria-label={msg('Runner type')}
-            value={localService ? 'service' : kind}
-            onChange={(e) => {
-              setService(e.target.value === 'service')
-              choose(e.target.value === 'service' ? 'devops' : (e.target.value as Harness))
-            }}
+            value={kind}
+            onChange={(e) => choose(e.target.value as Harness)}
           >
             {(Object.keys(labels) as Harness[]).map((k) => (
               <option key={k} value={k}>
                 {labels[k]}
               </option>
             ))}
-            <option value="service">DevOps · {msg('Application server')}</option>
           </select>
-          {localService ? (
+          {own ? (
             <>
               <p>
                 {msg(
-                  'Run the product separately from the studio. Keep the private control socket on the DevOps machine. The browser address below is for a local installation.',
-                )}
+                  'Your own program or Docker image does the work. It gets one JSON task on standard input and answers with one JSON object. Its keys and tools stay on that machine.',
+                )}{' '}
+                {kind === 'agent'
+                  ? msg('An own agent needs an own checker. The author never confirms the result.')
+                  : msg('An own checker returns a verdict for every example.')}
               </p>
-              {location.hostname === 'localhost' ? (
-                <Command
-                  value={
-                    'export BAAG_PRODUCT_PROJECT=' +
-                    project +
-                    '\nexport BAAG_PRODUCT_USER="$(id -u):$(id -g)"\nexport BAAG_PRODUCT_DIR="$HOME/.local/state/baag-product-' +
-                    project.slice(0, 8) +
-                    '"\nmkdir -p -m 700 "$BAAG_PRODUCT_DIR"\ndocker compose -p baag-product-' +
-                    project.slice(0, 8) +
-                    ' -f compose.product.yaml up -d --build --wait'
-                  }
-                />
-              ) : (
-                <p>
-                  {msg(
-                    'Set a dedicated HTTPS origin and a trusted certificate for the application server.',
-                  )}
-                </p>
-              )}
-              <small>
-                {msg(
-                  'Install the latest browser verifier with npm run runner:browser and pair it before enabling delivery.',
-                )}
-              </small>
-            </>
-          ) : kind === 'devops' ? (
-            <>
-              <p>
-                {msg(
-                  'Put the GitLab target and private token file path in a local configuration. Use a dedicated deployment project. The token stays on this machine.',
-                )}
-              </p>
-              <pre className="repoMeta">
-                {JSON.stringify(
-                  {
-                    target: {
-                      host: 'https://gitlab.example.org',
-                      project: 123,
-                      branch: 'main',
-                      origin: 'https://lessons.example.net',
-                    },
-                    tokenFile: '/srv/baag/gitlab.token',
-                  },
-                  null,
-                  2,
-                )}
-              </pre>
-              <Command
-                value={
-                  'export BAAG_DEPLOY_CONFIG="$HOME/baag-deploy.json"\nnpm run runner -- devops --check'
-                }
-              />
+              <a
+                className="textBtn"
+                target="_blank"
+                rel="noreferrer"
+                href="https://github.com/mikhailtsai/baag/blob/main/docs/own-agent.md"
+              >
+                {msg('Format of the task and the answer')}
+              </a>
             </>
           ) : kind === 'browser' ? (
             <>
@@ -747,7 +702,7 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
           ) : (
             <small>{msg('The example renders the specification’s scenarios without a model.')}</small>
           )}
-          {kind !== 'browser' && kind !== 'devops' && (
+          {kind !== 'browser' && !own && (
             <>
               <label className="flow">
                 <input type="checkbox" checked={repository} onChange={(e) => attach(e.target.checked)} />
@@ -792,13 +747,11 @@ function Fleet({ data, project, ask }: { data: Status; project: string; ask: Ask
           {valid ? (
             <Command
               value={
-                (localService
-                  ? 'BAAG_PRODUCT_SOCKET="$BAAG_PRODUCT_DIR/control.sock" '
-                  : kind === 'devops'
-                    ? 'BAAG_DEPLOY_CONFIG="$HOME/baag-deploy.json" '
-                    : repository && kind !== 'browser'
-                      ? 'BAAG_REPOSITORY="$HOME/baag-repository.json" '
-                      : '') +
+                (own
+                  ? 'BAAG_RUNNER_COMMAND=/opt/' + kind + ' '
+                  : repository && kind !== 'browser'
+                    ? 'BAAG_REPOSITORY="$HOME/baag-repository.json" '
+                    : '') +
                 (resources.length ? 'BAAG_RUNNER_RESOURCES=' + resources.join(',') + ' ' : '') +
                 'npm run runner -- ' +
                 kind +
@@ -875,141 +828,6 @@ function Uncovered({ p, plan }: { p: Workspace['p']; plan: NonNullable<Status['p
     </details>
   )
 }
-function Website({ data, work, ask }: { data: Status; work: Workspace; ask: Ask }) {
-  const published = data.website
-  if (!published) return null
-  const { origin, current, previous, revision, state, withdraw } = published
-  const installed = data.site.current
-  const names = (files: NonNullable<Status['publicationFiles']>) =>
-    files.map((f) => f.path + ' · ' + f.bytes + ' B').join('\n')
-  const canPublish =
-    !cycleActive(data) &&
-    data.publicationFiles &&
-    installed &&
-    installed.release === work.p.releases.length &&
-    current?.run !== installed.run &&
-    ['confirmed', 'restored'].includes(data.site.state) &&
-    !['moved', 'corrupt'].includes(state)
-  const label =
-    state === 'empty'
-      ? msg('Offline')
-      : state === 'serving'
-        ? msg('Files verified over HTTP')
-        : state === 'waiting'
-          ? msg('Waiting for an HTTP check')
-          : msg('Website verification failed')
-  const notice = msg(
-    'Anyone who can reach this address can open the website without signing in. Review the files before publishing. The studio and private records stay separate.',
-  )
-  return (
-    <section className="panel stack website">
-      <div className="spread">
-        <h2>{msg('Product website')}</h2>
-        <span className="pill">{label}</span>
-      </div>
-      <div className="spread">
-        {current && state === 'serving' ? (
-          <a className="textBtn" target="_blank" rel="noopener noreferrer" href={origin}>
-            {origin}
-          </a>
-        ) : (
-          <code>{origin}</code>
-        )}
-        {current && (
-          <strong>
-            R{current.release} · {current.package.slice(0, 16)}
-          </strong>
-        )}
-      </div>
-      {published.observed && (
-        <small>
-          {msg('Observation')} · {when(published.observed)}
-        </small>
-      )}
-      <p>{notice}</p>
-      {canPublish && (
-        <details>
-          <summary>
-            {msg('Files to publish')} · {data.publicationFiles?.length}
-          </summary>
-          <pre>{names(data.publicationFiles!)}</pre>
-        </details>
-      )}
-      {work.role === 'owner' && (
-        <div className="flow wrap">
-          {canPublish && (
-            <button
-              className="btn primary"
-              onClick={() =>
-                ask({
-                  cmd: {
-                    op: 'publishSite',
-                    origin,
-                    revision,
-                    stage: data.site.revision,
-                    digest: installed.digest,
-                  },
-                  text:
-                    origin +
-                    ' · R' +
-                    installed.release +
-                    '\n' +
-                    installed.digest +
-                    '\n' +
-                    names(data.publicationFiles!) +
-                    '\n' +
-                    notice,
-                })
-              }
-            >
-              {title('publishSite')} · R{installed.release}
-            </button>
-          )}
-          {previous && state !== 'moved' && (
-            <button
-              className="btn"
-              onClick={() =>
-                ask({
-                  cmd: { op: 'revertSite', origin, revision, digest: previous.digest },
-                  text:
-                    origin +
-                    ' · R' +
-                    previous.release +
-                    '\n' +
-                    previous.package +
-                    '\n' +
-                    names(previous.files) +
-                    '\n' +
-                    notice,
-                })
-              }
-            >
-              {title('revertSite')} · R{previous.release}
-            </button>
-          )}
-          {withdraw && (
-            <button
-              className="btn"
-              onClick={() =>
-                ask({
-                  cmd: { op: 'unpublishSite', origin, revision, digest: withdraw },
-                  text:
-                    origin +
-                    '\n' +
-                    msg(
-                      'Remove both website versions from this address. Your private installation stays available.',
-                    ),
-                })
-              }
-            >
-              {title('unpublishSite')}
-            </button>
-          )}
-        </div>
-      )}
-    </section>
-  )
-}
 function Installation({ data, work, ask }: { data: Status; work: Workspace; ask: Ask }) {
   const { site } = data
   const latestRelease = work.p.releases.length
@@ -1050,9 +868,7 @@ function Installation({ data, work, ask }: { data: Status; work: Workspace; ask:
               ? msg(
                   'Only project members can open this app. A browser checks the installed copy before it becomes available.',
                 )
-              : msg(
-                  'This step makes the package available to the owner for download. Publishing a website requires a separate decision.',
-                ),
+              : msg('This step makes the package available to the owner for download.'),
           ].join('\n'),
         })
       }
@@ -1063,7 +879,7 @@ function Installation({ data, work, ask }: { data: Status; work: Workspace; ask:
   return (
     <section className="panel stack installation">
       <div className="spread">
-        <h2>{msg('Local installation')}</h2>
+        <h2>{msg('Checked copy in the studio')}</h2>
         <span className="pill">{title(state)}</span>
       </div>
       <div className="spread">
@@ -1083,7 +899,7 @@ function Installation({ data, work, ask }: { data: Status; work: Workspace; ask:
       )}
       {site.reason && <small className="notice warning">{title(site.reason)}</small>}
       {current && current.release !== latestRelease && (
-        <p>{msg('The live package differs from the approved specification.')}</p>
+        <p>{msg('The installed copy differs from the current release.')}</p>
       )}
       {ready && current && (current.interactive || owner) && (
         <div>
@@ -1108,9 +924,7 @@ function Installation({ data, work, ask }: { data: Status; work: Workspace; ask:
                 ? msg(
                     'Only project members can open this app. A browser checks the installed copy before it becomes available.',
                   )
-                : msg(
-                    'This step makes the package available to the owner for download. Publishing a website requires a separate decision.',
-                  )}
+                : msg('This step makes the package available to the owner for download.')}
             </p>
           )}
           {(current || proposal) &&
@@ -1147,9 +961,7 @@ function Installation({ data, work, ask }: { data: Status; work: Workspace; ask:
                       ' · R' +
                       current.release +
                       '\n' +
-                      msg(
-                        'This closes the private installation. A published website stays online until you take it offline.',
-                      ),
+                      msg('This closes the private installation.'),
                   })
                 }
               >
@@ -1277,6 +1089,7 @@ function Order({
   const [excluded, exclude] = useState<string[]>([])
   const [retry, allow] = useState(false)
   const engine = run?.engine ?? choice
+  const verifier = verifierOf(engine)
   const owner = work.role === 'owner'
   const [selectedSource, selectSource] = useState('')
   const sources = new Map(
@@ -1292,12 +1105,12 @@ function Order({
     (r) =>
       r.phase === 'ready' &&
       (!cycleActive(data) || run?.assigned.includes(r.id)) &&
-      ((r.harness === engine && r.source === source) || r.harness === 'browser'),
+      ((r.harness === engine && r.source === source) || r.harness === verifier),
   )
   const needed = data.capacity
-    .filter((c) => c.harness === engine || c.harness === 'browser')
+    .filter((c) => c.harness === engine || c.harness === verifier)
     .map((c) => {
-      if (!owner || run || c.harness === 'browser' || !sources.size) return c
+      if (!owner || run || c.harness === verifier || !sources.size) return c
       const list = selectable.filter((r) => r.harness === engine)
       const free = list.filter((r) => r.online && !r.busy).length
       return {
@@ -1377,7 +1190,7 @@ function Order({
         {!run && !cycleActive(data) && (
           <p>
             {msg(
-              'The specification is released. Review the plan and choose who can build and test the site. Installation and publication each require a separate decision.',
+              'The specification is released. Review the plan and choose who can build and verify it. Work ends at a verified result.',
             )}
           </p>
         )}
@@ -1462,6 +1275,25 @@ function Order({
             data.usage.used >= data.usage.included * 0.8 && <small>{title('quotaWarning')}</small>
           )}
           <small>{msg('This period counts task starts. Model providers bill separately.')}</small>
+        </section>
+      )}
+      {run?.result && (
+        <section className="panel stack">
+          <h2>{run.state === 'verified' ? msg('Verified result') : msg('Submitted result')}</h2>
+          <p>
+            {run.result.reference.kind} · <code>{run.result.reference.id}</code>
+          </p>
+          {run.result.summary && <p>{run.result.summary}</p>}
+          {run.result.reference.url && (
+            <a
+              className="textBtn"
+              target="_blank"
+              rel="noopener noreferrer"
+              href={run.result.reference.url}
+            >
+              {run.result.reference.url}
+            </a>
+          )}
         </section>
       )}
       <Installation data={data} work={work} ask={ask} />
@@ -1564,7 +1396,7 @@ function Order({
         )}
         {plan.tasks.map((t, i) => {
           const j = jobs?.[i]
-          const h = t.phase === 'verify' ? 'browser' : engine
+          const h = t.phase === 'verify' ? verifier : engine
           const cap = needed.find((c) => c.harness === h)!
           return (
             <details key={t.id} className="task">
@@ -1575,7 +1407,9 @@ function Order({
                     {t.area ??
                       (t.phase === 'build'
                         ? msg('Assemble the application')
-                        : msg('Test scenarios at two screen widths'))}
+                        : verifier === 'browser'
+                          ? msg('Test scenarios at two screen widths')
+                          : msg('Check every example'))}
                   </b>
                   <small>
                     {t.area ? msg('Prepare requirements') + ' · ' + t.items.length + ' · ' : ''}
@@ -1658,8 +1492,9 @@ function Order({
         {jobs?.map((j) =>
           j.finding && j.id === 'verify' ? (
             <p className="notice warning" key={j.id}>
-              {title('test')} · {j.finding.width} px ·{' '}
+              {title('test')} · {j.finding.width && j.finding.width + ' px · '}
               {plan.checks.find((c) => c.key === j.finding?.key)?.label} · {title(j.finding.reason)}
+              {j.finding.evidence && ' · ' + j.finding.evidence}
             </p>
           ) : null,
         )}
@@ -1688,9 +1523,11 @@ function Order({
                 selectSource('')
               }}
             >
-              <option value="pi">Pi</option>
-              <option value="claude">Claude Code</option>
-              <option value="local">{labels.local}</option>
+              {engines.map((k) => (
+                <option key={k} value={k}>
+                  {labels[k]}
+                </option>
+              ))}
             </select>
           </label>
         )}
@@ -1758,25 +1595,29 @@ function Order({
           <p className="notice warning">{msg('Select a runner paired with this repository revision.')}</p>
         )}
         <p>
-          {repository?.adapter && engine === 'local'
-            ? msg('The selected offline builder compiles committed sources without a model.')
-            : repository && engine !== 'local'
-              ? msg(
-                  'The coding assistant can edit only the selected files. Browser checks cover the declared outcomes.',
-                )
-              : engine === 'local'
+          {engine === 'agent'
+            ? msg(
+                'Your own agent returns a reference to its result. An own checker confirms every example.',
+              )
+            : repository?.adapter && engine === 'local'
+              ? msg('The selected offline builder compiles committed sources without a model.')
+              : repository && engine !== 'local'
                 ? msg(
-                    'This builds an interactive example from declared cases. It cannot confirm the rest of the product.',
+                    'The coding assistant can edit only the selected files. Browser checks cover the declared outcomes.',
                   )
-                : msg(
-                    'The coding assistant creates one HTML application. Browser checks cover only the declared outcomes.',
-                  )}
+                : engine === 'local'
+                  ? msg(
+                      'This builds an interactive example from declared cases. It cannot confirm the rest of the product.',
+                    )
+                  : msg(
+                      'The coding assistant creates one HTML application. Browser checks cover only the declared outcomes.',
+                    )}
         </p>
         <div className="requires">
           {needed.map((c) => (
             <div key={c.harness}>
               <div className="flow">
-                {c.harness === 'browser' ? <Monitor /> : <Box />}
+                {c.harness === verifier ? <Monitor /> : <Box />}
                 <b>{labels[c.harness]}</b>
               </div>
               <span>
@@ -2019,7 +1860,14 @@ export default function Delivery({
           ) : (
             <Order onSnapshot={onSnapshot} key={data.plan.id} work={work} data={data} ask={ask} />
           )}
-          {!onlyRunners && <Website data={data} work={work} ask={ask} />}
+          {!onlyRunners && (
+            <Running
+              key={'running-' + data.running.revision}
+              running={data.running}
+              owner={owner}
+              ask={ask}
+            />
+          )}
           {!onlyRunners && data.history.length > 0 && (
             <section className="panel stack">
               <h2>{msg('Build history')}</h2>

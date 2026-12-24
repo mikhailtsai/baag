@@ -1,9 +1,7 @@
 import { inventory } from './skills.ts'
-import { serviceTarget, readHealth } from './service.ts'
-import { deployTarget, checkDeployConfig } from './gitlab.ts'
 import { readRepository } from './repository.ts'
 import { equal } from '../graph.ts'
-import { studioHeader, studioOrigin, websiteOrigin } from '../origin.ts'
+import { studioHeader, studioOrigin } from '../origin.ts'
 import { generateKeyPairSync, randomInt, sign } from 'node:crypto'
 import { mkdir, readFile, writeFile, lstat, rm, link } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -12,7 +10,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { id, uid } from '../graph.ts'
 import { hash } from '../store.ts'
 import { protocol } from '../delivery/plan.ts'
-import { bytes, profile, type Command, type Reply } from '../delivery/protocol.ts'
+import { builtReference, bytes, profile, type Command, type Reply } from '../delivery/protocol.ts'
 import type { Profile } from '../delivery/dispatch.ts'
 import { prepareAttempt, probe } from './harness.ts'
 import { pathToFileURL } from 'node:url'
@@ -148,11 +146,6 @@ async function runOffer(
     throw Error('Invalid assignment')
   if (start.input.phase === 'build' && !equal(start.input.repository?.source, worker.repository))
     throw Error('Repository selection changed')
-  if (
-    start.input.phase === 'deploy' &&
-    (!equal(worker.target, start.input.target) || worker.harness !== 'devops')
-  )
-    throw Error('Deployment target changed')
   if (worker.guidance && (start.input.phase === 'design' || start.input.phase === 'build')) {
     start.input.instructions = [start.input.instructions, worker.guidance].filter(Boolean).join('\n')
   }
@@ -191,15 +184,23 @@ async function runOffer(
     try {
       const input = start.input
       const report =
-        result.clean && !result.failure && result.output !== undefined && input.phase !== 'deploy'
+        result.clean && !result.failure && result.output !== undefined
           ? input.phase === 'build'
             ? {
-                summary: 'Build submitted for independent verification.',
+                summary:
+                  worker.harness === 'agent' && builtReference.parse(result.output).summary
+                    ? builtReference.parse(result.output).summary!
+                    : 'Build submitted for independent verification.',
                 source: input.repository?.source.base,
               }
             : input.phase === 'design'
               ? { summary: 'Area brief submitted for ' + input.items.length + ' items.' }
-              : { summary: 'Browser verified ' + input.checks.length + ' cases.' }
+              : {
+                  summary:
+                    (worker.harness === 'checker' ? 'Checker confirmed ' : 'Browser verified ') +
+                    input.checks.length +
+                    ' cases.',
+                }
           : undefined
       const finish = { op: 'finish', lease, ...result, ...(report ? { report } : {}) } as const
       const over = AbortSignal.any([stop.signal, signal])
@@ -244,7 +245,6 @@ export function invitationParts(value: string) {
 export async function main(args: string[], signal: AbortSignal) {
   const harness = profile.shape.harness.parse(args[0])
   if (args[1] === '--check') {
-    if (harness === 'devops' && !process.env.BAAG_PRODUCT_SOCKET) checkDeployConfig()
     console.log(harness, await probe(harness))
     return
   }
@@ -273,10 +273,9 @@ export async function main(args: string[], signal: AbortSignal) {
     throw Error('Invitation is for another runner')
   const name = args[2] ?? invitation?.name ?? harness
   const model = harness === 'pi' || harness === 'claude' ? process.env.BAAG_RUNNER_MODEL : undefined
+  const own = harness === 'agent' || harness === 'checker'
   const repository =
-    process.env.BAAG_REPOSITORY && harness !== 'browser' && harness !== 'devops'
-      ? readRepository().source
-      : undefined
+    process.env.BAAG_REPOSITORY && harness !== 'browser' && !own ? readRepository().source : undefined
   const installed = harness === 'pi' || harness === 'claude' ? inventory() : undefined
   const account = process.env.BAAG_RUNNER_ACCOUNT
   const worker = profile.parse({
@@ -287,9 +286,8 @@ export async function main(args: string[], signal: AbortSignal) {
     machine,
     ...(repository ? { repository } : {}),
     version: await probe(harness),
-    ...(!repository && harness !== 'devops' ? { app: true } : {}),
-    ...(harness === 'devops'
-      ? { target: process.env.BAAG_PRODUCT_SOCKET ? await serviceTarget() : deployTarget() }
+    ...(own && process.env.BAAG_RUNNER_MINUTES
+      ? { minutes: Number(process.env.BAAG_RUNNER_MINUTES) }
       : {}),
     ...(model ? { model } : {}),
     ...((harness === 'pi' || harness === 'claude') && process.env.BAAG_RUNNER_INSTRUCTIONS
@@ -303,11 +301,10 @@ export async function main(args: string[], signal: AbortSignal) {
         }
       : {}),
   })
-  if (worker.target && 'service' in worker.target) {
-    if (worker.target.projectId !== project) throw Error('Wrong project')
-    websiteOrigin(worker.target.origin, url)
-  }
-  const path = join(dir, hash(JSON.stringify([url.origin, project, worker])) + '.json')
+  // The file name keeps a mark from 0.3, so an upgrade does not need a new pairing.
+  const { guidance, resources, ...rest } = worker
+  const profileKey = { ...rest, ...(repository || own ? {} : { app: true }), guidance, resources }
+  const path = join(dir, hash(JSON.stringify([url.origin, project, profileKey])) + '.json')
   // Preserve existing credentials when limits change or an installation upgrades.
   const capacity = await limits()
   if (capacity) worker.capacity = capacity
@@ -329,39 +326,19 @@ export async function main(args: string[], signal: AbortSignal) {
   const request = pairedOnly ? undefined : await register()
   console.log('BAAG', url.origin, 'project', project, 'runner', name)
   console.log('Fingerprint', hash(credentials.key))
-  if (worker.target && 'service' in worker.target)
-    console.log('Product service', worker.target.origin, worker.target.service)
-  else if (worker.target)
-    console.log(
-      'GitLab',
-      worker.target.host,
-      worker.target.project,
-      worker.target.branch,
-      worker.target.origin,
-    )
   if (repository)
     console.log('Repository', repository.name, repository.base, repository.files.length, 'files')
   if (request?.status === 'pending') console.log('Pairing code', credentials.code)
   let checked = Date.now()
   let last = ''
   let waiting = ''
-  let checkAt = 0
   while (!signal.aborted) {
     try {
       if (Date.now() - checked >= 6 * 60 * 60 * 1000) {
         if ((await probe(harness)) !== worker.version) throw new HttpFailure(412, true)
         checked = Date.now()
       }
-      const observation =
-        worker.target && 'service' in worker.target && Date.now() >= checkAt
-          ? await readHealth(worker.target)
-          : undefined
-      if (observation !== undefined) checkAt = Date.now() + 15000
-      const reply = await send({
-        op: 'poll',
-        profile: worker,
-        ...(observation !== undefined ? { observation } : {}),
-      })
+      const reply = await send({ op: 'poll', profile: worker })
       if (pairedOnly && reply.status === 'pending') throw new PairingRequired()
       if (last !== reply.status || waiting) console.log(reply.status)
       last = reply.status
@@ -407,7 +384,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
                 : e.status === 409
                   ? 'Active session or changed profile. Check the existing process before restarting.'
                   : e.message
-          : 'Check runner dependencies, profile and URL. Usage: npm run runner -- pi|claude|local|browser|devops <project URL> [name]',
+          : 'Check runner dependencies, profile and URL. Usage: npm run runner -- pi|claude|local|browser|agent|checker <project URL> [name]',
     )
     process.exitCode = blocked ? 77 : 1
   }

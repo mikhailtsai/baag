@@ -344,24 +344,16 @@ export function ReleaseDialog({
           {proof?.automation?.enabled ? (
             <div className="notice warning deliveryNotice">
               <strong>
-                {msg('Automatic delivery')} ·{' '}
+                {msg('Automatic work')} ·{' '}
                 {proof.automation.engine === 'local'
                   ? msg('Local rules and examples')
                   : proof.automation.engine}
               </strong>
               <p>
-                {proof.automation.kind === 'verification'
-                  ? msg(
-                      'Approval starts work and browser checks only. Coding providers may charge your account.',
-                    )
-                  : msg(
-                      'Approval starts work and publishes verified files at the configured address. Coding providers may charge your account.',
-                    )}
+                {msg(
+                  'Approval starts work and ends with a verified result. Publishing stays with your project. Coding providers may charge your account.',
+                )}
               </p>
-              <b>
-                {proof.automation.kind === 'service' && msg('Application server') + ' · '}
-                {proof.automation.origin}
-              </b>
               {proof.automation.agents && (
                 <small>
                   {msg('Agent versions')} ·{' '}

@@ -1,5 +1,4 @@
 import { lookupProfile, roleAllowed, selectRole } from './agents.ts'
-import { inspectApplication } from '../product/contract.ts'
 import { inspectBundle } from './repository.ts'
 import { reserveMachine } from './resources.ts'
 import { reserveStarts, debit, releaseStarts } from './usage.ts'
@@ -19,7 +18,6 @@ type Package = {
   plan: string
   digest: string
   interactive: boolean
-  service?: boolean
   repository?: boolean
 }
 type Site = {
@@ -76,14 +74,14 @@ function getRun(store: Store, pid: string, id: string): Run {
 }
 export function candidatePackage(run: Run) {
   const digest = run.jobs.find((j) => j.id === 'build')?.result?.digest
-  if (!digest || run.state !== 'verified') return
+  // A reference stays with the project. Only a package can open in the studio.
+  if (!digest || run.state !== 'verified' || run.engine === 'agent' || run.service) return
   return {
     run: run.id,
     release: run.plan.release,
     plan: run.plan.id,
     digest,
-    interactive: run.engine === 'local' && !run.repository && !run.service,
-    ...(run.service ? { service: true } : {}),
+    interactive: run.engine === 'local' && !run.repository,
     ...(run.repository ? { repository: true } : {}),
   }
 }
@@ -106,7 +104,6 @@ function verifyPackage(p: Project, ref: Package, run: Run, html: string) {
     'The package or its criteria changed',
     409,
   )
-  if (run.service) inspectApplication(html, run.plan.checks)
   if (run.repository) {
     ensure(
       run.repository.project === p.id &&
@@ -412,7 +409,6 @@ export function observe(store: Store, p: Project, r: Runner, c: Command, now: nu
               phase: 'verify',
               checks: run.plan.checks,
               html,
-              ...(run.service ? { service: true } : {}),
               ...(run.repository ? { repository: true } : {}),
             }
           : undefined,

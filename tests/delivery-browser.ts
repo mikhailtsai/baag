@@ -44,7 +44,6 @@ export async function deliveryBrowser(browser: Browser) {
     }
     await post('login', { name: 'operator', password })
     const { id } = await post('projects', { name: 'Forma Studio', graph: studio() })
-    f.store.website = { origin: 'http://127.0.0.1:7411', project: id }
     const p = f.store.read(id)
     const actor = { name: 'operator', user: 'operator', channel: 'web', role: 'owner' } as const
     apply(p, { op: 'build', base: 0, name: 'Test', branches: [ref(p.branches[0])] }, actor)
@@ -208,15 +207,6 @@ export async function deliveryBrowser(browser: Browser) {
     const unauth = await browser.newContext()
     assert.equal((await unauth.request.get(liveUrl)).status(), 401)
     await unauth.close()
-    await click('Publish website · R1')
-    await page.locator('dialog').getByText('public/index.html', { exact: false }).waitFor()
-    await confirm('Publish website')
-    await page
-      .locator('.website')
-      .evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' }))
-    await shot('website-review')
-    await click('Take website offline')
-    await confirm('Take website offline')
     await page.locator('.designFeedback summary').click()
     const note = 'Make the credit total easier to read'
     await page.locator('.designFeedback textarea').fill(note)
@@ -338,7 +328,7 @@ export async function deliveryBrowser(browser: Browser) {
       assert.equal(report.uncovered.items.length, 2)
       assert.deepEqual(report.uncovered.items[0].read, { item: report.uncovered.items[0].id, release: 1 })
       assert.equal(report.run, undefined)
-      assert.equal(report.production, 'unknown')
+      assert.equal(report.running.state, 'unset')
     } finally {
       await client.close()
     }

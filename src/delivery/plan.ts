@@ -5,9 +5,6 @@ import { acceptance, built, type Case } from '../acceptance.ts'
 import { releaseGraph, type Project } from '../workflow.ts'
 import { hash } from '../store.ts'
 
-export const engines = ['pi', 'claude', 'local'] as const
-export type Engine = (typeof engines)[number]
-export type Harness = Engine | 'browser' | 'devops'
 export type Phase = 'design' | 'build' | 'verify'
 export type Task = {
   id: string
