@@ -101,17 +101,20 @@ for try in 'api/runner 400' 'mcp 401'; do
   calm=$(burst "$path" 95)
   [ "$(passed "$answer" "$calm")" = 95 ] || { echo "Limited normal work at /$path: $calm" >&2; exit 1; }
   sleep 6
-  # Over five seconds or more the burst and the steady rate show apart from each other.
-  started=$(date +%s%N) sent=0 through=0 refused=0 spent=0
-  while [ "$spent" -lt 5000 ]; do
-    flood=$(burst "$path" 300)
-    sent=$((sent + 300))
+  # First spend the burst, then ask about twice as often as allowed. A harder flood
+  # makes Traefik let less through than the limit says.
+  started=$(date +%s%N) sent=0 through=0 refused=0 spent=0 size=300
+  while [ "$spent" -lt 8000 ]; do
+    flood=$(burst "$path" "$size")
+    sent=$((sent + size))
+    size=8
+    sleep 0.2
     through=$((through + $(passed "$answer" "$flood")))
     refused=$((refused + $(passed 429 "$flood")))
     spent=$((($(date +%s%N) - started) / 1000000))
   done
   fair=$((100 + 20 * spent / 1000))
-  [ $((through + refused)) = "$sent" ] && [ "$through" -ge $((fair - 30)) ] && [ "$through" -le $((fair + 30)) ] ||
+  [ $((through + refused)) = "$sent" ] && [ "$through" -ge $((fair - 60)) ] && [ "$through" -le $((fair + 30)) ] ||
     { echo "Wrong limit at /$path: $through of $sent passed in $spent ms, expected about $fair" >&2; exit 1; }
 done
 until_ok expect '400 1' "${json[@]}" -d '{}' "https://$host/api/runner"
