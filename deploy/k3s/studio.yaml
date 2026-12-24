@@ -92,7 +92,7 @@ spec:
             initialDelaySeconds: 15
           resources:
             requests: { cpu: 100m, memory: 256Mi }
-            limits: { memory: 1Gi }
+            limits: { memory: 4Gi }
           securityContext: *locked
           volumeMounts:
             - { name: data, mountPath: /app/.data }

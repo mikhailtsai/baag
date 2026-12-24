@@ -6,6 +6,7 @@ import { promisify } from 'node:util'
 import { lstatSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { ensure, uid, equal } from './graph.ts'
+import { maxProjectBytes } from './limits.ts'
 import { type Action, type Advice, type Role, type Project, type Agent, apply } from './workflow.ts'
 import type { WebAuthnCredential } from '@simplewebauthn/server'
 
@@ -19,6 +20,17 @@ export async function passwordHash(value: string, salt = secret()) {
 export async function verifyPassword(value: string, expected: string) {
   const result = await passwordHash(value, expected.split('.')[0])
   return timingSafeEqual(Buffer.from(result), Buffer.from(expected))
+}
+export function serialize(value: unknown, max: number, message: string) {
+  let body: string | undefined
+  try {
+    body = JSON.stringify(value)
+  } catch (error) {
+    // The text would be longer than any string in Node.js.
+    if (!(error instanceof RangeError)) throw error
+  }
+  ensure(body !== undefined && Buffer.byteLength(body) <= max, message, 413)
+  return body
 }
 export const deviceDays = 180
 export type User = { id: string; name: string; password: string; credential: string | null }
@@ -213,8 +225,7 @@ export class Store {
   save(p: Project) {
     this.active(p.id)
     ensure(!this.get('SELECT project FROM tombstones WHERE project=?', p.id), 'Project deleted', 410)
-    const body = JSON.stringify(pack(p))
-    ensure(Buffer.byteLength(body) <= 64 * 1024 * 1024, 'A local project can use up to 64 MiB', 413)
+    const body = serialize(pack(p), maxProjectBytes, 'A project with its history can use up to 256 MiB')
     this.run(
       'INSERT INTO projects VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body',
       p.id,

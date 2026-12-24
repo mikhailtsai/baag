@@ -87,7 +87,7 @@ export function areaGroups(graph: Graph, { areas, owner } = areasOf(graph)): Are
       // Ambiguous membership must never duplicate or hide an item.
       if (grouped.has(child)) return
       grouped.set(child, group)
-      group.items.push(...child.items)
+      for (const item of child.items) group.items.push(item)
     }
     headings.add(root)
     groups.push(group)

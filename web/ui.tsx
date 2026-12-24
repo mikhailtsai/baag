@@ -1,5 +1,5 @@
 import { msg } from './i18n.ts'
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   X,
   Shapes,
@@ -116,6 +116,28 @@ export function Row({ n, onClick, extra }: { n: Item; onClick: () => void; extra
       </span>
       <ChevronRight size={15} />
     </button>
+  )
+}
+// A long list opens in portions, so a large specification does not freeze the
+// page. The item at reach is always included.
+const portion = 200
+export function Rows<T>(props: {
+  items: T[]
+  reach?: number
+  children: (item: T, i: number) => ReactNode
+}) {
+  const { items, reach = 0, children } = props
+  const [limit, more] = useState(portion)
+  const shown = Math.max(limit, reach + 1)
+  return (
+    <>
+      {items.slice(0, shown).map(children)}
+      {shown < items.length && (
+        <button type="button" className="btn" onClick={() => more(shown + portion)}>
+          {msg('Show more · remaining')} {items.length - shown}
+        </button>
+      )}
+    </>
   )
 }
 export function Empty({ children }: { children: ReactNode }) {

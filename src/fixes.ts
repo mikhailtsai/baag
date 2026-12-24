@@ -1,6 +1,15 @@
 import { answers } from './conditions.ts'
 import type { Gap } from './gaps.ts'
-import type { Conditions, Graph, Issue, Item, Kind, Range, Relation } from './graph.ts'
+import {
+  groupItems,
+  type Conditions,
+  type Graph,
+  type Issue,
+  type Item,
+  type Kind,
+  type Range,
+  type Relation,
+} from './graph.ts'
 
 // What an author does next. The interface opens exactly this and fills in what
 // is already known. Agents receive the same instruction through MCP.
@@ -58,8 +67,13 @@ const messages: Record<Gap['check'], string> = {
   exception: 'This process has no refusal or other outcome',
   screen: 'People have nothing to look at. Add a screen',
 }
-function repair(gap: Gap, g: Graph): Fix {
-  const item = g.find((n) => n.id === gap.id)
+type Context = Record<'items' | 'samples' | 'factual', Map<string, Item[]>>
+const contextOf = (g: Graph): Context => ({
+  items: groupItems(g, (n) => [n.id]),
+  samples: groupItems(g, (n) => [n.sample?.rule]),
+  factual: groupItems(g, (n) => [n.facts?.rule]),
+})
+function repair(gap: Gap, context: Context): Fix {
   switch (gap.check) {
     case 'unreachable':
       return { do: 'link', type: 'next', reverse: true, kinds: ['step'], within: gap.other }
@@ -76,7 +90,7 @@ function repair(gap: Gap, g: Graph): Fix {
     case 'number':
       return { do: 'edit', field: 'text' }
     case 'boundary':
-      return { do: 'value', rule: gap.id!, ...missedValue(item!, g) }
+      return { do: 'value', rule: gap.id!, ...missedValue(context.items.get(gap.id!)![0], context) }
     case 'loose':
       return { do: 'value', rule: gap.other! }
     case 'exception':
@@ -85,9 +99,9 @@ function repair(gap: Gap, g: Graph): Fix {
       return { do: 'create', kind: 'screen' }
   }
 }
-function missedValue(rule: Item, g: Graph) {
+function missedValue(rule: Item, { samples, factual }: Context) {
   if (rule.table) {
-    const tried = new Set(g.flatMap((e) => (e.sample?.rule === rule.id ? [e.sample.input] : [])))
+    const tried = new Set(samples.get(rule.id)?.map((e) => e.sample!.input))
     const value = rule.table.rows
       .flatMap((r) => [r.min, r.max])
       .find((v): v is number => v !== null && !tried.has(v))
@@ -100,14 +114,19 @@ function missedValue(rule: Item, g: Graph) {
       const cell = row.when[f.id]
       if (!cell || Array.isArray(cell)) continue
       for (const edge of [cell.min, cell.max])
-        if (edge !== null && !g.some((e) => e.facts?.rule === rule.id && e.facts.values[f.id] === edge)) {
+        if (edge !== null && !factual.get(rule.id)?.some((e) => e.facts!.values[f.id] === edge)) {
           const values = { ...rowValues(table, row), [f.id]: edge }
           return answers(table, values).length === 1 ? { values } : {}
         }
     }
   return {}
 }
-export function todo(gap: Gap, g: Graph): Todo {
+export const todo = (gap: Gap, g: Graph): Todo => todos([gap], g)[0]
+export function todos(found: Gap[], g: Graph): Todo[] {
+  const context = contextOf(g)
+  return found.map((gap) => describe(gap, context))
+}
+function describe(gap: Gap, context: Context): Todo {
   const { id, other, detail, accepted, check } = gap
   return {
     check,
@@ -115,7 +134,7 @@ export function todo(gap: Gap, g: Graph): Todo {
     ...(other ? { other } : {}),
     message: messages[check] + (detail ? ' · ' + detail : ''),
     blocks: false,
-    fix: repair(gap, g),
+    fix: repair(gap, context),
     ...(accepted ? { accepted } : {}),
   }
 }
@@ -178,5 +197,5 @@ export function explained(item: Item, check: Gap['check'], reason: string): Item
 }
 // Every open question about a draft. Those that block a release come first.
 export function missing(g: Graph, blocking: Issue[], open: Gap[]): Todo[] {
-  return [...blocking.map((i) => ({ ...i, blocks: true })), ...open.map((x) => todo(x, g))]
+  return [...blocking.map((i) => ({ ...i, blocks: true })), ...todos(open, g)]
 }

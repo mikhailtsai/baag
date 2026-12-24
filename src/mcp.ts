@@ -16,7 +16,7 @@ import { proof } from './delivery/results.ts'
 import { lookup } from './search.ts'
 import { areasOf } from './atlas.ts'
 import { gaps } from './gaps.ts'
-import { todo } from './fixes.ts'
+import { todos } from './fixes.ts'
 import { acceptance } from './delivery/plan.ts'
 import { buildable, maxChecks } from './limits.ts'
 import { id, ensure, kinds, validate, type Graph } from './graph.ts'
@@ -417,7 +417,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
         ...validate(graph),
         ...questions.filter((q) => !q.answer).map((q) => ({ id: q.item, message: q.body })),
       ]
-      const missing = gaps(graph).map((gap) => todo(gap, graph))
+      const missing = todos(gaps(graph), graph)
       const checksTotal = acceptance(graph).length
       const initial = reviewBase(p, { base, refs })
       const report = summary(initial.graph, graph)

@@ -63,6 +63,7 @@ import { ownerCommand } from './delivery/protocol.ts'
 import { artifact, frame, receive } from './delivery/worker-api.ts'
 import { proof } from './delivery/results.ts'
 import { mcp } from './mcp.ts'
+import { maxProjectBytes } from './limits.ts'
 
 const loginName = z
   .string()
@@ -105,17 +106,15 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       return res.sendStatus(403)
     next()
   })
-  app.post(
-    '/api/transfer',
-    (req, _res, next) => {
-      requireUser(req)
-      next()
-    },
-    express.json({ limit: '32mb' }),
-    (req, res) => {
-      res.json(importHistory(store, requireUser(req).id, req.body))
-    },
-  )
+  // Only a signed-in person can send a body as large as a whole project.
+  const signedIn = (req: Request, _res: Response, next: NextFunction) => {
+    requireUser(req)
+    next()
+  }
+  app.use(['/api/transfer', '/api/projects'], signedIn, express.json({ limit: maxProjectBytes }))
+  app.post('/api/transfer', (req, res) => {
+    res.json(importHistory(store, requireUser(req).id, req.body))
+  })
   app.use(express.json({ limit: '3mb' }))
   const deviceCookie = cookie + '_device'
   function cookieValue(req: Request, name: string) {

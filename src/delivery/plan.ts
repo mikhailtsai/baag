@@ -155,10 +155,11 @@ export function validatePlan(
     }
     visited.add(t.id)
   }
+  const verified = new Set(verify.items)
   ensure(
     covered.size + shared.size + planned.size === items.size &&
       new Set(build.items).size === items.size - planned.size &&
-      checks.every((c) => verify.items.includes(c.sample ?? c.item) && verify.items.includes(c.source)),
+      checks.every((c) => verified.has(c.sample ?? c.item) && verified.has(c.source)),
     'The plan does not cover all requirements',
   )
 }

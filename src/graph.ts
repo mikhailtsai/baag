@@ -129,7 +129,7 @@ export const nodeSchema = z
       .array(z.object({ title, text: z.string().max(40000), source: z.string().max(800) }).strict())
       .max(30)
       .optional(),
-    links: z.array(edge).max(150),
+    links: z.array(edge),
     context: z.string().max(80).default(''),
     source: z.string().max(800).default(''),
     module: z
@@ -167,9 +167,10 @@ export const nodeSchema = z
       .optional(),
   })
   .strict()
+// The number of items is not limited. Checks grow in step with it, and the
+// byte limits in limits.ts protect the studio.
 export const graphSchema = z
   .array(nodeSchema)
-  .max(1500)
   .refine((a) => new Set(a.map((n) => n.id)).size === a.length, 'Duplicate ID')
 export type Item = z.infer<typeof nodeSchema>
 export type Band = z.infer<typeof band>
@@ -261,6 +262,20 @@ export function merge(base: Graph, inputs: Graph[]): Graph {
   }
   return graphSchema.parse([...next.values()])
 }
+// Items by a key, so that a check never searches the whole graph for each item.
+export function groupItems(g: Graph, keys: (n: Item) => Iterable<string | undefined>) {
+  const groups = new Map<string, Item[]>()
+  for (const n of g)
+    for (const key of new Set(keys(n))) {
+      if (key === undefined) continue
+      const group = groups.get(key)
+      if (group) group.push(n)
+      else groups.set(key, [n])
+    }
+  return groups
+}
+export const targetsOf = (n: Item, type: Relation) =>
+  n.links.flatMap((l) => (l.type === type ? [l.to] : []))
 export function impact(before: Graph, after: Graph) {
   const changed = new Set(diff(before, after).map((c) => c.id))
   function trace(g: Graph) {
@@ -268,9 +283,12 @@ export function impact(before: Graph, after: Graph) {
     for (const n of g)
       for (const l of n.links) {
         if (l.type === 'ref') continue
-        back.set(l.to, [...(back.get(l.to) ?? []), n.id])
+        const from = back.get(l.to)
+        if (from) from.push(n.id)
+        else back.set(l.to, [n.id])
       }
-    const seen = new Set([...changed].filter((k) => g.some((n) => n.id === k)))
+    const present = new Set(g.map((n) => n.id))
+    const seen = new Set([...changed].filter((k) => present.has(k)))
     const paths = [...seen].map((k) => [k])
     const start = paths.length
     for (const p of paths)
@@ -377,23 +395,33 @@ export function consistent(g: Graph): Issue[] {
   // Only containment is a hierarchy. Cycles in a business process are allowed.
   const active = new Set<string>(),
     done = new Set<string>()
-  function visit(n: Item) {
-    if (done.has(n.id)) return
-    active.add(n.id)
-    for (const link of n.links) {
-      if (link.type !== 'contains') continue
-      const next = index.get(link.to)
-      if (!next) continue
+  // An explicit stack, because a deep hierarchy would exhaust the call stack.
+  function visit(root: Item) {
+    if (done.has(root.id)) return
+    const open = (n: Item) => {
+      active.add(n.id)
+      return { n, links: n.links.values() }
+    }
+    const stack = [open(root)]
+    while (stack.length) {
+      const { n, links } = stack[stack.length - 1]
+      const link = links.next().value
+      if (!link) {
+        active.delete(n.id)
+        done.add(n.id)
+        stack.pop()
+        continue
+      }
+      const next = link.type === 'contains' ? index.get(link.to) : undefined
+      if (!next || done.has(next.id)) continue
       if (active.has(next.id))
         issues.push({
           id: n.id,
           other: next.id,
           message: 'Containment cycle through «' + next.title + '»',
         })
-      else visit(next)
+      else stack.push(open(next))
     }
-    active.delete(n.id)
-    done.add(n.id)
   }
   for (const n of g) visit(n)
   const matrices = new Map<string, ReturnType<typeof indexCells>>()
@@ -424,6 +452,9 @@ export function consistent(g: Graph): Issue[] {
       .filter((n) => n.kind === 'process')
       .flatMap((n) => n.links.filter((l) => l.type === 'contains').map((l) => l.to)),
   )
+  const inDomain = new Set(g.filter((n) => n.kind === 'domain').flatMap((n) => targetsOf(n, 'contains')))
+  const samples = groupItems(g, (n) => [n.sample?.rule])
+  const factual = groupItems(g, (n) => [n.facts?.rule])
   for (const n of g) {
     const issue = (message: string, other?: string, fix?: Fix) =>
       issues.push({ id: n.id, message, ...(other ? { other } : {}), ...(fix ? { fix } : {}) })
@@ -431,7 +462,7 @@ export function consistent(g: Graph): Issue[] {
       n.module &&
       (n.kind !== 'context' ||
         !n.links.some((l) => l.type === 'contains' && index.get(l.to)?.kind === 'domain') ||
-        g.some((d) => d.kind === 'domain' && d.links.some((l) => l.type === 'contains' && l.to === n.id)))
+        inDomain.has(n.id))
     )
       issue('A module must be a project context containing at least one area')
     if (n.choices) {
@@ -514,7 +545,7 @@ export function consistent(g: Graph): Issue[] {
       const problem = checkBands(n.table.rows)
       if (problem) issue(problem, undefined, { do: 'edit', field: 'table' })
       for (const row of n.table.rows) {
-        if (!g.some((e) => e.sample?.rule === n.id && evaluate([row], e.sample.input).length === 1))
+        if (!samples.get(n.id)?.some((e) => evaluate([row], e.sample!.input).length === 1))
           issue('Missing numeric example for «' + row.result + '»', undefined, {
             do: 'value',
             rule: n.id,
@@ -568,10 +599,7 @@ export function consistent(g: Graph): Issue[] {
           )
         for (const row of rows)
           if (
-            !g.some(
-              (e) =>
-                e.facts?.rule === n.id && answers({ facts, rows: [row] }, e.facts.values).length === 1,
-            )
+            !factual.get(n.id)?.some((e) => answers({ facts, rows: [row] }, e.facts!.values).length === 1)
           )
             issue(
               'Missing example for the table row «' +
