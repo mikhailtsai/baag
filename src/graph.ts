@@ -1,6 +1,6 @@
 import { marked } from 'marked'
 import { z } from 'zod'
-import { answers, describeRow, describeValues, findFault } from './conditions.ts'
+import { answers, describeRow, describeValues, deciding, findFault } from './conditions.ts'
 import { checks, structure } from './gaps.ts'
 import { linkFix, bandValue, rowValues, type Fix } from './fixes.ts'
 
@@ -104,6 +104,8 @@ const fact = z
 export const conditionsSchema = z
   .object({
     facts: z.array(fact).min(1).max(5),
+    // The first matching row from the top decides. Without it exactly one row matches.
+    first: z.literal(true).optional(),
     rows: z
       .array(
         z
@@ -674,6 +676,11 @@ export function consistent(g: Graph): Issue[] {
               field: 'table',
             },
           )
+        if (fault?.kind === 'never')
+          issue('This row never decides, earlier rows answer first «' + fault.row + '»', undefined, {
+            do: 'edit',
+            field: 'table',
+          })
         if (fault?.kind === 'overlap')
           issue(
             'Two rows answer «' +
@@ -683,10 +690,14 @@ export function consistent(g: Graph): Issue[] {
             undefined,
             { do: 'edit', field: 'table' },
           )
-        for (const row of rows)
-          if (
-            !factual.get(n.id)?.some((e) => answers({ facts, rows: [row] }, e.facts!.values).length === 1)
-          )
+        // The rows that the examples stand on, so each example is answered once.
+        const covered = new Set(
+          factual.get(n.id)?.flatMap((e) => answers(n.conditions!, e.facts!.values)),
+        )
+        for (const row of rows) {
+          // No example can stand on a row that never decides.
+          if (fault?.kind === 'never' && !deciding(n.conditions, row)) continue
+          if (!covered.has(row))
             issue(
               'Missing example for the table row «' +
                 row.result +
@@ -695,6 +706,7 @@ export function consistent(g: Graph): Issue[] {
               undefined,
               { do: 'value', rule: n.id, values: rowValues(n.conditions, row) },
             )
+        }
       }
     }
     if (n.facts) {

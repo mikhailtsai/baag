@@ -43,6 +43,11 @@ test('a search without a full match offers the closest items', () => {
   assert.deepEqual(lookup(g, query, ''), [])
   assert.deepEqual(ids(near(g, query, '')), ['refund'])
   assert.deepEqual(near(g, query, 'step'), [])
+  // It looks where the full search looks.
+  const later = rule('later', 'Next', 'Text', {
+    choices: [{ source: 'S', label: 'Pay later', outcome: 'An invoice' }],
+  })
+  assert.deepEqual(ids(near([...g, later], 'pay invoice monthly', '')), ['later'])
   assert.deepEqual(near(g, 'космический корабль', ''), [])
   assert.deepEqual(near(g, '? -', ''), [])
 })
@@ -106,6 +111,13 @@ test('a program loads one exact version with the token of its connection', async
     fetch(f.origin + '/mcp' + query, { headers: { authorization: 'Bearer ' + key } })
   const release = await load('?release=1')
   assert.equal(release.headers.get('cache-control'), 'no-store')
+  for (const path of ['/MCP', '/mcp/', '/API/me', '/api/missing'])
+    assert.equal(
+      (
+        await fetch(f.origin + path + '?release=1', { headers: { authorization: 'Bearer ' + token } })
+      ).headers.get('cache-control'),
+      'no-store',
+    )
   const file = await release.json()
   assert.deepEqual([file.format, file.release, file.graph], ['baag-release-1', 1, head(branch).graph])
   const draft = await (await load('?branch=' + branch.id + '&revision=1')).json()
@@ -115,11 +127,18 @@ test('a program loads one exact version with the token of its connection', async
   // A client of the protocol has to learn that there is no stream.
   assert.equal(await status(''), 405)
   assert.equal(await status('?release=2'), 404)
+  for (const number of ['0x1', '01', '1.0', '1e0', '-1', ''])
+    assert.equal(await status('?release=' + number), 400)
   assert.equal(await status('?release=1&branch=' + branch.id), 400)
   assert.equal(await status('?branch=' + branch.id), 400)
   assert.equal(await status('?branch=' + f.store.read(other).branches[0].id + '&revision=1'), 404)
   assert.equal(await status('?release=1', 'wrong'), 401)
   assert.equal((await fetch(f.origin + '/mcp?release=1', { headers: { Cookie: cookie } })).status, 401)
+  // Unreadable requests do not count, and other keys keep their own number.
+  let loads = 0
+  while ((await status('?release=1')) === 200 && loads < 30) loads++
+  assert.ok(loads > 5 && loads < 20)
+  assert.equal(await status('?release=1'), 429)
   f.store.run('UPDATE keys SET expires=0 WHERE token=?', hash(token))
   assert.equal(await status('?release=1'), 401)
 })

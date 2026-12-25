@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Clock3, Plus, Trash2 } from 'lucide-react'
+import { ArrowUp, Clock3, Plus, Trash2 } from 'lucide-react'
 import { cellOf, describeCell } from '../src/conditions.ts'
 import { uid, type Conditions, type Fact, type Graph, type Item, type Range } from '../src/graph.ts'
 import { Expectations } from './brief.tsx'
@@ -45,6 +45,7 @@ export function Details({ item, graph }: { item: Item; graph: Graph }) {
           </table>
         </div>
       )}
+      {conditions?.first && <small>{msg('The first matching row from the top decides.')}</small>}
       {conditions && (
         <div className="ruleTable">
           <table>
@@ -195,12 +196,14 @@ export function ConditionsEditor({
   value: Conditions
   change: (value: Conditions) => void
 }) {
-  const { facts, rows } = value
+  const { facts, rows, first } = value
+  const order = first ? { first } : {}
   const fact = (id: string, next: Fact) => {
     const old = facts.find((f) => f.id === id)!
     // A renamed value keeps its place in the rows. A removed one leaves them.
     const renamed = old.values?.length === next.values?.length
     change({
+      ...order,
       facts: facts.map((f) => (f.id === id ? next : f)),
       rows: rows.map((r) => {
         const cell = cellOf(r, id)
@@ -214,7 +217,7 @@ export function ConditionsEditor({
     })
   }
   const row = (id: string, fields: Partial<Conditions['rows'][number]>) =>
-    change({ facts, rows: rows.map((r) => (r.id === id ? { ...r, ...fields } : r)) })
+    change({ ...order, facts, rows: rows.map((r) => (r.id === id ? { ...r, ...fields } : r)) })
   return (
     <div className="stack">
       <small>
@@ -274,6 +277,7 @@ export function ConditionsEditor({
               className="subtle"
               onClick={() =>
                 change({
+                  ...order,
                   facts: facts.filter((x) => x.id !== f.id),
                   rows: rows.map((r) => ({ ...r, when: without(r.when, f.id) })),
                 })
@@ -289,12 +293,22 @@ export function ConditionsEditor({
         <button
           type="button"
           className="subtle"
-          onClick={() => change({ facts: [...facts, { id: uid(), name: '', values: [] }], rows })}
+          onClick={() =>
+            change({ ...order, facts: [...facts, { id: uid(), name: '', values: [] }], rows })
+          }
         >
           <Plus />
           {msg('Add fact')}
         </button>
       )}
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={!!first}
+          onChange={(e) => change({ ...(e.target.checked ? { first: true } : {}), facts, rows })}
+        />
+        {msg('The first matching case from the top decides')}
+      </label>
       {rows.map((r, i) => (
         <fieldset key={r.id} className="fact stack">
           <legend>
@@ -353,11 +367,21 @@ export function ConditionsEditor({
               onChange={(e) => row(r.id, { result: e.target.value })}
             />
           </label>
+          {first && i > 0 && (
+            <button
+              type="button"
+              className="subtle"
+              onClick={() => change({ ...order, facts, rows: rows.with(i - 1, r).with(i, rows[i - 1]) })}
+            >
+              <ArrowUp />
+              {msg('Move the case up')}
+            </button>
+          )}
           {rows.length > 1 && (
             <button
               type="button"
               className="subtle"
-              onClick={() => change({ facts, rows: rows.filter((x) => x.id !== r.id) })}
+              onClick={() => change({ ...order, facts, rows: rows.filter((x) => x.id !== r.id) })}
             >
               <Trash2 />
               {msg('Remove case')}
@@ -369,7 +393,9 @@ export function ConditionsEditor({
         <button
           type="button"
           className="subtle"
-          onClick={() => change({ facts, rows: [...rows, { id: uid(), when: {}, result: '' }] })}
+          onClick={() =>
+            change({ ...order, facts, rows: [...rows, { id: uid(), when: {}, result: '' }] })
+          }
         >
           <Plus />
           {msg('Add case')}

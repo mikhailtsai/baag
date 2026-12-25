@@ -140,6 +140,25 @@ export function Rows<T>(props: {
     </>
   )
 }
+// One example can belong to many rules and one rule to many steps, so a closed
+// group builds its content only when somebody opens it. Then it stays.
+export function Group(props: {
+  title: ReactNode
+  count: ReactNode
+  open?: boolean
+  children: () => ReactNode
+}) {
+  const { title, count, open = false, children } = props
+  const [opened, build] = useState(open)
+  return (
+    <details open={open} onToggle={(e) => e.currentTarget.open && build(true)}>
+      <summary>
+        {title} <small>{count}</small>
+      </summary>
+      {opened && children()}
+    </details>
+  )
+}
 export function Empty({ children }: { children: ReactNode }) {
   return (
     <div className="empty">

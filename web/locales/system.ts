@@ -135,6 +135,7 @@ const messages: [en: string, ru: string][] = [
   ['Read only', 'Только чтение'],
   ['The current version changed. Refresh the page.', 'Изменилась текущая версия. Обновите данные.'],
   ['This question already has an answer', 'На вопрос уже ответили'],
+  ['The item of this question was removed. The question comes back with it.', 'Элемент этого вопроса удалён. Вопрос вернётся вместе с ним.'],
   ['This branch is closed', 'Эта ветка закрыта'],
   ['The candidate is closed or out of date', 'Кандидат закрыт или устарел'],
   ['Choose one source', 'Укажите один источник'],
@@ -280,6 +281,10 @@ const messages: [en: string, ru: string][] = [
 ]
 const openings: [en: string, ru: string][] = [
   ['Question for owner · ', 'Вопрос владельцу: '],
+  [
+    'No draft has this item as it is here, so its question has no answer yet. Make all its edits in one draft and answer there · ',
+    'Ни в одной ветке элемент не выглядит так, как здесь, поэтому ответа на вопрос ещё нет. Внесите все его правки в одну ветку и ответьте там: ',
+  ],
   ['Link to missing item ', 'Связь ведёт к удалённому элементу '],
   ['Missing numeric example for «', 'Нет числового примера для «'],
   ['Containment cycle through «', 'Цикл вложенности через «'],
@@ -296,6 +301,7 @@ const openings: [en: string, ru: string][] = [
   ['The process never ends after the step «', 'Процесс никогда не заканчивается после шага «'],
   ['The table row uses an unknown fact or value «', 'Строка таблицы использует неизвестный признак или значение «'],
   ['The table has no answer for · ', 'В таблице нет ответа для случая · '],
+  ['This row never decides, earlier rows answer first «', 'Эта строка никогда не решает, раньше отвечают строки выше «'],
   ['Two rows answer «', 'Одновременно отвечают две строки «'],
   ['Missing example for the table row «', 'Нет примера для строки таблицы «'],
   ['No example stands exactly on a boundary · ', 'Ни один пример не стоит ровно на границе · '],

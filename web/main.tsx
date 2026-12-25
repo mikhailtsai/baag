@@ -51,6 +51,7 @@ import {
   apply,
   blockers,
   issuesOf,
+  waiting,
   releaseGraph,
   head,
   ref,
@@ -252,8 +253,11 @@ function App() {
   const todos = useMissing(graph, blocks)
   const openTodos = todos.filter((t) => !t.accepted)
   const reported = new Set(todos.map((t) => t.message))
+  const waits = useMemo(() => waiting(graph), [graph])
   const questions = [
-    ...(revision?.questions ?? []).filter((q) => !q.answer),
+    ...(revision?.questions ?? [])
+      .filter((q) => !q.answer && graph.some((n) => n.id === q.item))
+      .map((q) => ({ ...q, planned: waits(q) })),
     ...(candidate ? issuesOf(candidate, p) : [])
       .filter((i) => !reported.has(i.message))
       .map((i, n) => ({ id: String(n), item: i.id ?? '', body: systemText(i.message) })),
@@ -1199,6 +1203,17 @@ function App() {
                     }
                     owner={owner}
                     write={!!write}
+                    busy={busy}
+                    mark={async (area, read) => {
+                      const { id, review } = candidate
+                      let saved = false
+                      await run(() =>
+                        change({ op: 'read', candidate: id, review, area, read }, () => {
+                          saved = true
+                        }),
+                      )
+                      return saved
+                    }}
                     reject={(reason) => open('return', reason)}
                     recheck={() => run(() => change({ op: 'recheck', candidate: candidate.id }))}
                     publish={() => open(me.user?.passkey || me.localPassword ? 'confirm' : 'passkey')}
@@ -1490,7 +1505,7 @@ function App() {
                         {b.base} · v{b.versions.length} · {head(b).author} · {when(head(b).time)}
                       </small>
                       {head(b)
-                        .questions.filter((q) => !q.answer)
+                        .questions.filter((q) => !q.answer && head(b).graph.some((n) => n.id === q.item))
                         .map((q) => (
                           <div className="callout spread" key={q.id}>
                             <span>{q.body}</span>
@@ -2067,7 +2082,11 @@ function App() {
           () => change({ op: 'question', branch: ref(branch!), item: current.id, body: draftText }),
           <>
             {field(msg('What needs clarification?'))}
-            <small>{msg('Release is blocked until the owner answers.')}</small>
+            <small>
+              {current.later
+                ? msg('The item is planned, so the question waits and does not block a release.')
+                : msg('Release is blocked until the owner answers.')}
+            </small>
           </>,
           msg('Ask a question'),
         )}

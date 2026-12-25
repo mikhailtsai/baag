@@ -1,3 +1,4 @@
+import { marked } from 'marked'
 import { boundaries } from './conditions.ts'
 import { linkFix } from './fixes.ts'
 import { groupItems, targetsOf, type Graph, type Issue, type Item } from './graph.ts'
@@ -45,32 +46,35 @@ const stepsOf = (process: Item, { index }: Context) =>
   })
 const targets = (step: Item) => step.links.filter((l) => l.type === 'next').map((l) => l.to)
 
+// The items that a text links to, read like the page that shows it.
+export function mentioned(text: string) {
+  const found: string[] = []
+  if (text.includes('#item='))
+    marked.walkTokens(marked.lexer(text), (t) => {
+      if (t.type === 'link' && t.href.startsWith('#item=')) found.push(t.href.slice(6))
+    })
+  return found
+}
+// Every edit checks every text, so only one that may name a missing item is read.
+const suspicious = (text: string, index: Map<string, Item>) =>
+  [...text.matchAll(/#item=([^\s)>]*)/g)].some(([, id]) => !index.has(id))
+
 const serving = new Set<string | undefined>(['process', 'constraint'])
 // Defects that make the description unusable. They always block a release.
 export function structure(g: Graph): Issue[] {
   const context = connect(g)
-  return [...broken(g, context), ...unserving(g, context)]
-}
-// Related only explains and never replaces a required link. Releases from before
-// this check may have such a goal, so a file with one can still be opened.
-function unserving(g: Graph, { index }: Context) {
-  return g.flatMap((goal): Issue[] => {
-    const serves =
-      goal.kind === 'goal' ? goal.links.filter((l) => serving.has(index.get(l.to)?.kind)) : []
-    return serves.length && serves.every((l) => l.type === 'ref')
-      ? [{ id: goal.id, message: 'Link the goal to a process or constraint', fix: linkFix.uses }]
-      : []
-  })
-}
-// The checks that every file of a release has to pass.
-export function broken(g: Graph, context = connect(g)): Issue[] {
   const issues: Issue[] = []
   const text = { do: 'edit', field: 'text' } as const
   const links = { do: 'edit', field: 'links' } as const
   for (const n of g) {
-    for (const [, to] of n.text.matchAll(/\]\(#item=([^)\s]+)\)/g))
-      if (!context.index.has(to))
-        issues.push({ id: n.id, message: 'Link in the text to missing item ' + to, fix: text })
+    for (const [i, body] of [n.text, ...(n.notes ?? []).map((note) => note.text)].entries())
+      for (const to of suspicious(body, context.index) ? mentioned(body) : [])
+        if (!context.index.has(to))
+          issues.push({
+            id: n.id,
+            message: 'Link in the text to missing item ' + to,
+            ...(i ? {} : { fix: text }),
+          })
     const texts = [n.title, n.text, ...(n.choices ?? []).flatMap((c) => [c.label, c.outcome])]
     const mark = texts.map((t) => t.match(unfinished)?.[0].trim()).find(Boolean)
     if (mark)
@@ -79,6 +83,14 @@ export function broken(g: Graph, context = connect(g)): Issue[] {
         message: 'Unfinished text «' + mark.replace(/^[^\p{L}?]+/u, '') + '»',
         fix: text,
       })
+  }
+  for (const goal of g) {
+    // Related only explains and never replaces a required link. Releases from
+    // before this check may have such a goal, so it is not a part of consistent.
+    const serves =
+      goal.kind === 'goal' ? goal.links.filter((l) => serving.has(context.index.get(l.to)?.kind)) : []
+    if (serves.length && serves.every((l) => l.type === 'ref'))
+      issues.push({ id: goal.id, message: 'Link the goal to a process or constraint', fix: linkFix.uses })
   }
   for (const step of g) {
     const to = step.kind === 'step' && !step.later ? targets(step) : []
@@ -232,10 +244,7 @@ export function gaps(g: Graph): Gap[] {
       if (known.length) {
         const stated = new Set(known.map((e) => inSeconds(e.value, seconds(e.unit))))
         // A number may come from a rule that this one links to or names in its text.
-        for (const id of [
-          ...n.links.map((l) => l.to),
-          ...[...n.text.matchAll(/\]\(#item=([^)\s]+)\)/g)].map((m) => m[1]),
-        ])
+        for (const id of [...n.links.map((l) => l.to), ...mentioned(n.text)])
           for (const e of edgesOf(index.get(id))) stated.add(e)
         const odd = namedTimes(n.text).filter((t) => !stated.has(t.value))
         if (odd.length) add('number', n, undefined, [...new Set(odd.map((t) => t.label))].join(', '))

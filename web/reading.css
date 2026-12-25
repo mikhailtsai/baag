@@ -1,0 +1,74 @@
+.readingPlan progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--blue);
+}
+.readArea {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  scroll-margin-top: 12px;
+}
+.readArea > button {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 12px 14px;
+  text-align: left;
+}
+.readArea > button > svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.readArea > button > svg.green {
+  color: #23855f;
+}
+.readArea > button > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.readArea > button small {
+  display: block;
+}
+.readArea.opened > button > svg:last-child {
+  transform: rotate(180deg);
+}
+.readArea > .stack {
+  padding: 4px 16px 16px;
+  border-top: 1px solid var(--line);
+}
+.readProcess {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.readStep {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  border-left: 2px solid #e6ebf5;
+  padding-left: 14px;
+}
+.readItem {
+  overflow-wrap: anywhere;
+}
+.readItem .textBtn {
+  text-align: left;
+}
+@media (max-width: 760px) {
+  .readItem > .textBtn {
+    flex-wrap: wrap;
+  }
+  .readItem > .textBtn strong {
+    flex: 1;
+    min-width: 0;
+  }
+  .readItem > .textBtn small {
+    flex-basis: 100%;
+  }
+}

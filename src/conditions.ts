@@ -15,11 +15,12 @@ const fits = (cell: string[] | Range, value: string | number) =>
 export const cellOf = ({ when }: Conditions['rows'][number], fact: string) =>
   Object.hasOwn(when, fact) ? when[fact] : undefined
 
-// A missing cell means any value. Row order never decides the answer.
+// A missing cell means any value. Row order decides only in a table that says so.
 export function answers(table: Conditions, values: Values) {
-  return table.rows.filter((row) =>
+  const found = table.rows.filter((row) =>
     Object.entries(row.when).every(([fact, cell]) => fits(cell, values[fact])),
   )
+  return table.first ? found.slice(0, 1) : found
 }
 
 // The answer can change only at a boundary. One value on every boundary and
@@ -49,6 +50,7 @@ function representatives(table: Conditions, fact: Fact): (string | number)[] {
 }
 export type Fault =
   | { kind: 'large' }
+  | { kind: 'never'; row: string }
   | { kind: 'missing'; values: Values }
   | { kind: 'overlap'; values: Values; rows: [string, string] }
 
@@ -60,10 +62,14 @@ function size(set: Int32Array) {
   return Math.min(n, 2)
 }
 
+const has = (set: Int32Array, i: number) => !!(set[i >> 5] & (1 << (i & 31)))
+
 // Every edit checks every table, so the rows are compared with each value once.
 // A combination then only intersects sets of rows, one bit for each row.
-export function findFault(table: Conditions): Fault | undefined {
-  const { facts, rows } = table
+// Where order matters, decided gets the first values for which each row decides.
+function explore(table: Conditions, decided?: Map<number, Values>): Fault | undefined {
+  const { facts, rows, first } = table
+  const used = new Set<number>()
   const axes = facts.map((f) => representatives(table, f))
   if (axes.reduce((n, a) => n * a.length, 1) > maxCombinations) return { kind: 'large' }
   // Of two facts with one ID the last one counts, as in values.
@@ -97,11 +103,20 @@ export function findFault(table: Conditions): Fault | undefined {
   const search = (depth: number): Fault | undefined => {
     const open = left[depth]
     const count = size(open)
-    if (!count) return { kind: 'missing', values: at() }
+    // A combination without an answer does not matter when all rows are asked for.
+    if (!count) return decided ? undefined : { kind: 'missing', values: at() }
+    if (first) {
+      const top = rows.findIndex((_, i) => has(open, i))
+      if (depth === axes.length || has(rest[depth], top)) {
+        used.add(top)
+        if (decided && !decided.has(top)) decided.set(top, at())
+        return
+      }
+    }
     // One row that answers everything from here on.
-    if (count === 1 && open.every((word, w) => !(word & ~rest[depth][w]))) return
+    else if (count === 1 && open.every((word, w) => !(word & ~rest[depth][w]))) return
     if (depth === axes.length) {
-      const [a, b] = rows.filter((_, i) => open[i >> 5] & (1 << (i & 31)))
+      const [a, b] = rows.filter((_, i) => has(open, i))
       return { kind: 'overlap', values: at(), rows: [a.result, b.result] }
     }
     for (const [i, set] of matching[depth].entries()) {
@@ -112,7 +127,22 @@ export function findFault(table: Conditions): Fault | undefined {
     }
     position[depth] = 0
   }
-  return search(0)
+  const fault = search(0)
+  const idle = first && !fault ? rows.find((_, i) => !used.has(i)) : undefined
+  return idle ? { kind: 'never', row: idle.result } : fault
+}
+export const findFault = (table: Conditions) => explore(table)
+// Values for which this row decides in a table where order matters. All rows are
+// answered by one search.
+const decisions = new WeakMap<Conditions, Map<number, Values>>()
+export function deciding(table: Conditions, row: Conditions['rows'][number]): Values | undefined {
+  let decided = decisions.get(table)
+  if (!decided) {
+    decided = new Map()
+    explore(table, decided)
+    decisions.set(table, decided)
+  }
+  return decided.get(table.rows.indexOf(row))
 }
 export function describeValues(table: Conditions, values: Values) {
   return table.facts

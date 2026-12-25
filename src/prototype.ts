@@ -2,18 +2,27 @@ import { z } from 'zod'
 import { reference, releaseGraph, assemble, type Project, type Reference } from './workflow.ts'
 import { acceptance } from './delivery/plan.ts'
 import { example, executableRules } from './runner/site.ts'
-import { ensure } from './graph.ts'
+import { ensure, id, type Graph } from './graph.ts'
+import { scopedChecks } from './scope.ts'
 import { gaps } from './gaps.ts'
 import { todos } from './fixes.ts'
 import { buildable, maxChecks } from './limits.ts'
 
 export const selection = z
-  .object({ base: z.number().int().min(0), branches: z.array(reference).min(1).max(32) })
+  .object({
+    base: z.number().int().min(0),
+    branches: z.array(reference).min(1).max(32),
+    // An area or a process to try on its own.
+    scope: id.optional(),
+  })
   .strict()
-export function draftReport(p: Project, base: number, branches: Reference[]) {
+// Before a change the area or process may not exist yet, then nothing is shown.
+const earlier = (graph: Graph, scope?: string) =>
+  scope && !graph.some((n) => n.id === scope) ? [] : scopedChecks(graph, acceptance(graph), scope)
+export function draftReport(p: Project, base: number, branches: Reference[], scope?: string) {
   const { graph, changes, issues } = assemble(p, base, branches)
-  const checks = acceptance(graph)
-  const before = acceptance(releaseGraph(p, base))
+  const checks = scopedChecks(graph, acceptance(graph), scope)
+  const before = earlier(releaseGraph(p, base), scope)
   const ids = new Set(changes.map((c) => c.id))
   const affected = checks.filter(
     (c) => ids.has(c.item) || ids.has(c.source) || (c.sample && ids.has(c.sample)),
@@ -25,10 +34,16 @@ export function draftReport(p: Project, base: number, branches: Reference[]) {
     '/prototype?base=' +
     base +
     '&refs=' +
-    branches.map((b) => b.id + '.' + b.rev).join(',')
+    branches.map((b) => b.id + '.' + b.rev).join(',') +
+    (scope ? '&scope=' + scope : '')
   return {
     base,
     branches,
+    ...(scope ? { scope } : {}),
+    // What can be tried on its own, if everything together is too much.
+    scopes: graph
+      .filter((n) => n.kind === 'domain' || n.kind === 'process')
+      .map(({ id, kind, title }) => ({ id, kind, title })),
     changed: changes.length,
     screens: screens.map((c) => ({ id: c.id, before: c.from?.title, after: c.to?.title })),
     issues,
@@ -46,6 +61,7 @@ export function prototype(p: Project, query: unknown) {
       base: z.coerce.number().int().min(0),
       refs: z.string().max(3300),
       previous: z.literal('1').optional(),
+      scope: id.optional(),
     })
     .strict()
     .parse(query)
@@ -56,7 +72,9 @@ export function prototype(p: Project, query: unknown) {
   })
   const draft = assemble(p, args.base, refs)
   const graph = args.previous ? releaseGraph(p, args.base) : draft.graph
-  const checks = acceptance(graph)
+  const checks = args.previous
+    ? earlier(graph, args.scope)
+    : scopedChecks(graph, acceptance(graph), args.scope)
   ensure(buildable(checks.length), 'Include 1 to ' + maxChecks + ' test cases')
   const ru = p.language === 'ru'
   const prefix = args.previous ? 'R' + args.base : ru ? 'Прототип' : 'Prototype'

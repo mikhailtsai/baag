@@ -1,4 +1,26 @@
 export default {
+  'Read the changes by area': 'Прочитать изменения по областям',
+  'Read the version by area': 'Прочитать версию по областям',
+  'Read|progress': 'Прочитано',
+  'Read|state': 'Прочитано',
+  'Mark what you have read. A mark stays while the area does not change, also in the next candidate. You approve the whole version at once.':
+    'Отмечайте прочитанное. Отметка сохраняется, пока область не изменится, в том числе в следующем кандидате. Утверждаете вы всю версию сразу.',
+  'Everything else in this area': 'Остальное в этой области',
+  'Take the mark off': 'Снять отметку',
+  'I have read it, next area': 'Прочитано, к следующей области',
+  'I have read it': 'Прочитано',
+  'Areas without a reading mark': 'Области без отметки о прочтении',
+  'You can still approve. The approval covers them too.':
+    'Утвердить можно и так. Утверждение распространяется и на них.',
+  'What to try': 'Что попробовать',
+  'The whole product': 'Весь продукт',
+  'Start from the top. Exact values and steps that most depends on come first.':
+    'Начните сверху. Первыми стоят точные значения и шаги, от которых больше всего зависит.',
+  'These questions are advice. You can release without finishing them.':
+    'Эти вопросы лишь рекомендации. Выпустить версию можно и без них.',
+  'The first matching case from the top decides': 'Решает первый подходящий случай сверху',
+  'The first matching row from the top decides.': 'Решает первая подходящая строка сверху.',
+  'Move the case up': 'Поднять случай выше',
   'Compared with the product. It works as described': 'Сверено с продуктом. Он работает так, как описано',
   'The product works differently': 'Продукт работает иначе',
   'The description changed after it was compared with the product':
@@ -972,6 +994,8 @@ export default {
   'Question for the owner': 'Вопрос владельцу',
   'What needs clarification?': 'Что нужно уточнить?',
   'Release is blocked until the owner answers.': 'До ответа владельца выпуск будет заблокирован.',
+  'The item is planned, so the question waits and does not block a release.':
+    'Элемент запланирован, поэтому вопрос подождёт и не задержит выпуск.',
   'Owner’s answer': 'Ответ владельца',
   Decision: 'Решение',
   'Save decision': 'Сохранить решение',
@@ -1416,6 +1440,11 @@ export default {
   'Create branch and request change': 'Создать ветку с замечанием',
   'Send question': 'Отправить вопрос',
   'Add blocking question': 'Добавить блокирующий вопрос',
+  'Add question': 'Добавить вопрос',
+  'Adds a question to the draft. The item is planned, so it waits and does not block a release.':
+    'В черновике появится вопрос. Элемент запланирован, поэтому вопрос подождёт и не задержит выпуск.',
+  'Creates a branch from this release with the question. The item is planned, so it waits and does not block a release.':
+    'Появится новая ветка от релиза с этим вопросом. Элемент запланирован, поэтому вопрос подождёт и не задержит выпуск.',
   'Save reply': 'Сохранить ответ',
   'Team reply': 'Ответ команды',
   'Questions and change requests are available to the project owner in the current version.':
@@ -1535,6 +1564,10 @@ export default {
   'Other ways to start': 'Другие способы начать',
   'Part of the business': 'Часть бизнеса',
   'Planned, not built now': 'Запланировано, сейчас не строится',
+  'About a planned item. It does not hold the release and stays open.':
+    'О запланированном. Выпуск не задерживает и остаётся открытым.',
+  'The item was removed. The question comes back if the item does.':
+    'Элемент удалён. Вопрос вернётся, если вернётся элемент.',
   'Planned. Described now, built later': 'Запланировано. Описываем сейчас, строим позже',
   'Please check': 'Проверьте',
   'Possible values, separated by commas': 'Возможные значения через запятую',

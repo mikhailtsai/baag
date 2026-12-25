@@ -1,13 +1,14 @@
 import { missing, type Todo } from './fixes.ts'
 import { openGaps } from './gaps.ts'
 import { validate } from './graph.ts'
-import type { Revision } from './workflow.ts'
+import { waiting, type Revision } from './workflow.ts'
 
 type State = Pick<Revision, 'graph' | 'questions'>
-// An open question blocks a release like a defect, and an edit can reopen one.
-const remarks = ({ graph, questions }: State) => [
+// An open question blocks a release like a defect, and an edit can reopen one. A
+// question about a planned or removed item only waits.
+const remarks = ({ graph, questions }: State, waits = waiting(graph)) => [
   ...questions
-    .filter((q) => !q.answer)
+    .filter((q) => !q.answer && !waits(q))
     .map((q): Todo => ({ id: q.item, message: 'Question for owner · ' + q.body, blocks: true })),
   ...missing(graph, validate(graph), openGaps(graph)),
 ]
