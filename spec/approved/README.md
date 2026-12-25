@@ -53,11 +53,11 @@ R8 makes BAAG the place for the specification and an honest view of the work. An
 
 The 17 items marked Planned are not built.
 
-**Where the code differs from R8** on the day of this record. These are mistakes in the code and not part of the approval:
+**Where the code differs from R8** on the day of this record. The approval does not make them right:
 
 - A5 and AC30 promise an audit entry for a refusal and for a failed confirmation. The code refuses, but writes no entry.
 - I5 promises that a report appears within 10 seconds. The page asks every 15 seconds.
-- AC46, S48, S49 and E19 say that connections stay closed after a restore. After a restore of the whole installation they work until the operator closes them, as I4 says.
+- AC46, S48, S49 and E19 say that connections stay closed after a restore. I4 says something else about a restore of the whole installation, and the code follows I4: they work until the operator closes them. Here the texts have to agree.
 
 ## Changes in R7
 
