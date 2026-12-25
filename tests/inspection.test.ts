@@ -49,6 +49,7 @@ function setup(t: TestContext, max = 2) {
     const packet = batch(plan, status.next, task.provider, status.followUp)
     return {
       intent: uid(),
+      user: owner.user,
       consent: true,
       routeKey: routing(store).tasks.decision!.key,
       disclosure: hash(JSON.stringify(packet)),
@@ -126,6 +127,7 @@ test('owner-only consent is pinned to the route, actual packet, revision and rou
       /owner/,
     )
   for (const [key, value] of Object.entries({
+    user: 'other',
     routeKey: 'other',
     consent: false,
     revision: 2,
@@ -1133,7 +1135,7 @@ test('an answer without the tables does not count for the question with them', a
   const ask = async () => {
     for (let { status, plan, c } = look(); status.next.length; { status, plan, c } = look())
       await inspect(store, p.id, () => owner, {
-        ...{ intent: uid(), consent: true, routeKey: task.key, type: 'candidate', id },
+        ...{ intent: uid(), user: owner.user, consent: true, routeKey: task.key, type: 'candidate', id },
         disclosure: hash(JSON.stringify(batch(plan, status.next, task.provider, status.followUp))),
         ...{ revision: c.review, round: c.rounds?.length ?? 0 },
       })

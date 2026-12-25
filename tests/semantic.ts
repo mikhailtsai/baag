@@ -4,6 +4,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { fixture } from './fixture.ts'
 import { uid } from '../src/graph.ts'
+import { hash } from '../src/store.ts'
+import { apply, ref } from '../src/workflow.ts'
 import { assign, simulated, decision, draft } from './decision-fixture.ts'
 
 export async function semanticReview(browser: Browser) {
@@ -328,6 +330,89 @@ export async function checkAll(browser: Browser) {
     const url = f.origin + '/?project=' + id + '&branch=' + branches[0].id + '#view=checks'
     const saved = () => f.store.read(id).branches[0].versions.at(-1)!.rounds?.length ?? 0
     const text = (value: string | RegExp) => page.locator('.inspection').getByText(value).first()
+    // What the owner has opened to confirm stays as it is, and a run says how it ended.
+    async function interrupted() {
+      const edit = (n: number) => {
+        const p = f.store.read(id)
+        const b = p.branches[0]
+        const items = Array.from({ length: 26 }, (_, i) => ({
+          ...{ ...item, id: 's' + i, kind: 'step' as const, title: 'Шаг ' + i },
+          text: 'Описание ' + n + ' шага ' + i,
+        }))
+        const owner = { user: 'owner', name: 'owner', role: 'owner', channel: 'web' } as const
+        apply(p, { op: 'save', branch: ref(b), note: 'Edit', items, remove: [] }, owner)
+        f.store.save(p)
+      }
+      edit(1)
+      daily(20)
+      // The page asks for the new limit at the turn of the day, here in two seconds.
+      let limits = [1, 9]
+      await page.route('**/api/projects/' + id + '?compact=1', async (route) => {
+        const response = await route.fetch()
+        const body = await response.json()
+        if (limits.length)
+          Object.assign(body.quotas.decision, { remaining: limits.shift(), reset: Date.now() + 2000 })
+        await route.fulfill({ response, json: body })
+      })
+      const reopen = async () => {
+        await page.goto('about:blank')
+        await page.goto(url)
+      }
+      for (const [limit, says] of [
+        [9, /Вызовов по лимиту осталось: 9/],
+        [0, /Лимит внешних вызовов/],
+      ] as const) {
+        limits = [1, limit]
+        await reopen()
+        await click('Проверить все оставшиеся')
+        await text(/18 вопросов · 1 вызов/).waitFor()
+        await text(says).waitFor()
+        await text(/18 вопросов · 1 вызов/).waitFor()
+        const send = page.getByRole('button', { name: 'Отправить все эти вызовы', exact: true })
+        assert.equal(await send.isDisabled(), limit === 0)
+      }
+      // The answers are there although the checks were closed when the run ended.
+      limits = []
+      await reopen()
+      hold()
+      await click('Проверить все оставшиеся')
+      await click('Отправить все эти вызовы')
+      await text('Проверяю оставшиеся вопросы').waitFor()
+      await page.keyboard.press('Escape')
+      const all = page.waitForResponse((r) => r.url().endsWith('?compact=1'))
+      release()
+      await all
+      assert.equal(saved(), 5)
+      const checks = page.locator('[data-checks]')
+      await checks.click()
+      await text('78 / 78').waitFor()
+      // An edit ends a run, and the page says so.
+      edit(2)
+      await reopen()
+      hold()
+      await click('Проверить все оставшиеся')
+      await click('Отправить все эти вызовы')
+      await text('Проверяю оставшиеся вопросы').waitFor()
+      edit(3)
+      release()
+      await text('Версия изменилась, поэтому запуск прервался.').waitFor()
+      await page.locator('.checksRun').screenshot({ path: 'test-results/checks-run-edited.png' })
+      // Nothing goes out in the name of another person of the same browser.
+      const before = sent.length
+      await reopen()
+      await click('Проверить все оставшиеся')
+      const invite = uid()
+      const expires = Date.now() + 60000
+      f.store.run(
+        'INSERT INTO invites(token,project,role,name,expires) VALUES(?,?,?,?,?)',
+        ...[hash(invite), id, 'editor', 'other', expires],
+      )
+      await post('login', { name: 'other', password: uid(), invite })
+      f.store.run("UPDATE members SET role='owner' WHERE project=?", id)
+      await click('Отправить все эти вызовы')
+      await text(/вошёл другой человек/).waitFor()
+      assert.deepEqual([sent.length, saved()], [before, 0])
+    }
     // 78 questions take five calls, and today's limit has four.
     await page.goto(url)
     await text(/78 вопросов осталось · 5 вызовов/).waitFor()
@@ -372,6 +457,7 @@ export async function checkAll(browser: Browser) {
     assert.deepEqual([sent.length, new Set(sent).size, saved()], [78, 78, 5])
     assert.deepEqual(sent.slice(18, 36), Object.keys(seen.questions))
     assert.deepEqual(errors, [])
+    await interrupted()
     console.log('OK: all remaining checks in one run, limit, stop, failure and going on')
   } catch (e) {
     await page.screenshot({ path: 'test-results/checks-run-error.png' })
