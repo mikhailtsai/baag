@@ -25,7 +25,14 @@ import {
 import { type Graph, diff, impact, uid, equal } from '../src/graph.ts'
 import { relations } from './terms.ts'
 import { InspectionNotice } from './inspection.tsx'
-import { type Candidate, type Project, type Release, releaseGraph, blocked } from '../src/workflow.ts'
+import {
+  type Candidate,
+  type Project,
+  type Release,
+  releaseGraph,
+  blocked,
+  laterWork,
+} from '../src/workflow.ts'
 import { api, when, words, type Me } from './api.ts'
 import { Dialog, Message, Rows, Tag } from './ui.tsx'
 import { acceptance } from '../src/acceptance.ts'
@@ -246,6 +253,30 @@ function ReturnComparison({ p, c }: { p: Project; c: Candidate }) {
   )
 }
 
+// The draft can go on while the owner reads. The candidate stays as it is.
+function LaterWork({ c, later }: { c: Candidate; later: ReturnType<typeof laterWork> }) {
+  if (!later.length) return null
+  const ids = new Set(later.flatMap((b) => b.changed))
+  const changed = c.graph.filter((n) => ids.has(n.id))
+  return (
+    <div className="notice">
+      <History />
+      <div>
+        <strong>{msg('Work on the draft goes on.')}</strong>{' '}
+        {msg('Later edits are not in this candidate. They stay in the draft and go into the next one.')}
+        {changed.length > 0 && (
+          <details>
+            <summary>
+              {msg('Changed in the draft since')} · {changed.length}
+            </summary>
+            <Rows items={changed}>{(n) => <div key={n.id}>{n.title}</div>}</Rows>
+          </details>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export function ReleaseDialog({
   c,
   p,
@@ -264,6 +295,9 @@ export function ReleaseDialog({
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [uncertain, pending] = useState(false)
+  // The confirmation answers with the work that went on since this page was opened.
+  const known = useMemo(() => laterWork(p, c), [p, c])
+  const later: typeof known = proof?.laterWork ?? known
   const base = 'projects/' + p.id + '/'
   const key = 'intent:' + p.id + ':' + c.id + ':' + c.review
   const [intent] = useState(() => sessionStorage.getItem(key) ?? uid())
@@ -332,6 +366,7 @@ export function ReleaseDialog({
           </p>
         )}
         {!uncertain && <Readiness graph={c.graph} />}
+        {!uncertain && <LaterWork c={c} later={later} />}
         <div className="callout stack">
           {c.base ? 'R' + c.base + ' → R' + (c.base + 1) : msg('First release R1')} {msg('· Review #')}
           {c.review}
@@ -390,7 +425,7 @@ export function ReleaseDialog({
                     )
                 : proof
                   ? msg(
-                      'BAAG will save a new version and close the included branches. No tasks, external delivery, or charges.',
+                      'BAAG will save a new version and close the included branches without later edits. No tasks, external delivery, or charges.',
                     )
                   : msg('Check the delivery settings before signing.')}
             </small>
@@ -495,6 +530,18 @@ export function Report({
   const unchecked = coverage.examples - coverage.formal
   const target = 'R' + (c.published ?? c.base + 1)
   const active = !preview && !c.published && !c.stale && !c.rejection
+  const later = useMemo(() => (c.published ? [] : laterWork(p, c)), [p, c])
+  // A released branch went on if one of its later versions has the new base.
+  const [staying, closing] = [true, false].map((stays) =>
+    records.filter(
+      ({ r, b }) =>
+        stays ===
+        (!preview &&
+          (c.published
+            ? b.versions.some((v) => v.base >= c.published!)
+            : later.some((x) => x.branch === r.id))),
+    ),
+  )
   const size = words(c.graph.length, msg('item'), msg('items'), msg('items|many'))
   const changed = words(changes.length, msg('edit'), msg('edits'), msg('edits|many'))
   const release = c.published ? p.releases[c.published - 1] : undefined
@@ -598,6 +645,7 @@ export function Report({
           {msg('Returned with feedback ·')} {c.rejection}
         </p>
       )}
+      {active && <LaterWork {...{ c, later }} />}
       {c.stale && (
         <p className="notice warning">
           {msg('This candidate is out of date. Build a new one from the latest branch versions.')}
@@ -652,18 +700,32 @@ export function Report({
             <div>
               <GitBranch />
               <p>
-                {records.length === 1 ? (
+                {closing.length > 0 && (
                   <>
-                    {msg('Branch «')}
-                    {records[0].b.name}» {release ? msg('closed') : msg('will close')}.
+                    {closing.length === 1 ? (
+                      <>
+                        {msg('Branch «')}
+                        {closing[0].b.name}» {release ? msg('closed') : msg('will close')}.
+                      </>
+                    ) : (
+                      <>
+                        {msg('Branches|list')} {closing.map(({ b }) => '«' + b.name + '»').join(', ')}{' '}
+                        {release ? msg('closed|plural') : msg('will close|plural')}.
+                      </>
+                    )}{' '}
+                    {!staying.length && msg('Further edits will go into a new branch.')}{' '}
                   </>
-                ) : (
+                )}
+                {staying.length > 0 && (
                   <>
-                    {msg('Included branches')} {release ? msg('closed|plural') : msg('will close|plural')}
-                    .
+                    {release
+                      ? msg('The draft stayed open with the work done after this candidate was built:')
+                      : msg(
+                          'The draft stays open with the work done after this candidate was built:',
+                        )}{' '}
+                    {staying.map(({ b }) => '«' + b.name + '»').join(', ')}.
                   </>
-                )}{' '}
-                {msg('Further edits will go into a new branch.')}{' '}
+                )}
               </p>
             </div>
             <div>

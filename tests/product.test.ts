@@ -686,6 +686,26 @@ test('an agent tries, saves, compares and finds what to compare again over MCP',
   await call('prepare', { intent: 'nine', change: grouped })
   const area = await call('read_spec', { branch, revision: 9, area: 'people' })
   assert.equal(area.product.desk.state, 'planned')
+
+  // The author of an edit learns about a candidate that does not contain it.
+  const build = { op: 'build', name: 'V', base: 0, branches: [{ id: branch, rev: 9 }] }
+  const candidate = (await call('prepare', { intent: 'ten', change: build })).id
+  const on = {
+    op: 'patch',
+    branch: { id: branch, rev: 9 },
+    item: 'people',
+    fields: { title: 'All' },
+    note: 'T',
+  }
+  const answer = await call('prepare', { intent: 'eleven', change: on })
+  assert.deepEqual(answer.waiting, [{ candidate, number: 1, contains: 9 }])
+  const report = await call('review', { candidate })
+  assert.equal(report.current, true)
+  assert.deepEqual(report.laterWork[0].changed, { total: 1, items: ['people'] })
+  // Once the branch adds nothing to the candidate, there is nothing to warn about.
+  const { title } = (await call('read_spec', { branch, revision: 9, item: 'people' })).item
+  const back = { ...on, branch: { id: branch, rev: 10 }, fields: { title } }
+  assert.equal((await call('prepare', { intent: 'twelve', change: back })).waiting, undefined)
   assert.ok(storage.used > 0 && storage.used + storage.left === storage.limit)
   assert.equal((await call('requirements', { kind: 'process' })).kinds.length, 1)
 })

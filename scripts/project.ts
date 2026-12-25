@@ -10,8 +10,9 @@ const proposal = (n: number) => {
   return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined
 }
 
-// One file with every approved release and the open draft of the next one, if
-// there is a proposal. BAAG imports it as its own project.
+// One file with every approved release and an open draft, if there are proposals.
+// Each proposal is a version of that draft, so the latest one holds them all.
+// BAAG imports the file as its own project.
 export function projectHistory(times: number[]) {
   const releases = times.map((time, i) => {
     const presentation = proposal(i + 1)?.presentation
@@ -24,21 +25,26 @@ export function projectHistory(times: number[]) {
     }
   })
   const base = releases.length
-  const next = proposal(base + 1)
+  const next = []
+  for (let n = base + 1, p; (p = proposal(n)); n++) next.push({ n, ...p })
   const time = times[base - 1]
   const version = { base, time, questions: [] }
   const bundle = packHistory({
     format: 'baag-history-1' as const,
     language: 'en' as const,
     releases,
-    drafts: next
+    drafts: next.length
       ? [
           {
-            name: next.name,
+            name: next.at(-1)!.name,
             state: 'open' as const,
             versions: [
               { ...version, note: 'Start from R' + base, graph: releases[base - 1].graph },
-              { ...version, note: 'Proposal for R' + (base + 1), graph: graphSchema.parse(next.items) },
+              ...next.map((p) => ({
+                ...version,
+                note: 'Proposal for R' + p.n,
+                graph: graphSchema.parse(p.items),
+              })),
             ],
           },
         ]

@@ -20,6 +20,8 @@ import {
   stateOf,
   blocked,
   fresh,
+  laterWork,
+  type Project,
 } from './workflow.ts'
 import { automationStatus } from './delivery/automation.ts'
 import { progress, readRun, status as deliveryStatus } from './delivery/control.ts'
@@ -35,6 +37,23 @@ import { requirements } from './requirements.ts'
 import { buildable, maxChecks, maxProjectBytes } from './limits.ts'
 import { id, ensure, kinds, validate, type Graph } from './graph.ts'
 
+// Candidates that wait for the owner and lack edits of this branch.
+function waiting(p: Project, branch: { id: string; rev: number }) {
+  const candidates = p.candidates.flatMap((c) => {
+    const r = fresh(c) && c.refs.find((r) => r.id === branch.id && r.rev <= branch.rev)
+    // Another branch can have brought the same edit into the candidate.
+    return r && laterWork(p, c).some((b) => b.branch === branch.id && b.changed.length + b.added > 0)
+      ? [{ candidate: c.id, number: c.num, contains: r.rev }]
+      : []
+  })
+  return candidates.length
+    ? {
+        waiting: candidates,
+        guidance:
+          'These candidates still wait for the owner and do not contain all edits of this branch. The others stay in the branch and go on after the release. If the owner must not approve without them, build a new candidate.',
+      }
+    : {}
+}
 // Small enough to read at once, however large the specification is.
 function outline(graph: Graph) {
   const { areas } = areasOf(graph)
@@ -473,7 +492,12 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
         limit,
         url: c ? link(p.id, 'candidate', c.id) : link(p.id, 'branch', branch!),
         status: c ? stateOf(c, p) : 'Draft',
-        current: (!c || fresh(c)) && base === p.releases.length && revisions.every((r) => r.active),
+        // A candidate holds while its branches go on. Their later edits are not in it.
+        current: base === p.releases.length && (c ? fresh(c) : revisions.every((r) => r.active)),
+        ...(c &&
+          fresh(c) && {
+            laterWork: laterWork(p, c).map((b) => ({ ...b, changed: slice(b.changed) })),
+          }),
         review: c?.review,
         ...(c ? { candidateNumber: c.num, targetRelease: c.published ?? c.base + 1 } : {}),
         returned: c?.rejection,
@@ -726,6 +750,8 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
                 // Only after a repeated request: the branch went on since.
                 ...(branch!.versions.length > made!.rev ? { latest: ref(branch!) } : {}),
               }),
+          // The author learns that somebody is reading an earlier revision.
+          ...(edit && made && made.rev > edit.branch.rev && waiting(p, edit.branch)),
           ...(before && after ? { remarks: feedback(before, after) } : {}),
         })
       },

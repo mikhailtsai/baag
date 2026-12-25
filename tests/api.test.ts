@@ -51,6 +51,20 @@ async function setup(f: Awaited<ReturnType<typeof fixture>>) {
     identity: { intent: uid(), candidate, review: 1 },
   }
 }
+test('the confirmation names later work that the open page does not know', async (t) => {
+  const f = await fixture()
+  t.after(f.close)
+  const { owner, url, identity, branch, password } = await setup(f)
+  assert.deepEqual((await owner(url + 'confirm', identity)).laterWork, [])
+  const cmd = { op: 'patch', branch, item: 'refund', fields: { title: 'Later' }, note: 'Edit' }
+  await owner(url + 'change', { intent: uid(), cmd })
+  const { laterWork, code } = await owner(url + 'confirm', identity)
+  assert.deepEqual(
+    laterWork.map((b: { branch: string; changed: string[] }) => [b.branch, b.changed]),
+    [[branch.id, ['refund']]],
+  )
+  await owner(url + 'publish', { ...identity, code, password })
+})
 test('credentials, expired challenge, session binding, replay, receipt and concurrent requests', async (t) => {
   const f = await fixture()
   t.after(f.close)
