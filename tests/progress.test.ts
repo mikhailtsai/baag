@@ -9,6 +9,7 @@ import {
   backlog,
   carryOver,
   connectionLimits,
+  contain,
   distrust,
   newsAfter,
   report,
@@ -1056,39 +1057,22 @@ test('thousands of reports about one item are gone through once', () => {
   assert.ok(performance.now() - before < 5000)
 })
 
-test('keys take turns, and the studio answers people in between', async (t) => {
+test('whatever a key writes counts towards the same limit', async (t) => {
   const f = await fixture(false)
   t.after(f.close)
   const { p } = start()
   f.store.run("INSERT INTO users VALUES('u','Owner','',NULL)")
   f.store.save(p)
   f.store.run("INSERT INTO members VALUES(?,'u','owner')", p.id)
-  const add = 'INSERT INTO keys(token,project,user,scope,label,expires) VALUES(?,?,?,?,?,?)'
-  for (const [name, scope] of [
-    ['first', 'write'],
-    ['second', 'read'],
-  ])
-    f.store.run(add, hash(name), p.id, 'u', scope, name, Date.now() + 60000)
-  // Each answer takes as long as in a very large project.
-  const view = f.store.view.bind(f.store)
-  f.store.view = (id) => {
-    const end = performance.now() + 40
-    while (performance.now() < end);
-    return view(id)
-  }
-  const order: string[] = []
-  const ask = async (key: string) => {
-    const r = await fetch(f.origin + '/api/events', { headers: { Authorization: 'Bearer ' + key } })
-    assert.equal(r.status, 200)
-    order.push(key)
-  }
-  const all = Array.from({ length: 30 }, () => ask('first'))
-  await new Promise((done) => setTimeout(done, 100))
-  await Promise.all([ask('second'), fetch(f.origin + '/api/health').then(() => order.push('person'))])
-  const before = order.length
-  await Promise.all(all)
-  assert.ok(before < 12, String(before))
-  // Whatever a key writes counts towards the same limit.
+  f.store.run(
+    'INSERT INTO keys(token,project,user,scope,label,expires) VALUES(?,?,?,?,?,?)',
+    hash('first'),
+    p.id,
+    'u',
+    'write',
+    'first',
+    Date.now() + 600000,
+  )
   const write = async (change: object) =>
     (
       await fetch(f.origin + '/mcp', {
@@ -1116,4 +1100,46 @@ test('keys take turns, and the studio answers people in between', async (t) => {
   let n = 0
   for (; n < 61 && status === 200; n++) status = await write(statement)
   assert.deepEqual([n, status], [61, 429])
+})
+
+test('near the limit a check of each draft stays until one of them is approved', () => {
+  for (const full of [false, true]) {
+    const p = initialize('P', studio(), owner, 'en')
+    const act = (a: Agent, cmd: object) => apply(p, action.parse(cmd), a)
+    const author: Agent = { ...owner, channel: 'mcp', connection: 'Author', label: 'Author' }
+    const release = (id: string) => {
+      const b = p.branches.find((b) => b.id === id)!
+      act(owner, { op: 'build', name: 'R', branches: [ref(b)], base: p.releases.length })
+      publish(p, p.candidates.at(-1)!, owner, 'i' + p.releases.length, Date.now())
+    }
+    release(p.branches[0].id)
+    const drafts = ['One text', 'Another text'].map((text) => {
+      const id = act(author, { op: 'branch', name: text, base: 1 })
+      const patch = { op: 'patch', item: 'refund', fields: { text }, note: 'n' }
+      act(author, { ...patch, branch: { id, rev: 1 } })
+      const items = [{ item: 'refund', result: 'matches' }]
+      act(author, { op: 'observe', at: { branch: id, revision: 2 }, version: 'v1', items })
+      return id
+    })
+    const { bytes } = connectionLimits
+    try {
+      if (full) connectionLimits.bytes = -1
+      if (full) assert.throws(() => contain(p, 'Author'), /as much as BAAG keeps/)
+    } finally {
+      connectionLimits.bytes = bytes
+    }
+    const state = () => backlog(p, Date.now()).obligations.find((o) => o.id === 'refund')?.state
+    release(drafts[0])
+    assert.equal(state(), 'confirmed')
+    const id = act(owner, { op: 'branch', name: 'Without', base: 2 })
+    act(owner, {
+      op: 'patch',
+      branch: { id, rev: 1 },
+      item: 'refund',
+      fields: { later: true },
+      note: 'n',
+    })
+    release(id)
+    assert.equal(state(), 'remove')
+  }
 })

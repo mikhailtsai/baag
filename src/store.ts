@@ -400,7 +400,15 @@ export class Store {
         ['return', 'strict', 'signoff', 'read', 'archive'].includes(cmd.op)
       return this.change(pid, a, intent, cmd, decides ? Infinity : this.projectBytes)
     }
-    // A request counts before anything is done, also if it is refused then.
+    // A repeated request adds nothing and gets the answer that it got before.
+    const known = this.get(
+      'SELECT 1 FROM receipts WHERE project=? AND user=? AND intent=?',
+      pid,
+      a.user,
+      intent,
+    )
+    if (known) return this.change(pid, a, intent, cmd, this.projectBytes)
+    // Any other request counts before anything is done, also if it is refused then.
     const sent = Buffer.byteLength(JSON.stringify(cmd))
     const hour = this.hour(pid + a.connection)
     ensure(

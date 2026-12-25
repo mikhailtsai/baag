@@ -651,15 +651,15 @@ export function forget(p: Project, by: string) {
   const made = handiwork(p)
   const release = releasing(p)
   const latest = new Map<string, Observation>()
-  const drafts = new Map<string, Observation>()
-  for (const o of p.observations ?? [])
-    if (o.by === by && o.result === 'matches') (release(o) ? latest : drafts).set(o.item, o)
+  // Each draft can still be approved.
+  const about = (o: Observation) =>
+    o.item + ('branch' in o.at && !release(o) ? ' ' + o.at.branch + ' ' + o.at.revision : '')
+  for (const o of p.observations ?? []) if (o.by === by && o.result === 'matches') latest.set(about(o), o)
   p.observations = p.observations?.filter(
     (o) =>
       o.by !== by ||
       o.result !== 'matches' ||
-      latest.get(o.item) === o ||
-      drafts.get(o.item) === o ||
+      latest.get(about(o)) === o ||
       made.get(o.item)?.last.version === o.version,
   )
 }

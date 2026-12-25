@@ -1,43 +1,58 @@
 import assert from 'node:assert/strict'
 import { request } from 'node:http'
 import test, { type TestContext } from 'node:test'
+import { gzipSync } from 'node:zlib'
 import { uid } from '../src/graph.ts'
 import { maxHourlyBytes, maxRequestBytes } from '../src/limits.ts'
 import { hash, Store } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
-import { places } from '../src/turns.ts'
-import { action, initialize, ref, type Agent } from '../src/workflow.ts'
+import { places, turns } from '../src/turns.ts'
+import { action, apply, initialize, publish, ref, type Action, type Agent } from '../src/workflow.ts'
 import { fixture } from './fixture.ts'
 
 const owner: Agent = { user: 'u', name: 'Owner', role: 'owner', channel: 'web' }
-const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
-function fill(store: Store, keys: Record<string, string>) {
+type Keys = Record<string, { scope?: string; person?: string }>
+function fill(store: Store, keys: Keys, more: object[] = []) {
   const p = initialize('P', studio(), owner, 'en')
-  store.run("INSERT INTO users VALUES('u','Owner','',NULL)")
+  if (more.length)
+    apply(p, action.parse({ op: 'save', branch: ref(p.branches[0]), items: more, note: 'n' }), owner)
+  apply(p, action.parse({ op: 'build', name: 'V', branches: [ref(p.branches[0])], base: 0 }), owner)
+  publish(p, p.candidates[0], owner, 'i', Date.now())
   store.save(p)
-  store.run("INSERT INTO members VALUES(?,'u','owner')", p.id)
-  for (const [name, scope] of Object.entries(keys))
+  for (const [name, { scope = 'read', person = 'u' }] of Object.entries(keys)) {
+    store.run("INSERT OR IGNORE INTO users VALUES(?,?,'',NULL)", person, 'Person ' + person)
+    store.run("INSERT OR IGNORE INTO members VALUES(?,?,'editor')", p.id, person)
     store.run(
       'INSERT INTO keys(token,project,user,scope,label,expires) VALUES(?,?,?,?,?,?)',
       hash(name),
       p.id,
-      'u',
+      person,
       scope,
       name,
-      Date.now() + 60000,
+      Date.now() + 600000,
     )
+  }
   return p
 }
-// A studio that needs a moment for each request of a key, as with a large project.
-async function busy(t: TestContext, keys: Record<string, string>) {
-  const f = await fixture(false)
+const until = async (holds: () => unknown) => {
+  while (!(await holds())) await new Promise((done) => setTimeout(done, 5))
+}
+// A studio whose line stands still until the test lets it go on. So nothing here
+// depends on how fast the machine is.
+async function standing(t: TestContext, keys: Keys, more?: object[]) {
+  let go = () => {}
+  let gate: Promise<void> | undefined
+  const f = await fixture(
+    false,
+    turns(async () => gate),
+  )
   t.after(f.close)
-  const p = fill(f.store, keys)
-  const view = f.store.view.bind(f.store)
-  f.store.view = (id) => {
-    const end = performance.now() + 20
-    while (performance.now() < end);
-    return view(id)
+  const p = fill(f.store, { first: { person: 'first' }, ...keys }, more)
+  let asked = 0
+  const client = f.store.client.bind(f.store)
+  f.store.client = (token) => {
+    asked++
+    return client(token)
   }
   const send = async (key: string, path = '/api/events', body?: string, signal?: AbortSignal) => {
     const r = await fetch(f.origin + path, {
@@ -53,107 +68,242 @@ async function busy(t: TestContext, keys: Record<string, string>) {
     await r.text()
     return r.status
   }
-  return { ...f, p, send }
+  return {
+    ...f,
+    p,
+    send,
+    asked: () => asked,
+    async stop() {
+      gate = new Promise((done) => (go = done))
+      assert.equal(await send('first'), 200)
+      asked = 0
+    },
+    go() {
+      gate = undefined
+      go()
+    },
+  }
 }
 const call = (name: string, args: object) =>
   JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })
-const count = (all: number[]) => {
-  const n: Record<string, number> = {}
-  for (const x of all) n[x] = (n[x] ?? 0) + 1
-  return n
-}
-
-test('one key can only wait with so many requests, and others still get their place', async (t) => {
-  const { origin, send } = await busy(t, { many: 'read', other: 'read' })
-  const start = performance.now()
-  let refused = 0
-  const all = Array.from({ length: places.key.requests + 60 }, async () => {
-    const status = await send('many')
-    if (status === 429) refused ||= performance.now() - start
-    return status
+// Counts the answers as they come.
+function watch(all: Promise<number>[]) {
+  const n: Record<number, number> = { 200: 0, 429: 0 }
+  const each = all.map(async (answer) => {
+    const status = await answer
+    n[status] = (n[status] ?? 0) + 1
   })
-  await pause(100)
-  assert.equal(await send('other'), 200)
+  return { n, all: Promise.all(each) }
+}
+const times = <T>(n: number, make: (i: number) => T) => Array.from({ length: n }, (_, i) => make(i))
+
+test('a connection and a person can only wait with so many requests', async (t) => {
+  const { origin, send, stop, go } = await standing(t, {
+    one: {},
+    two: {},
+    three: {},
+    other: { person: 'o' },
+  })
+  await stop()
+  const { connection, person } = places
+  const one = watch(times(connection.requests + 7, () => send('one')))
+  // They hear it at once, while everybody waits.
+  await until(() => one.n[429] === 7)
+  const rest = watch([
+    ...times(connection.requests, () => send('two')),
+    ...times(connection.requests, () => send('three')),
+  ])
+  await until(() => rest.n[429] === 3 * connection.requests - person.requests)
+  assert.deepEqual([one.n[200], rest.n[200]], [0, 0])
+  const other = watch([send('other')])
   assert.equal((await fetch(origin + '/api/health')).status, 200)
-  assert.ok(performance.now() - start < 2000)
-  const n = count(await Promise.all(all))
-  // One or two can be answered before the last one has come.
-  assert.equal(n[200] + n[429], all.length)
-  assert.ok(n[200] >= places.key.requests && n[429] > 30, JSON.stringify(n))
-  // They do not wait to hear it.
-  assert.ok(refused < 1000, String(refused))
-  assert.equal(await send('many'), 200)
+  go()
+  await Promise.all([one.all, rest.all, other.all])
+  assert.deepEqual(one.n, { 200: connection.requests, 429: 7 })
+  assert.equal(rest.n[200], person.requests - connection.requests)
+  assert.deepEqual(other.n, { 200: 1, 429: 0 })
+  assert.equal(await send('one'), 200)
 })
 
-test('what waits is limited for the whole studio too', async (t) => {
-  const keys = Array.from({ length: 6 }, (_, i) => 'k' + i)
-  const { origin, send } = await busy(t, Object.fromEntries(keys.map((k) => [k, 'read'])))
-  const stop = new AbortController()
-  const all = keys.flatMap((k) =>
-    Array.from({ length: 100 }, () => send(k, '/api/events', undefined, stop.signal).catch(() => 0)),
+test('the whole studio has a limit too, and whoever leaves gives the place back', async (t) => {
+  const keys = times(10, (i) => 'k' + i)
+  const about = Object.fromEntries(keys.map((k, i) => [k, { person: 'p' + (i >> 1) }]))
+  const { origin, send, stop, go } = await standing(t, about)
+  await stop()
+  const leave = new AbortController()
+  const { n, all } = watch(
+    keys.flatMap((k) =>
+      times(places.connection.requests, () =>
+        send(k, '/api/events', undefined, leave.signal).catch(() => 0),
+      ),
+    ),
   )
-  await pause(1500)
+  await until(() => n[429] === 10 * places.connection.requests - places.studio.requests)
   assert.equal((await fetch(origin + '/api/health')).status, 200)
-  // Whoever leaves gives the places back at once.
-  stop.abort()
-  const n = count(await Promise.all(all))
-  assert.ok(n[429] > 90, JSON.stringify(n))
-  await pause(300)
-  assert.equal(await send('k0'), 200)
+  leave.abort()
+  await all
+  assert.equal(n[0], places.studio.requests)
+  go()
+  await until(async () => (await send('k0')) === 200)
 })
 
-test('large requests of a key do not pile up in memory', async (t) => {
-  const { send } = await busy(t, { large: 'read', small: 'read', waits: 'read' })
-  const first = Array.from({ length: 30 }, () => send('waits'))
-  await pause(50)
+test('people take turns, and so do the connections of one person', async (t) => {
+  const { store, send, asked, stop, go } = await standing(t, { a: {}, b: {}, other: { person: 'o' } })
+  await stop()
+  const order: string[] = []
+  const client = store.client
+  const ask = async (key: string) => {
+    const before = asked()
+    const answer = send(key)
+    await until(() => asked() > before)
+    return answer
+  }
+  const all = []
+  for (const key of ['a', 'a', 'a', 'a', 'b', 'b', 'other', 'other']) {
+    const before = asked()
+    all.push(ask(key))
+    await until(() => asked() > before)
+  }
+  store.client = (token) => {
+    order.push(token.slice(7))
+    return client(token)
+  }
+  go()
+  await Promise.all(all)
+  assert.deepEqual(order, ['a', 'other', 'b', 'other', 'a', 'b', 'a', 'a'])
+})
+
+test('large requests do not pile up in memory', async (t) => {
+  const { send, stop, go } = await standing(t, { one: {}, two: {}, three: {}, other: { person: 'o' } })
+  await stop()
   // Taken apart, each of these needs dozens of megabytes.
   const body = call('events', { a: Array(990000).fill({}) })
-  assert.ok(body.length < maxRequestBytes && body.length * 3 > places.key.bytes)
-  const n = count(await Promise.all(Array.from({ length: 8 }, () => send('large', '/mcp', body))))
-  assert.ok(n[200] >= 2 && n[429] >= 4, JSON.stringify(n))
-  assert.equal(await send('small', '/mcp', call('events', {})), 200)
-  await Promise.all(first)
+  assert.ok(body.length < maxRequestBytes && body.length * 2 > places.connection.bytes)
+  assert.ok(body.length * 2 < places.person.bytes && body.length * 3 > places.person.bytes)
+  const large = (key: string) => send(key, '/mcp', body)
+  const one = watch([large('one'), large('one')])
+  await until(() => one.n[429] === 1)
+  const rest = watch([large('two'), large('three')])
+  await until(() => rest.n[429] === 1)
+  const other = watch([large('other')])
+  go()
+  await Promise.all([one.all, rest.all, other.all])
+  assert.deepEqual(
+    [one.n, rest.n, other.n],
+    [
+      { 200: 1, 429: 1 },
+      { 200: 1, 429: 1 },
+      { 200: 1, 429: 0 },
+    ],
+  )
 })
 
-test('a request is refused before its body is read', async (t) => {
-  const { origin, send } = await busy(t, { key: 'read', waits: 'read' })
+test('a request that never arrives holds up nobody and ends', async (t) => {
+  const { origin, send, asked } = await standing(t, {
+    ...Object.fromEntries(times(4, (i) => ['k' + i, {}])),
+    other: { person: 'o' },
+  })
+  const { sending } = places
+  t.after(() => (places.sending = sending))
   // Only says how much will come.
-  const announce = (key: string, headers: Record<string, string | number>) => {
+  const announce = (key: string, headers: Record<string, string | number>, part = '') => {
     const req = request(origin + '/mcp', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', ...headers },
     })
-    const status = new Promise<number>((done) => {
-      req.on('error', () => done(0))
+    const status = new Promise<number>((done, failed) => {
+      req.on('error', failed)
       req.on('response', (r) => done(r.statusCode!))
     })
+    status.finally(() => req.destroy()).catch(() => {})
     req.flushHeaders()
-    return { req, status }
+    if (part) req.write(part)
+    return status
   }
   const full = { 'Content-Length': maxRequestBytes }
-  const unknown = announce('nobody', full)
-  assert.equal(await unknown.status, 401)
-  unknown.req.destroy()
-  // A packed body counts as the largest one, whatever length it has.
-  const open = [
-    announce('key', full),
-    announce('key', { 'Content-Length': 9, 'Content-Encoding': 'gzip' }),
-  ]
-  await pause(200)
-  const third = announce('key', full)
-  assert.equal(await third.status, 429)
-  for (const { req } of [...open, third]) req.destroy()
-  await pause(200)
-  assert.equal(await send('key', '/mcp', call('events', {})), 200)
-  assert.equal(await send('key', '/mcp', '{"jsonrpc"'), 400)
-  assert.equal(await send('key', '/mcp', 'null'), 400)
+  assert.equal(await announce('nobody', full), 401)
+  assert.equal(await announce('k0', { 'Content-Length': maxRequestBytes + 1 }), 413)
+  places.sending = 300
+  const before = asked()
+  const open = times(12, (i) => announce('k' + (i % 4), full, '{'))
+  await until(() => asked() === before + open.length)
+  places.sending = sending
+  assert.equal(await send('other', '/mcp', call('events', {})), 200)
+  assert.deepEqual(await Promise.all(open), Array(12).fill(408))
+  assert.equal(await send('k0', '/mcp', call('events', {})), 200)
+  assert.equal(await send('k0', '/mcp', '{"jsonrpc"'), 400)
+  assert.equal(await send('k0', '/mcp', 'null'), 400)
+  // What is packed counts with the size that it has unpacked.
+  const pack = async (text: string) =>
+    (
+      await fetch(origin + '/mcp', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer k0',
+          'Content-Type': 'application/json',
+          'Content-Encoding': 'gzip',
+          Accept: 'application/json, text/event-stream',
+        },
+        body: gzipSync(text),
+      })
+    ).status
+  assert.equal(await pack(call('events', {})), 200)
+  assert.equal(await pack(' '.repeat(maxRequestBytes + 1)), 413)
+})
+
+test('versions that nobody reads to the end do not pile up in memory', async (t) => {
+  const large = times(900, (i) => ({
+    id: 'large-' + i,
+    kind: 'term',
+    title: 'Large ' + i,
+    text: i + 'y'.repeat(19000),
+    context: '',
+    source: '',
+    links: [],
+  }))
+  const keys = { one: {}, two: {}, other: { person: 'o' } }
+  const { origin, send, stop, go } = await standing(t, keys, large)
+  const { reading } = places
+  t.after(() => (places.reading = reading))
+  await stop()
+  const left: { destroy: () => void }[] = []
+  t.after(() => left.forEach((req) => req.destroy()))
+  const open = (key: string) =>
+    new Promise<number>((done) => {
+      const req = request(origin + '/mcp?release=1', { headers: { Authorization: 'Bearer ' + key } })
+      left.push(req)
+      req.on('error', () => {})
+      // Nobody reads what comes.
+      req.on('response', (r) => {
+        r.on('error', () => {})
+        done(r.statusCode!)
+        if (r.statusCode === 429) r.resume()
+      })
+      req.end()
+    })
+  const all = watch([open('one'), open('two'), open('one')])
+  await until(() => all.n[429] === 1)
+  // Other requests of this person still get their place.
+  const events = send('one')
+  go()
+  await all.all
+  assert.deepEqual(all.n, { 200: 2, 429: 1 })
+  assert.equal(await events, 200)
+  assert.equal(await send('one', '/mcp?release=1'), 429)
+  assert.equal(await send('other', '/mcp?release=1'), 200)
+  for (const req of left) req.destroy()
+  places.reading = 300
+  await until(async () => (await open('two')) === 200)
+  await until(async () => (await open('two')) === 200)
+  places.reading = reading
+  // They are still open here, and the studio has ended them.
+  await until(async () => (await send('one', '/mcp?release=1')) === 200)
 })
 
 test('a key that is revoked gets no answer to what still waits', async (t) => {
-  const { store, p, send } = await busy(t, { before: 'work', key: 'work' })
+  const { store, p, send, asked, stop, go } = await standing(t, { key: { scope: 'work' } })
   const saved = store.bytes(p.id)
-  const first = Array.from({ length: 20 }, () => send('key'))
-  await pause(60)
+  await stop()
   const report = {
     op: 'tasks',
     release: 1,
@@ -165,10 +315,10 @@ test('a key that is revoked gets no answer to what still waits', async (t) => {
     send('key', '/mcp', call('backlog', {})),
     send('key', '/mcp', call('report', { intent: 'late', report })),
   ]
-  await pause(60)
+  await until(() => asked() === waiting.length)
   store.run('DELETE FROM keys WHERE token=?', hash('key'))
+  go()
   assert.deepEqual(await Promise.all(waiting), [401, 401, 401, 401])
-  assert.ok((await Promise.all(first)).includes(200))
   assert.equal(store.bytes(p.id), saved)
 })
 
@@ -225,18 +375,20 @@ test('a connection for preparing adds only so much in an hour', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 })
   const store = new Store(':memory:')
   t.after(() => store.db.close())
-  const p = fill(store, {})
+  const p = fill(store, { any: {} })
   const agent = (connection: string): Agent => ({
     ...owner,
     channel: 'mcp',
     connection,
     label: connection,
   })
+  store.act(p.id, owner, 'b', action.parse({ op: 'branch', name: 'Next', base: 1 }))
   const before = store.bytes(p.id)
   let n = 0
+  let first: { cmd: Action; result: unknown } | undefined
   const save = (a: Agent) => {
     n++
-    const b = store.read(p.id).branches[0]
+    const b = store.read(p.id).branches.at(-1)!
     const items = Array.from({ length: 140 }, (_, i) => ({
       id: 'f' + n + '-' + i,
       kind: 'term',
@@ -246,7 +398,9 @@ test('a connection for preparing adds only so much in an hour', (t) => {
       source: '',
       links: [],
     }))
-    store.act(p.id, a, 's' + n, action.parse({ op: 'save', branch: ref(b), items, note: 'n' }))
+    const cmd = action.parse({ op: 'save', branch: ref(b), items, note: 'n' })
+    const result = store.act(p.id, a, 's' + n, cmd)
+    first ??= { cmd, result }
   }
   assert.throws(() => {
     for (;;) save(agent('Author'))
@@ -254,6 +408,11 @@ test('a connection for preparing adds only so much in an hour', (t) => {
   assert.ok(n > 8, String(n))
   const added = () => store.bytes(p.id) - before
   assert.ok(added() < maxHourlyBytes * 1.1, String(added()))
+  // Whoever did not hear the answer asks again.
+  const size = store.bytes(p.id)
+  assert.ok(first)
+  assert.deepEqual(store.act(p.id, agent('Author'), 's1', first.cmd), first.result)
+  assert.equal(store.bytes(p.id), size)
   // Nobody else is held up by it.
   save(agent('Other'))
   save(owner)
