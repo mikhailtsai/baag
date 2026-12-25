@@ -684,6 +684,7 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
           uncertain: review.uncertain,
           nothingToCompare: review.unrelated,
           ...(review.outdated && { outdatedRounds: review.outdated, outdatedConflicts: review.lost }),
+          ...(review.lostAbout.length && { outdatedConflictItems: review.lostAbout.slice(0, 20) }),
           needsContext: review.needsContext,
           canClarify: review.canClarify,
           remaining: review.remaining,
@@ -692,7 +693,7 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
           screenEvidence: slice(plan.screens),
           checks: slice(checks),
           guidance:
-            'checks start with findings, then with the open questions that matter most. Unless strict is true they are advice, and nobody has to finish them. Use item and other with read_spec. For insufficient_evidence ask the owner for missing context. For low_score the owner can try a different wording if canClarify is positive. Review conflicts, failure and repeat cases with the owner. Prototype means try a mock, skip means no mock suggested. Unrelated means that the two texts have nothing to compare. A check with oversized is too long to send, so read both texts. A check with noTables was asked without the tables of its rules, because they are too long, so look for the outcome there too. If outdatedRounds is there, the questions have changed since and their answers no longer count, outdatedConflicts of them were contradictions. In strict mode these hold the candidate until exactly those questions are asked again. If there is no such question any more, only the owner can settle them. Unchecked or uncertain is not approval. No external call is made by review.',
+            'checks start with findings, then with the open questions that matter most. Unless strict is true they are advice, and nobody has to finish them. Use item and other with read_spec. For insufficient_evidence ask the owner for missing context. For low_score the owner can try a different wording if canClarify is positive. Review conflicts, failure and repeat cases with the owner. Prototype means try a mock, skip means no mock suggested. Unrelated means that the two texts have nothing to compare. A check with oversized is too long to send, so read both texts. A check with noTables was asked without the tables of its rules, because they are too long, so look for the outcome there too. If outdatedRounds is there, the questions have changed since and their answers no longer count, outdatedConflicts of them were contradictions. outdatedConflictItems names up to 20 of them. In strict mode these hold the candidate until exactly those questions are asked again. If there is no such question any more, only the owner can settle them. Unchecked or uncertain is not approval. No external call is made by review.',
           ownerUrl: link(p.id, c ? 'candidate' : 'branch', c?.id ?? branch!) + '#view=checks',
         },
         comparisons: c?.advice,

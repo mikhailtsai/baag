@@ -7,10 +7,9 @@ import type { Language } from './languages.ts'
 // An answer refers to a question by its place, so it counts only for the
 // questions that it was given to. Earlier ones are still built to show the review
 // of a closed candidate as it was.
-export const inspectionRubric = 'review-4'
-// In “review-2” the changes that no model could see also raised questions. In
-// “review-3” a limit in a table had only a sign.
-export const earlierRubrics = ['review-1', 'review-2', 'review-3']
+export const inspectionRubric = 'review-3'
+// In “review-2” the changes that no model could see also raised questions.
+export const earlierRubrics = ['review-1', 'review-2']
 export type CheckKind = 'table' | 'agreement' | 'failure' | 'repeat' | 'visual'
 export type Probe = {
   // One example against the text of its rule, only in earlier reviews.
@@ -166,8 +165,6 @@ const phrases = {
     any: 'any',
     first: 'The first matching row from the top decides.',
     values: 'Possible values of ',
-    in: 'included',
-    out: 'not included',
     h: 'h',
     min: 'min',
   },
@@ -175,8 +172,6 @@ const phrases = {
     any: 'любое',
     first: 'Решает первая подходящая строка сверху.',
     values: 'Возможные значения: ',
-    in: 'входит',
-    out: 'не входит',
     h: 'ч',
     min: 'мин',
   },
@@ -202,45 +197,30 @@ function input(value: number, unit = '', { h, min } = phrases.en) {
         : ''
   return value + (unit && ' ' + oneLine(unit)) + (alt && value >= 0 ? ' (= ' + alt + ')' : '')
 }
-function cellText(
-  cell: string[] | Range | undefined,
-  unit: string | undefined,
-  language: Language,
-  rubric: string,
-) {
+function cellText(cell: string[] | Range | undefined, unit: string | undefined, language: Language) {
   const words = phrases[language]
   if (!cell) return words.any
   if (Array.isArray(cell)) return options(cell)
-  if (cell.min !== null && cell.min === cell.max) return '= ' + input(cell.min, unit, words)
-  // Models overlook a sign, so the limit itself is said in words as well.
-  const edge = (sign: string, value: number, included: boolean) =>
-    sign +
-    ' ' +
-    input(value, unit, words) +
-    (rubric === inspectionRubric ? ' (' + value + ' ' + (included ? words.in : words.out) + ')' : '')
+  const edge = (value: number) => input(value, unit, words)
+  if (cell.min !== null && cell.min === cell.max) return '= ' + edge(cell.min)
   const parts = []
-  if (cell.min !== null) parts.push(edge(cell.lower ? '≥' : '>', cell.min, cell.lower))
-  if (cell.max !== null) parts.push(edge(cell.upper ? '≤' : '<', cell.max, cell.upper))
+  if (cell.min !== null) parts.push((cell.lower ? '≥ ' : '> ') + edge(cell.min))
+  if (cell.max !== null) parts.push((cell.upper ? '≤ ' : '< ') + edge(cell.max))
   return parts.join(', ') || words.any
 }
-// The whole table in words, in the language of the project. Every line is one row. A
-// closed review shows the limits as they were written for its questions.
-export function tableText(
-  { table, conditions }: Item,
-  language: Language,
-  rubric: string = inspectionRubric,
-) {
+// The whole table in words, in the language of the project. Every line is one row.
+export function tableText({ table, conditions }: Item, language: Language) {
   // A name with a separator of the table inside never looks like two facts.
   const name = (text: string) => (/[:;→]/.test(text) ? quoted(text) : oneLine(text))
   if (table)
     return table.rows
-      .map((row) => cellText(row, table.unit, language, rubric) + ' → ' + oneLine(row.result))
+      .map((row) => cellText(row, table.unit, language) + ' → ' + oneLine(row.result))
       .join('\n')
   if (!conditions) return ''
   const rows = conditions.rows.map(
     (row) =>
       conditions.facts
-        .map((f) => name(f.name) + ': ' + cellText(cellOf(row, f.id), f.unit, language, rubric))
+        .map((f) => name(f.name) + ': ' + cellText(cellOf(row, f.id), f.unit, language))
         .join('; ') +
       ' → ' +
       oneLine(row.result),
@@ -298,7 +278,7 @@ export function inspectionPlan(
       item.module?.summary,
       ...item.links.flatMap((l) => (l.label ? [l.label + ' → ' + title(l.to)] : [])),
       choicesOf(item),
-      item.table || item.conditions ? (instead ?? tableText(item, language, rubric)) : '',
+      item.table || item.conditions ? (instead ?? tableText(item, language)) : '',
     ]
       .filter(Boolean)
       .join('\n')
@@ -355,7 +335,7 @@ export function inspectionPlan(
   }
   const calculated = (item: Item | undefined, rule: string) =>
     item?.sample?.rule === rule || item?.facts?.rule === rule
-  const wholeTable = once((item) => tableText(item, language, rubric))
+  const wholeTable = once((item) => tableText(item, language))
   // BAAG calculates every example itself. Only the words of a rule can still say
   // something else than its table.
   if (!earlier)
@@ -621,7 +601,7 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
   const fits = ({ index, noTables }: Answer) => !noTables === !plan.checks[index]?.noTables
   // Contradictions that were found with other versions of the questions. An answer from
   // before such a round does not settle it, so the current question is open again.
-  const before = new Set<string>()
+  const before = new Map<string, Probe | undefined>()
   const reopened = new Set<number>()
   const places = new Map<string, number[]>()
   const found = (r: Round) => r.rubric !== rubric && r.answers.some((a) => a.verdict === 'conflict')
@@ -634,7 +614,7 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
         if (verdict !== 'conflict') continue
         const check = asked?.[index]
         const key = check ? about(check) : round.rubric + ':' + index
-        before.add(key)
+        before.set(key, check)
         for (const place of places.get(key) ?? [])
           if (answers.get(place)?.verdict !== 'conflict') {
             reopened.add(place)
@@ -719,7 +699,7 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
   const unrelated = results.filter((r) => r.verdict === 'unrelated').length
   // An old contradiction counts as asked again when each current question about the
   // same items has a later answer. Without such a question it stays with the owner.
-  const old = [...before].filter((key) =>
+  const old = [...before.keys()].filter((key) =>
     (places.get(key) ?? [-1]).some((index) => !answers.has(index) || reopened.has(index)),
   )
   const lost = old.length
@@ -747,6 +727,11 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
     // Contradictions that were found with earlier questions and that nobody has asked
     // about again. Until then the owner has to look.
     lost,
+    // What they are about, as far as this version knows the questions.
+    lostAbout: old.flatMap((key) => {
+      const check = before.get(key)
+      return check ? [{ item: check.item, other: check.other }] : []
+    }),
     // How many of them no question is about any more.
     unasked,
     prototype,

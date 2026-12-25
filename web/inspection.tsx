@@ -437,9 +437,16 @@ export function Inspection({
                 'Another version of BAAG also checked this. It asked other questions, so its answers do not count here.',
               )}{' '}
           {s.lost > 0 &&
-            msg('Contradictions found in them. Compare these descriptions yourself:') +
+            msg('Contradictions found in them:') +
               ' ' +
-              s.lost +
+              (s.lostAbout.length === s.lost && s.lost <= 5
+                ? s.lostAbout
+                    .map(
+                      ({ item, other }) =>
+                        '«' + [item, ...(other ? [other] : [])].map(title).join(' · ') + '»',
+                    )
+                    .join(', ')
+                : s.lost) +
               '.'}{' '}
           {s.lost > 0 &&
             strict &&
@@ -447,7 +454,7 @@ export function Inspection({
             !c?.signoff &&
             (s.unasked > 0
               ? msg(
-                  'They hold the candidate. BAAG has no question about some of them any more, so only a manual review settles those.',
+                  'They hold the candidate. BAAG has no question about some of them any more. Compare the texts and record a manual review.',
                 )
               : msg('They hold the candidate until they are asked again or you record a manual review.'))}
         </p>

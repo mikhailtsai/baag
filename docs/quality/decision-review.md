@@ -19,19 +19,24 @@ After the measurement below, the question about a rule and its table (`table`) w
 - One contradiction about an exact limit became uncertain: 0.71 instead of 0.87.
 - “Around 50 euros” is shown as uncertain, as expected, but the model leaned to consistent with 0.71.
 
-A limit in a table therefore says in words whether it is included, for example “< 18 years (18 not included)”.
+### How to write a limit
 
-A third measurement compared three ways to write a limit on [32 examples](../../tests/fixtures/review-4.json), 13 of them new and mostly about the exact limit. The rule written before it put wrong sure answers first.
+Two more measurements compared three ways to write a limit in the table. The third used the 19 examples above and 13 new ones, the fourth 28 that the model had never seen. Each cell counts answers as expected, clear cases left uncertain, and wrong and sure answers.
 
-| Limit                            | As expected | Clear case left uncertain | Wrong and sure |
-| -------------------------------- | ----------: | ------------------------: | -------------: |
-| `< 18 years`                     |          27 |                         3 |              2 |
-| `< 18 years (18 not included)`   |          28 |                         3 |              1 |
-| `less than 18 years, but not 18` |          23 |                         9 |              0 |
+| Limit                            | Third, 32 examples | Fourth, 28 examples | Fourth, repeated |
+| -------------------------------- | -----------------: | ------------------: | ---------------: |
+| `< 18 years`                     |         27 / 3 / 2 |          25 / 2 / 1 |                  |
+| `< 18 years (18 not included)`   |         28 / 3 / 1 |          24 / 3 / 1 |       25 / 2 / 1 |
+| `less than 18 years, but not 18` |         23 / 9 / 0 |          21 / 5 / 2 |                  |
 
-- With the sign alone “18 and younger” was missed again, and so was another exact limit. Both other ways did not miss one for sure.
-- The wrong answer of the second way is “around 50 euros”, called consistent with exactly 0.80. A person should have decided.
-- By its rule the third way wins. It leaves three times as many clear cases to a person, which that rule hardly counted. So a fourth measurement with new examples decides, by a rule that has a price for both mistakes. MEASURE4
+By the rule of the third measurement the last way would have won. That rule hardly counted the clear cases it left to a person. We therefore wrote another rule, with a price for both mistakes, before the fourth measurement and after we had seen the third. By that rule the sign alone won, by a difference within the spread of a repeated call. **So BAAG keeps the sign alone.** The [examples and replies](../../tests/fixtures/review-4.json) of both are kept with limits written this way.
+
+### Known weaknesses
+
+Look at these places yourself. BAAG shows a wrong sure answer as “no remarks”, so nobody asks again.
+
+- **The exact limit.** “18 and younger” against “< 18” and “30 minutes and longer” against “> 30 min” were called consistent, the first in each call that wrote the limit as a sign. Exact examples at the limit find this in BAAG itself: they are calculated without a model.
+- **A vague word against an exact limit.** “If somebody waits for too long” was called consistent with “≥ 90 min” in all four calls, with 0.93 in the wording that BAAG uses. “Around 50 euros” got 0.71 and 0.76 with a sign, just below the limit for a sure answer.
 
 ## The questions before that
 
