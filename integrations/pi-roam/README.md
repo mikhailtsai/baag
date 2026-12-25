@@ -21,7 +21,7 @@ An executor gets the task on its standard input and answers on its standard outp
 
 ## Set up
 
-You need Node.js 24.10 or newer, Git 2.40 or newer and Pi Roam 1.11 or newer. Sign in to the executors once yourself, for example with `claude` and `codex login`.
+You need Node.js 24.10 or newer, Git 2.40 or newer and Pi Roam 1.11 or newer, which itself needs Node.js 26.15.1. Sign in to the executors once yourself, for example with `claude` and `codex login`.
 
 1. In Baag open **Connections → MCP agent** and create two connections with **Do the work**: `Roam` and `Tester`.
 2. Copy [`link.example.json`](link.example.json) to `~/.config/baag/link.json`. Enter the address of Baag, the folder of your product, the two tokens and your commands. Then `chmod 600 ~/.config/baag/link.json`.
