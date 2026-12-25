@@ -65,6 +65,7 @@ import { workspace as fetchWorkspace, api, when, words, type Workspace, type Me 
 import { Brand, Dialog, Tag, Empty, Row, Rows, roles, Message } from './ui.tsx'
 import { Inspection } from './inspection.tsx'
 import { semanticReview } from '../src/carry.ts'
+import { saved, unsaved } from './unsaved.ts'
 import { useRun, active as underWay, loaded } from './checks-run.ts'
 import { Changes, Report, ReleaseDialog } from './review.tsx'
 import { Missing, useMissing } from './missing.tsx'
@@ -231,6 +232,8 @@ function App() {
     linked: Incoming[]
     branch: Branch
   }>()
+  // Outlives new answers, which rebuild the view of the checks.
+  const [rationale, explain] = useState({ version: '', text: '' })
   const [linked, relink] = useState<Incoming[]>()
   // The list of gaps reopens after an edit that started there.
   const [resume, comeBack] = useState(false)
@@ -438,6 +441,7 @@ function App() {
   }
   async function load(pid: string) {
     const workspace = await fetchWorkspace('projects/' + pid)
+    saved()
     setWork(workspace)
     return workspace
   }
@@ -535,46 +539,84 @@ function App() {
   }, [notification])
   useEffect(() => {
     if (!work) return
-    function reload() {
-      if (!lock.current && !modal)
-        void load(p.id).catch((err) => {
-          if ([401, 403].includes(err.status)) location.assign('/')
-        })
-    }
-    window.addEventListener('focus', reload)
-    return () => window.removeEventListener('focus', reload)
-  }, [p.id, modal])
-  // The page shows the state before a run of checks until it ends. An open form keeps
-  // the version that it was opened with, so its answers come once it is closed.
-  const checking = useRun()
-  const answered = checking && !underWay(checking) && !checking.loaded && checking.project === work?.p.id
-  const free = !busy && (!modal || modal === 'checks')
-  useEffect(() => {
-    if (!answered || !free) return
     let left = false
-    fetchWorkspace('projects/' + checking.project).then(
-      (next) => {
-        if (left) return
-        const c = next.p.candidates.find((c) => c.id === checking.subject)
-        const b = next.p.branches.find((b) => b.id === checking.subject)
-        setWork(next)
-        loaded(
-          checking,
-          c
-            ? { revision: c.review, stale: !!c.stale }
-            : b && { revision: b.versions.length, stale: b.versions.length !== checking.revision },
-        )
-        if (!modal && checking.state === 'failed')
-          toast(msg('The checks have ended early. Open them to see why.'))
-      },
-      (e) => {
-        if (!left) setError((e as Error).message)
-      },
-    )
+    const free = () => !left && !lock.current && !unsaved()
+    async function reload() {
+      if (!free()) return
+      try {
+        const next = await fetchWorkspace('projects/' + p.id)
+        if (free()) setWork(next)
+      } catch (e: any) {
+        if ([401, 403].includes(e.status) && free()) location.assign('/')
+      }
+    }
+    if (modal) return
+    window.addEventListener('focus', reload)
     return () => {
       left = true
+      window.removeEventListener('focus', reload)
     }
-  }, [answered, free])
+  }, [p.id, modal])
+  // The page shows the state before a run of checks until it ends. Then it loads the
+  // answers, but never over text that is not saved, and tries again if that fails.
+  const checking = useRun()
+  const answered = checking && !underWay(checking) && !checking.loaded && checking.project === work?.p.id
+  const [delay, postpone] = useState<'text' | 'network'>()
+  const takeNow = useRef(() => {})
+  useEffect(() => {
+    if (!answered || busy || (modal && modal !== 'checks')) return
+    let left = false
+    let tries = 0
+    let timer: ReturnType<typeof setTimeout>
+    async function take(anyway = false) {
+      clearTimeout(timer)
+      const held = () => {
+        if (anyway || !unsaved()) return false
+        postpone('text')
+        timer = setTimeout(take, 500)
+        return true
+      }
+      if (held()) return
+      try {
+        const next = await fetchWorkspace('projects/' + checking!.project)
+        if (left || held()) return
+        const c = next.p.candidates.find((c) => c.id === checking!.subject)
+        const b = next.p.branches.find((b) => b.id === checking!.subject)
+        setWork(next)
+        loaded(
+          checking!,
+          c
+            ? { revision: c.review, stale: !!c.stale }
+            : b && { revision: b.versions.length, stale: b.versions.length !== checking!.revision },
+        )
+        if (!modal && checking!.state === 'failed')
+          toast(msg('The checks have ended early. Open them to see why.'))
+      } catch {
+        if (left) return
+        postpone('network')
+        timer = setTimeout(take, Math.min(30000, 1000 * 2 ** tries++))
+      }
+    }
+    takeNow.current = () => void take(true)
+    void take()
+    return () => {
+      left = true
+      clearTimeout(timer)
+      postpone(undefined)
+    }
+  }, [answered, busy, modal])
+  const delayed = delay && (
+    <>
+      <span>
+        {delay === 'text'
+          ? msg('The answers of the checks are ready. This page has text that is not saved, so it waits.')
+          : msg('The answers of the checks are saved, but the page could not load them. It tries again.')}
+      </span>
+      <button className="btn" onClick={() => takeNow.current()}>
+        {delay === 'text' ? msg('Show the answers, the text may be lost') : msg('Load now')}
+      </button>
+    </>
+  )
   // Refresh counters at the UTC boundary without replacing an open draft.
   useEffect(() => {
     const reset = Object.values(work?.quotas ?? {}).find((q) => q?.reset)?.reset
@@ -1295,6 +1337,7 @@ function App() {
                         <input
                           placeholder={msg('Find item')}
                           aria-label={msg('Find item')}
+                          data-view
                           value={filter}
                           onChange={(e) => search(e.target.value)}
                           onKeyDown={(e) => {
@@ -1794,6 +1837,11 @@ function App() {
         </aside>
         <main className="main">{appPage}</main>
       </div>
+      {delayed && modal !== 'checks' && (
+        <div className="toast wrap" role="status">
+          {delayed}
+        </div>
+      )}
       {notification && (
         <div className="toast" role="status">
           <CheckCircle2 />
@@ -2053,6 +2101,15 @@ function App() {
             <Inspection
               work={work}
               user={me.user!.id}
+              waiting={
+                delayed && (
+                  <div className="notice stack" role="status">
+                    {delayed}
+                  </div>
+                )
+              }
+              reason={rationale.version === locationKey ? rationale.text : ''}
+              write={(text) => explain({ version: locationKey, text })}
               c={candidate}
               b={branch}
               reload={() => load(p.id)}

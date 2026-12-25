@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import { once } from 'node:events'
-import { request } from 'node:http'
+import { EventEmitter, once } from 'node:events'
+import { createServer, request } from 'node:http'
 import { connect, type Socket } from 'node:net'
 import test, { type TestContext } from 'node:test'
 import { setFlagsFromString } from 'node:v8'
@@ -39,7 +39,11 @@ function fill(store: Store, keys: Keys, more: object[] = []) {
   return p
 }
 const until = async (holds: () => unknown) => {
-  while (!(await holds())) await new Promise((done) => setTimeout(done, 5))
+  const end = Date.now() + 60000
+  while (!(await holds())) {
+    assert.ok(Date.now() < end, 'It never came to: ' + holds)
+    await new Promise((done) => setTimeout(done, 5))
+  }
 }
 // A studio whose line stands still until the test lets it go on. So nothing here
 // depends on how fast the machine is.
@@ -199,6 +203,27 @@ test('large requests do not pile up in memory', async (t) => {
       { 200: 1, 429: 0 },
     ],
   )
+})
+
+test('a request that is refused takes no room from one that fits', async () => {
+  const line = turns()
+  const enter = (connection: string) => {
+    const socket = Object.assign(new EventEmitter(), { destroyed: false })
+    const res = Object.assign(new EventEmitter(), { destroyed: false, req: { socket } })
+    return { res, ...line.enter({ person: 'p', connection }, res as never) }
+  }
+  const mb = 2 ** 20
+  const [first, second] = [enter('c'), enter('c')]
+  // Both arrive in turns, and only one of them has room.
+  first.count(1.5 * mb)
+  second.count(1.5 * mb)
+  first.count(mb)
+  assert.throws(() => second.count(mb), /Too many requests/)
+  first.count(mb)
+  assert.equal(line.held.get('person p')!.bytes, 3.5 * mb)
+  second.res.emit('close')
+  first.res.emit('close')
+  assert.equal(line.held.size, 0)
 })
 
 test('a request that never arrives holds up nobody and ends', async (t) => {
@@ -598,19 +623,35 @@ test(
     const { origin, held, send } = await standing(t, { one: {} })
     const body = gzipSync(JSON.stringify({ a: ' '.repeat(2900000) }))
     const about =
-      `GET /api/events HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer one\r\n` +
+      ` /api/events HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer one\r\n` +
       `Content-Type: application/json\r\nContent-Encoding: gzip\r\nContent-Length: ${body.length}\r\n\r\n`
     for (let i = 0; i < 60; i++) {
       const s = connect(Number(new URL(origin).port), '127.0.0.1')
       s.on('error', () => {})
       await once(s, 'connect')
-      s.write(about.replace('localhost', new URL(origin).host))
+      s.write((i % 2 ? 'GET' : 'HEAD') + about.replace('localhost', new URL(origin).host))
       s.write(body)
       await new Promise((done) => setTimeout(done, i % 5))
       s.resetAndDestroy()
     }
     assert.equal(await send('one'), 200)
     await until(() => !held.size)
+    // The key is looked at first, and what cannot be unpacked is not touched.
+    for (const method of ['GET', 'HEAD']) {
+      const r = request(origin + '/api/events', {
+        method,
+        headers: {
+          Authorization: 'Bearer nobody',
+          'Content-Type': 'application/json',
+          'Content-Encoding': 'gzip',
+          'Content-Length': 5,
+        },
+      })
+      r.end('hello')
+      const [res] = await once(r, 'response')
+      res.resume()
+      assert.equal(res.statusCode, 401, method)
+    }
   },
 )
 
@@ -637,8 +678,11 @@ test('an agent hears that a change is saved, also if the answer would be too lar
     ),
   )
   apply(p, action.parse({ op: 'save', branch: ref(branch), items, note: 'n' }), owner)
+  apply(p, action.parse({ op: 'branch', name: 'Other', base: 1 }), owner)
+  const other = p.branches.at(-1)!
+  apply(p, action.parse({ op: 'save', branch: ref(other), items, note: 'n' }), owner)
   store.save(p)
-  const ask = async (tool: string, args: object) => {
+  const ask = async (tool: string, args: object, id: unknown = 1) => {
     const r = await fetch(origin + '/mcp', {
       method: 'POST',
       headers: {
@@ -646,10 +690,12 @@ test('an agent hears that a change is saved, also if the answer would be too lar
         'Content-Type': 'application/json',
         Accept: 'application/json, text/event-stream',
       },
-      body: call(tool, args),
+      body: JSON.stringify({ ...JSON.parse(call(tool, args)), id }),
     })
-    const { result } = await r.json()
-    return { failed: !!result.isError, text: result.content[0].text as string }
+    const whole = await r.text()
+    const { result } = JSON.parse(whole)
+    const text: string = result.content[0].text
+    return { failed: !!result.isError, text, bytes: whole.length }
   }
   const change = {
     op: 'save',
@@ -661,15 +707,27 @@ test('an agent hears that a change is saved, also if the answer would be too lar
   const tried = await ask('try_change', { change })
   assert.ok(tried.failed)
   assert.match(tried.text, /too large/)
-  for (let i = 0; i < 2; i++) {
+  const about = async () => {
     const { failed, text } = await ask('prepare', { intent: 'gone', change })
     assert.ok(!failed, text.slice(0, 300))
-    const { saved, head } = JSON.parse(text)
-    assert.deepEqual([saved, head], [true, { id: branch.id, rev: 3 }])
+    return JSON.parse(text)
   }
-  const { versions } = store.read(p.id).branches.at(-1)!
+  const head = { id: branch.id, rev: 3 }
+  const first = await about()
+  assert.deepEqual([first.saved, first.head, first.latest], [true, head, undefined])
+  const { versions } = store.read(p.id).branches.at(-2)!
   assert.equal(versions.length, 3)
   assert.ok(versions[2].graph.length < 100)
+  // The branch goes on, and the repeated request says so.
+  const next = { op: 'patch', branch: head, item: 'hub', fields: { title: 'New' }, note: 'n' }
+  assert.ok(!(await ask('prepare', { intent: 'next', change: next })).failed)
+  const again = await about()
+  assert.deepEqual([again.head, again.latest], [head, { id: branch.id, rev: 4 }])
+  // A client may choose a long id. It makes the answer larger, and no mistake of it.
+  const part = { ...change, branch: { id: other.id, rev: 2 }, remove: times(80000, name) }
+  const long = await ask('prepare', { intent: 'part', change: part }, 'x'.repeat(2_000_000))
+  assert.ok(long.bytes > 8 * 2 ** 20 + 1024, `${long.bytes} bytes: ${long.text.slice(0, 200)}`)
+  assert.ok(!long.failed && !JSON.parse(long.text).saved)
 })
 
 test('a message about thousands of mistakes stays short', async (t) => {
@@ -692,4 +750,24 @@ test('a message about thousands of mistakes stays short', async (t) => {
   const { id, result } = await r.json()
   assert.deepEqual([id, result.isError], [1, true])
   assert.match(result.content[0].text, /too many mistakes/)
+})
+
+test('whoever has left before the line gets no place in it', async (t) => {
+  const line = turns()
+  let entered: Promise<unknown> | undefined
+  const server = createServer((req, res) => {
+    entered = once(req.socket, 'close').then(() =>
+      assert.throws(
+        () => line.enter({ person: 'p', connection: 'c' }, res as Parameters<typeof line.enter>[1]),
+        /connection is closed/,
+      ),
+    )
+    req.socket.destroy()
+  })
+  t.after(() => server.close())
+  await once(server.listen(0, '127.0.0.1'), 'listening')
+  const { port } = server.address() as { port: number }
+  await assert.rejects(fetch('http://127.0.0.1:' + port))
+  await entered
+  assert.equal(line.held.size, 0)
 })

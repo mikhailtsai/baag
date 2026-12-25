@@ -48,8 +48,11 @@ export type Workspace = {
 }
 export class ApiError extends Error {
   status: number
-  constructor(msg: string, status: number) {
+  // The server had called an outside service before it failed.
+  sent: boolean
+  constructor(msg: string, status: number, sent = false) {
     super(msg)
+    this.sent = sent
     this.status = status
   }
 }
@@ -65,6 +68,7 @@ export async function api<T = any>(url: string, data?: unknown): Promise<T> {
     throw new ApiError(
       value?.error ? systemText(value.error) : msg('Could not load the result. Refresh and try again.'),
       r.status,
+      !!value?.sent,
     )
   return value
 }

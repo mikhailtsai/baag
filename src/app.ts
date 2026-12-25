@@ -118,10 +118,10 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     res.json(importHistory(store, requireUser(req).id, req.body))
   })
   // Agents send theirs to /mcp, where the key is checked before anything is read. A GET
-  // has nothing to say there, so nothing of it is read or unpacked.
+  // or HEAD has nothing to say there, so nothing of it is read or unpacked.
   const small = express.json({ limit: maxRequestBytes })
   app.use((req, res, next) =>
-    req.path === '/mcp' || req.method === 'GET' ? next() : small(req, res, next),
+    req.path === '/mcp' || ['GET', 'HEAD'].includes(req.method) ? next() : small(req, res, next),
   )
   const deviceCookie = cookie + '_device'
   function cookieValue(req: Request, name: string) {
@@ -924,7 +924,8 @@ export function createApp(store: Store, origin: string, localPassword = false, l
   )
   app.use((err: unknown, _: Request, res: Response, _next: NextFunction) => {
     if (res.headersSent) return res.end()
-    if (err instanceof Problem) return res.status(err.status).json({ error: err.message })
+    if (err instanceof Problem)
+      return res.status(err.status).json({ error: err.message, ...(err.sent && { sent: true }) })
     if (err instanceof z.ZodError)
       return res.status(400).json({
         error: err.issues

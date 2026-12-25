@@ -31,6 +31,8 @@ export type Run = {
   questions: number
   checked: number
   error?: string
+  // The server refused the call that failed before anything went out.
+  unsent?: boolean
 }
 
 export async function fingerprint(value: unknown) {
@@ -94,7 +96,8 @@ export async function start(subject: Subject, packets: Packet[]) {
       round = next.round
     } catch (e) {
       const refused = e instanceof ApiError && e.status === 409
-      return set({ ...current!, state: 'failed', refused, error: (e as Error).message })
+      const unsent = e instanceof ApiError && e.status < 500 && !e.sent
+      return set({ ...current!, state: 'failed', refused, unsent, error: (e as Error).message })
     }
     set({ ...current!, revision, saved: current!.saved + 1, checked: current!.checked + count(packet) })
   }

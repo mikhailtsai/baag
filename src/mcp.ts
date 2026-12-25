@@ -150,7 +150,7 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
     store.used(token)
     let text = JSON.stringify(value)
     // It is sent as text inside of JSON, which makes it larger once more.
-    if (Buffer.byteLength(JSON.stringify(text)) > maxAnswerBytes) {
+    if (text.length > maxAnswerBytes || Buffer.byteLength(JSON.stringify(text)) > maxAnswerBytes) {
       ensure(saved, tooLarge, 413)
       text = JSON.stringify({
         saved: true,
@@ -881,27 +881,29 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
         }
         const made = branch && { id: branch.id, rev: revision() }
         const url = link(project, candidate ? 'candidate' : 'branch', result.id)
+        // Only after a repeated request: the candidate or the branch went on since.
+        const latest = candidate
+          ? seen.latest
+          : branch!.versions.length > made!.rev
+            ? ref(branch!)
+            : undefined
         const answer = {
           id: result.id,
           ...(items ? { items } : {}),
           url,
-          ...(current
-            ? {
-                // As it was then.
-                ...seen.report,
-                // Only after a repeated request: the candidate went on since.
-                ...(seen.latest && { latest: seen.latest }),
-              }
-            : {
-                head: made,
-                // Only after a repeated request: the branch went on since.
-                ...(branch!.versions.length > made!.rev ? { latest: ref(branch!) } : {}),
-              }),
+          // As it was then.
+          ...(current ? seen.report : { head: made }),
+          ...(latest && { latest }),
           // The author learns that somebody is reading an earlier revision.
           ...(edit && made && made.rev > edit.branch.rev && unread(p, edit.branch)),
           ...(before && after ? { remarks: feedback(before, after) } : {}),
         }
-        return reply(answer, { id: result.id, url, ...(made && { head: made }) })
+        return reply(answer, {
+          id: result.id,
+          url,
+          ...(made && { head: made }),
+          ...(latest && { latest }),
+        })
       },
     )
   }
@@ -920,9 +922,9 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
     { parsedBody: body },
   )
   let whole = Buffer.from(await answer.arrayBuffer())
-  // Only a message about thousands of mistakes in a request gets here so large. Nothing
-  // of such a request was done.
-  if (whole.length > maxAnswerBytes + 1024) {
+  // A message about thousands of mistakes in a request. Nothing of such a request was
+  // done. Any other answer is only so large because of a long id, and it stays.
+  if (whole.length > maxAnswerBytes + 1024 && JSON.parse(whole.toString()).result?.isError) {
     const { id = null } = body as { id?: unknown }
     const content = [{ type: 'text', text: 'The request has too many mistakes to name them all.' }]
     whole = Buffer.from(JSON.stringify({ jsonrpc: '2.0', id, result: { isError: true, content } }))
