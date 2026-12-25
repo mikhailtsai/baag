@@ -1,4 +1,5 @@
 import { boundaries } from './conditions.ts'
+import { linkFix } from './fixes.ts'
 import { groupItems, targetsOf, type Graph, type Issue, type Item } from './graph.ts'
 
 // Exact rules only. A gap points at something an author can see and fix. It
@@ -44,6 +45,7 @@ const stepsOf = (process: Item, { index }: Context) =>
   })
 const targets = (step: Item) => step.links.filter((l) => l.type === 'next').map((l) => l.to)
 
+const serving = new Set<string | undefined>(['process', 'constraint'])
 // Defects that make the description unusable. They always block a release.
 export function structure(g: Graph): Issue[] {
   const context = connect(g)
@@ -62,6 +64,14 @@ export function structure(g: Graph): Issue[] {
         message: 'Unfinished text «' + mark.replace(/^[^\p{L}?]+/u, '') + '»',
         fix: text,
       })
+  }
+  for (const goal of g) {
+    // Related only explains and never replaces a required link. Releases from
+    // before this check may have such a goal, so it is not a part of consistent.
+    const serves =
+      goal.kind === 'goal' ? goal.links.filter((l) => serving.has(context.index.get(l.to)?.kind)) : []
+    if (serves.length && serves.every((l) => l.type === 'ref'))
+      issues.push({ id: goal.id, message: 'Link the goal to a process or constraint', fix: linkFix.uses })
   }
   for (const step of g) {
     const to = step.kind === 'step' && !step.later ? targets(step) : []
@@ -101,6 +111,8 @@ const minute = /^(min|mins|minutes?|мин|минут[аы]?)$/iu
 const hour = /^(h|hrs?|hours?|ч|час(а|ов)?)$/iu
 const day = /^(d|days?|дн|день|дня|дней|сут(ки|ок)?)$/iu
 const second = /^(s|secs?|seconds?|сек|секунд[аы]?)$/iu
+// Without the noise of binary fractions, so 0.07 hours are 252 seconds.
+const inSeconds = (value: number, scale: number) => Math.round(value * scale * 1000) / 1000
 function seconds(unit: string) {
   const word = unit.trim().split(/\s+/u)[0]
   return second.test(word)
@@ -118,7 +130,7 @@ function namedTimes(text: string) {
   const plain = text.replace(/^\|.*$/gm, '')
   return [...plain.matchAll(/(\d+(?:[.,]\d+)?)[ \u00a0-]?(\p{L}+)/gu)].flatMap(([label, n, unit]) => {
     const scale = seconds(unit)
-    return scale ? [{ label, value: Number(n.replace(',', '.')) * scale }] : []
+    return scale ? [{ label, value: inSeconds(Number(n.replace(',', '.')), scale) }] : []
   })
 }
 
@@ -129,7 +141,7 @@ function edgesOf(rule?: Item) {
   const edges: number[] = []
   const add = (unit: string, values: number[]) => {
     const scale = seconds(unit)
-    if (scale) edges.push(...values.map((v) => v * scale))
+    if (scale) edges.push(...values.map((v) => inSeconds(v, scale)))
   }
   const { table, conditions } = rule
   if (table)
@@ -211,7 +223,7 @@ export function gaps(g: Graph): Gap[] {
         add('boundary', n, undefined, missed.map((e) => (e.value + ' ' + e.unit).trim()).join(', '))
       const known = [...edges.values()].filter((e) => seconds(e.unit))
       if (known.length) {
-        const stated = new Set(known.map((e) => e.value * seconds(e.unit)))
+        const stated = new Set(known.map((e) => inSeconds(e.value, seconds(e.unit))))
         // A number may come from a rule that this one links to or names in its text.
         for (const id of [
           ...n.links.map((l) => l.to),

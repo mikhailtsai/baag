@@ -21,7 +21,7 @@ const every = [
   need('Link in the text to missing item ', 'A text link #item=ID names an existing item.'),
   need(
     'Unfinished text «',
-    'No TODO, TBD, ??? or “to be decided” in a title, a text or a choice. Ask with the question operation instead.',
+    'No unfinished text in a title, a text or a choice: TODO, TBD, FIXME, XXX, ???, “to be decided”, “to be defined”, “to be confirmed”, “ask”, “check with” or “clarify with” “the customer” or “the client”, «уточнить у заказчика», «уточнить у клиента», «уточнить у владельца», «будет уточнено», «нужно уточнить», «надо уточнить». Ask with the question operation instead.',
   ),
 ]
 const table = [
@@ -72,7 +72,7 @@ const blocking: Partial<Record<Kind, Need[]>> = {
   goal: [
     need(
       'Link the goal to a process or constraint',
-      'Any link from the goal to a process or constraint.',
+      'A link from the goal to a process or constraint, usually uses. ref only explains and does not count.',
     ),
   ],
   process: [

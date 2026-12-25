@@ -17,10 +17,12 @@ import {
   snapshot,
   releaseGraph,
   find,
+  candidateReport,
   stateOf,
   blocked,
   fresh,
   laterWork,
+  issuesOf,
   type Project,
 } from './workflow.ts'
 import { automationStatus } from './delivery/automation.ts'
@@ -35,7 +37,7 @@ import { feedback } from './feedback.ts'
 import { productState, productStates, productTotals, touching } from './product.ts'
 import { requirements } from './requirements.ts'
 import { buildable, maxChecks, maxProjectBytes } from './limits.ts'
-import { id, ensure, kinds, validate, type Graph } from './graph.ts'
+import { id, ensure, equal, kinds, validate, type Graph } from './graph.ts'
 
 // Candidates that wait for the owner and lack edits of this branch.
 function waiting(p: Project, branch: { id: string; rev: number }) {
@@ -192,7 +194,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
           name: c.name,
           base: c.base,
           status: stateOf(c, p),
-          issues: c.issues.length,
+          issues: issuesOf(c, p).length,
           url: link(p.id, 'candidate', c.id),
         })),
       })
@@ -461,7 +463,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
       const base = c?.base ?? revisions[0].v.base
       const graph = c?.graph ?? revisions[0].v.graph
       const questions = revisions.flatMap(({ v, id }) => v.questions.map((q) => ({ ...q, branch: id })))
-      const issues = c?.issues ?? [
+      const issues = (c && issuesOf(c, p)) ?? [
         ...validate(graph),
         ...questions.filter((q) => !q.answer).map((q) => ({ id: q.item, message: q.body })),
       ]
@@ -576,7 +578,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
     'product',
     {
       description:
-        'How the running product compares with the specification, as agents and people stated it with observe in prepare. BAAG does not read the product. differs: the product behaves in another way. changed: the item was edited after the comparison. Without state you get differs and changed. To find what a change of the product made doubtful, take a version from versions, list the files changed since then and pass both as since and files. By default reads the current release, or the initial draft before the first one. planned items are not in the product yet. If there is a next, pass it for the following page, with the same files.',
+        'How the running product compares with the specification, as agents and people stated it with observe in prepare. BAAG does not read the product. differs: the product behaves in another way. changed: the item was edited after the comparison. Without state you get differs and changed. To find what a change of the product made doubtful, take a version from versions, list the files changed since then and pass both as since and files. Without release or branch it reads the current release. Before the first release pass the branch. planned items are not in the product yet. If there is a next, pass it for the following page, with the same files.',
       inputSchema: z.strictObject({
         release: z.number().int().positive().optional(),
         branch: id.optional(),
@@ -594,15 +596,11 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
       ensure(!(release && branch) && (!revision || branch), 'Choose one version')
       ensure(!since === !files && !(since && state), 'Pass since together with files and without state')
       const p = store.read(access().project)
-      const open = p.branches.filter((b) => b.state === 'open')
-      const draft = branch
-        ? find(p.branches, branch)
-        : !release && !p.releases.length && open.length === 1
-          ? open[0]
-          : undefined
-      ensure(draft || release || p.releases.length, 'No releases yet. Pass a branch.')
-      const at = draft
-        ? { branch: draft.id, revision: revision ?? draft.versions.length }
+      // As in read_spec, a draft is read only if the caller names it.
+      if (!branch && !release && !p.releases.length)
+        return reply({ release: null, message: 'No releases yet. Pass a branch to compare its draft.' })
+      const at = branch
+        ? { branch, revision: revision ?? find(p.branches, branch).versions.length }
         : { release: release ?? p.releases.length }
       const graph = snapshot(p, at)
       const states = productStates(p, graph)
@@ -641,8 +639,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
         }),
         // Compared with another version, so these files say nothing about them.
         ...(since && {
-          otherVersions: [...states.values()].filter((s) => s.version !== since && s.state !== 'changed')
-            .length,
+          otherVersions: [...states.values()].filter((s) => s.version !== since).length,
         }),
         guidance: since
           ? 'Compare these items with the product again and record the result with observe. Pass files again with next. Listed are items whose description changed after their comparison, and items compared with since that name a place among files or no place. Items compared with since that are not listed name only places outside of files. Nothing is said about otherVersions, ask for each of versions with its own files, or about items that were never compared.'
@@ -738,12 +735,12 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
           url: link(project, candidate ? 'candidate' : 'branch', result.id),
           ...(current
             ? {
-                status: stateOf(current, p),
-                candidateNumber: current.num,
-                targetRelease: current.published ?? current.base + 1,
-                semanticBlocked: blocked(p, current),
-                issues: current.issues.length,
-                review: current.review,
+                // As it was then. A receipt of an earlier version has no report.
+                ...(result.report ?? candidateReport(p, current)),
+                // Only after a repeated request: the candidate went on since.
+                ...(result.report && !equal(result.report, candidateReport(p, current))
+                  ? { latest: candidateReport(p, current) }
+                  : {}),
               }
             : {
                 head: made,

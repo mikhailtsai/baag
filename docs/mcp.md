@@ -42,7 +42,7 @@ bearer_token_env_var = "BAAG_MCP_TOKEN"
 | `prepare` | Changes a branch, asks a question, builds or rechecks a candidate. Needs the right to prepare |
 | `delivery` | The plan, the runners and the version the project reports. Read only |
 | `requirements` | What blocks a release and what is advised for each kind of item, and which links it can have. Read it before the first save |
-| `product` | Where the product works differently, what was never compared, and what to compare again after its code changed |
+| `product` | Where the product works differently, what was never compared, and what to compare again after its code changed. Reads the current release, or the branch you name |
 | `compare_local` | Compares two items with a local model, if the owner allowed it |
 
 ## Change one field
@@ -82,7 +82,7 @@ bearer_token_env_var = "BAAG_MCP_TOKEN"
 }
 ```
 
-The answer to `save` and `patch` lists the IDs in `items` as `created`, `changed` and `removed`. Its `remarks` hold what this change added to the list of missing things, also on items it did not touch, and the owner’s questions that it opened again. The first 50 are in `new.items` with their fix. `new.more` lists the others by message with the IDs of their items. A repeated request gets the answer about the revision it made: `head` names it, and `latest` appears if the branch went on.
+The answer to `save` and `patch` lists the IDs in `items` as `created`, `changed` and `removed`. Its `remarks` hold what this change added to the list of missing things, also on items it did not touch, and the owner’s questions that it opened again. The first 50 are in `new.items`, with a `fix` if one exact step solves the remark. `new.more` lists the others by message with the IDs of their items. A repeated request gets the answer about the revision it made: `head` names it, and `latest` appears if the branch went on.
 
 To see the answer before saving, send the same `change` to `try_change`, without an `intent`. It refuses what `prepare` would refuse and stores nothing.
 

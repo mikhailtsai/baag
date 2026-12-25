@@ -59,25 +59,49 @@ function queue() {
     },
   }
 }
+// The transitions of steps that several processes share, read once. Every step
+// and target has a number, because comparing numbers is much faster than text.
+export function transitionsOf() {
+  const numbers = new Map<string, number>()
+  const place: number[] = []
+  const number = (id: string) => {
+    let known = numbers.get(id)
+    if (known === undefined) {
+      numbers.set(id, (known = numbers.size))
+      place.push(-1)
+    }
+    return known
+  }
+  const links = new Map<Item, { to: number[]; order?: Map<number, number> }>()
+  // For each of these steps the places of the steps that follow, as they are linked.
+  return (steps: Graph) => {
+    const own = steps.map((s) => number(s.id))
+    const read = steps.map((s) => {
+      let known = links.get(s)
+      if (!known) links.set(s, (known = { to: [...new Set(targetsOf(s, 'next').map(number))] }))
+      return known
+    })
+    for (const [i, n] of own.entries()) place[n] = i
+    const next = read.map((known, i) => {
+      // One step can lead to thousands of others and belong to thousands of small
+      // processes. Then its few neighbors are looked up instead of all its links.
+      let near = known.to
+      if (near.length > 32 * own.length) {
+        const order = (known.order ??= new Map(near.map((n, at) => [n, at])))
+        near = own.filter((n) => order.has(n)).sort((a, b) => order.get(a)! - order.get(b)!)
+      }
+      const found: number[] = []
+      for (const n of near) if (place[n] >= 0 && place[n] !== i) found.push(place[n])
+      return found
+    })
+    for (const n of own) place[n] = -1
+    return next
+  }
+}
 // Steps as they happen. The order of the links only decides between branches
 // and where a loop starts.
-export function inOrder(steps: Graph, transitions = new Map<Item, Map<string, number>>()) {
-  const place = new Map(steps.map((s, i) => [s.id, i]))
-  // A step can lead to thousands of others and belong to many processes. Its
-  // links are read once, and then the shorter of the two lists is searched.
-  const next = steps.map((s, i) => {
-    let links = transitions.get(s)
-    if (!links) {
-      links = new Map([...new Set(targetsOf(s, 'next'))].map((id, n) => [id, n]))
-      transitions.set(s, links)
-    }
-    const known = links
-    const own =
-      known.size <= steps.length
-        ? [...known.keys()].filter((id) => place.has(id))
-        : [...place.keys()].filter((id) => known.has(id)).sort((a, b) => known.get(a)! - known.get(b)!)
-    return own.map((id) => place.get(id)!).filter((to) => to !== i)
-  })
+export function inOrder(steps: Graph, transitions = transitionsOf()) {
+  const next = transitions(steps)
   // Backwards, the steps that are done last start with one that nothing outside
   // of its own loop leads to. From there a loop is entered where people enter it.
   const starts = walk([...next.keys()], next).reverse()
@@ -140,7 +164,7 @@ export function areaOutline(graph: Graph, members: Graph) {
     stepViews.set(step, made)
     return made
   }
-  const transitions: Parameters<typeof inOrder>[1] = new Map()
+  const transitions = transitionsOf()
   const processes = members
     .filter((n) => n.kind === 'process')
     .map((process): ProcessView => {

@@ -32,6 +32,7 @@ import {
   releaseGraph,
   blocked,
   laterWork,
+  issuesOf,
 } from '../src/workflow.ts'
 import { api, when, words, type Me } from './api.ts'
 import { Dialog, Message, Rows, Tag } from './ui.tsx'
@@ -529,6 +530,7 @@ export function Report({
   const { coverage, changes, immediate, affected } = report
   const unchecked = coverage.examples - coverage.formal
   const target = 'R' + (c.published ?? c.base + 1)
+  const issues = issuesOf(c, preview ? undefined : p)
   const active = !preview && !c.published && !c.stale && !c.rejection
   const later = useMemo(() => (c.published ? [] : laterWork(p, c)), [p, c])
   // A released branch went on if one of its later versions has the new base.
@@ -654,12 +656,12 @@ export function Report({
       {!preview && (active || c.rounds?.length || c.signoff) ? (
         <InspectionNotice p={p} c={c} open={onChecks} />
       ) : null}
-      {c.issues.length > 0 && (
+      {issues.length > 0 && (
         <section className="panel stack">
           <h3>
-            {msg('Blocks a release')} · {c.issues.length}
+            {msg('Blocks a release')} · {issues.length}
           </h3>
-          {c.issues.map((e, i) => {
+          {issues.map((e, i) => {
             const n = c.graph.find((x) => x.id === e.id)
             return (
               <button key={i} type="button" className="issue" onClick={() => n && open(n.id)}>
@@ -740,13 +742,9 @@ export function Report({
           <section className="factBox checksBox">
             <h3>{msg('What BAAG checked')}</h3>
             <div>
-              {c.issues.length ? (
-                <AlertTriangle className="orange" />
-              ) : (
-                <CheckCircle2 className="green" />
-              )}
+              {issues.length ? <AlertTriangle className="orange" /> : <CheckCircle2 className="green" />}
               <p>
-                {c.issues.length
+                {issues.length
                   ? msg('Unresolved issues block release.')
                   : msg('Structure and formal checks found no errors.')}
               </p>
@@ -942,7 +940,7 @@ export function Report({
         <section id="owner-decision" tabIndex={-1} className="ownerAction">
           <h2>{msg('Your decision')}</h2>
           <p>
-            {c.issues.length ? (
+            {issues.length ? (
               msg('Resolve outstanding issues first.')
             ) : needsReview ? (
               msg('Semantic review needed')
@@ -962,7 +960,7 @@ export function Report({
               <Undo2 />
               {msg('Return with feedback')}{' '}
             </button>
-            <button className="btn primary" onClick={publish} disabled={!!c.issues.length || needsReview}>
+            <button className="btn primary" onClick={publish} disabled={!!issues.length || needsReview}>
               <ShieldCheck />
               {msg('Approve release')}{' '}
             </button>

@@ -46,7 +46,16 @@ import { stableJson } from '../src/stable.ts'
 import { artifactSchema, type Artifact } from '../src/artifact.ts'
 import { systemText } from './locales/system.ts'
 import { labels, relations, versionLabel } from './terms.ts'
-import { initialize, apply, releaseGraph, head, ref, type Branch, type Action } from '../src/workflow.ts'
+import {
+  initialize,
+  apply,
+  issuesOf,
+  releaseGraph,
+  head,
+  ref,
+  type Branch,
+  type Action,
+} from '../src/workflow.ts'
 import { candidateState as stateOf } from './terms.ts'
 import { studio, studioName } from '../src/studio.ts'
 import { workspace as fetchWorkspace, api, when, words, type Workspace, type Me } from './api.ts'
@@ -243,7 +252,7 @@ function App() {
   const reported = new Set(todos.map((t) => t.message))
   const questions = [
     ...(revision?.questions ?? []).filter((q) => !q.answer),
-    ...(candidate?.issues ?? [])
+    ...(candidate ? issuesOf(candidate, p) : [])
       .filter((i) => !reported.has(i.message))
       .map((i, n) => ({ id: String(n), item: i.id ?? '', body: systemText(i.message) })),
   ]
