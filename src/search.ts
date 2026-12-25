@@ -52,8 +52,11 @@ export function near(g: Graph, q: string, kind: Kind | '') {
       const title = normalize(n.title + ' ' + n.id)
       const text = normalize(content(n).join(' '))
       const named = stems.filter((s) => title.includes(s)).length
-      const found = stems.filter((s) => title.includes(s) || text.includes(s)).length
-      return found * 2 >= stems.length ? [{ n, score: found + named / (stems.length + 1) }] : []
+      const inside = stems.filter((s) => title.includes(s) || text.includes(s))
+      // The name of a kind alone says too little.
+      const names = normalize([labels[n.kind], russian[n.kind], n.kind].join(' '))
+      const found = inside.length && stems.filter((s) => inside.includes(s) || names.includes(s)).length
+      return found && found * 2 >= stems.length ? [{ n, score: found + named / (stems.length + 1) }] : []
     })
     .sort((a, b) => b.score - a.score)
     .map((r) => r.n)

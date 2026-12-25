@@ -994,6 +994,8 @@ export default {
   'Question for the owner': 'Вопрос владельцу',
   'What needs clarification?': 'Что нужно уточнить?',
   'Release is blocked until the owner answers.': 'До ответа владельца выпуск будет заблокирован.',
+  'The item is planned, so the question waits and does not block a release.':
+    'Элемент запланирован, поэтому вопрос подождёт и не задержит выпуск.',
   'Owner’s answer': 'Ответ владельца',
   Decision: 'Решение',
   'Save decision': 'Сохранить решение',
@@ -1438,6 +1440,11 @@ export default {
   'Create branch and request change': 'Создать ветку с замечанием',
   'Send question': 'Отправить вопрос',
   'Add blocking question': 'Добавить блокирующий вопрос',
+  'Add question': 'Добавить вопрос',
+  'Adds a question to the draft. The item is planned, so it waits and does not block a release.':
+    'В черновике появится вопрос. Элемент запланирован, поэтому вопрос подождёт и не задержит выпуск.',
+  'Creates a branch from this release with the question. The item is planned, so it waits and does not block a release.':
+    'Появится новая ветка от релиза с этим вопросом. Элемент запланирован, поэтому вопрос подождёт и не задержит выпуск.',
   'Save reply': 'Сохранить ответ',
   'Team reply': 'Ответ команды',
   'Questions and change requests are available to the project owner in the current version.':

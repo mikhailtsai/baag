@@ -1,6 +1,6 @@
 import { marked } from 'marked'
 import { z } from 'zod'
-import { answers, describeRow, describeValues, findFault } from './conditions.ts'
+import { answers, describeRow, describeValues, deciding, findFault } from './conditions.ts'
 import { checks, structure } from './gaps.ts'
 import { linkFix, bandValue, rowValues, type Fix } from './fixes.ts'
 
@@ -690,8 +690,14 @@ export function consistent(g: Graph): Issue[] {
             undefined,
             { do: 'edit', field: 'table' },
           )
-        for (const row of fault?.kind === 'never' ? [] : rows)
-          if (!factual.get(n.id)?.some((e) => answers(n.conditions!, e.facts!.values).includes(row)))
+        // The rows that the examples stand on, so each example is answered once.
+        const covered = new Set(
+          factual.get(n.id)?.flatMap((e) => answers(n.conditions!, e.facts!.values)),
+        )
+        for (const row of rows) {
+          // No example can stand on a row that never decides.
+          if (fault?.kind === 'never' && !deciding(n.conditions, row)) continue
+          if (!covered.has(row))
             issue(
               'Missing example for the table row «' +
                 row.result +
@@ -700,6 +706,7 @@ export function consistent(g: Graph): Issue[] {
               undefined,
               { do: 'value', rule: n.id, values: rowValues(n.conditions, row) },
             )
+        }
       }
     }
     if (n.facts) {

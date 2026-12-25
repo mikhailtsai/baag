@@ -4,9 +4,12 @@ import { languageSchema } from './languages.ts'
 import { presentationSchema, checkSources } from './presentation.ts'
 
 // A question made from a change request joins the marked text and the comment.
-const question = z
-  .object({ item: id, body: z.string().trim().min(1).max(1600), answer: z.string().max(4000).optional() })
-  .strict()
+const asked = { item: id, body: z.string().trim().min(1).max(1600) }
+// One question can be in several drafts and in the release they were made from.
+// Then all its copies have the same number. Without it the same text is no proof.
+const shared = z.number().int().positive().optional()
+const question = z.object({ ...asked, answer: z.string().max(4000).optional(), shared }).strict()
+const open = z.object({ ...asked, shared }).strict()
 const snapshot = z
   .object({
     base: z.number().int().min(0),
@@ -35,7 +38,7 @@ export const historyContents = z
           graph: graphSchema,
           presentation: presentationSchema.optional(),
           // Open questions about planned items, only in the current release.
-          questions: z.array(question).min(1).optional(),
+          questions: z.array(open).min(1).optional(),
         })
         .strict(),
     ),
@@ -63,6 +66,26 @@ export function checkHistory(c: HistoryBundle['contents']) {
     ensure(candidate > previous, 'Invalid candidate sequence')
     previous = candidate
     if (r.presentation) checkSources(r.presentation, r.graph)
+    const planned = new Set(r.graph.flatMap((n) => (n.later ? [n.id] : [])))
+    ensure(
+      !r.questions || (r.number === c.releases.length && r.questions.every((q) => planned.has(q.item))),
+      'A release keeps only questions about its planned items',
+    )
+  }
+  const texts = new Map<number, string>()
+  const lists = [
+    ...c.releases.map((r) => r.questions ?? []),
+    ...c.drafts.flatMap((d) => d.versions.map((v) => v.questions)),
+  ]
+  for (const list of lists) {
+    const numbers = list.flatMap((q) => q.shared ?? [])
+    ensure(new Set(numbers).size === numbers.length, 'A shared question is twice in one version')
+    for (const { shared, item, body } of list) {
+      if (!shared) continue
+      const text = JSON.stringify([item, body])
+      ensure((texts.get(shared) ?? text) === text, 'A shared question differs between versions')
+      texts.set(shared, text)
+    }
   }
   for (const draft of c.drafts)
     ensure(

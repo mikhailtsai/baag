@@ -17,7 +17,7 @@ import {
   type Project,
 } from '../src/workflow.ts'
 import { Store } from '../src/store.ts'
-import { historyBundle, importHistory } from '../src/transfer.ts'
+import { historyBundle, importHistory, packHistory, verifyHistory } from '../src/transfer.ts'
 
 const owner: Agent = { user: 'u', name: 'Owner', role: 'owner', channel: 'web' }
 const start = () => {
@@ -543,6 +543,260 @@ test('a question about a planned item stays one question in a copy of the histor
   assert.deepEqual(
     asked('B').map((q) => q.id),
     asked('C').map((q) => q.id),
+  )
+})
+
+test('an answer about an old wording leaves the waiting question open', () => {
+  const { p, send, edit, build, release, branch, open, answer } = waiting()
+  const [a, b] = [branch('A'), branch('B')]
+  answer(a)
+  edit('refund', { title: 'Another refund' }, b)
+  assert.deepEqual(build([a, b]).issues, [])
+  release()
+  assert.equal(open(branch('C')), 1)
+  const c = p.branches.at(-1)!
+  send({ op: 'patch', branch: ref(c), item: 'refund', clear: ['later'], fields: {}, note: 'Now' })
+  assert.equal(build([c]).issues.length, 1)
+})
+test('a draft that goes on does not change what the release left open', () => {
+  const { p, edit, build, release, branch, open, answer } = waiting()
+  const a = branch('A')
+  edit('goal', { title: 'New goal' }, a)
+  build([a])
+  edit('client', { title: 'New client' }, a)
+  release()
+  const kept = structuredClone(p.releases[1].questions)
+  const file = JSON.stringify(historyBundle(p).contents.releases)
+  assert.equal(a.state, 'open')
+  edit('refund', { title: 'Another refund' }, a)
+  answer(a)
+  assert.equal(open(a), 0)
+  assert.deepEqual(p.releases[1].questions, kept)
+  assert.equal(
+    JSON.stringify(historyBundle(p).contents.releases).replace(/,"shared":1/g, ''),
+    file.replace(/,"shared":1/g, ''),
+  )
+  assert.equal(open(branch('C')), 1)
+})
+test('Update base takes an answer that came while the owner was reading', () => {
+  const { send, edit, build, release, branch, open, answer } = waiting()
+  const [a, b] = [branch('A'), branch('B')]
+  edit('goal', { title: 'New goal' }, a)
+  edit('client', { title: 'New client' }, b)
+  build([a])
+  answer(a)
+  release()
+  send({ op: 'rebase', branch: ref(b), base: 2 })
+  assert.deepEqual([open(b), head(b).questions.length], [0, 1])
+})
+test('a removed planned item comes back with its open question', () => {
+  const { p, send, branch, open } = waiting()
+  const a = branch('A')
+  const step = head(a).graph.filter((n) => n.links.some((l) => l.to === 'refund'))
+  send({ op: 'branch', base: 1, name: 'B', graph: head(a).graph.filter((n) => n.id !== 'refund') })
+  const b = p.branches.at(-1)!
+  assert.ok(step.length)
+  assert.equal(open(b), 0)
+  send({ ...plan(true), replace: [], branch: ref(b) })
+  assert.equal(open(b), 1)
+})
+test('the same text in two branches stays two questions in a copy of the history', () => {
+  const { p, a, b, send, edit, build } = pair()
+  for (const x of [a, b]) send({ op: 'question', branch: ref(x), item: 'refund', body: 'Sure?' })
+  send({ op: 'answer', branch: ref(a), question: head(a).questions[0].id, answer: 'Yes' })
+  edit('goal', { title: 'From A' }, a)
+  edit('client', { title: 'From B' }, b)
+  assert.equal(build([a, b]).issues.length, 1)
+  const history = historyBundle(p)
+  // Nothing new in a file without shared questions.
+  assert.doesNotMatch(JSON.stringify(history), /"shared"/)
+  const copy = transfer(p)
+  const branches = copy.branches.filter((x) => x.state === 'open').map(ref)
+  apply(copy, action.parse({ op: 'build', name: 'V', base: 1, branches }), owner)
+  assert.equal(copy.candidates.at(-1)!.issues.length, 1)
+})
+test('a file with questions that its release cannot have is refused', () => {
+  const { p, branch, edit } = waiting()
+  edit('goal', { title: 'New goal' }, branch('A'))
+  const { contents } = historyBundle(p)
+  assert.equal(contents.releases[0].questions![0].shared, 1)
+  type Contents = typeof contents
+  const refused = (change: (c: Contents) => void, message: RegExp) => {
+    const c = structuredClone(contents)
+    change(c)
+    assert.throws(() => verifyHistory(packHistory(c)), message)
+  }
+  verifyHistory(packHistory(structuredClone(contents)))
+  const planned = /only questions about its planned items/
+  refused((c) => (c.releases[0].questions![0].item = 'goal'), planned)
+  refused((c) => (c.releases[0].questions![0].item = 'nowhere'), planned)
+  refused((c) => c.releases.push({ ...c.releases[0], number: 2, questions: undefined }), planned)
+  refused((c) => Object.assign(c.releases[0].questions![0], { answer: 'Yes' }), /answer/)
+  refused((c) => (c.releases[0].questions![0].body = 'Other'), /differs/)
+  refused((c) => c.releases[0].questions!.push(c.releases[0].questions![0]), /twice/)
+})
+
+// What the owner really answered, kept next to the project and never read by it.
+test('random planned items, edits, answers, releases and transfers: no open question goes away', () => {
+  const seen = {
+    released: 0,
+    blocked: 0,
+    carried: 0,
+    settled: 0,
+    late: 0,
+    copied: 0,
+    updated: 0,
+    edited: 0,
+  }
+  for (let seed = 1; seed <= 500; seed++) {
+    const pick = random(seed * 104729)
+    let p = initialize('Test', studio(), owner)
+    const send = (x: object) => apply(p, action.parse(x), owner)
+    const item = (g: Graph, id: string) => {
+      const { title, later, links } = g.find((n) => n.id === id)!
+      return JSON.stringify([title, later, links])
+    }
+    const ids = ['x', 'y']
+    const items = ids.map((id) => ({ ...term(id), later: true }))
+    send({ op: 'save', branch: ref(p.branches[0]), items, note: 'Add' })
+    send({ op: 'build', name: 'V', base: 0, branches: [ref(p.branches[0])] })
+    publish(p, p.candidates[0], owner, uid(), Date.now())
+    // Answers by question, with the item as the owner saw it.
+    let answers = new Map<string, Set<string>>()
+    const frozen: string[] = []
+    let number = 0
+    for (let step = 0; step < 30; step++) {
+      const at = 'seed ' + seed + ' step ' + step
+      const name = ['A', 'B', 'C'][pick(3)]
+      const open = () => p.branches.filter((b) => b.state === 'open')
+      let b = open().find((x) => x.name === name)
+      if (!b) {
+        send({ op: 'branch', base: p.releases.length, name })
+        b = p.branches.at(-1)!
+        // Every question that the release left open is here.
+        const left = (p.releases.at(-1)!.questions ?? []).filter((q) => !q.answer)
+        assert.deepEqual(head(b).questions, left, at)
+        seen.carried += left.length
+      }
+      const what = pick(13)
+      const id = ids[pick(2)]
+      const n = head(b).graph.find((x) => x.id === id)
+      if (what < 2)
+        // Few texts, so that different questions often look the same.
+        send({ op: 'question', branch: ref(b), item: id, body: pick(2) ? 'Sure?' : 'Later?' })
+      else if (what < 4) {
+        const title = 'Title ' + pick(3)
+        send({ op: 'patch', branch: ref(b), item: id, fields: { title }, note: 'Edit' })
+        seen.edited++
+      } else if (what === 4)
+        send({
+          op: 'patch',
+          branch: ref(b),
+          item: id,
+          ...(n!.later ? { fields: {}, clear: ['later'] } : { fields: { later: true } }),
+          note: 'Plan',
+        })
+      else if (what < 7) {
+        for (const q of head(b).questions.filter((q) => !q.answer && pick(3))) {
+          const { graph } = head(b)
+          send({ op: 'answer', branch: ref(b), question: q.id, answer: 'Yes' })
+          answers.set(q.id, (answers.get(q.id) ?? new Set()).add(item(graph, q.item)))
+        }
+      } else if (what === 7) {
+        try {
+          send({ op: 'rebase', branch: ref(b), base: p.releases.length })
+          seen.updated++
+          for (const q of p.releases.at(-1)!.questions ?? [])
+            assert.ok(q.answer || head(b).questions.some((k) => k.id === q.id), at)
+        } catch (e) {
+          if ((e as Error).name === 'AssertionError') throw e
+        }
+      } else if (what < 10) {
+        const chosen = open().filter((x) => x.base === p.releases.length && (x === b || pick(2)))
+        // Something to release, so that it is not refused as unchanged.
+        if (chosen.length)
+          send({
+            op: 'patch',
+            branch: ref(chosen[0]),
+            item: 'goal',
+            fields: { title: 'Goal ' + ++number },
+            note: 'Goal',
+          })
+        try {
+          send({ op: 'build', name: 'V', base: p.releases.length, branches: chosen.map(ref) })
+        } catch {
+          continue
+        }
+        const c = p.candidates.at(-1)!
+        // The same in a copy of the project.
+        const copy = transfer(p)
+        const same = chosen.map((x) => copy.branches.findLast((y) => y.name === x.name)!)
+        apply(
+          copy,
+          action.parse({ op: 'build', name: 'V', base: p.releases.length, branches: same.map(ref) }),
+          owner,
+        )
+        assert.deepEqual(copy.candidates.at(-1)!.issues, c.issues, at)
+        if (c.issues.length) seen.blocked++
+      } else if (what < 12) {
+        const c = p.candidates.findLast((c) => !c.published)
+        if (!c) continue
+        const asked = c.refs.flatMap(
+          (r) => p.branches.find((x) => x.id === r.id)!.versions[r.rev - 1].questions,
+        )
+        const before = (p.releases.at(-1)!.questions ?? []).filter((q) => !q.answer)
+        try {
+          publish(p, c, owner, uid(), Date.now())
+        } catch {
+          continue
+        }
+        seen.released++
+        const kept = p.releases.at(-1)!.questions ?? []
+        for (const q of [...before, ...asked]) {
+          const now = item(c.graph, q.item)
+          const stored = kept.find((k) => k.id === q.id)
+          const valid = !!answers.get(q.id)?.has(now)
+          if (stored && !stored.answer) assert.ok(c.graph.find((n) => n.id === q.item)!.later, at)
+          // Closed only by an answer, and a waiting question only by one for this item.
+          else if (before.some((k) => k.id === q.id)) {
+            // The drafts can have an answer each, for the parts that they changed.
+            const built = !c.graph.find((n) => n.id === q.item)!.later && answers.has(q.id)
+            assert.ok(valid || built, at + ': a waiting question went away')
+            seen.settled++
+          } else assert.ok(answers.has(q.id), at + ': a question went away')
+          if (stored?.answer) seen.late++
+        }
+      } else {
+        const old = open().map((x) => ({ name: x.name, questions: head(x).questions }))
+        const left = p.releases.at(-1)!.questions ?? []
+        p = transfer(p)
+        const moved = new Map<string, Set<string>>()
+        const move = (from: { id: string }[], to: { id: string }[]) => {
+          assert.equal(from.length, to.length, at)
+          for (const [i, q] of from.entries()) {
+            const known = answers.get(q.id)
+            if (known) moved.set(to[i].id, known)
+          }
+        }
+        move(
+          left.filter((q) => !q.answer),
+          p.releases.at(-1)!.questions ?? [],
+        )
+        for (const x of old) move(x.questions, head(open().find((y) => y.name === x.name)!).questions)
+        answers = moved
+        frozen.length = 0
+        seen.copied++
+      }
+      // Nothing that happens later changes a release.
+      for (const [i, r] of p.releases.entries()) {
+        const text = JSON.stringify(r)
+        assert.equal((frozen[i] ??= text), text, at)
+      }
+    }
+  }
+  assert.ok(
+    Object.values(seen).every((n) => n > 10),
+    JSON.stringify(seen),
   )
 })
 

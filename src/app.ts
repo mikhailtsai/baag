@@ -159,8 +159,9 @@ export function createApp(store: Store, origin: string, localPassword = false) {
   const throttled = new Map<string, { start: number; n: number }>()
   function limit(address: string) {
     const now = Date.now()
+    for (const [key, v] of throttled) if (now - v.start >= 60000) throttled.delete(key)
     const val = throttled.get(address)
-    if (!val || now - val.start >= 60000) throttled.set(address, { start: now, n: 1 })
+    if (!val) throttled.set(address, { start: now, n: 1 })
     else ensure(++val.n <= 20, 'Too many attempts. Try again in a minute.', 429)
   }
   // Rule SI1. Only failures count, per account. A browser where this person has
@@ -856,11 +857,14 @@ export function createApp(store: Store, origin: string, localPassword = false) {
   app.post('/mcp', (req, res) => mcp(req, res, store, origin))
   app.get('/mcp', (req, res) => void specFile(req, res, store, limit))
   app.use('/mcp', (_, res) => res.sendStatus(405))
-  app.use((_req, res, next) => {
-    res.removeHeader('Cache-Control')
-    next()
-  })
-  app.use(express.static('dist', { index: 'index.html' }))
+  app.use(
+    express.static('dist', {
+      index: 'index.html',
+      setHeaders: (res) => {
+        res.removeHeader('Cache-Control')
+      },
+    }),
+  )
   app.use((err: unknown, _: Request, res: Response, _next: NextFunction) => {
     if (res.headersSent) return res.end()
     if (err instanceof Problem) return res.status(err.status).json({ error: err.message })

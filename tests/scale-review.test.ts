@@ -162,6 +162,16 @@ test('in an ordered table the first matching row decides, and a row that never d
       .map((i) => i.message)
   assert.equal(missed([rule, e1]).length, 2)
   assert.deepEqual(missed([rule, e1, e2, e3]), [])
+  // A row that never decides needs no example and does not hide the other rows.
+  const idle = {
+    ...rule,
+    conditions: { ...ordered, rows: [a, { ...a, id: 'again', result: 'Never' }, b, c] },
+  }
+  const found = missed([idle, e1, e2])
+  assert.deepEqual(
+    [found.length, found[0].includes('never decides'), found[1].includes('Return half')],
+    [2, true, true],
+  )
 })
 
 // Runs the page of the prototype without a browser.

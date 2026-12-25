@@ -45,8 +45,10 @@ const stepsOf = (process: Item, { index }: Context) =>
   })
 const targets = (step: Item) => step.links.filter((l) => l.type === 'next').map((l) => l.to)
 
-// The items that a text links to, also with a title: [name](#item=ID "Title").
-const mentioned = (text: string) => [...text.matchAll(/\]\(#item=([^)\s]+)/g)].map((m) => m[1])
+// The items that a text links to, in every form that is shown as a link:
+// [name](#item=ID), [name](<#item=ID>) and with a title, [name](#item=ID "Title").
+const reference = /\]\(\s*<?#item=([^)\s>]+)>?(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)/g
+const mentioned = (text: string) => [...text.matchAll(reference)].map((m) => m[1])
 
 const serving = new Set<string | undefined>(['process', 'constraint'])
 // Defects that make the description unusable. They always block a release.

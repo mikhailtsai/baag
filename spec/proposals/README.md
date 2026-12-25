@@ -4,7 +4,7 @@ A proposal is not approved. It becomes a release only when the owner builds a ca
 
 ## R9 · Work goes on while the owner reads
 
-**Proposed.** [`r9.json`](r9.json) follows R8, keeps its 536 items and adds 19.
+**Proposed.** [`r9.json`](r9.json) follows R8, keeps its 536 items and adds 20.
 
 - **An edit leaves the candidate ready** (GO1). The owner approves exactly what was built. The report names what changed in the draft since, and the draft goes on after the release with its later edits. If another branch of the release changed the same, the draft keeps its edit and the owner is asked.
 - **Two approved items change.** In R7 any edit of an included branch made the candidate out of date (AC13), and so did every question to the owner (TR1). Now a question does so only if the candidate contains the same item. A newer candidate or archiving the branch still replaces it.

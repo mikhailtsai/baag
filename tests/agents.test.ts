@@ -111,7 +111,7 @@ test('a program loads one exact version with the token of its connection', async
     fetch(f.origin + '/mcp' + query, { headers: { authorization: 'Bearer ' + key } })
   const release = await load('?release=1')
   assert.equal(release.headers.get('cache-control'), 'no-store')
-  for (const path of ['/MCP', '/mcp/', '/API/me'])
+  for (const path of ['/MCP', '/mcp/', '/API/me', '/api/missing'])
     assert.equal(
       (
         await fetch(f.origin + path + '?release=1', { headers: { authorization: 'Bearer ' + token } })
