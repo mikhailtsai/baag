@@ -17,7 +17,6 @@ import {
   snapshot,
   releaseGraph,
   find,
-  candidateReport,
   stateOf,
   blocked,
   fresh,
@@ -798,10 +797,10 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
           url: link(project, candidate ? 'candidate' : 'branch', result.id),
           ...(current
             ? {
-                // As it was then. A receipt of an earlier version has no report.
-                ...(result.report ?? candidateReport(p, current)),
+                // As it was then.
+                ...seen.report,
                 // Only after a repeated request: the candidate went on since.
-                ...('latest' in seen ? { latest: seen.latest } : {}),
+                ...(seen.latest && { latest: seen.latest }),
               }
             : {
                 head: made,

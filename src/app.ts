@@ -586,7 +586,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     const { pid, a } = access(req)
     const { intent, cmd } = z.object({ intent: id, cmd: action }).strict().parse(req.body)
     const result = store.act(pid, a, intent, cmd)
-    res.json(result.report ? withLatest(store.read(pid), result) : result)
+    res.json(cmd.op === 'build' || 'candidate' in cmd ? withLatest(store.read(pid), result) : result)
   })
   app.post('/api/projects/:project/connect', (req, res) => {
     const { pid, u, a } = access(req)

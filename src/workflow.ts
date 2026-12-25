@@ -404,11 +404,16 @@ export function blockers(graph: Graph, candidate?: Candidate, branch?: Branch) {
   return found.filter((i) => known.has(i.id + '\n' + i.message))
 }
 // The answer to a repeated request about a candidate, with its state now if it
-// went on since.
-export function withLatest<T extends { id: string; report?: CandidateReport }>(p: Project, result: T) {
-  const c = result.report && p.candidates.find((c) => c.id === result.id)
-  const latest = c && candidateReport(p, c)
-  return latest && !equal(result.report, latest) ? { ...result, latest } : result
+// went on since. A receipt of an earlier version has no report, so it gets this one.
+export function withLatest<T extends { id: string; report?: CandidateReport }>(
+  p: Project,
+  result: T,
+): T & { latest?: CandidateReport } {
+  const c = p.candidates.find((c) => c.id === result.id)
+  if (!c) return result
+  const latest = candidateReport(p, c)
+  if (!result.report) return { ...result, report: latest }
+  return equal(result.report, latest) ? result : { ...result, latest }
 }
 // An answer belongs to the item it was given for. It holds until this changes.
 function whileSame({ graph, questions }: Revision, next: Graph) {
@@ -607,21 +612,22 @@ const asSave = ({ op: _, branch, note, ...edit }: Extract<Action, { op: 'patch' 
 })
 // The items after a save. Without the history, so a repeated request can be
 // answered from the revision it started from.
+// Names all of them, so one correction is enough.
+function notFound(nodes: Map<string, Item>, remove: string[], edits: { item: string }[] = []) {
+  const gone = remove.filter((k) => !nodes.has(k))
+  const unknown = edits.map((e) => e.item).filter((k) => !nodes.has(k))
+  return [
+    ...(gone.length ? ['Cannot find the item to delete: ' + gone.join(', ')] : []),
+    ...(unknown.length ? ['Cannot find the item to edit: ' + unknown.join(', ')] : []),
+  ].join('. ')
+}
 export function saved(before: Graph, cmd: Extract<Action, { op: 'save' | 'patch' }>): Graph {
   const { items, remove, edits } = cmd.op === 'patch' ? asSave(cmd) : cmd
   const nodes = new Map(before.map((n) => [n.id, n]))
-  const gone = remove.filter((k) => !nodes.delete(k))
+  const unknown = notFound(nodes, remove, edits)
+  ensure(!unknown, unknown, 404)
+  for (const id of remove) nodes.delete(id)
   for (const item of items) nodes.set(item.id, item)
-  const unknown = (edits ?? []).map((e) => e.item).filter((k) => !nodes.has(k))
-  // One refusal names all of them, so one correction is enough.
-  ensure(
-    !gone.length && !unknown.length,
-    [
-      ...(gone.length ? ['Cannot find the item to delete: ' + gone.join(', ')] : []),
-      ...(unknown.length ? ['Cannot find the item to edit: ' + unknown.join(', ')] : []),
-    ].join('. '),
-    404,
-  )
   for (const edit of edits ?? []) nodes.set(edit.item, edited(nodes.get(edit.item)!, edit))
   return graphSchema.parse([...nodes.values()])
 }
@@ -936,6 +942,7 @@ export function apply(p: Project, x: Action, a: Agent): string {
             const old = nodes.get(n.id)
             return old && !replace.has(n.id) && !equal(old, n) ? [old] : []
           })
+    const unknown = notFound(nodes, x.remove, edits)
     // One refusal names everything in the way, so one correction is enough.
     ensure(
       !absent.length && !taken.length,
@@ -949,7 +956,8 @@ export function apply(p: Project, x: Action, a: Agent): string {
           ? ' Nothing to replace with these IDs: ' +
             absent.join(', ') +
             '. replace names items that exist in the branch and are sent whole in items.'
-          : ''),
+          : '') +
+        (unknown && ' ' + unknown),
       taken.length ? 409 : 400,
     )
     // An item keeps its type for the whole branch, also after it was removed.
