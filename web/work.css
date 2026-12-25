@@ -1,0 +1,120 @@
+.work .spread {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.work h2 {
+  font-size: 17px;
+}
+.workBar {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  border-radius: 5px;
+  overflow: hidden;
+}
+.workBar span {
+  min-width: 4px;
+}
+.workBar span,
+.workGroup > summary > i {
+  background: #cbd3e1;
+}
+.workBar .differs,
+.workGroup > summary > .differs {
+  background: #c8641b;
+}
+.workBar .remove,
+.workGroup > summary > .remove {
+  background: #a0527c;
+}
+.workBar .open,
+.workGroup > summary > .open {
+  background: #8d9aea;
+}
+.workBar .done,
+.workGroup > summary > .done {
+  background: #4555d9;
+}
+.workBar .own,
+.workGroup > summary > .own {
+  background: #7cbca2;
+}
+.workBar .confirmed,
+.workGroup > summary > .confirmed {
+  background: #23855f;
+}
+.workGroup > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.workGroup > summary > i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.workGroup > p {
+  color: var(--muted);
+  margin: 8px 0 12px;
+}
+.work .workItem {
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  padding: 0;
+}
+.workTask > a {
+  color: inherit;
+  font-size: 14px;
+}
+.workItem > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 0;
+  cursor: pointer;
+}
+.workItem > summary > svg {
+  width: 17px;
+  flex-shrink: 0;
+}
+.workItem > summary > span:not(.tag) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.workItem > summary > small {
+  margin-left: auto;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.workItem > .stack {
+  padding: 2px 0 16px;
+}
+.workTask {
+  display: grid;
+  gap: 5px;
+  justify-items: start;
+  background: #f7f9fc;
+  border-radius: 10px;
+  padding: 12px 14px;
+  overflow-wrap: anywhere;
+}
+.workTask > .spread {
+  width: 100%;
+}
+.workTask small {
+  color: var(--muted);
+}
+.workAlert {
+  color: #913f0b;
+}
+.running pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.orderForm p {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}

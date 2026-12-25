@@ -1,4 +1,4 @@
-import { endAtVerifiedResult } from './migrate.ts'
+import { endExecution } from './migrate.ts'
 import { pack, unpack } from './snapshots.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { randomBytes, createHash, scrypt, timingSafeEqual } from 'node:crypto'
@@ -6,7 +6,8 @@ import { promisify } from 'node:util'
 import { lstatSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { ensure, uid, equal } from './graph.ts'
-import { maxProjectBytes } from './limits.ts'
+import { maxHourlyBytes, maxProjectBytes } from './limits.ts'
+import { stableJson } from './stable.ts'
 import {
   type Action,
   type Advice,
@@ -20,6 +21,7 @@ import {
   snapshot,
 } from './workflow.ts'
 import { productStates, productTotals } from './product.ts'
+import { accept, contain, type WorkReport } from './progress.ts'
 import type { WebAuthnCredential } from '@simplewebauthn/server'
 
 export const secret = () => randomBytes(32).toString('base64url')
@@ -44,6 +46,9 @@ export function serialize(value: unknown, max: number, message: string) {
   ensure(body !== undefined && Buffer.byteLength(body) <= max, message, 413)
   return body
 }
+// A digest is enough to know a request again. The project has what it changed.
+const changeRequest = (cmd: Action) => ({ type: 'change', op: cmd.op, digest: hash(stableJson(cmd)) })
+const viewed = 64 * 2 ** 20
 export const deviceDays = 180
 export type User = { id: string; name: string; password: string; credential: string | null }
 export function credential(u: User): WebAuthnCredential | undefined {
@@ -55,15 +60,29 @@ export type Session = { id: string; sid: string; name: string }
 export const studioId = 0x42414147 // BAAG
 // An earlier dispatcher must never open a volume with agent-scoped permissions or
 // with work that ends at a verified result.
-export const schemaVersion = 3
-export const readableSchema = (version: unknown) =>
-  version === 1 || version === 2 || version === schemaVersion
+export const schemaVersion = 4
+export const readableSchema = (version: unknown) => [1, 2, 3, schemaVersion].includes(Number(version))
 
+// The operator can name one text that must never reach the studio.
+function refuseSecret(sent: unknown) {
+  const marker = process.env.BAAG_BLOCKED_OUTPUT
+  ensure(
+    // Written as it looks inside of the text that is searched.
+    !(marker && marker.length >= 8 && JSON.stringify(sent).includes(JSON.stringify(marker).slice(1, -1))),
+    'The report contains a secret and was not stored',
+    422,
+  )
+}
+export const connectionId = (user: string, scope: string, label: string) =>
+  hash([user, scope, label].join('\n')).slice(0, 16)
 export class Store {
   db: DatabaseSync
   file: string
   memoryKey?: Buffer
   projectBytes = maxProjectBytes
+  // Projects as they are stored now, the latest used last.
+  private known = new Map<string, { version: string; size: number; p: Project }>()
+  private saves = 0
   constructor(file: string) {
     this.file = file
     if (file === ':memory:') this.memoryKey = randomBytes(32)
@@ -112,29 +131,13 @@ export class Store {
  CREATE TABLE IF NOT EXISTS challenges(id TEXT PRIMARY KEY,sid TEXT,data TEXT,expires INTEGER);
  CREATE TABLE IF NOT EXISTS runner_keys(id TEXT PRIMARY KEY,project TEXT NOT NULL REFERENCES projects,body TEXT NOT NULL);
  CREATE INDEX IF NOT EXISTS runner_scope ON runner_keys(project);
- CREATE TABLE IF NOT EXISTS runner_nonces(id TEXT PRIMARY KEY,expires INTEGER NOT NULL);
- CREATE TABLE IF NOT EXISTS runner_slots(machine TEXT PRIMARY KEY,project TEXT NOT NULL REFERENCES projects,runner TEXT NOT NULL,lease TEXT UNIQUE NOT NULL,expires INTEGER NOT NULL,started INTEGER NOT NULL);
- CREATE TABLE IF NOT EXISTS resource_slots(project TEXT NOT NULL REFERENCES projects,name TEXT NOT NULL,lease TEXT NOT NULL REFERENCES runner_slots(lease) ON DELETE CASCADE,PRIMARY KEY(project,name));
  CREATE TABLE IF NOT EXISTS delivery_runs(id TEXT PRIMARY KEY,project TEXT NOT NULL REFERENCES projects,release INTEGER NOT NULL,body TEXT NOT NULL,UNIQUE(project,release));
  CREATE TABLE IF NOT EXISTS delivery_results(lease TEXT PRIMARY KEY,runner TEXT NOT NULL,run TEXT NOT NULL REFERENCES delivery_runs,job TEXT NOT NULL,request TEXT NOT NULL,receipt TEXT NOT NULL,output TEXT);
  CREATE INDEX IF NOT EXISTS delivery_outputs ON delivery_results(run,job);
- CREATE TABLE IF NOT EXISTS allocations(project TEXT NOT NULL REFERENCES projects,sequence INTEGER NOT NULL,event TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(project,sequence),UNIQUE(project,event));
- CREATE TABLE IF NOT EXISTS start_ledger(project TEXT NOT NULL REFERENCES projects,operation TEXT PRIMARY KEY,time INTEGER NOT NULL,expires INTEGER NOT NULL,held INTEGER NOT NULL,used INTEGER NOT NULL);
- CREATE INDEX IF NOT EXISTS starts_by_period ON start_ledger(project,time);
- CREATE TABLE IF NOT EXISTS reservations(id TEXT PRIMARY KEY, project TEXT NOT NULL REFERENCES projects, user TEXT NOT NULL REFERENCES users, rule TEXT NOT NULL, starts INTEGER NOT NULL, result TEXT, created INTEGER NOT NULL);
- CREATE INDEX IF NOT EXISTS bookings_by_user ON reservations(project,user,created);
- CREATE TABLE IF NOT EXISTS quotes(id TEXT PRIMARY KEY,project TEXT NOT NULL REFERENCES projects,user TEXT NOT NULL REFERENCES users,booking TEXT NOT NULL REFERENCES reservations,expires INTEGER NOT NULL,body TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS lifecycle(project TEXT PRIMARY KEY REFERENCES projects, state TEXT NOT NULL, revision INTEGER NOT NULL, deadline INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS tombstones(project TEXT PRIMARY KEY, purged INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS imports(user TEXT NOT NULL REFERENCES users,digest TEXT NOT NULL,project TEXT NOT NULL REFERENCES projects,PRIMARY KEY(user,digest));
- CREATE TABLE IF NOT EXISTS installations(project TEXT PRIMARY KEY REFERENCES projects, body TEXT NOT NULL);
- CREATE TABLE IF NOT EXISTS installed_packages(project TEXT NOT NULL REFERENCES projects,run TEXT NOT NULL REFERENCES delivery_runs,body TEXT NOT NULL,PRIMARY KEY(project,run));
- CREATE TABLE IF NOT EXISTS delivery_policy(project TEXT PRIMARY KEY REFERENCES projects, body TEXT NOT NULL);
- CREATE TABLE IF NOT EXISTS backlogs(project TEXT NOT NULL REFERENCES projects,release INTEGER NOT NULL,revision INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(project,release,revision));
- CREATE TABLE IF NOT EXISTS agent_profiles(project TEXT NOT NULL REFERENCES projects,agent TEXT NOT NULL,revision INTEGER NOT NULL,body TEXT NOT NULL,revoked INTEGER,PRIMARY KEY(project,agent,revision));
- CREATE TABLE IF NOT EXISTS runner_invitations(project TEXT NOT NULL REFERENCES projects,slug TEXT NOT NULL,digest TEXT UNIQUE NOT NULL,body TEXT NOT NULL,expires INTEGER NOT NULL,runner TEXT,PRIMARY KEY(project,slug));
  CREATE TABLE IF NOT EXISTS version_sources(project TEXT PRIMARY KEY REFERENCES projects,body TEXT NOT NULL);
- CREATE TABLE IF NOT EXISTS installation_events(project TEXT NOT NULL REFERENCES projects,time INTEGER NOT NULL,operation TEXT NOT NULL,state TEXT NOT NULL,body TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS delivery_log(project TEXT NOT NULL REFERENCES projects,time INTEGER NOT NULL,actor TEXT NOT NULL,action TEXT NOT NULL,subject TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS evaluations(id TEXT PRIMARY KEY,project TEXT,author TEXT,branch TEXT,revision INTEGER,source TEXT,target TEXT,provider TEXT,status TEXT,result TEXT,time INTEGER);
  `)
@@ -148,7 +151,7 @@ export class Store {
       if (!columns.some((c) => c.name === 'lastUsed'))
         this.db.exec('ALTER TABLE keys ADD COLUMN lastUsed INTEGER')
       if (id === 0) this.db.exec('PRAGMA application_id=' + studioId)
-      if (legacy && Number(version) < 3) endAtVerifiedResult(this.db, Date.now())
+      if (legacy && Number(version) < 4) endExecution(this.db, Date.now())
       if (version !== schemaVersion) this.db.exec('PRAGMA user_version=' + schemaVersion)
       this.db.exec('COMMIT')
     } catch (error) {
@@ -220,6 +223,50 @@ export class Store {
   active(pid: string) {
     ensure(this.lifecycle(pid).state === 'active', 'Project closed', 409)
   }
+  // The person behind a key can do no more than their role allows today.
+  client(token: string) {
+    ensure(token.startsWith('Bearer '), 'An MCP token is required', 401)
+    const key = this.get<{ project: string; user: string; scope: string; label: string }>(
+      'SELECT * FROM keys WHERE token=? AND expires>?',
+      hash(token.slice(7)),
+      Date.now(),
+    )
+    ensure(key, 'This connection expired or was revoked', 401)
+    const { project, user, scope, label } = key
+    const a = this.agent(project, user, 'mcp', scope === 'write')
+    // A new key with the same kind and name goes on with the same connection.
+    const connection = connectionId(user, scope, label)
+    if (scope !== 'work') return { project, a: { ...a, connection, label } }
+    ensure(this.agent(project, user, 'mcp').role !== 'viewer', 'Insufficient permissions', 403)
+    return { project, a: { ...a, connection, label, works: true as const } }
+  }
+  used(token: string) {
+    this.run('UPDATE keys SET lastUsed=? WHERE token=?', Date.now(), hash(token.slice(7)))
+  }
+  report(pid: string, a: Agent, intent: string, cmd: WorkReport) {
+    this.active(pid)
+    ensure(a.works, 'This needs a connection for work', 403)
+    refuseSecret(cmd)
+    // The project has the report itself. A digest is enough to know it again.
+    const request = { type: 'report', by: a.connection!, digest: hash(stableJson(cmd)) }
+    return this.tx(() => {
+      const result = this.once(pid, a, intent, request, () => {
+        const p = this.read(pid)
+        const result = accept(p, cmd, a)
+        this.save(p, this.projectBytes)
+        return result
+      })
+      // Nobody repeats a request after thousands of others of the same connection.
+      if (this.get<{ last: number }>('SELECT max(rowid) AS last FROM receipts')!.last % 200 === 0)
+        this.run(
+          `DELETE FROM receipts WHERE rowid IN (SELECT rowid FROM (SELECT rowid,
+          row_number() OVER (PARTITION BY user,json_extract(request,'$.by') ORDER BY rowid DESC) AS n
+          FROM receipts WHERE project=? AND json_extract(request,'$.type')='report') WHERE n>2000)`,
+          pid,
+        )
+      return result
+    })
+  }
   agent(project: string, user: string, channel: Agent['channel'] = 'web', write = true): Agent {
     const m = this.get<{ name: string; role: Role }>(
       'SELECT name,role FROM members JOIN users ON id=user WHERE project=? AND user=?',
@@ -235,14 +282,40 @@ export class Store {
     ensure(row, 'Project not found', 404)
     return unpack(JSON.parse(row.body))
   }
-  // A project that is too large is refused here, before anything is stored.
-  private body(p: Project) {
-    return serialize(pack(p), this.projectBytes, 'A project with its history can use up to 256 MiB')
+  // The same project for everybody who only reads it, so that questions which come
+  // often do not take it apart each time. Nobody may change what this returns.
+  view(project: string): Readonly<Project> {
+    const version =
+      this.saves + '/' + this.get<{ data_version: number }>('PRAGMA data_version')!.data_version
+    const known = this.known.get(project)
+    this.known.delete(project)
+    if (known?.version === version) {
+      this.known.set(project, known)
+      return known.p
+    }
+    const size = this.get<{ size: number }>(
+      'SELECT length(body) AS size FROM projects WHERE id=?',
+      project,
+    )
+    const p = this.read(project)
+    // A few usual projects fit. The largest ones would take too much memory.
+    if (!this.db.isTransaction && size!.size <= viewed)
+      this.known.set(project, { version, size: size!.size, p })
+    let room = viewed
+    for (const [id, { size }] of [...this.known].reverse()) if ((room -= size) < 0) this.known.delete(id)
+    return p
   }
-  save(p: Project) {
+  // A project that is too large is refused here, before anything is stored.
+  private body(p: Project, max = this.projectBytes) {
+    return serialize(pack(p), max, 'A project with its history can use up to 256 MiB')
+  }
+  // Only new content has a limit, see act() and report(). Decisions of the owner,
+  // closing a connection and a recovery have to work in a full project too.
+  save(p: Project, max = Infinity) {
     this.active(p.id)
     ensure(!this.get('SELECT project FROM tombstones WHERE project=?', p.id), 'Project deleted', 410)
-    const body = this.body(p)
+    const body = this.body(p, max)
+    this.saves++
     this.run(
       'INSERT INTO projects VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body',
       p.id,
@@ -274,8 +347,10 @@ export class Store {
       intent,
     )
     if (prev) {
+      const { cmd, ...before } = JSON.parse(prev.request)
       ensure(
-        equal(JSON.parse(prev.request), request),
+        // Earlier versions kept the whole change.
+        equal(cmd ? { ...before, ...changeRequest(cmd) } : before, request),
         'Request ID already used for different content',
         409,
       )
@@ -316,8 +391,50 @@ export class Store {
       ensure(a.channel === 'web', 'Agents cannot make personal decisions', 403)
       ensure(a.role === 'owner', 'Owner only', 403)
     }
+    if (a.channel === 'mcp') refuseSecret(cmd)
+    if (!a.connection) {
+      // Decisions of the owner have to work in a full project too.
+      const decides =
+        a.channel === 'web' &&
+        a.role === 'owner' &&
+        ['return', 'strict', 'signoff', 'read', 'archive'].includes(cmd.op)
+      return this.change(pid, a, intent, cmd, decides ? Infinity : this.projectBytes)
+    }
+    // A repeated request adds nothing and gets the answer that it got before.
+    const known = this.get(
+      'SELECT 1 FROM receipts WHERE project=? AND user=? AND intent=?',
+      pid,
+      a.user,
+      intent,
+    )
+    if (known) return this.change(pid, a, intent, cmd, this.projectBytes)
+    // Any other request counts before anything is done, also if it is refused then.
+    const sent = Buffer.byteLength(JSON.stringify(cmd))
+    const hour = this.hour(pid + a.connection)
+    ensure(
+      hour.bytes + sent <= maxHourlyBytes,
+      'This connection has sent as much as BAAG takes in an hour. Try again later.',
+      429,
+    )
+    hour.bytes += sent
+    const before = this.bytes(pid)
+    const result = this.change(pid, a, intent, cmd, this.projectBytes)
+    // In a large specification a new version takes more than the change itself.
+    hour.bytes += Math.max(0, this.bytes(pid) - before - sent)
+    return result
+  }
+  // What each connection for preparing has added, counted from its first request.
+  private added = new Map<string, { start: number; bytes: number }>()
+  private hour(connection: string) {
+    const now = Date.now()
+    for (const [key, v] of this.added) if (now - v.start >= 3600000) this.added.delete(key)
+    const known = this.added.get(connection) ?? { start: now, bytes: 0 }
+    this.added.set(connection, known)
+    return known
+  }
+  private change(pid: string, a: Agent, intent: string, cmd: Action, max: number) {
     return this.tx(() =>
-      this.once(pid, a, intent, { type: 'change', cmd }, () => {
+      this.once(pid, a, intent, changeRequest(cmd), () => {
         const p = this.read(pid)
         if (cmd.op === 'consolidate') {
           // Imported snapshots and a matching display name are not authorship.
@@ -325,7 +442,7 @@ export class Store {
             ensure(
               this.get(
                 `SELECT 1 FROM receipts WHERE project=? AND user=?
-              AND json_extract(request,'$.cmd.op')='branch' AND json_extract(result,'$.id')=?`,
+              AND coalesce(json_extract(request,'$.op'),json_extract(request,'$.cmd.op'))='branch' AND json_extract(result,'$.id')=?`,
                 pid,
                 a.user,
                 id,
@@ -362,7 +479,9 @@ export class Store {
               return [{ ...v, model, rubric, label }]
             })
         }
-        this.save(p)
+        // The statements of a key have a limit of their own, like its reports.
+        if (cmd.op === 'observe' && a.connection) contain(p, a.connection)
+        this.save(p, max)
         // Later statements must not change the answer to a repeated request.
         if (cmd.op === 'observe') {
           const graph = snapshot(p, cmd.at)
@@ -377,3 +496,19 @@ export class Store {
     )
   }
 }
+// The connections of a kind with a key that works, by default those for work, which
+// would learn about the next release.
+export const workConnections = (store: Store, pid: string, now: number, scope = 'work') =>
+  store
+    .all<{ user: string; name: string; scope: string; label: string; lastUsed: number | null }>(
+      'SELECT user,name,scope,label,max(lastUsed) AS lastUsed FROM keys JOIN users ON id=user WHERE project=? AND scope=? AND expires>? GROUP BY user,scope,label',
+      pid,
+      scope,
+      now,
+    )
+    .map(({ user, name, scope, label, lastUsed }) => ({
+      id: connectionId(user, scope, label),
+      label,
+      person: name,
+      lastUsed,
+    }))

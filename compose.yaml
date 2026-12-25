@@ -11,7 +11,6 @@ services:
       - "host.docker.internal:host-gateway"
     environment:
       BAAG_ORIGIN: http://localhost:${BAAG_PORT:-7410}
-      BAAG_PLANNING: "${BAAG_PLANNING:-local}"
       BAAG_LOCAL_PASSWORD: "${BAAG_LOCAL_PASSWORD:-0}"
       MODEL_CALL_LIMIT: "${MODEL_CALL_LIMIT:-}"
       OPENCODE_API_KEY: ${BAAG_OPENCODE_API_KEY:-}
@@ -24,6 +23,7 @@ services:
       LLM_URL: ${LLM_URL:-}
       LLM_MODEL: ${LLM_MODEL:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
+      BAAG_BLOCKED_OUTPUT: ${BAAG_BLOCKED_OUTPUT:-}
     volumes:
       - data:/app/.data
     read_only: true

@@ -1,8 +1,8 @@
 # Show which version runs
 
-[From approval to a verified result](automatic-delivery.md) · [Own agents](own-agent.md)
+[Connect the work](work.md) · [MCP](mcp.md)
 
-BAAG ends at a verified result. Your project publishes it in its own way: a pipeline, a cluster, an app store. BAAG has no keys to that place and does not look into it. If you want the studio to show what really runs, let the project say so at one address.
+BAAG ends at the project. Your project publishes it in its own way: a pipeline, a cluster, an app store. BAAG has no keys to that place and does not look into it. If you want the studio to show what really runs, let the project say so at one address.
 
 ## Publish a small file
 
@@ -23,16 +23,16 @@ printf '{"version":"%s","release":%s}\n' "$GIT_COMMIT" "$BAAG_RELEASE" > public/
 
 ## Enter the address
 
-As the project owner open **Implementation → Running version → Set the version address**. BAAG reads the address at once and then about once a minute.
+As the project owner open **Release progress → Set the version address**. BAAG reads the address at once and then about once a minute.
 
-| What was read | What the studio shows |
-| --- | --- |
-| `release` equals the current release | The current release is running |
-| Another `release` | That release is running, next to the current one |
-| Only `version` | The version |
-| Nothing for five minutes | Running version unknown, with the last reading and its time |
+| What was read                        | What the studio shows                                       |
+| ------------------------------------ | ----------------------------------------------------------- |
+| `release` equals the current release | The current release is running                              |
+| Another `release`                    | That release is running, next to the current one            |
+| Only `version`                       | The version                                                 |
+| Nothing for five minutes             | Running version unknown, with the last reading and its time |
 
-This is a statement of your project, not a check by BAAG. It starts no work, blocks no release and changes no result. MCP agents see it as `running` in the `delivery` tool.
+This is a statement of your project, not a check by BAAG. It starts no work, blocks no release and confirms no item. MCP agents see it as `work.running` in the `versions` tool.
 
 ## What the address must allow
 

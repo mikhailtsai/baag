@@ -2,9 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { areaGroups, areasOf, atlas } from '../src/atlas.ts'
-import { acceptance, releasePlan } from '../src/delivery/plan.ts'
-import { reviewPlan } from '../src/delivery/review.ts'
-import { scopeOf } from '../src/delivery/scope.ts'
+import { acceptance } from '../src/acceptance.ts'
 import { dependants, explore } from '../src/explorer.ts'
 import { diff, graphSchema, merge, uid, validate, type Graph } from '../src/graph.ts'
 import { checkSources, presentationSchema } from '../src/presentation.ts'
@@ -126,7 +124,7 @@ test('area ownership is stable except for explicit backlog transfers', () => {
   assert.ok(!item('S36').links.some((l) => l.type === 'changes' && ['BO1', 'O15'].includes(l.to)))
 })
 
-test('map levels preserve all records and directed links without grouping delivery tasks', () => {
+test('map levels preserve all records and directed links', () => {
   assert.equal(areaGroups(base), undefined)
   const actor = { name: 'Fixture', user: uid(), role: 'owner', channel: 'web' } as const
   const p = initialize('Fixture', base, actor, 'en')
@@ -158,7 +156,6 @@ test('map levels preserve all records and directed links without grouping delive
     actor,
   )
   publish(p, p.candidates.at(-1)!, actor, uid(), Date.now())
-  const before = releasePlan(p)
   const grouped = atlas(graph)
   const flat = atlas(graph, undefined, false)
   assert.equal(grouped.hasGroups, true)
@@ -184,30 +181,8 @@ test('map levels preserve all records and directed links without grouping delive
       graph.reduce((s, n) => s + n.links.length, 0),
     )
   }
-  assert.deepEqual(before, releasePlan(p))
-  const briefs = before.tasks.filter((t) => t.phase === 'design')
-  assert.equal(briefs.length, 11)
-  assert.equal(before.tasks.length, 13)
-  assert.equal(before.scopeVersion, 3)
-  assert.equal(reviewPlan(p, before).state, 'checked')
-  // Plans signed by 0.2.0 stay valid with their original identity.
-  const signed = releasePlan(p, 2, undefined, 2)
-  assert.deepEqual(signed.tasks, before.tasks)
-  assert.equal(reviewPlan(p, signed).state, 'checked')
-  for (const id of ['H1', 'ARCH', 'baag-specs']) {
-    assert.ok(briefs.find((t) => t.items.includes('B5'))!.context?.includes(id))
-    assert.ok(briefs.every((t) => !t.items.includes(id)))
-  }
-  const tampered = structuredClone(before)
-  tampered.tasks.find((t) => t.items.includes('B5'))!.context!.pop()
-  assert.deepEqual(reviewPlan(p, tampered), { state: 'rejected', issue: 'scope' })
-  const legacy = releasePlan(p, 2, undefined, 1)
-  assert.equal(legacy.scopeVersion, undefined)
-  assert.equal(legacy.tasks.length, 14)
-  assert.equal(reviewPlan(p, legacy).state, 'checked')
-  assert.ok(!before.tasks.some((t) => t.area && modules.includes(t.area)))
   assert.deepEqual(p.candidates[0].graph, base)
-  // Case numbers are local to a plan. Match the original examples by stable item ID.
+  // Case numbers are local to a version. Match the original examples by stable item ID.
   const existing = new Set(base.map((n) => n.id))
   const outcomes = (g: Graph) =>
     acceptance(g)
@@ -244,7 +219,7 @@ test('the architecture and scenario paths use declared edges, including alternat
   assert.equal(explore(saved).routes[0].steps, undefined)
 })
 
-test('project references give context in both directions and keep unassigned work visible', () => {
+test('project references give context in both directions', () => {
   const g = graphSchema.parse([
     {
       id: 'orders',
@@ -281,13 +256,6 @@ test('project references give context in both directions and keep unassigned wor
   const hit = dependants(v, 'policy')
   assert.deepEqual([...hit.keys()], ['check', 'orders', 'buyer'])
   assert.equal(hit.get('buyer')?.hops, 2)
-  const s = scopeOf(g, 'Store', 'en', 2)
-  assert.deepEqual(s.briefs, [
-    { area: 'Orders', items: ['orders', 'check'], context: ['policy', 'buyer'] },
-    { area: 'Unassigned requirements', items: ['tip', 'terms'] },
-  ])
-  assert.equal(s.owned.has('buyer'), false)
-  assert.equal(scopeOf(g.slice(1), 'Store', 'en', 2).shared.size, 0)
 })
 
 test('explicit group membership works without BAAG IDs and falls back on ambiguity', () => {

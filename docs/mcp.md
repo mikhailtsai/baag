@@ -5,7 +5,7 @@ An agent can read the specification, prepare a branch and send you a link. It ca
 ## Connect a client
 
 1. Open **Connections → MCP agent** and check the project name.
-2. Choose the client and its access. **Read only** includes drafts. **Prepare changes** allows branches and candidates. A token is valid for 30 days.
+2. Choose the client and its access. **Read only** includes drafts. **Prepare changes** allows branches and candidates. **Do the work** is for [an executor or a tester](work.md): it reads releases and reports. A token is valid for 30 days.
 3. Create the token and store it in the client's secret store. It is shown once. Never send it to the agent in a message.
 4. Copy the configuration from the page. For several projects use different server and variable names.
 5. Start the client with `BAAG_MCP_TOKEN` in its environment. In Bash this keeps the value out of the history.
@@ -37,10 +37,12 @@ bearer_token_env_var = "BAAG_MCP_TOKEN"
 | `versions` | Project, access, releases, open branches, returned candidates, questions. Start here |
 | `read_spec` | Without arguments, an outline of areas and processes. `area` returns its full items page by page, `query` and `kind` a paged index with sources and the comparison with the product, `item` one card with its incoming links, `items` up to 60 cards at once with the IDs that are `missing`. `source` finds the items that name a file of the code. If no item has all words of `query`, `near` lists the closest ones. Pass `next` to continue in the same version |
 | `review` | What is missing, with the fix for each gap. Also the exact checks, changes, impact and semantic questions of a branch revision or a candidate, those to start with first. For a candidate also the areas that the owner has read |
-| `preview` | A prototype of selected branch revisions before a candidate is built. If there are too many exact checks for one prototype, pass `scope` with an area or a process from `scopes` |
+| `preview` | A prototype of selected branch revisions before a candidate is built. To try one part of a large product, pass `scope` with an area or a process from `scopes` |
 | `try_change` | What a `save` or `patch` would do, without saving. Needs the right to prepare |
 | `prepare` | Changes a branch, asks a question, builds or rechecks a candidate. Needs the right to prepare |
-| `delivery` | The plan, the runners and the version the project reports. Read only |
+| `backlog` | What is still to be done in the current release, tasks that need a look and questions from work. `state` and `item` narrow it |
+| `events` | What happened after an event number |
+| `report` | Reports tasks, asks a question or says what the product does. Only with a [connection for work](work.md#report) |
 | `requirements` | What blocks a release and what is advised for each kind of item, and which links it can have. Read it before the first save |
 | `product` | Where the product works differently, what was never compared, and what to compare again after its code changed. Reads the current release, or the branch you name |
 | `compare_local` | Compares two items with a local model, if the owner allowed it |
@@ -73,7 +75,13 @@ bearer_token_env_var = "BAAG_MCP_TOKEN"
     "op": "save",
     "branch": { "id": "branch_id", "rev": 2 },
     "items": [
-      { "id": "W6", "kind": "process", "title": "Prepare a change", "text": "An agent prepares a branch.", "links": [{ "type": "contains", "to": "S6" }] }
+      {
+        "id": "W6",
+        "kind": "process",
+        "title": "Prepare a change",
+        "text": "An agent prepares a branch.",
+        "links": [{ "type": "contains", "to": "S6" }]
+      }
     ],
     "replace": ["W6"],
     "remove": [],
@@ -125,11 +133,21 @@ If your own sign-in protects the studio, the proxy also has to let `GET /mcp` th
     "op": "save",
     "branch": { "id": "branch_id", "rev": 3 },
     "items": [
-      { "id": "S70", "kind": "step", "title": "Call the customer", "text": "The customer knows the new time.", "links": [] }
+      {
+        "id": "S70",
+        "kind": "step",
+        "title": "Call the customer",
+        "text": "The customer knows the new time.",
+        "links": []
+      }
     ],
     "edits": [
       { "item": "dispatcher", "link": [{ "type": "acts", "to": "S70" }] },
-      { "item": "W6", "link": [{ "type": "contains", "to": "S70" }], "fields": { "title": "Move a delivery" } }
+      {
+        "item": "W6",
+        "link": [{ "type": "contains", "to": "S70" }],
+        "fields": { "title": "Move a delivery" }
+      }
     ],
     "note": "Call the customer after a move"
   }
@@ -159,7 +177,12 @@ BAAG does not read your code. An agent that does can record what it found. It ne
     "version": "3f9c2ab",
     "items": [
       { "item": "R12", "result": "matches", "places": ["src/orders/limits.ts"] },
-      { "item": "S14", "result": "differs", "note": "The form offers only checked addresses. The server accepts any.", "places": ["src/api/", "web/form.tsx:40"] }
+      {
+        "item": "S14",
+        "result": "differs",
+        "note": "The form offers only checked addresses. The server accepts any.",
+        "places": ["src/api/", "web/form.tsx:40"]
+      }
     ]
   }
 }
@@ -177,7 +200,7 @@ A gap that is right as it is gets `accepted` with the author's reason. An agent 
 
 ## Before the owner decides
 
-Call `versions` again. If `delivery.automatic` is on, tell the owner that approval also starts work and may cost money. Send the link from `review`. If a candidate came back, read its reason, change the branch, build again and check `sinceReturn`.
+Call `versions` again. Tell the owner what `work.approval` says: a connected executor may start by itself. Send the link from `review`. If a candidate came back, read its reason, change the branch, build again and check `sinceReturn`.
 
 ## If something fails
 
@@ -186,5 +209,5 @@ Call `versions` again. If `delivery.automatic` is on, tell the owner that approv
 | No connection | The address must be reachable from the client's machine. `localhost` in another container is a different machine |
 | 401, or a request to sign in with OAuth | The Bearer header, the variable, the token's end date and whether it was revoked |
 | 403 | The host, the user and the role. After a change of role create a new token |
-| No `prepare` | The token is read only |
+| No `prepare` | The token is read only or for work |
 | 409 | Read the message. Either the branch changed, so read the latest version and compare, or an ID already belongs to another item |

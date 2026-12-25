@@ -108,8 +108,7 @@ export async function importRepository(browser: Browser, origin: string, cwd: st
     assert.equal(v.language, 'en')
     assert.equal(v.branches.length, 1)
     assert.equal(v.branches[0].state, 'open')
-    assert.equal(v.delivery.automatic, false)
-    assert.equal(v.delivery.preparation, 'off')
+    assert.equal(v.work.running.state, 'unset')
     const branch = { id: v.initialDraft.branch, rev: v.initialDraft.revision }
     const graph = byId(source.graph)
     assert.deepEqual(await readGraph(call, { branch: branch.id, revision: branch.rev }), graph)
@@ -156,7 +155,7 @@ export async function importRepository(browser: Browser, origin: string, cwd: st
     assert.equal(checked.current, 1)
     assert.ok(checked.branches.every((b: { state: string }) => b.state === 'released'))
     assert.deepEqual(await readGraph(call, { release: 1 }), graph)
-    assert.ok(!(await call('delivery')).run)
+    assert.deepEqual((await call('backlog')).questions ?? [], [])
     const opened = await action({ op: 'branch', base: 1, name: 'Isolated continuation' })
     const saved = await action({
       op: 'patch',

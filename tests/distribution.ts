@@ -3,14 +3,13 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { chromium } from 'playwright-core'
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtempSync, rmSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
-import { setTimeout as wait } from 'node:timers/promises'
 import { uid } from '../src/graph.ts'
 import { byId, importRepository, readGraph, testAuthenticator } from './history-browser.ts'
 import { studio } from '../src/studio.ts'
@@ -82,34 +81,6 @@ const call = async (name: string, args: Record<string, unknown> = {}) => {
   assert.ok(!r.isError, name)
   return JSON.parse((r.content as { text: string }[])[0].text)
 }
-function runner(harness: 'local' | 'browser', project: string) {
-  const worker = spawn(process.execPath, ['src/runner/client.ts', harness, project, harness], {
-    cwd,
-    env: { ...env, BAAG_RUNNER_DIR: temp },
-    stdio: 'pipe',
-  })
-  let code = ''
-  const closed = once(worker, 'close')
-  worker.stdout.on('data', (data) => {
-    const match = String(data).match(/Pairing code (\d{8})/)
-    if (match) code = match[1]
-  })
-  worker.stderr.on('data', (v) => console.error(harness, String(v).slice(0, 120)))
-  return { worker, harness, closed, code: () => code }
-}
-const workers: ReturnType<typeof runner>[] = []
-async function until(test: () => Promise<boolean>) {
-  for (let i = 0; i < 160; i++) {
-    assert.ok(
-      workers.every((w) => w.worker.exitCode === null),
-      'Runner stopped',
-    )
-    if (await test()) return
-    await wait(800)
-  }
-  throw Error('Timed out waiting for the studio')
-}
-
 try {
   cmd('up')
   assert.deepEqual(await (await fetch(address + '/api/health')).json(), {
@@ -137,10 +108,9 @@ try {
     }),
   )
   const tools = (await client.listTools()).tools.map((t) => t.name)
-  assert.ok(tools.includes('delivery') && !tools.includes('publish'))
+  assert.ok(tools.includes('backlog') && !tools.includes('publish') && !tools.includes('report'))
   const v = await call('versions')
   assert.equal(v.current, 0)
-  assert.equal(v.delivery.automatic, false)
   await btn('Settings').click()
   await page.getByLabel('Account password').fill(password)
   await btn('Link passkey').click()
@@ -157,54 +127,60 @@ try {
   assert.equal((await call('review', { candidate: rc.id })).issues.total, 0)
   console.log('OK: first owner, virtual passkey, blank project, real MCP draft and candidate')
   const url = address + '/?project=' + v.id
-  workers.push(runner('local', url), runner('browser', url))
-  await until(async () => workers.every((w) => !!w.code()))
-  await page.goto(url + '&view=delivery')
   const dialog = page.locator('dialog')
-  const confirm = async (label: string) => {
-    await dialog.getByRole('button', { name: label, exact: true }).click()
-    await dialog.waitFor({ state: 'hidden' })
+  // An executor and a tester with connections of their own.
+  await page.goto(url + '&setup=mcp')
+  const works = async (label: string) => {
+    await page.getByLabel('MCP permissions').selectOption('work')
+    await page.getByLabel('Name of the connection').fill(label)
+    const issued = page.waitForResponse((r) => r.url().endsWith('/connect'))
+    await btn('Create token').click()
+    const { token } = await (await issued).json()
+    await btn('I saved the token').click()
+    const headers = { authorization: 'Bearer ' + token, connection: 'close' }
+    const own = new Client({ name: label, version: manifest.version })
+    await own.connect(
+      new StreamableHTTPClientTransport(new URL(address + '/mcp'), { requestInit: { headers } }),
+    )
+    return {
+      report: async (report: unknown) => {
+        const r = await own.callTool({ name: 'report', arguments: { intent: uid(), report } })
+        assert.ok(!r.isError, JSON.stringify(r.content))
+      },
+      events: async () => (await fetch(address + '/api/events', { headers })).json(),
+      close: () => own.close(),
+    }
   }
-  for (const w of workers) {
-    await page
-      .locator('.worker')
-      .filter({ hasText: w.harness })
-      .getByRole('button', { name: 'Connect runner' })
-      .first()
-      .click()
-    await dialog.getByLabel('Pairing code').fill(w.code())
-    await confirm('Connect runner')
-  }
-  await until(async () =>
-    Object.values((await call('delivery')).automation.roles).every((r) => r === 'ready'),
-  )
-  await btn('Refresh').click()
-  const panel = page.locator('.automation')
-  await panel.getByText('Set up work on release').click()
-  for (const label of ['Build runner', 'Test runner'])
-    await panel.getByLabel(label).selectOption({ index: 1 })
-  await btn('Enable automatic work').click()
-  await confirm('Enable automatic work')
-  const policy = (await call('versions')).delivery
-  assert.ok(policy.automatic)
+  const executor = await works('Executor')
+  const tester = await works('Tester')
   await page.goto(rc.url)
   await btn('Approve release').click()
   await dialog.getByRole('checkbox').check()
   await btn('Request confirmation').click()
-  await dialog.getByText('Publishing stays with your project.', { exact: false }).waitFor()
+  await dialog.getByText('Executor · founder').waitFor()
   const published = page.waitForResponse((r) => r.url().endsWith('/publish'))
   await btn('Release R1').click()
   assert.equal((await published).status(), 200)
+  assert.equal((await executor.events()).events[0].kind, 'release')
+  const { items } = await call('backlog', { limit: 200 })
+  const ids = items.map((i: { id: string }) => i.id)
+  const task = { number: '1', title: 'Everything', items: ids, state: 'done', version: 'abc' }
+  await executor.report({ op: 'tasks', release: 1, tasks: [task] })
+  assert.equal((await tester.events()).events.at(-1).kind, 'done')
+  await tester.report({
+    op: 'observe',
+    at: { release: 1 },
+    version: 'abc',
+    items: ids.map((item: string) => ({ item, result: 'matches' })),
+  })
+  await page.goto(url + '&view=work')
+  await page.getByText('Everything is confirmed').waitFor()
+  assert.equal((await call('backlog')).confirmed, true)
+  assert.equal((await call('versions')).work.running.state, 'unset')
   await page.close()
-  await until(async () => (await call('delivery')).automation.cycle?.stage === 'verified')
-  const report = await call('delivery')
-  assert.equal(report.running.state, 'unset')
-  assert.equal((await call('versions')).current, 1)
-  console.log(
-    'OK: delivery authorized with a passkey, browser closed, real runners delivered a verified result',
-  )
-  for (const w of workers) w.worker.kill()
-  await Promise.all(workers.map((w) => w.closed))
+  await executor.close()
+  await tester.close()
+  console.log('OK: release approved with a passkey, work reported and confirmed by another connection')
   const backup = join(temp, 'studio.tgz')
   cmd('backup', backup)
   assert.equal(statSync(backup).mode & 0o777, 0o600)
@@ -222,7 +198,6 @@ try {
     'OK: backup, damaged archive rejection, overwrite protection, recovery into empty storage and preserved MCP history',
   )
 } finally {
-  for (const w of workers) if (w.worker.exitCode === null) w.worker.kill()
   await client.close().catch(() => {})
   await browser.close()
   clean()

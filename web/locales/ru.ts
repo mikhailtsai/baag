@@ -58,7 +58,6 @@ export default {
   Module: 'Модуль',
   'Unassigned items': 'Элементы без области',
   'Scenario path': 'Путь сценария',
-  'Read-only context': 'Контекст для чтения',
   'Show as a module': 'Показывать как модуль',
   'Link this context to its domains with Contains. Use labelled Uses links for requests to other modules.':
     'Соедините контекст с областями связью «Содержит». Для запросов к другим модулям подпишите связи «Использует».',
@@ -103,221 +102,12 @@ export default {
   'Explore responsibilities, follow the processes or inspect dependencies on the map.':
     'На карте видно, кто за что отвечает, как устроены процессы и от чего зависят изменения.',
   Modules: 'Модули',
-  'Host account': 'Аккаунт на машине',
-  'Default host access': 'Базовый доступ машины',
-  'For a specific area, allow preparation only and assign the build to another agent.':
-    'Для отдельной области оставьте только подготовку и передайте сборку другому агенту.',
-  'Skills offered by the host': 'Навыки на машине',
-  'Confirm the version and digest with the operator before granting access.':
-    'Перед выдачей доступа сверьте версию и контрольную сумму с оператором.',
-  'Agent concurrency limit reached': 'Лимит одновременных задач агента',
-  'Attempt history': 'История попыток',
-  'Concurrent tasks': 'Одновременных задач',
-  'Reported merge request': 'Запрос на слияние из отчёта',
-  'Assignment preview': 'Предварительные назначения',
-  'Last capability report': 'Последний отчёт о возможностях',
-  'Unknown|capacity': 'Нет данных',
-  Revoked: 'Отозвано',
-  'Release backlog': 'Бэклог релиза',
-  'Prepare backlog': 'Подготовить бэклог',
-  'Accept reviewed tasks': 'Принять проверенные задачи',
-  'Prepare a new revision': 'Подготовить новую редакцию',
-  'Set backlog policy': 'Настроить бэклог',
-  'After each release': 'После каждого релиза',
-  'Save specification only': 'Сохранить только спецификацию',
-  'Review, then wait for my acceptance': 'Проверить и ждать моего решения',
-  'Move checked tasks to Ready': 'Переводить проверенные задачи в готовые',
-  'New tasks': 'Новые задачи',
-  'Ready to start': 'Готовы к работе',
-  'Independent check pending': 'Ожидается независимая проверка',
-  'Review complete': 'Проверка завершена',
-  'Review stopped': 'Проверка остановлена',
-  'Backlog history': 'История бэклога',
-  'No machines are required. This setting grants no permission to run tasks.':
-    'Машины не требуются. Эта настройка не разрешает запуск задач.',
-  'The owner will review the backlog after a separate check. No runners will start.':
-    'Владелец примет бэклог после отдельной проверки. Раннеры не запустятся.',
-  'BAAG will prepare tasks and automatically mark them ready after a separate check. No runners will start.':
-    'BAAG подготовит задачи и автоматически переведёт их в готовые после отдельной проверки. Раннеры не запустятся.',
-  'Invite runner': 'Пригласить раннер',
-  'Cancel invitation': 'Отменить приглашение',
-  'Runner key': 'Ключ раннера',
-  'Tags (comma separated)': 'Теги через запятую',
-  'Invitation valid for ten minutes. Verify the fingerprint and enter the pairing code before admission.':
-    'Приглашение действует десять минут. Для допуска сверьте отпечаток и введите код подключения.',
-  'One-time invitation': 'Одноразовое приглашение',
-  'Copy invitation': 'Скопировать приглашение',
-  'Hide invitation': 'Скрыть приглашение',
-  'Paste it at the hidden prompt on the runner machine. It cannot be shown again after closing.':
-    'Вставьте в скрытое поле на машине раннера. После закрытия повторный показ недоступен.',
-  'From the repository on Linux, start an offline example runner in a separate Docker container.':
-    'Из репозитория в Linux запустите в отдельном контейнере Docker локальный раннер для примеров.',
-  'Other clients': 'Другие клиенты',
-  'Choose a client on its trusted host. Use the same project URL.':
-    'Выберите клиент на доверенной машине. Используйте тот же адрес проекта.',
-  'No profile selected': 'Профиль не выбран',
-  'Agent versions': 'Версии агентов',
-  'Revoke agent version': 'Отозвать версию агента',
-  'Save agent version': 'Сохранить версию агента',
-  'Choose agent versions for the selected machines. Every role needs coverage.':
-    'Выберите версии агентов для указанных машин. Нужны исполнители для всех ролей.',
-  'An agent version has been revoked. Choose a replacement before resuming.':
-    'Версия агента отозвана. Перед продолжением выберите замену.',
-  'Submitted for verification': 'На проверке',
-  'Accepted after verification': 'Принято после проверки',
-  'Eligible machines': 'Доступные машины',
-  'Machine limits': 'Лимиты машины',
-  'Task agent': 'Агент задачи',
-  'Versioned execution agents': 'Агенты исполнения',
-  'Edit as new version': 'Изменить в новой версии',
-  'Create agent': 'Создать агента',
-  'Agent key': 'Ключ агента',
-  'Display name': 'Отображаемое имя',
-  'Runner client': 'Клиент раннера',
-  'Priority (1 first)': 'Приоритет (1 — первый)',
-  'Required tags': 'Обязательные теги',
-  'Allowed operations': 'Разрешённые действия',
-  'Prepare area brief': 'Подготовить описание раздела',
-  'Build application': 'Собрать приложение',
-  'Read selected repository files': 'Читать выбранные файлы репозитория',
-  'Machine model (optional)': 'Модель на машине (необязательно)',
-  'Agent instructions': 'Инструкции агента',
-  'Add skill': 'Добавить навык',
-  'Skill key': 'Ключ навыка',
-  'Skill version': 'Версия навыка',
-  'Skill instructions': 'Инструкции навыка',
-  'Remove skill': 'Удалить навык',
-  'Select the exact identities this version may use. Tags narrow that list.':
-    'Укажите конкретные машины для этой версии. Теги дополнительно сужают список.',
-  'Admit a compatible machine to assign this profile.':
-    'Подключите совместимую машину для назначения профиля.',
-  'Keep secrets on the trusted host. Instructions and skills may reach the coding provider.':
-    'Храните секреты на доверенной машине. Провайдер разработки может получить инструкции и навыки.',
-  'Revocation interrupts active work with this version. Existing results remain in history.':
-    'Отзыв прерывает текущие работы с этой версией. Полученные результаты останутся в истории.',
-  'Choose the version, then review its permissions and recipients before launch.':
-    'Выберите версию и перед запуском проверьте права и получателей.',
-  'Limit area briefs to item IDs': 'Ограничить подготовку описаний указанными ID элементов',
-  'No running work will adopt this version automatically.':
-    'Текущие задания не перейдут на эту версию автоматически.',
-  'Selected roles lack an approved agent or machine.':
-    'Для выбранных ролей не хватает одобренного агента или машины.',
-  'Set BAAG_RUNNER_INSTRUCTIONS on this machine for optional coding instructions. The owner and coding provider can read them. Never include secrets.':
-    'В BAAG_RUNNER_INSTRUCTIONS на этой машине можно задать инструкции для разработки. Их увидят владелец и провайдер модели. Не указывайте секреты.',
-  'Replace runner': 'Заменить раннер',
-  'Runner instructions': 'Инструкции раннера',
-  'Preparing the work plan': 'Подготовка плана',
-  'Production deployment': 'Выкладка в рабочую среду',
-  'Automation stopped': 'Автоматическая поставка остановлена',
-  'Waiting for an approved builder.': 'Ожидаем разрешённого сборщика.',
-  'Add 1–500 test cases in a new release.': 'В новом релизе укажите от 1 до 500 проверяемых сценариев.',
-  'The runner stopped responding. Check the machine and confirm cleanup.':
-    'Раннер перестал отвечать. Проверьте машину и подтвердите очистку.',
-  Development: 'Разработка',
-  'On release': 'При выпуске релиза',
-  'Manual mode': 'Ручной режим',
-  'Turn off automation': 'Отключить автоматику',
-  'Builder instructions': 'Инструкции для разработки',
-  'Pair runners below, then select who can process future releases. A busy or offline runner can rejoin later.':
-    'Подключите раннеры ниже и выберите, кому поручить следующие релизы. Занятый или отключённый раннер сможет присоединиться позже.',
-  'Build runner': 'Сборщик',
-  'Select a runner': 'Выберите раннер',
-  'Optional project conventions. Never include credentials.':
-    'Правила проекта, если нужны. Не вставляйте ключи и пароли.',
-  'Test runner': 'Раннер для проверок',
-  'Backup runners': 'Резервные раннеры',
-  'One or more runners are unavailable. The affected step will wait.':
-    'Часть раннеров недоступна. Соответствующий этап будет ждать.',
-  'Check the delivery settings before signing.': 'Перед подписью проверьте условия поставки.',
-  'The release includes future features. The confirmation shows whether approval starts automatic delivery.':
-    'Релиз охватывает и будущие функции. Перед подписью вы увидите, запустит ли утверждение автоматическую поставку.',
-  'The coding assistant can edit only the selected files. Browser checks cover the declared outcomes.':
-    'Агент может изменить только выбранные файлы. Браузер проверяет описанные в примерах результаты.',
-  'Package verification failed. Do not use this build.':
-    'Не удалось проверить целостность пакета. Не используйте эту сборку.',
   'Self-hosted': 'Свой сервер',
   'using the same DNS name and a trusted certificate.': 'по тому же DNS-имени с доверенным сертификатом.',
-  'The selected offline builder compiles committed sources without a model.':
-    'Выбранный сборщик обработает исходники из коммита без обращения к модели.',
-  'Request a design change': 'Запросить изменение дизайна',
-  'Open feedback branch': 'Открыть ветку с замечанием',
-  'What should change in this scenario?': 'Что изменить в этом сценарии?',
-  'This creates a branch with the requirement, screen width and verified package reference. The release stays unchanged.':
-    'Создастся ветка с требованием, шириной экрана и отпечатком проверенного пакета. Релиз сохранится без изменений.',
-  'Create feedback branch': 'Создать ветку с замечанием',
-  'Previous tested build': 'Предыдущая проверенная сборка',
-  'Selected files': 'Выбрано файлов',
-  'Changed files': 'Изменено файлов',
-  'Base commit': 'Исходный коммит',
-  'Offline build image': 'Образ автономной сборки',
-  'Changed file': 'Изменён',
-  'New file': 'Новый файл',
-  'Attach a Git repository': 'Подключить репозиторий Git',
-  'On the runner, list the files to share in a private configuration file. Check the commit and file names before pairing.':
-    'На раннере укажите доступные файлы в закрытой конфигурации. Перед подключением сверьте коммит и имена файлов.',
-  'The studio and browser runner receive the package. A coding provider also receives the selected source files when using Pi or Claude Code.':
-    'Пакет получат студия и браузерный раннер. При выборе Pi или Claude Code выбранные исходники также получит провайдер модели.',
-  'Build source': 'Исходники для сборки',
-  'Without a repository': 'Без репозитория',
-  'Repository unavailable': 'Репозиторий недоступен',
-  'Verified repository package': 'Проверенный пакет Git',
-  'Download package': 'Скачать пакет',
-  'To create a review branch, use the same runner configuration and run this from BAAG with the downloaded file.':
-    'Чтобы создать ветку для проверки, выполните команду из BAAG с теми же настройками раннера и скачанным файлом.',
-  'Select a runner paired with this repository revision.':
-    'Выберите раннер, подключённый к этому коммиту.',
-  'Planner unavailable. Specifications and history are still available.':
-    'Планировщик недоступен. Можно работать со спецификацией и историей.',
-  'Plan review unavailable. Preview is available. No new tasks can start.':
-    'Проверка плана недоступна. План можно изучить. Начало новых задач приостановлено.',
-  'Plan rejected. The release, tasks or checks do not match.':
-    'План отклонён. Есть расхождения с релизом, задачами или проверками.',
-  'Release or scope changed': 'Изменился релиз или состав поручения',
-  'Area or build coverage changed': 'Изменился состав областей или сборки',
-  'Invalid task dependencies': 'Некорректные зависимости задач',
-  'Missing or unexpected removals': 'Не совпадает список удалений',
-  'Test coverage changed': 'Изменилось покрытие проверками',
-  'Plan fingerprint changed': 'Изменился отпечаток плана',
-  'Checked against release': 'Сверено с релизом',
-  'Covered requirements': 'Требований в плане',
-  Removals: 'Удалений',
-  'Shared resources': 'Общие ресурсы',
-  'Optional exclusive resources for this project. Enter up to eight names separated by commas. Never enter credentials.':
-    'Монопольные ресурсы проекта. До восьми имён через запятую. Не вводите ключи и пароли.',
-  'Use letters A–Z, numbers, a hyphen or an underscore.':
-    'Используйте латинские буквы, цифры, дефис или подчёркивание.',
-  'Runner allowance': 'Лимит запусков раннеров',
-  'Reserved starts': 'Зарезервировано',
-  'Concurrent slots': 'Занято мест',
-  'Remaining starts': 'Осталось запусков',
-  'Runner allowance exhausted': 'Лимит запусков исчерпан',
-  'Service period ended': 'Закончился период обслуживания',
-  'All execution slots are busy': 'Все места исполнения заняты',
-  '80% of runner starts used': 'Израсходовано 80% запусков',
-  'This period counts task starts. Model providers bill separately.':
-    'За период учитываются старты задач. Расходы у провайдеров моделей считаются отдельно.',
-  'Account recovered': 'Доступ к учётной записи восстановлен',
-  'Recovered copy': 'Восстановленная копия',
   'Cancellation in minutes': 'Отмена записи по времени в минутах',
   'No balance changes': 'Без изменения баланса',
   'Return one credit': 'Вернуть одно занятие',
-  'My bookings': 'Мои записи',
-  'Credits returned': 'Возвращено занятий',
-  'Event time': 'Начало занятия',
-  'Create booking': 'Добавить запись',
-  'Check cancellation': 'Условия отмены',
   'Confirm cancellation': 'Подтвердить отмену',
-  'Cancelled booking': 'Запись отменена',
-  'Cancel decision': 'Оставить запись',
-  'This local ledger uses the installed rule and server time. No messages or payments.':
-    'При подтверждении сервер применяет установленное правило к текущему времени. Сообщений и платежей нет.',
-  'Last 100 bookings': 'Последние 100 записей',
-  'Outside the authorized pool': 'Нет допуска',
-  'Requires clarification': 'Нужно уточнить требование',
-  'Sensitive output withheld': 'Результат изолирован из-за защищённых данных',
-  'Open the question': 'Открыть вопрос',
-  'A runner may open a new branch with a business question. You retain control of the answer.':
-    'Раннер может открыть отдельную ветку с вопросом о бизнес-правиле. Решение остаётся за вами.',
   'Local project data': 'Данные проекта',
   'Download history': 'Скачать историю',
   'Archive project': 'Архивировать проект',
@@ -328,23 +118,13 @@ export default {
   'Type the project name to schedule deletion': 'Для удаления введите название проекта',
   'This removes the project in 30 days. You can restore it until then. External backups are separate.':
     'Через 30 дней проект будет удалён. До этого срока его можно восстановить. Внешние резервные копии хранятся отдельно.',
-  'Archiving closes access for the team, removes the local installation, cancels paused work and revokes invites, MCP tokens and runners. Download history first.':
-    'Архивирование закроет проект для команды, снимет локальную публикацию, отменит приостановленную работу и отзовёт приглашения, токены MCP и доступ раннеров. Сначала сохраните историю.',
-  'A restored project keeps its history. You must reconnect clients and runners. External model calls start with a zero budget.':
-    'После восстановления история сохранится. Клиенты и раннеры подключаются заново. Лимит внешних моделей будет нулевым.',
   'Restore before': 'Восстановить до',
-  'Released snapshots and draft revisions, without credentials, review decisions or runner permissions. The file may contain private business data.':
-    'Снимки релизов и версии черновиков без учётных данных, решений проверки и прав раннеров. Файл может содержать конфиденциальные сведения о бизнесе.',
   'Import history into a new project. The original language is preserved. Repeating an import opens the same copy.':
     'История откроется в новом проекте на исходном языке. При повторном импорте откроется та же копия.',
-  'Imported history requires a new owner-approved release to start work.':
-    'Для запуска работ по перенесённой истории нужен новый релиз с утверждением владельца.',
   Archived: 'В архиве',
   'Try before building': 'Попробовать до сборки',
   'Draft prototype': 'Прототип черновика',
   'Changes to screens': 'Изменения экранов',
-  'No interactive cases for this selection. Use 1–500 examples with explicit outcomes.':
-    'Для показа нужен хотя бы один вариант с явным результатом. Поддерживается до 500 вариантов.',
   'Compare with R': 'Сравнить с R',
   'Scenarios affected': 'Затронуто вариантов',
   'This prototype uses explicit rules and examples. It does not create a release candidate or perform real operations.':
@@ -352,157 +132,14 @@ export default {
   'Open separately': 'Открыть отдельно',
   'Working draft': 'Черновая версия',
   'Preview issues': 'Замечания к черновику',
-  'Install locally': 'Установить локально',
-  'Recheck installation': 'Проверить установку',
-  'Roll back installation': 'Вернуть прошлую версию',
-  'Remove from local use': 'Снять с публикации',
-  'Awaiting browser evidence': 'Ожидается результат браузера',
-  'Checking recovery': 'Проверяется восстановление',
-  'Confirmed locally': 'Подтверждено локально',
-  'Recovery confirmed': 'Возврат подтверждён',
-  'No installed package': 'Нет установленной версии',
-  'Observation expired': 'Нужна свежая проверка',
-  'Installation unconfirmed': 'Установка не подтверждена',
-  'Open application': 'Открыть приложение',
-  'Installed package': 'Установленный пакет',
-  'Release in use': 'Установленная версия',
-  'Latest specification': 'Текущая спецификация',
-  'Installation history': 'История установки',
-  'Browser for the installation': 'Браузер для проверки установки',
-  'Connect a free browser runner to check the installed copy.':
-    'Для проверки установленной копии нужен свободный браузерный раннер.',
-  'Only project members can open this app. A browser checks the installed copy before it becomes available.':
-    'Приложение увидят участники проекта после проверки установленной копии в браузере.',
-  'Authorize this local operation for five minutes. A failed replacement restores the previous package. Up to two browser checks.':
-    'Разрешите операцию в локальной среде на пять минут. При сбое замены система вернёт предыдущий пакет. До двух проверок в браузере.',
   Observation: 'Наблюдение',
-  'Package or criteria changed': 'Изменился пакет или критерии проверки',
-  'Runner access revoked': 'Доступ раннера отозван',
-  'Local rules and examples': 'Правила и примеры без модели',
-  'Examples outside the browser check': 'Примеры вне браузерной проверки',
-  'Read these examples separately. Add explicit choices, numeric samples or table assertions to a draft for automatic checks.':
-    'Эти примеры требуют отдельной проверки. Для автоматической проверки добавьте в черновик варианты выбора, числовые примеры или ожидания для ячеек таблицы.',
-  'Find an example': 'Найти пример',
-  'No matching examples': 'Подходящих примеров нет',
-  'Pairing requested': 'Запрос на подключение',
-  'Pairing rejected': 'Ошибка сопряжения',
-  'Task offered': 'Задача предложена',
-  'Task started': 'Задача начата',
-  'Assignment expired': 'Срок назначения истёк',
-  'Recent runner activity': 'Последние события исполнения',
-  'Show changed requirements': 'Показать изменённые требования',
-  'Tested build': 'Проверенная сборка',
   Phone: 'Телефон',
   Desktop: 'Компьютер',
-  'First scenario after the action': 'Первый сценарий после действия',
-  'Screenshot from the browser runner. Only the listed scenarios were tested.':
-    'Снимок сделан при проверке в браузере. Проверены только перечисленные сценарии.',
-  'Starting state': 'Исходное состояние',
   Interaction: 'Действие',
-  'Unexpected result': 'Результат отличается',
-  'Page overflow': 'Страница не помещается',
-  'Pause to change the assigned machines or allow retries. Existing attempts still count.':
-    'Приостановите работу, чтобы изменить состав машин или разрешить повторы. Начатые попытки сохранятся.',
-  Implementation: 'Реализация',
-  'Last checked': 'Проверено',
   Refresh: 'Обновить',
-  'No release yet': 'Пока нет релизов',
-  'Release a specification to preview its work plan. You can connect runners now.':
-    'После выпуска спецификации здесь появится план работ. Исполнителей можно подключить заранее.',
-  'Build history': 'История сборок',
-  'Download source': 'Скачать исходник',
-  'The source downloads as plain text. Inspect it before running it in isolation. Passing the scenarios does not establish safety.':
-    'Исходник скачивается как текст. Изучите его перед запуском в изоляции. Прохождение сценариев не гарантирует безопасность.',
-  'Maximum task starts': 'Максимум запусков задач',
-  'The example uses the declared cases and sends no model requests.':
-    'Пример использует заявленные сценарии без обращений к моделям.',
-  'These machines may send specification contents to the selected CLI provider. Your account’s rates and quotas apply separately from Studio model limits.':
-    'Эти машины могут передать содержание спецификации провайдеру выбранного клиента. Действуют тарифы и квоты вашей учётной записи, отдельно от лимитов моделей студии.',
-  'Preview only': 'Предварительный план',
-  'What would it take to build this release?': 'Что нужно для реализации релиза',
-  'First release items': 'Элементов в первом релизе',
-  'Changes since release': 'Изменений с релиза',
-  'Product areas': 'Областей продукта',
-  'Changes since the last tested build': 'Изменений с последней проверенной сборки',
-  'No previous verified build for comparison': 'Нет проверенной сборки для сравнения',
-  'Tasks completed': 'Задач выполнено',
-  'Starts used': 'Использовано запусков',
-  'Work plan': 'План работ',
-  'Cross-area links': 'Связей между областями',
-  'Assemble the application': 'Собрать приложение',
-  'Test scenarios at two screen widths': 'Проверить сценарии на двух ширинах экрана',
-  'Prepare requirements': 'Подготовить требования',
-  'Depends on': 'Предыдущие шаги',
-  'This profile requires 1–500 test cases. Add a choice and its expected result to an example, or review the scope.':
-    'Для этого профиля нужно от 1 до 500 проверочных случаев. Задайте в примере варианты действий с результатами или уточните объём.',
-  'Local build': 'Локальная сборка',
-  'Build with': 'Исполнитель сборки',
-  'This builds an interactive example from declared cases. It cannot confirm the rest of the product.':
-    'Интерактивный пример собирается из проверочных случаев. Остальная логика продукта остаётся неподтверждённой.',
-  'The coding assistant creates one HTML application. Browser checks cover only the declared outcomes.':
-    'Помощник создаст HTML-приложение. Браузер проверит только заявленные результаты.',
-  'Allow up to three starts per task': 'Разрешить до трёх запусков каждой задачи',
-  'Runner providers receive project data and may charge your account. Studio limits do not apply.':
-    'Провайдеры исполнителей получат данные проекта и могут списать средства. Лимиты студии здесь не действуют.',
-  'Connect and select at least one runner below.':
-    'Подключите и выберите хотя бы одного исполнителя ниже.',
-  'Active work will stop. Started attempts still count.':
-    'Текущая работа остановится. Начатые попытки учитываются.',
-  'Cancel this run permanently for this release?': 'Окончательно остановить работу над этим релизом?',
-  'Browser check': 'Проверка в браузере',
-  'In progress': 'В работе',
-  Paused: 'Приостановлено',
-  Cancelled: 'Отменено',
-  'Newer release': 'Вышел новый релиз',
-  Offline: 'Нет связи',
-  Busy: 'Занято',
   Available: 'Доступно',
-  'No runner': 'Нет исполнителя',
-  Queued: 'В очереди',
   Working: 'Выполняется',
-  'Awaiting start': 'Ожидает старта',
-  'Waiting for input': 'Ждёт результата предыдущего шага',
-  'Retry scheduled': 'Ожидает повтора',
-  'Requires attention': 'Требуется вмешательство',
-  'Start limit reached': 'Исчерпан лимит запусков',
-  'Start work': 'Запустить работу',
-  'Resume work': 'Продолжить работу',
-  Pause: 'Приостановить',
-  'Cancel run': 'Отменить выполнение',
-  'Connect runner': 'Подключить исполнителя',
-  'Stop new tasks': 'Не брать новые задачи',
-  'Enable runner': 'Разрешить работу',
-  'Confirm cleanup': 'Подтвердить очистку',
-  'Revoke access': 'Отозвать доступ',
-  'Tool failed': 'Ошибка инструмента',
-  'Time limit': 'Истекло время',
-  'Invalid output': 'Неподходящий результат',
-  'Lease expired': 'Истекло назначение',
-  'Browser check failed': 'Ошибка проверки в браузере',
-  'Cleanup required': 'Требуется очистка',
-  Draining: 'Завершает работу',
-  'The pairing code did not match. Check the terminal and try again.':
-    'Код не совпадает. Проверьте его в терминале и повторите попытку.',
-  'Match the full fingerprint in the terminal before entering the code. This machine can receive selected project data after you start work.':
-    'Сверьте весь отпечаток с терминалом перед вводом кода. Машина сможет получить выбранные данные проекта после запуска работ.',
-  'Pairing code': 'Код подключения',
-  'First stop the process and remove the temporary environment on that machine. Confirm only after you have inspected it.':
-    'Сначала остановите процесс и удалите временную среду на машине. Подтвердите только после личной проверки.',
   'Register a passkey in Settings': 'Зарегистрировать ключ доступа в настройках',
-  'Copy command': 'Скопировать команду',
-  'Waiting for your confirmation until': 'Ожидает подтверждения до',
-  'Connect a machine': 'Подключить машину',
-  'Run from the repository on the machine that will do the work. Use a separate terminal for each runner. Leave it running.':
-    'Выполните команду из репозитория на машине исполнителя. Для каждого исполнителя откройте отдельный терминал и оставьте его запущенным.',
-  'Runner type': 'Тип исполнителя',
-  'Build the offline verifier once. It needs Docker.':
-    'Один раз соберите образ проверки без доступа к сети. Нужен Docker.',
-  'Install the official CLI and sign in directly on that machine. The studio never asks for its key.':
-    'Установите официальный клиент и войдите в него на машине. Студия не запрашивает его ключ.',
-  'The example renders the specification’s scenarios without a model.':
-    'Пример воспроизводит сценарии спецификации без модели.',
-  'Compare the fingerprint, then enter the eight digits shown in the terminal. The code expires after ten minutes.':
-    'Сверьте отпечаток и введите восемь цифр из терминала. Код действует десять минут.',
   'Changes since the return of RC-': 'Что изменилось после возврата RC-',
   'Owner feedback': 'Замечание владельца',
   'The requirements are unchanged. Check the owner’s feedback before deciding.':
@@ -668,7 +305,6 @@ export default {
     'Подходит ли вам, что в первую версию требований уже войдут прототипы, автоматическая реализация и облачный сервис? Если вы хотите пока закрепить только редактор, верните кандидата и попросите отделить будущие функции.',
   'MCP agent': 'Агент MCP',
   Models: 'Модели',
-  Runners: 'Раннеры',
   'Other client': 'Другой клиент',
   'Authorization: Bearer <token>': 'Authorization: Bearer <токен>',
   Copy: 'Копировать',
@@ -684,8 +320,6 @@ export default {
   'Create a project for an agent': 'Создать проект для агента',
   'Go to project': 'Перейти к проекту',
   'Sign in to the project': 'Войти в проект',
-  'Only the owner can approve a release on the website. MCP works without server models or runners.':
-    'Только владелец может лично утвердить релиз на сайте. Модели сервера и раннеры для работы через MCP не нужны.',
   'Open my BAAG project via MCP. Call versions and tell me the project name, connection permissions, and current release. Pass initialDraft to read_spec if present. If a release exists, call read_spec with limit 20. Summarize the project. Make no changes yet.':
     'Открой проект BAAG через MCP. Вызови versions и сообщи название проекта, права подключения и текущий релиз. Если есть initialDraft, передай его в read_spec. Если уже есть релиз, вызови read_spec с limit 20. Дай краткий обзор. Пока ничего не меняй.',
   'Help me describe the product. Clarify the idea and scope first. Use versions to choose initialDraft before the first release or create a branch from the current release. Ask me to choose if there are several drafts. Preserve other edits. Check your work with review. Explain open questions and consequences. Build a candidate and send me the decision link.':
@@ -770,7 +404,6 @@ export default {
   'Name this item': 'Назовите элемент',
   Description: 'Описание',
   'What should happen and under what conditions?': 'Что должно произойти и при каких условиях?',
-  'Decision table': 'Таблица условий',
   Interval: 'Интервал',
   Unit: 'Единица измерения',
   'Leave the outer bound empty for an open-ended interval. Cover all numbers.':
@@ -1189,8 +822,6 @@ export default {
   'You are approving the full specification ·': 'Вы утверждаете всю спецификацию ·',
   'Branch «': 'Ветка «',
   '» · version': '» · версия',
-  'BAAG will save a new version and close the included branches without later edits. No tasks, external delivery, or charges.':
-    'Сохранится новая версия. Включённые ветки без новых правок закроются. Заданий, внешней поставки и расходов нет.',
   'Check the outcome of the same request. Checking will never issue another release.':
     'Результат нужно сверить по тому же намерению. Нового выпуска при сверке не будет.',
   'Confirm by': 'Подтвердите до',
@@ -1467,7 +1098,6 @@ export default {
   'Choose a role or column': 'Выберите роль или столбец',
   Process: 'Процесс',
   'Change requested': 'Запрос на изменение',
-
   'Who opens the link?': 'Кто откроет ссылку?',
   'Practice only · nothing is sent': 'Пробный выбор без отправки',
   'A new goal': 'Новая цель',
@@ -1476,8 +1106,6 @@ export default {
   'A refusal, a cancellation, a mistake, no answer in time. Describe each case separately.':
     'Отказ, отмена, ошибка, нет ответа вовремя. Опишите каждый случай отдельно.',
   'Add a new one': 'Добавить новый элемент',
-  'Add an example with options or an exact value. You can still approve it.':
-    'Добавьте пример с вариантами или с точным значением. Утвердить релиз всё равно можно.',
   'Add case': 'Добавить случай',
   'Add fact': 'Добавить признак',
   'Add incoming link': 'Добавить входящую связь',
@@ -1502,7 +1130,6 @@ export default {
   Decides: 'Решает правило',
   'Describe how your product works': 'Опишите, как работает ваш продукт',
   Diagram: 'Схема',
-  'Exact checks for the build': 'Точных проверок для сборки',
   'Exact example of a rule table': 'Точный пример к таблице правила',
   'Example name': 'Название примера',
   'Explained by the author': 'Автор объяснил',
@@ -1543,8 +1170,6 @@ export default {
   'List the facts that decide, then say what happens in each case. Leave a case open where a fact does not matter.':
     'Перечислите признаки, от которых зависит ответ, и скажите, что происходит в каждом случае. Если признак не важен, ничего не выбирайте.',
   'Make owner': 'Сделать владельцем',
-  'Mark later parts as planned, or keep fewer exact examples. You can still approve it.':
-    'Отметьте отложенные части как запланированные или сократите число точных примеров. Утвердить релиз всё равно можно.',
   'More ranges and several facts can be added to the rule later.':
     'Другие диапазоны и сочетания признаков можно добавить в правило позже.',
   'Move down': 'Переместить ниже',
@@ -1595,12 +1220,6 @@ export default {
     'Эти названия здесь новые. Скажите коротко, кто это и что они вправе решать.',
   'Think of a refusal, a cancellation or a mistake. What happens then?':
     'Вспомните отказ, отмену или ошибку. Что происходит тогда?',
-  'This person will approve releases, start delivery and control access, just like you. Another owner can take this back later.':
-    'Этот человек сможет утверждать релизы, запускать поставку и управлять доступом, как и вы. Другой владелец сможет потом это отменить.',
-  'This release cannot be built automatically. It has no exact checks.':
-    'Этот релиз нельзя собрать автоматически. В нём нет точных проверок.',
-  'This release cannot be built automatically. It has too many exact checks.':
-    'Этот релиз нельзя собрать автоматически. В нём слишком много точных проверок.',
   'Use real names, dates and amounts. The team will check the product against it.':
     'Назовите настоящие имена, даты и суммы. По этому случаю команда проверит продукт.',
   'Value to check': 'Проверяемое значение',
@@ -1654,66 +1273,16 @@ export default {
   'the patient cannot come': 'пациент не может прийти',
   'the time is free and the patient knows it': 'время свободно, и пациент об этом знает',
   'Booking cancellation policy': 'Правила отмены записи',
-  Verification: 'Проверка',
-  'Each release you approve starts work and ends with a verified result. Publishing stays with your project. Coding providers may charge your account.':
-    'Каждый утверждённый релиз запускает работу и заканчивается проверенным результатом. Публикация остаётся за вашим проектом. Провайдеры моделей могут списывать средства.',
-  'Automatic work': 'Автоматическая работа',
-  'The local builder makes a demonstration of the examples in your specification. Choose a coding client or your own agent for an implementation.':
-    'Локальный сборщик делает демонстрацию примеров из спецификации. Для реализации выберите ассистента для кода или своего агента.',
-  'This runner will take the same role for this and future releases. The source stays fixed. Provider charges may apply.':
-    'Исполнитель займёт ту же роль для этого и следующих релизов. Источник не изменится. Возможны расходы у провайдера.',
-  'Stop future automatic work and running tasks. Verified results stay.':
-    'Остановить будущую автоматическую работу и текущие задачи. Проверенные результаты останутся.',
-  'Set up work on release': 'Настроить работу по релизу',
-  'Enable automatic work': 'Включить автоматическую работу',
-  'Own agent': 'Свой агент',
-  'Own checker': 'Свой проверяющий',
   'Running version': 'Работающая версия',
-  'Automatic publishing removed': 'Автоматическая публикация убрана',
-  'Every example passed': 'Все примеры пройдены',
-  'Check failed': 'Проверка не пройдена',
-  'This authorizes one build and its verification. Publishing the result stays with your project.':
-    'Вы разрешаете одну сборку и её проверку. Публикация результата остаётся за вашим проектом.',
-  'Time limit in minutes': 'Лимит времени в минутах',
-  'Your own program or Docker image does the work. It gets one JSON task on standard input and answers with one JSON object. Its keys and tools stay on that machine.':
-    'Работу делает ваша программа или Docker-образ. Она получает задачу в JSON на стандартный ввод и отвечает одним объектом JSON. Её ключи и инструменты остаются на той машине.',
-  'An own agent needs an own checker. The author never confirms the result.':
-    'Своему агенту нужен свой проверяющий. Автор не подтверждает собственный результат.',
-  'An own checker returns a verdict for every example.':
-    'Свой проверяющий возвращает вердикт по каждому примеру.',
-  'Format of the task and the answer': 'Формат задачи и ответа',
-  'This step makes the package available to the owner for download.':
-    'После этого шага владелец сможет скачать пакет.',
-  'Checked copy in the studio': 'Проверенная копия в студии',
-  'The installed copy differs from the current release.':
-    'Установленная копия отличается от текущего релиза.',
-  'This closes the private installation.': 'Закрытая установка станет недоступна.',
-  'The specification is released. Review the plan and choose who can build and verify it. Work ends at a verified result.':
-    'Спецификация выпущена. Проверьте план и выберите, кто соберёт и проверит результат. На проверенном результате работа заканчивается.',
-  'Verified result': 'Проверенный результат',
-  'Evidence for each example': 'Доказательства по каждому примеру',
   Screenshot: 'Снимок экрана',
   'The checker confirmed this example without a comment.':
     'Проверяющий подтвердил этот пример без пояснения.',
-  'Submitted result': 'Сданный результат',
-  'Check every example': 'Проверить каждый пример',
-  'Your own agent returns a reference to its result. An own checker confirms every example.':
-    'Свой агент возвращает ссылку на результат. Свой проверяющий подтверждает каждый пример.',
-  'Building and verification': 'Сборка и проверка',
-  'Result verified': 'Результат проверен',
-  'Waiting for an available browser or checker.': 'Ждём свободный браузер или проверяющего.',
-  'Check the plan, the available capacity and the selected agents.':
-    'Проверьте план, свободные места и выбранных агентов.',
-  'Approval starts work and ends with a verified result. Publishing stays with your project. Coding providers may charge your account.':
-    'Утверждение запускает работу, она закончится проверенным результатом. Публикация остаётся за вашим проектом. Провайдеры моделей могут списывать средства.',
   'No version address': 'Адрес версии не задан',
   'Waiting for the first reading': 'Ждём первое чтение',
   'Reported by the project': 'Сообщает проект',
   'Running version unknown': 'Работающая версия неизвестна',
   'BAAG reads this address about once a minute. It never writes there and sends no key.':
     'BAAG читает этот адрес примерно раз в минуту. Он ничего туда не пишет и не отправляет ключей.',
-  'The running version will be unknown. Verified results stay unchanged.':
-    'Работающая версия будет неизвестна. Проверенные результаты не изменятся.',
   'Read at': 'Прочитано',
   'Last read at': 'Последнее чтение',
   'The current release is running.': 'Работает текущий релиз.',
@@ -1722,9 +1291,102 @@ export default {
     'Последнее чтение не удалось. Проверьте адрес и формат ответа.',
   'Set the version address': 'Задать адрес версии',
   'Change the address': 'Изменить адрес',
-  'BAAG ends at a verified result. Your project publishes it in its own way and can report here which version runs. The answer is a small JSON object with a version, a release number or both.':
-    'BAAG заканчивается на проверенном результате. Проект публикует его по-своему и может сообщать сюда, какая версия работает. Ответ — небольшой объект JSON с версией, номером релиза или с обоими.',
   'Version address': 'Адрес версии',
   'Save the address': 'Сохранить адрес',
   'Remove the address': 'Убрать адрес',
+  'This person will approve releases and control access, just like you. Another owner can take this back later.':
+    'Этот человек сможет утверждать релизы и управлять доступом, как и вы. Другой владелец сможет это отменить.',
+  'Released snapshots and draft revisions, without credentials and review decisions. The file may contain private business data.':
+    'Снимки релизов и версии черновиков без ключей и решений по проверке. В файле могут быть закрытые данные о бизнесе.',
+  'Archiving closes access for the team and revokes invites and MCP tokens. Download history first.':
+    'Архивация закрывает доступ команде и отзывает приглашения и токены MCP. Сначала скачайте историю.',
+  'A restored project keeps its history. You must reconnect clients. External model calls start with a zero budget.':
+    'Восстановленный проект сохраняет историю. Клиенты нужно подключить заново. Лимит внешних вызовов моделей сначала равен нулю.',
+  'Only the owner can approve a release on the website. MCP works without server models.':
+    'Утвердить релиз может только владелец на сайте. MCP работает без моделей на сервере.',
+  'Open my BAAG project via MCP. Call backlog and tell me the current release and how much of it nobody has planned. Do not start any work yet.':
+    'Открой мой проект BAAG через MCP. Вызови backlog и скажи, какой релиз текущий и сколько в нём ещё никем не запланировано. Работу пока не начинай.',
+  'Do the work': 'Выполнять работу',
+  'Name of the connection': 'Название подключения',
+  'A new token with the same name continues the same connection. Give a tester its own connection. Otherwise its check does not count as independent.':
+    'Новый токен с тем же названием продолжает то же подключение. Тестировщику дайте отдельное подключение, иначе его проверка не считается независимой.',
+  'The executor reads releases, reports its tasks, asks questions and states what the product does. It cannot see or change drafts.':
+    'Исполнитель читает релизы, сообщает о своих задачах, задаёт вопросы и сообщает, как работает продукт. Черновики он не видит и не меняет.',
+  work: 'работа',
+  'What it confirmed so far no longer counts.': 'Всё, что оно подтвердило раньше, больше не учитывается.',
+  'It was compromised': 'Ключ попал в чужие руки',
+  'Release progress': 'Ход релиза',
+  'No interactive cases for this selection. Add an example with an explicit outcome.':
+    'Для этого выбора нет интерактивных случаев. Добавьте пример с явным результатом.',
+  'Exact examples to check the product against': 'Точных примеров для проверки продукта',
+  'No exact examples yet. Without them nobody can check the product against this release exactly.':
+    'Точных примеров пока нет. Без них продукт нельзя точно сверить с этим релизом.',
+  'BAAG will save a new version and close the included branches without later edits. BAAG starts no work and makes no charges.':
+    'BAAG сохранит новую версию и закроет включённые ветки, в которых нет более поздних правок. Сам BAAG работу не запускает и ничего не списывает.',
+  'These connections will learn about the release. They may be set up to start work at once.':
+    'Об этом релизе узнают эти подключения. Они могут быть настроены так, что сразу начнут работу.',
+  'The release includes future features. The confirmation shows who will learn about the release.':
+    'В релизе есть возможности на будущее. В подтверждении видно, кто узнает о релизе.',
+  'The running version will be unknown. The progress of the release stays unchanged.':
+    'Запущенная версия станет неизвестной. Ход релиза не изменится.',
+  'Your project publishes its releases in its own way and can report here which version runs. The answer is a small JSON object with a version, a release number or both.':
+    'Проект публикует релизы по-своему и может сообщать здесь, какая версия работает. Ответ — небольшой объект JSON с версией, номером релиза или и тем и другим.',
+  'Works differently': 'Работает иначе',
+  'Not planned by anyone': 'Никем не запланировано',
+  'To be removed from the product': 'Нужно убрать из продукта',
+  'In work': 'В работе',
+  'Reported done': 'Сообщили, что готово',
+  'Checked only by its author': 'Проверил только автор',
+  Confirmed: 'Подтверждено',
+  'A check found that the product does something else.':
+    'Проверка показала, что продукт ведёт себя по-другому.',
+  'No task covers this part of the release yet.': 'Эту часть релиза пока не покрывает ни одна задача.',
+  'It left the specification and is still in the product.':
+    'Из спецификации это убрали, а в продукте оно осталось.',
+  'At least one task is not done.': 'Хотя бы одна задача не готова.',
+  'The author says it is done. Nobody has checked this version yet.':
+    'Автор говорит, что готово. Эту версию ещё никто не проверил.',
+  'The connection that checked it also reported a task about it. Another one has to confirm it.':
+    'Проверившее подключение само над этим работало. Подтвердить должно другое.',
+  'The work was reported done for another version since. This one was not checked.':
+    'С тех пор готовой названа другая версия продукта. Её ещё не проверили.',
+  'All its keys are closed, and what it confirmed so far no longer counts.':
+    'Все его ключи закроются, а прежние подтверждения перестанут учитываться.',
+  'Close the connection': 'Закрыть подключение',
+  'Another connection found that the product works as described.':
+    'Другое подключение убедилось, что продукт работает как описано.',
+  Waiting: 'Ждёт',
+  Dropped: 'Снята',
+  'Works as described': 'Работает как описано',
+  'No longer in the product': 'В продукте этого больше нет',
+  'The description changed': 'Описание изменилось',
+  'No longer needed': 'Больше не нужно',
+  Questions: 'Вопросы',
+  'No news for more than a day.': 'Больше суток нет новостей.',
+  'BAAG was restored from a copy since. This counts again only after you allow the connection and it repeats the check.':
+    'После этого BAAG восстановили из копии. Сверка снова будет учитываться, когда вы разрешите подключение и оно её повторит.',
+  'Restored from a copy': 'Восстановлено из копии',
+  'The copy may not know which connection was compromised or who worked on what since it was made. Until you allow a connection again, it confirms nothing. Allow only one that you trust and that did no work after the copy.':
+    'Копия может не знать, какой ключ попал в чужие руки и кто над чем работал после её создания. Пока вы снова не разрешите подключение, оно ничего не подтверждает. Разрешайте только то, которому доверяете и которое не выполняло работу после копии.',
+  'Let it confirm': 'Разрешить подтверждать',
+  'This connection was compromised. The statement does not count.':
+    'Ключ этого подключения попал в чужие руки. Сообщение не учитывается.',
+  'Read the description': 'Прочитать описание',
+  'Approve the first release. Then this page shows what is done and what is left.':
+    'Утвердите первый релиз. После этого здесь будет видно, что сделано и что осталось.',
+  'Everything is confirmed': 'Всё подтверждено',
+  'Planned for later': 'Отложено на будущее',
+  'BAAG does not do the work or check it. It shows what connections and people reported about this release.':
+    'BAAG сам не выполняет и не проверяет работу. Здесь видно, что об этом релизе сообщили подключения и люди.',
+  'No executor is connected. Create a connection for work.':
+    'Исполнитель не подключён. Создайте подключение для работы.',
+  'Work waits for an answer': 'Работа ждёт ответа',
+  'Tasks that need a look': 'На эти задачи нужно взглянуть',
+  'This connection no longer works. Its open tasks still count as in work.':
+    'Это подключение больше не действует. Его открытые задачи всё ещё считаются в работе.',
+  'Drop its tasks': 'Снять его задачи',
+  'Results of earlier versions of BAAG': 'Результаты прежних версий BAAG',
+  'BAAG could once build and check a release itself. These results stay readable and do not count as a confirmation.':
+    'Раньше BAAG сам собирал и проверял релизы. Эти результаты можно прочитать, но подтверждением они не считаются.',
+  'Download the result': 'Скачать результат',
 }

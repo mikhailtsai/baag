@@ -2,17 +2,20 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import test from 'node:test'
-import { gunzipSync } from 'node:zlib'
+import { DatabaseSync } from 'node:sqlite'
+import test, { type TestContext } from 'node:test'
+import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { readRelease, released as exported } from '../src/artifact.ts'
-import { siteStatus } from '../src/delivery/installation.ts'
-import { recordAction, records } from '../src/delivery/records.ts'
 import { describeRow } from '../src/conditions.ts'
+import { earlierFile, earlierImage, earlierResult, earlierResults } from '../src/earlier.ts'
 import { gaps } from '../src/gaps.ts'
-import { validate, type Item } from '../src/graph.ts'
+import { uid, validate, type Item } from '../src/graph.ts'
+import { checkInstallation } from '../src/installation.ts'
+import { purge } from '../src/lifecycle.ts'
+import { manage } from '../src/manage.ts'
+import { backlog, newsAfter } from '../src/progress.ts'
 import { recover, snapshot } from '../src/recovery.ts'
-import { example } from '../src/runner/site.ts'
-import { hash, Store } from '../src/store.ts'
+import { schemaVersion, Store } from '../src/store.ts'
 import { historyBundle, importHistory, verifyHistory } from '../src/transfer.ts'
 import {
   apply,
@@ -27,204 +30,206 @@ import {
   stateOf,
   type Agent,
 } from '../src/workflow.ts'
-import { input } from './fixtures/page-0.2.0.ts'
 
-// The studio compiles an installed page again and compares every byte. If a
-// hash changes here, an upgrade takes working applications offline: restore the
-// old page and add a variant. Never update a hash.
-test('a page with plain tables stays exactly what 0.2.0 compiled', () => {
-  for (const [lang, digest] of [
-    ['en', '40fcc380fe78695635911a6ce29f36ddfe21341e48bf77c60baf9732ce1b30a2'],
-    ['ru', '6359e9a23a3907cc766df26e3b1ac0282616c8cd070a96d279f7715c7d9d9e81'],
-  ] as const)
-    assert.equal(hash(example({ ...input, lang })), digest)
-})
-
-// The database was written by the released 0.2.0 code: one project, a confirmed
-// local installation and an open booking 180 minutes ahead.
-test('an application installed in 0.2.0 keeps working after the upgrade', (t) => {
+function place(t: TestContext, data: Uint8Array) {
   const dir = mkdtempSync(join(tmpdir(), 'baag-upgrade-'))
   const file = join(dir, 'studio.sqlite')
-  writeFileSync(file, gunzipSync(readFileSync('tests/fixtures/studio-0.2.0.db.gz')), { mode: 0o600 })
-  const store = new Store(file)
-  t.after(() => {
-    store.db.close()
-    rmSync(dir, { recursive: true })
+  writeFileSync(file, data, { mode: 0o600 })
+  // The saved studios name their owner only in the project.
+  const db = new DatabaseSync(file)
+  db.exec(`INSERT OR IGNORE INTO users SELECT DISTINCT user,'owner','',NULL FROM members;
+ INSERT OR IGNORE INTO platform(singleton,owner) SELECT 1,id FROM users LIMIT 1`)
+  db.close()
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  return { dir, file }
+}
+type Row = { release: number; state: string }
+const runs = (db: Pick<Store, 'all'>, pid: string) =>
+  db.all<Row>(
+    "SELECT release,json_extract(body,'$.state') AS state FROM delivery_runs WHERE project=? ORDER BY release",
+    pid,
+  )
+const tables = (db: Store) =>
+  new Set(
+    db.all<{ name: string }>("SELECT name FROM sqlite_schema WHERE type='table'").map((r) => r.name),
+  )
+// What must hold after the upgrade of any studio that once executed work.
+function stopped(db: Store) {
+  assert.equal(db.get<{ user_version: number }>('PRAGMA user_version')!.user_version, schemaVersion)
+  const states = db.all<{ state: string }>(
+    "SELECT json_extract(body,'$.state') AS state FROM delivery_runs",
+  )
+  assert.ok(states.every((r) => !['running', 'paused'].includes(r.state)))
+  const phases = db.all<{ phase: string }>(
+    "SELECT json_extract(body,'$.phase') AS phase FROM runner_keys",
+  )
+  assert.ok(phases.every((r) => r.phase === 'revoked'))
+  assert.equal(db.all('SELECT * FROM agent_profiles WHERE revoked IS NULL').length, 0)
+  assert.equal(db.all('SELECT * FROM installations').length, 0)
+  const policy = "SELECT * FROM delivery_policy WHERE json_extract(body,'$.settings') IS NOT NULL"
+  assert.equal(db.all(policy).length, 0)
+  const left = tables(db)
+  for (const gone of [
+    'runner_slots',
+    'resource_slots',
+    'runner_invitations',
+    'runner_nonces',
+    'websites',
+  ])
+    assert.ok(!left.has(gone), gone)
+}
+
+// The released 0.3.0 code wrote these databases (commit 90d478a). Each one stops
+// at another step: planning, building, checking, a paused or a verified release,
+// with a local copy, without one, with and without named agents.
+type Saved = { name: string; bytes: number; now: number; owner: Agent & { user: string }; pid: string }
+const raw = brotliDecompressSync(readFileSync('tests/fixtures/studio-0.3.0.br'))
+let offset = 4 + raw.readUInt32LE()
+const saved = (JSON.parse(raw.toString('utf8', 4, offset)) as Saved[]).map((s) => {
+  const file = raw.subarray(offset, offset + s.bytes)
+  offset += s.bytes
+  return { ...s, file }
+})
+for (const s of saved)
+  test('the work of a studio of 0.3.0 ends and its results stay readable · ' + s.name, async (t) => {
+    const { dir, file } = place(t, s.file)
+    const before = checkInstallation(file)
+    const old = join(dir, 'old.sqlite')
+    await snapshot(file, old)
+
+    let db = new Store(file)
+    const open = before.stops!.work
+    assert.equal(
+      db.all("SELECT * FROM delivery_log WHERE action='workStopped'").length,
+      open,
+      'the check before the upgrade names the work that stops',
+    )
+    stopped(db)
+    const first = db.all('SELECT * FROM delivery_log').length
+    // Opening it again changes nothing.
+    db.db.close()
+    db = new Store(file)
+    t.after(() => db.db.close())
+    stopped(db)
+    assert.equal(db.all('SELECT * FROM delivery_log').length, first)
+    assert.equal(checkInstallation(file).stops, undefined)
+
+    const p = db.read(s.pid)
+    const verified = runs(db, s.pid)
+      .filter((r) => r.state === 'verified')
+      .map((r) => r.release)
+    assert.deepEqual(earlierResults(db, s.pid), verified.toReversed())
+    for (const release of verified) {
+      const result = earlierResult(db, s.pid, release)
+      assert.ok(result.examples.length && result.examples.every((c) => c.evidence))
+      assert.ok(result.made && result.checker && result.time)
+      assert.ok(earlierFile(db, s.pid, release).body.length)
+      if (result.images) assert.ok(earlierImage(db, s.pid, release, true).length)
+    }
+    for (const { release, state } of runs(db, s.pid))
+      if (state !== 'verified') assert.throws(() => earlierResult(db, s.pid, release), /No result/)
+    // An earlier result never counts as a confirmation.
+    if (p.releases.length) {
+      const { totals, obligations } = backlog(p, s.now)
+      assert.equal(totals.free, obligations.length)
+    }
+
+    // The specification goes on.
+    const base = p.releases.length
+    if (base) {
+      apply(p, { op: 'branch', name: 'Next', base }, s.owner)
+      const branch = ref(p.branches.at(-1)!)
+      const fields = { title: 'After the upgrade' }
+      apply(p, { op: 'patch', branch, item: 'refund', fields, note: 'Next' }, s.owner)
+    }
+    const branches = [ref(p.branches.at(-1)!)]
+    apply(p, { op: 'build', name: 'Lesson', base, branches }, s.owner)
+    publish(p, p.candidates.at(-1)!, s.owner, uid(), s.now)
+    db.save(p)
+    assert.equal(newsAfter(p, 0).events.at(-1)!.kind, 'release')
+
+    // An older copy can still be recovered, and a project still be deleted.
+    const report = await recover(old, file, join(dir, 'recovered.sqlite'))
+    assert.equal((report as Record<string, number>).restored, 1)
+    const close = (op: 'archiveProject' | 'closeProject') => {
+      const revision = db.lifecycle(p.id).revision
+      db.tx(() => manage(db, db.read(p.id), s.owner, { op, revision, name: p.name }, s.now))
+    }
+    close('archiveProject')
+    close('closeProject')
+    purge(db, db.lifecycle(p.id).deadline)
+    for (const table of tables(db)) {
+      const columns = db.all<{ name: string }>(`PRAGMA table_info(${table})`).map((c) => c.name)
+      if (columns.includes('project') && table !== 'tombstones')
+        assert.equal(db.all(`SELECT * FROM ${table} WHERE project=?`, p.id).length, 0, table)
+    }
   })
-  const { id } = store.get<{ id: string }>('SELECT id FROM projects')!
-  const p = store.read(id)
-  const owner: Agent = { channel: 'web', role: 'owner', name: 'Owner', user: 'owner' }
-  const { created } = store.get<{ created: number }>('SELECT created FROM reservations')!
-  const now = created + 600000
-  const site = () => store.tx(() => siteStatus(store, p, now))
-  assert.equal(site().state, 'confirmed')
-  assert.equal(site().reason, undefined)
-  const act = (c: Parameters<typeof recordAction>[3]) =>
-    store.tx(() => recordAction(store, p, owner, c, now))
-  const [booking] = records(store, p, owner, now).items
-  const { quote, terms } = act({ op: 'quote', booking: booking.id })
-  assert.equal(terms?.credit, 1)
-  assert.equal(act({ op: 'confirm', booking: booking.id, quote: quote! }).final?.credit, 1)
-  assert.equal(records(store, p, owner, now).balance, 1)
 
-  // Compatibility never hides a package that really changed.
-  store.run("UPDATE installed_packages SET body=body||' '")
-  assert.equal(site().state, 'unknown')
-  assert.equal(site().reason, 'drift')
-  assert.throws(() => records(store, p, owner, now))
+test('a practice copy of 0.2.0 closes, and its bookings stay stored', (t) => {
+  const { file } = place(t, gunzipSync(readFileSync('tests/fixtures/studio-0.2.0.db.gz')))
+  assert.equal(checkInstallation(file).stops!.copies, 1)
+  const db = new Store(file)
+  t.after(() => db.db.close())
+  stopped(db)
+  assert.equal(db.all("SELECT * FROM delivery_log WHERE action='copyClosed'").length, 1)
+  assert.equal(db.all('SELECT * FROM reservations').length, 1)
 })
 
-// 0.3.0 kept one record per project for a local copy and for a version on an
-// application server. Only the second kind goes away.
-test('an upgrade keeps the local copy whatever was installed before or after it', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'baag-installed-'))
-  const file = join(dir, 'studio.sqlite')
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const old = new Store(file)
-  const local = { run: 'l', release: 2, plan: 'p', digest: 'd', interactive: true }
-  const service = { run: 's', release: 1, plan: 'q', digest: 'e', interactive: false, service: true }
-  const site = { id: 'op', revision: 7, op: 'install', state: 'confirmed', seen: 5, until: 9 }
-  const lease = { id: 'lease', runner: 'b', started: 3 }
-  const bodies = {
-    plain: { ...site, current: local, previous: { ...local, release: 1 } },
-    after: { ...site, current: local, previous: service },
-    before: { ...site, current: service, previous: local },
-    trial: {
-      ...site,
-      state: 'checking',
-      check: { id: 'verify', lease },
-      current: service,
-      previous: local,
-    },
-    only: { ...site, current: service },
-    both: { ...site, current: service, previous: service },
-  }
-  for (const [id, body] of Object.entries(bodies)) {
-    old.run('INSERT INTO projects VALUES(?,?,?)', id, id, '{}')
-    old.run('INSERT INTO installations VALUES(?,?)', id, JSON.stringify(body))
-  }
-  const far = Date.now() + 1e9
-  old.run("INSERT INTO runner_slots VALUES('m','trial','b','lease',?,1)", far)
-  old.run("INSERT INTO start_ledger VALUES('trial','op',1,?,1,1)", far)
-  old.db.exec('PRAGMA user_version=2')
-  old.db.close()
-
-  for (let i = 0; i < 2; i++) {
-    const db = new Store(file)
-    const read = (id: string) =>
-      JSON.parse(db.get<{ body: string }>('SELECT body FROM installations WHERE project=?', id)!.body)
-    assert.deepEqual(read('plain'), bodies.plain)
-    const { previous: _, ...kept } = bodies.after
-    assert.deepEqual(read('after'), kept)
-    // A copy that was not open never opens by itself.
-    const returned = { id: 'op', revision: 8, op: 'install', until: 9, state: 'unknown', current: local }
-    assert.deepEqual(read('before'), returned)
-    assert.deepEqual(read('trial'), returned)
-    const { current: __, ...empty } = { ...returned, state: 'empty' }
-    assert.deepEqual(read('only'), empty)
-    assert.deepEqual(read('both'), empty)
-    const slot = db.get<{ expires: number }>('SELECT expires FROM runner_slots')!
-    assert.ok(slot.expires < far)
-    assert.equal(db.get<{ held: number }>('SELECT held FROM start_ledger')!.held, 0)
-    assert.equal(db.all('SELECT * FROM installation_events').length, 4)
-    db.db.close()
-  }
+test('agents and invitations of machines alone are named before an upgrade', (t) => {
+  const { file } = place(t, gunzipSync(readFileSync('tests/fixtures/studio-0.2.0.db.gz')))
+  const db = new DatabaseSync(file)
+  const project = db.prepare('SELECT id FROM projects').get()!.id
+  db.exec(`DROP TABLE IF EXISTS agent_profiles; DROP TABLE IF EXISTS runner_invitations;
+ CREATE TABLE agent_profiles(project TEXT,agent TEXT,revision INTEGER,body TEXT,revoked INTEGER);
+ CREATE TABLE runner_invitations(project TEXT,slug TEXT,digest TEXT,body TEXT,expires INTEGER,runner TEXT);`)
+  const agent = db.prepare('INSERT INTO agent_profiles VALUES(?,?,?,?,NULL)')
+  agent.run(project, 'a', 1, '{}')
+  agent.run(project, 'a', 2, '{}')
+  const invite = db.prepare('INSERT INTO runner_invitations VALUES(?,?,?,?,?,?)')
+  invite.run(project, 'open', '1', '{}', Date.now() + 60000, null)
+  invite.run(project, 'used', '2', '{}', Date.now() + 60000, 'machine')
+  invite.run(project, 'late', '3', '{}', Date.now() - 1, null)
+  db.close()
+  const { agents, invitations } = checkInstallation(file).stops!
+  assert.deepEqual([agents, invitations], [1, 1])
 })
 
-// Schema 2 could publish: to its own website, to GitLab and to an application
-// server. The upgrade must end those permissions and keep the history.
-test('an upgrade switches publishing off, ends its access and keeps verification running', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'baag-schema-'))
-  const file = join(dir, 'studio.sqlite')
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const old = new Store(file)
-  const add = (id: string, settings: object, cycle: object, run: object) => {
-    old.run('INSERT INTO projects VALUES(?,?,?)', id, id, '{}')
-    old.run(
-      'INSERT INTO delivery_policy VALUES(?,?)',
-      id,
-      JSON.stringify({ revision: 4, owner: 'o', settings, cycle }),
-    )
-    old.run(
-      'INSERT INTO delivery_runs VALUES(?,?,1,?)',
-      'run-' + id,
-      id,
-      JSON.stringify({ state: 'running', ...run }),
-    )
+test('automatic work and unused plans are named before an upgrade and stay readable after it', (t) => {
+  const { file } = place(t, saved[0].file)
+  const db = new DatabaseSync(file)
+  const { pid } = saved[0]
+  const set = db.prepare('INSERT OR REPLACE INTO delivery_policy VALUES(?,?)')
+  const before = () => checkInstallation(file).stops
+  const known = before()?.plans ?? 0
+  const settings = { instructions: 'Only at night' }
+  for (const [body, automatic] of [
+    [{ revision: 1, owner: 'u' }, 0],
+    [{ revision: 1, owner: 'u', preparation: 'manual' }, 0],
+    [{ revision: 1, owner: 'u', preparation: 'automatic' }, 1],
+    [{ revision: 1, owner: 'u', cycle: { release: 9, stage: 'plan' } }, 1],
+    [{ revision: 1, owner: 'u', settings, cycle: { release: 9, stage: 'plan' } }, 1],
+  ] as const) {
+    set.run(pid, JSON.stringify(body))
+    assert.equal(before()?.automatic ?? 0, automatic, JSON.stringify(body))
   }
-  const settings = { builders: ['b'], browsers: ['c'], instructions: 'Short labels' }
-  add(
-    'checks',
-    { ...settings, destination: { kind: 'verification' } },
-    { release: 1, stage: 'build' },
-    {},
-  )
-  add(
-    'site',
-    { ...settings, destination: { kind: 'studio', origin: 'https://shop.example.com' } },
-    { release: 1, stage: 'build', reason: 'browsers', job: { id: 'j' } },
-    {},
-  )
-  add(
-    'gitlab',
-    { ...settings, destination: { kind: 'gitlab', runner: 'd' } },
-    { release: 1, stage: 'live', observed: 5, webRevision: 2 },
-    { state: 'verified' },
-  )
-  add('service', { ...settings, destination: { kind: 'service', runner: 'd' } }, {}, { service: {} })
-  const runner = (id: string, body: object) =>
-    old.run('INSERT INTO runner_keys VALUES(?,?,?)', id, 'gitlab', JSON.stringify(body))
-  runner('d', { harness: 'devops', phase: 'ready' })
-  runner('b', { harness: 'pi', phase: 'ready', app: true, serviceSeen: 9 })
-  old.run("INSERT INTO runner_slots VALUES('m','gitlab','d','lease',1,1)")
-  const agent = (key: string, client: string) =>
-    old.run(
-      'INSERT INTO agent_profiles VALUES(?,?,1,?,NULL)',
-      'gitlab',
-      key,
-      JSON.stringify({ key, client }),
-    )
-  agent('publisher', 'devops')
-  agent('developer', 'pi')
-  old.db.exec('CREATE TABLE websites(project TEXT PRIMARY KEY, current TEXT); PRAGMA user_version=2')
-  old.db.close()
+  db.prepare('INSERT INTO backlogs VALUES(?,99,1,?)').run(pid, '{}')
+  assert.equal(before()!.plans, known ? known : 1)
+  db.close()
+  const store = new Store(file)
+  t.after(() => store.db.close())
+  const log = store.all("SELECT * FROM delivery_log WHERE action='automationStopped'")
+  assert.equal(log.length, 1)
+  const { body } = store.get<{ body: string }>('SELECT body FROM delivery_policy WHERE project=?', pid)!
+  assert.equal(JSON.parse(body).ended.settings.instructions, 'Only at night')
+  assert.equal(checkInstallation(file).stops, undefined)
+})
 
-  for (let i = 0; i < 2; i++) {
-    const db = new Store(file)
-    const body = (table: string, key: string, id: string) =>
-      JSON.parse(db.get<{ body: string }>(`SELECT body FROM ${table} WHERE ${key}=?`, id)!.body)
-    const policy = (id: string) => body('delivery_policy', 'project', id)
-    const state = (id: string) => body('delivery_runs', 'id', 'run-' + id).state
-    assert.deepEqual(policy('checks'), {
-      revision: 4,
-      owner: 'o',
-      settings,
-      cycle: { release: 1, stage: 'build' },
-    })
-    assert.equal(state('checks'), 'running')
-    // An order that also allowed publishing is never read as a smaller order.
-    assert.deepEqual(policy('site'), {
-      revision: 5,
-      owner: 'o',
-      cycle: { release: 1, stage: 'stopped' },
-    })
-    assert.equal(state('site'), 'paused')
-    assert.deepEqual(policy('gitlab').cycle, { release: 1, stage: 'verified' })
-    assert.equal(state('gitlab'), 'verified')
-    assert.equal(state('service'), 'cancelled')
-    assert.equal(policy('service').settings, undefined)
-    assert.equal(body('runner_keys', 'id', 'd').phase, 'revoked')
-    assert.deepEqual(body('runner_keys', 'id', 'b'), { harness: 'pi', phase: 'ready' })
-    assert.equal(db.all('SELECT * FROM runner_slots').length, 0)
-    const agents = db.all<{ agent: string; revoked: number | null }>(
-      'SELECT agent,revoked FROM agent_profiles ORDER BY agent',
-    )
-    assert.equal(agents[0].revoked, null)
-    assert.ok(agents[1].revoked)
-    assert.equal(db.all("SELECT * FROM delivery_log WHERE action='publishingRemoved'").length, 3)
-    assert.equal(db.get("SELECT name FROM sqlite_schema WHERE name='websites'"), undefined)
-    db.db.close()
-  }
+test('a new studio has no tables of the earlier execution', (t) => {
+  const db = new Store(':memory:')
+  t.after(() => db.db.close())
+  const found = tables(db)
+  for (const table of ['installations', 'reservations', 'agent_profiles', 'runner_slots', 'backlogs'])
+    assert.ok(!found.has(table), table)
 })
 
 // The database was written by the released 0.4.0 code. Its tables have facts

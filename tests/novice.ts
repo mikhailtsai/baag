@@ -125,7 +125,7 @@ export async function novice(browser: Browser) {
     await shot('clean')
     await list.getByRole('button', { name: 'Build candidate' }).click()
     await button('Build and check').click()
-    await page.getByText('Exact checks for the build').first().waitFor()
+    await page.getByText('Exact examples to check the product against').first().waitFor()
     await shot('candidate')
     assert.deepEqual(errors, [])
   } catch (e) {

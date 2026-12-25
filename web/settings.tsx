@@ -9,7 +9,7 @@ import { type Branch } from '../src/workflow.ts'
 import { api, type Me, type Workspace } from './api.ts'
 import { roles, Dialog, Message } from './ui.tsx'
 
-const OwnerGrant = lazy(() => import('./delivery.tsx').then((m) => ({ default: m.OwnerGrant })))
+const OwnerGrant = lazy(() => import('./confirm.tsx').then((m) => ({ default: m.OwnerGrant })))
 export type Common = {
   work: Workspace
   me: Me

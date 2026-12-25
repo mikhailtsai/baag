@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { claimServer } from '../src/process-lock.ts'
 import { checkInstallation, restoreEmpty } from '../src/installation.ts'
-import { Store } from '../src/store.ts'
+import { schemaVersion, Store } from '../src/store.ts'
 import { provision, snapshot } from '../src/recovery.ts'
 import { updatePlatform } from '../src/providers.ts'
 import { uid } from '../src/graph.ts'
@@ -116,18 +116,14 @@ test('read-only checks and restore accept a v1 backup, first startup upgrades it
     target = join(dir, 'new.db')
   const old = new Store(file)
   await provision(old, 'operator', uid())
-  old.db.exec(
-    'DROP TABLE runner_invitations; DROP TABLE agent_profiles; DROP TABLE backlogs; PRAGMA user_version=1',
-  )
+  old.db.exec('PRAGMA user_version=1')
   old.db.close()
   assert.equal(checkInstallation(file).schema, 1)
   restoreEmpty(file, target)
   for (let i = 0; i < 2; i++) {
     const next = new Store(target)
-    for (const table of ['backlogs', 'agent_profiles', 'runner_invitations'])
-      assert.deepEqual(next.all('SELECT * FROM ' + table), [])
     next.db.close()
-    assert.equal(checkInstallation(target).schema, 3)
+    assert.equal(checkInstallation(target).schema, schemaVersion)
     assert.ok(checkInstallation(target).ownerConfigured)
   }
   assert.equal(checkInstallation(file).schema, 1)

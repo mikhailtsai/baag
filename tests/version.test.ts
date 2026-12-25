@@ -2,16 +2,17 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer, type RequestListener } from 'node:http'
 import test, { type TestContext } from 'node:test'
-import { control, status } from '../src/delivery/control.ts'
+import { manage, type OwnerCommand } from '../src/manage.ts'
 import {
   currentFor,
   fetchVersion,
   reachable,
   readEvery,
   readVersions,
+  runningVersion,
+  sourceUrl,
   type VersionManifest,
-} from '../src/delivery/version.ts'
-import { sourceUrl, type Control } from '../src/delivery/protocol.ts'
+} from '../src/version.ts'
 import { uid } from '../src/graph.ts'
 import { Store } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
@@ -39,8 +40,8 @@ function fixture(t: TestContext) {
   let now = Date.now()
   let answer: VersionManifest | undefined
   let reads = 0
-  const act = (cmd: Control, a = owner) => store.tx(() => control(store, p, a, cmd, now))
-  const running = (isOwner = true) => store.tx(() => status(store, p, isOwner, now)).running
+  const act = (cmd: OwnerCommand, a = owner) => store.tx(() => manage(store, p, a, cmd, now))
+  const running = (isOwner = true) => runningVersion(store, p, isOwner, now)
   return {
     store,
     p,

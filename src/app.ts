@@ -1,5 +1,4 @@
 import manifest from '../package.json' with { type: 'json' }
-import { automationStatus, queueRelease, revokeAutomation } from './delivery/automation.ts'
 import { studioHeader, studioOrigin } from './origin.ts'
 import { languageSchema } from './languages.ts'
 import { inspect } from './inspect-api.ts'
@@ -7,8 +6,7 @@ import { availableModels } from './catalog.ts'
 import { isAdmin, routing, updatePlatform } from './providers.ts'
 import { historyBundle, importHistory } from './transfer.ts'
 import { prototype, draftReport, selection } from './prototype.ts'
-import { recordCommand, recordAction, records } from './delivery/records.ts'
-import { live } from './delivery/installation.ts'
+import { earlierFile, earlierImage, earlierResult, earlierResults } from './earlier.ts'
 import { released } from './artifact.ts'
 import { pack } from './snapshots.ts'
 import express, { type Request, type Response, type NextFunction } from 'express'
@@ -32,6 +30,7 @@ import {
   publish,
   type Role,
   type Release,
+  type Project,
 } from './workflow.ts'
 import {
   credential,
@@ -42,7 +41,10 @@ import {
   secret,
   verifyPassword,
   type User,
+  connectionId,
+  workConnections,
 } from './store.ts'
+import { allow, distrust, dropTasks, newsAfter, preparedBacklog, reported, waits } from './progress.ts'
 import { configured } from './models.ts'
 import {
   evaluation,
@@ -53,19 +55,11 @@ import {
   setPolicy,
   policy,
 } from './integrations.ts'
-import {
-  control,
-  fleet,
-  progress,
-  readRun,
-  reconcile,
-  status as deliveryStatus,
-} from './delivery/control.ts'
-import { ownerCommand } from './delivery/protocol.ts'
-import { artifact, frame, receive } from './delivery/worker-api.ts'
-import { proof } from './delivery/results.ts'
+import { manage, ownerCommand } from './manage.ts'
+import { runningVersion } from './version.ts'
 import { mcp, specFile } from './mcp.ts'
-import { maxProjectBytes } from './limits.ts'
+import { receive, turns, type Place } from './turns.ts'
+import { maxProjectBytes, maxRequestBytes } from './limits.ts'
 
 const loginName = z
   .string()
@@ -75,7 +69,7 @@ const loginName = z
   .transform((s) => s.toLowerCase())
 const password = z.string().min(10, 'Use at least 10 characters').max(256)
 const credentials = z.object({ name: loginName, password, invite: id.optional() }).strict()
-export function createApp(store: Store, origin: string, localPassword = false) {
+export function createApp(store: Store, origin: string, localPassword = false, line = turns()) {
   const app = express()
   const url = studioOrigin(origin)
   const remote = url.hostname !== 'localhost'
@@ -99,6 +93,11 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       // For every spelling of a path. Only the files of the page itself are kept.
       'Cache-Control': 'no-store',
     })
+    // A machine of an earlier version may still ask for work, in any form.
+    if (req.path === '/api/runner')
+      return res.status(410).json({
+        error: 'BAAG no longer gives out work. Connect an executor with a connection for work.',
+      })
     if (secure && !('encrypted' in req.socket && req.socket.encrypted)) return res.sendStatus(403)
     if (req.get('host') !== url.host || (req.get('origin') && req.get('origin') !== origin))
       return res.sendStatus(403)
@@ -118,7 +117,9 @@ export function createApp(store: Store, origin: string, localPassword = false) {
   app.post('/api/transfer', (req, res) => {
     res.json(importHistory(store, requireUser(req).id, req.body))
   })
-  app.use(express.json({ limit: '3mb' }))
+  // Agents send theirs to /mcp, where the key is checked before anything is read.
+  const small = express.json({ limit: maxRequestBytes })
+  app.use((req, res, next) => (req.path === '/mcp' ? next() : small(req, res, next)))
   const deviceCookie = cookie + '_device'
   function cookieValue(req: Request, name: string) {
     return req
@@ -149,7 +150,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
         (req.method === 'GET' &&
           (route === base || (life.state === 'archived' && route === base + '/history'))) ||
         (req.method === 'POST' &&
-          [base + '/delivery', base + '/delivery/confirm'].includes(route) &&
+          [base + '/manage', base + '/manage/confirm'].includes(route) &&
           ['restoreProject', 'closeProject'].includes(req.body?.cmd?.op))
       ensure(allowed && a.role === 'owner', 'Project closed', 409)
     }
@@ -157,12 +158,12 @@ export function createApp(store: Store, origin: string, localPassword = false) {
   }
   const first = () => !store.get('SELECT id FROM users LIMIT 1')
   const throttled = new Map<string, { start: number; n: number }>()
-  function limit(address: string) {
+  function limit(address: string, times = 20) {
     const now = Date.now()
     for (const [key, v] of throttled) if (now - v.start >= 60000) throttled.delete(key)
     const val = throttled.get(address)
     if (!val) throttled.set(address, { start: now, n: 1 })
-    else ensure(++val.n <= 20, 'Too many attempts. Try again in a minute.', 429)
+    else ensure(++val.n <= times, 'Too many attempts. Try again in a minute.', 429)
   }
   // Rule SI1. Only failures count, per account. A browser where this person has
   // already signed in keeps its own count, so a stranger cannot lock them out.
@@ -281,7 +282,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       body.language,
     )
     store.tx(() => {
-      store.save(p)
+      store.save(p, store.projectBytes)
       store.run('INSERT INTO members VALUES(?,?,?)', p.id, s.id, 'owner')
     })
     res.json({ id: p.id })
@@ -365,17 +366,71 @@ export function createApp(store: Store, origin: string, localPassword = false) {
         : {},
     })
   })
-  app.post('/api/runner', (req, res) => {
-    if (req.body?.message?.op === 'join') limit('pair')
-    res.json(receive(store, origin, req.body))
+  // A sign-in proxy leaves exactly these paths open and can limit them. Another
+  // case or a trailing slash must not reach the same code around that limit.
+  const open = express.Router({ strict: true, caseSensitive: true })
+  app.use(open)
+  // One key must not keep the studio busy for everybody else. Whatever it writes stays
+  // for good, so it writes less often than it reads.
+  const sender = (token: string) => {
+    const { project, a } = store.client(token)
+    return { project, person: a.user, connection: project + a.connection }
+  }
+  // The key can be revoked while its request waits.
+  const turn = (token: string, place: Place, answer: () => unknown) =>
+    place.turn(() => {
+      store.client(token)
+      return answer()
+    })
+  function counted(req: Request) {
+    const token = req.get('Authorization') ?? ''
+    const from = sender(token)
+    limit('calls:' + hash(token), 600)
+    return { token, from }
+  }
+  open.post('/mcp', async (req, res) => {
+    const { token, from } = counted(req)
+    const place = line.enter(from, res)
+    const text = await receive(req, place.count)
+    return turn(token, place, () => {
+      // Taken apart, a body needs many times its size, so this waits for its turn too.
+      const body = JSON.parse(text)
+      ensure(body && typeof body === 'object' && !Array.isArray(body), 'Send one request at a time')
+      if (['report', 'prepare'].includes(body.params?.name)) limit('write:' + hash(token), 60)
+      return mcp(req, res, body, store, origin)
+    })
   })
-  app.get('/api/projects/:project/delivery/progress', (req, res) => {
-    const { pid } = access(req)
-    res.json(progress(store, store.read(pid), Date.now()) ?? null)
+  open.get('/mcp', (req, res) => {
+    // Without a version it has nothing to say to anybody.
+    if (!Object.keys(req.query).length) return specFile(req, res, store, limit)
+    const token = req.get('Authorization') ?? ''
+    const from = sender(token)
+    return turn(token, line.enter(from, res, true), () => specFile(req, res, store, limit))
   })
-  app.get('/api/projects/:project/delivery', (req, res) => {
+  // For a small program that wakes an agent only when something is new.
+  open.get('/api/events', (req, res) => {
+    const { token, from } = counted(req)
+    const after = z.coerce.number().int().min(0).default(0).parse(req.query.after)
+    return turn(token, line.enter(from, res), () => {
+      store.used(token)
+      res.json(newsAfter(store.view(from.project), after))
+    })
+  })
+  app.get('/api/projects/:project/progress', (req, res) => {
     const { pid, a } = access(req)
-    res.json(store.tx(() => deliveryStatus(store, store.read(pid), a.role === 'owner', Date.now())))
+    const p = store.view(pid)
+    const now = Date.now()
+    res.json({
+      now,
+      ...preparedBacklog(p, now),
+      running: runningVersion(store, p, a.role === 'owner', now),
+      connections: workConnections(store, pid, now),
+      // After a restore, the connections that the owner has not allowed again.
+      suspended: ['work', 'write'].flatMap((scope) =>
+        workConnections(store, pid, now, scope).filter((c) => waits(p, c.id)),
+      ),
+      earlier: earlierResults(store, pid),
+    })
   })
   type UserSession = ReturnType<typeof requireUser>
   async function confirmationOptions(u: UserSession) {
@@ -431,16 +486,16 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       store.run('DELETE FROM challenges WHERE id=?', code)
     }
   }
-  const deliveryAction = z.object({ intent: id, cmd: ownerCommand })
-  app.post('/api/projects/:project/delivery/confirm', async (req, res) => {
+  const ownerAction = z.object({ intent: id, cmd: ownerCommand })
+  app.post('/api/projects/:project/manage/confirm', async (req, res) => {
     const { pid, a, u } = access(req)
     personal(a)
-    limit('delivery:' + u.id)
-    const { intent, cmd } = deliveryAction.parse(req.body)
+    limit('manage:' + u.id)
+    const { intent, cmd } = ownerAction.parse(req.body)
     const options = await confirmationOptions(u)
     res.json({
       ...store.challenge(u.sid, {
-        op: 'delivery',
+        op: 'manage',
         pid,
         intent,
         digest: hash(JSON.stringify(cmd)),
@@ -449,13 +504,13 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       options,
     })
   })
-  app.post('/api/projects/:project/delivery', async (req, res) => {
+  app.post('/api/projects/:project/manage', async (req, res) => {
     const { pid, a, u } = access(req)
     personal(a)
     ensure(!req.get('authorization'), 'Personal session required', 403)
-    const { intent, cmd } = deliveryAction.parse(req.body)
+    const { intent, cmd } = ownerAction.parse(req.body)
     const digest = hash(JSON.stringify(cmd))
-    const request = { delivery: digest }
+    const request = { manage: digest }
     const prior = store.get<{ request: string; result: string }>(
       'SELECT request,result FROM receipts WHERE project=? AND user=? AND intent=?',
       pid,
@@ -463,32 +518,26 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       intent,
     )
     if (prior) {
-      ensure(JSON.parse(prior.request).delivery === digest, 'This request ID is already in use', 409)
+      ensure(JSON.parse(prior.request).manage === digest, 'This request ID is already in use', 409)
       return res.json(JSON.parse(prior.result))
     }
-    let commitProof: (() => void) | undefined
-    if (!['pause', 'cancel', 'revoke', 'drain'].includes(cmd.op)) {
-      limit('delivery-verify:' + u.id)
-      const code = id.parse(req.body.code)
-      const proof = store.proof(u.sid, code)
-      ensure(
-        proof.op === 'delivery' &&
-          proof.pid === pid &&
-          proof.intent === intent &&
-          proof.digest === digest,
-        'Conditions do not match',
-        403,
-      )
-      commitProof = await authenticate(req, u, proof.challenge, code)
-    }
+    limit('manage-verify:' + u.id)
+    const code = id.parse(req.body.code)
+    const proof = store.proof(u.sid, code)
+    ensure(
+      proof.op === 'manage' && proof.pid === pid && proof.intent === intent && proof.digest === digest,
+      'Conditions do not match',
+      403,
+    )
+    const commitProof = await authenticate(req, u, proof.challenge, code)
     res.json(
       store.tx(() => {
         const current = access(req)
         personal(current.a)
         ensure(current.u.sid === u.sid, 'Session changed', 403)
         return store.once(pid, a, intent, request, () => {
-          commitProof?.()
-          return control(store, store.read(pid), a, cmd, Date.now())
+          commitProof()
+          return manage(store, store.read(pid), a, cmd, Date.now())
         })
       }),
     )
@@ -513,71 +562,25 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     )
     res.type('html').send(html)
   })
-  app.get('/api/projects/:project/live/records', (req, res) => {
-    const { pid, a } = access(req)
-    res.json(store.tx(() => records(store, store.read(pid), a, Date.now())))
+  const release = (req: Request) => z.coerce.number().int().positive().parse(req.params.release)
+  app.get('/api/projects/:project/earlier/:release', (req, res) => {
+    res.json(earlierResult(store, access(req).pid, release(req)))
   })
-  app.post('/api/projects/:project/live/records', (req, res) => {
-    const { pid, a } = access(req)
-    ensure(a.role !== 'viewer' && !req.get('authorization'), 'Read only', 403)
-    const { intent, cmd } = z.object({ intent: id, cmd: recordCommand }).strict().parse(req.body)
-    res.json(
-      store.tx(() =>
-        store.once(pid, a, intent, { records: cmd }, () =>
-          recordAction(store, store.read(pid), a, cmd, Date.now()),
-        ),
-      ),
-    )
-  })
-  app.get('/api/projects/:project/live', (req, res) => {
-    const { pid, a } = access(req)
-    const { ref, html, revision } = store.tx(() => live(store, store.read(pid), Date.now()))
-    res.set('X-BAAG-Revision', String(revision))
-    res.set('X-BAAG-Package', ref.digest)
-    if (!ref.interactive) {
-      personal(a)
-      res.set(
-        'Content-Disposition',
-        'attachment; filename="package-r' + ref.release + (ref.repository ? '.baag.json"' : '.html.txt"'),
-      )
-      return res.type('text/plain').send(html)
-    }
-    res.set(
-      'Content-Security-Policy',
-      "sandbox allow-scripts; default-src 'none'; base-uri 'none'; script-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'; style-src 'unsafe-inline'",
-    )
-    return res.type('html').send(html)
-  })
-  app.get('/api/projects/:project/delivery/:release/frame/:width', (req, res) => {
+  app.get('/api/projects/:project/earlier/:release/image/:width', (req, res) => {
     const { pid } = access(req)
-    const release = z.coerce.number().int().positive().parse(req.params.release)
     const width = z.enum(['390', '1280']).parse(req.params.width)
-    const run = readRun(store, pid, release)
-    ensure(run, 'Build not found', 404)
+    const image = earlierImage(store, pid, release(req), width === '390')
     res.set('Content-Security-Policy', "sandbox; default-src 'none'")
-    res.type('image/jpeg').send(frame(store, run, width === '390' ? 390 : 1280))
+    res.type('image/jpeg').send(image)
   })
-  app.get('/api/projects/:project/delivery/:release/proof', (req, res) => {
-    const { pid } = access(req)
-    const run = readRun(store, pid, z.coerce.number().int().positive().parse(req.params.release))
-    ensure(run, 'Build not found', 404)
-    res.json(proof(store, run))
-  })
-  app.get('/api/projects/:project/delivery/:release/output', (req, res) => {
+  app.get('/api/projects/:project/earlier/:release/file', (req, res) => {
     const { pid, a } = access(req)
     personal(a)
-    const release = z.coerce.number().int().positive().parse(req.params.release)
-    const run = readRun(store, pid, release)
-    ensure(run, 'Build not found', 404)
+    const { body, name } = earlierFile(store, pid, release(req))
     // Never serve generated code as a page under the studio origin.
-    res.set(
-      'Content-Disposition',
-      'attachment; filename="BAAG-R' +
-        release +
-        (run.repository || run.service || run.engine === 'agent' ? '.baag.json"' : '.html.txt"'),
-    )
+    res.set('Content-Disposition', 'attachment; filename="' + name + '"')
     res.set('Content-Security-Policy', "sandbox; default-src 'none'")
-    res.type('text/plain').send(artifact(store, run))
+    res.type('text/plain').send(body)
   })
   app.get('/api/projects/:project/releases/:number/export', (req, res) => {
     const { pid, a } = access(req)
@@ -590,6 +593,16 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     const result = store.act(pid, a, intent, cmd)
     res.json('rev' in result ? result : withLatest(store.read(pid), result))
   })
+  // Closes every key of a connection, also when the one it used is long gone.
+  function compromised(p: Project, connection: string) {
+    for (const k of store.all<{ token: string; user: string; scope: string; label: string }>(
+      'SELECT token,user,scope,label FROM keys WHERE project=?',
+      p.id,
+    ))
+      if (connectionId(k.user, k.scope, k.label) === connection)
+        store.run('DELETE FROM keys WHERE token=?', k.token)
+    distrust(p, connection)
+  }
   app.post('/api/projects/:project/connect', (req, res) => {
     const { pid, u, a } = access(req)
     const body = z
@@ -598,10 +611,11 @@ export function createApp(store: Store, origin: string, localPassword = false) {
         z.object({ op: z.literal('role'), user: id, role: z.enum(['viewer', 'editor', 'remove']) }),
         z.object({
           op: z.literal('key'),
-          scope: z.enum(['read', 'write']),
+          scope: z.enum(['read', 'write', 'work']),
           label: title.max(60).default('MCP'),
         }),
-        z.object({ op: z.literal('revoke'), key: id }),
+        // compromised: what this connection confirmed so far no longer counts.
+        z.object({ op: z.literal('revoke'), key: id, compromised: z.boolean().optional() }),
       ])
       .parse(req.body)
     const value = store.tx(() => {
@@ -629,7 +643,6 @@ export function createApp(store: Store, origin: string, localPassword = false) {
             'A project always keeps at least one owner',
             409,
           )
-          revokeAutomation(store, body.user, Date.now(), pid)
         }
         if (body.role === 'remove')
           store.run('DELETE FROM members WHERE user=? AND project=?', body.user, pid)
@@ -648,6 +661,11 @@ export function createApp(store: Store, origin: string, localPassword = false) {
         )
         token = key
       } else {
+        const gone = store.get<{ user: string; scope: string; label: string }>(
+          'SELECT user,scope,label FROM keys WHERE project=? AND substr(token,1,16)=?',
+          pid,
+          body.key,
+        )
         const result = store.run(
           'DELETE FROM keys WHERE project=? AND (user=? OR ?=1) AND substr(token,1,16)=?',
           pid,
@@ -656,6 +674,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
           body.key,
         )
         ensure(result.changes === 1, 'Connection not found', 404)
+        if (body.compromised && gone) compromised(p, connectionId(gone.user, gone.scope, gone.label))
       }
       logEvent(
         p,
@@ -728,27 +747,15 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     ready(p, c)
     ensure(body.review === c.review, 'The review has changed', 409)
     const options = await confirmationOptions(u)
-    const { settings, replacements: _, ...automation } = automationStatus(store, pid, true, Date.now())
-    const recipients = settings ? [...settings.builders, ...settings.browsers] : []
     res.json({
       ...store.challenge(u.sid, {
         op: 'publish',
         ...body,
         pid,
-        policyRevision: automation.revision,
         challenge: options?.challenge ?? null,
       }),
-      automation: {
-        ...automation,
-        agents: settings?.agents,
-        recipients: recipients.length
-          ? fleet(store, pid)
-              .filter((r) => recipients.includes(r.id))
-              .map((r) =>
-                [r.name, r.harness, r.model, r.account, r.id.slice(0, 12)].filter(Boolean).join(' · '),
-              )
-          : [],
-      },
+      // An executor may be set up to begin as soon as a release appears.
+      connections: workConnections(store, pid, Date.now()),
       // The page can be older than the draft, so the owner sees what is true now.
       laterWork: laterWork(store.read(pid), c),
       options,
@@ -821,8 +828,6 @@ export function createApp(store: Store, origin: string, localPassword = false) {
           c = find(p.candidates, body.candidate)
         ensure(c.review === body.review, 'Conditions changed', 409)
         const result = publish(p, c, a, body.intent, Date.now())
-        reconcile(store, p, result.time)
-        queueRelease(store, p, a, Number(proof.policyRevision ?? 0), result.time)
         commitProof()
         store.save(p)
         return result
@@ -854,8 +859,52 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     access(req)
     res.json(result)
   })
-  app.post('/mcp', (req, res) => mcp(req, res, store, origin))
-  app.get('/mcp', (req, res) => void specFile(req, res, store, limit))
+  app.post('/api/projects/:project/tasks', (req, res) => {
+    const { pid, a } = access(req)
+    const body = z
+      .union([
+        z.object({ drop: id }).strict(),
+        z.object({ compromised: id }).strict(),
+        z.object({ allow: id }).strict(),
+      ])
+      .parse(req.body)
+    ensure(a.role === 'owner', 'Owner only', 403)
+    store.tx(() => {
+      if ('compromised' in body) {
+        const p = store.read(pid)
+        ensure(reported(p, body.compromised), 'Connection not found', 404)
+        compromised(p, body.compromised)
+        logEvent(p, a.name, 'MCP disconnected')
+        store.save(p)
+        return
+      }
+      if ('allow' in body) {
+        const p = store.read(pid)
+        const known = ['work', 'write'].flatMap((s) => workConnections(store, pid, Date.now(), s))
+        const found = known.find((c) => c.id === body.allow)
+        ensure(found, 'Connection not found', 404)
+        allow(p, found.id)
+        logEvent(p, a.name, 'Connection may confirm again · ' + found.label)
+        store.save(p)
+        return
+      }
+      const { drop } = body
+      const keys = store.all<{ user: string; scope: string; label: string }>(
+        'SELECT user,scope,label FROM keys WHERE project=? AND expires>?',
+        pid,
+        Date.now(),
+      )
+      ensure(
+        !keys.some((k) => connectionId(k.user, k.scope, k.label) === drop),
+        'This connection still works. Disconnect it first.',
+        409,
+      )
+      const p = store.read(pid)
+      dropTasks(p, drop, a)
+      store.save(p)
+    })
+    res.json({})
+  })
   app.use('/mcp', (_, res) => res.sendStatus(405))
   app.use(
     express.static('dist', {

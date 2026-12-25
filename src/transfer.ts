@@ -166,7 +166,7 @@ export function importHistory(store: Store, user: string, input: unknown) {
       versions.push(complete(p, versions.pop()!))
       p.branches.push({ id: uid(), name: b.name, state: b.state, base: versions.at(-1)!.base, versions })
     }
-    store.save(p)
+    store.save(p, store.projectBytes)
     store.run('INSERT INTO members VALUES(?,?,?)', p.id, user, 'owner')
     store.run('INSERT INTO imports VALUES(?,?,?)', user, digest, p.id)
     return { id: p.id, repeated: false }

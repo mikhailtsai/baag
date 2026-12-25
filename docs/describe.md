@@ -6,15 +6,15 @@ This guide is for the person who knows the business. You do not need code, a mac
 
 Create a project and choose **Describe a process**. BAAG asks one question at a time.
 
-| Question | A clinic answers |
-| --- | --- |
-| What do you want to describe? | Cancel an appointment |
-| What should it change for people? | Patients cancel without calling, and others get the free time |
-| When does it start and when is it finished? | The patient cannot come. The time is free and the patient knows it |
-| What happens, step by step? | The patient asks to cancel. The clinic frees the time. The patient sees the answer |
-| What can go wrong? | The visit starts in ten minutes. The clinic asks the patient to call |
-| Is there a rule that decides? | Below 3 hours, ask to call. From 3 hours, cancel at once |
-| Tell one real case | Anna cancels on Monday a visit on Friday. Friday 10:00 is free |
+| Question                                    | A clinic answers                                                                   |
+| ------------------------------------------- | ---------------------------------------------------------------------------------- |
+| What do you want to describe?               | Cancel an appointment                                                              |
+| What should it change for people?           | Patients cancel without calling, and others get the free time                      |
+| When does it start and when is it finished? | The patient cannot come. The time is free and the patient knows it                 |
+| What happens, step by step?                 | The patient asks to cancel. The clinic frees the time. The patient sees the answer |
+| What can go wrong?                          | The visit starts in ten minutes. The clinic asks the patient to call               |
+| Is there a rule that decides?               | Below 3 hours, ask to call. From 3 hours, cancel at once                           |
+| Tell one real case                          | Anna cancels on Monday a visit on Friday. Friday 10:00 is free                     |
 
 Leave an answer empty if you do not know it yet. Your answers stay in the open tab until you save. The last page shows the whole process before anything is saved.
 
@@ -38,7 +38,7 @@ State a number in one place. If the text says two hours and the table says 180 m
 
 ## 4. Mark what comes later
 
-Tick **Planned** on an item that you describe now and build later. It stays in the specification, and the delivery plan leaves it out. A planned rule has no effect in the running application. If the item is already built, the next plan asks for its removal.
+Tick **Planned** on an item that you describe now and build later. It stays in the specification, and nobody has to build it yet. If the item is already built, the next plan asks for its removal.
 
 ## 5. Try it, then ask for a decision
 

@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { msg, type Message } from './i18n.ts'
 import { when } from './api.ts'
-import type { Status } from '../src/delivery/control.ts'
-import type { Control } from '../src/delivery/protocol.ts'
+import type { runningVersion } from '../src/version.ts'
+import type { OwnerRequest } from './confirm.tsx'
 
-type Reading = Status['running']
+type Reading = ReturnType<typeof runningVersion>
 const states: Record<Reading['state'], Message> = {
   unset: 'No version address',
   waiting: 'Waiting for the first reading',
@@ -22,7 +22,7 @@ export function Running({
 }: {
   running: Reading
   owner: boolean
-  ask: (request: { cmd: Control; text: string }) => void
+  ask: (request: OwnerRequest) => void
 }) {
   const { state, seen, current, revision } = running
   const [address, type] = useState(running.url ?? '')
@@ -34,7 +34,7 @@ export function Running({
         ? value +
           '\n\n' +
           msg('BAAG reads this address about once a minute. It never writes there and sends no key.')
-        : msg('The running version will be unknown. Verified results stay unchanged.'),
+        : msg('The running version will be unknown. The progress of the release stays unchanged.'),
     })
   return (
     <section className="panel stack running">
@@ -63,7 +63,7 @@ export function Running({
           <div className="stack">
             <p>
               {msg(
-                'BAAG ends at a verified result. Your project publishes it in its own way and can report here which version runs. The answer is a small JSON object with a version, a release number or both.',
+                'Your project publishes its releases in its own way and can report here which version runs. The answer is a small JSON object with a version, a release number or both.',
               )}
             </p>
             <pre className="repoMeta">{'{ "version": "1.4.2", "release": 7 }'}</pre>

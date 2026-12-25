@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   Copy,
   KeyRound,
-  Server,
   ShieldCheck,
   Unplug,
 } from 'lucide-react'
@@ -20,7 +19,6 @@ import './connections.css'
 const tabs = [
   [msg('MCP agent'), Cable],
   [msg('Models'), BrainCircuit],
-  [msg('Runners'), Server],
 ] as const
 const clients = ['Codex', 'Claude Code', 'OpenCode', msg('Other client')] as const
 type Client = (typeof clients)[number]
@@ -117,7 +115,7 @@ export function SetupIntro({
       </div>
       <small>
         {msg(
-          'Only the owner can approve a release on the website. MCP works without server models or runners.',
+          'Only the owner can approve a release on the website. MCP works without server models.',
         )}{' '}
       </small>
     </section>
@@ -127,12 +125,24 @@ export function SetupIntro({
 function Mcp({ me, work, busy, run, reload }: Common) {
   const [client, select] = useState<Client>('Codex')
   const [scope, allow] = useState(work.role === 'viewer' ? 'read' : 'write')
+  const [name, call] = useState('')
   const [token, setToken] = useState('')
   const [show, visible] = useState(false)
   const [revoke, confirm] = useState('')
   const own = work.keys.filter((k) => k.user === me.user?.id)
   const connected = own.filter((k) => k.lastUsed).sort((a, b) => b.lastUsed! - a.lastUsed!)[0]
   const path = 'projects/' + work.p.id + '/connect'
+  const disconnect = (key: string, compromised = false) =>
+    run(async () => {
+      await api(path, { op: 'revoke', key, ...(compromised ? { compromised } : {}) })
+      confirm('')
+      setToken('')
+      visible(false)
+      await reload()
+    })
+  const start = msg(
+    'Open my BAAG project via MCP. Call backlog and tell me the current release and how much of it nobody has planned. Do not start any work yet.',
+  )
   const next = msg(
     'Open my BAAG project via MCP. Call versions and tell me the project name, connection permissions, and current release. Pass initialDraft to read_spec if present. If a release exists, call read_spec with limit 20. Summarize the project. Make no changes yet.',
   )
@@ -192,16 +202,38 @@ function Mcp({ me, work, busy, run, reload }: Common) {
             {msg('MCP permissions')}{' '}
             <select disabled={!!token} value={scope} onChange={(e) => allow(e.target.value)}>
               {work.role !== 'viewer' && <option value="write">{msg('Prepare changes')}</option>}
+              {work.role !== 'viewer' && <option value="work">{msg('Do the work')}</option>}
               <option value="read">{msg('Read only')}</option>
             </select>
           </label>
+          <label>
+            {msg('Name of the connection')}
+            <input
+              disabled={!!token}
+              maxLength={60}
+              placeholder={client}
+              value={name}
+              onChange={(e) => call(e.target.value)}
+            />
+          </label>
         </div>
+        {scope === 'work' && (
+          <p>
+            {msg(
+              'A new token with the same name continues the same connection. Give a tester its own connection. Otherwise its check does not count as independent.',
+            )}
+          </p>
+        )}
         <p>
           {scope === 'write'
             ? msg(
                 'The agent can read the project, edit branches, ask questions, and assemble candidates.',
               )
-            : msg('The agent can read the project, including drafts and questions.')}{' '}
+            : scope === 'work'
+              ? msg(
+                  'The executor reads releases, reports its tasks, asks questions and states what the product does. It cannot see or change drafts.',
+                )
+              : msg('The agent can read the project, including drafts and questions.')}{' '}
           {msg(
             'Access lasts 30 days for one project. It excludes personal decisions, spending, and settings.',
           )}{' '}
@@ -236,7 +268,7 @@ function Mcp({ me, work, busy, run, reload }: Common) {
               disabled={busy}
               onClick={() =>
                 run(async () => {
-                  const result = await api(path, { op: 'key', label: client, scope })
+                  const result = await api(path, { op: 'key', label: name.trim() || client, scope })
                   setToken(result.token)
                   visible(false)
                   await reload()
@@ -307,13 +339,13 @@ function Mcp({ me, work, busy, run, reload }: Common) {
         <h3>
           <span>3</span> {msg('Test the connection from chat')}{' '}
         </h3>
-        <Snippet value={next} title={msg('First message for the agent')} />
+        <Snippet value={scope === 'work' ? start : next} title={msg('First message for the agent')} />
         <p>
           {msg(
             'Verify project name and access. Return here and refresh the status. The tool call appears next to the token.',
           )}{' '}
         </p>
-        {work.role !== 'viewer' && (
+        {scope === 'write' && (
           <details>
             <summary>{msg('Request your first change')}</summary>
             <Snippet title={msg('For tokens with write access')} value={task} />
@@ -330,7 +362,7 @@ function Mcp({ me, work, busy, run, reload }: Common) {
           <div key={k.id} className="tokenRow">
             <div>
               <b>{k.label}</b> · {work.members.find((m) => m.user === k.user)?.name} ·{' '}
-              {k.scope === 'read' ? msg('read') : msg('write')}
+              {k.scope === 'read' ? msg('read') : k.scope === 'work' ? msg('work') : msg('write')}
               <small>
                 {k.id} {msg('· expires')} {when(k.expires)}
               </small>
@@ -343,21 +375,19 @@ function Mcp({ me, work, busy, run, reload }: Common) {
                 <button className="btn" onClick={() => confirm('')}>
                   {msg('Cancel')}{' '}
                 </button>
-                <button
-                  className="btn red"
-                  disabled={busy}
-                  onClick={() =>
-                    run(async () => {
-                      await api(path, { op: 'revoke', key: k.id })
-                      confirm('')
-                      setToken('')
-                      visible(false)
-                      await reload()
-                    })
-                  }
-                >
+                <button className="btn red" disabled={busy} onClick={() => disconnect(k.id)}>
                   {msg('Disconnect')}{' '}
                 </button>
+                {k.scope !== 'read' && (
+                  <button
+                    className="btn red"
+                    disabled={busy}
+                    title={msg('What it confirmed so far no longer counts.')}
+                    onClick={() => disconnect(k.id, true)}
+                  >
+                    {msg('It was compromised')}
+                  </button>
+                )}
               </div>
             ) : (
               <button className="subtle" onClick={() => confirm(k.id)}>
@@ -372,14 +402,11 @@ function Mcp({ me, work, busy, run, reload }: Common) {
   )
 }
 
-export function Connections(props: Common & { settings: () => void; runners: React.ReactNode }) {
+export function Connections(props: Common & { settings: () => void }) {
   const [tab, pick] = useState(() =>
     props.work.role !== 'owner'
       ? 0
-      : Math.max(
-          0,
-          ['mcp', 'models', 'runners'].indexOf(new URLSearchParams(location.search).get('setup') ?? ''),
-        ),
+      : Math.max(0, ['mcp', 'models'].indexOf(new URLSearchParams(location.search).get('setup') ?? '')),
   )
   const owner = props.work.role === 'owner'
   return (
@@ -394,7 +421,7 @@ export function Connections(props: Common & { settings: () => void; runners: Rea
                 onClick={() => {
                   pick(i)
                   const u = new URL(location.href)
-                  u.searchParams.set('setup', ['mcp', 'models', 'runners'][i])
+                  u.searchParams.set('setup', ['mcp', 'models'][i])
                   history.replaceState(null, '', u)
                 }}
               >
@@ -406,7 +433,6 @@ export function Connections(props: Common & { settings: () => void; runners: Rea
       </div>
       {(!tab || !owner) && <Mcp {...props} />}
       {owner && tab === 1 && <Models {...props} key={props.work.policy?.revision} />}
-      {owner && tab === 2 && props.runners}
       {owner && (
         <div className="connectionStatus">
           <ShieldCheck />

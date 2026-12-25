@@ -1,12 +1,10 @@
 import { claimServer } from './process-lock.ts'
-import { maintainAutomation } from './delivery/automation.ts'
-import { readVersions } from './delivery/version.ts'
+import { readVersions } from './version.ts'
 import { readFileSync } from 'node:fs'
 import { createServer as https } from 'node:https'
 import { createServer as http } from 'node:http'
 import { studioOrigin } from './origin.ts'
 import { purge } from './lifecycle.ts'
-import { maintainSites } from './delivery/installation.ts'
 import { Store } from './store.ts'
 import { createApp } from './app.ts'
 const origin = process.env.BAAG_ORIGIN ?? 'http://localhost:7410'
@@ -36,15 +34,6 @@ store.run("UPDATE evaluations SET status='interrupted' WHERE status='pending'")
 purge(store, Date.now())
 const cleanup = setInterval(() => purge(store, Date.now()), 3600000)
 cleanup.unref()
-maintainSites(store, Date.now())
-const maintain = () => {
-  const now = Date.now()
-  maintainSites(store, now)
-  maintainAutomation(store, now)
-}
-maintainAutomation(store, Date.now())
-const sweep = setInterval(maintain, 3000)
-sweep.unref()
 let reading = false
 const versions = setInterval(async () => {
   if (reading) return
@@ -61,7 +50,6 @@ for (const signal of ['SIGINT', 'SIGTERM'])
     server.close(() => {
       clearInterval(versions)
       clearInterval(cleanup)
-      clearInterval(sweep)
       store.db.close()
       releaseLock()
     }),

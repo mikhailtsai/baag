@@ -72,15 +72,7 @@ test('cold recovery consults current owners and deletions, drops grants and quar
     assert.ok(await verifyPassword(password, restored.user(user).password))
     assert.throws(() => restored.read(removed.id))
     assert.throws(() => restored.save(removed))
-    for (const table of [
-      'keys',
-      'challenges',
-      'runner_keys',
-      'delivery_runs',
-      'runner_slots',
-      'sessions',
-      'installations',
-    ])
+    for (const table of ['keys', 'challenges', 'runner_keys', 'delivery_runs', 'sessions'])
       assert.ok(!restored.get('SELECT 1 FROM ' + table))
   } finally {
     restored.db.close()

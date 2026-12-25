@@ -1,11 +1,8 @@
-import { maintainAutomation } from '../src/delivery/automation.ts'
 import { readArtifact } from '../scripts/artifact.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { identity as workerIdentity, connect, pairing } from '../src/runner/client.ts'
-import { hash } from '../src/store.ts'
 import { fixture } from './fixture.ts'
 import { studio } from '../src/studio.ts'
 import { uid } from '../src/graph.ts'
@@ -90,44 +87,53 @@ test('credentials, expired challenge, session binding, replay, receipt and concu
   assert.equal(f.store.read(id).releases.length, 1)
   await owner(url + 'publish', { ...request, review: 2 }, 409)
 })
-test('automatic delivery requires a new release proof after setup and queues once on concurrent approval', async (t) => {
+test('the confirmation names who will learn about the release', async (t) => {
   const f = await fixture()
   t.after(f.close)
   const { owner, url, id, password, identity } = await setup(f)
-  const old = await owner(url + 'confirm', identity)
-  assert.equal(old.automation.enabled, false)
-  const action = async (cmd: unknown) => {
-    const intent = uid()
-    const { code } = await owner(url + 'delivery/confirm', { intent, cmd })
-    await owner(url + 'delivery', { intent, cmd, code, password })
-  }
-  const admit = async (harness: 'local' | 'browser') => {
-    const key = workerIdentity(),
-      send = connect(f.origin, id, key)
-    const profile = { name: harness, version: '1', machine: uid(), harness }
-    await send(pairing(key, profile))
-    await action({ op: 'admit', runner: hash(key.key), code: key.code })
-    await send({ op: 'poll', profile })
-    return hash(key.key)
-  }
-  const settings = {
-    builders: [await admit('local')],
-    browsers: [await admit('browser')],
-    instructions: '',
-  }
-  await action({ op: 'automate', revision: 0, consent: true, settings })
-  await owner(url + 'publish', { ...identity, code: old.code, password }, 409)
-  assert.equal(f.store.read(id).releases.length, 0)
+  assert.deepEqual((await owner(url + 'confirm', identity)).connections, [])
+  const connect = (label: string, scope: string) =>
+    owner(url + 'connect', { op: 'key', label, scope }).then((r) => r.token as string)
+  await connect('Author', 'write')
+  const token = await connect('Roam', 'work')
+  // A renewed key is still one connection.
+  await connect('Roam', 'work')
   const proof = await owner(url + 'confirm', identity)
-  assert.equal(proof.automation.enabled, true)
-  assert.equal(proof.automation.recipients.length, 2)
+  assert.deepEqual(
+    proof.connections.map((c: { label: string; person: string }) => [c.label, c.person]),
+    [['Roam', 'owner']],
+  )
   const request = { ...identity, code: proof.code, password }
   const receipts = await Promise.all([owner(url + 'publish', request), owner(url + 'publish', request)])
   assert.deepEqual(receipts[0], receipts[1])
-  maintainAutomation(f.store, Date.now())
-  maintainAutomation(f.store, Date.now())
-  assert.equal(f.store.all('SELECT * FROM delivery_runs WHERE project=?', id).length, 1)
-  assert.equal((await owner(url + 'delivery')).automation.cycle.stage, 'build')
+  // An approval is one event and starts nothing.
+  const headers = { Authorization: 'Bearer ' + token }
+  const news = await (await fetch(f.origin + '/api/events', { headers })).json()
+  assert.deepEqual(
+    news.events.map((e: { kind: string; release: number }) => [e.kind, e.release]),
+    [['release', 1]],
+  )
+  assert.equal(f.store.all('SELECT * FROM delivery_runs WHERE project=?', id).length, 0)
+  const progress = await owner(url + 'progress')
+  assert.equal(progress.totals.free, progress.obligations.length)
+  assert.equal(progress.connections[0].label, 'Roam')
+})
+test('open paths answer only under their exact spelling, and old machines get a clear end', async (t) => {
+  const f = await fixture()
+  t.after(f.close)
+  const ask = async (path: string, method: string) =>
+    (
+      await fetch(f.origin + path, {
+        method,
+        headers: { 'Content-Type': 'application/json', Origin: f.origin },
+        ...(method === 'POST' ? { body: '{}' } : {}),
+      })
+    ).status
+  assert.equal(await ask('/mcp', 'POST'), 401)
+  assert.equal(await ask('/api/events', 'GET'), 401)
+  for (const path of ['/MCP', '/mcp/', '/Mcp']) assert.equal(await ask(path, 'POST'), 405)
+  for (const path of ['/api/Events', '/api/events/']) assert.notEqual(await ask(path, 'GET'), 200)
+  assert.equal(await ask('/api/runner', 'POST'), 410)
 })
 test('WebAuthn required if password confirmation is off', async (t) => {
   const f = await fixture(false)
@@ -135,61 +141,29 @@ test('WebAuthn required if password confirmation is off', async (t) => {
   const { owner, url, identity } = await setup(f)
   await owner(url + 'confirm', identity, 403)
 })
-test('pairing and execution require distinct owner proofs bound to all launch parameters', async (t) => {
+test('a decision of the owner is bound to its proof and its exact terms', async (t) => {
   const f = await fixture()
   t.after(f.close)
-  const { owner, url, id, password, identity } = await setup(f)
-  const releaseProof = await owner(url + 'confirm', identity)
-  const creds = workerIdentity()
-  const channel = connect(f.origin, id, creds)
-  const profile = { machine: uid(), version: '1', harness: 'local' as const, name: 'Example' }
-  await channel(pairing(creds, profile))
-  const request = { intent: uid(), cmd: { op: 'admit', runner: hash(creds.key), code: creds.code } }
+  const { owner, url, password, identity } = await setup(f)
+  const release = await owner(url + 'confirm', identity)
+  const cmd = { op: 'versionSource', revision: 0, url: 'https://shop.example.com/version.json' }
+  const request = { intent: uid(), cmd }
   const editor = browser(f.origin)
   const { token } = await owner(url + 'connect', { op: 'invite', name: 'author', role: 'editor' })
   await editor('login', { name: 'author', password: uid(), invite: token })
-  const visible = await editor(url + 'delivery')
-  assert.deepEqual(visible.runners, [])
-  await editor(url + 'delivery/confirm', request, 403)
-  await owner(url + 'delivery', { ...request, code: releaseProof.code, password }, 403)
-  const signed = await owner(url + 'delivery/confirm', request)
-  await owner(url + 'delivery', { ...request, code: signed.code, password: 'incorrect-password' }, 403)
-  await owner(url + 'delivery', { ...request, code: signed.code, password })
-  await owner(url + 'delivery', { ...request, code: signed.code, password })
-  assert.equal((await channel({ op: 'poll', profile })).status, 'idle')
-  await owner(url + 'publish', { ...identity, code: releaseProof.code, password })
-  const snapshot = await owner(url + 'delivery')
-  assert.equal(snapshot.plan.release, 1)
-  assert.equal(snapshot.run, undefined)
-  const intent = uid()
-  const cmd = {
-    op: 'launch',
-    engine: 'local',
-    assigned: [request.cmd.runner],
-    plan: snapshot.plan.id,
-    maxStarts: snapshot.plan.tasks.length,
-    consent: true,
-  }
-  const { code } = await owner(url + 'delivery/confirm', { intent, cmd })
-  await owner(
-    url + 'delivery',
-    { intent, cmd: { ...cmd, maxStarts: cmd.maxStarts * 3 }, code, password },
-    403,
-  )
-  await owner(url + 'delivery', { intent, cmd: { ...cmd, engine: 'pi' }, code, password }, 403)
-  await owner(url + 'delivery', { intent, cmd, code, password }, 403, {
+  await editor(url + 'manage/confirm', request, 403)
+  await owner(url + 'manage', { ...request, code: release.code, password }, 403)
+  const { code } = await owner(url + 'manage/confirm', request)
+  await owner(url + 'manage', { ...request, code, password: 'incorrect-password' }, 403)
+  await owner(url + 'manage', { ...request, cmd: { ...cmd, url: null }, code, password }, 403)
+  await owner(url + 'manage', { ...request, code, password }, 403, {
     authorization: 'Bearer synthetic-only',
   })
-  const result = await owner(url + 'delivery', { intent, cmd, code, password })
-  assert.deepEqual(await owner(url + 'delivery', { intent, cmd, code, password }), result)
-  const read = await editor(url + 'delivery')
-  assert.deepEqual(read.run.assigned, [])
-  assert.equal(read.run.state, 'running')
-  await editor(url + 'delivery/1/output', undefined, 403)
-  await owner(url + 'delivery/1/output', undefined, 409)
-  await owner(url + 'delivery/1/frame/390', undefined, 404)
-  assert.equal(f.store.read(id).releases[0].mode, 'spec')
-  assert.equal((await channel({ op: 'poll', profile })).status, 'offer')
+  const result = await owner(url + 'manage', { ...request, code, password })
+  assert.deepEqual(await owner(url + 'manage', { ...request, code, password }), result)
+  assert.equal((await owner(url + 'progress')).running.url, cmd.url)
+  // The address is for the owner. Everybody else sees only what it answers.
+  assert.equal((await editor(url + 'progress')).running.url, undefined)
 })
 test('recheck invalidates a proof, a later edit invalidates the candidate', async (t) => {
   const f = await fixture()
@@ -257,9 +231,10 @@ test('MCP reads only released by default, allows explicit drafts, never approves
     assert.deepEqual(
       list.tools.map((i) => i.name).sort(),
       scope === 'read'
-        ? ['delivery', 'preview', 'product', 'read_spec', 'requirements', 'review', 'versions']
+        ? ['backlog', 'events', 'preview', 'product', 'read_spec', 'requirements', 'review', 'versions']
         : [
-            'delivery',
+            'backlog',
+            'events',
             'prepare',
             'preview',
             'product',
@@ -288,10 +263,8 @@ test('MCP reads only released by default, allows explicit drafts, never approves
     assert.equal(rest.items.length, 4)
     assert.equal(rest.next, undefined)
     assert.equal((await call('versions')).id, id)
-    const delivery = await call('delivery')
-    assert.equal(delivery.release, 0)
-    assert.equal(delivery.run, undefined)
-    assert.equal(delivery.runners, undefined)
+    const work = await call('backlog')
+    assert.deepEqual([work.release, work.items.length], [0, 0])
     const size = f.store.read(id).candidates.length
     const prototype = await call('preview', { base: 0, branches: cmd.branches })
     assert.equal(prototype.checks, 2)
@@ -1010,24 +983,9 @@ test('history transfer is atomic, detects corruption and repeated imports and ne
   assert.notEqual(clone.p.releases[0].intent, identity.intent)
   assert.equal(clone.keys.length, 0)
   assert.equal(clone.members.length, 1)
-  const report = await owner(target + '/delivery')
-  assert.equal(report.run, undefined)
-  const request = {
-    intent: uid(),
-    cmd: {
-      op: 'launch',
-      engine: 'local',
-      plan: report.plan.id,
-      assigned: [],
-      maxStarts: 3,
-      consent: true,
-    },
-  }
-  await owner(
-    target + '/delivery',
-    { ...request, password, code: (await owner(target + '/delivery/confirm', request)).code },
-    409,
-  )
+  const progress = await owner(target + '/progress')
+  assert.equal(progress.totals.free, progress.obligations.length)
+  assert.deepEqual(progress.connections, [])
   assert.equal((await owner(target + '/history')).digest, history.digest)
 })
 
@@ -1040,11 +998,15 @@ test('retirement stops writes, invalidates credentials and old approvals, allows
   const manage = async (op: string, revision: number, status = 200, name = 'Test') => {
     const intent = uid(),
       cmd = { op, revision, name }
-    const { code } = await owner(url + 'delivery/confirm', { intent, cmd })
-    return owner(url + 'delivery', { intent, cmd, code, password }, status)
+    const { code } = await owner(url + 'manage/confirm', { intent, cmd })
+    return owner(url + 'manage', { intent, cmd, code, password }, status)
   }
   await manage('archiveProject', 0, 409, 'Different')
+  // A full project can be closed too.
+  const room = f.store.projectBytes
+  f.store.projectBytes = 1
   await manage('archiveProject', 0)
+  f.store.projectBytes = room
   assert.equal(f.store.lifecycle(id).state, 'archived')
   assert.equal(f.store.get('SELECT * FROM keys WHERE project=?', id), undefined)
   assert.equal((await owner(url + '?compact=1')).p.branches.length, 0)
