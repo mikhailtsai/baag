@@ -1,0 +1,21 @@
+{
+  "projects": [
+    {
+      "name": "product",
+      "baag": "http://localhost:7410",
+      "folder": "/home/me/product",
+      "keys": { "work": "token of the connection Roam", "check": "token of the connection Tester" },
+      "executors": {
+        "claude": {
+          "command": ["claude", "-p", "--output-format", "json", "--permission-mode", "acceptEdits"],
+          "minutes": 60
+        },
+        "codex": { "command": ["codex", "exec", "--sandbox", "workspace-write", "-"], "minutes": 60 }
+      },
+      "developer": "claude",
+      "tester": "codex",
+      "parallel": 2,
+      "attempts": 3
+    }
+  ]
+}

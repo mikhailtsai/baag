@@ -1,0 +1,280 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test, { type TestContext } from 'node:test'
+import { answerOf, command, Link, settings, statements } from '../integrations/pi-roam/link.ts'
+import { uid } from '../src/graph.ts'
+import { backlog } from '../src/progress.ts'
+import { studio } from '../src/studio.ts'
+import { apply, publish, ref, type Agent } from '../src/workflow.ts'
+import { fixture } from './fixture.ts'
+
+const owner: Agent = { user: 'u', name: 'Owner', role: 'owner', channel: 'web' }
+
+// A studio, a product under Git and executors that are small programs.
+async function team(t: TestContext) {
+  const f = await fixture(false)
+  const dir = mkdtempSync(join(tmpdir(), 'baag-link-'))
+  const folder = join(dir, 'product')
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-C', folder, ...args], { encoding: 'utf8', stdio: 'pipe' }).trim()
+  mkdirSync(folder)
+  git('init', '-qb', 'main')
+  git('config', 'user.email', 'team@example.org')
+  git('config', 'user.name', 'Team')
+  writeFileSync(join(folder, 'limit.txt'), '100\n')
+  git('add', '.')
+  git('commit', '-qm', 'Start')
+  let cookie = ''
+  const web = async (path: string, body: unknown) => {
+    const r = await fetch(f.origin + '/api/' + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: f.origin, Cookie: cookie },
+      body: JSON.stringify(body),
+    })
+    assert.equal(r.status, 200, await r.clone().text())
+    if (r.headers.has('Set-Cookie')) cookie = r.headers.getSetCookie()[0].split(';')[0]
+    return r.json()
+  }
+  await web('login', { name: 'user', password: uid() })
+  const { id } = await web('projects', { name: 'Test', graph: studio() })
+  const release = () => {
+    const p = f.store.read(id)
+    if (p.releases.length) apply(p, { op: 'branch', name: 'Next', base: p.releases.length }, owner)
+    const b = p.branches.at(-1)!
+    if (p.releases.length)
+      apply(
+        p,
+        { op: 'patch', branch: ref(b), item: 'refund', fields: { context: 'Since May' }, note: 'Edit' },
+        owner,
+      )
+    apply(p, { op: 'build', name: 'V', base: p.releases.length, branches: [ref(b)] }, owner)
+    publish(p, p.candidates.at(-1)!, owner, uid(), Date.now())
+    f.store.save(p)
+  }
+  release()
+  const key = async (label: string) =>
+    (await web('projects/' + id + '/connect', { op: 'key', scope: 'work', label })).token
+  const program = (name: string, code: string) => {
+    const file = join(dir, name + '.mjs')
+    writeFileSync(
+      file,
+      `import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+const task = readFileSync(0, 'utf8')
+${code}`,
+    )
+    return { command: [process.execPath, file] }
+  }
+  const file = join(dir, 'link.json')
+  const say = (result: string) =>
+    `console.log('Tried it.\\n\`\`\`json\\n' + JSON.stringify({items:[${result}]}) + '\\n\`\`\`')`
+  const executors = {
+    claude: program(
+      'claude',
+      `if (!task.includes('refund') || !task.includes('120')) process.exit(3)
+writeFileSync('limit.txt', '120\\n')
+console.log(JSON.stringify({ type: 'result', is_error: false, result: 'Changed the limit' }))`,
+    ),
+    slow: program('slow', `writeFileSync('half.txt', 'half'); setTimeout(() => {}, 60000)`),
+    broken: program('broken', `console.error('No login'); process.exit(1)`),
+    tester: program(
+      'tester',
+      `const right = readFileSync('limit.txt', 'utf8') === '120\\n'
+${say(`{item:'refund',result:right?'matches':'differs',note:right?undefined:'The limit is 100'}`)}`,
+    ),
+  }
+  const write = (more: object = {}) =>
+    writeFileSync(
+      file,
+      JSON.stringify({
+        projects: [
+          { name: 'product', baag: f.origin, folder, keys, executors, developer: 'claude', ...more },
+        ],
+      }),
+      { mode: 0o600 },
+    )
+  const keys = { work: await key('Roam'), check: await key('Tester') }
+  write({ tester: 'tester' })
+  process.env.BAAG_LINK = file
+  process.env.BAAG_LINK_STATE = join(dir, 'state')
+  t.after(() => {
+    delete process.env.BAAG_LINK
+    delete process.env.BAAG_LINK_STATE
+    f.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  const sent: { id: string; text: string }[] = []
+  // A new object each time, as after a restart.
+  const poll = () => new Link(settings()[0]).poll(async (text, id) => void sent.push({ id, text }))
+  const until = async (done: () => unknown) => {
+    for (let i = 0; i < 100; i++) {
+      if (done()) return
+      await new Promise((r) => setTimeout(r, 100))
+    }
+    assert.fail('Nothing happened')
+  }
+  const link = () => new Link(settings()[0])
+  const state = () => {
+    const p = f.store.read(id)
+    return backlog(p, Date.now()).obligations.find((o) => o.id === 'refund')!.state
+  }
+  return { git, folder, release, sent, poll, until, link, state, write, dir }
+}
+const running = (pid: number) => {
+  try {
+    return execFileSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' })[0] !== 'Z'
+  } catch {
+    return false
+  }
+}
+const start = (number: string, more: object = {}) =>
+  command([
+    'product',
+    'start',
+    number,
+    JSON.stringify({ title: 'Refund limit', items: ['refund'], ...more }),
+  ])
+
+test('work goes from an approved release to an independent confirmation without a second start', async (t) => {
+  const { git, folder, release, sent, poll, until, link, state } = await team(t)
+  await poll()
+  await poll()
+  assert.equal(sent.length, 1)
+  assert.match(sent[0].text, /Read the backlog.*/)
+  release()
+  // The computer slept. Nothing is lost and nothing comes twice.
+  await poll()
+  await poll()
+  assert.equal(sent.length, 2)
+  assert.match(sent[1].text, /"kind":"release","release":2/)
+
+  assert.match(await start('12'), /Started claude/)
+  await assert.rejects(start('12'), /worked on already/)
+  assert.equal(state(), 'open')
+  await until(() => link().run('task-12').state !== 'working')
+  const run = link().run('task-12')
+  assert.equal(run.state, 'done', run.result?.text)
+  await poll()
+  await poll()
+  assert.equal(sent.length, 3)
+  assert.match(sent[2].text, /Task 12 "Refund limit" by claude: done, attempt 1/)
+  // The folder of the person stays as it was. The work waits in a branch.
+  assert.equal(readFileSync(join(folder, 'limit.txt'), 'utf8'), '100\n')
+  assert.equal(git('show', 'baag/task-12:limit.txt'), '120')
+
+  const done = async (version: string) =>
+    command([
+      'product',
+      'call',
+      'report',
+      JSON.stringify({
+        intent: uid(),
+        report: {
+          op: 'tasks',
+          release: 2,
+          tasks: [{ number: '12', title: 'Refund limit', items: ['refund'], state: 'done', version }],
+        },
+      }),
+    ])
+  await done(git('rev-parse', 'main'))
+  await poll()
+  await poll()
+  await until(
+    () =>
+      link()
+        .runs()
+        .filter((r) => r.role === 'tester' && r.state === 'done').length === 1,
+  )
+  await poll()
+  assert.equal(state(), 'differs')
+  await poll()
+  assert.match(sent.at(-1)!.text, /"kind":"differs"/)
+
+  git('merge', '-q', 'baag/task-12')
+  await command(['product', 'clean', '12'])
+  await start('12')
+  await until(() => link().run('task-12').state !== 'working')
+  await done(git('rev-parse', 'main'))
+  await poll()
+  await until(
+    () =>
+      link()
+        .runs()
+        .filter((r) => r.role === 'tester' && r.state === 'done').length === 2,
+  )
+  await poll()
+  assert.equal(state(), 'confirmed')
+  assert.equal(git('worktree', 'list').split('\n').length, 2)
+})
+
+test('a message that was not confirmed comes again with the same id', async (t) => {
+  const { sent, poll, link } = await team(t)
+  await assert.rejects(
+    link().poll(() => Promise.reject(Error('Pi Roam is off'))),
+    /off/,
+  )
+  await poll()
+  assert.deepEqual(
+    sent.map((s) => s.id),
+    ['baag-product-1'],
+  )
+  assert.deepEqual(link().state().waiting, [])
+})
+
+test('an executor can be stopped, fail and be cut off, and its work is kept', async (t) => {
+  const { git, sent, poll, until, link, write } = await team(t)
+  await poll()
+  await start('1', { executor: 'slow' })
+  await until(() => existsSync(join(link().run('task-1').folder, 'half.txt')))
+  assert.equal(await command(['product', 'stop', '1']), 'stopping')
+  await until(() => link().run('task-1').state !== 'working')
+  assert.equal(link().run('task-1').state, 'stopped')
+  assert.equal(git('show', 'baag/task-1:half.txt'), 'half')
+
+  await start('2', { executor: 'broken' })
+  await until(() => link().run('task-2').state !== 'working')
+  assert.equal(link().run('task-2').state, 'failed')
+  await poll()
+  assert.match(sent.at(-1)!.text, /Task 1 .*stopped/)
+  assert.match(sent.at(-1)!.text, /Task 2 .*failed[\s\S]*No login/)
+
+  // The computer went off: the process is gone and there is no answer.
+  await start('3', { executor: 'slow' })
+  const run = link().run('task-3')
+  await until(() => existsSync(link().path('task-3', 'executor.json')))
+  const { pid } = JSON.parse(readFileSync(link().path('task-3', 'executor.json'), 'utf8'))
+  process.kill(run.pid!, 'SIGKILL')
+  await until(() => link().run('task-3').state !== 'working')
+  assert.equal(link().run('task-3').state, 'interrupted')
+  await poll()
+  assert.match(sent.at(-1)!.text, /Task 3 .*interrupted/)
+  await start('3')
+  // Its author survived its keeper. Now nobody else works in this checkout.
+  await until(() => !running(pid))
+  assert.match(readFileSync(link().path('task-3', 'prompt.md'), 'utf8'), /Earlier attempt/)
+
+  write({ attempts: 1 })
+  await until(() => link().run('task-3').state !== 'working')
+  await assert.rejects(start('3'), /Ask the person/)
+})
+
+test('an answer counts only if it is complete', () => {
+  const block = (v: unknown) => 'Text\n```json\n' + JSON.stringify(v) + '\n```\n'
+  const good = { items: [{ item: 'a', result: 'matches' }] }
+  assert.deepEqual(statements(block(good), ['a']), good.items)
+  assert.equal(statements(block(good), ['a', 'b']), undefined)
+  assert.equal(statements('All fine', ['a']), undefined)
+  assert.equal(statements(block({ items: [{ item: 'a', result: 'differs' }] }), ['a']), undefined)
+  // An item that nobody asked about is not reported.
+  assert.equal(
+    statements(block({ items: [...good.items, { item: 'x', result: 'gone' }] }), ['a'])!.length,
+    1,
+  )
+  assert.deepEqual(answerOf('{"result":"Limit reached","is_error":true}'), {
+    text: 'Limit reached',
+    failed: true,
+  })
+  assert.deepEqual(answerOf('Done\n'), { text: 'Done', failed: false })
+})
