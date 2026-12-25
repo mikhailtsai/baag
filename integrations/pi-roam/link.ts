@@ -1,0 +1,1253 @@
+// The link between Baag and the agents on this computer. It asks Baag for
+// events, starts executors for single tasks and reports what a tester found.
+// It has no dependencies and knows nothing about Pi Roam: server.ts connects
+// the two, and bin.ts is the command that an agent uses, see roles/lead.md.
+import { spawn } from 'node:child_process'
+import { createHash, randomBytes } from 'node:crypto'
+import {
+  closeSync,
+  existsSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
+import { createServer } from 'node:net'
+import { homedir, uptime } from 'node:os'
+import { dirname, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { Repository, type Copy } from './copies.ts'
+import { Family, leftovers, named, processes, still, type Left } from './processes.ts'
+
+export type Executor = {
+  // Gets the task on its standard input and answers on its standard output.
+  command: string[]
+  minutes?: number
+}
+export type Settings = {
+  name: string
+  baag: string
+  // The repository of the product. Executors never work in it directly.
+  folder: string
+  // Two connections for work. The second one belongs to the tester alone.
+  keys: { work: string; check?: string }
+  executors: Record<string, Executor>
+  developer: string
+  tester?: string
+  // Executors that work at the same time.
+  parallel?: number
+  // Starts of one task or check before a person has to look.
+  attempts?: number
+  // A model for the team lead. Left out, Pi Roam uses its own default.
+  lead?: { model?: { provider: string; model: string; thinking: string } }
+}
+type Role = 'developer' | 'tester'
+type Task = {
+  title: string
+  items: string[]
+  notes?: string
+  executor?: string
+  version?: string
+  // The release that a tester checks. An author always works on the current one.
+  release?: number
+}
+// The event about finished work, as Baag sends it.
+// `commit` is what its version names in the repository of the product.
+type Done = {
+  commit?: string
+  num: number
+  kind: 'done'
+  task: string
+  release: number
+  items: string[]
+  version: string
+}
+export type Run = {
+  id: string
+  role: Role
+  title: string
+  items: string[]
+  release: number
+  executor: string
+  attempt: number
+  started: number
+  folder: string
+  branch?: string
+  version?: string
+  // The copy as it was in the beginning, and what an earlier attempt left as a commit.
+  copy: Copy
+  // What the copy was made from, in words.
+  from?: string
+  kept?: string
+  // What the link has saved of this task so far, the latest at the end.
+  saved?: Saved[]
+  port: number
+  task: string
+  // Two halves that a tester joins in its answer. Its task has them apart, so a
+  // program that only repeats what it was given has not answered.
+  halves?: [string, string]
+}
+type Saved = { commit: string; branch: string }
+export type Result = {
+  state: 'done' | 'failed' | 'stopped' | 'late'
+  text: string
+  ended: number
+  // The work of a developer in the repository of the product.
+  commit?: string
+  branch?: string
+  // Why the answer of a tester is not about the version that it got.
+  changed?: string
+  // What it started and what goes on.
+  left?: Left[]
+  // This could not be found out.
+  unknown?: true
+}
+type Begun = { pid?: number; keeper?: number; boot: number; born: string; groups?: number[] }
+type State = {
+  last?: number
+  // News for the team lead that Pi Roam has not confirmed yet.
+  sending?: { id: string; text: string }
+  waiting: string[]
+  told: Record<string, number>
+  sent: number
+  project?: string
+  session?: string
+  // Since when Baag does not answer, and when the team lead heard of what.
+  since?: number
+  said?: Record<string, number>
+  tested?: true
+}
+
+export const settingsFile = () => process.env.BAAG_LINK || join(homedir(), '.config/baag/link.json')
+const stateRoot = () => process.env.BAAG_LINK_STATE || join(homedir(), '.local/state/baag')
+const readJson = <T>(file: string): T => JSON.parse(readFileSync(file, 'utf8'))
+// A power cut leaves either the old file or the new one.
+function writeJson(file: string, value: unknown) {
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+  const to = openSync(file + '.new', 'w', 0o600)
+  try {
+    writeFileSync(to, JSON.stringify(value, null, 1))
+    fsyncSync(to)
+  } finally {
+    closeSync(to)
+  }
+  renameSync(file + '.new', file)
+}
+// One damaged file says nothing about the others, so it is put aside for a person.
+const damaged = '.damaged'
+function record<T>(file: string): T | undefined {
+  if (!existsSync(file)) return
+  try {
+    const found = readJson<T>(file)
+    if (found && typeof found === 'object') return found
+  } catch (e) {
+    if (!(e instanceof SyntaxError)) throw e
+  }
+  renameSync(file, file + damaged)
+}
+export function settings(name?: string): Settings[] {
+  const file = settingsFile()
+  if (!existsSync(file)) return []
+  if (process.platform !== 'win32' && statSync(file).mode & 0o077)
+    throw Error('Other people can read ' + file + '. Run: chmod 600 ' + file)
+  let projects: Settings[]
+  try {
+    projects = readJson<{ projects: Settings[] }>(file).projects
+  } catch {
+    // The message of the parser would show a part of the file, and it has keys.
+    throw Error(file + ' is not valid JSON')
+  }
+  const names = projects.map((p) => p.name.toLowerCase())
+  if (new Set(names).size < names.length) throw Error('Two projects in ' + file + ' have the same name')
+  for (const p of projects) {
+    for (const key of Object.values(p.keys))
+      if (!/^[\w.~+/=-]+$/.test(key))
+        throw Error('A token in ' + file + ' has a character that no token has. Copy it again')
+    if (!/^[\w-]{1,60}$/.test(p.name)) throw Error('A project name has letters, digits, - and _ only')
+    for (const role of [p.developer, ...(p.tester ? [p.tester] : [])])
+      if (!p.executors[role]?.command?.length) throw Error('No executor ' + role + ' in ' + file)
+    if (p.tester && !p.keys.check) throw Error('The tester needs a connection of its own: keys.check')
+    if (p.keys.check === p.keys.work)
+      throw Error('keys.work and keys.check are the same. Create a second connection for the tester')
+  }
+  return name ? projects.filter((p) => p.name === name) : projects
+}
+// So long Baag may be silent before the team lead hears about it. While something stands
+// still, it hears about it again every day.
+const patience = 15 * 60000
+const day = 24 * 3600000
+// The start of this computer. A process number means nothing after it.
+const starting = 20000
+const boot = () => Date.now() - uptime() * 1000
+const sameBoot = (then = 0) => Math.abs(then - boot()) < 120000
+// A port that nobody uses now, so that two executors do not reach each other.
+const freePort = () =>
+  new Promise<number>((done, failed) => {
+    const server = createServer()
+    server.on('error', failed)
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address() as { port: number }
+      server.close(() => done(port))
+    })
+  })
+// The system itself drops this lock when its process ends in any way. So it is
+// never left behind by a power cut and never taken from someone who still works.
+function hold(file: string, wait = 0): (() => void) | undefined {
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+  const db = new DatabaseSync(file, { timeout: wait })
+  try {
+    db.exec('BEGIN EXCLUSIVE')
+  } catch (e) {
+    db.close()
+    if (/locked|busy/i.test((e as Error).message)) return
+    if (!unreadable(e)) throw e
+    // There is nothing in it but the lock.
+    renameSync(file, file + damaged)
+    return hold(file, wait)
+  }
+  return () => db.close()
+}
+const unreadable = (e: unknown) => /not a database|malformed/i.test((e as Error).message)
+function held(file: string) {
+  if (!existsSync(file)) return false
+  const db = new DatabaseSync(file, { readOnly: true, timeout: 0 })
+  try {
+    db.prepare('SELECT count(*) FROM sqlite_schema').get()
+    return false
+  } catch (e) {
+    if (/locked|busy/i.test((e as Error).message)) return true
+    if (!unreadable(e)) throw e
+    return undefined
+  } finally {
+    db.close()
+  }
+}
+// One folder and one branch for one number, also on a disk that does not tell
+// capital letters apart.
+export function runId(role: Role, number: string) {
+  const plain = /^[a-z0-9][a-z0-9_-]{0,59}$/.test(number) && !/-[0-9a-f]{10}$/.test(number)
+  const name = plain
+    ? number
+    : number
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, '_')
+        .slice(0, 40) +
+      '-' +
+      createHash('sha256').update(number).digest('hex').slice(0, 10)
+  return (role === 'tester' ? 'check-' : 'task-') + name
+}
+// A person has to look before this can go on.
+export class Stuck extends Error {
+  // Stays the same while other programs come and go at the same place.
+  readonly place: string
+  constructor(message: string, place: string) {
+    super(message)
+    this.place = place
+  }
+}
+// The link cannot work with such a repository.
+export class Unfit extends Error {}
+// Baag did not answer. Asking again later can help.
+export class Offline extends Error {
+  readonly status?: number
+  constructor(message: string, status?: number) {
+    super(message)
+    this.status = status
+  }
+}
+// Baag understood the request and says no. Asking again gives the same answer.
+export class Refused extends Error {}
+const cut = (text: string, size: number) =>
+  text.length > size ? text.slice(0, size) + '\n… (cut, the whole answer is in the file)' : text
+
+async function ask(url: URL, key: string, body?: object) {
+  let r: Response
+  try {
+    r = await fetch(url, {
+      method: body ? 'POST' : 'GET',
+      signal: AbortSignal.timeout(30000),
+      headers: {
+        Authorization: 'Bearer ' + key,
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    })
+    if (r.ok) return await r.json()
+  } catch (e) {
+    throw new Offline('Baag does not answer at ' + url.origin + ': ' + (e as Error).message)
+  }
+  const text = (await r.text().catch(() => '')).slice(0, 300)
+  throw new Offline('Baag answered ' + r.status + (text ? ': ' + text : ''), r.status)
+}
+
+// The links that have worked here, for the case that their settings cannot be read.
+export function known(home: string) {
+  const root = stateRoot()
+  return (existsSync(root) ? readdirSync(root) : [])
+    .filter((name) => existsSync(join(root, name, 'state.json')))
+    .map((name) => new Link({ name } as Settings, home))
+}
+export class Link {
+  readonly s: Settings
+  readonly product: Repository
+  readonly dir: string
+  // The folder with bin.ts and the roles.
+  readonly home: string
+  constructor(s: Settings, home: string) {
+    this.s = s
+    this.home = home
+    this.dir = join(stateRoot(), s.name)
+    this.product = new Repository(s.folder)
+  }
+  // The second file is there for the case that the first one was damaged. Without the
+  // numbers in it news would be lost and a second team lead would appear.
+  state(): State {
+    const [file, copy] = ['state.json', 'state.copy.json'].map((name) => join(this.dir, name))
+    const known = record<State>(file)
+    if (known) return known
+    const before = record<State>(copy)
+    if (!existsSync(file + damaged) && !before) return { waiting: [], told: {}, sent: 0 }
+    const text = `The file with the state of this link could not be read. ${before ? 'It goes on from its copy' : 'It starts anew and may repeat itself'}. Read the backlog. The damaged file is ${file}${damaged}.`
+    // Pi Roam takes each number only once, so the numbers never start again.
+    const state = before ?? { waiting: [], told: {}, sent: Date.now() }
+    state.waiting.push(text)
+    this.save(state)
+    return state
+  }
+  save(state: State) {
+    for (const name of ['state.json', 'state.copy.json']) writeJson(join(this.dir, name), state)
+  }
+  async call(tool: string, args: unknown = {}, key = this.s.keys.work) {
+    const { result, error } = (await ask(new URL('/mcp', this.s.baag), key, {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: tool, arguments: args },
+    })) as {
+      error?: { message: string }
+      result?: { isError?: boolean; content: { text: string }[] }
+    }
+    const text = error?.message ?? result?.content[0]?.text ?? ''
+    if (error || result?.isError) throw new Refused(text)
+    return JSON.parse(text)
+  }
+  async events(after: number) {
+    return (await ask(new URL('/api/events?after=' + after, this.s.baag), this.s.keys.work)) as {
+      release: number
+      last: number
+      more: boolean
+      events: ({ num: number; kind: string } & Record<string, unknown>)[]
+    }
+  }
+
+  runs() {
+    const dir = join(this.dir, 'runs')
+    return existsSync(dir) ? readdirSync(dir).flatMap((id) => this.find(id) ?? []) : []
+  }
+  path(id: string, ...more: string[]) {
+    return join(this.dir, 'runs', id, ...more)
+  }
+  run(id: string) {
+    const run = this.find(id)
+    if (!run)
+      throw Error('Nothing is known about ' + id + (this.lost(id) ? ', its record is damaged' : ''))
+    return run
+  }
+  lost(id: string) {
+    return existsSync(this.path(id, 'run.json' + damaged))
+  }
+  find(id: string) {
+    const run = record<Run>(this.path(id, 'run.json'))
+    if (!run) return
+    // The keeper writes the result before it lets go of its lock, so the lock comes first.
+    const kept = held(this.path(id, 'keeper.lock')) ?? this.keeps(id)
+    const result = record<Result>(this.path(id, 'result.json'))
+    // It has a few seconds to begin. Then its keeper holds the lock to its end.
+    const begins =
+      !existsSync(this.path(id, 'executor.json')) && Date.now() - run.started < starting && !result
+    const works = begins || kept
+    const state = result ? result.state : works ? 'working' : 'interrupted'
+    return { ...run, result, state: state as Result['state'] | 'working' | 'interrupted' }
+  }
+  // The lock cannot be read. The number of the keeper says less, but enough to wait.
+  private keeps(id: string) {
+    const about = record<Begun>(this.path(id, 'executor.json'))
+    if (!about?.keeper || !sameBoot(about.boot)) return false
+    try {
+      process.kill(about.keeper, 0)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  // One executor for one task in a copy of its own. The same number goes on in the
+  // same copy, and a number that is being worked on is refused.
+  async start(role: Role, number: string, task: Task) {
+    const release = hold(join(this.dir, 'starting.lock'))
+    if (!release) throw Error('Another executor is just being started. Try again.')
+    try {
+      return await this.begin(role, number, task)
+    } finally {
+      release()
+    }
+  }
+  private async begin(role: Role, number: string, task: Task) {
+    const id = runId(role, number)
+    const before = this.find(id)
+    if (before?.state === 'working') throw Error(number + ' is being worked on already')
+    const attempt = (before?.attempt ?? 0) + 1
+    const attempts = this.s.attempts ?? 3
+    if (attempt > attempts)
+      throw Error(
+        number + ' was started ' + attempts + ' times. Ask the person before you go on, or split it.',
+      )
+    if (this.runs().filter((r) => r.state === 'working').length >= (this.s.parallel ?? 2))
+      throw Error('Enough executors are working. Wait for one of them.')
+    const executor = task.executor ?? this.s[role]!
+    if (!this.s.executors[executor]) throw Error('No executor ' + executor + ' in the settings')
+    const current: number = (await this.call('backlog', { limit: 1 })).release
+    const release = task.release ?? current
+    if (release !== current) throw new Refused(newer(release, current))
+    const parts: string[] = []
+    for (const item of task.items) parts.push(await this.describe(item, release))
+    const halves: Run['halves'] =
+      role === 'tester' ? [randomBytes(4).toString('hex'), randomBytes(4).toString('hex')] : undefined
+    // Two authors never share a copy, and no check meets the product of an earlier one.
+    await this.endLeft(id)
+    await this.remember(id)
+    if (role === 'tester') await this.quiet()
+    const folder = join(this.dir, 'trees', id)
+    const branch = role === 'developer' ? 'baag/' + this.s.name + '/' + id : undefined
+    let kept = role === 'developer' ? (before?.result?.commit ?? before?.kept) : undefined
+    const saved = this.saved(before)
+    let about = before?.from
+    let copy = before?.copy
+    // A tester always gets exactly the version, without traces of an earlier try.
+    if (!branch) this.product.remove(folder)
+    if (!existsSync(folder)) {
+      const from = branch ? await this.base(branch, saved) : { commit: task.version!, name: '' }
+      const { filters } = await this.product.unfit(from.commit)
+      if (filters)
+        throw new Unfit(`The repository uses ${filters}. A copy would not have the same files.`)
+      copy = await this.product.copy(folder, from.commit, branch)
+      about = from.name
+      // The new copy does not have the files of the earlier one. What was kept from
+      // that one is in its history or nowhere, so nothing is taken for removed.
+      kept = undefined
+    } else if (branch) {
+      const tip = await this.product.tip(branch)
+      if (tip && !(await this.knows(tip, [...saved.map((s) => s.commit), copy?.commit])))
+        throw Error(
+          `${branch} has moved on, and ${folder} does not know it. Run clean ${number} first and start it again.`,
+        )
+      copy ??= { folder, commit: '', tree: '' }
+    }
+    const port = await freePort()
+    const notes = task.notes ? '\n\n## Notes of the team lead\n\n' + task.notes : ''
+    const again =
+      (before || this.lost(id)) && role === 'developer'
+        ? '\n\n## Earlier attempt\n\nSomeone worked on this task here before and stopped (' +
+          (before?.state ?? 'nobody knows how') +
+          '). Look at the state of the files first.'
+        : ''
+    const modules = branch && copy?.commit ? (await this.product.unfit(copy.commit)).modules : undefined
+    const run: Run = {
+      id,
+      role,
+      title: task.title,
+      items: task.items,
+      release,
+      executor,
+      attempt,
+      started: Date.now(),
+      folder,
+      branch,
+      version: task.version,
+      copy: copy!,
+      from: about,
+      kept,
+      saved,
+      port,
+      task: number,
+      halves,
+    }
+    if (role === 'developer')
+      await this.call('report', {
+        intent: ['start', id, release, attempt, run.started].join('-'),
+        report: {
+          op: 'tasks',
+          release,
+          tasks: [{ number, title: task.title, items: task.items, state: 'working' }],
+        },
+      })
+    writeAll(this.path(id), {
+      'prompt.md':
+        readFileSync(join(this.home, 'roles', role + '.md'), 'utf8').trim() +
+        '\n\n# Task ' +
+        number +
+        ': ' +
+        task.title +
+        notes +
+        again +
+        `\n\nIf you start the product, use port ${port}, which nobody else uses. End what you started before you answer.` +
+        (modules
+          ? `\n\nThe repository has ${modules}. They are empty here, and a change inside of them is not kept. If the task needs one, stop and say so.`
+          : '') +
+        (halves
+          ? '\n\nThe `check` of your answer is ' +
+            halves[0] +
+            ' and ' +
+            halves[1] +
+            ' written together as one word.'
+          : '') +
+        '\n\n# What was approved (release ' +
+        release +
+        ')\n\n' +
+        parts.join('\n\n') +
+        '\n',
+    })
+    for (const old of ['stop', 'executor.json']) rmSync(this.path(id, old), { force: true })
+    rmSync(this.path(id, 'result.json'), { force: true })
+    run.started = Date.now()
+    writeJson(this.path(id, 'run.json'), run)
+    // It goes on when Pi Roam restarts, so it is no child of this process.
+    const child = spawn(process.execPath, [join(this.home, 'bin.ts'), 'exec', this.s.name, id], {
+      detached: true,
+      stdio: 'ignore',
+      env: process.env,
+    })
+    child.on('error', () => {})
+    child.unref()
+    // The next start may come only when this one can be seen.
+    const known = () => {
+      const begun = record<Begun>(this.path(id, 'executor.json'))
+      return !!begun && (!begun.pid || !!begun.born)
+    }
+    while (!known() && !existsSync(this.path(id, 'result.json'))) {
+      if (Date.now() - run.started > starting) throw Error('The executor of ' + number + ' did not start')
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    return run
+  }
+  private saved(run?: Run & { result?: Result }): Saved[] {
+    const { commit, branch } = run?.result ?? {}
+    return [...(run?.saved ?? []), ...(commit && branch ? [{ commit, branch }] : [])]
+  }
+  // Whether one of these commits has everything that this one has.
+  private async knows(commit: string, all: (string | undefined)[]) {
+    for (const one of all) if (one && (await this.product.holds(commit, one))) return true
+    return false
+  }
+  // Where a new copy begins: from the last result of this task, with what a person has
+  // added to it. If that was merged, the product has it already, and an earlier state
+  // would undo the rest.
+  private async base(branch: string, saved: Saved[]) {
+    const now = await this.product.commit('HEAD')
+    const tip = await this.product.tip(branch)
+    const last = saved.at(-1)
+    // Whoever has changed its branch, also back, wants it that way.
+    let from = last && {
+      branch: last.branch,
+      commit:
+        (await this.product.tip(last.branch)) || (await this.product.commit(last.commit).catch(() => '')),
+    }
+    if (tip && (!from?.commit || (await this.product.holds(from.commit, tip))))
+      from = { commit: tip, branch }
+    // Results that the link has put next to each other are no surprise.
+    else if (tip && !(await this.knows(tip, [from?.commit, now, ...saved.map((s) => s.commit)])))
+      throw Error(
+        `${branch} and ${from!.branch} both have work that the other one does not have. Merge one into the other, and start it again.`,
+      )
+    return from?.commit && !(await this.product.holds(from.commit, now))
+      ? {
+          commit: from.commit,
+          name: `the earlier work ${from.commit} in ${from.branch}, which is not in the product yet`,
+        }
+      : { commit: now, name: `the current commit ${now} of ${this.s.folder}` }
+  }
+  // The keeper of an earlier attempt may have been killed alone, and then its
+  // executor still works. Only processes that surely belong to it are ended.
+  async endLeft(id: string) {
+    const file = this.path(id, 'executor.json')
+    const about = record<Begun>(file)
+    if (!about?.pid || !about.born || !sameBoot(about.boot)) return
+    const all = await processes()
+    // Another process may have the number now.
+    if (all.get(about.pid)?.born !== about.born) return
+    const family = new Family(about.pid, about.groups)
+    family.look(all)
+    await family.end()
+    const left = family.of(await processes())
+    if (left.length) throw new Stuck(`${named(left)} of an earlier attempt could not be ended.`, id)
+  }
+  // Something of an earlier attempt that still runs could answer in place of the version
+  // that is checked now. That holds for every project with the same product.
+  private async quiet() {
+    await processes()
+    for (const link of this.neighbours())
+      for (const run of link.runs()) {
+        if (run.state === 'working') continue
+        if (!run.result) await link.endLeft(run.id)
+        this.free(await link.leftBy(run), run.id, link)
+      }
+    // Also what was left by runs that nobody remembers any more.
+    for (const link of this.neighbours())
+      for (const [id, left] of link.remembered()) {
+        const now = await still(left)
+        if (!now.length) rmSync(link.leftFile(id), { force: true })
+        this.free(now, id, link)
+      }
+  }
+  private free(left: Left[], id: string, link: Link) {
+    if (left.length)
+      throw new Stuck(
+        `${named(left)} was left by ${id} of ${link.s.name} and still runs. It could answer in place of the version to check, so no check begins. Nobody ends it by itself, because it may be yours. End it, and the checks go on.`,
+        id + ' of ' + link.s.name,
+      )
+  }
+  private leftBy(run: { folder: string; port?: number; result?: Result }) {
+    return run.result && !run.result.unknown
+      ? still(run.result.left ?? [])
+      : leftovers(run.folder, run.port)
+  }
+  private leftFile(id: string) {
+    return join(this.dir, 'left', id + '.json')
+  }
+  private remembered() {
+    const dir = join(this.dir, 'left')
+    const names = existsSync(dir) ? readdirSync(dir).filter((n) => n.endsWith('.json')) : []
+    return names.map((n) => {
+      const id = n.slice(0, -5)
+      return [id, record<Left[]>(this.leftFile(id)) ?? []] as const
+    })
+  }
+  // A run is about to be forgotten or to begin anew. What it has left is not, until it
+  // has really ended.
+  private async remember(id: string) {
+    const run = this.find(id) ?? { folder: join(this.dir, 'trees', id) }
+    const before = await still(record<Left[]>(this.leftFile(id)) ?? [])
+    const more = (await this.leftBy(run)).filter(
+      (l) =>
+        !before.some((b) =>
+          'pid' in l ? 'pid' in b && b.pid === l.pid : 'port' in b && b.port === l.port,
+        ),
+    )
+    if (more.length) writeJson(this.leftFile(id), [...before, ...more])
+  }
+  private neighbours() {
+    const place = (folder: string) => {
+      try {
+        return realpathSync(folder)
+      } catch {
+        return folder
+      }
+    }
+    return settings()
+      .filter((s) => place(s.folder) === place(this.s.folder))
+      .map((s) => new Link(s, this.home))
+  }
+  // The full text of an item with the examples that test it.
+  async describe(id: string, current: number) {
+    let release = current
+    const read = async (): Promise<{ item: Record<string, unknown>; incoming: unknown }> =>
+      this.call('read_spec', { item: id, release }).catch((e: Error) => {
+        // What left the release still has its last text.
+        if (!/not found/i.test(e.message) || !--release) throw e
+        return read()
+      })
+    const { item, incoming } = await read()
+    const gone =
+      release < current ? `\n\n**This left the release. It should no longer be in the product.**` : ''
+    const tests = (incoming as { from: string; type: string }[]).flatMap((l) =>
+      l.type === 'tests' ? [l.from] : [],
+    )
+    const examples: Record<string, unknown>[] = []
+    for (let i = 0; i < tests.length; i += 60) {
+      const page = await this.call('read_spec', { items: tests.slice(i, i + 60), release })
+      for (const { item } of page.items) examples.push(item)
+    }
+    const { id: _, kind, title, text, links, context, source, ...exact } = item
+    const more = Object.keys(exact).length
+      ? '\n\n```json\n' + JSON.stringify(exact, null, 1) + '\n```'
+      : ''
+    const linked = (links as { type: string; to: string; label?: string }[])
+      .map((l) => `${l.type} ${l.to}${l.label ? ' (' + l.label + ')' : ''}`)
+      .join(', ')
+    return (
+      `## ${id} · ${kind} · ${title}${gone}\n\n${text}${context ? '\n\n' + context : ''}${more}` +
+      (linked ? '\n\nLinks: ' + linked : '') +
+      examples
+        .map((e) => {
+          const { links: _l, source: _s, ...about } = e
+          return '\n\nExample:\n\n```json\n' + JSON.stringify(about, null, 1) + '\n```'
+        })
+        .join('')
+    )
+  }
+  stop(number: string) {
+    const run = this.run(runId('developer', number))
+    if (run.state !== 'working') return run.state
+    writeFileSync(this.path(run.id, 'stop'), '')
+    return 'stopping'
+  }
+  // Removes the copy of a finished task, if the repository of the product has
+  // everything that is in it. It saves nothing itself.
+  async clean(id: string) {
+    const folder = join(this.dir, 'trees', id)
+    if (!existsSync(folder)) return
+    await this.endLeft(id)
+    await this.remember(id)
+    // Nobody works in a copy for a check.
+    if (!id.startsWith('check-')) {
+      const run = this.find(id)
+      const found = await this.product.only(
+        folder,
+        run?.copy?.commit || undefined,
+        run?.result?.commit ?? run?.kept,
+      )
+      if (found)
+        throw Error(`${folder} stays, because it has ${found}. Save what matters and remove it yourself.`)
+    }
+    this.product.remove(folder)
+  }
+  // What the team lead sends with `call report`.
+  async exact(args: { report?: { tasks?: { state?: string; version?: string }[] } }) {
+    for (const t of args.report?.tasks ?? [])
+      if (t.state === 'done' && t.version) t.version = await this.product.commit(t.version)
+    return args
+  }
+
+  // The process that waits for one executor. See start().
+  async exec(id: string) {
+    const release = hold(this.path(id, 'keeper.lock'), 5000)
+    if (!release) throw Error(id + ' has a keeper already')
+    const run = readJson<Run>(this.path(id, 'run.json'))
+    const { command, minutes = 60 } = this.s.executors[run.executor]
+    const out = openSync(this.path(id, 'answer.txt'), 'w', 0o600)
+    const err = openSync(this.path(id, 'log.txt'), 'w', 0o600)
+    const input = openSync(this.path(id, 'prompt.md'), 'r')
+    let ended: Result['state'] | undefined
+    const child = spawn(command[0], command.slice(1), {
+      cwd: run.folder,
+      detached: true,
+      stdio: [input, out, err],
+      // The executor learns nothing about the link from its surroundings.
+      env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^BAAG_/i.test(k))),
+    })
+    const code = new Promise<number | string>((done) => {
+      child.on('error', (e) => done(e.message))
+      child.on('exit', (code, signal) => done(code ?? signal ?? 1))
+    })
+    const about: Begun = { pid: child.pid, keeper: process.pid, boot: boot(), born: '' }
+    const file = this.path(id, 'executor.json')
+    writeJson(file, about)
+    const family = child.pid ? new Family(child.pid) : undefined
+    let unknown = ''
+    const look = async () => {
+      try {
+        const all = await processes()
+        const before = [...family!.groups].join()
+        family!.look(all)
+        const born = about.born || all.get(child.pid!)?.born || 'ended'
+        if (born === about.born && before === [...family!.groups].join()) return
+        Object.assign(about, { born, groups: [...family!.groups] })
+        writeJson(file, about)
+      } catch (e) {
+        unknown = (e as Error).message
+        if (!about.born) writeJson(file, Object.assign(about, { born: 'unknown' }))
+      }
+    }
+    const end = (state: Result['state']) => {
+      if (ended) return
+      ended = state
+      child.kill('SIGTERM')
+      setTimeout(() => child.kill('SIGKILL'), 10000).unref()
+    }
+    // A computer that sleeps does not work, so only the time between two looks counts.
+    const pause = 500
+    let worked = 0
+    let over = false
+    const watch = (async () => {
+      for (let last = Date.now(); family && !over; last = Date.now()) {
+        await look()
+        if (existsSync(this.path(id, 'stop'))) end('stopped')
+        else if (worked > minutes * 60000) end('late')
+        await Promise.race([code, new Promise((r) => setTimeout(r, pause))])
+        worked += Math.min(Date.now() - last, 3 * pause)
+      }
+    })()
+    const how = await code
+    over = true
+    await watch
+    // Whatever it started and did not make independent ends with it.
+    let left: Left[] = []
+    try {
+      await family?.end()
+      left = [
+        ...(family?.of(await processes()) ?? []).map(({ pid, born, name }) => ({ pid, born, name })),
+        ...(await leftovers(run.folder, run.port)),
+      ].filter(
+        (l, i, all) =>
+          i === all.findIndex((o) => 'pid' in l && 'pid' in o && o.pid === l.pid) || 'port' in l,
+      )
+    } catch (e) {
+      unknown = (e as Error).message
+    }
+    for (const f of [out, err, input]) closeSync(f)
+    const said = answerOf(readFileSync(this.path(id, 'answer.txt'), 'utf8'))
+    const log = () => readFileSync(this.path(id, 'log.txt'), 'utf8').slice(-1500)
+    let state = ended ?? (how === 0 && !said.failed ? 'done' : 'failed')
+    let text = said.text || (state === 'done' ? '' : 'Ended with ' + how + '. ' + log())
+    const more: Partial<Result> = left.length ? { left } : {}
+    if (left.length) text += `\nIt has left something that still runs: ${named(left)}.`
+    if (unknown) more.unknown = true
+    if (unknown) text += '\nNobody can say whether everything that it started has ended: ' + unknown
+    if (run.role === 'developer')
+      try {
+        // The work is kept whatever happened to its author.
+        const message = run.title + '\n\nBaag task ' + run.task
+        const { inside, ...work } = await this.product.keep(run.folder, run.branch!, message, run.kept)
+        Object.assign(more, work)
+        if (inside.length)
+          text += `\nIt worked in submodules, and nothing of that is in the branch: ${inside.join(', ')}. The files are only in ${run.folder}.`
+      } catch (e) {
+        state = 'failed'
+        text += '\nThe work could not be committed: ' + (e as Error).message
+      }
+    else {
+      // Another program could have answered it.
+      if (left.length || unknown) state = 'failed'
+      more.changed = await this.product.changed(run.copy).catch((e: Error) => e.message)
+    }
+    writeJson(this.path(id, 'result.json'), { state, text, ended: Date.now(), ...more } satisfies Result)
+    release()
+  }
+
+  // Everything that waits: events of Baag, finished work and a check that was
+  // cut off. The news for the team lead go out through `send`, which has to
+  // accept the same id only once.
+  async poll(send: Send) {
+    const release = hold(join(this.dir, 'polling.lock'))
+    // Another process does the same right now.
+    if (!release) return
+    try {
+      await this.look(send)
+    } finally {
+      release()
+    }
+  }
+  private async look(send: Send) {
+    const state = this.state()
+    this.goesOn(state, 'settings')
+    // Whatever Baag does, the news from this computer still go out.
+    let trouble: Error | undefined
+    try {
+      await this.hear(state)
+      delete state.since
+      this.goesOn(state, 'baag')
+      trouble = await this.checks(state)
+    } catch (e) {
+      trouble = e as Error
+      this.quietly(state, trouble)
+    }
+    for (const run of this.runs())
+      if (run.role === 'developer' && run.state !== 'working' && state.told[run.id] !== run.started) {
+        state.told[run.id] = run.started
+        state.waiting.push(this.outcome(run))
+      }
+    this.damagedRuns(state)
+    await this.deliver(state, send)
+    if (trouble) throw trouble
+  }
+  // Nothing can be asked without settings. The team lead that is known hears why.
+  async stopped(e: Error, send: Send) {
+    const release = hold(join(this.dir, 'polling.lock'))
+    if (!release) return
+    try {
+      const state = this.state()
+      // Nobody was told anything yet.
+      if (!state.session) return
+      this.stands(
+        state,
+        'settings',
+        `The link does nothing, because its settings cannot be used: ${e.message}. The person has to correct them. Then it goes on by itself.`,
+      )
+      await this.deliver(state, send)
+    } finally {
+      release()
+    }
+  }
+  private async deliver(state: State, send: Send) {
+    if (!state.sending && state.waiting.length) {
+      state.sent++
+      state.sending = {
+        id: 'baag-' + this.s.name + '-' + state.sent,
+        text: this.intro() + state.waiting.join('\n\n'),
+      }
+      state.waiting = []
+    }
+    this.save(state)
+    if (state.sending) {
+      const kept = await send(state.sending.text, state.sending.id, state)
+      this.save({ ...state, ...kept, sending: undefined })
+    }
+  }
+  // Something stands still. The team lead hears it at once or, if it can pass by itself,
+  // after a while, and then once a day until it goes on.
+  private stands(state: State, reason: string, text: string, since?: number) {
+    const said = (state.said ??= {})
+    const now = Date.now()
+    if (said[reason] ? Math.abs(now - said[reason]) < day : since && Math.abs(now - since) < patience)
+      return
+    said[reason] = now
+    state.waiting.push(text)
+  }
+  private goesOn(state: State, about: string) {
+    for (const reason of Object.keys(state.said ?? {}))
+      if (reason.startsWith(about)) delete state.said![reason]
+  }
+  // A short break of the network is no news. A key that ended is, at once.
+  private quietly(state: State, e: Error) {
+    const key = keyEnded(e)
+    state.since ??= Date.now()
+    this.stands(
+      state,
+      key ? 'baag key' : 'baag',
+      `The link gets no news from Baag: ${e.message} It keeps asking and goes on by itself.` +
+        (key
+          ? ` The person has to create a new key with the same name and enter it as keys.work in ${settingsFile()}.`
+          : ''),
+      e instanceof Offline && !key ? state.since : undefined,
+    )
+  }
+  private async hear(state: State) {
+    if (state.last === undefined) {
+      state.last = await this.catchUp()
+      state.waiting.push('You are connected to Baag. Read the backlog and go on from there.')
+    } else if (this.s.tester && !state.tested) await this.catchUp()
+    // Whoever adds a tester later wants the work before it checked too.
+    if (this.s.tester) state.tested = true
+    else delete state.tested
+    this.save(state)
+    for (let more = true; more;) {
+      const news = await this.events(state.last!)
+      for (const e of news.events) {
+        if (e.kind !== 'done') state.waiting.push('Baag: ' + JSON.stringify(e))
+        // Written before the event counts as seen. Seeing it again changes nothing.
+        else if (this.s.tester) await this.expect(e as Done)
+      }
+      more = news.more && news.last > state.last!
+      if (news.events.length) this.save(Object.assign(state, { last: news.last }))
+    }
+  }
+  intro() {
+    const command = [process.execPath, join(this.home, 'bin.ts'), this.s.name]
+      .map((w) => (/^[\w./-]+$/.test(w) ? w : "'" + w.replaceAll("'", "'\\''") + "'"))
+      .join(' ')
+    return `Your role is in ${join(this.home, 'roles/lead.md')}. Read it if you have not yet. The command: ${command}\n\n`
+  }
+  // Said once. The number can be started again and goes on in the same copy.
+  damagedRuns(state: State) {
+    const dir = join(this.dir, 'runs')
+    for (const id of existsSync(dir) ? readdirSync(dir) : [])
+      if (id.startsWith('task-') && this.lost(id) && !state.told['damaged ' + id]) {
+        state.told['damaged ' + id] = Date.now()
+        state.waiting.push(
+          `The record of ${id} cannot be read, so nobody knows what it was about and how it ended. Look at the branch baag/${this.s.name}/${id} and at ${join(this.dir, 'trees', id)}. The file is ${this.path(id, 'run.json' + damaged)}.`,
+        )
+      }
+  }
+  outcome(run: ReturnType<Link['run']>) {
+    return (
+      `Task ${run.task} "${run.title}" by ${run.executor}: ${run.state}, attempt ${run.attempt}.` +
+      (run.from ? ` Its copy began from ${run.from}.` : '') +
+      (run.result?.commit
+        ? ` Branch ${run.result.branch}, commit ${run.result.commit}, folder ${run.folder}.`
+        : ` Its files are only in ${run.folder}.`) +
+      (run.state === 'interrupted'
+        ? ' The computer or the executor stopped in between. Look at the files. Start it again if work is left, and it goes on there.'
+        : '\nIts answer, which is no proof:\n' + cut(run.result?.text ?? '', 6000)) +
+      `\nFiles: ${this.path(run.id)}`
+    )
+  }
+
+  // Work that was reported done before this link existed has to be checked too.
+  async catchUp() {
+    const { lastEvent } = await this.call('backlog', { limit: 1 })
+    if (!this.s.tester) return lastEvent as number
+    const open = new Set<string>()
+    for (const state of ['done', 'own'])
+      for (let next: object | undefined = { state, limit: 200 }; next;) {
+        const page = await this.call('backlog', next)
+        for (const { id } of page.items as { id: string }[]) open.add(id)
+        next = page.next
+      }
+    const done = await this.reported(lastEvent)
+    for (const e of done.values()) if (e.items.some((i) => open.has(i))) await this.expect(e)
+    return lastEvent as number
+  }
+  // The last word about each task that was reported done.
+  private async reported(until = Infinity) {
+    const done = new Map<string, Done>()
+    for (let after = 0, more = true; more;) {
+      const news = await this.events(after)
+      for (const e of news.events)
+        if (e.kind === 'done' && e.num <= until) done.set((e as Done).task, e as Done)
+      more = news.more && news.last > after && after < until
+      after = news.last
+    }
+    return done
+  }
+  // Baag has no news if the same version is reported done again, so a check that was not
+  // made or not decided is asked for here.
+  async recheck(number: string) {
+    if (!this.s.tester) throw Error('There is no tester in ' + settingsFile())
+    const e = (await this.reported()).get(number)
+    if (!e) throw Error('Baag knows no news that ' + number + ' is done. Report it done first.')
+    const id = runId('tester', String(e.num))
+    if (this.find(id)?.state === 'working') throw Error('The check of ' + number + ' is under way')
+    await this.remember(id)
+    await this.clean(id)
+    rmSync(this.path(id), { recursive: true, force: true })
+    rmSync(join(this.dir, 'checks', e.num + '.json'), { force: true })
+    await this.expect(e)
+  }
+  // A tester gets every task that was reported done, exactly once.
+  async expect(e: Done) {
+    const file = join(this.dir, 'checks', e.num + '.json')
+    if (existsSync(file)) return
+    // check() says so if there is none.
+    const commit = await this.product.commit(e.version).catch(() => undefined)
+    writeJson(file, { event: { ...e, commit } })
+  }
+  private async checks(state: State): Promise<Error | undefined> {
+    const dir = join(this.dir, 'checks')
+    if (!existsSync(dir) || !this.s.tester) return
+    let trouble: Error | undefined
+    const waiting: { check: Check; e: Error }[] = []
+    let still = false
+    for (const name of readdirSync(dir).filter((n) => /^\d+\.json$/.test(n))) {
+      const file = join(dir, name)
+      const check = record<Check>(file)
+      if (!check?.event) {
+        state.waiting.push(
+          `The record of check ${name.slice(0, -5)} cannot be read, so it is not made. The file is ${file}${damaged}. If the backlog shows work that is reported done and not checked, run check with the number of its task.`,
+        )
+        if (existsSync(file)) renameSync(file, file + damaged)
+        continue
+      }
+      if (check.over) continue
+      // Trouble with one check holds up neither the others nor the messages.
+      try {
+        if ((await this.check(state, file, check)) && check.since) {
+          delete check.since
+          if (!check.over) writeJson(file, check)
+        }
+      } catch (e) {
+        trouble ??= e as Error
+        if (e instanceof Offline || e instanceof Stuck) {
+          waiting.push({ check, e })
+          if (!check.since) writeJson(file, Object.assign(check, { since: Date.now() }))
+        } else this.failed(state, file, check, e as Error)
+      }
+      still ||= !!check.since && !check.over
+    }
+    // One reason can hold up many checks and is said once for all of them.
+    if (!still) this.goesOn(state, 'check')
+    const reasons = new Map<string, typeof waiting>()
+    for (const one of waiting) {
+      const { e } = one
+      const reason = keyEnded(e) ? 'check key' : e instanceof Stuck ? 'check ' + e.place : 'check'
+      reasons.set(reason, [...(reasons.get(reason) ?? []), one])
+    }
+    for (const [reason, all] of reasons) {
+      const { e } = all[0]
+      const tasks = all.map(({ check }) => check.event.task)
+      const named = tasks.slice(0, 5).join(', ') + (all.length > 5 ? ` and ${all.length - 5} more` : '')
+      this.stands(
+        state,
+        reason,
+        `Check of task ${named}: ` +
+          (reason === 'check key'
+            ? `Baag does not take the key of the tester any more (${e.message}). The person has to create a new key with the same name and enter it as keys.check in ${settingsFile()}. Then the checks go on by themselves.`
+            : reason === 'check'
+              ? `it stands still, because Baag does not take what the tester sends: ${e.message} The link keeps trying.`
+              : e.message),
+        reason === 'check' ? Math.min(...all.map(({ check }) => check.since!)) : undefined,
+      )
+    }
+    return trouble
+  }
+  // Anything that neither a person nor time changes is tried only a few times.
+  private failed(state: State, file: string, check: Check, e: Error) {
+    if (check.over) return
+    const tries = (check.tries ?? 0) + 1
+    const over = tries >= (this.s.attempts ?? 3)
+    if (over)
+      state.waiting.push(
+        `Check of task ${check.event.task}: it could not begin in ${tries} attempts and is not made: ${e.message} When this is solved, run check ${check.event.task}.`,
+      )
+    this.save(state)
+    writeJson(file, { ...check, tries, ...(over ? { over } : {}) })
+  }
+  // Says whether the check went on.
+  private async check(state: State, file: string, check: Check): Promise<boolean> {
+    const { num, task, items, version, commit, release } = check.event
+    const id = runId('tester', String(num))
+    const over = async (text?: string) => {
+      if (text) state.waiting.push(`Check of task ${task}: ${text}`)
+      this.save(state)
+      check.over = true
+      writeJson(file, check)
+      await this.clean(id)
+      return true
+    }
+    const run = this.find(id)
+    if (run?.state === 'working') return false
+    const found =
+      run?.state === 'done' ? statements(run.result!.text, items, run.halves!.join('')) : undefined
+    const told = (all: Statement[]) =>
+      all.map((f) => f.item + ' ' + f.result + (f.note ? ' (' + f.note + ')' : '')).join(', ')
+    if (found) {
+      // It may have judged something else than the version.
+      if (run!.result!.changed)
+        return over(
+          `nothing was decided, because after the check ${run!.result!.changed}. The tester said: ${told(found)}. To have it checked again, run check ${task}.`,
+        )
+      const said = found.filter((f) => f.result !== 'unknown')
+      try {
+        if (said.length)
+          await this.call(
+            'report',
+            {
+              // The same answer again after a break is the same report.
+              intent: ['check', num, run!.started].join('-'),
+              report: { op: 'observe', at: { release }, version, items: said },
+            },
+            this.s.keys.check,
+          )
+      } catch (e) {
+        if (!(e instanceof Refused)) throw e
+        return over(
+          `Baag did not take the answer: ${e.message} The tester said: ${told(said)}. If it still matters, report the task done again for the current release.`,
+        )
+      }
+      const open = found.filter((f) => f.result === 'unknown')
+      return over(
+        open.length
+          ? 'could not be decided for ' + open.map((f) => `${f.item} (${f.note ?? ''})`).join(', ')
+          : undefined,
+      )
+    }
+    if ((run?.attempt ?? 0) >= (this.s.attempts ?? 3))
+      return over(
+        `no usable answer after ${run!.attempt} attempts. The last one: ${run!.result?.text.slice(-600) || run!.state}. See ${this.path(id)}`,
+      )
+    const working = this.runs().filter((r) => r.state === 'working')
+    // Two versions of the product at once could answer for each other.
+    if (
+      working.length >= (this.s.parallel ?? 2) ||
+      this.neighbours().some((l) => l.runs().some((r) => r.role === 'tester' && r.state === 'working'))
+    )
+      return false
+    // Baag knows the work by exactly this word. A branch can name something else tomorrow.
+    if (!commit) return over(`there is no commit ${version} in ${this.s.folder}. Report the full commit.`)
+    if (version.length < 7 || !commit.startsWith(version))
+      return over(`${version} is not the name of a commit. Report the full commit.`)
+    // They are empty in a copy, and a tester could fill them with another version.
+    const { modules } = await this.product.unfit(commit)
+    if (modules)
+      return over(
+        `the repository has ${modules}, which the link does not support, so nothing is checked. The person has to check it.`,
+      )
+    try {
+      await this.start('tester', String(num), {
+        title: 'Check task ' + task,
+        items,
+        version: commit,
+        release,
+      })
+    } catch (e) {
+      // The release has moved on since, or an item is not there any more.
+      if (e instanceof Refused || e instanceof Unfit) return over(e.message)
+      if (!/just being started/.test((e as Error).message)) throw e
+      return false
+    }
+    return true
+  }
+}
+export type Send = (text: string, id: string, state: State) => Promise<Partial<State> | void>
+// `since` is when it stopped because Baag or something on this computer is in its way.
+type Check = { event: Done; over?: true; tries?: number; since?: number }
+const keyEnded = (e: Error) => e instanceof Offline && [401, 403].includes(e.status!)
+const newer = (release: number, current: number) =>
+  `release ${current} came after release ${release}, for which it was reported done. Nothing was checked. Look at the task again and report it done for release ${current}.`
+function writeAll(dir: string, files: Record<string, string>) {
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text, { mode: 0o600 })
+}
+// Plain text, or the JSON of `claude -p --output-format json`.
+export function answerOf(out: string): { text: string; failed: boolean } {
+  try {
+    const last = JSON.parse(out)
+    if (typeof last?.result === 'string') return { text: last.result, failed: !!last.is_error }
+    if (last?.is_error) return { text: JSON.stringify(last).slice(0, 1500), failed: true }
+  } catch {
+    // It is text.
+  }
+  return { text: out.trim(), failed: false }
+}
+type Statement = { item: string; result: 'matches' | 'differs' | 'gone' | 'unknown'; note?: string }
+// The blocks of a text and where each one ends. A note can have three backticks itself,
+// so only a line of its own ends a block.
+function blocks(text: string) {
+  const all: { label: string; body: string; end: number }[] = []
+  let open: { ticks: string; label: string; from: number } | undefined
+  let at = 0
+  for (const line of text.split('\n')) {
+    const next = at + line.length + 1
+    const [, ticks, label] = line.match(/^\s*(`{3,})([^`]*)$/) ?? []
+    if (!open && ticks) open = { ticks, label: label.trim().toLowerCase(), from: next }
+    else if (open && ticks?.startsWith(open.ticks) && !label.trim()) {
+      all.push({ label: open.label, body: text.slice(open.from, at), end: next })
+      open = undefined
+    }
+    at = next
+  }
+  if (open) all.push({ label: open.label, body: text.slice(open.from), end: text.length })
+  return all
+}
+// The answer of a tester is the last JSON block, with the word that only its own answer
+// can have. If that one cannot be read there is no answer: an earlier one can be a draft
+// that says the opposite. Nor is there one if it says two things about an item.
+export function statements(text: string, items: string[], check: string): Statement[] | undefined {
+  const last = blocks(text).findLast(
+    ({ label, body }) => /^json/.test(label) || body.includes(check) || body.includes('"items"'),
+  )
+  // Something after it speaks as the answer too.
+  if (last && text.slice(last.end).includes(check)) return
+  try {
+    const answer = JSON.parse(last?.body ?? text)
+    if (answer?.check !== check) return
+    const found = answer.items as Statement[]
+    const by = new Map(found.map((f) => [f.item, f]))
+    for (const f of found)
+      if (f.result !== by.get(f.item)!.result) throw Error('Two answers about ' + f.item)
+    return items.map((item) => {
+      const { result, note } = by.get(item)!
+      if (!['matches', 'differs', 'gone', 'unknown'].includes(result)) throw Error('No result')
+      if (result === 'differs' && !note?.trim()) throw Error('No note')
+      return { item, result, ...(note?.trim() ? { note: note.trim().slice(0, 1200) } : {}) }
+    })
+  } catch {
+    return undefined
+  }
+}

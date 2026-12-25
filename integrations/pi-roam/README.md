@@ -1,0 +1,86 @@
+# Baag
+
+This link lets agents on your own computer do the work that Baag describes. Baag stays where it runs. [Pi Roam](https://github.com/earendil-works/pi), the executors and the code of the product stay on your computer, with your own accounts.
+
+```text
+Baag ── events ──▶ link ── message ──▶ Team lead (a Pi Roam session)
+  ▲                                        │ starts a task
+  │ tasks, questions                       ▼
+  ├──────────────────────────────── Developer (Claude Code or another program)
+  │ what the product does
+  └──────────────────────────────── Tester (another program, another connection)
+```
+
+| Role      | Who it is                                                                                               | What it does                                                                                                       |
+| --------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Team lead | A session in Pi Roam with the model you choose there                                                    | Splits a release, starts tasks, reviews and merges, reports, asks about the specification                          |
+| Developer | Any command. The example uses [Claude Code](https://code.claude.com/docs/en/headless) with your sign-in | Does one task in a full copy of the repository. The link puts the result into a branch of its own                  |
+| Tester    | Any other command. The example uses [Codex](https://developers.openai.com/codex/noninteractive)         | Checks every task that was reported done, in a copy of exactly that commit and against the release it was done for |
+
+An executor gets the task on its standard input and answers on its standard output. It keeps its own system prompt and reads the rules of your repository. It gets the approved text of the items, the notes of the team lead and [a short role](roles). The link gives it no key of Baag, neither in the task nor in its environment.
+
+## Set up
+
+You need Node.js 24.10 or newer, Git and Pi Roam 1.11 or newer. Sign in to the executors once yourself, for example with `claude` and `codex login`.
+
+1. In Baag open **Connections → MCP agent** and create two connections with **Do the work**: `Roam` and `Tester`.
+2. Copy [`link.example.json`](link.example.json) to `~/.config/baag/link.json`. Enter the address of Baag, the folder of your product, the two tokens and your commands. Then `chmod 600 ~/.config/baag/link.json`.
+3. Start Pi Roam with `pi-roam`, choose a model for its sessions and install the link from this checkout:
+
+```sh
+pi-roam plugin install /path/to/baag/integrations/pi-roam
+```
+
+Within ten seconds a project **Baag · product** with the session **Team lead** appears. If the backlog has something to do, it starts. To pause everything, run `pi-roam plugin off baag.link`. Executors that already work finish their task.
+
+A token lasts 30 days. Create a new one with the same name and replace it in the file. Tasks and checks go on.
+
+## Settings
+
+| Field                 | Meaning                                                                                                                              |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `executors`           | Named commands with `minutes`, the longest time for one task                                                                         |
+| `developer`, `tester` | Which executor has the role. The team lead can name another one for a single task. Without `tester` nothing is checked automatically |
+| `parallel`            | Executors at the same time, by default 2                                                                                             |
+| `attempts`            | Starts of one task or check before a person has to look, by default 3                                                                |
+| `lead.model`          | A model for the team lead: `provider`, `model` and `thinking` as in Pi Roam. Without it Pi Roam's default applies                    |
+
+Permissions are part of the command. Claude Code with `--permission-mode acceptEdits` may edit files and nothing else. To let it run your tests, add for example `--allowedTools "Bash(npm test:*)"`. The copy is no sandbox: a program that may run commands can reach what your account can reach.
+
+## What keeps the check independent
+
+Baag tells the developer and the tester apart by their two tokens. The link refuses to start if both are the same. A tester has to put a word together that is new for every check, so a program that only repeats its task confirms nothing. But every program here runs as you, so an executor that may read your files can also open `link.json` and speak as the tester. The rules of a task forbid nothing to a program that ignores them.
+
+So there is no isolation here, and the link has no tested way to get one. Treat a confirmation as a second opinion, not as protection against a dishonest developer.
+
+The link sends a result only if the copy still has the commit to check, none of its files under Git was changed and there is no other repository inside. Only the last JSON block of the answer counts. If nobody can read that one, there is no result. Otherwise the team lead hears what the tester said and why it does not count.
+
+## Sleep, restart and power cuts
+
+- The link asks Baag for events after the last number it has handled. After sleep it catches up.
+- Each task and each check has a folder with a fixed name. While its executor works, a second start is refused. An executor goes on when Pi Roam restarts.
+- The system itself drops the lock of a task when its process ends, so no mark is left behind by a power cut.
+- A copy gets its name only when it is complete. One that was cut off is made again from the beginning.
+- When an executor ends, the link commits what it left and puts it with the commits of the executor into the branch `baag/<project>/task-…` of your repository. A branch only moves forward: if you went on in it or have it open, the result gets a name next to it. If there is another repository inside, or the computer went off before that, the files stay in the copy.
+- No Git command of the link uses the settings or hooks in a copy, because the executor could have written them. The commits of the link are not signed. Each command ends after 10 minutes at the latest.
+- A new copy begins from the commit that your repository has now, or from the last result of this task if that is not merged yet, with what you have added to its branch. The message about the task says which one it was.
+- `clean` saves nothing. It removes a copy only if your repository has everything in it. A file that is in no commit, also one that Git ignores such as an installed package, another repository inside, a stash or a commit that is in no branch, for example one that was replaced, keeps the copy. `clean` then names what it found and the folder, and a person removes it.
+- When an executor ends, the programs that it started end too. Something that made itself independent, such as `tmux` or a database service, stays, because you may be using it. If it holds the copy or answers on the port of the task, the check does not count, no other check begins and the team lead is told which process it is. That holds until the program has ended, also if the task or the check is started again or its copy is removed. Only one check of a product runs at a time. A program that left the copy and uses a port of its own is not found.
+- If a check cannot begin, it is tried `attempts` times and then the team lead hears why. If something of an earlier check still runs, the check waits.
+- While something stands still, the team lead hears about it: at once if a key ended, a program was left or the settings cannot be used, and after 15 minutes without success for any other trouble with Baag. It hears it again every day until it goes on. The link keeps asking.
+- If a file of the link is damaged, the team lead is told once, the file stays next to it with `.damaged` at the end, and everything else goes on.
+- If the computer goes off during a task, the team lead learns that the task was interrupted. It looks at the files and decides. An interrupted check starts again by itself in a fresh copy. The time that a computer sleeps does not count as `minutes`.
+- A message to the team lead that Pi Roam did not confirm is sent again with the same number, and Pi Roam takes it once.
+
+## Without Pi Roam
+
+`link.ts` does not depend on Pi Roam. `node bin.ts <project>` lists its commands, and another program can call `new Link(settings, folder).poll(send)` with its own way to wake a team lead.
+
+## Files
+
+Settings are in `~/.config/baag/link.json`. State, prompts, answers and logs are in `~/.local/state/baag/<project>`. `BAAG_LINK` and `BAAG_LINK_STATE` name other places. The work itself is in branches `baag/<project>/task-…` of your repository. The copies need space on the disk, each as much as the repository.
+
+## What does not work yet
+
+- **Submodules.** They are empty in a copy. A version with submodules is not checked, and the team lead hears that a person has to do it. A developer is told to stop if the task needs a change inside of one.
+- **Git filters**, such as LFS or git-crypt. A copy would have other files than your folder, so no task and no check begins.

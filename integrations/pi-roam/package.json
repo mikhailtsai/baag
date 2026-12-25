@@ -1,0 +1,9 @@
+{
+  "name": "baag-link",
+  "version": "0.2.0",
+  "type": "module",
+  "private": true,
+  "peerDependencies": {
+    "@earendil-works/pi-roam": "^1.11.0"
+  }
+}
