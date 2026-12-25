@@ -7,10 +7,32 @@
       "keys": { "work": "token of the connection Roam", "check": "token of the connection Tester" },
       "executors": {
         "claude": {
-          "command": ["claude", "-p", "--output-format", "json", "--permission-mode", "acceptEdits"],
+          "command": [
+            "claude",
+            "-p",
+            "--output-format",
+            "json",
+            "--permission-mode",
+            "acceptEdits",
+            "--strict-mcp-config"
+          ],
           "minutes": 60
         },
-        "codex": { "command": ["codex", "exec", "--sandbox", "workspace-write", "-"], "minutes": 60 }
+        "codex": {
+          "command": [
+            "codex",
+            "exec",
+            "--sandbox",
+            "workspace-write",
+            "--ignore-user-config",
+            "--disable",
+            "apps",
+            "--disable",
+            "plugins",
+            "-"
+          ],
+          "minutes": 60
+        }
       },
       "developer": "claude",
       "tester": "codex",

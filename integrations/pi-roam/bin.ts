@@ -3,7 +3,7 @@
 import { readFileSync, realpathSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { Link, runId, settings } from './link.ts'
+import { brokenOff, Link, runId, settings } from './link.ts'
 
 export const home = dirname(fileURLToPath(import.meta.url))
 const usage = `bin.ts <project> <command>
@@ -40,13 +40,16 @@ export async function command([name, op, ...args]: string[]): Promise<string> {
     const run = await link.start('developer', args[0], json(args[1]))
     return `Started ${run.executor} for ${run.task}, attempt ${run.attempt}, in a copy that began from ${run.from ?? 'an earlier attempt'}. You get a message when it ends.`
   }
-  if (op === 'status')
-    return (
-      link
-        .runs()
-        .map((r) => `${r.id} · ${r.state} · ${r.executor} · attempt ${r.attempt} · ${r.title}`)
-        .join('\n') || 'No executor was started yet.'
-    )
+  if (op === 'status') {
+    const { broken } = link.state()
+    const runs = link
+      .runs()
+      .map((r) => `${r.id} · ${r.state} · ${r.executor} · attempt ${r.attempt} · ${r.title}`)
+    return [
+      ...(broken ? [brokenOff(broken)] : []),
+      ...(runs.length ? runs : ['No executor was started yet.']),
+    ].join('\n')
+  }
   if (op === 'result') return link.run(id).result?.text ?? link.run(id).state
   if (op === 'stop') return link.stop(args[0])
   if (op === 'check') {
