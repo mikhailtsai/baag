@@ -58,12 +58,15 @@ export class Repository {
     this.folder = folder
   }
   // A name can begin or end with a space, so nothing is taken off here.
-  exactly(args: string[], { at = this.folder, index = '', input = '' } = {}): Promise<string> {
+  exactly(
+    args: string[],
+    { at = this.folder, index = '', input = '', set = safe } = {},
+  ): Promise<string> {
     const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(BAAG_|GIT_)/i.test(k)))
     return new Promise((done, failed) => {
       const child = execFile(
         'git',
-        ['-C', at, ...safe, ...args],
+        ['-C', at, ...set, ...args],
         {
           encoding: 'utf8',
           maxBuffer: 256 * 2 ** 20,
@@ -176,6 +179,64 @@ export class Repository {
     }
   }
 
+  // The work together with the product as it is now, in a commit that no branch has yet.
+  // If they contradict each other it names the files.
+  async join(work: string, now: string, name: string, message: string) {
+    let commit = work
+    if (!(await this.holds(now, work))) {
+      const out = await this.exactly(
+        ['merge-tree', '--write-tree', '--no-messages', '--name-only', '--stdin'],
+        { input: `${now} ${work}\n` },
+      )
+      const [clean, tree, ...files] = out.split('\0')
+      if (clean !== '1') return { files: files.filter(Boolean) }
+      commit = await this.git('commit-tree', tree, '-p', now, '-p', work, '-m', message)
+    }
+    // Git removes a commit after a while if nothing names it.
+    await this.git('update-ref', 'refs/baag/' + name, commit)
+    return { commit }
+  }
+  async drop(name: string) {
+    await this.says('update-ref', '-d', 'refs/baag/' + name)
+  }
+  // The branch that is open in the folder of the person, or nothing.
+  async branch() {
+    return (await this.says('symbolic-ref', '-q', 'HEAD')).replace(/^refs\/heads\//, '')
+  }
+  // Moves the open branch to a commit that has all of it. That is the person's own folder,
+  // so their settings and hooks apply. But Git may take none of their files: not one that
+  // they have changed, nor one that it ignores, which it would overwrite without a word.
+  // It names the branch and where it is, because the person can open another one meanwhile.
+  async forward(commit: string, branch: string, from: string) {
+    if ((await this.branch()) !== branch || (await this.commit('HEAD')) !== from)
+      throw Error(
+        `Nothing was merged, because ${this.folder} is not at ${from} in the branch ${branch} any more. Run merge again.`,
+      )
+    try {
+      await this.exactly(
+        ['merge', '--ff-only', '--no-overwrite-ignore', '--no-autostash', '--no-squash', '-q', commit],
+        { set: [] },
+      )
+    } catch (e) {
+      // Git changes the files first and moves the branch after that.
+      const wanted = await this.says('rev-parse', commit + '^{tree}')
+      const half = (await this.commit('HEAD')) !== commit && (await this.says('write-tree')) === wanted
+      if (!half) throw e
+      throw Error(
+        `${(e as Error).message}\nGit has put the new files into ${this.folder} and could not move the branch. Nothing of yours is lost. When the reason above is removed, merge again, and that completes it.`,
+      )
+    }
+    // A hook of the person may have added something.
+    if (await this.holds(commit, 'refs/heads/' + branch)) return
+    const open = await this.branch()
+    throw Error(
+      `The branch ${branch} did not get ${commit}. ` +
+        (open !== branch && (await this.holds(commit, 'HEAD'))
+          ? `Somebody has opened ${open || 'another version'} in ${this.folder} in this moment, and that has it now. Its earlier commits are still in it. The person decides whether it goes back.`
+          : 'Git did not say why.'),
+    )
+  }
+
   // Why a copy would not have the files of this version as the product has them.
   async unfit(commit: string) {
     const all = parts(await this.exactly(['ls-tree', '-r', '-z', commit])).map((l) => {
@@ -210,6 +271,13 @@ export class Repository {
         ['clone', '-q', '--no-hardlinks', '--no-checkout', '--template=', '--', this.folder, making],
         { at: trees },
       )
+      // A clone of a shallow repository has only what a branch or a tag names.
+      const has = this.exactly(['cat-file', '-e', commit], at).then(
+        () => true,
+        () => false,
+      )
+      if (!(await has))
+        await this.exactly(['fetch', '-q', '--no-tags', '--', realpathSync(this.folder), commit], at)
       for (const name of ['user.name', 'user.email', 'core.autocrlf', 'core.eol']) {
         const value = await this.says('config', '--get', name)
         if (value) await this.exactly(['config', name, value], at)

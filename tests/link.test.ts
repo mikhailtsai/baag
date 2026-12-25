@@ -15,7 +15,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import test, { type TestContext } from 'node:test'
+import test from 'node:test'
 import { command, home } from '../integrations/pi-roam/bin.ts'
 import { Repository } from '../integrations/pi-roam/copies.ts'
 import {
@@ -30,148 +30,8 @@ import {
 import { leftovers } from '../integrations/pi-roam/processes.ts'
 import { uid } from '../src/graph.ts'
 import { backlog } from '../src/progress.ts'
-import { studio } from '../src/studio.ts'
-import { action, apply, head, publish, ref, type Agent } from '../src/workflow.ts'
-import { fixture } from './fixture.ts'
-
-const owner: Agent = { user: 'u', name: 'Owner', role: 'owner', channel: 'web' }
-
-// The image of the studio is built without Git, and the link never runs in it.
-const skip = spawnSync('git', ['--version']).error ? 'Needs Git' : false
-// A studio, a product under Git and executors that are small programs.
-async function team(t: TestContext) {
-  const f = await fixture(false)
-  const dir = mkdtempSync(join(tmpdir(), 'baag-link-'))
-  t.after(() => {
-    delete process.env.BAAG_LINK
-    delete process.env.BAAG_LINK_STATE
-    f.close()
-    rmSync(dir, { recursive: true, force: true })
-  })
-  const folder = join(dir, 'product')
-  const git = (...args: string[]) =>
-    execFileSync('git', ['-C', folder, ...args], { encoding: 'utf8', stdio: 'pipe' }).trim()
-  mkdirSync(folder)
-  git('init', '-qb', 'main')
-  git('config', 'user.email', 'team@example.org')
-  git('config', 'user.name', 'Team')
-  writeFileSync(join(folder, 'limit.txt'), '100\n')
-  git('add', '.')
-  git('commit', '-qm', 'Start')
-  let cookie = ''
-  const web = async (path: string, body: unknown) => {
-    const r = await fetch(f.origin + '/api/' + path, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: f.origin, Cookie: cookie },
-      body: JSON.stringify(body),
-    })
-    assert.equal(r.status, 200, await r.clone().text())
-    if (r.headers.has('Set-Cookie')) cookie = r.headers.getSetCookie()[0].split(';')[0]
-    return r.json()
-  }
-  await web('login', { name: 'user', password: uid() })
-  const { id } = await web('projects', { name: 'Test', graph: studio() })
-  const release = () => {
-    const p = f.store.read(id)
-    if (p.releases.length) apply(p, { op: 'branch', name: 'Next', base: p.releases.length }, owner)
-    const b = p.branches.at(-1)!
-    if (p.releases.length)
-      apply(
-        p,
-        {
-          op: 'patch',
-          branch: ref(b),
-          item: 'refund',
-          fields: { context: 'Edit ' + p.releases.length },
-          note: 'Edit',
-        },
-        owner,
-      )
-    apply(p, { op: 'build', name: 'V', base: p.releases.length, branches: [ref(b)] }, owner)
-    publish(p, p.candidates.at(-1)!, owner, uid(), Date.now())
-    f.store.save(p)
-  }
-  release()
-  const key = async (label: string) =>
-    (await web('projects/' + id + '/connect', { op: 'key', scope: 'work', label })).token
-  const program = (name: string, code: string) => {
-    const file = join(dir, name + '.mjs')
-    writeFileSync(
-      file,
-      `import { readFileSync, writeFileSync, existsSync } from 'node:fs'
-const task = readFileSync(0, 'utf8')
-const check = task.match(/is ([0-9a-f]{8}) and ([0-9a-f]{8}) written/)?.slice(1).join('')
-${code}`,
-    )
-    return { command: [process.execPath, file] }
-  }
-  const file = join(dir, 'link.json')
-  const say = (result: string) =>
-    `console.log('Tried it.\\n\`\`\`json\\n' + JSON.stringify({check,items:[${result}]}) + '\\n\`\`\`')`
-  const executors = {
-    claude: program(
-      'claude',
-      `if (!task.includes('refund') || !task.includes('120')) process.exit(3)
-writeFileSync('limit.txt', '120\\n')
-console.log(JSON.stringify({ type: 'result', is_error: false, result: 'Changed the limit' }))`,
-    ),
-    slow: program('slow', `writeFileSync('half.txt', 'half'); setTimeout(() => {}, 60000)`),
-    curious: program(
-      'curious',
-      `writeFileSync('env.txt', Object.keys(process.env).filter((k) => k.startsWith('BAAG')).join() || 'none')`,
-    ),
-    broken: program('broken', `console.error('No login'); process.exit(1)`),
-    tester: program(
-      'tester',
-      `const right = readFileSync('limit.txt', 'utf8') === '120\\n'
-${say(`{item:'refund',result:right?'matches':'differs',note:right?undefined:'The limit is 100'}`)}`,
-    ),
-  }
-  const write = (more: object = {}) =>
-    writeFileSync(
-      file,
-      JSON.stringify({
-        projects: [
-          { name: 'product', baag: f.origin, folder, keys, executors, developer: 'claude', ...more },
-        ],
-      }),
-      { mode: 0o600 },
-    )
-  const keys = { work: await key('Roam'), check: await key('Tester') }
-  write({ tester: 'tester' })
-  process.env.BAAG_LINK = file
-  process.env.BAAG_LINK_STATE = join(dir, 'state')
-  const sent: { id: string; text: string }[] = []
-  // A new object each time, as after a restart.
-  const poll = () => new Link(settings()[0], home).poll(async (text, id) => void sent.push({ id, text }))
-  const until = async (done: () => unknown) => {
-    for (let i = 0; i < 100; i++) {
-      if (done()) return
-      await new Promise((r) => setTimeout(r, 100))
-    }
-    assert.fail('Nothing happened')
-  }
-  const link = () => new Link(settings()[0], home)
-  const state = () => {
-    const p = f.store.read(id)
-    return backlog(p, Date.now()).obligations.find((o) => o.id === 'refund')!.state
-  }
-  return { f, id, git, folder, release, sent, poll, until, link, state, write, keys, executors }
-}
-const running = (pid: number) => {
-  try {
-    return execFileSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' })[0] !== 'Z'
-  } catch {
-    return false
-  }
-}
-const start = (number: string, more: object = {}) =>
-  command([
-    'product',
-    'start',
-    number,
-    JSON.stringify({ title: 'Refund limit', items: ['refund'], ...more }),
-  ])
+import { action, apply, head, publish, ref } from '../src/workflow.ts'
+import { owner, running, skip, start, team } from './team.ts'
 
 test(
   'work goes from an approved release to an independent confirmation without a second start',
@@ -195,10 +55,15 @@ test(
     await until(() => link().run('task-12').state !== 'working')
     const run = link().run('task-12')
     assert.equal(run.state, 'done', run.result?.text)
-    await poll()
+    // The team lead hears of it once, together with the result of the check.
+    await until(async () => {
+      await poll()
+      return sent.length > 2
+    })
     await poll()
     assert.equal(sent.length, 3)
     assert.match(sent[2].text, /Task 12 "Refund limit" by claude: done, attempt 1/)
+    assert.match(sent[2].text, /Check of task 12: it was accepted/)
     // The folder of the person stays as it was. The work waits in a branch.
     assert.equal(readFileSync(join(folder, 'limit.txt'), 'utf8'), '100\n')
     assert.equal(git('show', 'baag/product/task-12:limit.txt'), '120')
@@ -224,7 +89,7 @@ test(
       () =>
         link()
           .runs()
-          .filter((r) => r.role === 'tester' && r.state === 'done').length === 1,
+          .filter((r) => r.role === 'tester' && r.state === 'done').length === 2,
     )
     await poll()
     assert.equal(state(), 'differs')
@@ -241,7 +106,7 @@ test(
       () =>
         link()
           .runs()
-          .filter((r) => r.role === 'tester' && r.state === 'done').length === 2,
+          .filter((r) => r.role === 'tester' && r.state === 'done').length === 3,
     )
     await poll()
     assert.equal(state(), 'confirmed')
@@ -545,7 +410,7 @@ test('a check names one commit and one release, and its trouble stays its own', 
 })
 
 test('a tester whose key ended holds up no message', { skip }, async (t) => {
-  const { sent, poll, link, write, keys } = await team(t)
+  const { git, sent, poll, link, write, keys } = await team(t)
   assert.throws(() => {
     write({ tester: 'tester', keys: { work: keys.work, check: keys.work } })
     settings('product')
@@ -575,7 +440,7 @@ test('a tester whose key ended holds up no message', { skip }, async (t) => {
   assert.equal(
     link()
       .runs()
-      .filter((r) => r.role === 'tester').length,
+      .filter((r) => r.role === 'tester' && r.version === git('rev-parse', 'main')).length,
     1,
   )
 })

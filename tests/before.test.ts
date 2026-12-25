@@ -1,0 +1,509 @@
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import test, { type TestContext } from 'node:test'
+import { command } from '../integrations/pi-roam/bin.ts'
+import { Repository } from '../integrations/pi-roam/copies.ts'
+import { Link, verdict } from '../integrations/pi-roam/link.ts'
+import { skip, start, team } from './team.ts'
+
+const run = (...args: string[]) => command(['product', ...args])
+// A team that has a test command and looks at what a tester gets.
+async function cycle(t: TestContext, more: object = {}) {
+  const all = await team(t)
+  const { executors, folder, git, link, poll, program, sent, until, write } = all
+  const notes = join(folder, '..')
+  const file = (name: string) => join(notes, name)
+  Object.assign(executors, {
+    // Says what the file `answer` has, or that everything is fine.
+    judge: program(
+      'judge',
+      `writeFileSync(${JSON.stringify(file('task'))}, task)
+writeFileSync(${JSON.stringify(file('looks'))}, (existsSync(${JSON.stringify(file('looks'))}) ? readFileSync(${JSON.stringify(file('looks'))}, 'utf8') : '') + 'x')
+const own = existsSync(${JSON.stringify(file('answer'))}) ? JSON.parse(readFileSync(${JSON.stringify(file('answer'))}, 'utf8')) : {}
+if (own.wait) await new Promise((r) => setTimeout(r, own.wait))
+const right = readFileSync('limit.txt', 'utf8') === '120\\n'
+console.log('\`\`\`json\\n' + JSON.stringify({ check, items: [{ item: 'refund', result: right ? 'matches' : 'differs', note: 'The limit is not 120' }], harm: [], ...own }) + '\\n\`\`\`')`,
+    ),
+    // Writes what the file `work` says.
+    author: program(
+      'author',
+      `const work = JSON.parse(readFileSync(${JSON.stringify(file('work'))}, 'utf8'))
+for (const [name, text] of Object.entries(work)) writeFileSync(name, text)
+console.log('My own words about it')`,
+    ),
+  })
+  const test = {
+    command: [
+      process.execPath,
+      '-e',
+      `if (!/^\\d+\\n$/.test(require('fs').readFileSync('limit.txt', 'utf8'))) { console.log('No number'); process.exit(1) }`,
+    ],
+  }
+  const set = (more: object = {}) =>
+    write({ developer: 'author', tester: 'judge', test, attempts: 3, ...more })
+  set(more)
+  const answer = (value: object) => writeFileSync(file('answer'), JSON.stringify(value))
+  const work = (value: object) => writeFileSync(file('work'), JSON.stringify(value))
+  work({ 'limit.txt': '120\n' })
+  const looks = () => (existsSync(file('looks')) ? readFileSync(file('looks'), 'utf8').length : 0)
+  // The next message about this task.
+  const news = async (from = sent.length) => {
+    await until(async () => {
+      await poll()
+      return sent.length > from
+    })
+    return sent
+      .slice(from)
+      .map((s) => s.text)
+      .join('\n')
+  }
+  const commit = (name: string, text: string) => {
+    writeFileSync(join(folder, name), text)
+    git('add', '.')
+    git('commit', '-qm', 'Another change')
+  }
+  await poll()
+  const task = () => readFileSync(file('task'), 'utf8')
+  const prompt = () => readFileSync(link().path('task-1', 'prompt.md'), 'utf8')
+  const looking = () =>
+    until(async () => {
+      await poll()
+      return link()
+        .runs()
+        .some((r) => r.role === 'tester' && r.state === 'working')
+    })
+  return { ...all, set, answer, work, looks, news, commit, task, prompt, looking }
+}
+// Sends what `merge` has printed.
+const report = (merged: string) => run('call', 'report', merged.match(/^call report '(.+)'$/m)![1])
+
+test('work is checked before the merge, and that answer goes to Baag after it', { skip }, async (t) => {
+  const { commit, git, folder, looks, news, poll, link, state, task, until } = await cycle(t)
+  await start('1', { notes: 'Look at limit.txt' })
+  // The product moves on in another place while the developer works.
+  commit('other.txt', 'new\n')
+  const main = git('rev-parse', 'main')
+  const told = await news()
+  assert.match(told, /Task 1 "Refund limit" by author: done, attempt 1/)
+  assert.match(told, /it was accepted\. The tests passed/)
+  assert.match(told, /Run merge 1 now/)
+  assert.match(await run('status'), /Result of 1 · accepted/)
+  // The tester knows the change, the notes and the product, but not what the author says.
+  const version = task().match(/run: git diff (\w+) (\w+)/)!
+  assert.equal(version[1], main)
+  assert.match(task(), /Look at limit\.txt/)
+  assert.match(task(), /this command has passed here/)
+  assert.doesNotMatch(task(), /My own words/)
+  // Neither the product nor Baag has anything of it yet.
+  assert.equal(git('rev-parse', 'main'), main)
+  assert.equal(state(), 'open')
+
+  const merged = await run('merge', '1')
+  assert.equal(git('rev-parse', 'main'), version[2])
+  assert.equal(readFileSync(join(folder, 'limit.txt'), 'utf8'), '120\n')
+  assert.equal(readFileSync(join(folder, 'other.txt'), 'utf8'), 'new\n')
+  // Doing it again after a break changes nothing.
+  assert.equal(await run('merge', '1'), merged)
+  await report(merged)
+  assert.equal(state(), 'done')
+  await poll()
+  assert.equal(state(), 'confirmed')
+  await poll()
+  // One run of the tester was enough, and nothing of the link stays in the repository.
+  assert.equal(looks(), 1)
+  assert.equal(link().runs().length, 2)
+  assert.equal(git('for-each-ref', 'refs/baag'), '')
+  assert.equal(await run('clean', '1'), 'Removed')
+  assert.match(await run('history'), /1 · attempts 1 · checks 1 · returned 0.* merged 1/)
+  // Somebody wants another opinion about the same commit.
+  await run('check', '1')
+  await until(async () => {
+    await poll()
+    return looks() === 2
+  })
+})
+
+test('findings go back to the developer, and nothing of them to Baag', { skip }, async (t) => {
+  const { answer, git, news, prompt, state, work } = await cycle(t)
+  const main = git('rev-parse', 'main')
+  work({ 'limit.txt': '100\n', 'more.txt': 'x' })
+  answer({
+    harm: [
+      { what: 'Old orders are lost', steps: 'Open order 7' },
+      { what: 'It may be slow', steps: '' },
+    ],
+    remarks: ['A name is odd'],
+  })
+  await start('1')
+  const told = await news()
+  assert.match(told, /it was not accepted, so do not merge it/)
+  assert.match(
+    told,
+    /- refund differs\. The limit is not 120\n- Harm: Old orders are lost To repeat it: Open order 7/,
+  )
+  assert.match(told, /holds nothing up:\n- It may be slow\n- A name is odd/)
+  await assert.rejects(run('merge', '1'), /was not accepted/)
+  assert.equal(git('rev-parse', 'main'), main)
+  assert.equal(state(), 'open')
+  assert.equal(git('for-each-ref', 'refs/baag'), '')
+
+  // The title and the items are known, and the findings come by themselves.
+  answer({})
+  work({ 'limit.txt': '120\n' })
+  await run('start', '1')
+  assert.match(prompt(), /## What the check of the last result found[\s\S]*Open order 7/)
+  await assert.rejects(run('merge', '1'), /being worked on/)
+  assert.match(await news(), /attempt 2[\s\S]*it was accepted/)
+  await run('note', '1', 'false', 'Order 7 was fine')
+  await run('note', '1', 'missed', 'Order 8 is gone')
+  assert.match(
+    await run('history'),
+    /attempts 2 · checks 2 · returned 1, of them wrongly 1 .* harm found after the merge 1/,
+  )
+  assert.match(await run('history', '1'), /false · Order 7 was fine/)
+})
+
+test('red tests and contradictions come back without a tester', { skip }, async (t) => {
+  const { commit, folder, git, link, looks, news, prompt, work } = await cycle(t, { attempts: 2 })
+  work({ 'limit.txt': 'many\n' })
+  await start('1')
+  assert.match(await news(), /The tests failed[\s\S]*No tester was started[\s\S]*No number/)
+  assert.equal(looks(), 0)
+
+  work({ 'limit.txt': '120\n' })
+  await run('start', '1')
+  commit('limit.txt', '110\n')
+  const told = await news()
+  assert.match(told, /contradicts the work in limit\.txt/)
+  // It was the last attempt, but the contradiction is none.
+  assert.match(told, /Run start 1\./)
+  const earlier = told.match(/the work is the commit (\w+)/)![1]
+  await run('start', '1')
+  assert.equal(link().run('task-1').attempt, 2)
+  assert.match(prompt(), /carry the work over/)
+  assert.ok(prompt().includes(`git diff ${git('rev-parse', 'main')}...${earlier}`))
+  // The commit is in the new copy, which has the product as it is now.
+  assert.equal(link().run('task-1').copy.commit, git('rev-parse', 'main'))
+  assert.match(await news(), /it was accepted/)
+  await run('merge', '1')
+  assert.equal(readFileSync(join(folder, 'limit.txt'), 'utf8'), '120\n')
+  assert.equal(looks(), 1)
+})
+
+test('contradictions have a limit of their own', { skip }, async (t) => {
+  const { commit, news } = await cycle(t, { attempts: 1 })
+  await start('1')
+  commit('limit.txt', '110\n')
+  assert.match(await news(), /contradicts/)
+  await run('start', '1')
+  commit('limit.txt', '111\n')
+  assert.match(await news(), /contradicts/)
+  await assert.rejects(run('start', '1'), /contradicted the work of 1 2 times/)
+})
+
+test('an answer about a product that has moved on does not count', { skip }, async (t) => {
+  const { answer, commit, git, link, looking, looks, news, release } = await cycle(t)
+  answer({ wait: 1500 })
+  await start('1')
+  await looking()
+  commit('other.txt', '1\n')
+  assert.match(await news(), /it was accepted/)
+  assert.equal(looks(), 2)
+  // It moves on again before the team lead merges.
+  commit('other.txt', '2\n')
+  const main = git('rev-parse', 'main')
+  const from = await run('merge', '1')
+  assert.match(from, /Nothing was merged\. The product is at/)
+  assert.equal(git('rev-parse', 'main'), main)
+  await assert.rejects(run('merge', '1'), /not finished/)
+  await assert.rejects(run('start', '1'), /is being checked/)
+  answer({})
+  assert.match(await news(), /it was accepted/)
+  // A new release can ask for something else.
+  release()
+  assert.match(await run('merge', '1'), /Release 2 came/)
+  await news()
+  assert.match(await news(), /it was accepted/)
+  await run('merge', '1')
+  assert.equal(link().run('task-1').attempt, 1)
+  assert.match(await run('history'), /attempts 1 .* repeated because the product moved 3/)
+})
+
+test('a check does not repeat for ever while the product moves', { skip }, async (t) => {
+  const { answer, commit, looking, news, until, link } = await cycle(t, { attempts: 1 })
+  answer({ wait: 700 })
+  await start('1')
+  for (const text of ['1\n', '2\n']) {
+    await looking()
+    commit('other.txt', text)
+    await until(() => link().run('check-before-1').state !== 'working')
+  }
+  assert.match(await news(), /has changed 2 times during the check, so nothing was decided/)
+  await assert.rejects(run('merge', '1'), /was not accepted/)
+})
+
+test('what cannot be decided is not merged', { skip }, async (t) => {
+  const { answer, news, task } = await cycle(t, { attempts: 1 })
+  answer({ items: [{ item: 'refund', result: 'unknown', note: 'Needs a card' }] })
+  await start('1')
+  assert.match(await news(), /could not be decided for refund \(Needs a card\), so do not merge it/)
+  await assert.rejects(run('merge', '1'), /was not accepted/)
+  // Harm that is missing in the answer was perhaps not looked for.
+  answer({ harm: null })
+  await run('check', '1', '{"notes":"Use the test card"}')
+  assert.match(await news(), /no usable answer after 1 attempts/)
+  assert.match(task(), /Use the test card/)
+  answer({})
+  await run('check', '1')
+  assert.match(await news(), /it was accepted/)
+})
+
+test('tests that change the version or leave a program are told', { skip }, async (t) => {
+  const { looks, news, set } = await cycle(t)
+  const node = (code: string) => ({ command: [process.execPath, '-e', code] })
+  set({ test: node(`require('fs').writeFileSync('limit.txt', '7')`) })
+  await start('1')
+  const told = await news()
+  assert.match(told, /files of the version were changed: limit\.txt/)
+  assert.match(told, /says nothing about the work/)
+  set({ test: { ...node('setInterval(() => {}, 1000)'), minutes: 0.01 } })
+  await run('check', '1')
+  assert.match(await news(), /did not end in 0\.01 minutes/)
+  assert.equal(looks(), 0)
+  set({ test: undefined })
+  await run('check', '1')
+  assert.match(await news(), /No `test` command is in the settings/)
+  set({ test: { command: [] } })
+  await assert.rejects(run('status'), /`test` in .* has no command/)
+})
+
+test('the next check waits until accepted work is merged', { skip }, async (t) => {
+  const { news, poll, link, looks, sent, work } = await cycle(t)
+  await start('1')
+  assert.match(await news(), /accepted/)
+  work({ 'second.txt': '2', 'limit.txt': '120\n' })
+  await start('2')
+  await new Promise((r) => setTimeout(r, 1500))
+  for (let i = 0; i < 3; i++) await poll()
+  assert.equal(looks(), 1)
+  assert.match(await run('status'), /Result of 2 · is being checked or waits for it/)
+  const before = sent.length
+  await run('merge', '1')
+  assert.match(await news(before), /Task 2 [\s\S]*accepted/)
+  assert.equal(looks(), 2)
+  assert.equal(link().unfinished().length, 1)
+})
+
+test('a check can be stopped and goes on after the computer went off', { skip }, async (t) => {
+  const { answer, looking, looks, link, news, poll, until } = await cycle(t)
+  answer({ wait: 60000 })
+  await start('1')
+  await looking()
+  assert.equal(await run('stop', '1'), 'stopping')
+  assert.match(await news(), /it was stopped/)
+  await run('check', '1')
+  const seen = looks()
+  await until(async () => {
+    await poll()
+    return looks() > seen
+  })
+  const { pid, keeper } = JSON.parse(readFileSync(link().path('check-before-1', 'executor.json'), 'utf8'))
+  answer({})
+  process.kill(keeper, 'SIGKILL')
+  process.kill(pid, 'SIGKILL')
+  await until(() => link().run('check-before-1').state !== 'working')
+  assert.match(await news(), /accepted/)
+})
+
+test('work reported past the check is checked after the merge', { skip }, async (t) => {
+  const { git, looks, news, poll, state, until } = await cycle(t)
+  await start('1')
+  await news()
+  git('merge', '-q', 'baag/product/task-1')
+  git('commit', '-q', '--allow-empty', '-m', 'More')
+  await assert.doesNotReject(
+    run(
+      'call',
+      'report',
+      JSON.stringify({
+        intent: 'past',
+        report: {
+          op: 'tasks',
+          release: 1,
+          tasks: [{ number: '1', title: 'x', items: ['refund'], state: 'done', version: 'main' }],
+        },
+      }),
+    ),
+  )
+  await until(async () => {
+    await poll()
+    return state() === 'confirmed'
+  })
+  assert.equal(looks(), 2)
+})
+
+test('a folder with changes of the person is not overwritten', { skip }, async (t) => {
+  const { folder, git, news } = await cycle(t)
+  await start('1')
+  await news()
+  const main = git('rev-parse', 'main')
+  writeFileSync(join(folder, 'limit.txt'), 'mine\n')
+  await assert.rejects(run('merge', '1'), /local changes/)
+  assert.equal(git('rev-parse', 'main'), main)
+  git('checkout', '-q', '--', '.')
+  git('checkout', '-q', '--detach')
+  await assert.rejects(run('merge', '1'), /No branch is open/)
+  git('checkout', '-q', 'main')
+  await run('merge', '1')
+  assert.equal(git('show', 'main:limit.txt'), '120')
+})
+
+test('a merge takes nothing that the person has beside Git', { skip }, async (t) => {
+  const { commit, folder, git, news, work } = await cycle(t)
+  commit('.gitignore', 'secret.env\ndata/\n')
+  const main = git('rev-parse', 'main')
+  // The work stops ignoring these names and has files with them.
+  work({ 'limit.txt': '120\n', '.gitignore': '', 'secret.env': 'theirs', data: 'theirs' })
+  await start('1')
+  assert.match(await news(), /accepted/)
+  writeFileSync(join(folder, 'secret.env'), 'mine')
+  await assert.rejects(run('merge', '1'), /secret\.env/)
+  assert.equal(readFileSync(join(folder, 'secret.env'), 'utf8'), 'mine')
+  rmSync(join(folder, 'secret.env'))
+  mkdirSync(join(folder, 'data'))
+  writeFileSync(join(folder, 'data/a'), 'mine')
+  await assert.rejects(run('merge', '1'), /data/)
+  assert.equal(readFileSync(join(folder, 'data/a'), 'utf8'), 'mine')
+  rmSync(join(folder, 'data'), { recursive: true })
+  // Git would put the change away and bring it back with marks of a conflict.
+  git('config', 'merge.autoStash', 'true')
+  writeFileSync(join(folder, 'limit.txt'), 'mine\n')
+  await assert.rejects(run('merge', '1'), /local changes/)
+  assert.equal(readFileSync(join(folder, 'limit.txt'), 'utf8'), 'mine\n')
+  assert.equal(git('stash', 'list'), '')
+  git('checkout', '-q', '--', '.')
+  // The files are there already when Git cannot move the branch.
+  const lock = join(folder, '.git/refs/heads/main.lock')
+  writeFileSync(lock, '')
+  await assert.rejects(run('merge', '1'), /main\.lock[^]*could not move the branch[^]*merge again/)
+  assert.equal(git('rev-parse', 'main'), main)
+  rmSync(lock)
+  assert.match(await run('merge', '1'), /Merged into the branch main/)
+  assert.equal(git('status', '--porcelain'), '')
+})
+
+test('only the branch of the product counts as the product', { skip }, async (t) => {
+  const { git, link, looks, news, poll, sent, set, until } = await cycle(t)
+  await start('1')
+  await until(() => link().run('task-1').state !== 'working')
+  // The person looks at the work. That does not make it the product.
+  git('checkout', '-q', 'baag/product/task-1')
+  const quiet = () => poll().catch((e: Error) => assert.match(e.message, /is open/))
+  await quiet()
+  await quiet()
+  assert.match(
+    sent.at(-1)!.text,
+    /The branch baag\/product\/task-1 is open[^]*nobody knows where the product is/,
+  )
+  assert.equal(looks(), 0)
+  await assert.rejects(start('2'), /task-1 is open/)
+  git('checkout', '-q', 'main')
+  assert.match(await news(), /accepted[^]*into the branch main/)
+
+  git('checkout', '-qb', 'other')
+  await assert.rejects(run('merge', '1'), /checked for the branch main, and other is open/)
+  assert.equal(git('rev-parse', 'other'), git('rev-parse', 'main'))
+  set({ branch: 'main' })
+  await assert.rejects(run('merge', '1'), /The branch other is open[^]*the product is in main/)
+  git('checkout', '-q', 'main')
+  await run('merge', '1')
+  assert.notEqual(git('rev-parse', 'other'), git('rev-parse', 'main'))
+  await poll()
+})
+
+test('the work of another task is never taken for the product', { skip }, async (t) => {
+  const { answer, git, link, news, work } = await cycle(t)
+  work({ 'twelve.txt': 'bad', 'limit.txt': '120\n' })
+  answer({ harm: [{ what: 'Bad', steps: 'Look' }] })
+  await start('12')
+  assert.match(await news(), /not accepted/)
+  git('checkout', '-q', 'baag/product/task-12')
+  for (const number of ['1', '2']) await assert.rejects(start(number), /task-12 is open/)
+  // Its own work goes on, whatever name the branch got.
+  await run('start', '12')
+  git('checkout', '-q', 'main')
+  answer({})
+  assert.match(await news(), /accepted/)
+  assert.equal(
+    link()
+      .runs()
+      .filter((r) => r.role === 'developer').length,
+    1,
+  )
+})
+
+test('a branch that is opened during a merge does not move', { skip }, async (t) => {
+  const { folder, git, link, news } = await cycle(t)
+  await start('1')
+  await news()
+  const main = git('rev-parse', 'main')
+  // The work is in the branch of the task already, so that must not count as merged.
+  const branch = Repository.prototype.branch
+  Repository.prototype.branch = async function () {
+    const open = await branch.call(this)
+    git('checkout', '-q', 'baag/product/task-1')
+    return open
+  }
+  try {
+    await assert.rejects(link().merge('1'), /not at \w+ in the branch main any more/)
+  } finally {
+    Repository.prototype.branch = branch
+  }
+  assert.equal(git('rev-parse', 'main'), main)
+  assert.match(await run('status'), /accepted, run merge/)
+  git('checkout', '-q', 'main')
+
+  const real = Link.prototype.call
+  Link.prototype.call = async function (...args) {
+    git('checkout', '-qb', 'other')
+    return real.apply(this, args)
+  }
+  try {
+    await assert.rejects(link().merge('1'), /not at \w+ in the branch main any more/)
+  } finally {
+    Link.prototype.call = real
+  }
+  assert.equal(git('rev-parse', 'other'), main)
+  // It can still happen in the moment before Git begins.
+  const commit = git('rev-parse', 'refs/baag/product/task-1')
+  const product = new Repository(folder)
+  const exactly = product.exactly
+  product.exactly = async function (args, more) {
+    if (args[0] === 'merge') git('checkout', '-q', 'other')
+    return exactly.call(this, args, more)
+  }
+  git('checkout', '-q', 'main')
+  await assert.rejects(product.forward(commit, 'main', main), /main did not get[^]*opened other/)
+  assert.equal(git('rev-parse', 'main'), main)
+})
+
+test('harm counts only with steps, and an answer has to speak about it', () => {
+  const say = (more: object) =>
+    verdict(
+      '```json\n' +
+        JSON.stringify({ check: 'w', items: [{ item: 'a', result: 'matches' }], ...more }) +
+        '\n```',
+      ['a'],
+      'w',
+    )
+  assert.equal(say({}), undefined)
+  assert.equal(say({ harm: 'none' }), undefined)
+  assert.equal(say({ harm: [{ steps: 'x' }] }), undefined)
+  assert.equal(say({ harm: [null] }), undefined)
+  assert.deepEqual(say({ harm: [{ what: 'A', steps: 'B' }, { what: 'C' }], remarks: ['D', 5] }), {
+    found: [{ item: 'a', result: 'matches' }],
+    harm: [{ what: 'A', steps: 'B' }],
+    remarks: ['C', 'D'],
+  })
+})

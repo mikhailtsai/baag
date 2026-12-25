@@ -10,14 +10,25 @@ const usage = `bin.ts <project> <command>
 
   call <tool> [json]     a tool of Baag: backlog, read_spec, report, product, events, requirements
   start <number> [json]  starts an executor: {"title", "items", "notes"?, "executor"?, "fresh"?}
-  status                 what the executors do
+                         What is left out stays as it was in the attempt before
+  status                 what the executors do and which results wait for a check or a merge
   result <number>        the whole answer of a finished task
-  stop <number>          stops the executor of a task
-  check <number>         has a task that is reported done checked again
+  stop <number>          stops the executor of a task, or the check of its result
+  check <number> [json]  has the last result of a task checked again: {"notes"?}
+  merge <number>         puts a result that was accepted into the product
   clean <number>         removes the copy of a task if your repository has everything in it
   aside <number>         moves the copy of a task away, with everything that is only there
+  history [number]       attempts, checks, returns and time of the tasks
+  note <number> false|missed <text>
+                         a check has returned good work, or harm was found after the merge
 
 The JSON can also come on standard input: use - for it.`
+const told: Record<string, string> = {
+  waiting: 'is being checked or waits for it',
+  accepted: 'accepted, run merge',
+  returned: 'not accepted, start it again',
+  open: 'not decided',
+}
 export async function command([name, op, ...args]: string[]): Promise<string> {
   const [found] = name ? settings(name) : []
   if (!found)
@@ -47,14 +58,21 @@ export async function command([name, op, ...args]: string[]): Promise<string> {
       .map((r) => `${r.id} · ${r.state} · ${r.executor} · attempt ${r.attempt} · ${r.title}`)
     return [
       ...(broken ? [brokenOff(broken)] : []),
+      ...link.unfinished().map((b) => `Result of ${b.task} · ${told[b.state]} · ${b.title}`),
       ...(runs.length ? runs : ['No executor was started yet.']),
     ].join('\n')
   }
   if (op === 'result') return link.run(id).result?.text ?? link.run(id).state
   if (op === 'stop') return link.stop(args[0])
   if (op === 'check') {
-    await link.recheck(args[0] ?? '')
+    await link.recheck(args[0] ?? '', json(args[1]).notes)
     return 'The check begins within a few seconds, or as soon as nothing is in its way.'
+  }
+  if (op === 'merge') return link.merge(args[0] ?? '')
+  if (op === 'history') return link.history(args[0])
+  if (op === 'note') {
+    link.judged(args[0] ?? '', args[1], args.slice(2).join(' '))
+    return 'Noted'
   }
   if (op === 'clean') {
     await link.tidy(id)
