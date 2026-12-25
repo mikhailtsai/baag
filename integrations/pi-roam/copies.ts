@@ -219,8 +219,12 @@ export class Repository {
       )
     } catch (e) {
       // Git changes the files first and moves the branch after that.
-      const wanted = await this.says('rev-parse', commit + '^{tree}')
-      const half = (await this.commit('HEAD')) !== commit && (await this.says('write-tree')) === wanted
+      const names = async (...args: string[]) =>
+        parts(await this.exactly([...args, '-z', '--name-only', commit]).catch(() => ''))
+      const change = await names('diff-tree', '-r', from)
+      // Other files that the person has added stay as they are and say nothing.
+      const missing = new Set(await names('diff-index', '--cached'))
+      const half = (await this.commit('HEAD')) === from && !change.some((path) => missing.has(path))
       if (!half) throw e
       throw Error(
         `${(e as Error).message}\nGit has put the new files into ${this.folder} and could not move the branch. Nothing of yours is lost. When the reason above is removed, merge again, and that completes it.`,
