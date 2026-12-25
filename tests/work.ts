@@ -122,6 +122,25 @@ export async function releaseProgress(browser: Browser) {
         await fits()
         await shot(lang + '-' + width)
       }
+    // The work went on, so the earlier check no longer counts. Then the owner
+    // finds out that the connection of the tester was stolen.
+    const next = f.store.read(id)
+    const later = { op: 'tasks', release: 1, tasks: [{ ...tasks[0], version: '7a1b0de' }] }
+    accept(next, report.parse(later), roam, Date.now())
+    f.store.save(next)
+    await page.setViewportSize({ width: 390, height: 1400 })
+    await show()
+    const group = page.locator('details.workGroup', { has: page.locator('i.done') })
+    await group.locator(':scope > summary').click()
+    await group.locator('.workItem > summary').first().click()
+    await group.getByText('This one was not checked.', { exact: false }).first().waitFor()
+    await group.getByRole('button', { name: 'It was compromised' }).first().click()
+    await fits()
+    await shot('compromised')
+    await group.getByRole('button', { name: 'Close the connection' }).click()
+    await page.getByText('This connection was compromised.', { exact: false }).first().waitFor()
+    assert.ok(f.store.read(id).distrusted![tester.connection!])
+    assert.equal(f.store.all("SELECT 1 FROM keys WHERE label='Tester'").length, 0)
     assert.deepEqual(errors, [])
     console.log('OK: release progress with free, done, own, confirmed and different work, EN/RU, phone')
   } catch (e) {

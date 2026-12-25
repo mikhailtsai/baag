@@ -1342,8 +1342,8 @@ export default {
   'It left the specification and is still in the product.':
     'Из спецификации это убрали, а в продукте оно осталось.',
   'At least one task is not done.': 'Хотя бы одна задача не готова.',
-  'The author says it is done. Nobody has checked it yet.':
-    'Автор сообщил, что готово. Никто ещё не проверял.',
+  'The author says it is done. Nobody has checked this version yet.':
+    'Автор говорит, что готово. Эту версию ещё никто не проверил.',
   'The connection that checked it also worked on it. Another one has to confirm it.':
     'Проверившее подключение само над этим работало. Подтвердить должно другое.',
   'The work was reported done for another version since. This one was not checked.':

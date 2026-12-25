@@ -33,7 +33,7 @@ const hints: Record<Progress, Message> = {
   free: 'No task covers this part of the release yet.',
   remove: 'It left the specification and is still in the product.',
   open: 'At least one task is not done.',
-  done: 'The author says it is done. Nobody has checked it yet.',
+  done: 'The author says it is done. Nobody has checked this version yet.',
   own: 'The connection that checked it also worked on it. Another one has to confirm it.',
   confirmed: 'Another connection found that the product works as described.',
 }
