@@ -16,6 +16,7 @@ type State = Backlog & {
   running: ReturnType<typeof runningVersion>
   connections: ReturnType<typeof workConnections>
   earlier: number[]
+  suspended: ReturnType<typeof workConnections>
 }
 // What works differently comes first, then what nobody has planned.
 const order: Progress[] = ['differs', 'free', 'remove', 'own', 'open', 'done', 'confirmed']
@@ -34,7 +35,7 @@ const hints: Record<Progress, Message> = {
   remove: 'It left the specification and is still in the product.',
   open: 'At least one task is not done.',
   done: 'The author says it is done. Nobody has checked this version yet.',
-  own: 'The connection that checked it also worked on it. Another one has to confirm it.',
+  own: 'The connection that checked it also reported a task about it. Another one has to confirm it.',
   confirmed: 'Another connection found that the product works as described.',
 }
 const taskStates: Record<TaskView['state'], Message> = {
@@ -184,6 +185,13 @@ function Part({
                 {msg('The work was reported done for another version since. This one was not checked.')}
               </p>
             )}
+            {!s.distrusted && s.suspended && s.result !== 'differs' && (
+              <p>
+                {msg(
+                  'BAAG was restored from a copy since. This counts again only after you allow the connection and it repeats the check.',
+                )}
+              </p>
+            )}
             {s.distrusted ? (
               <p className="workAlert">
                 {msg('This connection was compromised. The statement does not count.')}
@@ -249,7 +257,7 @@ export default function Work({
         .map((t) => [t.by, t.author]),
     ),
   ]
-  async function change(body: { drop: string } | { compromised: string }) {
+  async function change(body: { drop: string } | { compromised: string } | { allow: string }) {
     fail('')
     try {
       await api('projects/' + pid + '/tasks', body)
@@ -308,6 +316,26 @@ export default function Work({
               </div>
             )}
           </section>
+          {owner && !!state.suspended.length && (
+            <section className="panel stack">
+              <h2>{msg('Restored from a copy')}</h2>
+              <p>
+                {msg(
+                  'The copy may not know which connection was compromised or who worked on what since it was made. Until you allow a connection again, it confirms nothing. Allow only one that you trust and that did no work after the copy.',
+                )}
+              </p>
+              {state.suspended.map((c) => (
+                <div className="spread" key={c.id}>
+                  <span>
+                    {c.label} · {c.person}
+                  </span>
+                  <button className="btn" onClick={() => void change({ allow: c.id })}>
+                    {msg('Let it confirm')}
+                  </button>
+                </div>
+              ))}
+            </section>
+          )}
           {!!open.length && (
             <section className="panel stack">
               <h2>

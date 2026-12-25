@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import type { Browser } from 'playwright-core'
 import { studio } from '../src/studio.ts'
 import { connectionId } from '../src/store.ts'
-import { accept, backlog, report } from '../src/progress.ts'
+import { accept, backlog, carryOver, report } from '../src/progress.ts'
 import { uid } from '../src/graph.ts'
 import { apply, publish, ref, type Agent } from '../src/workflow.ts'
 import { fixture } from './fixture.ts'
@@ -141,6 +141,24 @@ export async function releaseProgress(browser: Browser) {
     await page.getByText('This connection was compromised.', { exact: false }).first().waitFor()
     assert.ok(f.store.read(id).distrusted![tester.connection!])
     assert.equal(f.store.all("SELECT 1 FROM keys WHERE label='Tester'").length, 0)
+    // The studio was restored from a copy. The connections wait for the owner.
+    const old = f.store.read(id)
+    carryOver(old, undefined, Date.now())
+    f.store.save(old)
+    await show()
+    const waiting = page.locator('section', { hasText: 'Restored from a copy' })
+    await waiting.getByRole('button', { name: 'Let it confirm' }).first().waitFor()
+    await fits()
+    await shot('restored')
+    const left = await waiting.getByRole('button').count()
+    await waiting.getByRole('button').first().click()
+    if (left > 1)
+      await waiting
+        .getByRole('button')
+        .nth(left - 1)
+        .waitFor({ state: 'detached' })
+    else await waiting.waitFor({ state: 'detached' })
+    assert.equal(Object.keys(f.store.read(id).allowed!).length, 1)
     assert.deepEqual(errors, [])
     console.log('OK: release progress with free, done, own, confirmed and different work, EN/RU, phone')
   } catch (e) {

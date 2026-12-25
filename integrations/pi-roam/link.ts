@@ -3,7 +3,7 @@
 // It has no dependencies and knows nothing about Pi Roam: server.ts connects
 // the two, and bin.ts is the command that an agent uses, see roles/lead.md.
 import { execFileSync, spawn } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import {
   closeSync,
   existsSync,
@@ -11,6 +11,7 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -67,6 +68,9 @@ export type Run = {
   branch?: string
   version?: string
   task: string
+  // Two halves that a tester joins in its answer. Its task has them apart, so a
+  // program that only repeats what it was given has not answered.
+  halves?: [string, string]
 }
 export type Result = { state: 'done' | 'failed' | 'stopped' | 'late'; text: string; ended: number }
 type State = {
@@ -94,8 +98,17 @@ export function settings(name?: string): Settings[] {
   if (!existsSync(file)) return []
   if (process.platform !== 'win32' && statSync(file).mode & 0o077)
     throw Error('Other people can read ' + file + '. Run: chmod 600 ' + file)
-  const { projects } = readJson<{ projects: Settings[] }>(file)
+  let projects: Settings[]
+  try {
+    projects = readJson<{ projects: Settings[] }>(file).projects
+  } catch {
+    // The message of the parser would show a part of the file, and it has keys.
+    throw Error(file + ' is not valid JSON')
+  }
   for (const p of projects) {
+    for (const key of Object.values(p.keys))
+      if (!/^[\w.~+/=-]+$/.test(key))
+        throw Error('A token in ' + file + ' has a character that no token has. Copy it again')
     if (!/^[\w-]{1,60}$/.test(p.name)) throw Error('A project name has letters, digits, - and _ only')
     for (const role of [p.developer, ...(p.tester ? [p.tester] : [])])
       if (!p.executors[role]?.command?.length) throw Error('No executor ' + role + ' in ' + file)
@@ -297,8 +310,10 @@ export class Link {
     const current: number = (await this.call('backlog', { limit: 1 })).release
     const release = task.release ?? current
     if (release !== current) throw new Refused(newer(release, current))
-    const parts = []
+    const parts: string[] = []
     for (const item of task.items) parts.push(await this.describe(item, release))
+    const halves: Run['halves'] =
+      role === 'tester' ? [randomBytes(4).toString('hex'), randomBytes(4).toString('hex')] : undefined
     // Two authors never share a checkout.
     this.endLeft(id)
     const folder = join(this.dir, 'trees', id)
@@ -334,6 +349,7 @@ export class Link {
       branch,
       version: task.version,
       task: number,
+      halves,
     }
     if (role === 'developer')
       await this.call('report', {
@@ -353,6 +369,13 @@ export class Link {
         task.title +
         notes +
         again +
+        (halves
+          ? '\n\nThe `check` of your answer is ' +
+            halves[0] +
+            ' and ' +
+            halves[1] +
+            ' written together as one word.'
+          : '') +
         '\n\n# What was approved (release ' +
         release +
         ')\n\n' +
@@ -372,7 +395,13 @@ export class Link {
     child.on('error', () => {})
     child.unref()
     // The next start may come only when this one can be seen.
-    while (!existsSync(this.path(id, 'executor.json')) && !existsSync(this.path(id, 'result.json'))) {
+    const known = () => {
+      const file = this.path(id, 'executor.json')
+      if (!existsSync(file)) return false
+      const { pid, born } = readJson<{ pid?: number; born: string }>(file)
+      return !pid || !!born
+    }
+    while (!known() && !existsSync(this.path(id, 'result.json'))) {
       if (Date.now() - run.started > starting) throw Error('The executor of ' + number + ' did not start')
       await new Promise((r) => setTimeout(r, 50))
     }
@@ -387,7 +416,8 @@ export class Link {
     if (pid && sameBoot(then) && groupExists(pid)) {
       const now = birth(pid)
       if (now && now === born) endGroup(pid, 'SIGKILL')
-      else if (!now)
+      // Without a known start nobody can say that it is another process.
+      else if (!now || !born)
         throw Error(
           `Processes of an earlier attempt may still work in ${join(this.dir, 'trees', id)}. Look at process group ${pid}, end it and try again.`,
         )
@@ -406,9 +436,14 @@ export class Link {
     const { item, incoming } = await read()
     const gone =
       release < current ? `\n\n**This left the release. It should no longer be in the product.**` : ''
-    const examples = []
-    for (const l of (incoming as { from: string; type: string }[]).filter((l) => l.type === 'tests'))
-      examples.push((await this.call('read_spec', { item: l.from, release })).item)
+    const tests = (incoming as { from: string; type: string }[]).flatMap((l) =>
+      l.type === 'tests' ? [l.from] : [],
+    )
+    const examples: Record<string, unknown>[] = []
+    for (let i = 0; i < tests.length; i += 60) {
+      const page = await this.call('read_spec', { items: tests.slice(i, i + 60), release })
+      for (const { item } of page.items) examples.push(item)
+    }
     const { id: _, kind, title, text, links, context, source, ...exact } = item
     const more = Object.keys(exact).length
       ? '\n\n```json\n' + JSON.stringify(exact, null, 1) + '\n```'
@@ -439,14 +474,56 @@ export class Link {
     const folder = join(this.dir, 'trees', id)
     if (!existsSync(folder)) return
     this.endLeft(id)
-    const run = this.run(id)
-    if (run.role === 'developer') this.keep(run)
+    if (id.startsWith('check-')) {
+      // Nobody works in a checkout for a check, and the computer can have gone off
+      // while it was being made. So whatever is left of it goes.
+      try {
+        this.git(this.s.folder, 'worktree', 'remove', '--force', folder)
+      } catch {
+        rmSync(folder, { recursive: true, force: true })
+        this.git(this.s.folder, 'worktree', 'prune')
+      }
+      return
+    }
+    this.keep(this.run(id))
     this.git(this.s.folder, 'worktree', 'remove', '--force', folder)
   }
+  // An executor can remove or damage its checkout. Then Git would answer about a
+  // repository around it.
+  own(folder: string) {
+    try {
+      return this.git(folder, 'rev-parse', '--show-toplevel') === realpathSync(folder)
+    } catch {
+      return false
+    }
+  }
   keep(run: Run) {
-    this.git(run.folder, 'add', '-A')
-    if (this.git(run.folder, 'status', '--porcelain'))
-      this.git(run.folder, 'commit', '--no-verify', '-qm', run.title + '\n\nBaag task ' + run.task)
+    const { folder } = run
+    const branch = run.branch!
+    if (!this.own(folder)) throw Error(folder + ' is no checkout any more. Look at it yourself.')
+    this.git(folder, 'add', '-A')
+    // Git keeps only the number of a repository inside of this one, not its files.
+    const inner = this.git(folder, 'ls-files', '--stage')
+      .split('\n')
+      .flatMap((l) => (l.startsWith('160000 ') ? [l.slice(l.indexOf('\t') + 1)] : []))
+      .filter((path) => statSync(join(folder, path, '.git'), { throwIfNoEntry: false })?.isDirectory())
+    if (inner.length)
+      throw Error(`${folder} has another repository in ${inner.join(', ')}. Move it away first.`)
+    if (this.git(folder, 'status', '--porcelain'))
+      this.git(folder, 'commit', '--no-verify', '-qm', run.title + '\n\nBaag task ' + run.task)
+    // The executor can have left its branch. What it made there gets a name too.
+    const head = this.git(folder, 'rev-parse', 'HEAD')
+    const holds = (a: string, b: string) => {
+      try {
+        this.git(folder, 'merge-base', '--is-ancestor', a, b)
+        return true
+      } catch {
+        return false
+      }
+    }
+    const ref = 'refs/heads/' + branch
+    if (holds(head, ref)) return
+    this.git(folder, 'update-ref', holds(ref, head) ? ref : ref + '-' + head.slice(0, 12), head)
   }
   // A branch moves on. Reports and checks name the commit itself.
   commit(version: string) {
@@ -484,12 +561,10 @@ export class Link {
       child.on('error', (e) => done(e.message))
       child.on('close', (code, signal) => done(code ?? signal ?? 1))
     })
-    writeJson(this.path(id, 'executor.json'), {
-      pid: child.pid,
-      keeper: process.pid,
-      boot: boot(),
-      born: child.pid ? birth(child.pid) : '',
-    })
+    // The number comes first, because the question about the start takes a moment.
+    const about = { pid: child.pid, keeper: process.pid, boot: boot(), born: '' }
+    writeJson(this.path(id, 'executor.json'), about)
+    if (child.pid) writeJson(this.path(id, 'executor.json'), { ...about, born: birth(child.pid) })
     const kill = (signal: NodeJS.Signals) => child.pid && endGroup(child.pid, signal)
     const end = (state: Result['state']) => {
       if (ended) return
@@ -583,7 +658,7 @@ export class Link {
     return `Your role is in ${join(this.home, 'roles/lead.md')}. Read it if you have not yet. The command: ${command}\n\n`
   }
   outcome(run: ReturnType<Link['run']>) {
-    const head = run.branch && existsSync(run.folder) ? this.git(run.folder, 'rev-parse', 'HEAD') : ''
+    const head = run.branch && this.own(run.folder) ? this.git(run.folder, 'rev-parse', 'HEAD') : ''
     return (
       `Task ${run.task} "${run.title}" by ${run.executor}: ${run.state}, attempt ${run.attempt}.` +
       (head ? ` Branch ${run.branch}, commit ${head}, folder ${run.folder}.` : '') +
@@ -654,7 +729,8 @@ export class Link {
     }
     const run = existsSync(this.path(id, 'run.json')) ? this.run(id) : undefined
     if (run?.state === 'working') return
-    const found = run?.state === 'done' ? statements(run.result!.text, items) : undefined
+    const found =
+      run?.state === 'done' ? statements(run.result!.text, items, run.halves!.join('')) : undefined
     if (found) {
       const said = found.filter((f) => f.result !== 'unknown')
       try {
@@ -717,19 +793,22 @@ export function answerOf(out: string): { text: string; failed: boolean } {
   return { text: out.trim(), failed: false }
 }
 type Statement = { item: string; result: 'matches' | 'differs' | 'gone' | 'unknown'; note?: string }
-// The tester's JSON block. Anything but one clear word for each item is no answer:
-// if it says two things about an item, nobody can tell which one it means.
-export function statements(text: string, items: string[]): Statement[] | undefined {
-  const blocks = [...text.matchAll(/```(?:json)?\s*\n([\s\S]*?)```/g)].flatMap((m) => {
+// The tester's JSON block with the word that only its own answer can have. Anything
+// but one clear word for each item is no answer: if it says two things about an
+// item, nobody can tell which one it means.
+export function statements(text: string, items: string[], check: string): Statement[] | undefined {
+  const answers = [...text.matchAll(/```(?:json)?\s*\n([\s\S]*?)```/g)].flatMap((m) => {
     try {
       const block = JSON.parse(m[1])
-      return Array.isArray(block?.items) ? [block] : []
+      return [block]
     } catch {
       return []
     }
   })
   try {
-    const found = (blocks.length ? blocks : [JSON.parse(text)]).flatMap((b) => b.items as Statement[])
+    const found = (answers.length ? answers : [JSON.parse(text)]).flatMap((b) =>
+      b?.check === check && Array.isArray(b.items) ? (b.items as Statement[]) : [],
+    )
     const by = new Map(found.map((f) => [f.item, f]))
     for (const f of found)
       if (f.result !== by.get(f.item)!.result) throw Error('Two answers about ' + f.item)

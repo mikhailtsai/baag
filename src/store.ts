@@ -7,6 +7,7 @@ import { lstatSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { ensure, uid, equal } from './graph.ts'
 import { maxProjectBytes } from './limits.ts'
+import { stableJson } from './stable.ts'
 import {
   type Action,
   type Advice,
@@ -63,7 +64,8 @@ export const readableSchema = (version: unknown) => [1, 2, 3, schemaVersion].inc
 function refuseSecret(sent: unknown) {
   const marker = process.env.BAAG_BLOCKED_OUTPUT
   ensure(
-    !(marker && marker.length >= 8 && JSON.stringify(sent).includes(marker)),
+    // Written as it looks inside of the text that is searched.
+    !(marker && marker.length >= 8 && JSON.stringify(sent).includes(JSON.stringify(marker).slice(1, -1))),
     'The report contains a secret and was not stored',
     422,
   )
@@ -239,14 +241,25 @@ export class Store {
     this.active(pid)
     ensure(a.works, 'This needs a connection for work', 403)
     refuseSecret(cmd)
-    return this.tx(() =>
-      this.once(pid, a, intent, { type: 'report', by: a.connection!, cmd }, () => {
+    // The project has the report itself. A digest is enough to know it again.
+    const request = { type: 'report', by: a.connection!, digest: hash(stableJson(cmd)) }
+    return this.tx(() => {
+      const result = this.once(pid, a, intent, request, () => {
         const p = this.read(pid)
         const result = accept(p, cmd, a)
         this.save(p)
         return result
-      }),
-    )
+      })
+      // Nobody repeats a request after thousands of others.
+      if (this.get<{ last: number }>('SELECT max(rowid) AS last FROM receipts')!.last % 200 === 0)
+        this.run(
+          `DELETE FROM receipts WHERE rowid IN (SELECT rowid FROM receipts WHERE project=? AND user=?
+          AND json_extract(request,'$.type')='report' ORDER BY rowid DESC LIMIT -1 OFFSET 2000)`,
+          pid,
+          a.user,
+        )
+      return result
+    })
   }
   agent(project: string, user: string, channel: Agent['channel'] = 'web', write = true): Agent {
     const m = this.get<{ name: string; role: Role }>(
@@ -264,13 +277,14 @@ export class Store {
     return unpack(JSON.parse(row.body))
   }
   // A project that is too large is refused here, before anything is stored.
-  private body(p: Project) {
-    return serialize(pack(p), this.projectBytes, 'A project with its history can use up to 256 MiB')
+  private body(p: Project, max = this.projectBytes) {
+    return serialize(pack(p), max, 'A project with its history can use up to 256 MiB')
   }
-  save(p: Project) {
+  // Taking access away has to work in a full project too. It adds a line to the log.
+  save(p: Project, full?: 'full') {
     this.active(p.id)
     ensure(!this.get('SELECT project FROM tombstones WHERE project=?', p.id), 'Project deleted', 410)
-    const body = this.body(p)
+    const body = this.body(p, full ? Infinity : undefined)
     this.run(
       'INSERT INTO projects VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body',
       p.id,
@@ -406,12 +420,14 @@ export class Store {
     )
   }
 }
-// The connections for work that would learn about the next release.
-export const workConnections = (store: Store, pid: string, now: number) =>
+// The connections of a kind with a key that works, by default those for work, which
+// would learn about the next release.
+export const workConnections = (store: Store, pid: string, now: number, scope = 'work') =>
   store
     .all<{ user: string; name: string; scope: string; label: string; lastUsed: number | null }>(
-      "SELECT user,name,scope,label,max(lastUsed) AS lastUsed FROM keys JOIN users ON id=user WHERE project=? AND scope='work' AND expires>? GROUP BY user,scope,label",
+      'SELECT user,name,scope,label,max(lastUsed) AS lastUsed FROM keys JOIN users ON id=user WHERE project=? AND scope=? AND expires>? GROUP BY user,scope,label',
       pid,
+      scope,
       now,
     )
     .map(({ user, name, scope, label, lastUsed }) => ({

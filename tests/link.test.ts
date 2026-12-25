@@ -78,13 +78,14 @@ async function team(t: TestContext) {
       file,
       `import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 const task = readFileSync(0, 'utf8')
+const check = task.match(/is ([0-9a-f]{8}) and ([0-9a-f]{8}) written/)?.slice(1).join('')
 ${code}`,
     )
     return { command: [process.execPath, file] }
   }
   const file = join(dir, 'link.json')
   const say = (result: string) =>
-    `console.log('Tried it.\\n\`\`\`json\\n' + JSON.stringify({items:[${result}]}) + '\\n\`\`\`')`
+    `console.log('Tried it.\\n\`\`\`json\\n' + JSON.stringify({check,items:[${result}]}) + '\\n\`\`\`')`
   const executors = {
     claude: program(
       'claude',
@@ -445,21 +446,153 @@ test('an executor finds no address of the settings in its surroundings', { skip 
   assert.equal(git('show', 'baag/task-1:env.txt'), 'none')
 })
 
+test('a tester that repeats its task confirms nothing', { skip }, async (t) => {
+  const { poll, until, link, state, write, git } = await team(t)
+  write({
+    tester: 'echo',
+    attempts: 1,
+    executors: { claude: { command: ['cat'] }, echo: { command: ['cat'] } },
+  })
+  await poll()
+  const tasks = [
+    { number: '1', title: 'x', items: ['refund'], state: 'done', version: git('rev-parse', 'HEAD') },
+  ]
+  await command([
+    'product',
+    'call',
+    'report',
+    JSON.stringify({ intent: uid(), report: { op: 'tasks', release: 1, tasks } }),
+  ])
+  await poll()
+  await until(() => link().runs()[0].state === 'done')
+  const { result, halves } = link().runs()[0]
+  // The example in its role names this item as a match.
+  assert.match(result!.text, /"S14", "result": "matches"/)
+  assert.equal(statements(result!.text, ['S14'], halves!.join('')), undefined)
+  await poll()
+  assert.equal(state(), 'done')
+})
+
+test('work survives an executor that leaves or breaks its checkout', { skip }, async (t) => {
+  const { poll, until, link, git, sent, write } = await team(t)
+  const run = (code: string) => ({
+    command: [
+      process.execPath,
+      '--input-type=module',
+      '-e',
+      `import { execFileSync } from 'node:child_process'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+const git = (...a) => execFileSync('git', a)
+${code}`,
+    ],
+  })
+  const made = `writeFileSync('work.txt', 'made'); git('add', '.'); git('commit', '-qm', 'Made')`
+  write({
+    executors: {
+      claude: run(''),
+      detached: run(`git('checkout', '-q', '--detach'); ${made}; writeFileSync('more.txt', 'more')`),
+      apart: run(`git('checkout', '-q', '--orphan', 'x'); ${made}; git('checkout', '-q', '--detach')`),
+      inner: run(`mkdirSync('pkg'); process.chdir('pkg'); git('init', '-q'); ${made}`),
+      broken: run(`rmSync('.git')`),
+    },
+  })
+  await poll()
+  const work = async (number: string, executor: string) => {
+    await start(number, { executor })
+    await until(() => link().run('task-' + number).state !== 'working')
+    return link().run('task-' + number)
+  }
+  await work('1', 'detached')
+  await command(['product', 'clean', '1'])
+  assert.equal(git('show', 'baag/task-1:work.txt'), 'made')
+  assert.equal(git('show', 'baag/task-1:more.txt'), 'more')
+  // It shares nothing with the branch, so it gets a name of its own.
+  await work('2', 'apart')
+  await command(['product', 'clean', '2'])
+  assert.equal(git('for-each-ref', '--contains', 'x', 'refs/heads/baag').split('\n').length, 1)
+
+  const { folder } = await work('3', 'inner')
+  await assert.rejects(command(['product', 'clean', '3']), /another repository in pkg/)
+  assert.ok(existsSync(join(folder, 'pkg/work.txt')))
+
+  assert.equal((await work('4', 'broken')).state, 'failed')
+  await poll()
+  assert.match(sent.at(-1)!.text, /Task 4 .*failed[\s\S]*no checkout any more/)
+})
+
+test('a check goes on after the computer went off while its checkout was made', { skip }, async (t) => {
+  const { poll, until, link, state, git, folder } = await team(t)
+  await poll()
+  writeFileSync(join(folder, 'limit.txt'), '120\n')
+  git('commit', '-qam', 'Limit')
+  const tasks = [
+    { number: '1', title: 'x', items: ['refund'], state: 'done', version: git('rev-parse', 'HEAD') },
+  ]
+  await command([
+    'product',
+    'call',
+    'report',
+    JSON.stringify({ intent: uid(), report: { op: 'tasks', release: 1, tasks } }),
+  ])
+  const real = Link.prototype.git
+  Link.prototype.git = function (folder, ...args) {
+    const said = real.call(this, folder, ...args)
+    if (args[1] === 'add' && args[0] === 'worktree') throw Error('Power cut')
+    return said
+  }
+  try {
+    await assert.rejects(poll(), /Power cut/)
+  } finally {
+    Link.prototype.git = real
+  }
+  await poll()
+  await until(() => link().runs()[0]?.state === 'done')
+  await poll()
+  assert.equal(state(), 'confirmed')
+})
+
+test('no message about the settings shows a key', { skip }, async (t) => {
+  const { write, keys } = await team(t)
+  const file = process.env.BAAG_LINK!
+  const whole = readFileSync(file, 'utf8')
+  const message = () => {
+    try {
+      settings()
+    } catch (e) {
+      return (e as Error).message
+    }
+    return assert.fail('The settings were taken')
+  }
+  writeFileSync(file, whole.replace('"' + keys.work + '"', keys.work))
+  assert.match(message(), /not valid JSON$/)
+  write({ keys: { ...keys, work: keys.work + '\n' } })
+  assert.ok(!message().includes(keys.work))
+})
+
 test('an answer counts only if it is complete', () => {
   const block = (v: unknown) => 'Text\n```json\n' + JSON.stringify(v) + '\n```\n'
-  const good = { items: [{ item: 'a', result: 'matches' }] }
-  assert.deepEqual(statements(block(good), ['a']), good.items)
-  assert.equal(statements(block(good), ['a', 'b']), undefined)
-  assert.equal(statements('All fine', ['a']), undefined)
-  assert.equal(statements(block({ items: [{ item: 'a', result: 'differs' }] }), ['a']), undefined)
+  const good = { check: 'ab', items: [{ item: 'a', result: 'matches' }] }
+  assert.deepEqual(statements(block(good), ['a'], 'ab'), good.items)
+  assert.equal(statements(block(good), ['a', 'b'], 'ab'), undefined)
+  assert.equal(statements(block(good), ['a'], 'abc'), undefined)
+  assert.equal(statements(block({ items: good.items }), ['a'], 'ab'), undefined)
+  assert.equal(statements('All fine', ['a'], 'ab'), undefined)
+  assert.equal(
+    statements(block({ ...good, items: [{ item: 'a', result: 'differs' }] }), ['a'], 'ab'),
+    undefined,
+  )
   // Two words about one item are no answer, in one block or in two.
-  const other = { items: [{ item: 'a', result: 'differs', note: 'No' }] }
-  assert.equal(statements(block({ items: [...good.items, ...other.items] }), ['a']), undefined)
-  assert.equal(statements(block(other) + block(good), ['a']), undefined)
-  assert.equal(statements(block({ note: 'Some output' }) + block(good), ['a'])!.length, 1)
+  const other = { check: 'ab', items: [{ item: 'a', result: 'differs', note: 'No' }] }
+  assert.equal(
+    statements(block({ ...good, items: [...good.items, ...other.items] }), ['a'], 'ab'),
+    undefined,
+  )
+  assert.equal(statements(block(other) + block(good), ['a'], 'ab'), undefined)
+  assert.equal(statements(block({ note: 'Some output' }) + block(good), ['a'], 'ab')!.length, 1)
   // An item that nobody asked about is not reported.
   assert.equal(
-    statements(block({ items: [...good.items, { item: 'x', result: 'gone' }] }), ['a'])!.length,
+    statements(block({ ...good, items: [...good.items, { item: 'x', result: 'gone' }] }), ['a'], 'ab')!
+      .length,
     1,
   )
   assert.deepEqual(answerOf('{"result":"Limit reached","is_error":true}'), {

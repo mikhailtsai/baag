@@ -178,7 +178,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
       if (item) {
         const found = obligations.find((o) => o.id === item)
         ensure(found, 'Nothing to do for this item: ' + item, 404)
-        return reply({ ...about, ...found, tasks: tasks.filter((t) => covers(t, item)) })
+        return reply({ ...about, ...found, tasks: tasks.filter((t) => covers(t, item)).slice(-50) })
       }
       const wanted = (s: Progress) => (state ? s === state : s !== 'confirmed')
       const start = after ? obligations.findIndex((o) => o.id === after) + 1 : 0

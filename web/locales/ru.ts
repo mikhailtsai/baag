@@ -1346,7 +1346,7 @@ export default {
   'At least one task is not done.': 'Хотя бы одна задача не готова.',
   'The author says it is done. Nobody has checked this version yet.':
     'Автор говорит, что готово. Эту версию ещё никто не проверил.',
-  'The connection that checked it also worked on it. Another one has to confirm it.':
+  'The connection that checked it also reported a task about it. Another one has to confirm it.':
     'Проверившее подключение само над этим работало. Подтвердить должно другое.',
   'The work was reported done for another version since. This one was not checked.':
     'С тех пор готовой названа другая версия продукта. Её ещё не проверили.',
@@ -1363,6 +1363,12 @@ export default {
   'No longer needed': 'Больше не нужно',
   Questions: 'Вопросы',
   'No news for more than a day.': 'Больше суток нет новостей.',
+  'BAAG was restored from a copy since. This counts again only after you allow the connection and it repeats the check.':
+    'После этого BAAG восстановили из копии. Сверка снова будет учитываться, когда вы разрешите подключение и оно её повторит.',
+  'Restored from a copy': 'Восстановлено из копии',
+  'The copy may not know which connection was compromised or who worked on what since it was made. Until you allow a connection again, it confirms nothing. Allow only one that you trust and that did no work after the copy.':
+    'Копия может не знать, какой ключ попал в чужие руки и кто над чем работал после её создания. Пока вы снова не разрешите подключение, оно ничего не подтверждает. Разрешайте только то, которому доверяете и которое не выполняло работу после копии.',
+  'Let it confirm': 'Разрешить подтверждать',
   'This connection was compromised. The statement does not count.':
     'Ключ этого подключения попал в чужие руки. Сообщение не учитывается.',
   'Read the description': 'Прочитать описание',

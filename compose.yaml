@@ -23,6 +23,7 @@ services:
       LLM_URL: ${LLM_URL:-}
       LLM_MODEL: ${LLM_MODEL:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
+      BAAG_BLOCKED_OUTPUT: ${BAAG_BLOCKED_OUTPUT:-}
     volumes:
       - data:/app/.data
     read_only: true

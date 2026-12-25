@@ -4,7 +4,15 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { uid } from '../src/graph.ts'
 import { productStates } from '../src/product.ts'
-import { accept, backlog, newsAfter, report, silentAfter } from '../src/progress.ts'
+import {
+  accept,
+  backlog,
+  carryOver,
+  connectionLimits,
+  newsAfter,
+  report,
+  silentAfter,
+} from '../src/progress.ts'
 import { studio } from '../src/studio.ts'
 import {
   action,
@@ -409,6 +417,89 @@ test('what a compromised connection confirmed goes back to the backlog', async (
   assert.equal(other.state(), 'remove')
 })
 
+test('a comparison leaves the statements of others and of releases alone', async () => {
+  const { p, send, observe, state, task } = start()
+  // From before connections had names.
+  p.observations = [
+    {
+      item: 'refund',
+      at: { release: 1 },
+      result: 'differs',
+      version: 'old',
+      note: 'No refund',
+      author: 'Owner · MCP',
+      time: Date.now(),
+    },
+  ]
+  await wait()
+  observe(roam, 'unknown')
+  assert.equal(state(), 'differs')
+  observe(tester, 'matches')
+  assert.equal(state(), 'confirmed')
+  // The same text in a draft is another statement.
+  const author: Agent = { ...owner, channel: 'mcp', connection: 'Author', label: 'Author' }
+  const said = (at: object, result: string) =>
+    apply(
+      p,
+      action.parse({ op: 'observe', at, version: 'abc', items: [{ item: 'refund', result }] }),
+      author,
+    )
+  p.observations = []
+  said({ release: 1 }, 'matches')
+  send({ op: 'branch', name: 'Draft', base: 1 })
+  said({ branch: p.branches.at(-1)!.id, revision: 1 }, 'matches')
+  assert.equal(state(), 'confirmed')
+  // The same result again leaves the check of a newer version alone.
+  p.observations = []
+  task('done')
+  await wait()
+  observe(tester, 'matches', 'refund', 'newer')
+  assert.equal(state(), 'confirmed')
+  await wait()
+  task('done')
+  assert.equal(state(), 'confirmed')
+})
+
+test('nobody reports about an imported release before the owner approves one here', () => {
+  const { p, task } = start()
+  p.releases[0].imported = true
+  assert.throws(() => task('done'), /came from another installation/)
+  delete p.releases[0].imported
+  task('done')
+})
+
+test('one connection has limits, and what matters stays', () => {
+  const { p, say, task, state, observe } = start()
+  const limits = { ...connectionLimits }
+  try {
+    connectionLimits.items = 5
+    connectionLimits.log = 3
+    for (let i = 0; i < 20; i++) task(i % 2 ? 'working' : 'planned', { title: 'T' + i })
+    assert.ok(p.tasks![0].reports.length <= 5)
+    assert.equal(p.events.filter((e) => e.actor === 'Owner · Roam').length, 3)
+    task('dropped')
+    observe(roam, 'matches')
+    assert.equal(state(), 'own')
+    const many = (n: number) => () =>
+      say(roam, {
+        op: 'tasks',
+        release: 1,
+        tasks: Array.from({ length: n }, (_, i) => ({
+          number: 'n' + i,
+          title: 'x',
+          items: ['refund'],
+          state: 'planned',
+        })),
+      })
+    assert.throws(many(9), /as much as BAAG keeps/)
+  } finally {
+    Object.assign(connectionLimits, limits)
+  }
+  const wide = { title: 'x', items: Array.from({ length: 500 }, (_, i) => 'i' + i), state: 'planned' }
+  const tasks = Array.from({ length: 11 }, (_, i) => ({ ...wide, number: 'w' + i }))
+  assert.throws(() => report.parse({ op: 'tasks', release: 1, tasks }), /up to 5000 items/)
+})
+
 test('a key for work reads releases, reports and cannot touch a draft', async (t) => {
   const f = await fixture(false)
   t.after(f.close)
@@ -525,6 +616,23 @@ test('a key for work reads releases, reports and cannot touch a draft', async (t
   // The author of the specification is another connection of the same person.
   await author.call('prepare', { intent: 'four', change: matches })
   assert.equal((await author.call('backlog', { item: 'refund' })).state, 'confirmed')
+  // After a restore the owner allows each connection again.
+  const restored = f.store.read(id)
+  carryOver(restored, undefined, Date.now())
+  f.store.save(restored)
+  assert.equal((await author.call('backlog', { item: 'refund' })).state, 'done')
+  const page = await (
+    await fetch(f.origin + '/api/projects/' + id + '/progress', { headers: { Cookie: cookie } })
+  ).json()
+  const waiting = page.suspended as { id: string; label: string }[]
+  assert.deepEqual(waiting.map((c) => c.label).sort(), ['Author', 'Roam'])
+  await author.call('prepare', { intent: 'again', change: matches })
+  assert.equal((await author.call('backlog', { item: 'refund' })).state, 'done')
+  await web('projects/' + id + '/tasks', { allow: 'nobody' }, 404)
+  await web('projects/' + id + '/tasks', { allow: waiting.find((c) => c.label === 'Author')!.id })
+  await wait()
+  await author.call('prepare', { intent: 'allowed', change: matches })
+  assert.equal((await author.call('backlog', { item: 'refund' })).state, 'confirmed')
   // A new key with the same name goes on with the tasks.
   const renewed = await connect('work', 'Roam')
   tasks.tasks[0].state = 'working'
@@ -547,10 +655,33 @@ test('a key for work reads releases, reports and cannot touch a draft', async (t
   assert.match((await work.raw('report', { intent: 'six', report: ask })).text, /not stored/)
   assert.ok(!JSON.stringify(f.store.db.prepare('SELECT * FROM receipts').all()).includes('marker-of-a'))
 
+  // One call at a time, and only so many.
+  const post = (body: unknown) =>
+    fetch(f.origin + '/mcp', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + work.token,
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify(body),
+    })
+  const one = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'report', arguments: {} } }
+  assert.equal((await post([one, one])).status, 400)
+  let last = 200
+  for (let i = 0; i < 61 && last === 200; i++) last = (await post(one)).status
+  assert.equal(last, 429)
+  assert.equal((await post({ ...one, params: { name: 'backlog', arguments: {} } })).status, 200)
+
   const by = f.store.read(id).tasks![0].by
   await web('projects/' + id + '/tasks', { drop: by }, 409)
   const keys = f.store.all<{ id: string }>("SELECT substr(token,1,16) AS id FROM keys WHERE label='Roam'")
+  // A connection can be closed in a full project too, for example when it filled it.
+  const room = f.store.projectBytes
+  f.store.projectBytes = 1
+  await web('projects/' + id + '/connect', { op: 'key', scope: 'read', label: 'Any' }, 413)
   await web('projects/' + id + '/connect', { op: 'revoke', key: keys[0].id, compromised: true })
+  f.store.projectBytes = room
   // Both keys of this connection are closed.
   assert.deepEqual([(await events(0)).status, (await events(0, renewed.token)).status], [401, 401])
   // The key expired or the password was reset. Its connection can still be closed.

@@ -117,6 +117,12 @@ export type Project = {
   // Connections reported as compromised, with the time. What they stated until
   // then stays readable and no longer confirms anything.
   distrusted?: Record<string, number>
+  // The items that each connection ever reported a task about. It only grows.
+  worked?: Record<string, string[]>
+  // When this project was restored from a copy, and since when the owner lets a
+  // connection confirm again.
+  recovered?: number
+  allowed?: Record<string, number>
   // Areas of candidates that an owner marked as read.
   readings?: { candidate: string; area: string; author: string; time: number }[]
   models?: ModelSettings
@@ -872,13 +878,16 @@ export function apply(p: Project, x: Action, a: Agent): string {
           404,
         )
     }
-    // One statement of a connection stays for each wording of an item. A statement
-    // from before connections were told apart is replaced by anyone.
+    // One statement of a connection stays for each wording of an item. One from
+    // before connections were told apart is replaced by anyone who prepares the
+    // specification. A comparison with a draft leaves those with a release alone.
     const original = observedItems(p)
-    const kept = (p.observations ?? []).filter(
+    const earlier = p.observations ?? []
+    const kept = earlier.filter(
       (o) =>
         !names.has(o.item) ||
-        (o.by && o.by !== a.connection) ||
+        (o.by ? o.by !== a.connection : a.works) ||
+        ('branch' in x.at && 'release' in o.at) ||
         (o.result === 'gone'
           ? items.has(o.item) && !items.get(o.item)!.later
           : !sameMeaning(original(o), items.get(o.item))),
@@ -896,7 +905,17 @@ export function apply(p: Project, x: Action, a: Agent): string {
           time,
         })
     p.observations = kept
-    const differs = x.items.filter((o) => o.result === 'differs').map((o) => o.item)
+    // The same difference once more is no news.
+    const known = new Set(
+      earlier.flatMap((o) =>
+        o.result === 'differs' && o.by === a.connection && o.version === x.version && 'release' in o.at
+          ? [JSON.stringify([o.item, o.at.release, o.note])]
+          : [],
+      ),
+    )
+    const differs = x.items
+      .filter((o) => o.result === 'differs' && !known.has(JSON.stringify([o.item, base, o.note])))
+      .map((o) => o.item)
     // Events are about the current release. A connection for work reads them.
     if (differs.length && 'release' in x.at && x.at.release === base)
       announce(p, actor, { kind: 'differs', items: differs, version: x.version }, time)
@@ -1052,10 +1071,13 @@ export function apply(p: Project, x: Action, a: Agent): string {
   )
   const prev = head(b)
   if (x.op === 'consolidate') {
+    // Before 0.5.0 every connection signed as MCP. The store checks the person.
+    const own = (author: string) =>
+      author === actor || (a.channel === 'mcp' && author === a.name + ' · MCP')
     // Retire only the caller's addition-only drafts, never someone else's
     // edits, pending decisions, or inputs to an existing candidate.
     ensure(
-      b.base === base && prev.author === actor && !validate(prev.graph).length,
+      b.base === base && own(prev.author) && !validate(prev.graph).length,
       'Check the destination revision first',
       409,
     )
@@ -1067,7 +1089,7 @@ export function apply(p: Project, x: Action, a: Agent): string {
       const old = head(source)
       ensure(
         source.state === 'open' &&
-          source.versions.every((v) => v.author === actor) &&
+          source.versions.every((v) => own(v.author)) &&
           old.questions.every((q) => !q.answer && prev.questions.some((t) => t.id === q.id)) &&
           !p.candidates.some((c) => c.refs.some((r) => r.id === source.id)) &&
           !p.discussions?.some((d) => d.at.id === source.id && !d.reply),
@@ -1316,7 +1338,10 @@ export function publish(p: Project, c: Candidate, a: Agent, intent: string, time
   announce(p, a.name, { kind: 'release', release: num, changed }, time)
   // One question can be in several branches. About something planned or removed it can stay open.
   const waits = new Set(carried(p).map((q) => q.id))
-  const asked = c.refs.flatMap((x) => pinned(p, x).questions.filter((q) => q.from && !waits.has(q.id)))
+  const told = new Set(p.news?.flatMap((n) => (n.kind === 'closed' ? [n.question] : [])))
+  const asked = c.refs.flatMap((x) =>
+    pinned(p, x).questions.filter((q) => q.from && !waits.has(q.id) && !told.has(q.id)),
+  )
   for (const [question, { item }] of new Map(asked.map((q) => [q.id, q])))
     announce(p, a.name, { kind: 'closed', question, item, release: num }, time)
   for (const included of c.refs) goOn(p, c, included, a.name, time)

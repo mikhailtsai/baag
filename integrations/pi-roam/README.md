@@ -49,7 +49,7 @@ Permissions are part of the command. Claude Code with `--permission-mode acceptE
 
 ## What keeps the check independent
 
-Baag tells the developer and the tester apart by their two tokens. The link refuses to start if both are the same. But every program here runs as you, so an executor that may read your files can also open `link.json` and speak as the tester. The rules of a task forbid nothing to a program that ignores them.
+Baag tells the developer and the tester apart by their two tokens. The link refuses to start if both are the same. A tester has to put a word together that is new for every check, so a program that only repeats its task confirms nothing. But every program here runs as you, so an executor that may read your files can also open `link.json` and speak as the tester. The rules of a task forbid nothing to a program that ignores them.
 
 For a real separation let the executors run as another user of the system, or in a sandbox that hides `~/.config/baag` and `~/.local/state/baag/<project>/runs`. Put the wrapper into `command`, for example `["sudo", "-u", "builder", "claude", "-p"]`. Without it treat a confirmation as a second opinion, not as protection against a dishonest developer.
 
@@ -58,7 +58,7 @@ For a real separation let the executors run as another user of the system, or in
 - The link asks Baag for events after the last number it has handled. After sleep it catches up.
 - Each task and each check has a folder with a fixed name. While its executor works, a second start is refused. An executor goes on when Pi Roam restarts.
 - The system itself drops the lock of a task when its process ends, so no mark is left behind by a power cut.
-- `clean` first commits what an interrupted executor left, so its branch keeps everything.
+- `clean` first commits what an interrupted executor left, also if it had left its branch. Files that Git ignores go with the checkout. If there is another repository inside, `clean` refuses and names it.
 - If the computer goes off during a task, the team lead learns that the task was interrupted. It looks at the branch and decides. An interrupted check starts again by itself in a fresh checkout.
 - A message to the team lead that Pi Roam did not confirm is sent again with the same number, and Pi Roam takes it once.
 

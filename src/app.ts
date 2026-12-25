@@ -44,7 +44,7 @@ import {
   connectionId,
   workConnections,
 } from './store.ts'
-import { backlog, distrust, dropTasks, newsAfter, reported } from './progress.ts'
+import { allow, backlog, distrust, dropTasks, newsAfter, reported, waits } from './progress.ts'
 import { configured } from './models.ts'
 import {
   evaluation,
@@ -155,12 +155,12 @@ export function createApp(store: Store, origin: string, localPassword = false) {
   }
   const first = () => !store.get('SELECT id FROM users LIMIT 1')
   const throttled = new Map<string, { start: number; n: number }>()
-  function limit(address: string) {
+  function limit(address: string, times = 20) {
     const now = Date.now()
     for (const [key, v] of throttled) if (now - v.start >= 60000) throttled.delete(key)
     const val = throttled.get(address)
     if (!val) throttled.set(address, { start: now, n: 1 })
-    else ensure(++val.n <= 20, 'Too many attempts. Try again in a minute.', 429)
+    else ensure(++val.n <= times, 'Too many attempts. Try again in a minute.', 429)
   }
   // Rule SI1. Only failures count, per account. A browser where this person has
   // already signed in keeps its own count, so a stranger cannot lock them out.
@@ -367,12 +367,24 @@ export function createApp(store: Store, origin: string, localPassword = false) {
   // case or a trailing slash must not reach the same code around that limit.
   const open = express.Router({ strict: true, caseSensitive: true })
   app.use(open)
-  open.post('/mcp', (req, res) => mcp(req, res, store, origin))
+  // One key must not keep the studio busy for everybody else. One request at a time
+  // lets others in between, and reports are stored for good, so they are fewer.
+  function counted(req: Request) {
+    const token = req.get('Authorization') ?? ''
+    const { project } = store.client(token)
+    limit('calls:' + hash(token), 600)
+    return { token, project }
+  }
+  open.post('/mcp', (req, res) => {
+    const { token } = counted(req)
+    ensure(!Array.isArray(req.body), 'Send one request at a time')
+    if (req.body?.params?.name === 'report') limit('report:' + hash(token), 60)
+    return mcp(req, res, store, origin)
+  })
   open.get('/mcp', (req, res) => void specFile(req, res, store, limit))
   // For a small program that wakes an agent only when something is new.
   open.get('/api/events', (req, res) => {
-    const token = req.get('Authorization') ?? ''
-    const { project } = store.client(token)
+    const { token, project } = counted(req)
     store.used(token)
     const after = z.coerce.number().int().min(0).default(0).parse(req.query.after)
     res.json(newsAfter(store.read(project), after))
@@ -386,6 +398,10 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       ...backlog(p, now),
       running: runningVersion(store, p, a.role === 'owner', now),
       connections: workConnections(store, pid, now),
+      // After a restore, the connections that the owner has not allowed again.
+      suspended: ['work', 'write'].flatMap((scope) =>
+        workConnections(store, pid, now, scope).filter((c) => waits(p, c.id)),
+      ),
       earlier: earlierResults(store, pid),
     })
   })
@@ -643,7 +659,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
           revoke: 'MCP disconnected',
         }[body.op],
       )
-      store.save(p)
+      store.save(p, body.op === 'revoke' || body.op === 'role' ? 'full' : undefined)
       return { token }
     })
     res.json(value)
@@ -819,7 +835,11 @@ export function createApp(store: Store, origin: string, localPassword = false) {
   app.post('/api/projects/:project/tasks', (req, res) => {
     const { pid, a } = access(req)
     const body = z
-      .union([z.object({ drop: id }).strict(), z.object({ compromised: id }).strict()])
+      .union([
+        z.object({ drop: id }).strict(),
+        z.object({ compromised: id }).strict(),
+        z.object({ allow: id }).strict(),
+      ])
       .parse(req.body)
     ensure(a.role === 'owner', 'Owner only', 403)
     store.tx(() => {
@@ -828,6 +848,16 @@ export function createApp(store: Store, origin: string, localPassword = false) {
         ensure(reported(p, body.compromised), 'Connection not found', 404)
         compromised(p, body.compromised)
         logEvent(p, a.name, 'MCP disconnected')
+        store.save(p, 'full')
+        return
+      }
+      if ('allow' in body) {
+        const p = store.read(pid)
+        const known = ['work', 'write'].flatMap((s) => workConnections(store, pid, Date.now(), s))
+        const found = known.find((c) => c.id === body.allow)
+        ensure(found, 'Connection not found', 404)
+        allow(p, found.id)
+        logEvent(p, a.name, 'Connection may confirm again · ' + found.label)
         store.save(p)
         return
       }
@@ -844,7 +874,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       )
       const p = store.read(pid)
       dropTasks(p, drop, a)
-      store.save(p)
+      store.save(p, 'full')
     })
     res.json({})
   })

@@ -167,6 +167,10 @@
     },
     {
      "type": "contains",
+     "to": "EX1-3"
+    },
+    {
+     "type": "contains",
      "to": "EX1"
     },
     {
@@ -1472,6 +1476,10 @@
     {
      "type": "contains",
      "to": "UP-2"
+    },
+    {
+     "type": "contains",
+     "to": "I4-3"
     }
    ],
    "context": "Installation and transfer",
@@ -7789,7 +7797,7 @@
    "id": "I2",
    "kind": "rule",
    "title": "Transfer and restore a project",
-   "text": "| Operation | Contents and guarantees |\n| --- | --- |\n| Export for reading | One version with its vocabulary, processes, examples, decisions and sources |\n| Transfer a project | The format version, contents, integrity digest, IDs, revisions, links, branches, questions, decisions, releases, reported tasks and statements with their origin |\n| Bring in an outside document | A draft branch that names the source. Unknown values and contradictions become questions |\n| Restore an installation after a failure | A consistent protected copy of system data, history and files. Recovery keys are kept separately |\n\nA transfer never contains secrets, member permissions, sessions, connections or active rights. Names of earlier authors become stable references. Only the owner can export the full project. The report lists what was left out. A question that several versions share stays one question, and equal text alone never joins two.\n\nBefore an import the platform checks the version, integrity, ID conflicts, required materials and links. An error leaves everything as it was. A transferred history always opens as a new project. If the same person repeats the same transfer, the earlier copy opens.\n\nImported history shows its origin and carries no local rights. The owner checks the imported snapshot and approves it in person as the first local base. Until then no executor can report on it. This is the only case in which an empty difference can be released. Roles, connections and the version address are set up again. Restoring the same installation creates no releases.",
+   "text": "| Operation | Contents and guarantees |\n| --- | --- |\n| Export for reading | One version with its vocabulary, processes, examples, decisions and sources |\n| Transfer a project | The format version, contents, integrity digest, IDs, revisions, links, branches, questions, decisions and releases with their origin. No reported tasks, events and statements, because connections stay behind |\n| Bring in an outside document | A draft branch that names the source. Unknown values and contradictions become questions |\n| Restore an installation after a failure | A consistent protected copy of system data, history and files. Recovery keys are kept separately |\n\nA transfer never contains secrets, member permissions, sessions, connections or active rights. Names of earlier authors become stable references. Only the owner can export the full project. The report lists what was left out. A question that several versions share stays one question, and equal text alone never joins two.\n\nBefore an import the platform checks the version, integrity, ID conflicts, required materials and links. An error leaves everything as it was. A transferred history always opens as a new project. If the same person repeats the same transfer, the earlier copy opens.\n\nImported history shows its origin and carries no local rights. The owner checks the imported snapshot and approves it in person as the first local base. Until then no executor can report on it. This is the only case in which an empty difference can be released. Roles, connections and the version address are set up again. Restoring the same installation creates no releases.",
    "links": [],
    "context": "Installation and transfer",
    "source": ""
@@ -7813,7 +7821,7 @@
    "id": "I4",
    "kind": "constraint",
    "title": "Retention and recovery",
-   "text": "| Material | Kept for |\n| --- | --- |\n| Releases, decisions and the evidence for them | The whole life of the project |\n| The activity log, reported tasks, statements and events | The whole life of the project |\n| A project awaiting deletion | Until the deletion date shown to the owner |\n| Backups | As long as the installation operator keeps them |\n\nArchiving a project is reversible and closes its connections. Deletion needs personal confirmation with the project’s name, a warning and an offer to export. While a project awaits deletion its materials are closed. The table says how long it can come back. After that it is erased. Restoring a shared backup never brings an erased project back.\n\nThe installation operator can check when the last backup was made and whether a trial restore succeeded. Without a backup, losing the machine means losing the data. After a restore the platform first checks the snapshots, the deletion journal and current access, and closes old sessions and connections. If the proof of a permission is lost, the permission is gone.",
+   "text": "| Material | Kept for |\n| --- | --- |\n| Releases, decisions and the evidence for them | The whole life of the project |\n| The activity log, reported tasks, statements and events | The whole life of the project |\n| A project awaiting deletion | Until the deletion date shown to the owner |\n| Backups | As long as the installation operator keeps them |\n\nArchiving a project is reversible and closes its connections. Deletion needs personal confirmation with the project’s name, a warning and an offer to export. While a project awaits deletion its materials are closed. The table says how long it can come back. After that it is erased. Restoring a shared backup never brings an erased project back.\n\nThe installation operator can check when the last backup was made and whether a trial restore succeeded. Without a backup, losing the machine means losing the data. After a restore the platform first checks the snapshots, the deletion journal and current access, and closes old sessions and connections. If the proof of a permission is lost, the permission is gone.\n\nA copy does not know which connection was closed as compromised after it was made, or who worked on what. BAAG takes both from the current source as far as it can read it. Until the owner allows a connection again, it confirms nothing, and what it said before the restore only stays readable. The owner allows only a connection that they trust and that did no work which the copy may have lost.",
    "links": [],
    "context": "Installation and transfer",
    "source": "",
@@ -10169,6 +10177,10 @@
     {
      "type": "contains",
      "to": "BK1-7"
+    },
+    {
+     "type": "contains",
+     "to": "BK1-8"
     }
    ],
    "context": "Progress",
@@ -12194,7 +12206,7 @@
    "id": "O33",
    "kind": "object",
    "title": "Statement about the product",
-   "text": "**Fields.** Item and the version of the description that was compared, result, version of the product, note, places in the product, who said it and when.\n\n**States.** Matches, works differently or no longer in the product. Withdrawn when it turns out to be wrong. A new statement of the same connection about the same description replaces its earlier one.\n\n**Stored with** the project, outside of its releases.",
+   "text": "**Fields.** Item and the version of the description that was compared, result, version of the product, note, places in the product, who said it and when.\n\n**States.** Matches, works differently or no longer in the product. Withdrawn when it turns out to be wrong. A new statement of the same connection about the same description replaces its earlier one. A comparison with a draft leaves one with a release alone.\n\n**Stored with** the project, outside of its releases.",
    "links": [],
    "context": "Result and running version",
    "source": ""
@@ -13250,7 +13262,7 @@
    "id": "S74",
    "kind": "step",
    "title": "Read the release and what is still to be done",
-   "text": "Read the events since the last visit, then the backlog of the current release. Obligations whose description changed come with the earlier text.",
+   "text": "Read the events since the last visit, then the backlog of the current release. A task whose description changed is marked, and the earlier text is read from the release that the task names.",
    "links": [
     {
      "type": "reads",
@@ -13492,7 +13504,7 @@
    "id": "BK1",
    "kind": "rule",
    "title": "What is still to be done",
-   "text": "BAAG goes through the [obligations](#item=T25) of the current release and derives the state of each one from two kinds of reports: tasks and [statements about the product](#item=PC1). The table shows every case. Only Confirmed takes an obligation off the backlog.\n\nA task or a statement counts only for the text it was made for. If a release changes the text, the obligation is open again. Planned items are listed separately. A later difference cancels the matches before it. If several connections found a match since then, one that never worked on the item is enough. If several tasks cover one obligation, one open task keeps it open, and a dropped task does not count.\n\nA match is about one version of the product. If the work on an obligation is reported done for another version later, the match no longer counts, and the obligation is reported done until somebody compares the new version. This also holds if the answer about the earlier version arrives late. A difference stays until somebody finds a match.\n\nWhoever reported work on an item stays its author, also if the task was dropped or no longer names the item. A statement without a connection is shown and confirms nothing. What was compared with a draft counts, and a connection for work sees it, only after the owner has approved exactly that text.\n\nThe backlog does not start with a release. What was confirmed before and did not change stays confirmed.\n\nBAAG tells connections apart, not the programs behind them. An owner who gives one program two connections gets no independent check.",
+   "text": "BAAG goes through the [obligations](#item=T25) of the current release and derives the state of each one from two kinds of reports: tasks and [statements about the product](#item=PC1). The table shows every case. Only Confirmed takes an obligation off the backlog.\n\nA task or a statement counts only for the text it was made for. If a release changes the text, the obligation is open again. Planned items are listed separately. A later difference cancels the matches before it. If several connections found a match since then, one that never reported a task about the item is enough. If several tasks cover one obligation, one open task keeps it open, and a dropped task does not count.\n\nA match is about one version of the product. If the work on an obligation is reported done for another version later, the match no longer counts, and the obligation is reported done until somebody compares the new version. This also holds if the answer about the earlier version arrives late. A difference stays until somebody finds a match.\n\nBAAG keeps a separate record of which connection ever reported a task about which item, planned ones included. This record only grows. A dropped task, a new text, a release without the item, its return, a statement that it is gone and a restore take nobody out of it. So a check can be refused as independent once too often, but nobody confirms their own work. Reporting the same version done again changes no check. A statement without a connection is shown and confirms nothing. What was compared with a draft counts, and a connection for work sees it, only after the owner has approved exactly that text.\n\nThe backlog does not start with a release. What was confirmed before and did not change stays confirmed.\n\nBAAG tells connections apart, not the programs behind them. An owner who gives one program two connections gets no independent check.",
    "links": [
     {
      "type": "uses",
@@ -13753,7 +13765,7 @@
    "id": "BK2",
    "kind": "rule",
    "title": "Take behaviour out of the product",
-   "text": "An item that was reported done or confirmed and then left the release, or became [planned](#item=PL1), stays on the backlog as To be removed. A task can cover it like any other obligation. It leaves the backlog when a statement says that the product no longer does it.\n\nAn item that nobody reported or confirmed leaves without a trace in the backlog.",
+   "text": "An item that was reported done or confirmed and then left the release, or became [planned](#item=PL1), stays on the backlog as To be removed. A task can cover it like any other obligation. It leaves the backlog when a statement says that the product no longer does it, and does not come back when the task about the removal is reported done.\n\nAn item that nobody reported or confirmed leaves without a trace in the backlog.",
    "links": [
     {
      "type": "uses",
@@ -13801,7 +13813,7 @@
    "id": "TK1",
    "kind": "rule",
    "title": "Take over reported tasks",
-   "text": "The executor sends its tasks with its own numbers. A later report about the same number replaces the earlier state, and the history keeps both. Each task names at least one obligation of the release. A task that is reported done names the exact version of the product, such as the full commit. The connection that created a task is the only one that can report about it, and the owner can drop the tasks of a connection that no longer works.\n\nBAAG does not create, order, assign or repeat tasks. It has no priorities, deadlines, people or comments for them. The link leads to the place where the executor keeps all this.\n\nA waiting task gives its reason. For a task in work the table says when the owner sees that there is no news. Silence never changes the state of a task.",
+   "text": "The executor sends its tasks with its own numbers. A later report about the same number replaces the earlier state. The history keeps both, up to the [limit of a connection](#item=EX1). Then the states between leave first, and every version that was reported done stays. Each task names at least one obligation of the release. A task that is reported done names the exact version of the product, such as the full commit. The connection that created a task is the only one that can report about it, and the owner can drop the tasks of a connection that no longer works.\n\nBAAG does not create, order, assign or repeat tasks. It has no priorities, deadlines, people or comments for them. The link leads to the place where the executor keeps all this.\n\nA waiting task gives its reason. For a task in work the table says when the owner sees that there is no news. Silence never changes the state of a task.",
    "links": [
     {
      "type": "uses",
@@ -14022,7 +14034,7 @@
    "id": "TK2-2",
    "kind": "example",
    "title": "The rule changed during the work",
-   "text": "**When** a new release changes the refund rule while its task is open, **then** the task needs another look, with the old and the new text.",
+   "text": "**When** a new release changes the refund rule while its task is open, **then** the task needs another look. It names its release, so the executor can read the old text next to the new one.",
    "links": [
     {
      "type": "tests",
@@ -14088,7 +14100,7 @@
    "id": "EV1",
    "kind": "rule",
    "title": "Tell an executor what happened",
-   "text": "BAAG numbers the events of a project. The numbers only grow, with gaps, also after a [recovery from an older copy](#item=I4). A connection for work asks for everything after the last number it has seen, and gets the events in order. BAAG does not call other systems and does not remember who has read what.\n\n| Event | What it names |\n| --- | --- |\n| A release was approved | The release and the number of changed items |\n| A question from work was answered | The question and the answer |\n| A question from work was closed by a release | The question and the release |\n| A task was reported done | The task, its release, its items, its version and the connection that reported it |\n| The product was found to work differently | The items and the version of the product |\n\nAn event is news, not permission. Whether an approved release starts work is a setting of the executor. A small program can ask once a minute and wake an agent only when something is new. The report of a done task is what tells a tester with another connection to begin. The same report twice is one event. A new version or one more item is a new one. A comparison with a draft is no event.",
+   "text": "BAAG numbers the events of a project. The numbers only grow, with gaps, also after a [recovery from an older copy](#item=I4). A connection for work asks for everything after the last number it has seen, and gets the events in order. BAAG does not call other systems and does not remember who has read what.\n\n| Event | What it names |\n| --- | --- |\n| A release was approved | The release and the number of changed items |\n| A question from work was answered | The question and the answer |\n| A question from work was closed by a release | The question and the release |\n| A task was reported done | The task, its release, its items, its version and the connection that reported it |\n| The product was found to work differently | The items and the version of the product |\n\nAn event is news, not permission. Whether an approved release starts work is a setting of the executor. A small program can ask once a minute and wake an agent only when something is new. The report of a done task is what tells a tester with another connection to begin. The same report twice is one event, and so is the same difference. A new version or one more item is a new one. A comparison with a draft is no event.",
    "links": [
     {
      "type": "uses",
@@ -14145,7 +14157,7 @@
    "id": "EX1",
    "kind": "rule",
    "title": "What a connection may do",
-   "text": "Each connection has one kind. Someone who both writes the specification and does the work uses two connections, so the owner can tell the two apart.\n\n| Action | Read | Prepare | Work |\n| --- | --- | --- | --- |\n| Read releases and the backlog | Yes | Yes | Yes |\n| Read branches and candidates | Yes | Yes | No |\n| Change a branch, build a candidate | No | Yes | No |\n| Report tasks | No | No | Yes |\n| Ask a question about an item | No | Yes | Yes |\n| State what the product does | No | Yes | Yes |\n| Approve a release or answer for the owner | No | No | No |\n\nA connection for work also sees nothing that was compared with a draft, and it states what the product does for the current release only.\n\nAn owner or an editor can create a connection for work. It ends with the rights of its person. A new key of the same person with the same kind and name continues the same connection. A connection made before this rule keeps what it could do.",
+   "text": "Each connection has one kind. Someone who both writes the specification and does the work uses two connections, so the owner can tell the two apart.\n\n| Action | Read | Prepare | Work |\n| --- | --- | --- | --- |\n| Read releases and the backlog | Yes | Yes | Yes |\n| Read branches and candidates | Yes | Yes | No |\n| Change a branch, build a candidate | No | Yes | No |\n| Report tasks | No | No | Yes |\n| Ask a question about an item | No | Yes | Yes |\n| State what the product does | No | Yes | Yes |\n| Approve a release or answer for the owner | No | No | No |\n\nA connection for work also sees nothing that was compared with a draft, and it states what the product does for the current release only.\n\nAn owner or an editor can create a connection for work. It ends with the rights of its person. A new key of the same person with the same kind and name continues the same connection. A connection made before this rule keeps what it could do.\n\nNo connection can stop the others or fill the project. A key can make 600 requests a minute, one at a time, and 60 of them can be reports. One report names up to 5,000 items, one connection leaves up to 200,000 item mentions and 16 MiB of reports, and up to 100 of its questions wait for an answer. Its log keeps the last 1,000 lines, and the oldest news about finished work and differences leaves after 50,000 item mentions. Over a limit BAAG refuses and says which one. The owner can always close a connection, also in a full project.",
    "links": [
     {
      "type": "ref",
@@ -14199,7 +14211,7 @@
    "id": "EX1-2",
    "kind": "example",
    "title": "An author reports a task",
-   "text": "**When** the agent that prepares the specification reports a task, **then** the report is refused and the answer names the right kind of connection.",
+   "text": "**When** the agent that prepares the specification reports a task, **then** the report is refused. Only a connection for work is offered this action.",
    "links": [
     {
      "type": "tests",
@@ -14400,6 +14412,105 @@
     },
     "expected": "Reported done"
    }
+  },
+  {
+   "id": "BK1-8",
+   "kind": "example",
+   "title": "A dropped plan still counts",
+   "text": "The developer planned a task about the refund rule, dropped it and later wrote the code without a word. Now the developer says that the product matches.",
+   "links": [
+    {
+     "type": "tests",
+     "to": "BK1"
+    }
+   ],
+   "context": "Progress",
+   "source": "",
+   "choices": [
+    {
+     "label": "Open the backlog",
+     "outcome": "The rule is checked only by its author.",
+     "source": "BK1"
+    },
+    {
+     "label": "Let the tester compare the product too",
+     "outcome": "The rule is confirmed.",
+     "source": "BK1"
+    }
+   ]
+  },
+  {
+   "id": "EX1-3",
+   "kind": "example",
+   "title": "A key is used to flood the project",
+   "text": "A stolen key for work sends reports without a pause until the project has no room left.",
+   "links": [
+    {
+     "type": "tests",
+     "to": "EX1"
+    },
+    {
+     "type": "tests",
+     "to": "A5"
+    },
+    {
+     "type": "tests",
+     "to": "S56"
+    }
+   ],
+   "context": "Membership and authority",
+   "source": "",
+   "choices": [
+    {
+     "label": "Open the project as somebody else",
+     "outcome": "It works as before. The key is refused until the next minute.",
+     "source": "EX1"
+    },
+    {
+     "label": "Close the connection",
+     "outcome": "It closes at once, also without room in the project.",
+     "source": "EX1"
+    }
+   ]
+  },
+  {
+   "id": "I4-3",
+   "kind": "example",
+   "title": "A stolen key and an older copy",
+   "text": "The connection of a tester was closed as compromised on Tuesday. On Wednesday the studio is restored from the copy of Monday.",
+   "links": [
+    {
+     "type": "tests",
+     "to": "I4"
+    },
+    {
+     "type": "tests",
+     "to": "A5"
+    },
+    {
+     "type": "tests",
+     "to": "S49"
+    }
+   ],
+   "context": "Installation and transfer",
+   "source": "",
+   "choices": [
+    {
+     "label": "Open the backlog",
+     "outcome": "What the tester confirmed on Monday is shown and does not count.",
+     "source": "I4"
+    },
+    {
+     "label": "Create a key with the same name and compare the product",
+     "outcome": "The statement is shown and does not count yet.",
+     "source": "I4"
+    },
+    {
+     "label": "Allow the connection and compare the product again",
+     "outcome": "The statement confirms, because nothing in the record says that this connection did the work.",
+     "source": "I4"
+    }
+   ]
   }
  ],
  "presentation": {

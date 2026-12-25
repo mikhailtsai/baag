@@ -45,6 +45,7 @@ const messages: [en: string, ru: string][] = [
   ['The owner cannot be removed', 'Нельзя удалить владельца'],
   ['Insufficient permissions', 'Недостаточно прав'],
   ['Connection not found', 'Подключение не найдено'],
+  ['Connection may confirm again', 'Подключению снова разрешено подтверждать'],
   ['Invitation created', 'Создано приглашение'],
   ['Member access updated', 'Изменён доступ участника'],
   ['MCP token created', 'Создан токен MCP'],
