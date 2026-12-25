@@ -36,6 +36,7 @@
       },
       "developer": "claude",
       "tester": "codex",
+      "test": { "command": ["npm", "test"], "minutes": 20 },
       "parallel": 2,
       "attempts": 3
     }

@@ -4,20 +4,40 @@ This link lets agents on your own computer do the work that Baag describes. Baag
 
 ```text
 Baag ── events ──▶ link ── message ──▶ Team lead (a Pi Roam session)
-  ▲                                        │ starts a task
-  │ tasks, questions                       ▼
-  ├──────────────────────────────── Developer (Claude Code or another program)
-  │ what the product does
-  └──────────────────────────────── Tester (another program, another connection)
+  ▲                 ▲                      │ starts a task
+  │                 │                      ▼
+  │                 │                  Developer (Claude Code or another program)
+  │                 │                      │ work in a branch of its own
+  │                 │                      ▼
+  │                 │                  link: puts the product as it is now and the work
+  │                 │ findings              together and runs the tests, without a model
+  │                 │                      ▼
+  │                 └───────────────── Tester (another program, a fresh context)
+  │                                        │ accepted
+  │ what the product does                  ▼
+  └─────────────────────────────────── merge of exactly the commit that was checked
 ```
 
-| Role      | Who it is                                                                                               | What it does                                                                                                       |
-| --------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Team lead | A session in Pi Roam with the model you choose there                                                    | Splits a release, starts tasks, reviews and merges, reports, asks about the specification                          |
-| Developer | Any command. The example uses [Claude Code](https://code.claude.com/docs/en/headless) with your sign-in | Does one task in a full copy of the repository. The link puts the result into a branch of its own                  |
-| Tester    | Any other command. The example uses [Codex](https://developers.openai.com/codex/noninteractive)         | Checks every task that was reported done, in a copy of exactly that commit and against the release it was done for |
+| Role      | Who it is                                                                                               | What it does                                                                                                                                     |
+| --------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Team lead | A session in Pi Roam with the model you choose there                                                    | Splits a release, starts tasks, has accepted work merged, reports, asks about the specification                                                  |
+| Developer | Any command. The example uses [Claude Code](https://code.claude.com/docs/en/headless) with your sign-in | Does one task in a full copy of the repository. The link puts the result into a branch of its own                                                |
+| Tester    | Any other command. The example uses [Codex](https://developers.openai.com/codex/noninteractive)         | Checks the work before it is merged: every item of the specification, and whether the change does harm that no item mentions. It repairs nothing |
 
 An executor gets the task on its standard input and answers on its standard output. It keeps its own system prompt and reads the rules of your repository. It gets the approved text of the items, the notes of the team lead and [a short role](roles). The link gives it no key of Baag, neither in the task nor in its environment.
+
+## From a task to the product
+
+1. The developer ends. The link puts its work together with the product as it is now, in a commit that no branch has yet. If they contradict each other, the task goes back with the names of the files and the earlier commit. That is no attempt, but it has the same limit of its own.
+2. The link runs your `test` command in a fresh copy of this commit, without a model. If it fails, the task goes back with the end of the output, and no tester is started. If it changes a file under Git, the team lead is told that nothing was checked. A program that it leaves running holds the check up until it has ended.
+3. The tester gets the same copy with the approved text, the change, the title and the notes of the team lead, but not what the developer says. Harm counts only with steps that show it. Smaller remarks hold nothing up.
+4. If something differs or does harm, the task goes back. `start` gives the findings to the developer. If the tester cannot decide, nothing is merged until the reason is removed or you agree.
+5. If all is well, `merge` moves the branch that is open in your folder to exactly this commit. If the product or the release has changed meanwhile, it merges nothing and steps 1 to 3 come again, at most `attempts` times by themselves. For up to 30 minutes no other check begins, so that the accepted work can be merged first.
+6. The team lead reports the task as done with this commit, and the link sends the answer of the tester to Baag. Baag hears nothing about work that is not in the product.
+
+Work that reaches the product another way and is reported as done is checked after that, in a copy of exactly that commit. The team lead has a shell, so nothing but its role keeps it from merging with Git itself.
+
+`node bin.ts <project> history` counts attempts, checks, returns and minutes for every task. The team lead adds with `note` which returns were wrong and which harm was found only after the merge. After about twenty tasks this shows whether one tester is enough.
 
 ## Set up
 
@@ -37,13 +57,14 @@ A token lasts 30 days. Create a new one with the same name and replace it in the
 
 ## Settings
 
-| Field                 | Meaning                                                                                                                                                                                                                                                                        |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `executors`           | Named commands with `minutes`, the longest time for one task                                                                                                                                                                                                                   |
-| `developer`, `tester` | Which executor has the role. The team lead can name another one for a single task. Without `tester` nothing is checked automatically                                                                                                                                           |
-| `parallel`            | Executors at the same time, by default 2                                                                                                                                                                                                                                       |
-| `attempts`            | Starts of one task or check before a person has to look, by default 3                                                                                                                                                                                                          |
-| `lead.model`          | A model for the team lead: `provider`, `model` and `thinking`. `provider` is the ID of your sign-in in Pi Roam, not a name such as `openai`. It is easier to leave this out and choose **Set default model…** in the commands of Pi Roam. Without it Pi Roam's default applies |
+| Field                 | Meaning                                                                                                                                                                                                                                                                                                                                    |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `executors`           | Named commands with `minutes`, the longest time for one task                                                                                                                                                                                                                                                                               |
+| `developer`, `tester` | Which executor has the role. The team lead can name another one for a single task. Without `tester` nothing is checked automatically, and the team lead reviews and merges itself                                                                                                                                                          |
+| `test`                | The `command` that tests your repository, with `minutes`. It runs in a fresh copy, so it also has to install what it needs, for example `["sh", "-c", "npm ci && npm test"]`. It runs with your rights and without a sandbox, and the code that it tests was written by the developer. Without `test` the tester is asked to run the tests |
+| `parallel`            | Executors at the same time, by default 2                                                                                                                                                                                                                                                                                                   |
+| `attempts`            | Starts of one task or check before a person has to look, by default 3                                                                                                                                                                                                                                                                      |
+| `lead.model`          | A model for the team lead: `provider`, `model` and `thinking`. `provider` is the ID of your sign-in in Pi Roam, not a name such as `openai`. It is easier to leave this out and choose **Set default model…** in the commands of Pi Roam. Without it Pi Roam's default applies                                                             |
 
 An executor must not get your personal connections, because Baag can be one of them, and a tester would then speak there as you. So the link refuses a command of Claude Code without `--strict-mcp-config` and one of Codex without `--ignore-user-config --disable apps --disable plugins`, before any `--`. It also looks behind `env`, `npx`, `timeout`, `nice`, `sh -c` and other programs that only start another one. A project with such a command stands still, and the others go on. With these words Codex does not read your `config.toml` either: name a model with `--model` and `--effort` if you do not want its default. A connection that the work needs, such as a browser, goes into the command itself, for Claude Code with `--mcp-config`. A script of your own that starts one of them is not looked at, so there you have to take care of this yourself.
 
