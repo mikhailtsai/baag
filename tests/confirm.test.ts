@@ -50,7 +50,7 @@ const item = (id: string, text: string, later: boolean) => ({
 
 // The table itself, as the owner reads it.
 type Values = Record<string, string>
-const { items: spec } = JSON.parse(readFileSync('spec/proposals/r10.json', 'utf8'))
+const { items: spec } = JSON.parse(readFileSync('spec/proposals/r11.json', 'utf8'))
 const { facts, rows } = spec.find((n: { id: string }) => n.id === 'BK1').conditions as {
   facts: { id: string; values: string[] }[]
   rows: { when: Record<string, string[]>; result: string }[]

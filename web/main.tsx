@@ -51,6 +51,8 @@ import {
   apply,
   blockers,
   issuesOf,
+  semanticPlan,
+  fresh,
   waiting,
   releaseGraph,
   head,
@@ -63,7 +65,7 @@ import { studio, studioName } from '../src/studio.ts'
 import { workspace as fetchWorkspace, api, when, words, type Workspace, type Me } from './api.ts'
 import { Brand, Dialog, Tag, Empty, Row, Rows, roles, Message } from './ui.tsx'
 import { Inspection } from './inspection.tsx'
-import { inspectionStatus, inspectionPlan } from '../src/inspection.ts'
+import { inspectionStatus } from '../src/inspection.ts'
 import { Changes, Report, ReleaseDialog } from './review.tsx'
 import { Missing, useMissing } from './missing.tsx'
 import { Details, Planned } from './table.tsx'
@@ -265,7 +267,14 @@ function App() {
   const evidence = candidate ?? revision
   const attention = useMemo(() => {
     if (!evidence || (!evidence.rounds?.length && !p.strict)) return 0
-    const s = inspectionStatus(inspectionPlan(before, graph), evidence)
+    const s = inspectionStatus(
+      semanticPlan(
+        p,
+        evidence,
+        candidate ? fresh(candidate) : branch?.state === 'open' && revision === last,
+      ),
+      evidence,
+    )
     return (
       s.conflicts + s.warnings + s.uncertain || (p.strict && s.needsReview && !candidate?.signoff ? 1 : 0)
     )

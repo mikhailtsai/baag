@@ -1,8 +1,8 @@
 import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import type { Probe, Verdict } from '../src/inspection.ts'
-import { uid } from '../src/graph.ts'
+import { earlierRubric, type Probe, type Verdict } from '../src/inspection.ts'
+import { uid, type Item } from '../src/graph.ts'
 import { studio } from '../src/studio.ts'
 import { hash, Store } from '../src/store.ts'
 import {
@@ -14,6 +14,7 @@ import {
   ready,
   publish,
   preparation,
+  semanticPlan,
   type Project,
 } from '../src/workflow.ts'
 import { routing } from '../src/providers.ts'
@@ -76,7 +77,12 @@ test('review uses typed boundaries and only discloses scoped pairs, rejects bad 
   refund.notes = [{ title: 'Internal', source: 'private', text: 'private attachment' }]
   const plan = inspectionPlan(before, after)
   assert.equal(plan.changed, 1)
-  assert.ok(plan.checks.some((c) => c.kind === 'sample' && c.b?.includes('120 min (= 2 h 0 min)')))
+  // The table goes along once, whole, and in the language of the project.
+  const tables = plan.checks.filter((c) => c.kind === 'table')
+  assert.equal(tables.length, 1)
+  assert.match(tables[0].a, /three hours/)
+  assert.match(tables[0].b!, /^< 120 min \(= 2 h 0 min\) → .+\n≥ 120 min \(= 2 h 0 min\) → /)
+  assert.match(inspectionPlan(before, after, { language: 'ru' }).checks[0].b!, /\(= 2 ч 0 мин\)/)
   const s = inspectionStatus(plan, {})
   const packet = batch(plan, s.next)
   assert.doesNotMatch(JSON.stringify(packet), /private attachment/)
@@ -84,8 +90,7 @@ test('review uses typed boundaries and only discloses scoped pairs, rejects bad 
   const first = r.answers.q0
   assert.equal(decode(r, packet).answers[0].verdict, 'conflict')
   assert.throws(() => decode({ ...r, answers: {} }, packet))
-  first.probabilities.conflict = 0.6
-  first.probabilities.consistent = 0.4
+  first.probabilities = { conflict: 0.6, consistent: 0.4, unrelated: 0, uncertain: 0 }
   first.choice = 'consistent'
   assert.throws(() => decode(r, packet))
   first.choice = 'conflict'
@@ -102,10 +107,11 @@ test('review uses typed boundaries and only discloses scoped pairs, rejects bad 
   assert.ok(status.needsReview && status.uncertain === 1)
   assert.equal(inspectionStatus(plan, { rounds: [{ ...round, rubric: 'obsolete' }] }).checked, 0)
   const big = inspectionStatus(
-    { ...plan, checks: [{ kind: 'agreement', item: 'x', a: 'x'.repeat(24001) }] },
+    { ...plan, checks: [{ kind: 'table', item: 'x', a: 'A', b: 'x'.repeat(24000), size: 24001 }] },
     {},
   )
   assert.equal(big.oversized, 1)
+  assert.equal(big.results[0].oversized, true)
   assert.deepEqual(big.next, [])
   assert.equal(big.needsReview, true)
 })
@@ -311,7 +317,7 @@ test('Gemini Decision receives input and fixed questions, with no TypeSafe crede
       'https://aiplatform.googleapis.com/v1/projects/example/locations/global/decisions',
     )
     const data = JSON.parse(String(opts.body))
-    assert.ok(JSON.parse(data.input).q0.rule)
+    assert.ok(JSON.parse(data.input).q0.table)
     assert.equal(typeof data.questions.q0.instructions, 'string')
     assert.equal(data.state, undefined)
     assert.equal(new Headers(opts.headers).get('authorization'), 'Bearer google-fixture')
@@ -341,7 +347,7 @@ test('a clean pass unblocks strict review, while new questions take priority ove
   rc.rounds = [{ ...meta, answers }]
   ready(p, rc)
   assert.equal(p.releases.length, 0)
-  const question = { kind: 'agreement' as const, item: 'a', a: 'A', b: 'B' }
+  const question = { kind: 'agreement' as const, item: 'a', a: 'A', b: 'B', size: 2 }
   const long = { ...plan, checks: Array.from({ length: 36 }, () => question) }
   const uncertain = Array.from({ length: 18 }, (_, index) => ({
     index,
@@ -368,41 +374,314 @@ test('a link edit discloses only the newly linked pair and a table edit still ch
   const changed = structuredClone(before)
   changed.find((i) => i.id === 'refund')!.table!.rows[0].result = 'Refund half'
   const table = inspectionPlan(before, changed).checks
-  assert.equal(table.length, 2)
-  assert.ok(table.some((q) => q.kind === 'sample' && q.b?.includes('Refund half')))
+  // A table is a part of its rule, so what uses the rule is compared again.
+  assert.deepEqual(
+    table.map((q) => q.kind),
+    ['table', 'agreement'],
+  )
+  for (const q of table) assert.match(q.a + q.b, /Refund half/)
   const notes = structuredClone(before)
   notes[0].source = 'private reference'
   assert.deepEqual(inspectionPlan(before, notes).checks, [])
 })
 
-test('JEV review replays the held-out cases and keeps unrelated inputs out of each question', () => {
-  const { cases, packetHash, recorded } = JSON.parse(
+test('an earlier recorded reply of JEV still decodes to the expected answers', () => {
+  const { cases, recorded } = JSON.parse(
     readFileSync(new URL('./fixtures/jev-review.json', import.meta.url), 'utf8'),
-  ) as { cases: (Omit<Probe, 'item'> & { expected: Verdict })[]; packetHash: string; recorded: unknown }
-  const checks = cases.map(({ kind, a, b }, i) => ({ kind, a, b, item: 'test' + i }))
-  const plan = { checks, order: checks.map((_, i) => i), screens: [], changed: checks.length }
-  const packet = batch(plan, inspectionStatus(plan, {}).next, 'jev')
-  // A changed question or rubric calls for a new capture, not reuse of old scores.
-  assert.equal(hash(JSON.stringify(packet)), packetHash)
-  const decoded = decode(recorded, packet)
+  ) as { cases: { expected: Verdict }[]; recorded: ReturnType<typeof simulated> }
+  const questions = Object.fromEntries(
+    Object.entries(recorded.answers).map(([key, a]) => [
+      key,
+      { type: 'choice' as const, instructions: '', criteria: a.probabilities as object },
+    ]),
+  )
+  const { answers } = decode(recorded, { state: {}, questions })
   assert.deepEqual(
-    decoded.answers.map((a) => a.verdict),
+    answers.map((a) => a.verdict),
     cases.map((c) => c.expected),
   )
-  assert.equal(decoded.answers.filter((a) => a.reason === 'insufficient_evidence').length, 2)
-  for (const [index, check] of checks.entries()) {
-    const { instructions } = packet.questions['q' + index]
+})
+
+test('every question has its own inputs, and all its possible answers are distinct', () => {
+  const { cases } = JSON.parse(
+    readFileSync(new URL('./fixtures/review-2.json', import.meta.url), 'utf8'),
+  ) as { cases: (Omit<Probe, 'item'> & { expected: Verdict })[] }
+  const checks = cases.map(({ expected, ...c }, i) => ({ ...c, item: 'test' + i }))
+  const plan = {
+    rubric: inspectionRubric,
+    checks,
+    order: checks.map((_, i) => i),
+    screens: [],
+    changed: checks.length,
+  }
+  const indices = checks.map((_, i) => i)
+  const packet = batch(plan, indices, 'jev')
+  for (const [index, { a, b, kind }] of checks.entries()) {
+    const { instructions, criteria } = packet.questions['q' + index]
+    assert.ok(Object.hasOwn(criteria, cases[index].expected), cases[index].a)
     assert.ok(typeof instructions === 'object')
-    for (const value of [check.a, check.b]) {
+    for (const value of [a, b]) {
       if (value) assert.ok(!JSON.stringify(packet.state).includes(value))
       assert.ok(
-        Object.values(instructions.evidence).includes(
-          check.kind === 'visual' && !value ? null : (value ?? ''),
-        ),
+        Object.values(instructions.evidence).includes(kind === 'visual' && !value ? null : (value ?? '')),
       )
     }
     assert.deepEqual(batch(plan, [index], 'jev').questions['q' + index], packet.questions['q' + index])
   }
+  // The four answers that people have to tell apart are among the examples.
+  for (const kind of ['table', 'agreement'])
+    for (const expected of ['conflict', 'consistent', 'unrelated', 'uncertain'])
+      assert.ok(cases.some((c) => c.kind === kind && c.expected === expected))
+})
+
+test('nothing to compare closes a question, and a model that could not decide leaves it open', () => {
+  const plan = {
+    ...inspectionPlan([], studio()),
+    checks: ['A', 'B', 'C'].map((item) => ({
+      kind: 'agreement' as const,
+      item,
+      a: 'A',
+      b: 'B',
+      size: 2,
+    })),
+    order: [0, 1, 2],
+  }
+  const reply = (choice: Verdict, score: number, other: Verdict) => ({
+    type: 'choice',
+    choice,
+    // The provider derives it from the same probability, so it changes nothing.
+    confidence: 0.1,
+    probabilities: {
+      ...{ conflict: 0, consistent: 0, unrelated: 0, uncertain: 0 },
+      [choice]: score,
+      [other]: 1 - score,
+    },
+  })
+  const packet = batch(plan, [0, 1, 2])
+  const decoded = decode(
+    {
+      answers: {
+        q0: reply('unrelated', 0.8, 'conflict'),
+        q1: reply('consistent', 0.95, 'unrelated'),
+        q2: reply('consistent', 0.79, 'unrelated'),
+      },
+    },
+    packet,
+  )
+  assert.deepEqual(
+    decoded.answers.map((a) => a.verdict),
+    ['unrelated', 'consistent', 'uncertain'],
+  )
+  const meta = { model: 'test', provider: 'jev', author: 'A', time: 1, rubric: inspectionRubric }
+  const status = (answers: typeof decoded.answers) =>
+    inspectionStatus(plan, { rounds: [{ ...meta, answers }] })
+  const doubtful = status(decoded.answers)
+  assert.deepEqual([doubtful.needsReview, doubtful.clear, doubtful.undecided], [true, false, 1])
+  // A doubt about a prototype is advice and waits for nobody.
+  const visual = { ...plan, checks: plan.checks.map((c) => ({ ...c, kind: 'visual' as const })) }
+  const advice = inspectionStatus(visual, { rounds: [{ ...meta, answers: decoded.answers }] })
+  assert.deepEqual([advice.uncertain, advice.undecided], [1, 0])
+  // One good answer of three says nothing about the other two.
+  assert.equal(status(decoded.answers.slice(0, 1)).clear, false)
+  assert.equal(inspectionStatus({ ...plan, checks: [], order: [] }, {}).clear, false)
+  const closed = status(decoded.answers.map((a, i) => (i === 2 ? { ...a, verdict: 'unrelated' } : a)))
+  assert.deepEqual([closed.unrelated, closed.uncertain, closed.needsReview], [2, 0, false])
+  assert.equal(closed.clear, true)
+})
+
+test('questions leave out pairs that cannot disagree and changes that nobody sees', () => {
+  const item = (id: string, kind: Item['kind'], links: Item['links'] = []): Item => ({
+    ...{ id, kind, title: 'T ' + id, text: 'About ' + id, links, context: '', source: '' },
+  })
+  const graph = [
+    item('data', 'object'),
+    item('screen', 'screen', [
+      { type: 'shows', to: 'data' },
+      { type: 'shows', to: 'step', label: 'Button' },
+    ]),
+    item('step', 'step'),
+    item('word', 'term'),
+    item('goal', 'goal'),
+  ]
+  const { checks } = inspectionPlan([], graph)
+  assert.deepEqual(
+    checks.map((c) => [c.kind, c.item, c.other ?? '']),
+    [
+      ['agreement', 'step', 'screen'],
+      ['failure', 'step', ''],
+      ['repeat', 'step', ''],
+      ['visual', 'screen', ''],
+      ['visual', 'step', ''],
+    ],
+  )
+  // A label names the linked item, not its ID, and a new title there is no edit here.
+  assert.match(checks[0].b!, /Button → T step$/)
+  const renamed = structuredClone(graph)
+  renamed[2].title = 'Other'
+  assert.ok(
+    !inspectionPlan(graph, renamed).checks.some((c) => c.kind === 'visual' && c.item === 'screen'),
+  )
+})
+
+test('the text before a change names a linked item as it was called then', () => {
+  const item = { context: '', source: '', text: 'T' }
+  const before: Item[] = [
+    {
+      ...{ ...item, id: 'screen', kind: 'screen', title: 'Pay' },
+      links: [{ type: 'shows', to: 'card', label: 'Button' }],
+    },
+    { ...item, id: 'card', kind: 'object', title: 'Old name', links: [] },
+  ]
+  const after = structuredClone(before)
+  after[0].text = 'Another text'
+  after[1].title = 'New name'
+  const change = inspectionPlan(before, after).checks.find((c) => c.kind === 'visual')!
+  assert.match(change.a, /Button → Old name/)
+  assert.match(change.b!, /Button → New name/)
+})
+
+test('changes that raise no question hold no candidate in a strict project', () => {
+  const graph = JSON.parse(
+    readFileSync(new URL('../spec/proposals/r11.json', import.meta.url), 'utf8'),
+  ).items
+  for (const kind of ['goal', 'actor', 'process', 'object', 'example']) {
+    const p = initialize('Demo', structuredClone(graph), owner)
+    publish(p, build(p), owner, uid(), 1)
+    apply(p, { op: 'strict', previous: false, enabled: true }, owner)
+    apply(p, { op: 'branch', name: 'B', base: 1 }, owner)
+    const b = p.branches.at(-1)!
+    // An item of this kind whose text no question is about.
+    const quiet = graph.find((i: Item) => {
+      const next = graph.map((n: Item) => (n === i ? { ...n, text: n.text + ' Clarified.' } : n))
+      return i.kind === kind && !inspectionPlan(graph, next).checks.length
+    })
+    assert.ok(quiet, kind)
+    const items = [{ ...quiet, text: quiet.text + ' Clarified.' }]
+    apply(p, { op: 'save', branch: ref(b), items, remove: [], note: 'Words' }, owner)
+    apply(p, { op: 'build', base: 1, name: 'Next', branches: [ref(b)] }, owner)
+    const c = p.candidates.at(-1)!
+    // Answers to earlier questions do not ask for a repeat of nothing either.
+    c.rounds = [{ model: 'm', provider: 'jev', author: 'A', time: 1, rubric: earlierRubric, answers: [] }]
+    const status = inspectionStatus(semanticPlan(p, c, true), c)
+    assert.deepEqual([status.total, status.outdated, status.needsReview], [0, 0, false])
+    assert.equal(blocked(p, c), false)
+    ready(p, c)
+  }
+})
+
+// A choice of the way to pay, where the last row decides for everything else.
+const paid = (values: string[], refunded = values.slice(0, 1)): Item[] => {
+  const item = { context: '', source: '' }
+  const rows: NonNullable<Item['conditions']>['rows'] = [
+    { id: 'yes', when: { pay: refunded }, result: 'Refund' },
+    { id: 'no', when: {}, result: 'No refund' },
+  ]
+  const facts = [{ id: 'pay', name: 'Payment', values }]
+  return [
+    {
+      ...{ ...item, id: 'fee', kind: 'rule', title: 'Late fee', links: [] },
+      text: 'Card payments get the fee back. Cash payments do not.',
+      conditions: { first: true, facts, rows },
+    },
+  ]
+}
+const tables = (before: Item[], after: Item[], language: 'en' | 'ru' = 'en') =>
+  inspectionPlan(before, after, { language }).checks.filter((c) => c.kind === 'table')
+
+test('every change of a table asks about its rule, and the model sees each possible value', () => {
+  // The last row now decides a case that the words of the rule do not name.
+  const more = tables(paid(['card', 'cash']), paid(['card', 'cash', 'voucher']))
+  assert.equal(more.length, 1)
+  assert.match(more[0].b!, /^Possible values of Payment: card \/ cash \/ voucher$/m)
+  // One value with the sign that stands between values is not two values.
+  const two = paid(['card', 'cash', 'card / cash'], ['card', 'cash'])
+  const one = paid(['card', 'cash', 'card / cash'], ['card / cash'])
+  const slash = tables(two, one)
+  assert.equal(slash.length, 1)
+  assert.match(slash[0].b!, /^Payment: "card \/ cash" → Refund$/m)
+  assert.match(tables([], two)[0].b!, /^Payment: card \/ cash → Refund$/m)
+  // A value that is called like a missing condition is not one.
+  const any = paid(['card', 'any'], ['any'])
+  assert.match(tables([], any)[0].b!, /^Payment: "any" → Refund\nPayment: any → No refund$/m)
+  // Which questions there are does not depend on the language of the project.
+  assert.equal(tables(two, one, 'ru').length, 1)
+  assert.match(tables([], two, 'ru')[0].b!, /^Возможные значения: Payment: card/)
+  assert.equal(tables(two, structuredClone(two)).length, 0)
+})
+
+test('a new value in a table holds a candidate of a strict project', () => {
+  const example = (id: string, pay: string, expected: string): Item => ({
+    ...{ id, kind: 'example', title: 'Pays by ' + pay, text: pay, context: '', source: '' },
+    links: [{ type: 'tests', to: 'fee' }],
+    facts: { rule: 'fee', values: { pay }, expected },
+  })
+  const examples = [example('x1', 'card', 'Refund'), example('x2', 'cash', 'No refund')]
+  const p = initialize('Demo', [...studio(), ...paid(['card', 'cash']), ...examples], owner)
+  const first = build(p)
+  assert.deepEqual(first.issues, [])
+  publish(p, first, owner, uid(), 1)
+  apply(p, { op: 'strict', previous: false, enabled: true }, owner)
+  apply(p, { op: 'branch', name: 'B', base: 1 }, owner)
+  const b = p.branches.at(-1)!
+  const items = paid(['card', 'cash', 'voucher'], ['card'])
+  apply(p, { op: 'save', branch: ref(b), items, remove: [], note: 'Voucher' }, owner)
+  apply(p, { op: 'build', base: 1, name: 'Next', branches: [ref(b)] }, owner)
+  const c = p.candidates.at(-1)!
+  assert.deepEqual(c.issues, [])
+  assert.equal(blocked(p, c), true)
+  assert.throws(() => publish(p, c, owner, uid(), 2), /semantic checks/)
+})
+
+test('a long table that many steps share is put together only when somebody reads it', () => {
+  const item = { context: '', source: '', text: 'T' }
+  const names = Array.from({ length: 20 }, (_, i) => ('value ' + i).padEnd(160, ' x'))
+  const facts = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, name: id, values: names }))
+  const when = Object.fromEntries(facts.map((f) => [f.id, names]))
+  const rows = Array.from({ length: 50 }, (_, i) => ({ id: 'r' + i, when, result: 'x' }))
+  const rule: Item = {
+    ...{ ...item, id: 'rule', kind: 'rule', title: 'Rule', links: [] },
+    conditions: { facts, rows },
+  }
+  const steps = Array.from({ length: 3000 }, (_, i): Item => {
+    return { ...item, id: 's' + i, kind: 'step', title: 'S', links: [{ type: 'applies', to: 'rule' }] }
+  })
+  const used = process.memoryUsage().heapUsed
+  const plan = inspectionPlan([], [rule, ...steps])
+  const status = inspectionStatus(plan, {})
+  // One such table takes 0.8 MB, and 9,001 questions carry it.
+  assert.ok(process.memoryUsage().heapUsed - used < 200 * 2 ** 20)
+  assert.equal(status.oversized, 9001)
+  assert.equal(status.next.length, 18)
+  const shared = plan.checks.find((c) => c.kind === 'failure')!
+  assert.equal(shared.size, shared.a.length + shared.b!.length)
+  assert.match(shared.b!, /value 19/)
+})
+
+test('answers to earlier questions stay with a closed candidate and do not count for an open one', () => {
+  const p = initialize('Demo', studio(), owner)
+  apply(p, { op: 'strict', previous: false, enabled: true }, owner)
+  const rc = build(p)
+  const earlier = inspectionPlan([], rc.graph, { rubric: earlierRubric })
+  assert.ok(earlier.checks.some((c) => c.kind === 'sample' && c.b?.includes('the actual result is')))
+  const answers = earlier.checks.map(({ kind }, index) => ({
+    ...{ index, score: 1 },
+    verdict: (kind === 'visual'
+      ? 'skip'
+      : ['failure', 'repeat'].includes(kind)
+        ? 'covered'
+        : 'consistent') as Verdict,
+  }))
+  rc.rounds = [{ model: 'test', provider: 'jev', author: 'A', time: 1, rubric: earlierRubric, answers }]
+  const status = (active: boolean) => inspectionStatus(semanticPlan(p, rc, active), rc)
+  const open = status(true)
+  assert.deepEqual([open.checked, open.outdated, open.needsReview], [0, 1, true])
+  assert.equal(blocked(p, rc), true)
+  assert.throws(() => ready(p, rc), /semantic checks/)
+  // The same record of a version that was released before the upgrade.
+  rc.published = 1
+  const closed = status(false)
+  assert.deepEqual([closed.checked, closed.outdated], [earlier.checks.length, 0])
+  assert.equal(blocked(p, rc), false)
 })
 
 test('only a close vote can be rephrased, once per model and revision, with renewed consent', async (t) => {
@@ -414,9 +693,9 @@ test('only a close vote can be rephrased, once per model and revision, with rene
     const r = simulated(q)
     if (r.answers.q0) {
       r.answers.q0.choice = 'uncertain'
-      r.answers.q0.probabilities = { consistent: 0, conflict: 0, uncertain: 1 }
+      r.answers.q0.probabilities = { consistent: 0, conflict: 0, unrelated: 0, uncertain: 1 }
     }
-    r.answers.q1.probabilities = { consistent: 0.45, conflict: 0.55, uncertain: 0 }
+    r.answers.q1.probabilities = { consistent: 0.45, conflict: 0.55, unrelated: 0, uncertain: 0 }
     return Response.json(r)
   })
   const original = request()
@@ -429,10 +708,10 @@ test('only a close vote can be rephrased, once per model and revision, with rene
   const before = requests[0].q1.instructions,
     after = requests[1].q1.instructions
   assert.ok(typeof before === 'object' && typeof after === 'object')
-  assert.equal(before.evidence.rule, after.evidence.rule)
+  assert.deepEqual(before.evidence, after.evidence)
   assert.notEqual(before.question, after.question)
   const branch = head(read().branches[0])
-  const plan = inspectionPlan([], branch.graph)
+  const plan = semanticPlan(read(), branch, true)
   const status = inspectionStatus(plan, branch, decision)
   assert.deepEqual(status.next, [])
   assert.equal(status.needsReview, true)

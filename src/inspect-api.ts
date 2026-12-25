@@ -3,14 +3,8 @@ import { id, ensure, Problem } from './graph.ts'
 import { hash, type Store } from './store.ts'
 import { routing } from './providers.ts'
 import { policy, reserveCall } from './integrations.ts'
-import { find, fresh, head, personal, releaseGraph, logEvent, type Agent } from './workflow.ts'
-import {
-  inspectionPlan,
-  inspectionStatus,
-  inspectionRubric,
-  batch,
-  type Reviewable,
-} from './inspection.ts'
+import { find, fresh, head, personal, logEvent, semanticPlan, type Agent } from './workflow.ts'
+import { inspectionStatus, inspectionRubric, batch, type Reviewable } from './inspection.ts'
 import { decide } from './decision.ts'
 
 export const requestSchema = z
@@ -56,7 +50,7 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
       'Run checks again',
       409,
     )
-    const plan = inspectionPlan(releaseGraph(p, target.base), target.graph)
+    const plan = semanticPlan(p, target, true)
     const { next, followUp } = inspectionStatus(plan, target, task)
     ensure(next.length > 0, 'There are no pending questions.')
     const packet = batch(plan, next, task.provider, followUp)
