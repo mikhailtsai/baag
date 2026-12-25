@@ -1,0 +1,134 @@
+import assert from 'node:assert/strict'
+import type { Browser } from 'playwright-core'
+import { studio } from '../src/studio.ts'
+import { connectionId } from '../src/store.ts'
+import { accept, backlog, report } from '../src/progress.ts'
+import { uid } from '../src/graph.ts'
+import { apply, publish, ref, type Agent } from '../src/workflow.ts'
+import { fixture } from './fixture.ts'
+
+// The owner sees where the work stands without reading a report of an agent.
+export async function releaseProgress(browser: Browser) {
+  const f = await fixture()
+  const context = await browser.newContext({
+    viewport: { width: 1350, height: 950 },
+    locale: 'en-US',
+    baseURL: f.origin,
+  })
+  const page = await context.newPage()
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.setDefaultTimeout(6000)
+  const shot = (name: string) =>
+    page.screenshot({ path: 'test-results/work-' + name + '.png', fullPage: true })
+  const fits = async () =>
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+  // Enough of the example to show every state at once.
+  const graph = [
+    ...studio(),
+    ...['Tell the coach', 'Offer the place to the next person', 'Show the balance'].map((title, i) => ({
+      id: 'extra' + i,
+      kind: 'step' as const,
+      title,
+      text: title + '.',
+      links: [],
+    })),
+  ]
+  try {
+    const post = async (path: string, data: unknown) => {
+      const r = await context.request.post('/api/' + path, { data, headers: { Origin: f.origin } })
+      assert.ok(r.ok(), await r.text())
+      return r.json()
+    }
+    await post('login', { name: 'founder', password: uid() })
+    const { id } = await post('projects', { name: 'Forma Studio', graph, language: 'en' })
+    const show = async (lang = 'en') => {
+      await page.goto('/?project=' + id + '&view=work&lang=' + lang)
+      await page.locator('main').first().waitFor()
+      await page.evaluate(() => document.fonts.ready)
+    }
+    await show()
+    await page.getByText('Approve the first release.', { exact: false }).waitFor()
+    const p = f.store.read(id)
+    const user = String(f.store.db.prepare('SELECT user FROM members WHERE project=?').get(id)!.user)
+    const owner: Agent = { user: user, name: 'founder', role: 'owner', channel: 'web' }
+    const release = () => {
+      const b = p.branches.at(-1)!
+      const build = { op: 'build' as const, name: 'V', base: p.releases.length, branches: [ref(b)] }
+      apply(p, build, owner)
+      publish(p, p.candidates.at(-1)!, owner, uid(), Date.now())
+    }
+    release()
+    f.store.save(p)
+    await show()
+    await page.getByText('No executor is connected.', { exact: false }).waitFor()
+    await shot('start')
+    for (const label of ['Roam', 'Tester'])
+      await post('projects/' + id + '/connect', { op: 'key', scope: 'work', label })
+    const works = (label: string): Agent => ({
+      user: user,
+      name: 'founder',
+      role: 'viewer',
+      channel: 'mcp',
+      works: true,
+      label,
+      connection: connectionId(user, 'work', label),
+    })
+    const roam = works('Roam')
+    const tester = works('Tester')
+    let clock = Date.now()
+    const say = (a: Agent, x: object) => accept(p, report.parse(x), a, ++clock)
+    const items = backlog(p, clock).obligations.map((o) => o.id)
+    assert.ok(items.length >= 5)
+    const [a, b, c, d, e] = items
+    const task = (number: string, title: string, items: string[], state: string, more = {}) => ({
+      number,
+      title,
+      items,
+      state,
+      ...more,
+    })
+    const tasks = [
+      task('41', 'Cancel a class', [a, b], 'done', { version: '3f9c2ab' }),
+      task('42', 'Return a credit', [c, d], 'done', {
+        version: '3f9c2ab',
+        link: 'https://example.org/tasks/42',
+      }),
+      task('43', 'Class card', [e], 'waiting', { reason: 'Two rules contradict each other' }),
+    ]
+    say(roam, { op: 'tasks', release: 1, tasks })
+    const seen = (who: Agent, item: string, result: string, note?: string) =>
+      say(who, {
+        op: 'observe',
+        at: { release: 1 },
+        version: '3f9c2ab',
+        items: [{ item, result, ...(note && { note }) }],
+      })
+    seen(tester, a, 'matches')
+    seen(roam, b, 'matches')
+    seen(tester, c, 'differs', 'The credit is returned after 119 minutes too.')
+    say(roam, { op: 'ask', release: 1, item: e, question: 'Which of the two rules is right?' })
+    f.store.save(p)
+    for (const lang of ['en', 'ru'])
+      for (const width of [1350, 390]) {
+        await page.setViewportSize({ width, height: 900 })
+        await show(lang)
+        await page
+          .getByText(lang === 'en' ? 'Works differently' : 'Работает иначе')
+          .first()
+          .waitFor()
+        for (const s of await page.locator('main details:not([open]) > summary').all())
+          if (await s.isVisible()) await s.click()
+        await fits()
+        await shot(lang + '-' + width)
+      }
+    assert.deepEqual(errors, [])
+    console.log('OK: release progress with free, done, own, confirmed and different work, EN/RU, phone')
+  } catch (e) {
+    await shot('failed')
+    throw e
+  } finally {
+    await context.close()
+    await f.close()
+  }
+}

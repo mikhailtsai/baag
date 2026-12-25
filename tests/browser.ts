@@ -6,6 +6,7 @@ import { analyst, novice } from './novice.ts'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { chromium } from 'playwright-core'
+import { releaseProgress } from './work.ts'
 import { fixture } from './fixture.ts'
 
 const site = process.env.BAAG_TEST_URL
@@ -26,6 +27,7 @@ try {
   await semanticReview(browser)
   await tours(browser)
   await onboarding(browser)
+  await releaseProgress(browser)
   await novice(browser)
   await analyst(browser)
   const session = await page.context().newCDPSession(page)

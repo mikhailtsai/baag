@@ -1,0 +1,133 @@
+# Connect the work
+
+[MCP](mcp.md) · [Running version](running-version.md) · [Modules](modules.md)
+
+BAAG knows what the owner approved. Someone else does the work: a coding agent, a team of agents, a person with a script. We call it the executor. It splits a release into tasks, does them in its own way and tells BAAG how far it is. BAAG shows what is still to be done and never gives orders.
+
+## Three kinds of connection
+
+| Access              | For whom                | What it can do                                                                                                   |
+| ------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| **Read only**       | A reader or an analyst  | Read everything, including drafts                                                                                |
+| **Prepare changes** | An author's agent       | Also prepare branches and candidates and compare the product                                                     |
+| **Do the work**     | An executor or a tester | Read releases, report tasks, ask about the specification and say what the product does. No drafts and no changes |
+
+Create one under **Connections → MCP agent** with **Do the work** and a name such as `Builder`. The name is the identity. A new token with the same name continues the same connection, so tasks stay in the same hands when a token ends.
+
+Give the tester a connection of its own. A check by the connection that reported the work is shown as **checked only by its author**.
+
+## What is still to be done
+
+Every step, rule, constraint, screen, data item and exchange of the current release that is not marked as planned is one thing to do. **Release progress** in the studio and the MCP tool `backlog` show the same states.
+
+| State       | Meaning                                              |
+| ----------- | ---------------------------------------------------- |
+| `free`      | No task covers it                                    |
+| `open`      | A task covers it and is not done                     |
+| `done`      | The executor reports it done. Nobody has looked      |
+| `own`       | Only the connection that did the work has checked it |
+| `confirmed` | Another connection found it in the product           |
+| `differs`   | The product works in another way                     |
+| `remove`    | It left the release and is still in the product      |
+
+A new release starts nothing from zero. What did not change keeps its state. A task about changed text asks for another look.
+
+## Wait for events
+
+Ask for what happened after the last number you have seen. Asking costs nothing and needs no model. BAAG calls nobody, so this works from a laptop behind a firewall and after any break.
+
+```sh
+curl -fsS -H "Authorization: Bearer $BAAG_WORK_TOKEN" "http://localhost:7410/api/events?after=0"
+```
+
+```json
+{
+  "release": 7,
+  "events": [
+    { "num": 1, "time": 1798185600000, "author": "owner", "kind": "release", "release": 7, "changed": 12 }
+  ],
+  "last": 1,
+  "more": false
+}
+```
+
+| Event              | Who usually reacts                                             |
+| ------------------ | -------------------------------------------------------------- |
+| `release`          | The executor: a release was approved                           |
+| `answer`, `closed` | The executor: a question got an answer, or a release closed it |
+| `done`             | The tester: a task is ready for a check                        |
+| `differs`          | The executor: something works in another way                   |
+
+Store `last` after you have handled the events. If `more` is true, ask again at once. An event is news, not permission to work. The MCP tool `events` answers the same.
+
+Ask no more often than every few seconds. The [k3s manifests](k3s.md) let one address ask 20 times a second.
+
+## Report
+
+The MCP tool `report` takes an `intent`, a new one for each report, and one of three reports. Repeat the same `intent` only after a lost connection.
+
+**Tasks.** Use your own numbers. A later report about a number replaces its state. The states are `planned`, `working`, `waiting` with a `reason`, `done` and `dropped`.
+
+```json
+{
+  "intent": "tasks-001",
+  "report": {
+    "op": "tasks",
+    "release": 7,
+    "tasks": [
+      {
+        "number": "42",
+        "title": "Move a delivery",
+        "items": ["S14", "R12"],
+        "state": "done",
+        "version": "3f9c2ab"
+      }
+    ]
+  }
+}
+```
+
+**A question.** If the specification is unclear or contradicts itself, ask instead of guessing. The question opens a branch for the owner. Only the owner answers, and the answer comes as an event.
+
+```json
+{
+  "intent": "ask-001",
+  "report": {
+    "op": "ask",
+    "release": 7,
+    "item": "R12",
+    "question": "Does the limit count cancelled orders?"
+  }
+}
+```
+
+**What the product does.** The tester says for each item `matches`, `differs` with a `note`, or `gone` for something that was removed. `unknown` withdraws an earlier statement.
+
+```json
+{
+  "intent": "check-001",
+  "report": {
+    "op": "observe",
+    "at": { "release": 7 },
+    "version": "3f9c2ab",
+    "items": [{ "item": "S14", "result": "differs", "note": "The server accepts any address." }]
+  }
+}
+```
+
+A report that seems to contain a key or a password is refused and not stored.
+
+## What the owner sees
+
+**Release progress** shows how many items are confirmed, what differs, what waits for an answer and which tasks have had no news for a day. It names the connection behind each statement. If an account or a machine was compromised, the owner disconnects it and marks it so. Its statements stay visible and no longer count.
+
+Reported done, confirmed and [running](running-version.md) are three different facts, and BAAG never turns one into another.
+
+## Coming from 0.4 or earlier
+
+BAAG used to plan, build and check a release itself. That part is gone. Before you upgrade, [back up](install.md#backup-and-restore). `./baag up` says what the new version will end and stops there until you repeat it with `BAAG_END_EXECUTION=1`.
+
+- Unfinished builds end. Machines, their invitations and agents lose their access. A machine that still asks for work gets status 410.
+- Practice copies opened in the studio close.
+- Verified results stay readable and downloadable at the end of **Release progress**.
+- Nothing is turned into a new permission. Create connections for work yourself.

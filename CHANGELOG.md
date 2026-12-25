@@ -4,6 +4,17 @@ Software versions identify the code that runs a BAAG installation. Each project 
 
 ## Unreleased
 
+**BAAG keeps the specification and shows the progress of the work.** Agents and their machines are no longer its business. This version follows the [proposal R10](spec/proposals/README.md).
+
+- **Release progress.** Every step, rule, constraint, screen, data item and exchange of the release is free, in work, reported done, confirmed or different. Work is confirmed only by a connection other than the one that did it.
+- **Connect any executor.** A connection with **Do the work** reads releases, reports tasks, asks about the specification and says what the product does. It cannot see drafts or change anything. [How to connect the work](docs/work.md).
+- **Events.** An executor asks `GET /api/events` or the MCP tool `events` for what happened since its last number: a release, an answer, a finished task, a difference. BAAG calls nobody.
+- **Questions from work** open a branch for the owner. The answer comes back as an event.
+
+**Removed.** Runners, agents, automatic work, plans, builds, their checks, the copy opened in the studio with its bookings, `BAAG_PLANNING` and the MCP tool `delivery`. A release may have any number of exact checks.
+
+**Before you upgrade.** The database moves to schema 4, which 0.4.0 cannot open, so [back up](docs/install.md#backup-and-restore) first. Unfinished work ends, machines and agents lose their access, and copies in the studio close. `./baag up` names them and waits for `BAAG_END_EXECUTION=1`. Verified results stay readable. [Details](docs/work.md#coming-from-04-or-earlier).
+
 - **Room for a large specification.** The number of items in a project and of links in an item is no longer limited. Checks that searched the whole specification for each item now take time in proportion to its size, and long lists open in portions.
 - A project with its history can use 256 MiB instead of 64 MiB. Signed-in people can send and import that much in one request, so a proxy in front of the studio needs [the same limit](docs/self-hosted.md#put-your-own-sign-in-in-front). The memory limit in the k3s manifest is now 4 GiB, see [how much a large project needs](docs/operations.md#large-specifications).
 - **Choose any model.** BAAG no longer keeps its own list of provider models. For each task **Connections → Models** offers the models that the provider lists for your key. If the list does not load, the page says why and can load it again. Every reasoning level is offered; the provider refuses one that its model lacks. Semantic checks use TypeSafe.ai or Gemini, because they need the fixed answers of those APIs.
@@ -21,7 +32,7 @@ Software versions identify the code that runs a BAAG installation. Each project 
 
 **BAAG ends at the project.** It keeps the specification, coordinates independent agents and records a verified result. It no longer publishes. This version follows [R7](spec/approved/README.md#changes-in-r7).
 
-- **Bring your own agent.** Any program or Docker image can prepare, build or check. It reads one JSON task and writes one JSON answer. [The contract](docs/own-agent.md) fits on one page. A separate checker verifies the result, and an attempt can take up to four hours if its operator allows it.
+- **Bring your own agent.** Any program or Docker image can prepare, build or check. It reads one JSON task and writes one JSON answer. [The contract](https://github.com/mikhailtsai/baag/blob/925c812/docs/own-agent.md) fits on one page. A separate checker verifies the result, and an attempt can take up to four hours if its operator allows it.
 - **Evidence stays open.** The build history shows what confirmed each example, also for earlier releases. The MCP tool `delivery` takes `release` for the same.
 - **Running version.** A project can publish its version at one address. The studio reads it about once a minute, without a key, and shows it next to the approved release. [How to report it](docs/running-version.md).
 - Run the studio [in k3s](docs/k3s.md) with your own sign-in in front and runners on other machines. A version tag publishes a studio image.
@@ -29,7 +40,7 @@ Software versions identify the code that runs a BAAG installation. Each project 
 
 **Removed.** The studio's own website, GitLab Pages, the application server, the `devops` runner and the `BAAG_SITE_*`, `BAAG_PRODUCT_SOCKET` and `BAAG_DEPLOY_CONFIG` settings. The MCP tool `delivery` has `running` instead of `production`, and `versions` no longer has `delivery.origin`.
 
-**Before you upgrade.** The database moves to schema 3, which 0.3.0 cannot open, so [back up](docs/install.md#backup-and-restore) first. If the studio published for you, set up your own pipeline first: the old address stops answering. Automatic work with a publishing target is turned off, its running work pauses and `devops` access is revoked. Automatic work that ended at verification continues. [Details](docs/automatic-delivery.md#if-you-used-publishing-in-03-or-earlier).
+**Before you upgrade.** The database moves to schema 3, which 0.3.0 cannot open, so [back up](docs/install.md#backup-and-restore) first. If the studio published for you, set up your own pipeline first: the old address stops answering. Automatic work with a publishing target is turned off, its running work pauses and `devops` access is revoked. Automatic work that ended at verification continues. [Details](https://github.com/mikhailtsai/baag/blob/925c812/docs/automatic-delivery.md#if-you-used-publishing-in-03-or-earlier).
 
 ## 0.3.0 · Local build
 

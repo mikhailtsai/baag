@@ -1,11 +1,11 @@
 # Фоновый запуск раннеров через systemd
 
-[English](../../../delivery/services.md) · [Подключение раннера](local.ru.md) · [Автоматическая поставка](../automatic-delivery.ru.md) · [Сервер приложения](../product-service.ru.md)
+[English](https://github.com/mikhailtsai/baag/blob/925c812/docs/delivery/services.md) · [Подключение раннера](local.ru.md) · [Автоматическая поставка](../automatic-delivery.ru.md) · [Сервер приложения](../product-service.ru.md)
 
-Один экземпляр [службы](../../../../examples/systemd/baag-runner@.service) обслуживает один подтверждённый профиль. Для разработки, проверки и деплоя заведите отдельные экземпляры, например `lessons-builder`, `lessons-browser` и `lessons-deploy`. Студия и приложение по-прежнему запускаются отдельно.
+Один экземпляр [службы](https://github.com/mikhailtsai/baag/blob/925c812/examples/systemd/baag-runner@.service) обслуживает один подтверждённый профиль. Для разработки, проверки и деплоя заведите отдельные экземпляры, например `lessons-builder`, `lessons-browser` и `lessons-deploy`. Студия и приложение по-прежнему запускаются отдельно.
 
 1. Под той же учётной записью ОС [подключите раннер в терминале](local.ru.md). Сверьте код и отпечаток в студии. Дождитесь, пока раннер освободится, и остановите процесс через Ctrl+C. После последнего сигнала старая сессия удерживает доступ до 45 секунд. Действующее назначение может увеличить время ожидания.
-2. Из каталога репозитория установите шаблон и заполните [закрытый файл профиля](../../../../examples/systemd/runner.env.example). Для каждого экземпляра замените `lessons-builder` на своё имя.
+2. Из каталога репозитория установите шаблон и заполните [закрытый файл профиля](https://github.com/mikhailtsai/baag/blob/925c812/examples/systemd/runner.env.example). Для каждого экземпляра замените `lessons-builder` на своё имя.
 
 ```sh
 umask 077

@@ -1,10 +1,10 @@
 # Run the studio in k3s
 
-[Private HTTPS](self-hosted.md) · [Runners](delivery/local.md) · [Backup and recovery](operations.md)
+[Private HTTPS](self-hosted.md) · [Connect the work](work.md) · [Backup and recovery](operations.md)
 
-The studio runs on a server in [k3s](https://k3s.io) under your domain. Runners stay on your own computers and reach it over HTTPS, so they need no open port. The [manifests](../deploy/k3s) use what k3s ships: Traefik, `local-path` storage and Kustomize. They are tested with k3s 1.35 on x86-64.
+The studio runs on a server in [k3s](https://k3s.io) under your domain. Agents stay on your own computers and reach it over HTTPS, so they need no open port. The [manifests](../deploy/k3s) use what k3s ships: Traefik, `local-path` storage and Kustomize. They are tested with k3s 1.35 on x86-64.
 
-You need a DNS name that points to the server, a TLS certificate for it, `kubectl` and `openssl`. Choose the final name now. Passkeys and runner pairings belong to it.
+You need a DNS name that points to the server, a TLS certificate for it, `kubectl` and `openssl`. Choose the final name now. Passkeys belong to it.
 
 ## Choose an image
 
@@ -54,11 +54,13 @@ To change the settings from [.env.example](../.env.example), put them in a Secre
 
 ## Sign-in in front
 
-The manifests have two Ingresses. `studio` is for people and takes your sign-in. `machines` leaves exactly `/api/runner` and `/mcp` open, because runners and agents cannot pass a sign-in page. [What protects these paths](self-hosted.md#put-your-own-sign-in-in-front). If you do not use MCP agents, remove `/mcp` from `machines`.
+The manifests have two Ingresses. `studio` is for people and takes your sign-in. `machines` leaves exactly `/mcp` and `/api/events` open, because agents cannot pass a sign-in page. [What protects these paths](self-hosted.md#put-your-own-sign-in-in-front). If you use no agents, remove `machines`.
 
-## Connect a runner at home
+Traefik lets one address send each of these paths 20 requests a second, with bursts of 100. Dozens of agents fit. By default k3s hides visitor addresses from Traefik, and then everyone shares this limit. Change `machines-rate` in [`ingress.yaml`](../deploy/k3s/ingress.yaml) if you need another limit.
 
-Copy the project URL from **Connections → Runners** and follow [runner setup](delivery/local.md#pair-a-machine) on your computer. A certificate from a public authority needs no extra settings. While the studio restarts, a paired runner waits and continues by itself.
+## Connect an executor at home
+
+The work runs on your own computer, not in the cluster. Create a connection with **Do the work** and follow [Connect the work](work.md). After sleep or a shutdown the executor asks for the events it missed.
 
 ## Back up
 
@@ -94,11 +96,11 @@ unset baag_password
 kubectl -n baag delete pod maintenance
 ```
 
-5. Remove the `replicas` line and apply again. Pair the runners anew and revoke the old ones. Create new MCP tokens.
+5. Remove the `replicas` line and apply again. Create new tokens.
 
 ## Upgrade
 
-Back up first. Change `newTag` and run `kubectl apply -k deploy/k3s`. The studio stops for a few seconds, because two of them cannot share one database. Update the runners to the same revision. To go back, restore the copy with the previous image. Never start an older image on newer data.
+Back up first. Change `newTag` and run `kubectl apply -k deploy/k3s`. The studio stops for a few seconds, because two of them cannot share one database. To go back, restore the copy with the previous image. Never start an older image on newer data.
 
 ## If it does not start
 
@@ -108,6 +110,7 @@ Back up first. Change `newTag` and run `kubectl apply -k deploy/k3s`. The studio
 | `Create an owner offline before enabling HTTPS` in the log | No administrator yet. Create the Secret `studio-owner` and restart the deployment.                            |
 | The browser shows 500 or 502 while the pod is ready        | Traefik does not trust `studio-internal`. Its name must match the domain, and `ca.crt` must be in the Secret. |
 | The browser shows 403                                      | The address differs from `domain`, or a proxy changes the `Host` header.                                      |
-| Runner logs `HTTP 401 from a proxy`                        | Your sign-in also covers `/api/runner`.                                                                       |
+| An agent gets the sign-in page or 401 from the proxy       | Your sign-in also covers `/mcp` or `/api/events`.                                                             |
+| An agent gets HTTP 429                                     | Too many requests to the open paths. Raise the limit in `machines-rate`.                                      |
 
-`tests/k3s.sh <image>` repeats the installation, the sign-in, a backup and a move in a disposable k3s in Docker.
+`tests/k3s.sh <image>` repeats the installation, the sign-in, the limits, a backup and a move in a disposable k3s in Docker.
