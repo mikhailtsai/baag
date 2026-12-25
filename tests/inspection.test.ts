@@ -619,6 +619,25 @@ test('an earlier recorded reply of JEV still decodes to the expected answers', (
   )
 })
 
+test('a recorded reply to the current questions has no confident wrong answer', () => {
+  const { cases, recorded } = JSON.parse(
+    readFileSync(new URL('./fixtures/review-2.json', import.meta.url), 'utf8'),
+  ) as { cases: (Omit<Probe, 'item'> & { expected: Verdict })[]; recorded: object }
+  const checks = cases.map((c, i) => ({ ...c, item: 'test' + i }))
+  const order = checks.map((_, i) => i)
+  const plan = { rubric: inspectionRubric, checks, order, screens: [], changed: checks.length }
+  const { answers } = decode(recorded, batch(plan, order, 'jev'))
+  const other = answers.filter((a) => a.verdict !== cases[a.index].expected)
+  // Two clear cases stay open. A person sees them as uncertain, not as decided.
+  assert.deepEqual(
+    other.map((a) => [a.index, a.verdict]),
+    [
+      [13, 'uncertain'],
+      [15, 'uncertain'],
+    ],
+  )
+})
+
 test('every question has its own inputs, and all its possible answers are distinct', () => {
   const { cases } = JSON.parse(
     readFileSync(new URL('./fixtures/review-2.json', import.meta.url), 'utf8'),
