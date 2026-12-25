@@ -1,3 +1,4 @@
+import { marked } from 'marked'
 import { boundaries } from './conditions.ts'
 import { linkFix } from './fixes.ts'
 import { groupItems, targetsOf, type Graph, type Issue, type Item } from './graph.ts'
@@ -45,10 +46,18 @@ const stepsOf = (process: Item, { index }: Context) =>
   })
 const targets = (step: Item) => step.links.filter((l) => l.type === 'next').map((l) => l.to)
 
-// The items that a text links to, in every form that is shown as a link:
-// [name](#item=ID), [name](<#item=ID>) and with a title, [name](#item=ID "Title").
-const reference = /\]\(\s*<?#item=([^)\s>]+)>?(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)/g
-const mentioned = (text: string) => [...text.matchAll(reference)].map((m) => m[1])
+// The items that a text links to, read like the page that shows it.
+function mentioned(text: string) {
+  const found: string[] = []
+  if (text.includes('#item='))
+    marked.walkTokens(marked.lexer(text), (t) => {
+      if (t.type === 'link' && t.href.startsWith('#item=')) found.push(t.href.slice(6))
+    })
+  return found
+}
+// Every edit checks every text, so only one that may name a missing item is read.
+const suspicious = (text: string, index: Map<string, Item>) =>
+  [...text.matchAll(/#item=([^\s)>]*)/g)].some(([, id]) => !index.has(id))
 
 const serving = new Set<string | undefined>(['process', 'constraint'])
 // Defects that make the description unusable. They always block a release.
@@ -59,7 +68,7 @@ export function structure(g: Graph): Issue[] {
   const links = { do: 'edit', field: 'links' } as const
   for (const n of g) {
     for (const [i, body] of [n.text, ...(n.notes ?? []).map((note) => note.text)].entries())
-      for (const to of mentioned(body))
+      for (const to of suspicious(body, context.index) ? mentioned(body) : [])
         if (!context.index.has(to))
           issues.push({
             id: n.id,

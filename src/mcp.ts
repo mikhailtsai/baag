@@ -24,6 +24,7 @@ import {
   blockers,
   issuesOf,
   questionsOf,
+  answersOf,
   waiting,
   withLatest,
   type Project,
@@ -526,14 +527,31 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
       const base = c?.base ?? revisions[0].v.base
       const graph = c?.graph ?? revisions[0].v.graph
       const waits = waiting(graph)
-      const questions = questionsOf(p, refs, graph).map((q) => ({
-        ...q,
-        branch: revisions.find(({ v }) => v.questions.some((k) => k.id === q.id))!.id,
-        ...(waits(q) && { planned: true }),
-      }))
+      const present = new Set(graph.map((n) => n.id))
+      const answers = answersOf(p, refs)
+      const questions = questionsOf(p, refs, graph).map((q) => {
+        // Branches can have answered the same question in different ways.
+        const given = answers.get(q.id) ?? []
+        return {
+          ...q,
+          ...(given.length > 1 && {
+            answers: given.map(({ q, branch }) => ({
+              answer: q.answer,
+              answeredBy: q.answeredBy,
+              branch,
+            })),
+          }),
+          // The branch whose answer counts, or one that has the question.
+          branch: (
+            revisions.find(({ v }) => v.questions.includes(q)) ??
+            revisions.find(({ v }) => v.questions.some((k) => k.id === q.id))
+          )?.id,
+          ...(waits(q) && (present.has(q.item) ? { planned: true } : { removed: true })),
+        }
+      })
       const issues = (c && issuesOf(c, p)) ?? [
         ...blockers(graph, undefined, find(p.branches, branch!)),
-        ...questions.filter((q) => !q.answer && !q.planned).map((q) => ({ id: q.item, message: q.body })),
+        ...questions.filter((q) => !q.answer && !waits(q)).map((q) => ({ id: q.item, message: q.body })),
       ]
       const missing = todos(gaps(graph), graph)
       const checksTotal = acceptance(graph).length

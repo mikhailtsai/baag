@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { ensure, title, uid } from './graph.ts'
 import { maxTransferBytes } from './limits.ts'
-import { carried, releaseGraph, type Project, type Question } from './workflow.ts'
+import { complete, releaseGraph, type Project, type Question, type Revision } from './workflow.ts'
 import { hash, serialize, type Store } from './store.ts'
 import { stableJson } from './stable.ts'
 import { checkHistory, historySchema, historyContents, type HistoryBundle } from './history.ts'
@@ -18,17 +18,26 @@ export function verifyHistory(history: HistoryBundle) {
 
 export const importRequest = z.object({ name: title, history: historySchema }).strict()
 export function historyBundle(p: Project) {
-  // Only a question that is in several places needs a number, so a file without
-  // such questions is the same as before.
-  const open = carried(p)
+  // A question that is in several releases or drafts gets a number. Within a draft
+  // its place in the list is enough, so a file without such questions is the same
+  // as before.
   const drafts = p.branches.filter((b) => b.state !== 'released')
   const places = new Map<string, number>()
-  for (const list of [open, ...drafts.map((b) => b.versions.flatMap((v) => v.questions))])
+  for (const list of [
+    ...p.releases.map((r) => r.questions ?? []),
+    ...drafts.map((b) => b.versions.flatMap((v) => v.questions)),
+  ])
     for (const id of new Set(list.map((q) => q.id))) places.set(id, (places.get(id) ?? 0) + 1)
   const numbers = new Map(
     [...places].flatMap(([id, n]) => (n > 1 ? [id] : [])).map((id, i) => [id, i + 1]),
   )
-  const number = (q: Question) => (numbers.has(q.id) ? { shared: numbers.get(q.id)! } : {})
+  const asked = (questions: Question[]) =>
+    questions.map(({ id, item, body, answer }) => ({
+      item,
+      body,
+      ...(answer ? { answer } : {}),
+      ...(numbers.has(id) ? { shared: numbers.get(id)! } : {}),
+    }))
   return packHistory({
     format: 'baag-history-1',
     language: p.language ?? 'ru',
@@ -41,9 +50,7 @@ export function historyBundle(p: Project) {
         time: r.time,
         graph: releaseGraph(p, r.num),
         ...(candidate.presentation ? { presentation: candidate.presentation } : {}),
-        ...(open.length && r.num === p.releases.length
-          ? { questions: open.map((q) => ({ item: q.item, body: q.body, ...number(q) })) }
-          : {}),
+        ...(r.questions?.length ? { questions: asked(r.questions) } : {}),
       }
     }),
     drafts: drafts.map((b) => ({
@@ -54,12 +61,7 @@ export function historyBundle(p: Project) {
         time,
         note,
         graph,
-        questions: questions.map((q) => ({
-          item: q.item,
-          body: q.body,
-          answer: q.answer,
-          ...number(q),
-        })),
+        questions: asked(questions),
       })),
     })),
   })
@@ -85,10 +87,16 @@ export function importHistory(store: Store, user: string, input: unknown) {
       return { id: existing.project, repeated: true }
     }
     const ids = new Map<number, string>()
-    const identify = <T extends { shared?: number }>(questions: T[]) =>
-      questions.map(({ shared, ...q }) => {
+    // Drafts only add questions at the end, so the same text at the same place of
+    // the version before is the same question.
+    type Asked = { item: string; body: string; answer?: string; shared?: number }
+    const identify = (questions: Asked[], before: Question[] = []) =>
+      questions.map(({ shared, ...q }, i): Question => {
+        const old = before[i]
+        const same = old?.item === q.item && old.body === q.body
         if (shared && !ids.has(shared)) ids.set(shared, uid())
-        return { ...q, id: shared ? ids.get(shared)! : uid(), author: actor }
+        const id = shared ? ids.get(shared)! : same ? old.id : uid()
+        return { ...q, id, author: actor, ...(q.answer ? { answeredBy: actor } : {}) }
       })
     const p: Project = {
       id: uid(),
@@ -147,20 +155,16 @@ export function importHistory(store: Store, user: string, input: unknown) {
       })
     }
     for (const b of c.drafts) {
-      p.branches.push({
-        id: uid(),
-        name: b.name,
-        state: b.state,
-        base: b.versions.at(-1)!.base,
-        versions: b.versions.map((v) => ({
+      const versions: Revision[] = []
+      for (const v of b.versions)
+        versions.push({
           ...v,
           author: actor,
-          questions: identify(v.questions).map((q) => ({
-            ...q,
-            ...(q.answer ? { answeredBy: actor } : {}),
-          })),
-        })),
-      })
+          questions: identify(v.questions, versions.at(-1)?.questions),
+        })
+      // The file may come from elsewhere, so the draft shows what its release left open.
+      versions.push(complete(p, versions.pop()!))
+      p.branches.push({ id: uid(), name: b.name, state: b.state, base: versions.at(-1)!.base, versions })
     }
     store.save(p)
     store.run('INSERT INTO members VALUES(?,?,?)', p.id, user, 'owner')

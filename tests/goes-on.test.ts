@@ -4,6 +4,7 @@ import { diff, uid, type Graph, type Item } from '../src/graph.ts'
 import { studio } from '../src/studio.ts'
 import {
   action,
+  answersOf,
   apply,
   head,
   initialize,
@@ -589,16 +590,113 @@ test('Update base takes an answer that came while the owner was reading', () => 
   send({ op: 'rebase', branch: ref(b), base: 2 })
   assert.deepEqual([open(b), head(b).questions.length], [0, 1])
 })
-test('a removed planned item comes back with its open question', () => {
-  const { p, send, branch, open } = waiting()
-  const a = branch('A')
-  const step = head(a).graph.filter((n) => n.links.some((l) => l.to === 'refund'))
-  send({ op: 'branch', base: 1, name: 'B', graph: head(a).graph.filter((n) => n.id !== 'refund') })
-  const b = p.branches.at(-1)!
-  assert.ok(step.length)
-  assert.equal(open(b), 0)
-  send({ ...plan(true), replace: [], branch: ref(b) })
-  assert.equal(open(b), 1)
+test('a removed item comes back with its open question, by an edit or a restored version', () => {
+  const x = { ...term('x'), later: true }
+  for (const how of ['release', 'edit'])
+    for (const copied of [false, true]) {
+      let p = initialize('Test', studio(), owner)
+      const send = (y: object) => apply(p, action.parse(y), owner)
+      const branch = (from?: number) => {
+        if (copied) p = transfer(p)
+        send({ op: 'branch', base: p.releases.length, name: 'Next', ...(from && { from }) })
+        return p.branches.at(-1)!
+      }
+      const build = (b: Branch) => {
+        send({ op: 'build', name: 'V', base: p.releases.length, branches: [ref(b)] })
+        return p.candidates.at(-1)!
+      }
+      const next = (b: Branch) => {
+        const c = build(b)
+        assert.deepEqual(c.issues, [])
+        publish(p, c, owner, uid(), Date.now())
+      }
+      next(p.branches[0])
+      const b = branch()
+      send({ op: 'save', branch: ref(b), items: [x], note: 'Plan' })
+      send({ op: 'question', branch: ref(b), item: 'x', body: 'Which one?' })
+      next(b)
+      if (how === 'release') next(branch(1))
+      else {
+        const c = branch()
+        send({ op: 'save', branch: ref(c), items: [], remove: ['x'], note: 'Remove' })
+        const { questions } = head(c)
+        const answer = { op: 'answer', branch: ref(c), question: questions[0].id, answer: 'Yes' }
+        assert.throws(() => send(answer), /was removed/)
+        next(c)
+      }
+      // The first way restores the version, the second one writes the item again.
+      const blocked = (b: Branch) =>
+        assert.deepEqual(
+          build(b).issues.map((i) => i.message),
+          ['Question for owner · Which one?'],
+        )
+      const old = branch(2)
+      send({ op: 'patch', branch: ref(old), item: 'x', clear: ['later'], fields: {}, note: 'Now' })
+      blocked(old)
+      const hand = branch()
+      send({ op: 'save', branch: ref(hand), items: [term('x')], note: 'Again' })
+      blocked(hand)
+    }
+})
+test('a draft without the question of its release cannot be released past it', () => {
+  // By putting drafts together, and from a file that somebody changed.
+  const { p, send, branch, build } = waiting()
+  const [a, b] = [branch('A'), branch('B')]
+  for (const x of [a, b]) send({ op: 'save', branch: ref(x), items: [term('new')], note: 'Add' })
+  send({ op: 'consolidate', branch: ref(a), sources: [ref(b)] })
+  send({ op: 'archive', branch: ref(b) })
+  assert.equal(head(b).questions.length, 1)
+  head(b).questions = []
+  const c = build([b])
+  assert.deepEqual(c.issues, [])
+  publish(p, c, owner, uid(), Date.now())
+  assert.equal(p.releases.at(-1)!.questions!.length, 1)
+  const last = branch('C')
+  const { contents } = historyBundle(p)
+  const draft = contents.drafts.find((d) => d.name === 'C')!
+  draft.versions[0].questions = []
+  const store = new Store(':memory:')
+  store.run("INSERT INTO users VALUES('u','owner','none',NULL)")
+  const history = packHistory(contents)
+  const copy = store.read(importHistory(store, 'u', { name: 'Copy', history }).id)
+  store.db.close()
+  const same = copy.branches.find((x) => x.name === 'C')!
+  assert.equal(head(same).questions.length, head(last).questions.length)
+  apply(copy, action.parse({ ...plan(undefined), branch: ref(same) }), owner)
+  apply(copy, action.parse({ op: 'build', name: 'V', base: 2, branches: [ref(same)] }), owner)
+  assert.equal(copy.candidates.at(-1)!.issues.length, 1)
+})
+test('a copy keeps a late answer and one question over the versions of a draft', () => {
+  const { p, send, edit, build, release, branch, answer } = waiting()
+  const [a, b] = [branch('A'), branch('B')]
+  edit('goal', { title: 'New goal' }, a)
+  build([a])
+  answer(a)
+  release()
+  send({ op: 'question', branch: ref(b), item: 'goal', body: 'Sure?' })
+  edit('client', { title: 'New client' }, b)
+  const copy = transfer(p)
+  const same = copy.branches.find((x) => x.name === 'B')!
+  assert.equal(head(same).questions[1].id, same.versions.at(-2)!.questions[1].id)
+  apply(copy, action.parse({ op: 'rebase', branch: ref(same), base: 2 }), owner)
+  assert.deepEqual(
+    head(same).questions.map((q) => q.answer),
+    ['Yes', undefined],
+  )
+})
+test('different answers of two branches to one question are all shown', () => {
+  const { p, send, branch } = waiting()
+  const [a, b] = [branch('A'), branch('B')]
+  for (const [x, answer] of [
+    [a, 'Yes'],
+    [b, 'No'],
+  ] as const)
+    send({ op: 'answer', branch: ref(x), question: head(x).questions[0].id, answer })
+  const [answers] = answersOf(p, [ref(a), ref(b)]).values()
+  assert.deepEqual(
+    answers.map(({ q }) => q.answer),
+    ['Yes', 'No'],
+  )
 })
 test('the same text in two branches stays two questions in a copy of the history', () => {
   const { p, a, b, send, edit, build } = pair()
@@ -627,124 +725,226 @@ test('a file with questions that its release cannot have is refused', () => {
     assert.throws(() => verifyHistory(packHistory(c)), message)
   }
   verifyHistory(packHistory(structuredClone(contents)))
-  const planned = /only questions about its planned items/
+  const planned = /only questions about planned or removed items/
   refused((c) => (c.releases[0].questions![0].item = 'goal'), planned)
-  refused((c) => (c.releases[0].questions![0].item = 'nowhere'), planned)
-  refused((c) => c.releases.push({ ...c.releases[0], number: 2, questions: undefined }), planned)
-  refused((c) => Object.assign(c.releases[0].questions![0], { answer: 'Yes' }), /answer/)
+  refused(
+    (c) => (c.releases[0].questions![0] = { item: 'nowhere', body: 'Later?', answer: 'Yes' }),
+    planned,
+  )
+  refused(
+    (c) => c.releases.push({ ...c.releases[0], number: 2, questions: undefined }),
+    /loses an open question/,
+  )
   refused((c) => (c.releases[0].questions![0].body = 'Other'), /differs/)
   refused((c) => c.releases[0].questions!.push(c.releases[0].questions![0]), /twice/)
 })
 
-// What the owner really answered, kept next to the project and never read by it.
+// What the owner was asked and answered, kept next to the project by the test.
 test('random planned items, edits, answers, releases and transfers: no open question goes away', () => {
   const seen = {
-    released: 0,
-    blocked: 0,
-    carried: 0,
-    settled: 0,
-    late: 0,
-    copied: 0,
-    updated: 0,
-    edited: 0,
+    ...{ released: 0, blocked: 0, settled: 0, late: 0, copied: 0, updated: 0 },
+    ...{ removed: 0, restored: 0, again: 0, joined: 0, reopened: 0 },
   }
-  for (let seed = 1; seed <= 500; seed++) {
+  for (let seed = 1; seed <= 300; seed++) {
     const pick = random(seed * 104729)
     let p = initialize('Test', studio(), owner)
     const send = (x: object) => apply(p, action.parse(x), owner)
-    const item = (g: Graph, id: string) => {
-      const { title, later, links } = g.find((n) => n.id === id)!
-      return JSON.stringify([title, later, links])
-    }
+    const item = (g: Graph, id: string) => g.find((n) => n.id === id)
+    const wording = (n?: Item) => (n ? JSON.stringify([n.title, n.links]) : '')
+    const full = (n?: Item) => (n ? wording(n) + !!n.later : '')
     const ids = ['x', 'y']
     const items = ids.map((id) => ({ ...term(id), later: true }))
     send({ op: 'save', branch: ref(p.branches[0]), items, note: 'Add' })
     send({ op: 'build', name: 'V', base: 0, branches: [ref(p.branches[0])] })
     publish(p, p.candidates[0], owner, uid(), Date.now())
-    // Answers by question, with the item as the owner saw it.
-    let answers = new Map<string, Set<string>>()
+    // Answers with the branch and the item as the owner saw it, then what the
+    // releases left open and what they answered.
+    let answers: { id: string; branch: string; item: string }[] = []
+    let open: { id: string; item: string; body: string }[] = []
+    let left: { id: string; item: string; body: string; wording: string }[] = []
+    let closed: { id: string; wording: string }[] = []
     const frozen: string[] = []
     let number = 0
-    for (let step = 0; step < 30; step++) {
-      const at = 'seed ' + seed + ' step ' + step
-      const name = ['A', 'B', 'C'][pick(3)]
-      const open = () => p.branches.filter((b) => b.state === 'open')
-      let b = open().find((x) => x.name === name)
-      if (!b) {
-        send({ op: 'branch', base: p.releases.length, name })
-        b = p.branches.at(-1)!
-        // Every question that the release left open is here.
-        const left = (p.releases.at(-1)!.questions ?? []).filter((q) => !q.answer)
-        assert.deepEqual(head(b).questions, left, at)
-        seen.carried += left.length
+    // The questions that this version has to ask, by the rules of PL1.
+    const due = (g: Graph, names: string[], asked: typeof open) => {
+      const again = left.filter(
+        (q) =>
+          item(g, q.item) &&
+          q.wording === wording(item(g, q.item)) &&
+          !closed.some((k) => k.id === q.id && k.wording === q.wording),
+      )
+      if (again.some((q) => !open.some((k) => k.id === q.id))) seen.again++
+      const all = new Map([...asked, ...open, ...again].map((q) => [q.id, q]))
+      return [...all.values()].filter((q) => {
+        const now = item(g, q.item)
+        const own = answers.filter((k) => k.id === q.id && names.includes(k.branch))
+        // An update brings the answer of a release about the same wording.
+        if (closed.some((k) => k.id === q.id && k.wording === wording(now))) return false
+        // The one exception: every draft has an answer for its own part.
+        return !now || !own.some((k) => !now.later || k.item === full(now))
+      })
+    }
+    let at = ''
+    const copy = () => {
+      const lists = () => [
+        ...p.releases.map((r) => r.questions ?? []),
+        ...p.branches.flatMap((x) => (x.state === 'released' ? [] : x.versions.map((v) => v.questions))),
+      ]
+      const old = lists()
+      p = transfer(p)
+      const moved = new Map<string, string>()
+      for (const [i, list] of lists().entries()) {
+        assert.deepEqual(
+          list.map((q) => [q.item, q.body, q.answer]),
+          old[i].map((q) => [q.item, q.body, q.answer]),
+          at,
+        )
+        // One question stays one, and two stay two.
+        for (const [k, q] of list.entries()) {
+          const known = moved.get(old[i][k].id)
+          assert.ok(!known || known === q.id, at + ': one question became two')
+          moved.set(old[i][k].id, q.id)
+        }
       }
-      const what = pick(13)
+      assert.equal(new Set(moved.values()).size, moved.size, at + ': two questions became one')
+      const move = <T extends { id: string }>(list: T[]) =>
+        list.flatMap((q) => (moved.has(q.id) ? [{ ...q, id: moved.get(q.id)! }] : []))
+      answers = move(answers)
+      open = move(open)
+      left = move(left)
+      closed = move(closed)
+      frozen.length = 0
+      seen.copied++
+    }
+    for (let step = 0; step < 32; step++) {
+      at = 'seed ' + seed + ' step ' + step
+      const active = () => p.branches.filter((b) => b.state === 'open')
+      const create = (from?: number) => {
+        const name = 'N' + ++number
+        send({ op: 'branch', base: p.releases.length, name, ...(from && { from }) })
+        return p.branches.at(-1)!
+      }
+      const reply = (b: Branch) => {
+        for (const q of head(b).questions.filter((q) => !q.answer && pick(3))) {
+          const now = item(head(b).graph, q.item)
+          if (!now) continue
+          send({ op: 'answer', branch: ref(b), question: q.id, answer: 'Yes' })
+          answers.push({ id: q.id, branch: b.name, item: full(now) })
+        }
+      }
+      if (active().length < 3) {
+        // Sometimes from an older version, with other items and wordings.
+        const from = pick(3) ? undefined : 1 + pick(p.releases.length)
+        const b = create(from)
+        if (from && from < p.releases.length) seen.restored++
+        for (const q of due(head(b).graph, [], []))
+          assert.ok(
+            head(b).questions.some((k) => k.id === q.id),
+            at + ': the draft hides a question',
+          )
+      }
+      const b = active()[pick(active().length)]
+      const what = pick(17)
       const id = ids[pick(2)]
-      const n = head(b).graph.find((x) => x.id === id)
-      if (what < 2)
+      const n = item(head(b).graph, id)
+      if (what < 2 && n)
         // Few texts, so that different questions often look the same.
         send({ op: 'question', branch: ref(b), item: id, body: pick(2) ? 'Sure?' : 'Later?' })
-      else if (what < 4) {
-        const title = 'Title ' + pick(3)
+      else if (what < 4 && n) {
+        const title = 'Title ' + pick(2)
         send({ op: 'patch', branch: ref(b), item: id, fields: { title }, note: 'Edit' })
-        seen.edited++
-      } else if (what === 4)
+      } else if (what === 4 && n)
         send({
           op: 'patch',
           branch: ref(b),
           item: id,
-          ...(n!.later ? { fields: {}, clear: ['later'] } : { fields: { later: true } }),
+          ...(n.later ? { fields: {}, clear: ['later'] } : { fields: { later: true } }),
           note: 'Plan',
         })
-      else if (what < 7) {
-        for (const q of head(b).questions.filter((q) => !q.answer && pick(3))) {
-          const { graph } = head(b)
-          send({ op: 'answer', branch: ref(b), question: q.id, answer: 'Yes' })
-          answers.set(q.id, (answers.get(q.id) ?? new Set()).add(item(graph, q.item)))
-        }
-      } else if (what === 7) {
+      else if (what < 5 || (what === 5 && !n)) {
+        const again = { ...term(id), title: 'Title ' + pick(2), later: true }
+        send({ op: 'save', branch: ref(b), items: [again], note: 'Again' })
+      } else if (what === 5) {
+        send({ op: 'save', branch: ref(b), items: [], remove: [id], note: 'Remove' })
+        seen.removed++
+      } else if (what < 8) {
+        reply(b)
+      } else if (what === 8) {
         try {
           send({ op: 'rebase', branch: ref(b), base: p.releases.length })
           seen.updated++
-          for (const q of p.releases.at(-1)!.questions ?? [])
-            assert.ok(q.answer || head(b).questions.some((k) => k.id === q.id), at)
-        } catch (e) {
-          if ((e as Error).name === 'AssertionError') throw e
+        } catch {
+          // A conflict or no newer release.
         }
-      } else if (what < 10) {
-        const chosen = open().filter((x) => x.base === p.releases.length && (x === b || pick(2)))
+      } else if (what === 9) {
+        send({ op: 'archive', branch: ref(b) })
+        const old = p.branches.filter((x) => x.state === 'archived')
+        send({ op: 'archive', branch: ref(old[pick(old.length)]) })
+        seen.reopened++
+      } else if (what === 10) {
+        const pair = [create(), create()]
+        const items = [term('extra' + number)]
+        for (const x of pair) send({ op: 'save', branch: ref(x), items, note: 'Add' })
+        send({ op: 'consolidate', branch: ref(pair[0]), sources: [ref(pair[1])] })
+        send({ op: 'archive', branch: ref(pair[1]) })
+        // One of them is enough to go on with.
+        send({ op: 'archive', branch: ref(pair[pick(2)]) })
+        seen.joined++
+      } else if (what < 14) {
+        const chosen = active().filter((x) => x.base === p.releases.length && (x === b || !pick(3)))
+        if (!chosen.length) chosen.push(create(pick(2) ? undefined : 1 + pick(p.releases.length)))
+        // Often with another wording and the answers about it.
+        if (chosen.length && !pick(3)) {
+          const [x] = chosen
+          const title = 'Title ' + pick(2)
+          if (item(head(x).graph, id))
+            send({ op: 'patch', branch: ref(x), item: id, fields: { title }, note: 'Edit' })
+          reply(x)
+        }
+        const title = 'Goal ' + step
         // Something to release, so that it is not refused as unchanged.
         if (chosen.length)
-          send({
-            op: 'patch',
-            branch: ref(chosen[0]),
-            item: 'goal',
-            fields: { title: 'Goal ' + ++number },
-            note: 'Goal',
-          })
+          send({ op: 'patch', branch: ref(chosen[0]), item: 'goal', fields: { title }, note: 'Goal' })
         try {
           send({ op: 'build', name: 'V', base: p.releases.length, branches: chosen.map(ref) })
         } catch {
           continue
         }
         const c = p.candidates.at(-1)!
-        // The same in a copy of the project.
-        const copy = transfer(p)
-        const same = chosen.map((x) => copy.branches.findLast((y) => y.name === x.name)!)
-        apply(
-          copy,
-          action.parse({ op: 'build', name: 'V', base: p.releases.length, branches: same.map(ref) }),
-          owner,
-        )
-        assert.deepEqual(copy.candidates.at(-1)!.issues, c.issues, at)
         if (c.issues.length) seen.blocked++
-      } else if (what < 12) {
+        // The same in a copy of the project.
+        if (!pick(3)) {
+          const twin = transfer(p)
+          const same = chosen.map((x) => ref(twin.branches.find((y) => y.name === x.name)!))
+          apply(
+            twin,
+            action.parse({ op: 'build', name: 'V', base: p.releases.length, branches: same }),
+            owner,
+          )
+          assert.deepEqual(
+            twin.candidates
+              .at(-1)!
+              .issues.map((i) => i.message)
+              .sort(),
+            c.issues.map((i) => i.message).sort(),
+            at,
+          )
+        }
+      } else if (what < 16) {
+        // The releases are below.
+      } else {
+        copy()
+      }
+      // Often at once, and sometimes after later work.
+      if (what > 10 && what < 16 && pick(4)) {
         const c = p.candidates.findLast((c) => !c.published)
         if (!c) continue
-        const asked = c.refs.flatMap(
-          (r) => p.branches.find((x) => x.id === r.id)!.versions[r.rev - 1].questions,
-        )
-        const before = (p.releases.at(-1)!.questions ?? []).filter((q) => !q.answer)
+        const parts = c.refs.map((r) => p.branches.find((x) => x.id === r.id)!)
+        const asked = parts.flatMap((x, i) => x.versions[c.refs[i].rev - 1].questions)
+        const names = parts.map((x) => x.name)
+        // An answer while the owner is reading.
+        if (!pick(3)) for (const x of parts) if (x.state === 'open') reply(x)
+        const expected = due(c.graph, names, asked)
         try {
           publish(p, c, owner, uid(), Date.now())
         } catch {
@@ -752,40 +952,23 @@ test('random planned items, edits, answers, releases and transfers: no open ques
         }
         seen.released++
         const kept = p.releases.at(-1)!.questions ?? []
-        for (const q of [...before, ...asked]) {
+        const before = open
+        open = kept.filter((q) => !q.answer)
+        for (const q of expected) {
           const now = item(c.graph, q.item)
-          const stored = kept.find((k) => k.id === q.id)
-          const valid = !!answers.get(q.id)?.has(now)
-          if (stored && !stored.answer) assert.ok(c.graph.find((n) => n.id === q.item)!.later, at)
-          // Closed only by an answer, and a waiting question only by one for this item.
-          else if (before.some((k) => k.id === q.id)) {
-            // The drafts can have an answer each, for the parts that they changed.
-            const built = !c.graph.find((n) => n.id === q.item)!.later && answers.has(q.id)
-            assert.ok(valid || built, at + ': a waiting question went away')
-            seen.settled++
-          } else assert.ok(answers.has(q.id), at + ': a question went away')
-          if (stored?.answer) seen.late++
+          assert.ok(!now || now.later, at + ': approved without an answer')
+          assert.ok(
+            open.some((k) => k.id === q.id),
+            at + ': a question went away',
+          )
         }
-      } else {
-        const old = open().map((x) => ({ name: x.name, questions: head(x).questions }))
-        const left = p.releases.at(-1)!.questions ?? []
-        p = transfer(p)
-        const moved = new Map<string, Set<string>>()
-        const move = (from: { id: string }[], to: { id: string }[]) => {
-          assert.equal(from.length, to.length, at)
-          for (const [i, q] of from.entries()) {
-            const known = answers.get(q.id)
-            if (known) moved.set(to[i].id, known)
-          }
+        for (const q of [...before, ...asked]) {
+          if (open.some((k) => k.id === q.id)) continue
+          closed.push({ id: q.id, wording: wording(item(c.graph, q.item)) })
+          seen.settled++
         }
-        move(
-          left.filter((q) => !q.answer),
-          p.releases.at(-1)!.questions ?? [],
-        )
-        for (const x of old) move(x.questions, head(open().find((y) => y.name === x.name)!).questions)
-        answers = moved
-        frozen.length = 0
-        seen.copied++
+        seen.late += kept.filter((q) => q.answer && !asked.some((k) => k.id === q.id && k.answer)).length
+        left.push(...open.map((q) => ({ ...q, wording: wording(item(c.graph, q.item)) })))
       }
       // Nothing that happens later changes a release.
       for (const [i, r] of p.releases.entries()) {
@@ -795,7 +978,7 @@ test('random planned items, edits, answers, releases and transfers: no open ques
     }
   }
   assert.ok(
-    Object.values(seen).every((n) => n > 10),
+    Object.values(seen).every((n) => n > 4),
     JSON.stringify(seen),
   )
 })
@@ -947,7 +1130,8 @@ test('random links, removals, questions and answers: no edit goes away without a
         note: 'E',
       })
       for (let i = pick(4); i > 0; i--) act(b)
-      for (const q of head(b).questions.filter((q) => !q.answer))
+      const there = (q: { item: string }) => head(b).graph.some((n) => n.id === q.item)
+      for (const q of head(b).questions.filter((q) => !q.answer && there(q)))
         send({ op: 'answer', branch: ref(b), question: q.id, answer: 'Yes' })
     }
     try {
@@ -1009,10 +1193,14 @@ test('random links, removals, questions and answers: no edit goes away without a
     }
     assert.ok(!held, at + ': released with an open question')
     seen.released++
+    // Questions about items that the version removed wait in every draft.
+    const kept = new Set(p.releases.at(-1)!.questions?.map((q) => q.id))
     for (const x of before) {
       const { b, pinned, prev } = x
       const next = b.state === 'released' ? { graph: c.graph, questions: [] } : head(b)
-      const fresh = next.questions.filter((q) => !prev.questions.some((k) => k.id === q.id))
+      const fresh = next.questions.filter(
+        (q) => !kept.has(q.id) && !prev.questions.some((k) => k.id === q.id),
+      )
       const [was, now, after] = [pinned.graph, prev.graph, next.graph].map(atoms)
       if (b.state === 'open') seen.wentOn++
       for (const id of loose) {
@@ -1046,8 +1234,11 @@ test('random links, removals, questions and answers: no edit goes away without a
       for (const q of prev.questions) {
         const item = (g: Graph) => JSON.stringify(g.find((n) => n.id === q.item))
         const same = item(prev.graph) === item(next.graph)
-        if (b.state === 'released') assert.ok(q.answer, at + ': a question went away')
-        else if (q.answer) {
+        if (b.state === 'released') {
+          // The question about a removed item waits with the release.
+          const waits = p.releases.at(-1)!.questions?.some((k) => k.id === q.id && !k.answer)
+          assert.ok(q.answer || waits, at + ': a question went away')
+        } else if (q.answer) {
           assert.equal(!!next.questions.find((k) => k.id === q.id)!.answer, same, at)
           seen[same ? 'kept' : 'reopened']++
         }

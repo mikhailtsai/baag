@@ -469,6 +469,10 @@
     },
     {
      "type": "contains",
+     "to": "PL1-Q4"
+    },
+    {
+     "type": "contains",
      "to": "DT-3"
     }
    ],
@@ -2822,6 +2826,10 @@
     },
     {
      "type": "observes",
+     "to": "PL1-Q4"
+    },
+    {
+     "type": "observes",
      "to": "RA1-1"
     },
     {
@@ -3445,7 +3453,7 @@
    "id": "O12",
    "kind": "object",
    "title": "Decision and release",
-   "text": "**Fields.** Number within the project, previous release if any, candidate, snapshot, report, presentation, open questions about planned items, owner, time and intent.\n\n**States.** Created once. Current → historical. Restoring content creates a new number.\n\n**Stored with** history.",
+   "text": "**Fields.** Number within the project, previous release if any, candidate, snapshot, report, presentation, open questions about planned and removed items, owner, time and intent.\n\n**States.** Created once. Current → historical. Restoring content creates a new number.\n\n**Stored with** history.",
    "links": [],
    "context": "Owner decision",
    "source": ""
@@ -4227,7 +4235,7 @@
    "id": "S13",
    "kind": "step",
    "title": "Record a question with its item, versions and example",
-   "text": "A question can come from the team, from the owner or [from the work](#item=S73). A question in a branch blocks its release until the owner [answers](#item=S14), unless it is about a [planned](#item=PL1) item. The team can reply and suggest wording. A question about a candidate or the current release does not block, unless the owner requests a change.",
+   "text": "A question can come from the team, from the owner or [from the work](#item=S73). A question in a branch blocks its release until the owner [answers](#item=S14), unless it is about a [planned](#item=PL1) or removed item. The team can reply and suggest wording. A question about a candidate or the current release does not block, unless the owner requests a change.",
    "links": [
     {
      "type": "reads",
@@ -10795,7 +10803,7 @@
    "id": "PL1",
    "kind": "rule",
    "title": "Describe now, build later",
-   "text": "An author can mark an item as Planned. Readers see the mark wherever the item appears. The [backlog](#item=BK1) lists planned items separately, so nobody builds them by accident and nobody mistakes them for working features. Their descriptions are checked like any other.\n\nMarking an item that is already built makes it something [to be removed](#item=BK2) from the product.\n\nAn item that is not planned must not depend on a planned one: a step cannot lead only to a planned step. Removing the mark is an ordinary change and needs a release.\n\nAn open question to the owner about a planned item does not hold a release. It stays visible at the item and goes along into every branch made from that release. One answer is enough for all of them while the item stays the same. An answer about an earlier wording of the item closes nothing. The release keeps its open questions as they were on approval, so later edits of a draft never change them. The question blocks again as soon as the item is no longer planned.",
+   "text": "An author can mark an item as Planned. Readers see the mark wherever the item appears. The [backlog](#item=BK1) lists planned items separately, so nobody builds them by accident and nobody mistakes them for working features. Their descriptions are checked like any other.\n\nMarking an item that is already built makes it something [to be removed](#item=BK2) from the product.\n\nAn item that is not planned must not depend on a planned one: a step cannot lead only to a planned step. Removing the mark is an ordinary change and needs a release.\n\nAn open question to the owner about a planned item does not hold a release. It stays visible at the item and goes along into every branch made from that release. One answer is enough for all of them while the item stays the same. An answer about an earlier wording of the item closes nothing. There is one exception: if every draft has an answer for its own part of a change and the item reads differently once they are put together, the answers count for an item that is built, and the question about a planned one stays open. The owner sees every different answer.\n\nThe release keeps its open questions as they were on approval, so later edits of a draft never change them. Building and approving a candidate look at what the releases left open, also if a draft has lost the question. The question blocks again as soon as the item is no longer planned.\n\nRemoving an item does not answer the question about it. The question then waits in the same way, whether a draft or a release removed the item, and also in a transferred project. It comes back with the item, by an edit or by restoring an older version. If an item gets back the wording with which a release left the question open, and no released answer was about that wording, the question is open again.",
    "links": [
     {
      "type": "uses",
@@ -12844,6 +12852,20 @@
    "kind": "example",
    "title": "An answer about an old wording",
    "text": "**When** the owner answers the question about online payment in one draft, another draft rewrites that planned item, and both are released together, **then** the question stays open in the release and in the next branch.",
+   "links": [
+    {
+     "type": "tests",
+     "to": "PL1"
+    }
+   ],
+   "context": "Meaning and versions",
+   "source": ""
+  },
+  {
+   "id": "PL1-Q4",
+   "kind": "example",
+   "title": "A removed item comes back",
+   "text": "**When** online payment is removed with an open question, a later release goes out without it, and the owner then restores the version that had it, **then** the question is open again and blocks the release once online payment is no longer planned.",
    "links": [
     {
      "type": "tests",

@@ -7,7 +7,7 @@ import { fixture } from './fixture.ts'
 import { studio } from '../src/studio.ts'
 import { uid } from '../src/graph.ts'
 import { purge, recoveryWindow } from '../src/lifecycle.ts'
-import { head, ref } from '../src/workflow.ts'
+import { action, apply, head, publish, ref } from '../src/workflow.ts'
 
 function browser(origin: string) {
   let cookie = ''
@@ -547,6 +547,50 @@ test('an agent cannot replace an item without naming it, and learns what a save 
   const cmd = { op: 'save', branch: ref(latest()), items: [edited], remove: [], note: 'Text' }
   await owner(url + 'change', { intent: uid(), cmd })
   assert.equal(head(latest()).graph.find((n) => n.id === 't1')!.text, 'By hand')
+})
+test('a review over MCP names the branch whose answer counts, and every other answer', async (t) => {
+  const f = await fixture()
+  t.after(f.close)
+  const { owner, id, url } = await setup(f)
+  const p = f.store.read(id)
+  const by = { user: 'owner', name: 'owner', role: 'owner', channel: 'web' } as const
+  const send = (x: object) => apply(p, action.parse(x), by)
+  const build = (...branches: object[]) =>
+    send({ op: 'build', name: 'V', base: p.releases.length, branches })
+  const [first] = p.branches
+  const x = { id: 'x', kind: 'term', title: 'X', text: 'X', links: [], later: true }
+  send({ op: 'save', branch: ref(first), items: [x], note: 'Plan' })
+  send({ op: 'question', branch: ref(first), item: 'x', body: 'Which one?' })
+  build(ref(first))
+  publish(p, p.candidates.at(-1)!, by, uid(), Date.now())
+  for (const name of ['Old', 'New']) send({ op: 'branch', base: 1, name })
+  const [old, now] = p.branches.slice(-2)
+  send({ op: 'patch', branch: ref(old), item: 'goal', fields: { title: 'Goal' }, note: 'Goal' })
+  send({ op: 'patch', branch: ref(now), item: 'x', fields: { title: 'New X' }, note: 'Title' })
+  for (const b of [old, now])
+    send({ op: 'answer', branch: ref(b), question: head(b).questions[0].id, answer: b.name })
+  build(ref(old), ref(now))
+  f.store.save(p)
+  const { token } = await owner(url + 'connect', { op: 'key', scope: 'write', label: 'Agent' })
+  const c = new Client({ name: 'MCP-test', version: '1' })
+  t.after(() => c.close())
+  await c.connect(
+    new StreamableHTTPClientTransport(new URL(f.origin + '/mcp'), {
+      requestInit: { headers: { authorization: 'Bearer ' + token } },
+    }),
+  )
+  const result = await c.callTool({ name: 'review', arguments: { candidate: p.candidates.at(-1)!.id } })
+  const { questions } = JSON.parse((result.content as { text: string }[])[0].text)
+  const [q] = questions.items ?? questions
+  assert.equal(q.answer, 'New')
+  assert.equal(q.branch, now.id)
+  assert.deepEqual(
+    q.answers.map((a: { answer: string; branch: string }) => [a.answer, a.branch]),
+    [
+      ['Old', old.id],
+      ['New', now.id],
+    ],
+  )
 })
 test('only owner can probe, manage access and cap connections. MCP comparison stays local', async (t) => {
   const f = await fixture()
