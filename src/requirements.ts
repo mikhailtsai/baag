@@ -18,7 +18,10 @@ const every = [
   need('Self-reference or duplicate link', 'No link to itself. One link of a type to one item.'),
   need('Link not allowed here «', 'Some links connect only certain kinds, see links.'),
   need('Containment cycle through «', 'contains never leads back to the same item.'),
-  need('Link in the text to missing item ', 'A text link #item=ID names an existing item.'),
+  need(
+    'Link in the text to missing item ',
+    'A link #item=ID in a text or a note names an existing item.',
+  ),
   need(
     'Unfinished text «',
     'No unfinished text in a title, a text or a choice: TODO, TBD, FIXME, XXX, ???, “to be decided”, “to be defined”, “to be confirmed”, “ask”, “check with” or “clarify with” “the customer” or “the client”, «уточнить у заказчика», «уточнить у клиента», «уточнить у владельца», «будет уточнено», «нужно уточнить», «надо уточнить». Ask with the question operation instead.',

@@ -85,6 +85,10 @@ test('a refused edit stores nothing of its batch', () => {
     /to delete: three\. Cannot find the item to edit: one, two/,
   )
   assert.throws(() => send({ op: 'save', remove: ['goal'], edits: [good] }), /Duplicate change/)
+  assert.throws(
+    () => send({ op: 'save', remove: ['goal', 'three'], edits: [good, ...missing] }),
+    /to one item: goal\. .*to delete: three\. .*to edit: one, two/,
+  )
   assert.equal(b.versions.length, 1)
 })
 

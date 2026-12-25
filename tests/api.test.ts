@@ -203,6 +203,9 @@ test('recheck invalidates a proof, a later edit invalidates the candidate', asyn
   await owner(url + 'publish', { ...identity, password, code: before.code }, 409)
   identity.review++
   const proof = await owner(url + 'confirm', identity)
+  const at = { type: 'candidate', id: identity.candidate, rev: identity.review }
+  const talk = { cmd: { op: 'discuss', at, item: 'goal', body: 'Why?' }, intent: uid() }
+  await owner(url + 'change', talk)
   await owner(url + 'change', {
     cmd: { op: 'question', branch, item: 'goal', body: 'Зачем?' },
     intent: uid(),
@@ -215,6 +218,7 @@ test('recheck invalidates a proof, a later edit invalidates the candidate', asyn
   // A receipt of an earlier version kept only the ID.
   f.store.run("UPDATE receipts SET result=json_object('id',?) WHERE intent=?", identity.candidate, intent)
   assert.deepEqual(await owner(url + 'change', { cmd, intent }), { id: first.id, report: latest })
+  assert.equal((await owner(url + 'change', talk)).latest.status, 'Out of date')
 })
 test('one-time invitation, changes of role and immediate revocation', async (t) => {
   const f = await fixture()

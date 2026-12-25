@@ -100,18 +100,25 @@ function connection(store: Store, token: string) {
 }
 const used = (store: Store, token: string) =>
   store.run('UPDATE keys SET lastUsed=? WHERE token=?', Date.now(), hash(token.slice(7)))
+const position = z
+  .string()
+  .regex(/^[1-9]\d{0,8}$/)
+  .transform(Number)
 const file = z.union([
-  z.object({ release: z.coerce.number().int().positive() }).strict(),
-  z.object({ branch: id, revision: z.coerce.number().int().positive() }).strict(),
+  z.object({ release: position }).strict(),
+  z.object({ branch: id, revision: position }).strict(),
 ])
 // One version as a file for a program that compares it with the code. A proxy
 // with its own sign-in has to let GET through here, not only POST for agents.
-export function specFile(req: Request, res: Response, store: Store) {
+export function specFile(req: Request, res: Response, store: Store, limit: (key: string) => void) {
   // A client of the protocol asks here for a stream, which BAAG does not offer.
   if (!Object.keys(req.query).length) return res.sendStatus(405)
   const token = req.get('Authorization') ?? ''
-  const p = store.read(connection(store, token).project)
+  const { project } = connection(store, token)
   const at = file.parse(req.query)
+  // One answer can be as large as the project.
+  limit('file:' + hash(token))
+  const p = store.read(project)
   if ('release' in at) {
     ensure(p.releases[at.release - 1], 'Version not found', 404)
     used(store, token)
@@ -795,7 +802,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
       'prepare',
       {
         description:
-          'Use versions first. Write project content in its language. Inspect changeRequests and returnedCandidates with review, then work on their latest branch heads. Check sinceReturn after rebuilding. Inspect pendingQuestions with review for the referenced snapshot and use reply for a team answer. A reply never resolves an owner decision. For architecture, use project context items with module {layer,summary}, contains to domain items and labeled uses to other modules. Attach choices to examples with tested sources. A rule that depends on one number uses table and examples with sample. A rule that depends on several facts uses conditions and examples with facts. Mark behavior that is described and not built yet with later: true. After every save read review.issues and review.gaps and fix what they name. An optional path lists step IDs in order, each linked by uses from the example and reachable via next from the previous step. Read requirements before the first save. Use patch with item, branch {id,rev}, fields and note to preserve other fields, clear to remove optional ones, link and unlink to add or remove single links. For several edits in one revision use save with edits, a list of the same fields, next to new items. save and patch answer with the remarks that this change added. To see this answer without saving, send the same change to try_change. After you compared items with the product itself, record it with observe: at {release} or {branch, revision}, version for the commit or build, and for each item the result matches or differs, a note and the places in the code. save adds items. It refuses an ID that already belongs to another item, unless replace lists that ID. Then the whole item is replaced, so read it first. The answer to save and patch names the created, changed and removed items. After checking every source, consolidate can archive your own addition-only drafts already incorporated in a pinned destination branch. It never merges content or approves a release. Check review before build. For build, include a concise presentation in the owner’s language with real examples and item references. Mark availability only if verified. Use a unique intent per operation and reuse it only for an identical retry. Give the candidate URL to the owner for manual approval.',
+          'Use versions first. Write project content in its language. Inspect changeRequests and returnedCandidates with review, then work on their latest branch heads. Check sinceReturn after rebuilding. Inspect pendingQuestions with review for the referenced snapshot and use reply for a team answer. A reply never resolves an owner decision. For architecture, use project context items with module {layer,summary}, contains to domain items and labeled uses to other modules. Attach choices to examples with tested sources. A rule that depends on one number uses table and examples with sample. A rule that depends on several facts uses conditions and examples with facts. Mark behavior that is described and not built yet with later: true. After every save read review.issues and review.gaps and fix what they name. An optional path lists step IDs in order, each linked by uses from the example and reachable via next from the previous step. Read requirements before the first save. Use patch with item, branch {id,rev}, fields and note to preserve other fields, clear to remove optional ones, link and unlink to add or remove single links, setNotes and dropNotes to add, replace or remove single notes by title. For several edits in one revision use save with edits, a list of the same fields, next to new items. save and patch answer with the remarks that this change added. To see this answer without saving, send the same change to try_change. After you compared items with the product itself, record it with observe: at {release} or {branch, revision}, version for the commit or build, and for each item the result matches or differs, a note and the places in the code. save adds items. It refuses an ID that already belongs to another item, unless replace lists that ID. Then the whole item is replaced, so read it first. The answer to save and patch names the created, changed and removed items. After checking every source, consolidate can archive your own addition-only drafts already incorporated in a pinned destination branch. It never merges content or approves a release. Check review before build. For build, include a concise presentation in the owner’s language with real examples and item references. Mark availability only if verified. Use a unique intent per operation and reuse it only for an identical retry. Give the candidate URL to the owner for manual approval.',
         // An unknown argument could mean “do not save”, so it is refused.
         inputSchema: z.strictObject({
           intent: id,

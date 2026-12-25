@@ -103,7 +103,7 @@ To see the answer before saving, send the same `change` to `try_change`, without
 
 ## Load a whole version
 
-`read_spec` gives an outline and pages, so an agent never has to read everything. A program that compares the whole specification with the code can load one version as a file. The outline has its address in `file`. It needs the token of the connection, and read access is enough.
+`read_spec` gives an outline and pages, so an agent never has to read everything. A program that compares the whole specification with the code can load one version as a file. The outline of a release or a branch has its address in `file`. A candidate has none, so load the branch revisions it was built from. It needs the token of the connection, and read access is enough. One connection can load 20 files a minute.
 
 ```sh
 curl -H "Authorization: Bearer $BAAG_MCP_TOKEN" "http://localhost:7410/mcp?release=3" -o spec.json

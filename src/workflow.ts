@@ -1012,7 +1012,8 @@ export function apply(p: Project, x: Action, a: Agent): string {
   } else if (x.op === 'save') {
     const edits = x.edits ?? []
     const ids = [...x.items.map((n) => n.id), ...x.remove, ...edits.map((e) => e.item)]
-    ensure(new Set(ids).size === ids.length, 'Duplicate change to one item')
+    const once = new Set<string>()
+    const twice = new Set(ids.filter((k) => once.size === once.add(k).size))
     const nodes = new Map(prev.graph.map((n) => [n.id, n]))
     const replace = new Set(x.replace)
     const sent = new Set(x.items.map((n) => n.id))
@@ -1029,8 +1030,9 @@ export function apply(p: Project, x: Action, a: Agent): string {
     const unknown = notFound(nodes, x.remove, edits)
     // One refusal names everything in the way, so one correction is enough.
     ensure(
-      !absent.length && !taken.length,
+      !absent.length && !taken.length && !twice.size,
       'Nothing was saved.' +
+        (twice.size ? ' Duplicate change to one item: ' + [...twice].join(', ') + '.' : '') +
         (taken.length
           ? ' These IDs already belong to other items: ' +
             taken.map((n) => n.id + ' «' + n.title + '»').join(', ') +

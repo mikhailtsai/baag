@@ -187,6 +187,18 @@ test('new blocking checks never close a release approved under earlier ones', ()
   assert.equal(consistent(g).length, 0)
   assert.equal(validate(g).length, 2)
 })
+test('a link to a missing item is found with a title and in a note', () => {
+  const g = clinic()
+  at(g, 'see').text = 'See [the letter](#item=gone "Letter") and [this](#item=see "Step").'
+  at(g, 'see').notes = [{ title: 'Source', text: '[Old](#item=old)', source: '' }]
+  assert.deepEqual(
+    validate(g).map((i) => [i.id, i.message, !!i.fix]),
+    [
+      ['see', 'Link in the text to missing item gone', true],
+      ['see', 'Link in the text to missing item old', false],
+    ],
+  )
+})
 
 const refund = (): Graph => {
   const g = clinic().filter((x) => !['day', 'late'].includes(x.id))
