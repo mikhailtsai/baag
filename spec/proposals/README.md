@@ -11,11 +11,17 @@ A proposal is not approved. It becomes a release only when the owner approves it
 - **Work goes on while the owner reads** (GO1), large versions are read by area (RA1), and nothing is overwritten by accident (CH1).
 - **Semantic checks** ask fewer questions, all in one run, and after an edit only what can have changed (SR1 to SR7).
 
-**Three rules are looser than in R7.**
+### What is looser than in R7
 
-1. A confirmation is the word of another connection. In R7 BAAG itself required an independent check of the exact result (D4).
-2. In a strict project a new text of an example, a goal, an actor, a process or a data item holds no candidate if nothing is linked to compare it with (SR1, SR3).
-3. An open question about something planned does not hold a release (PL1).
+1. **A confirmation** is the word of another connection. In R7 BAAG itself required an independent check of the exact result (D4).
+2. **A new text with nothing to compare.** In a strict project a new text of an example, a goal, an actor, a process or a data item holds no candidate if nothing is linked to compare it with (SR1, SR3).
+3. **An open question about something planned** does not hold a release. The same is true for something that was removed (PL1).
+4. **An edit of an included branch** no longer makes a candidate out of date. It stays ready, and the edit goes into the next release. A question about something that the candidate does not contain in the same form leaves it ready too (AC13, GO1, TR1).
+5. **“Nothing to compare” closes a question** of the semantic check. Before, the model could only be unsure about such a pair, and a strict candidate waited for a person (SR3).
+6. **One consent can send all remaining parts** to the model. In R7 each batch needed its own. The owner still sees all contents first and can stop (SR2).
+7. **A question that is too long** with the tables of its rules can be closed by an answer that did not see them. Before, it stayed for a person (SR2).
+8. **Earlier answers outlive an edit** if nothing that the model saw has changed. In R7 every edit needed a new check (SR6, SR7).
+9. **An editor can create a connection for work** without the owner, and a match that it states can confirm an item. In R7 the owner paired every machine that checked in person (EX1, and A2 and F1 in R7).
 
 It grew in four steps, which are described below as they were written. Their files are in [`before-r8`](before-r8). A release number counts approvals, so none of them became a release of its own.
 

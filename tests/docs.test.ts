@@ -31,7 +31,9 @@ test('repository links lead to existing files', { skip: partial }, () => {
 test('current documents and the proposal are in English', () => {
   for (const file of files) {
     if (/^(docs\/archive\/ru|spec\/approved\/R)/.test(file)) continue
-    const text = readFileSync(file, 'utf8').replace(/\]\([^)]*\)/g, '')
+    let text = readFileSync(file, 'utf8').replace(/\]\([^)]*\)/g, '')
+    // An approval in words is quoted as the owner wrote it, next to a translation.
+    if (file === 'spec/approved/README.md') text = text.replace(/^ *> .*$/gm, '')
     const found = text.match(/\p{Script=Cyrillic}{2,}/gu)?.filter((w) => w !== 'мин')
     assert.deepEqual(found ?? [], [], file)
   }
