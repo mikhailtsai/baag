@@ -81,8 +81,14 @@ test('review uses typed boundaries and only discloses scoped pairs, rejects bad 
   const tables = plan.checks.filter((c) => c.kind === 'table')
   assert.equal(tables.length, 1)
   assert.match(tables[0].a, /three hours/)
-  assert.match(tables[0].b!, /^< 120 min \(= 2 h 0 min\) → .+\n≥ 120 min \(= 2 h 0 min\) → /)
-  assert.match(inspectionPlan(before, after, { language: 'ru' }).checks[0].b!, /\(= 2 ч 0 мин\)/)
+  assert.match(
+    tables[0].b!,
+    /^< 120 min \(= 2 h 0 min\) \(120 not included\) → .+\n≥ 120 min \(= 2 h 0 min\) \(120 included\) → /,
+  )
+  assert.match(
+    inspectionPlan(before, after, { language: 'ru' }).checks[0].b!,
+    /^< 120 min \(= 2 ч 0 мин\) \(120 не входит\)/,
+  )
   const s = inspectionStatus(plan, {})
   const packet = batch(plan, s.next)
   assert.doesNotMatch(JSON.stringify(packet), /private attachment/)
@@ -801,9 +807,29 @@ test('a prototype is no question if a screen reads as it did', () => {
   assert.deepEqual(kinds('review-2'), ['agreement', 'visual'])
 })
 
+test('the recorded reply about tables misses one exact limit and nothing else for sure', () => {
+  const { cases, recorded } = JSON.parse(
+    readFileSync(new URL('./fixtures/review-3.json', import.meta.url), 'utf8'),
+  ) as { cases: (Omit<Probe, 'item'> & { expected: Verdict })[]; recorded: object }
+  const checks = cases.map((c, i) => ({ ...c, item: 'test' + i }))
+  const order = checks.map((_, i) => i)
+  const plan = { rubric: inspectionRubric, checks, order, screens: [], changed: checks.length }
+  const { answers } = decode(recorded, batch(plan, order, 'jev'))
+  const other = answers.filter((a) => a.verdict !== cases[a.index].expected)
+  assert.deepEqual(
+    other.map((a) => [a.index, a.verdict]),
+    [
+      [6, 'uncertain'],
+      [11, 'uncertain'],
+      // “18 and younger” against “< 18”. That is why limits now also have words.
+      [16, 'consistent'],
+    ],
+  )
+})
+
 test('every example about a table fits the question', () => {
   const { cases } = JSON.parse(
-    readFileSync(new URL('./fixtures/review-3.json', import.meta.url), 'utf8'),
+    readFileSync(new URL('./fixtures/review-4.json', import.meta.url), 'utf8'),
   ) as { cases: (Omit<Probe, 'item'> & { expected: Verdict; set: string })[] }
   const checks = cases.map((c, i) => ({ ...c, item: 'test' + i }))
   const order = checks.map((_, i) => i)

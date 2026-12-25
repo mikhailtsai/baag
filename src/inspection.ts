@@ -7,9 +7,10 @@ import type { Language } from './languages.ts'
 // An answer refers to a question by its place, so it counts only for the
 // questions that it was given to. Earlier ones are still built to show the review
 // of a closed candidate as it was.
-export const inspectionRubric = 'review-3'
-// In “review-2” the changes that no model could see also raised questions.
-export const earlierRubrics = ['review-1', 'review-2']
+export const inspectionRubric = 'review-4'
+// In “review-2” the changes that no model could see also raised questions. In
+// “review-3” a limit in a table had only a sign.
+export const earlierRubrics = ['review-1', 'review-2', 'review-3']
 export type CheckKind = 'table' | 'agreement' | 'failure' | 'repeat' | 'visual'
 export type Probe = {
   // One example against the text of its rule, only in earlier reviews.
@@ -165,6 +166,8 @@ const phrases = {
     any: 'any',
     first: 'The first matching row from the top decides.',
     values: 'Possible values of ',
+    in: 'included',
+    out: 'not included',
     h: 'h',
     min: 'min',
   },
@@ -172,6 +175,8 @@ const phrases = {
     any: 'любое',
     first: 'Решает первая подходящая строка сверху.',
     values: 'Возможные значения: ',
+    in: 'входит',
+    out: 'не входит',
     h: 'ч',
     min: 'мин',
   },
@@ -201,11 +206,13 @@ function cellText(cell: string[] | Range | undefined, unit: string | undefined, 
   const words = phrases[language]
   if (!cell) return words.any
   if (Array.isArray(cell)) return options(cell)
-  const edge = (value: number) => input(value, unit, words)
-  if (cell.min !== null && cell.min === cell.max) return '= ' + edge(cell.min)
+  if (cell.min !== null && cell.min === cell.max) return '= ' + input(cell.min, unit, words)
+  // Models overlook a sign, so the limit itself is said in words as well.
+  const edge = (sign: string, value: number, included: boolean) =>
+    sign + ' ' + input(value, unit, words) + ' (' + value + ' ' + (included ? words.in : words.out) + ')'
   const parts = []
-  if (cell.min !== null) parts.push((cell.lower ? '≥ ' : '> ') + edge(cell.min))
-  if (cell.max !== null) parts.push((cell.upper ? '≤ ' : '< ') + edge(cell.max))
+  if (cell.min !== null) parts.push(edge(cell.lower ? '≥' : '>', cell.min, cell.lower))
+  if (cell.max !== null) parts.push(edge(cell.upper ? '≤' : '<', cell.max, cell.upper))
   return parts.join(', ') || words.any
 }
 // The whole table in words, in the language of the project. Every line is one row.

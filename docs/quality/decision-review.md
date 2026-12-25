@@ -6,7 +6,20 @@
 
 After the measurement below, the question about a rule and its table (`table`) was worded again. It asked whether the text says _anything else_ than the table. Now it asks how the two relate, in the same way as the question about two descriptions. It also says that a number without a name in the table measures what the text measures. The second wording changed a little. The other questions stayed the same, but they are no longer asked about a change that the model cannot see.
 
-[19 invented examples](../../tests/fixtures/review-3.json) are ready for this question, most of them with matching limits. Ten of them may decide between wordings, the other nine only show how the chosen one does. **They have not been sent to a live model yet.**
+[19 invented examples](../../tests/fixtures/review-3.json), most of them with matching limits, went to JEV 1.14.0 on 25 December 2026. The rule for choosing was written before the replies: the first ten may decide, the other nine only show how the chosen wording does. The numbers are answers as expected after the thresholds of BAAG. None of the first ten was wrong and sure.
+
+| Wording             | First ten | Other nine | Wrong and sure |
+| ------------------- | --------: | ---------: | -------------: |
+| New, used now       |         9 |          7 |              1 |
+| Previous            |         7 |          7 |              1 |
+| New, second wording |         8 |          6 |              1 |
+
+- The example of two hours is clear again, with 0.95. The previous wording gave it 0.70.
+- **All three wordings missed the same exact limit.** The text says “18 and younger”, the table “< 18”. JEV called them consistent with 0.91, 0.86 and 0.96. A second wording would not help, because nobody asks again after a sure answer.
+- One contradiction about an exact limit became uncertain: 0.71 instead of 0.87.
+- “Around 50 euros” is shown as uncertain, as expected, but the model leaned to consistent with 0.71.
+
+A limit in a table therefore says in words whether it is included, for example “< 18 years (18 not included)”. MEASURE3
 
 ## The questions before that
 
