@@ -229,12 +229,22 @@ export function tableText({ table, conditions }: Item, language: Language) {
   )
   return [...known, ...(conditions.first ? [phrases[language].first] : []), ...rows].join('\n')
 }
+export type Plan = {
+  rubric: string
+  changed: number
+  screens: string[]
+  checks: Probe[]
+  order: number[]
+  closed?: boolean
+  // What an earlier version of BAAG asked about the same change.
+  earlierChecks?: (rubric: string) => Probe[] | undefined
+}
 type Options = { language?: Language; rubric?: string; closed?: boolean }
 export function inspectionPlan(
   before: Graph,
   after: Graph,
   { language = 'en', rubric = inspectionRubric, closed }: Options = {},
-) {
+): Plan {
   const earlier = rubric === 'review-1'
   const exactly = rubric === 'review-2'
   const changed = diff(before, after)
@@ -455,9 +465,16 @@ export function inspectionPlan(
     checks,
     order,
     ...(closed && { closed }),
+    earlierChecks: (rubric) =>
+      earlierRubrics.includes(rubric)
+        ? inspectionPlan(before, after, { language, rubric }).checks
+        : undefined,
   }
 }
-export type Plan = ReturnType<typeof inspectionPlan>
+// What a question is about, the same in every version of the questions. Today BAAG
+// calculates an example itself, and the question about the table takes its place.
+const about = ({ kind, item, other }: Probe) =>
+  kind === 'sample' ? 'table:' + item : [kind, item, ...(other ? [other] : [])].join(':')
 // One question, one pair of named inputs. The shared state for JEV contains
 // only the task. Gemini accepts string instructions and a shared input.
 type Evidence = Record<string, string | null>
@@ -575,8 +592,25 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
   const answers = new Map<number, Answer>()
   const clarified = new Set<number>()
   const fits = ({ index, noTables }: Answer) => !noTables === !plan.checks[index]?.noTables
+  // Contradictions that were found with earlier questions. An answer from before such a
+  // round does not settle it, so the current question is open again.
+  const before = new Set<string>()
+  const places = new Map<string, number[]>()
+  const found = (r: Round) => r.rubric !== rubric && r.answers.some((a) => a.verdict === 'conflict')
+  if (!plan.closed && rounds.some(found))
+    plan.checks.forEach((c, i) => places.set(about(c), [...(places.get(about(c)) ?? []), i]))
   for (const round of rounds)
-    if (round.rubric === rubric) {
+    if (!plan.closed && found(round)) {
+      const asked = plan.earlierChecks?.(round.rubric)
+      for (const { index, verdict } of round.answers) {
+        if (verdict !== 'conflict') continue
+        const check = asked?.[index]
+        const key = check ? about(check) : round.rubric + ':' + index
+        before.add(key)
+        for (const place of places.get(key) ?? [])
+          if (answers.get(place)?.verdict !== 'conflict') answers.delete(place)
+      }
+    } else if (round.rubric === rubric) {
       for (const answer of round.answers) {
         // An answer without the tables says nothing about the question with them, and
         // the other way round. A closed review shows it if it has no better one.
@@ -641,15 +675,14 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
   const warnings = results.filter((r) => r.verdict === 'missing').length
   const uncertain = results.filter((r) => r.verdict === 'uncertain').length
   const unrelated = results.filter((r) => r.verdict === 'unrelated').length
-  // Rounds with other questions since the last one that counts. They are from before an
-  // upgrade or, if BAAG was an earlier version for a while, from that time.
-  const since = rounds.slice(rounds.findLastIndex((r) => r.rubric === rubric) + 1)
-  const lost = new Set(
-    since.flatMap((r) =>
-      r.answers.filter((a) => a.verdict === 'conflict').map((a) => r.rubric + ':' + a.index),
-    ),
-  ).size
-  const outdated = results.length || lost ? since.length : 0
+  // An old contradiction counts as asked again when each current question about the
+  // same items has a later answer. Without such a question it stays with the owner.
+  const lost = [...before.keys()].filter((key) => {
+    const now = places.get(key)
+    return !now || now.some((index) => !answers.has(index))
+  }).length
+  const others = rounds.filter((r) => r.rubric !== rubric).length
+  const outdated = lost || (results.length && others === rounds.length) ? others : 0
   const visual = results.filter((r) => r.kind === 'visual')
   const prototype = visual.some((r) => r.verdict === 'prototype')
     ? 'prototype'
@@ -668,8 +701,8 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
     uncertain,
     unrelated,
     outdated,
-    // Contradictions in them. BAAG cannot show them, because their questions are gone.
-    // Until these are asked again, the owner has to look.
+    // Contradictions that were found with earlier questions and that nobody has asked
+    // about again. Until then the owner has to look.
     lost,
     prototype,
     remaining,

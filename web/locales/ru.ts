@@ -168,6 +168,8 @@ export default {
     'BAAG теперь задаёт эти вопросы точнее, поэтому прежние ответы не засчитываются. Повторите проверку.',
   'Contradictions found in them. Compare these descriptions yourself:':
     'В них были противоречия. Сверьте эти описания сами:',
+  'They hold the candidate until they are asked again or you record a manual review.':
+    'Они держат кандидата, пока эти вопросы не заданы заново или вы не записали личное решение.',
   'Contradictions in answers that no longer count': 'Противоречий в ответах, которые не засчитываются',
   'Another version of BAAG also checked this. It asked other questions, so its answers do not count here.':
     'Это проверяла и другая версия BAAG. Она задавала другие вопросы, поэтому её ответы здесь не засчитываются.',
