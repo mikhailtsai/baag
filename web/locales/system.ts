@@ -28,7 +28,7 @@ const messages: [en: string, ru: string][] = [
   ['Action unavailable in this state', 'Недоступное состояние'],
   ['No confirmed result', 'Нет подтверждённого результата'],
   ['Screenshot unavailable', 'Нет снимка'],
-  ['Include 1 to 500 test cases', 'Нужно от 1 до 500 проверяемых вариантов'],
+  ['Include at least one test case', 'Нужен хотя бы один проверяемый вариант'],
   ['Project not found', 'Проект не найден'],
   ['The owner needs to review the semantic checks.', 'Нужна смысловая проверка владельца'],
   ['There are no pending questions.', 'Нет вопросов для проверки'],
