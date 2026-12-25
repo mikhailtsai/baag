@@ -39,7 +39,8 @@ const item = (id: string, text: string, later: boolean) => ({
   ...(later ? { later: true } : {}),
 })
 
-type Said = { by: string; item: string; result: string; version: string; text: string; time: number }
+type Made = { item: string; version: string; release: number; text: string; time: number }
+type Said = Made & { by: string; result: string }
 test('no sequence of reports, releases and restores confirms the work of its author', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 })
   const limits = { ...connectionLimits }
@@ -48,6 +49,7 @@ test('no sequence of reports, releases and restores confirms the work of its aut
   connectionLimits.items = 4
   let confirmed = 0
   let own = 0
+  let differs = 0
   let refused = 0
   for (let seed = 1; seed <= 400; seed++) {
     const next = chance(seed)
@@ -87,17 +89,53 @@ test('no sequence of reports, releases and restores confirms the work of its aut
     release()
     // The whole truth, also about what a copy does not know.
     const worked = new Set<string>()
-    const said: Said[] = []
+    let said: Said[] = []
+    let made: Made[] = []
     const stolen = new Map<string, number>()
     const allowed = new Map<string, number>()
     let restored = 0
-    let copy: { p: Project; worked: Set<string>; stolen: Map<string, number> } | undefined
+    let copy:
+      | { p: Project; worked: Set<string>; stolen: Map<string, number>; said: Said[]; made: Made[] }
+      | undefined
+    const believed = (o: Said) =>
+      o.time > (stolen.get(o.by) ?? 0) && (!restored || o.time > (allowed.get(o.by) ?? Infinity))
+    // The rule in the words of the specification, over everything that was said.
+    const confirms = (id: string) => {
+      const text = texts.get(id)!.text
+      const gone = said.findLast((o) => o.item === id && o.result === 'gone' && believed(o))
+      const now = said.filter((o) => o.item === id && o.text === text && o.time > (gone?.time ?? 0))
+      const matches = now.filter((o) => o.result === 'matches' && believed(o))
+      const done = made.filter((d) => d.item === id)
+      const last = done.at(-1)
+      const when = (version: string) => done.findLast((d) => d.version === version)?.time
+      const open = now.filter(
+        (d) =>
+          d.result === 'differs' &&
+          d.time > (stolen.get(d.by) ?? 0) &&
+          !matches.some((m) =>
+            m.version === d.version
+              ? m.time > d.time
+              : when(m.version) !== undefined &&
+                (when(d.version) === undefined
+                  ? m.time > d.time && when(m.version)! > d.time
+                  : when(m.version)! > when(d.version)!),
+          ),
+      )
+      const ofLast = matches.filter((m) =>
+        last
+          ? m.release === last.release && m.version === last.version && m.text === last.text
+          : restored || !names.some((n) => worked.has(n + id)),
+      )
+      return !open.length && ofLast.some((m) => !worked.has(m.by + id))
+    }
     for (let i = 0; i < 30; i++) {
       const by = names[next(names.length)]
       const id = items[next(items.length)]
       const now = tick()
       const version = 'v' + next(3)
       const what = next(12)
+      // A refused report is not saved.
+      const saved = what < 8 ? structuredClone(p) : p
       try {
         if (what < 4) {
           const state = ['planned', 'working', 'waiting', 'done', 'dropped'][next(5)]
@@ -121,7 +159,19 @@ test('no sequence of reports, releases and restores confirms the work of its aut
             worker(by),
             now,
           )
-          for (const n of named) worked.add(by + n)
+          for (const n of named) {
+            worked.add(by + n)
+            const { text, there, later } = texts.get(n)!
+            // Done about something that had left means that it was taken out.
+            if (state === 'done')
+              made.push({
+                item: n,
+                version,
+                release: p.releases.length,
+                text: there && !later ? text : '',
+                time: now,
+              })
+          }
         } else if (what < 8) {
           const result = ['matches', 'matches', 'matches', 'differs', 'gone', 'unknown'][next(6)]
           accept(
@@ -134,7 +184,12 @@ test('no sequence of reports, releases and restores confirms the work of its aut
             }),
             worker(by),
           )
-          said.push({ by, item: id, result, version, text: texts.get(id)!.text, time: now })
+          const { text } = texts.get(id)!
+          if (result === 'unknown')
+            said = said.filter(
+              (o) => o.by !== by || o.item !== id || o.text !== text || o.result === 'gone',
+            )
+          said.push({ by, item: id, result, version, release: p.releases.length, text, time: now })
         } else if (what === 8) {
           const text = texts.get(id)!
           // While it is away nothing about it can change.
@@ -148,13 +203,21 @@ test('no sequence of reports, releases and restores confirms the work of its aut
           stolen.set(by, now)
         } else if (what === 10) {
           if (!copy || next(2))
-            copy = { p: structuredClone(p), worked: new Set(worked), stolen: new Map(stolen) }
+            copy = {
+              p: structuredClone(p),
+              worked: new Set(worked),
+              stolen: new Map(stolen),
+              said: [...said],
+              made: [...made],
+            }
           else {
             // The current studio can be unreadable. Then the copy is all there is.
             const readable = next(2)
             const old = structuredClone(copy.p)
             carryOver(old, readable ? p : undefined, now)
             p = old
+            said = [...copy.said]
+            made = [...copy.made]
             const text = p.candidates.find((c) => c.published === p.releases.length)!.graph
             for (const n of items) {
               const found = text.find((g) => g.id === n + '-x')
@@ -184,11 +247,13 @@ test('no sequence of reports, releases and restores confirms the work of its aut
         // A report about something that is not wanted now is refused.
         assert.ok([404, 409, 413].includes((e as { status: number }).status), String(e))
         refused++
+        p = saved
       }
       const list = backlog(p, Date.now()).obligations
       for (const id of items) {
         const state = list.find((o) => o.id === id + '-x')?.state
         if (state === 'own') own++
+        if (state === 'differs') differs++
         if (state !== 'confirmed') continue
         confirmed++
         const honest = said.some(
@@ -200,10 +265,14 @@ test('no sequence of reports, releases and restores confirms the work of its aut
             o.time > (stolen.get(o.by) ?? 0) &&
             (!restored || o.time > (allowed.get(o.by) ?? Infinity)),
         )
+        assert.ok(confirms(id), `seed ${seed}, step ${i}: the check of ${id} is about something else`)
         assert.ok(honest, `seed ${seed}, step ${i}: ${id} is confirmed by its author`)
       }
     }
   }
   // The sequences have to reach the interesting states at all.
-  assert.ok(confirmed > 500 && own > 500 && refused > 100, [confirmed, own, refused].join())
+  assert.ok(
+    confirmed > 500 && own > 300 && differs > 500 && refused > 100,
+    [confirmed, own, differs, refused].join(),
+  )
 })

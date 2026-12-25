@@ -13,7 +13,7 @@ const usage = `bin.ts <project> <command>
   status                 what the executors do
   result <number>        the whole answer of a finished task
   stop <number>          stops the executor of a task
-  clean <number>         removes the checkout of a task, its branch stays
+  clean <number>         removes the checkout of a task if its branch has everything
 
 The JSON can also come on standard input: use - for it.`
 export async function command([name, op, ...args]: string[]): Promise<string> {

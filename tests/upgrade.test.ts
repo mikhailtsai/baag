@@ -194,6 +194,36 @@ test('agents and invitations of machines alone are named before an upgrade', (t)
   assert.deepEqual([agents, invitations], [1, 1])
 })
 
+test('automatic work and unused plans are named before an upgrade and stay readable after it', (t) => {
+  const { file } = place(t, saved[0].file)
+  const db = new DatabaseSync(file)
+  const { pid } = saved[0]
+  const set = db.prepare('INSERT OR REPLACE INTO delivery_policy VALUES(?,?)')
+  const before = () => checkInstallation(file).stops
+  const known = before()?.plans ?? 0
+  const settings = { instructions: 'Only at night' }
+  for (const [body, automatic] of [
+    [{ revision: 1, owner: 'u' }, 0],
+    [{ revision: 1, owner: 'u', preparation: 'manual' }, 0],
+    [{ revision: 1, owner: 'u', preparation: 'automatic' }, 1],
+    [{ revision: 1, owner: 'u', cycle: { release: 9, stage: 'plan' } }, 1],
+    [{ revision: 1, owner: 'u', settings, cycle: { release: 9, stage: 'plan' } }, 1],
+  ] as const) {
+    set.run(pid, JSON.stringify(body))
+    assert.equal(before()?.automatic ?? 0, automatic, JSON.stringify(body))
+  }
+  db.prepare('INSERT INTO backlogs VALUES(?,99,1,?)').run(pid, '{}')
+  assert.equal(before()!.plans, known ? known : 1)
+  db.close()
+  const store = new Store(file)
+  t.after(() => store.db.close())
+  const log = store.all("SELECT * FROM delivery_log WHERE action='automationStopped'")
+  assert.equal(log.length, 1)
+  const { body } = store.get<{ body: string }>('SELECT body FROM delivery_policy WHERE project=?', pid)!
+  assert.equal(JSON.parse(body).ended.settings.instructions, 'Only at night')
+  assert.equal(checkInstallation(file).stops, undefined)
+})
+
 test('a new studio has no tables of the earlier execution', (t) => {
   const db = new Store(':memory:')
   t.after(() => db.db.close())

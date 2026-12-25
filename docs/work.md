@@ -32,7 +32,9 @@ Every step, rule, constraint, screen, data item and exchange of the current rele
 | `differs`   | The product works in another way                           |
 | `remove`    | It left the release and is still in the product            |
 
-A confirmation is about one version of the product. If the work on an item is reported done for another version later, the item is `done` again until somebody checks that version. A difference stays until somebody finds a match.
+A check confirms only what was reported done last for the item: the same release, the same text and the same version of the product. A check of anything else, for example one that arrives late, leaves the item as it is. If a new release came before the check, report the task `done` once more for this release. If nobody ever reported a task about the item, a check of its current text is enough.
+
+A difference stays until a later check finds a match in the same version, or in a version that was reported done after it.
 
 BAAG remembers for good which connection ever reported a task about which item, also a planned or dropped one. Such a connection cannot confirm the item. So let the tester only check, and give it a connection that never reports tasks.
 
@@ -132,23 +134,23 @@ If the operator has set `BAAG_BLOCKED_OUTPUT`, a report that contains this text 
 
 ## Limits
 
-One key must not stop the studio for the others or fill the project. Over a limit BAAG refuses and says why.
+One key must not stop the studio for the others or fill the project. Over a limit BAAG refuses and says why. Decisions of the owner, closing a connection, archiving and a restore have no limit.
 
-| What                                            | Limit                                                                                                               |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Requests of one key to `/mcp` and `/api/events` | 600 a minute, one request in each call                                                                              |
-| Reports of one key                              | 60 a minute, up to 200 tasks and 5,000 items in each                                                                |
-| What one connection leaves in a project         | 200,000 mentions of items and 16 MiB. Before that, earlier states of its tasks leave, except versions reported done |
-| Questions of one connection without an answer   | 100                                                                                                                 |
-| News about finished work and differences        | 50,000 mentions of items, then the oldest leaves                                                                    |
+| What                                            | Limit                                                                                                                                         |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Requests of one key to `/mcp` and `/api/events` | 600 a minute, one request in each call                                                                                                        |
+| Reports of one key                              | 60 a minute, up to 200 tasks and 5,000 items in each                                                                                          |
+| What one connection leaves in a project         | 100,000 mentions of items and 16 MiB of reports and statements. Before that, earlier states of its tasks leave, except versions reported done |
+| Questions of one connection without an answer   | 100                                                                                                                                           |
+| News about finished work and differences        | 50,000 mentions of items, then the oldest leaves                                                                                              |
 
-The status is 429 for too many requests. Try again after a minute. The [k3s manifests](k3s.md) also limit one address to 20 requests a second.
+A long list in an answer of `backlog` is cut to `total` and `latest`. Ask for one `item` to see more about it. The status is 429 for too many requests. Try again after a minute. The [k3s manifests](k3s.md) also limit one address to 20 requests a second.
 
 ## What the owner sees
 
-**Release progress** shows how many items are confirmed, what differs, what waits for an answer and which tasks have had no news for a day. It names the connection behind each statement. If a connection was compromised, the owner marks it so under **Connections**, or at any of its statements here if its key is gone already. Its statements stay visible and no longer count. Closing a connection also works in a project that is full.
+**Release progress** shows how many items are confirmed, what differs, what waits for an answer and which tasks have had no news for a day. It names the connection behind each statement. If a connection was compromised, the owner marks it so under **Connections**, or at any of its statements here if its key is gone already. Its statements stay visible and no longer count.
 
-After a [recovery from a copy](operations.md#back-up-and-recover) no connection confirms anything until the owner allows it again on this page. The copy may not know that its key was stolen, or what it worked on.
+After a [recovery from a copy](operations.md#back-up-and-recover) no connection confirms anything until the owner allows it again on this page. The copy may not know that its key was stolen, or what it worked on. After a full restore [close every connection first](operations.md#back-up-and-recover).
 
 Reported done, confirmed and [running](running-version.md) are three different facts, and BAAG never turns one into another.
 
@@ -158,6 +160,7 @@ BAAG used to plan, build and check a release itself. That part is gone. Before y
 
 - Unfinished builds end. Machines, their invitations and agents lose their access. A machine that still asks for work gets status 410.
 - Practice copies opened in the studio close.
+- Automatic work and automatic preparation of a plan are turned off, with the instructions for them. Plans that no build used are left. All of it stays in the database and is not shown. Copy instructions that you still need before you upgrade.
 - Verified results stay readable and downloadable at the end of **Release progress**. MCP does not return them, because they say nothing about the product today.
 - A comparison with the product from before connections had names stays visible, but it confirms nothing. Let a tester repeat it.
 - Nothing is turned into a new permission. Create connections for work yourself.

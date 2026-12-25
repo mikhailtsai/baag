@@ -11,7 +11,7 @@ try {
     const stops = existsSync(args[0]) ? checkInstallation(args[0]).stops : undefined
     if (stops && Object.values(stops).some(Boolean)) {
       console.log(
-        `This version no longer executes work. It stops unfinished work: ${stops.work}, disconnects machines: ${stops.machines}, withdraws invitations of machines: ${stops.invitations}, ends agents: ${stops.agents}, closes practice copies: ${stops.copies}. Verified results stay readable.`,
+        `This version no longer executes work. It stops unfinished work: ${stops.work}, disconnects machines: ${stops.machines}, withdraws invitations of machines: ${stops.invitations}, ends agents: ${stops.agents}, turns off automatic work in projects: ${stops.automatic}, leaves unused plans: ${stops.plans}, closes practice copies: ${stops.copies}. Verified results stay readable.`,
       )
       process.exitCode = 1
     }

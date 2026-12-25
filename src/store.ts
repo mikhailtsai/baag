@@ -21,7 +21,7 @@ import {
   snapshot,
 } from './workflow.ts'
 import { productStates, productTotals } from './product.ts'
-import { accept, type WorkReport } from './progress.ts'
+import { accept, contain, type WorkReport } from './progress.ts'
 import type { WebAuthnCredential } from '@simplewebauthn/server'
 
 export const secret = () => randomBytes(32).toString('base64url')
@@ -46,6 +46,9 @@ export function serialize(value: unknown, max: number, message: string) {
   ensure(body !== undefined && Buffer.byteLength(body) <= max, message, 413)
   return body
 }
+// A digest is enough to know a request again. The project has what it changed.
+const changeRequest = (cmd: Action) => ({ type: 'change', op: cmd.op, digest: hash(stableJson(cmd)) })
+const viewed = 64 * 2 ** 20
 export const deviceDays = 180
 export type User = { id: string; name: string; password: string; credential: string | null }
 export function credential(u: User): WebAuthnCredential | undefined {
@@ -77,6 +80,9 @@ export class Store {
   file: string
   memoryKey?: Buffer
   projectBytes = maxProjectBytes
+  // Projects as they are stored now, the latest used last.
+  private known = new Map<string, { version: string; size: number; p: Project }>()
+  private saves = 0
   constructor(file: string) {
     this.file = file
     if (file === ':memory:') this.memoryKey = randomBytes(32)
@@ -247,16 +253,16 @@ export class Store {
       const result = this.once(pid, a, intent, request, () => {
         const p = this.read(pid)
         const result = accept(p, cmd, a)
-        this.save(p)
+        this.save(p, this.projectBytes)
         return result
       })
-      // Nobody repeats a request after thousands of others.
+      // Nobody repeats a request after thousands of others of the same connection.
       if (this.get<{ last: number }>('SELECT max(rowid) AS last FROM receipts')!.last % 200 === 0)
         this.run(
-          `DELETE FROM receipts WHERE rowid IN (SELECT rowid FROM receipts WHERE project=? AND user=?
-          AND json_extract(request,'$.type')='report' ORDER BY rowid DESC LIMIT -1 OFFSET 2000)`,
+          `DELETE FROM receipts WHERE rowid IN (SELECT rowid FROM (SELECT rowid,
+          row_number() OVER (PARTITION BY user,json_extract(request,'$.by') ORDER BY rowid DESC) AS n
+          FROM receipts WHERE project=? AND json_extract(request,'$.type')='report') WHERE n>2000)`,
           pid,
-          a.user,
         )
       return result
     })
@@ -276,15 +282,40 @@ export class Store {
     ensure(row, 'Project not found', 404)
     return unpack(JSON.parse(row.body))
   }
+  // The same project for everybody who only reads it, so that questions which come
+  // often do not take it apart each time. Nobody may change what this returns.
+  view(project: string): Readonly<Project> {
+    const version =
+      this.saves + '/' + this.get<{ data_version: number }>('PRAGMA data_version')!.data_version
+    const known = this.known.get(project)
+    this.known.delete(project)
+    if (known?.version === version) {
+      this.known.set(project, known)
+      return known.p
+    }
+    const size = this.get<{ size: number }>(
+      'SELECT length(body) AS size FROM projects WHERE id=?',
+      project,
+    )
+    const p = this.read(project)
+    // A few usual projects fit. The largest ones would take too much memory.
+    if (!this.db.isTransaction && size!.size <= viewed)
+      this.known.set(project, { version, size: size!.size, p })
+    let room = viewed
+    for (const [id, { size }] of [...this.known].reverse()) if ((room -= size) < 0) this.known.delete(id)
+    return p
+  }
   // A project that is too large is refused here, before anything is stored.
   private body(p: Project, max = this.projectBytes) {
     return serialize(pack(p), max, 'A project with its history can use up to 256 MiB')
   }
-  // Taking access away has to work in a full project too. It adds a line to the log.
-  save(p: Project, full?: 'full') {
+  // Only new content has a limit, see act() and report(). Decisions of the owner,
+  // closing a connection and a recovery have to work in a full project too.
+  save(p: Project, max = Infinity) {
     this.active(p.id)
     ensure(!this.get('SELECT project FROM tombstones WHERE project=?', p.id), 'Project deleted', 410)
-    const body = this.body(p, full ? Infinity : undefined)
+    const body = this.body(p, max)
+    this.saves++
     this.run(
       'INSERT INTO projects VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body',
       p.id,
@@ -316,8 +347,10 @@ export class Store {
       intent,
     )
     if (prev) {
+      const { cmd, ...before } = JSON.parse(prev.request)
       ensure(
-        equal(JSON.parse(prev.request), request),
+        // Earlier versions kept the whole change.
+        equal(cmd ? { ...before, ...changeRequest(cmd) } : before, request),
         'Request ID already used for different content',
         409,
       )
@@ -360,7 +393,7 @@ export class Store {
     }
     if (a.channel === 'mcp') refuseSecret(cmd)
     return this.tx(() =>
-      this.once(pid, a, intent, { type: 'change', cmd }, () => {
+      this.once(pid, a, intent, changeRequest(cmd), () => {
         const p = this.read(pid)
         if (cmd.op === 'consolidate') {
           // Imported snapshots and a matching display name are not authorship.
@@ -368,7 +401,7 @@ export class Store {
             ensure(
               this.get(
                 `SELECT 1 FROM receipts WHERE project=? AND user=?
-              AND json_extract(request,'$.cmd.op')='branch' AND json_extract(result,'$.id')=?`,
+              AND coalesce(json_extract(request,'$.op'),json_extract(request,'$.cmd.op'))='branch' AND json_extract(result,'$.id')=?`,
                 pid,
                 a.user,
                 id,
@@ -405,7 +438,9 @@ export class Store {
               return [{ ...v, model, rubric, label }]
             })
         }
-        this.save(p)
+        // The statements of a key have a limit of their own, like its reports.
+        if (cmd.op === 'observe' && a.connection) contain(p, a.connection)
+        this.save(p, a.role === 'owner' && a.channel === 'web' ? undefined : this.projectBytes)
         // Later statements must not change the answer to a repeated request.
         if (cmd.op === 'observe') {
           const graph = snapshot(p, cmd.at)

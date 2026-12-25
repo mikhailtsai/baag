@@ -134,7 +134,7 @@ ${say(`{item:'refund',result:right?'matches':'differs',note:right?undefined:'The
     const p = f.store.read(id)
     return backlog(p, Date.now()).obligations.find((o) => o.id === 'refund')!.state
   }
-  return { git, folder, release, sent, poll, until, link, state, write, keys }
+  return { git, folder, release, sent, poll, until, link, state, write, keys, executors }
 }
 const running = (pid: number) => {
   try {
@@ -312,18 +312,126 @@ test('numbers that look alike have folders of their own', () => {
   assert.notEqual(runId('developer', ids[0].slice(5)), ids[0])
 })
 
-test('cleaning keeps what an interrupted executor left', { skip }, async (t) => {
-  const { git, poll, until, link } = await team(t)
+test('a checkout stays as long as it has something that would be lost', { skip }, async (t) => {
+  const { git, folder, poll, until, link, write } = await team(t)
+  const library = join(folder, '../library')
+  const as = (dir: string, ...args: string[]) =>
+    execFileSync('git', ['-C', dir, '-c', 'user.name=x', '-c', 'user.email=x@example.org', ...args], {
+      encoding: 'utf8',
+      stdio: 'pipe',
+    }).trim()
+  const repository = (dir: string) => {
+    mkdirSync(dir, { recursive: true })
+    as(dir, 'init', '-qb', 'main')
+    writeFileSync(join(dir, 'work.txt'), 'made')
+    as(dir, 'add', '.')
+    as(dir, 'commit', '-qm', 'Made')
+  }
+  repository(library)
+  writeFileSync(join(folder, '.gitignore'), 'vendor/\n')
+  git('-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', library, 'sub')
+  git('add', '.')
+  git('commit', '-qm', 'Library')
+  write({ executors: { claude: { command: [process.execPath, '-e', ''] } } })
+  await poll()
+  const cases: [string, (dir: string) => void, RegExp][] = [
+    ['file', (d) => writeFileSync(join(d, ' новый'), ''), /in no commit:  новый/],
+    ['change', (d) => writeFileSync(join(d, 'limit.txt'), '1'), /in no commit: limit\.txt/],
+    ['ignored', (d) => repository(join(d, 'vendor/модуль')), /in no commit: vendor/],
+    ['name', (d) => repository(join(d, 'модуль')), /in no commit: модуль/],
+    ['worktree', (d) => as(d, 'worktree', 'add', '-q', '--detach', 'helper'), /in no commit: helper/],
+    [
+      'module',
+      (d) => {
+        as(d, '-c', 'protocol.file.allow=always', 'submodule', 'update', '-q', '--init')
+        writeFileSync(join(d, 'sub/work.txt'), 'better')
+        as(join(d, 'sub'), 'commit', '-qam', 'Better')
+        as(d, 'commit', '-qam', 'Library')
+      },
+      /another repository in sub/,
+    ],
+    [
+      'hidden',
+      (d) => {
+        as(d, 'update-index', '--skip-worktree', 'limit.txt')
+        writeFileSync(join(d, 'limit.txt'), '1')
+      },
+      /does not compare: limit\.txt/,
+    ],
+    [
+      'apart',
+      (d) => {
+        as(d, 'checkout', '-q', '--detach')
+        as(d, 'commit', '-q', '--allow-empty', '-m', 'Apart')
+      },
+      /in no branch/,
+    ],
+  ]
+  for (const [number, change, reason] of cases) {
+    await start(number)
+    await until(() => link().run('task-' + number).state !== 'working')
+    const tree = link().run('task-' + number).folder
+    const before = as(tree, 'rev-parse', 'HEAD')
+    change(tree)
+    const files = () => as(tree, 'status', '--porcelain', '--ignored')
+    const left = files()
+    await assert.rejects(command(['product', 'clean', number]), (e: Error) => {
+      assert.match(e.message, reason, number)
+      return e.message.includes(tree)
+    })
+    assert.equal(files(), left)
+    if (left) assert.equal(as(tree, 'rev-parse', 'HEAD'), before)
+  }
+  await start('nothing')
+  await until(() => link().run('task-nothing').state !== 'working')
+  await command(['product', 'clean', 'nothing'])
+  assert.equal(existsSync(link().run('task-nothing').folder), false)
+})
+
+test('one damaged task holds up neither events nor the other tasks', { skip }, async (t) => {
+  const { poll, until, link, sent, write, release, executors } = await team(t)
+  const unborn = `const { execSync } = await import('node:child_process')
+execSync('git checkout -q --orphan fresh && git rm -rfq .')`
+  write({
+    executors: {
+      ...executors,
+      unborn: { command: [process.execPath, '--input-type=module', '-e', unborn] },
+    },
+  })
+  await poll()
+  await start('1', { executor: 'unborn' })
+  await until(() => link().run('task-1').state !== 'working')
+  mkdirSync(link().path('task-9'), { recursive: true })
+  writeFileSync(link().path('task-9', 'run.json'), '')
+  const before = sent.length
+  await poll()
+  const { text } = sent.at(-1)!
+  assert.match(text, /Task 1 .*failed/)
+  assert.match(text, /record of task-9 cannot be read[\s\S]*run\.json\.damaged/)
+  release()
+  await poll()
+  await poll()
+  assert.equal(sent.length, before + 2)
+  assert.match(sent.at(-1)!.text, /"kind":"release"/)
+  assert.ok(!sent.at(-1)!.text.includes('task-9'))
+  await assert.rejects(command(['product', 'result', '9']), /its record is damaged/)
+  assert.match(await command(['product', 'status']), /^task-1 /)
+  // The number can be used again.
+  await start('9')
+  await until(() => link().run('task-9').state === 'done')
+})
+
+test('cleaning takes nothing that an interrupted executor left', { skip }, async (t) => {
+  const { poll, until, link } = await team(t)
   await poll()
   await start('1', { executor: 'slow' })
   await until(() => existsSync(join(link().run('task-1').folder, 'half.txt')))
   const left = JSON.parse(readFileSync(link().path('task-1', 'executor.json'), 'utf8'))
   process.kill(left.keeper, 'SIGKILL')
   await until(() => link().run('task-1').state === 'interrupted')
-  await command(['product', 'clean', '1'])
+  await assert.rejects(command(['product', 'clean', '1']), /in no commit: half\.txt/)
   await until(() => !running(left.pid))
-  assert.equal(existsSync(link().run('task-1').folder), false)
-  assert.equal(git('show', 'baag/task-1:half.txt'), 'half')
+  assert.equal(readFileSync(join(link().run('task-1').folder, 'half.txt'), 'utf8'), 'half')
 
   // The number of a process was given to another program.
   await new Promise((r) => setTimeout(r, 1100))
@@ -522,7 +630,7 @@ ${code}`,
     ['5', 'nested'],
   ]) {
     const { folder } = await work(number, executor)
-    await assert.rejects(command(['product', 'clean', number]), /another repository in pkg/)
+    await assert.rejects(command(['product', 'clean', number]), /in no commit: pkg/)
     assert.ok(existsSync(join(folder, 'pkg/work.txt')))
   }
 

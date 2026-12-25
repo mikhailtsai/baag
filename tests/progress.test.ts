@@ -9,10 +9,12 @@ import {
   backlog,
   carryOver,
   connectionLimits,
+  distrust,
   newsAfter,
   report,
   silentAfter,
 } from '../src/progress.ts'
+import { hash, Store } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
 import {
   action,
@@ -22,6 +24,7 @@ import {
   publish,
   ref,
   releaseGraph,
+  type Action,
   type Agent,
 } from '../src/workflow.ts'
 import { fixture } from './fixture.ts'
@@ -434,7 +437,10 @@ test('a comparison leaves the statements of others and of releases alone', async
   await wait()
   observe(roam, 'unknown')
   assert.equal(state(), 'differs')
+  // Nobody knows that this version is newer than the one that differed.
   observe(tester, 'matches')
+  assert.equal(state(), 'differs')
+  observe(tester, 'matches', 'refund', 'old')
   assert.equal(state(), 'confirmed')
   // The same text in a draft is another statement.
   const author: Agent = { ...owner, channel: 'mcp', connection: 'Author', label: 'Author' }
@@ -449,15 +455,167 @@ test('a comparison leaves the statements of others and of releases alone', async
   send({ op: 'branch', name: 'Draft', base: 1 })
   said({ branch: p.branches.at(-1)!.id, revision: 1 }, 'matches')
   assert.equal(state(), 'confirmed')
-  // The same result again leaves the check of a newer version alone.
+  // The same result again leaves its check alone, and a check of another version
+  // neither confirms it nor takes the confirmation away.
   p.observations = []
   task('done')
   await wait()
   observe(tester, 'matches', 'refund', 'newer')
+  assert.equal(state(), 'done')
+  observe(tester, 'matches')
   assert.equal(state(), 'confirmed')
   await wait()
   task('done')
+  observe(tester, 'matches', 'refund', 'newer')
   assert.equal(state(), 'confirmed')
+})
+
+test('a check confirms only the release and the version that were reported done last', () => {
+  type Step = [who: string, result: string, version?: string]
+  const cases: [Step[], string][] = [
+    [
+      [
+        ['dev', 'v1'],
+        ['qa', 'matches', 'v1'],
+      ],
+      'confirmed',
+    ],
+    // It arrives late.
+    [
+      [
+        ['dev', 'v1'],
+        ['dev', 'v2'],
+        ['qa', 'matches', 'v1'],
+      ],
+      'done',
+    ],
+    // The earlier version was reported by a connection that turned out to be stolen.
+    [
+      [
+        ['thief', 'v1'],
+        ['dev', 'v2'],
+        ['stolen', 'thief'],
+        ['qa', 'matches', 'v1'],
+      ],
+      'done',
+    ],
+    // So was the later one. The product can have it nevertheless.
+    [
+      [
+        ['dev', 'v1'],
+        ['qa', 'matches', 'v1'],
+        ['thief', 'v2'],
+        ['stolen', 'thief'],
+      ],
+      'done',
+    ],
+    // An earlier version says nothing about a difference in a later one.
+    [
+      [
+        ['dev', 'v1'],
+        ['dev', 'v2'],
+        ['qa', 'differs', 'v2'],
+        ['qb', 'matches', 'v1'],
+      ],
+      'differs',
+    ],
+    [
+      [
+        ['dev', 'v1'],
+        ['dev', 'v2'],
+        ['qb', 'matches', 'v2'],
+        ['qa', 'differs', 'v2'],
+        ['qb', 'matches', 'v1'],
+      ],
+      'differs',
+    ],
+    [
+      [
+        ['dev', 'v1'],
+        ['qa', 'differs', 'v1'],
+        ['qb', 'matches', 'v1'],
+      ],
+      'confirmed',
+    ],
+    [
+      [
+        ['dev', 'v1'],
+        ['qa', 'differs', 'v1'],
+        ['dev', 'v2'],
+        ['qb', 'matches', 'v2'],
+      ],
+      'confirmed',
+    ],
+    // A version that nobody reported done is neither newer nor older.
+    [
+      [
+        ['dev', 'v1'],
+        ['qa', 'differs', 'v1'],
+        ['qb', 'matches', 'v9'],
+      ],
+      'differs',
+    ],
+    // What was confirmed and did not change stays, and new work has to be checked.
+    [
+      [
+        ['dev', 'v1'],
+        ['qa', 'matches', 'v1'],
+        ['release', ''],
+      ],
+      'confirmed',
+    ],
+    [
+      [
+        ['dev', 'v1'],
+        ['release', ''],
+        ['qa', 'matches', 'v1'],
+      ],
+      'done',
+    ],
+    [
+      [
+        ['dev', 'v1'],
+        ['release', ''],
+        ['dev', 'v1'],
+        ['qa', 'matches', 'v1'],
+      ],
+      'confirmed',
+    ],
+    [
+      [
+        ['dev', 'v1'],
+        ['qa', 'matches', 'v1'],
+        ['release', ''],
+        ['qa', 'matches', 'v3'],
+      ],
+      'confirmed',
+    ],
+    // The product did it before anybody worked on it.
+    [[['qa', 'matches', 'v1']], 'confirmed'],
+  ]
+  for (const [steps, wanted] of cases) {
+    const { p, task, observe, change, state, now } = start()
+    for (const [who, what, version] of steps)
+      if (who === 'release')
+        change({
+          op: 'save',
+          items: [
+            {
+              id: 'extra',
+              kind: 'term',
+              title: 'Extra',
+              text: 'Extra',
+              links: [],
+              context: '',
+              source: '',
+            },
+          ],
+        })
+      else if (who === 'stolen') distrust(p, what, now())
+      else if (version) observe(worker(who), what, 'refund', version)
+      else task('done', { number: who, version: what }, worker(who))
+    assert.equal(state(), wanted, JSON.stringify(steps))
+  }
 })
 
 test('nobody reports about an imported release before the owner approves one here', () => {
@@ -679,7 +837,15 @@ test('a key for work reads releases, reports and cannot touch a draft', async (t
   // A connection can be closed in a full project too, for example when it filled it.
   const room = f.store.projectBytes
   f.store.projectBytes = 1
-  await web('projects/' + id + '/connect', { op: 'key', scope: 'read', label: 'Any' }, 413)
+  // Only new content of a key is refused.
+  const full = await Promise.all([
+    renewed.raw('report', { intent: 'full', report: tasks }),
+    author.raw('prepare', { intent: 'full', change: { op: 'branch', name: 'Full', base: 1 } }),
+  ])
+  for (const { text } of full) assert.match(text, /can use up to/)
+  await web('projects/' + id + '/connect', { op: 'key', scope: 'read', label: 'Any' })
+  await web('projects/' + id + '/tasks', { allow: waiting.find((c) => c.label === 'Author')!.id })
+  await web('projects/' + id + '/change', { intent: uid(), cmd: { op: 'language', language: 'ru' } })
   await web('projects/' + id + '/connect', { op: 'revoke', key: keys[0].id, compromised: true })
   f.store.projectBytes = room
   // Both keys of this connection are closed.
@@ -693,4 +859,150 @@ test('a key for work reads releases, reports and cannot touch a draft', async (t
   await web('projects/' + id + '/tasks', { compromised: 'unknown' }, 404)
   await web('projects/' + id + '/tasks', { drop: by })
   assert.equal(backlog(f.store.read(id), Date.now()).tasks[0].state, 'dropped')
+})
+
+// A studio with a released project, without its web address.
+const stored = (t: { after: (f: () => void) => void }) => {
+  const store = new Store(':memory:')
+  t.after(() => store.db.close())
+  store.run("INSERT INTO users VALUES('u','Owner','',NULL)")
+  const { p } = start()
+  store.save(p)
+  store.run("INSERT INTO members VALUES(?,'u','owner')", p.id)
+  const reports = (id = p.id) => store.read(id).tasks!.map((t) => t.reports.length)
+  return { store, id: p.id, reports }
+}
+
+test('a repeated request is known again, however many requests another connection makes', (t) => {
+  const { store, id, reports } = stored(t)
+  const send = (a: Agent, intent: string, version: string) =>
+    store.report(
+      id,
+      a,
+      intent,
+      report.parse({
+        op: 'tasks',
+        release: 1,
+        tasks: [{ number: a.label, title: 'T', items: ['refund'], state: 'done', version }],
+      }),
+    )
+  const first = send(roam, 'first', 'v1')
+  send(roam, 'second', 'v2')
+  const flood = store.db.prepare("INSERT INTO receipts VALUES(?,'u',?,?,'{}')")
+  const of = JSON.stringify({ type: 'report', by: 'Tester', digest: '' })
+  for (let i = 0; i < 2300; i++) flood.run(id, 'o' + i, of)
+  for (let i = 0; i < 200; i++) send(tester, 't' + i, 'v1')
+  const left = store.get<{ n: number }>('SELECT count(*) AS n FROM receipts')!.n
+  assert.ok(left < 2203, String(left))
+  assert.deepEqual(send(roam, 'first', 'v1'), first)
+  assert.equal(reports()[0], 2)
+})
+
+test('the same large statement again does not fill the database', (t) => {
+  const { store, id } = stored(t)
+  const author: Agent = { ...owner, channel: 'mcp', connection: 'Author', label: 'Author' }
+  const cmd = action.parse({
+    op: 'observe',
+    at: { release: 1 },
+    version: 'abc',
+    items: [
+      { item: 'refund', result: 'matches', places: Array.from({ length: 50 }, () => 'p'.repeat(390)) },
+    ],
+  })
+  const first = store.act(id, author, 'o0', cmd)
+  const size = store.bytes(id)
+  for (let i = 1; i < 30; i++) store.act(id, author, 'o' + i, cmd)
+  // The log has a line about each one.
+  assert.ok(store.bytes(id) - size < 10000)
+  const kept = store.get<{ n: number }>(
+    'SELECT sum(length(request)+length(result)) AS n FROM receipts',
+  )!.n
+  assert.ok(kept < 30 * 500, String(kept))
+  assert.deepEqual(store.act(id, author, 'o0', cmd), first)
+  assert.throws(() => store.act(id, author, 'o0', { ...cmd, version: 'other' } as Action), /already used/)
+  // An earlier version of BAAG kept the whole request.
+  store.run("UPDATE receipts SET request=? WHERE intent='o0'", JSON.stringify({ type: 'change', cmd }))
+  assert.deepEqual(store.act(id, author, 'o0', cmd), first)
+  const limits = { ...connectionLimits }
+  try {
+    connectionLimits.bytes = 1000
+    assert.throws(() => store.act(id, author, 'much', cmd), /as much as BAAG keeps/)
+  } finally {
+    Object.assign(connectionLimits, limits)
+  }
+})
+
+test('who only reads gets the project as it is now', (t) => {
+  const { store, id } = stored(t)
+  const before = store.view(id)
+  assert.equal(store.view(id), before)
+  const p = store.read(id)
+  p.name = 'New'
+  store.save(p)
+  assert.equal(store.view(id).name, 'New')
+  // A change that did not happen is not seen either.
+  assert.throws(() =>
+    store.tx(() => {
+      store.save({ ...p, name: 'Never' })
+      assert.equal(store.view(id).name, 'Never')
+      throw Error('No')
+    }),
+  )
+  assert.equal(store.view(id).name, 'New')
+})
+
+test('answers stay small, whatever was reported', async (t) => {
+  const f = await fixture(false)
+  t.after(f.close)
+  const { p, task } = start()
+  for (let i = 0; i < 300; i++) task('waiting', { number: 'n' + i, reason: 'r' })
+  const { releases } = p
+  p.news = []
+  const items = Array.from({ length: 500 }, (_, i) => 'i' + i)
+  for (let i = 0; i < 40; i++)
+    p.news.push({
+      num: i + 1,
+      time: 1,
+      author: 'a',
+      kind: 'done',
+      release: 1,
+      task: 't',
+      by: 'b',
+      items,
+      version: 'v',
+    })
+  let seen = 0
+  for (let after = 0, more = true; more;) {
+    const page = newsAfter({ releases, news: p.news }, after)
+    assert.ok(page.events.length > 0 && page.events.length <= 11)
+    seen += page.events.length
+    after = page.last
+    more = page.more
+  }
+  assert.equal(seen, 40)
+  f.store.run("INSERT INTO users VALUES('u','Owner','',NULL)")
+  f.store.save(p)
+  f.store.run("INSERT INTO members VALUES(?,'u','owner')", p.id)
+  f.store.run(
+    'INSERT INTO keys(token,project,user,scope,label,expires) VALUES(?,?,?,?,?,?)',
+    hash('key'),
+    p.id,
+    'u',
+    'work',
+    'Roam',
+    Date.now() + 60000,
+  )
+  const client = new Client({ name: 'test', version: '1' })
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(f.origin + '/mcp'), {
+      requestInit: { headers: { Authorization: 'Bearer key' } },
+    }),
+  )
+  for (const args of [{}, { item: 'refund' }]) {
+    const { content } = await client.callTool({ name: 'backlog', arguments: args })
+    const { text } = (content as { text: string }[])[0]
+    assert.ok(text.length < 30000, String(text.length))
+    assert.ok(text.includes('"total":300'))
+  }
+  await client.close()
 })

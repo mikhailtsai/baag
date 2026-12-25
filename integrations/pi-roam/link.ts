@@ -7,6 +7,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import {
   closeSync,
   existsSync,
+  fsyncSync,
   mkdirSync,
   openSync,
   readdirSync,
@@ -90,8 +91,25 @@ const readJson = <T>(file: string): T => JSON.parse(readFileSync(file, 'utf8'))
 // A power cut leaves either the old file or the new one.
 function writeJson(file: string, value: unknown) {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
-  writeFileSync(file + '.new', JSON.stringify(value, null, 1), { mode: 0o600 })
+  const to = openSync(file + '.new', 'w', 0o600)
+  try {
+    writeFileSync(to, JSON.stringify(value, null, 1))
+    fsyncSync(to)
+  } finally {
+    closeSync(to)
+  }
   renameSync(file + '.new', file)
+}
+// One damaged file says nothing about the others, so it is put aside for a person.
+const damaged = '.damaged'
+function record<T>(file: string): T | undefined {
+  if (!existsSync(file)) return
+  try {
+    return readJson<T>(file)
+  } catch (e) {
+    if (!(e instanceof SyntaxError)) throw e
+    renameSync(file, file + damaged)
+  }
 }
 export function settings(name?: string): Settings[] {
   const file = settingsFile()
@@ -253,20 +271,24 @@ export class Link {
 
   runs() {
     const dir = join(this.dir, 'runs')
-    return existsSync(dir)
-      ? readdirSync(dir)
-          .filter((id) => existsSync(join(dir, id, 'run.json')))
-          .map((id) => this.run(id))
-      : []
+    return existsSync(dir) ? readdirSync(dir).flatMap((id) => this.find(id) ?? []) : []
   }
   path(id: string, ...more: string[]) {
     return join(this.dir, 'runs', id, ...more)
   }
   run(id: string) {
-    const run = readJson<Run>(this.path(id, 'run.json'))
-    const result = existsSync(this.path(id, 'result.json'))
-      ? readJson<Result>(this.path(id, 'result.json'))
-      : undefined
+    const run = this.find(id)
+    if (!run)
+      throw Error('Nothing is known about ' + id + (this.lost(id) ? ', its record is damaged' : ''))
+    return run
+  }
+  lost(id: string) {
+    return existsSync(this.path(id, 'run.json' + damaged))
+  }
+  find(id: string) {
+    const run = record<Run>(this.path(id, 'run.json'))
+    if (!run) return
+    const result = record<Result>(this.path(id, 'result.json'))
     // It has a few seconds to begin. Then its keeper holds the lock to its end.
     const begins =
       !existsSync(this.path(id, 'executor.json')) && Date.now() - run.started < starting && !result
@@ -275,11 +297,15 @@ export class Link {
     return { ...run, result, state: state as Result['state'] | 'working' | 'interrupted' }
   }
   git(folder: string, ...args: string[]) {
+    return this.exactly(folder, ...args).trim()
+  }
+  // A name can begin or end with a space.
+  exactly(folder: string, ...args: string[]) {
     return execFileSync('git', ['-C', folder, ...args], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
       maxBuffer: 64 * 2 ** 20,
-    }).trim()
+    })
   }
 
   // One executor for one task in a checkout of its own. The same number goes on
@@ -295,7 +321,7 @@ export class Link {
   }
   private async begin(role: Role, number: string, task: Task) {
     const id = runId(role, number)
-    const before = existsSync(this.path(id, 'run.json')) ? this.run(id) : undefined
+    const before = this.find(id)
     if (before?.state === 'working') throw Error(number + ' is being worked on already')
     const attempt = (before?.attempt ?? 0) + 1
     const attempts = this.s.attempts ?? 3
@@ -331,9 +357,9 @@ export class Link {
     }
     const notes = task.notes ? '\n\n## Notes of the team lead\n\n' + task.notes : ''
     const again =
-      before && role === 'developer'
+      (before || this.lost(id)) && role === 'developer'
         ? '\n\n## Earlier attempt\n\nSomeone worked on this task here before and stopped (' +
-          before.state +
+          (before?.state ?? 'nobody knows how') +
           '). Look at the state of the files first.'
         : ''
     const run: Run = {
@@ -468,8 +494,8 @@ export class Link {
     writeFileSync(this.path(run.id, 'stop'), '')
     return 'stopping'
   }
-  // Removes the checkout of a finished task. Its branch keeps everything, also
-  // what an interrupted executor had not committed.
+  // Removes the checkout of a finished task, if the repository of the product has
+  // everything that is in it. It saves nothing itself.
   clean(id: string) {
     const folder = join(this.dir, 'trees', id)
     if (!existsSync(folder)) return
@@ -485,8 +511,66 @@ export class Link {
       }
       return
     }
-    this.keep(this.run(id))
-    this.git(this.s.folder, 'worktree', 'remove', '--force', folder)
+    if (!this.own(folder)) throw Error(folder + ' is no checkout any more. Look at it yourself.')
+    const found = this.only(folder)
+    if (found)
+      throw Error(`${folder} stays, because it has ${found}. Save what matters and remove it yourself.`)
+    this.git(this.s.folder, 'worktree', 'remove', folder)
+  }
+  // What would be lost with a checkout. Without -z Git writes other names than ASCII
+  // in a form of its own.
+  only(folder: string) {
+    const list = (...args: string[]) =>
+      this.exactly(folder, ...args)
+        .split('\0')
+        .filter(Boolean)
+    const named = (paths: string[]) =>
+      paths.slice(0, 3).join(', ') + (paths.length > 3 ? ` and ${paths.length - 3} more` : '')
+    const files = list('ls-files', '-z', '--stage', '-v')
+    const at = (line: string) => line.slice(line.indexOf('\t') + 1)
+    // A repository inside has its own history, whatever Git says about its files.
+    const inner = files
+      .filter((l) => /^\S 160000 /.test(l))
+      .map(at)
+      .filter((path) => {
+        const inside = join(folder, path)
+        return existsSync(inside) && (!statSync(inside).isDirectory() || readdirSync(inside).length)
+      })
+    if (inner.length) return 'another repository in ' + named(inner)
+    // Git was told not to look at these.
+    const hidden = files
+      .filter((l) => /^[a-zS]/.test(l))
+      .map(at)
+      .filter((path) => existsSync(join(folder, path)))
+    if (hidden.length) return 'files that Git does not compare: ' + named(hidden)
+    const left = list(
+      'status',
+      '--porcelain=v1',
+      '-z',
+      '--no-renames',
+      '--untracked-files=all',
+      '--ignored',
+    )
+    if (left.length) return 'files that are in no commit: ' + named(left.map((l) => l.slice(3)))
+    let head: string
+    try {
+      head = this.git(folder, 'rev-parse', '--verify', 'HEAD')
+    } catch {
+      return 'no commit'
+    }
+    if (
+      !this.git(
+        folder,
+        'for-each-ref',
+        '--count=1',
+        '--contains',
+        head,
+        'refs/heads',
+        'refs/tags',
+        'refs/remotes',
+      )
+    )
+      return 'the commit ' + head + ', which is in no branch'
   }
   // An executor can remove or damage its checkout. Then Git would answer about a
   // repository around it.
@@ -503,12 +587,12 @@ export class Link {
     if (!this.own(folder)) throw Error(folder + ' is no checkout any more. Look at it yourself.')
     // Git keeps at most the number of a repository inside of this one, not its files.
     const inner = [
-      ...this.git(folder, 'ls-files', '--stage')
-        .split('\n')
+      ...this.exactly(folder, 'ls-files', '-z', '--stage')
+        .split('\0')
         .flatMap((l) => (l.startsWith('160000 ') ? [l.slice(l.indexOf('\t') + 1)] : [])),
       // It lists one that is new by its folder, and otherwise only files.
-      ...this.git(folder, 'ls-files', '--others', '--exclude-standard')
-        .split('\n')
+      ...this.exactly(folder, 'ls-files', '-z', '--others', '--exclude-standard')
+        .split('\0')
         .flatMap((l) => (l.endsWith('/') ? [l.slice(0, -1)] : [])),
     ].filter((path) => statSync(join(folder, path, '.git'), { throwIfNoEntry: false })?.isDirectory())
     if (inner.length)
@@ -641,6 +725,7 @@ export class Link {
         state.told[run.id] = run.started
         state.waiting.push(this.outcome(run))
       }
+    this.damagedRuns(state)
     if (!state.sending && state.waiting.length) {
       state.sent++
       state.sending = {
@@ -662,14 +747,30 @@ export class Link {
       .join(' ')
     return `Your role is in ${join(this.home, 'roles/lead.md')}. Read it if you have not yet. The command: ${command}\n\n`
   }
+  // Said once. The number can be started again and goes on in the same checkout.
+  damagedRuns(state: State) {
+    const dir = join(this.dir, 'runs')
+    for (const id of existsSync(dir) ? readdirSync(dir) : [])
+      if (id.startsWith('task-') && this.lost(id) && !state.told['damaged ' + id]) {
+        state.told['damaged ' + id] = Date.now()
+        state.waiting.push(
+          `The record of ${id} cannot be read, so nobody knows what it was about and how it ended. Look at the branch baag/${id} and at ${join(this.dir, 'trees', id)}. The file is ${this.path(id, 'run.json' + damaged)}.`,
+        )
+      }
+  }
   outcome(run: ReturnType<Link['run']>) {
-    const head = run.branch && this.own(run.folder) ? this.git(run.folder, 'rev-parse', 'HEAD') : ''
+    let head = ''
+    try {
+      if (run.branch && this.own(run.folder)) head = this.git(run.folder, 'rev-parse', '--verify', 'HEAD')
+    } catch {
+      // It began a branch without a commit.
+    }
     return (
       `Task ${run.task} "${run.title}" by ${run.executor}: ${run.state}, attempt ${run.attempt}.` +
       (head ? ` Branch ${run.branch}, commit ${head}, folder ${run.folder}.` : '') +
       (run.state === 'interrupted'
         ? ' The computer or the executor stopped in between. Look at the branch and start it again if work is left.'
-        : '\nIts answer, which is no proof:\n' + cut(run.result!.text, 6000)) +
+        : '\nIts answer, which is no proof:\n' + cut(run.result?.text ?? '', 6000)) +
       `\nFiles: ${this.path(run.id)}`
     )
   }
@@ -732,7 +833,7 @@ export class Link {
       writeJson(file, { ...check, over: true })
       this.clean(id)
     }
-    const run = existsSync(this.path(id, 'run.json')) ? this.run(id) : undefined
+    const run = this.find(id)
     if (run?.state === 'working') return
     const found =
       run?.state === 'done' ? statements(run.result!.text, items, run.halves!.join('')) : undefined

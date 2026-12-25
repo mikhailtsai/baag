@@ -4,7 +4,7 @@ A proposal is not approved. It becomes a release only when the owner builds a ca
 
 ## R10 · The specification and the progress of the work
 
-**Proposed.** [`r10.json`](r10.json) follows R9. 186 items leave, 45 come, and 416 remain.
+**Proposed.** [`r10.json`](r10.json) follows R9. 186 items leave, 48 come, and 419 remain.
 
 - **BAAG no longer runs agents** (D1, J13). Machines, agent profiles, work permissions, plans, builds and their checks leave. An executor of the owner's choice does the work. Stored results stay readable (HR1).
 - **The backlog is derived** (BK1, BK2). BAAG compares the release with reported tasks and statements about the product. Reported done, confirmed and running are always shown apart (D4). A confirmation is about one version of the product and never comes from who worked on the item. A record of who worked on what only grows, and after a recovery from a copy the owner allows each connection again (I4).

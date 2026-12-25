@@ -44,7 +44,7 @@ import {
   connectionId,
   workConnections,
 } from './store.ts'
-import { allow, backlog, distrust, dropTasks, newsAfter, reported, waits } from './progress.ts'
+import { allow, distrust, dropTasks, newsAfter, preparedBacklog, reported, waits } from './progress.ts'
 import { configured } from './models.ts'
 import {
   evaluation,
@@ -279,7 +279,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       body.language,
     )
     store.tx(() => {
-      store.save(p)
+      store.save(p, store.projectBytes)
       store.run('INSERT INTO members VALUES(?,?,?)', p.id, s.id, 'owner')
     })
     res.json({ id: p.id })
@@ -387,15 +387,15 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     const { token, project } = counted(req)
     store.used(token)
     const after = z.coerce.number().int().min(0).default(0).parse(req.query.after)
-    res.json(newsAfter(store.read(project), after))
+    res.json(newsAfter(store.view(project), after))
   })
   app.get('/api/projects/:project/progress', (req, res) => {
     const { pid, a } = access(req)
-    const p = store.read(pid)
+    const p = store.view(pid)
     const now = Date.now()
     res.json({
       now,
-      ...backlog(p, now),
+      ...preparedBacklog(p, now),
       running: runningVersion(store, p, a.role === 'owner', now),
       connections: workConnections(store, pid, now),
       // After a restore, the connections that the owner has not allowed again.
@@ -659,7 +659,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
           revoke: 'MCP disconnected',
         }[body.op],
       )
-      store.save(p, body.op === 'revoke' || body.op === 'role' ? 'full' : undefined)
+      store.save(p)
       return { token }
     })
     res.json(value)
@@ -848,7 +848,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
         ensure(reported(p, body.compromised), 'Connection not found', 404)
         compromised(p, body.compromised)
         logEvent(p, a.name, 'MCP disconnected')
-        store.save(p, 'full')
+        store.save(p)
         return
       }
       if ('allow' in body) {
@@ -874,7 +874,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       )
       const p = store.read(pid)
       dropTasks(p, drop, a)
-      store.save(p, 'full')
+      store.save(p)
     })
     res.json({})
   })

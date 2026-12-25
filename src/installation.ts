@@ -14,6 +14,7 @@ import {
 } from 'node:fs'
 import { claimServer } from './process-lock.ts'
 import { readableSchema, schemaVersion, studioId } from './store.ts'
+import { automatic } from './migrate.ts'
 import { verify } from './recovery.ts'
 import { verifyModelVault } from './providers.ts'
 import { ensure } from './graph.ts'
@@ -69,6 +70,13 @@ function unfinished(db: DatabaseSync) {
     agents: count(
       'agent_profiles',
       'revoked IS NULL AND revision=(SELECT max(revision) FROM agent_profiles x WHERE x.project=agent_profiles.project AND x.agent=agent_profiles.agent)',
+    ),
+    automatic: count('delivery_policy', automatic),
+    // A list or plan for a release that no build used.
+    plans: count(
+      'backlogs',
+      `NOT EXISTS(SELECT 1 FROM delivery_runs r WHERE r.project=backlogs.project AND r.release=backlogs.release)
+       AND release=(SELECT max(release) FROM backlogs x WHERE x.project=backlogs.project)`,
     ),
     copies: count('installations', "json_extract(body,'$.current') IS NOT NULL"),
   }

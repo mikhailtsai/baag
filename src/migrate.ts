@@ -18,6 +18,10 @@ export const executionTables = [
   'backlogs',
 ]
 
+// Automatic preparation of a list, automatic work, or a plan that is under way.
+export const automatic =
+  "json_extract(body,'$.settings') IS NOT NULL OR json_extract(body,'$.preparation')='automatic' OR json_extract(body,'$.cycle.stage') IN ('plan','build')"
+
 // Nothing is translated into a new permission: unfinished work ends, and every
 // machine, invitation and agent of that time loses its access.
 export function endExecution(db: DatabaseSync, now: number) {
@@ -38,9 +42,11 @@ export function endExecution(db: DatabaseSync, now: number) {
  UPDATE runner_keys SET body=json_set(body,'$.phase','revoked');
  DELETE FROM challenges;
  `)
+  // What the owner had set stays readable in the database, but switched off.
   when(
     'delivery_policy',
-    "UPDATE delivery_policy SET body=json_remove(body,'$.settings','$.preparation','$.cycle.job')",
+    `INSERT INTO delivery_log SELECT project,${now},'system','automationStopped',coalesce('R'||json_extract(body,'$.cycle.release'),'') FROM delivery_policy WHERE ${automatic};
+ UPDATE delivery_policy SET body=json_object('ended',json(body)) WHERE json_extract(body,'$.ended') IS NULL`,
   )
   when('agent_profiles', `UPDATE agent_profiles SET revoked=${now} WHERE revoked IS NULL`)
   when(

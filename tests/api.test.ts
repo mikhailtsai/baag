@@ -1002,7 +1002,11 @@ test('retirement stops writes, invalidates credentials and old approvals, allows
     return owner(url + 'manage', { intent, cmd, code, password }, status)
   }
   await manage('archiveProject', 0, 409, 'Different')
+  // A full project can be closed too.
+  const room = f.store.projectBytes
+  f.store.projectBytes = 1
   await manage('archiveProject', 0)
+  f.store.projectBytes = room
   assert.equal(f.store.lifecycle(id).state, 'archived')
   assert.equal(f.store.get('SELECT * FROM keys WHERE project=?', id), undefined)
   assert.equal((await owner(url + '?compact=1')).p.branches.length, 0)

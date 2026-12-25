@@ -55,7 +55,7 @@ export COMPOSE_PROJECT_NAME=baag-recovered
 ./baag restore "$copy" && ./baag up
 ```
 
-Restore rejects a running or occupied database. Verify the account, release history and credentials before reconnecting clients or enabling access. Persist the new Compose project name in the operator environment. A separate directory alone will reuse the old default volume.
+Restore rejects a running or occupied database. First [disconnect every connection](operations.md#back-up-and-recover), because the copy may not know who was compromised or worked on what since. Verify the account, release history and credentials before reconnecting clients or enabling access. Persist the new Compose project name in the operator environment. A separate directory alone will reuse the old default volume.
 
 ## Upgrade or roll back
 

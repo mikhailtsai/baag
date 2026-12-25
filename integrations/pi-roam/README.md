@@ -58,7 +58,9 @@ For a real separation let the executors run as another user of the system, or in
 - The link asks Baag for events after the last number it has handled. After sleep it catches up.
 - Each task and each check has a folder with a fixed name. While its executor works, a second start is refused. An executor goes on when Pi Roam restarts.
 - The system itself drops the lock of a task when its process ends, so no mark is left behind by a power cut.
-- `clean` first commits what an interrupted executor left, also if it had left its branch. Files that Git ignores go with the checkout. If there is another repository inside, `clean` refuses and names it.
+- When an executor ends, the link commits what it left in its checkout. If there is another repository inside, or the computer went off before that, the files stay as they are.
+- `clean` saves nothing. It removes a checkout only if the repository of the product has everything in it. A file that is in no commit, also one that Git ignores such as an installed package, another repository inside or a last commit without a branch keeps the checkout. `clean` then names what it found and the folder, and a person removes it.
+- If the record of a task is damaged, the team lead is told once, the file stays next to it as `run.json.damaged`, and everything else goes on.
 - If the computer goes off during a task, the team lead learns that the task was interrupted. It looks at the branch and decides. An interrupted check starts again by itself in a fresh checkout.
 - A message to the team lead that Pi Roam did not confirm is sent again with the same number, and Pi Roam takes it once.
 

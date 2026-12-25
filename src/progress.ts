@@ -57,9 +57,13 @@ export function announce(p: Project, author: string, body: NewsBody, time = Date
   if (old >= 0) p.news = p.news.filter((n, i) => i > old || !('items' in n))
 }
 // Reading changes nothing, so the same number can be asked for again.
-export function newsAfter(p: Project, after: number, limit = 100) {
+type Told = { releases: { length: number }; news?: News[] }
+export function newsAfter(p: Told, after: number, limit = 100) {
   const news = (p.news ?? []).filter((n) => n.num > after)
-  const events = news.slice(0, limit)
+  // An event about finished work can name hundreds of items.
+  let room = 5000
+  const long = news.findIndex((n, i) => i > 0 && 'items' in n && (room -= n.items.length) < 0)
+  const events = news.slice(0, long < 0 ? limit : Math.min(long, limit))
   return {
     release: p.releases.length,
     events,
@@ -126,20 +130,23 @@ const reliable = (p: Project, { by, time }: Observation) =>
   trusted(p, by, time) && !suspended(p, by, time)
 // A comparison with a draft belongs to the draft. It counts for a release, and a
 // connection for work sees it, once the owner has approved exactly that text.
-export function approvedStatements(p: Project) {
+function released(p: Project) {
   const at = texts(p)
   const wording = observedItems(p)
-  return (p.observations ?? []).filter((o) => {
-    if ('release' in o.at) return true
+  return (p.observations ?? []).flatMap((o): Said[] => {
+    if ('release' in o.at) return [{ ...o, release: o.at.release }]
     const { branch, revision } = o.at
-    return p.candidates.some(
+    const found = p.candidates.find(
       (c) =>
         c.published &&
         c.refs.some((r) => r.id === branch && r.rev >= revision) &&
         sameMeaning(wording(o), at(c.published, o.item)),
     )
+    return found ? [{ ...o, release: found.published! }] : []
   })
 }
+type Said = Observation & { release: number }
+export const approvedStatements = (p: Project): Observation[] => released(p)
 // Which connection ever reported a task about which item, whatever its state. This
 // record only grows. Nothing that happens to a task, an item or a release takes a
 // connection out of it, because a check by an author must never look independent.
@@ -178,34 +185,23 @@ export function allow(p: Project, connection: string, now = Date.now()) {
 }
 export const waits = (p: Project, connection: string) => !!p.recovered && !p.allowed?.[connection]
 
-// Which versions were reported done for each item, the latest last.
-type Made = { version: string; time: number }[]
-function handiwork(p: Project, since: (id: string, time: number) => boolean) {
-  const made = new Map<string, Made>()
-  for (const t of p.tasks ?? []) {
-    let before: Report | undefined
-    for (const r of t.reports) {
-      if (r.state !== 'done' || !trusted(p, t.by, r.time)) continue
-      // The same result once more is not a new one, so checks of it stay.
-      const known = before?.version === r.version ? new Set(before!.items) : undefined
-      for (const id of r.items) {
-        if (known?.has(id) || !since(id, r.time)) continue
-        const done = made.get(id)
-        if (done) done.push({ version: r.version!, time: r.time })
-        else made.set(id, [{ version: r.version!, time: r.time }])
-      }
-      before = r
-    }
-  }
+// Everything that was ever reported done about each item, the latest last. Nothing
+// is left out, whoever reported it and whatever happened since, because a version
+// that is forgotten would let an older check count again.
+type Done = { version: string; release: number; time: number }
+function handiwork(p: Project) {
+  const made = new Map<string, Done[]>()
+  for (const t of p.tasks ?? [])
+    for (const r of t.reports)
+      if (r.state === 'done')
+        for (const id of r.items) {
+          const done = { version: r.version!, release: r.release, time: r.time }
+          const known = made.get(id)
+          if (known) known.push(done)
+          else made.set(id, [done])
+        }
   for (const done of made.values()) done.sort((a, b) => a.time - b.time)
   return made
-}
-// A match says something about one version. It ends when the work is reported done
-// for another one, also if the report about the earlier version arrives late.
-function outdated(o: Observation, made?: Made) {
-  const latest = made?.at(-1)
-  if (!latest || latest.version === o.version) return false
-  return latest.time >= o.time || made!.some((d) => d.version === o.version)
 }
 
 export type Progress = 'differs' | 'confirmed' | 'own' | 'free' | 'open' | 'done' | 'remove'
@@ -218,7 +214,7 @@ export type Obligation = {
   // Who said what about exactly this text, the latest last.
   statements: (Pick<Observation, 'author' | 'by' | 'time' | 'version' | 'note'> & {
     result: Observation['result']
-    // The work was reported done for another version since.
+    // The work was last reported done for another version or release.
     outdated?: true
     // The connection was reported as compromised after it said this.
     distrusted?: true
@@ -234,18 +230,29 @@ export type TaskView = Omit<Report, 'items'> & {
   items: { id: string; now: 'same' | 'look' | 'needless' | 'remove' }[]
 }
 
+// For a project that is only read. One answer serves everybody who asks in the same
+// minute, because deriving it takes a while in a project with much work.
+const prepared = new WeakMap<Project, { minute: number; list: Backlog }>()
+export function preparedBacklog(p: Readonly<Project>, now: number): Backlog {
+  const minute = Math.floor(now / 60000)
+  const known = prepared.get(p)
+  if (known?.minute === minute) return known.list
+  const list = backlog(p, now)
+  prepared.set(p, { minute, list })
+  return list
+}
 export function backlog(p: Project, now: number) {
   const release = p.releases.length
   const graph = releaseGraph(p)
   const current = new Map(graph.filter(counts).map((n) => [n.id, n]))
   const at = texts(p)
-  const observations = approvedStatements(p)
+  const observations = released(p)
   const said = groupItems(observations, (o) => [o.item])
   // What was taken out of the product starts again from nothing if it returns.
   const removed = new Map<string, number>()
   for (const o of observations) if (o.result === 'gone' && reliable(p, o)) removed.set(o.item, o.time)
   const since = (id: string, time: number) => time > (removed.get(id) ?? 0)
-  const made = handiwork(p, since)
+  const made = handiwork(p)
   const by = authors(p)
   const wording = observedItems(p)
   const covering = new Map<string, Task[]>()
@@ -288,7 +295,11 @@ export function backlog(p: Project, now: number) {
     })
   }
   const list: Obligation[] = []
-  const about = (o: Observation) => {
+  const earlier = (o: Said) => {
+    const latest = made.get(o.item)?.at(-1)
+    return !!latest && (latest.version !== o.version || latest.release !== o.release)
+  }
+  const about = (o: Said) => {
     const { author, time, version, note, result, by } = o
     return {
       author,
@@ -297,7 +308,7 @@ export function backlog(p: Project, now: number) {
       version,
       ...(note ? { note } : {}),
       result,
-      ...(result === 'matches' && outdated(o, made.get(o.item)) ? { outdated: true as const } : {}),
+      ...(result === 'matches' && earlier(o) ? { outdated: true as const } : {}),
       ...(trusted(p, by, time) ? {} : { distrusted: true as const }),
       ...(suspended(p, by, time) ? { suspended: true as const } : {}),
     }
@@ -311,13 +322,7 @@ export function backlog(p: Project, now: number) {
       id: n.id,
       kind: n.kind,
       title: n.title,
-      state: stateOfItem(
-        // A difference still calls for a look, whoever saw it.
-        statements.filter((o) => (o.result === 'differs' ? trusted(p, o.by, o.time) : reliable(p, o))),
-        mine,
-        by.get(n.id),
-        made.get(n.id),
-      ),
+      state: stateOfItem(p, statements, mine, made.get(n.id) ?? [], by.get(n.id)),
       tasks: mine.map(({ number, by }) => ({ number, by })),
       statements: statements.map(about),
     })
@@ -354,20 +359,36 @@ export function backlog(p: Project, now: number) {
     questions: questionsFromWork(p),
   }
 }
-// A later difference cancels the matches before it. One match by a connection
-// that never reported a task about the item is enough for an independent
-// confirmation. A statement without a connection cannot be told from one of the author.
+// Rule BK1. The state is derived again each time from what was reported about this
+// text, the latest last. Nothing is stored that a later report could raise.
 function stateOfItem(
-  statements: Observation[],
+  p: Project,
+  statements: Said[],
   tasks: Task[],
+  done: Done[],
   authors?: Set<string>,
-  made?: Made,
 ): Progress {
-  if (statements.at(-1)?.result === 'differs') return 'differs'
-  const matches = statements
-    .slice(statements.findLastIndex((o) => o.result === 'differs') + 1)
-    .filter((o) => o.by && !outdated(o, made))
-  if (matches.length) return matches.some((o) => !authors?.has(o.by!)) ? 'confirmed' : 'own'
+  const latest = done.at(-1)
+  // It is about the result that was reported last: one release, and so one text, and
+  // one version of the product.
+  const fits = (o: Said) => !latest || (o.release === latest.release && o.version === latest.version)
+  const counts = (o: Said) => o.result === 'matches' && !!o.by && reliable(p, o)
+  // Only a check of the same version, or of one reported done later, ends a difference.
+  const ended = (d: Said, i: number) =>
+    statements.some((o, k) => {
+      if (!counts(o)) return false
+      if (o.version === d.version) return k > i
+      const before = done.findLast((x) => x.version === d.version)
+      const after = done.findLast((x) => x.version === o.version)
+      return !!after && (before ? after.time > before.time : k > i && after.time > d.time)
+    })
+  // A difference still calls for a look, whoever saw it, unless it was a stolen key.
+  if (statements.some((o, i) => o.result === 'differs' && trusted(p, o.by, o.time) && !ended(o, i)))
+    return 'differs'
+  const checks = statements.filter((o) => counts(o) && fits(o))
+  // Without any result a check is enough only where nobody ever reported a task.
+  if ((latest || !authors) && checks.some((o) => !authors?.has(o.by!))) return 'confirmed'
+  if (checks.some((o) => authors?.has(o.by!))) return 'own'
   if (!tasks.length) return 'free'
   return tasks.some((t) => last(t).state !== 'done') ? 'open' : 'done'
 }
@@ -468,7 +489,8 @@ export function accept(p: Project, x: WorkReport, a: Agent, now = Date.now()) {
   )
   if (x.op === 'observe') {
     const id = apply(p, x, { ...a, role: 'editor' })
-    contain(p, by, author)
+    contain(p, by)
+    shorten(p, author)
     return { id }
   }
   if (x.op === 'ask') {
@@ -501,7 +523,8 @@ export function accept(p: Project, x: WorkReport, a: Agent, now = Date.now()) {
     apply(p, { op: 'question', branch: ref(b), item: x.item, body: x.question }, asker)
     const question = head(b).questions.at(-1)!
     question.from = by
-    contain(p, by, author)
+    contain(p, by)
+    shorten(p, author)
     return { id: question.id, branch }
   }
   ensure(new Set(x.tasks.map((t) => t.number)).size === x.tasks.length, 'Duplicate change to one task')
@@ -542,7 +565,8 @@ export function accept(p: Project, x: WorkReport, a: Agent, now = Date.now()) {
     x.tasks.flatMap((t) => t.items),
   )
   logEvent(p, author, local('Tasks reported', 'Сообщение о задачах') + ' · ' + x.tasks.length)
-  contain(p, by, author)
+  contain(p, by)
+  shorten(p, author)
   const { totals, obligations } = backlog(p, now)
   return {
     id: uid(),
@@ -556,8 +580,8 @@ export function accept(p: Project, x: WorkReport, a: Agent, now = Date.now()) {
 // One connection must not fill the project or make every page of it slow. Close to
 // the limit the earlier states of its tasks leave, except the versions that were
 // reported done. Who worked on what is kept apart and stays.
-export const connectionLimits = { bytes: 16 * 2 ** 20, items: 200000, log: 1000 }
-function contain(p: Project, by: string, author: string) {
+export const connectionLimits = { bytes: 16 * 2 ** 20, items: 100000, log: 1000 }
+export function contain(p: Project, by: string) {
   const mine = () => (p.tasks ?? []).filter((t) => t.by === by)
   const fits = () => {
     const tasks = mine()
@@ -575,6 +599,8 @@ function contain(p: Project, by: string, author: string) {
       413,
     )
   }
+}
+function shorten(p: Project, author: string) {
   let room = connectionLimits.log
   p.events = p.events.filter((e) => e.actor !== author || room-- > 0)
 }
