@@ -107,6 +107,12 @@ The link sends a result only if the copy still has the commit to check, none of 
 
 Settings are in `~/.config/baag/link.json`. State, prompts, answers and logs are in `~/.local/state/baag/<project>`. `BAAG_LINK` and `BAAG_LINK_STATE` name other places. The work itself is in branches `baag/<project>/task-…` of your repository. The copies need space on the disk, each as much as the repository.
 
+## Try it
+
+`node integrations/pi-roam/trial.ts` tries the link with a throwaway product and a studio in memory. It needs `npm ci` in this repository, `pi-roam`, Claude Code and Codex. Run it in an ordinary terminal. It starts a Pi Roam of its own in `~/.local/share/baag-trial-roam` and stops it in the end, also if you press Ctrl+C or the script is killed. Your own Pi Roam, its plugins and `~/.config/baag` stay as they are. The first time you sign in there to a model for the team lead.
+
+It uses your subscriptions: usually two runs of Claude Code and four of Codex, never more than six and eight, and the turns of one team lead. After 25 minutes it stops. In the end it says `PASSED` or `FAILED` and leaves a folder `~/baag-roam-trial-…` with what everybody was told and answered. Delete `~/.local/share/baag-trial-roam` when you need no more trials; the sign-in is in it.
+
 ## What does not work yet
 
 - **Submodules.** They are empty in a copy. A version with submodules is not checked, and the team lead hears that a person has to do it. A developer is told to stop if the task needs a change inside of one.
