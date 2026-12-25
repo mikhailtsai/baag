@@ -248,6 +248,12 @@ export default {
     'Полученные ответы относятся к тексту до правки.',
   'The checks have ended early. Open them to see why.':
     'Проверки прервались. Откройте их, чтобы увидеть причину.',
+  'The answers of the checks are ready. This page has text that is not saved, so it waits.':
+    'Ответы проверок готовы. На странице есть несохранённый текст, поэтому она ждёт.',
+  'The answers of the checks are saved, but the page could not load them. It tries again.':
+    'Ответы проверок сохранены, но страница не смогла их загрузить. Она попробует ещё раз.',
+  'Show the answers, the text may be lost': 'Показать ответы, текст может пропасть',
+  'Load now': 'Загрузить сейчас',
   'The call limit no longer covers this list. Close it and open it again.':
     'Лимита вызовов уже не хватит на этот список. Закройте его и откройте снова.',
   'Calls done': 'Вызовов выполнено',

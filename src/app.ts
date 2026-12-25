@@ -919,7 +919,8 @@ export function createApp(store: Store, origin: string, localPassword = false, l
   )
   app.use((err: unknown, _: Request, res: Response, _next: NextFunction) => {
     if (res.headersSent) return res.end()
-    if (err instanceof Problem) return res.status(err.status).json({ error: err.message })
+    if (err instanceof Problem)
+      return res.status(err.status).json({ error: err.message, ...(err.sent && { sent: true }) })
     if (err instanceof z.ZodError)
       return res.status(400).json({
         error: err.issues

@@ -149,6 +149,7 @@ function Feedback({ props, scene, selection }: { props: Props; scene: Scene; sel
               rows={3}
               autoFocus
               required
+              data-kept={at.type === 'branch' ? undefined : true}
               maxLength={request ? 160 : 1200}
               value={body}
               onChange={(e) => write(e.target.value)}
@@ -225,9 +226,11 @@ function TryScene({ scene, props, children }: { scene: Scene; props: Props; chil
             {!descriptive && <small>{msg('Practice only · nothing is sent')}</small>}
           </div>
           {table ? (
-            <FactInputs facts={table.facts} values={facts} change={fill} />
+            <div data-view style={{ display: 'contents' }}>
+              <FactInputs facts={table.facts} values={facts} change={fill} />
+            </div>
           ) : numeric ? (
-            <div className="tourNumeric">
+            <div className="tourNumeric" data-view>
               <label>
                 <input
                   type="number"
@@ -377,7 +380,8 @@ export function Tour(props: Props) {
         {i + 1}. {s.title}
       </option>
     ))
-  const changed = pin.type !== at.type || pin.rev !== at.rev || pin.id !== at.id
+  // The text of a candidate never changes. New answers or its release only move its number.
+  const changed = pin.id !== at.id || (at.type === 'branch' && pin.rev !== at.rev)
   if (changed || !scene)
     return (
       <div className="tourLoading stack">

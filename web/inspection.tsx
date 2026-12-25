@@ -173,7 +173,7 @@ function Progress({ run }: { run: Run }) {
               (run.edited
                 ? msg('The answers received so far belong to the text before the edit.')
                 : msg('The answers received so far are saved. Going on asks only what is left.'))}{' '}
-            {run.state === 'failed' && msg('The failed call may be charged.')}
+            {run.state === 'failed' && !run.unsent && msg('The failed call may be charged.')}
           </small>
         )
       )}
@@ -221,6 +221,9 @@ type Offer = {
 export function Inspection({
   work,
   user,
+  waiting,
+  reason,
+  write,
   c,
   b,
   reload,
@@ -228,6 +231,10 @@ export function Inspection({
 }: {
   work: Workspace
   user: string
+  // Says why the answers of a run are not here yet.
+  waiting?: ReactNode
+  reason: string
+  write: (reason: string) => void
   c?: Candidate
   b?: Branch
   reload: () => Promise<unknown>
@@ -240,7 +247,6 @@ export function Inspection({
   const plan = useMemo(() => semanticPlan(p, subject, current), [p, subject, current])
   const s = inspectionStatus(plan, subject, work.tasks.decision)
   const [offer, show] = useState<Offer>()
-  const [reason, write] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, fail] = useState('')
   const route = work.tasks.decision
@@ -256,6 +262,8 @@ export function Inspection({
   const run = useRun()
   const own = run?.subject === (c?.id ?? b!.id) ? run : undefined
   const going = underWay(run)
+  // The run has ended, but the page does not show its answers yet.
+  const late = !!own && !going && !own.loaded
   // Once the version was edited, an earlier run says nothing about it.
   const mine =
     own && (underWay(own) || own.revision === revision || own.changed === revision) ? own : undefined
@@ -298,7 +306,7 @@ export function Inspection({
       calls.map((c) => c.packet),
     )
   }
-  async function send(what: { cmd: unknown } | { offer: Offer }) {
+  async function send(what: { cmd: unknown } | { offer: Offer }, done?: () => void) {
     if (busy || going) return
     dismiss()
     setBusy(true)
@@ -306,8 +314,10 @@ export function Inspection({
     show(undefined)
     try {
       const intent = uid()
-      if ('cmd' in what) await api(path + 'change', { intent, cmd: what.cmd })
-      else
+      if ('cmd' in what) {
+        await api(path + 'change', { intent, cmd: what.cmd })
+        done?.()
+      } else
         await api(path + 'inspect', {
           intent,
           user,
@@ -511,9 +521,11 @@ export function Inspection({
         </small>
       )}
       {mine && <Progress run={mine} />}
+      {late && waiting}
       {owner &&
         !!s.next.length &&
         !(mine && going) &&
+        !late &&
         (external ? (
           <div className="inspectionRun">
             <div>
@@ -712,6 +724,7 @@ export function Inspection({
               <textarea
                 maxLength={1200}
                 rows={3}
+                data-kept
                 value={reason}
                 onChange={(e) => write(e.target.value)}
               />
@@ -719,9 +732,11 @@ export function Inspection({
             <div>
               <button
                 className="btn"
-                disabled={busy || going || !reason.trim()}
+                disabled={busy || going || late || !reason.trim()}
                 onClick={() =>
-                  void send({ cmd: { op: 'signoff', candidate: c.id, review: c.review, reason } })
+                  void send({ cmd: { op: 'signoff', candidate: c.id, review: c.review, reason } }, () =>
+                    write(''),
+                  )
                 }
               >
                 {msg('Save review without releasing')}

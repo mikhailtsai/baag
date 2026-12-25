@@ -332,6 +332,7 @@ export async function checkAll(browser: Browser) {
     const text = (value: string | RegExp) => page.locator('.inspection').getByText(value).first()
     // What the owner has opened to confirm stays as it is, and a run says how it ended.
     async function interrupted() {
+      const owner = { user: 'owner', name: 'owner', role: 'owner', channel: 'web' } as const
       const edit = (n: number) => {
         const p = f.store.read(id)
         const b = p.branches[0]
@@ -339,12 +340,11 @@ export async function checkAll(browser: Browser) {
           ...{ ...item, id: 's' + i, kind: 'step' as const, title: 'Шаг ' + i },
           text: 'Описание ' + n + ' шага ' + i,
         }))
-        const owner = { user: 'owner', name: 'owner', role: 'owner', channel: 'web' } as const
         apply(p, { op: 'save', branch: ref(b), note: 'Edit', items, remove: [] }, owner)
         f.store.save(p)
       }
       edit(1)
-      daily(20)
+      daily(60)
       // The page asks for the new limit at the turn of the day, here in two seconds.
       let limits = [1, 9]
       await page.route('**/api/projects/' + id + '?compact=1', async (route) => {
@@ -397,6 +397,69 @@ export async function checkAll(browser: Browser) {
       release()
       await text('Версия изменилась, поэтому запуск прервался.').waitFor()
       await page.locator('.checksRun').screenshot({ path: 'test-results/checks-run-edited.png' })
+      // New answers never take away text that is not saved. The page says that it waits.
+      const startRun = async () => {
+        hold()
+        await click('Проверить все оставшиеся')
+        await click('Отправить все эти вызовы')
+        await text('Проверяю оставшиеся вопросы').waitFor()
+      }
+      const field = page.locator('.tourDiscuss textarea')
+      const typeInTour = async () => {
+        await page.keyboard.press('Escape')
+        await click('Сценарии')
+        await click('Попросить изменить')
+        await field.fill('Мой текст')
+      }
+      const refocus = () => page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      const ready = page.getByText('Ответы проверок готовы.')
+      edit(4)
+      await reopen()
+      await startRun()
+      await typeInTour()
+      release()
+      await ready.waitFor()
+      await page.screenshot({ path: 'test-results/checks-run-waits.png' })
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.screenshot({ path: 'test-results/checks-run-waits-phone.png' })
+      await page.setViewportSize({ width: 1360, height: 960 })
+      edit(5)
+      await refocus()
+      await page.waitForTimeout(700)
+      assert.equal(await field.inputValue(), 'Мой текст')
+      await click('Отмена')
+      await ready.waitFor({ state: 'detached' })
+      // The text of a candidate never changes, so the tour goes on with the new answers.
+      {
+        const p = f.store.read(id)
+        apply(p, { op: 'build', name: 'RC', base: 0, branches: [ref(p.branches[0])] }, owner)
+        f.store.save(p)
+        await page.goto('about:blank')
+        await page.goto(url.replace(/branch=.*#/, 'candidate=' + p.candidates.at(-1)!.id + '#'))
+      }
+      await startRun()
+      await typeInTour()
+      const answers = page.waitForResponse((r) => r.url().endsWith('?compact=1'))
+      release()
+      await answers
+      await refocus()
+      await page.waitForTimeout(700)
+      assert.equal(await field.inputValue(), 'Мой текст')
+      await checks.click()
+      await text('78 / 78').waitFor()
+      // The page tries again if it could not load the answers.
+      edit(6)
+      await reopen()
+      await startRun()
+      let broken = 0
+      await page.route('**/api/projects/' + id + '?compact=1', (route) =>
+        broken++ ? route.fallback() : route.abort(),
+      )
+      release()
+      await text(/страница не смогла их загрузить/).waitFor()
+      assert.equal(await page.getByRole('button', { name: 'Проверить все оставшиеся' }).count(), 0)
+      await text('78 / 78').waitFor()
+      edit(7)
       // Nothing goes out in the name of another person of the same browser.
       const before = sent.length
       await reopen()

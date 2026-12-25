@@ -63,6 +63,7 @@ const messages: [en: string, ru: string][] = [
   ['Conditions do not match', 'Условия не совпадают'],
   ['Confirmation rejected', 'Подтверждение отклонено'],
   ['Invalid confirmation', 'Неверное подтверждение'],
+  ['BAAG was updated. Reload the page.', 'BAAG обновился. Обновите страницу.'],
   ['Another person signed in. Reload the page.', 'В этом браузере вошёл другой человек. Обновите страницу.'],
   ['Session changed', 'Изменилась сессия'],
   ['Conditions changed', 'Условия изменились'],

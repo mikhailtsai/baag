@@ -2,7 +2,7 @@ import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { earlierRubrics, type Probe, type Verdict } from '../src/inspection.ts'
-import { uid, type Item } from '../src/graph.ts'
+import { uid, type Item, type Problem } from '../src/graph.ts'
 import { studio } from '../src/studio.ts'
 import { hash, Store } from '../src/store.ts'
 import {
@@ -134,7 +134,8 @@ test('owner-only consent is pinned to the route, actual packet, revision and rou
     round: 5,
     disclosure: 'other',
   }))
-    await assert.rejects(review({ ...r, [key]: value }))
+    await assert.rejects(review({ ...r, [key]: value }), (e: Problem) => !e.sent)
+  await assert.rejects(review({ ...r, user: undefined }), /Reload the page/)
   assert.equal(allowance(store, p, decision).used, 0)
   const inProgress = review(r)
   await assert.rejects(review({ ...r, intent: uid() }))
@@ -197,7 +198,7 @@ test('all remaining questions go in known calls, and a failed call loses only it
   // What the owner saw before the run is what the later calls ask.
   assert.deepEqual(status().batches[0], batches[1])
   broken = true
-  await assert.rejects(review(), /rejected the request/)
+  await assert.rejects(review(), (e: Problem) => /rejected the request/.test(e.message) && !!e.sent)
   assert.equal(status().checked, batches[0].length)
   broken = false
   while (status().remaining) await review()

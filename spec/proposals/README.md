@@ -4,7 +4,7 @@ A proposal is not approved. It becomes a release only when the owner builds a ca
 
 ## R11 · Checks that say what they compared
 
-**Proposed.** [`r11.json`](r11.json) follows R10, keeps its 420 items and adds 8.
+**Proposed.** [`r11.json`](r11.json) follows R10, keeps its 420 items and adds 9.
 
 - **Fewer and better questions** (SR1). BAAG calculates examples itself and asks one question for each table, with the whole table. It no longer compares screens with the data they show, and asks about prototypes only for screens and steps.
 - **No question about a change that nobody reads** (SR1), such as another ID of a table row.
