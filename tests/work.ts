@@ -23,17 +23,15 @@ export async function releaseProgress(browser: Browser) {
     page.screenshot({ path: 'test-results/work-' + name + '.png', fullPage: true })
   const fits = async () =>
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
-  // Enough of the example to show every state at once.
-  const graph = [
-    ...studio(),
-    ...['Tell the coach', 'Offer the place to the next person', 'Show the balance'].map((title, i) => ({
-      id: 'extra' + i,
-      kind: 'step' as const,
-      title,
-      text: title + '.',
-      links: [],
-    })),
-  ]
+  // Enough steps to show every state at once.
+  const graph = studio()
+  const more = ['Tell the coach', 'Offer the place to the next person', 'Show the balance']
+  for (const [i, title] of more.entries()) {
+    const step = 'more' + i
+    graph.push({ id: step, kind: 'step', title, text: title + '.', links: [], context: '', source: '' })
+    graph.find((n) => n.kind === 'process')!.links.push({ type: 'contains', to: step })
+    graph.find((n) => n.kind === 'actor')!.links.push({ type: 'acts', to: step })
+  }
   try {
     const post = async (path: string, data: unknown) => {
       const r = await context.request.post('/api/' + path, { data, headers: { Origin: f.origin } })
@@ -56,6 +54,7 @@ export async function releaseProgress(browser: Browser) {
       const b = p.branches.at(-1)!
       const build = { op: 'build' as const, name: 'V', base: p.releases.length, branches: [ref(b)] }
       apply(p, build, owner)
+      assert.deepEqual(p.candidates.at(-1)!.issues, [])
       publish(p, p.candidates.at(-1)!, owner, uid(), Date.now())
     }
     release()
@@ -111,7 +110,8 @@ export async function releaseProgress(browser: Browser) {
     f.store.save(p)
     for (const lang of ['en', 'ru'])
       for (const width of [1350, 390]) {
-        await page.setViewportSize({ width, height: 900 })
+        // The whole page at once, because its frame scrolls inside.
+        await page.setViewportSize({ width, height: 2300 })
         await show(lang)
         await page
           .getByText(lang === 'en' ? 'Works differently' : 'Работает иначе')

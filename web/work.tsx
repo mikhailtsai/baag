@@ -121,7 +121,7 @@ function TaskLine({ task, children }: { task: TaskView; children?: ReactNode }) 
       {task.reason && <p>{task.reason}</p>}
       {task.silent && <p className="workAlert">{msg('No news for more than a day.')}</p>}
       {task.link && (
-        <a className="textBtn" href={task.link} target="_blank" rel="noopener noreferrer">
+        <a href={task.link} target="_blank" rel="noopener noreferrer">
           {task.link}
         </a>
       )}

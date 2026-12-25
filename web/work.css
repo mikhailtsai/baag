@@ -59,8 +59,15 @@
   color: var(--muted);
   margin: 8px 0 12px;
 }
-.workItem {
+.work .workItem {
+  border: 0;
   border-top: 1px solid var(--line);
+  border-radius: 0;
+  padding: 0;
+}
+.workTask > a {
+  color: inherit;
+  font-size: 14px;
 }
 .workItem > summary {
   display: flex;

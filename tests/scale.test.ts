@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { acceptance } from '../src/acceptance.ts'
 import { feedback } from '../src/feedback.ts'
 import { missing } from '../src/fixes.ts'
 import { gaps } from '../src/gaps.ts'
 import { consistent, graphSchema, validate, type Graph, type Item } from '../src/graph.ts'
+import { maxProjectBytes } from '../src/limits.ts'
 import { summary } from '../src/review.ts'
 import { serialize } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
@@ -136,6 +138,12 @@ test('a signed-in person imports and edits a large specification, a stranger can
 test('a project above its byte limit is refused with a clear message', () => {
   assert.equal(serialize({ a: 'я' }, 10, 'Too large'), '{"a":"я"}')
   assert.throws(() => serialize({ a: 'яя' }, 10, 'Too large'), { status: 413, message: 'Too large' })
+})
+
+test('the specification of BAAG promises exactly the limit of the code', () => {
+  const { items } = JSON.parse(readFileSync('spec/proposals/r10.json', 'utf8'))
+  const size = items.find((n: { id: string }) => n.id === 'SZ1').table.rows[0]
+  assert.equal(size.max, maxProjectBytes / 2 ** 20)
 })
 
 test('an edit is answered quickly although 180 full decision tables are checked with it', () => {
