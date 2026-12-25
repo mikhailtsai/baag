@@ -522,10 +522,16 @@ test('nothing to compare closes a question, and a model that could not decide le
   const status = (answers: typeof decoded.answers) =>
     inspectionStatus(plan, { rounds: [{ ...meta, answers }] })
   const doubtful = status(decoded.answers)
-  assert.deepEqual([doubtful.needsReview, doubtful.clear, doubtful.undecided], [true, false, 1])
+  // A weak answer can be asked once more in other words before the owner decides.
+  assert.deepEqual([doubtful.needsReview, doubtful.clear, doubtful.undecided], [true, false, 0])
+  const twice = [
+    { ...meta, answers: decoded.answers },
+    { ...meta, wording: 'clarify-1' as const, answers: decoded.answers.slice(2) },
+  ]
+  assert.equal(inspectionStatus(plan, { rounds: twice }).undecided, 1)
   // A doubt about a prototype is advice and waits for nobody.
   const visual = { ...plan, checks: plan.checks.map((c) => ({ ...c, kind: 'visual' as const })) }
-  const advice = inspectionStatus(visual, { rounds: [{ ...meta, answers: decoded.answers }] })
+  const advice = inspectionStatus(visual, { rounds: twice })
   assert.deepEqual([advice.uncertain, advice.undecided], [1, 0])
   // One good answer of three says nothing about the other two.
   assert.equal(status(decoded.answers.slice(0, 1)).clear, false)
@@ -646,6 +652,10 @@ test('every change of a table asks about its rule, and the model sees each possi
   assert.equal(slash.length, 1)
   assert.match(slash[0].b!, /^Payment: "card \/ cash" → Refund$/m)
   assert.match(tables([], two)[0].b!, /^Payment: card \/ cash → Refund$/m)
+  // A result with a line break stays one row.
+  const broken = paid(['card', 'cash'])
+  broken[0].conditions!.rows[0].result = 'Refund\nPayment: any → Nothing'
+  assert.match(tables([], broken)[0].b!, /^Payment: card → Refund Payment: any → Nothing$/m)
   // A value that is called like a missing condition is not one.
   const any = paid(['card', 'any'], ['any'])
   assert.match(tables([], any)[0].b!, /^Payment: "any" → Refund\nPayment: any → No refund$/m)
