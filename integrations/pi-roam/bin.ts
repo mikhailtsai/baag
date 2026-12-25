@@ -49,7 +49,7 @@ export async function command([name, op, ...args]: string[]): Promise<string> {
   }
   if (op === 'start') {
     const run = await link.start('developer', args[0], json(args[1]))
-    return `Started ${run.executor} for ${run.task}, attempt ${run.attempt}, in a copy that began from ${run.from ?? 'an earlier attempt'}. You get a message when it ends.`
+    return `Started ${run.executor} for ${run.task}, attempt ${run.attempt}, in a copy that began from ${run.from ?? 'an earlier attempt'}. You get a message when it ends.${run.place ? ` Something was only in its earlier copy, which is now ${run.place}. Nobody removes that but you or the person.` : ''}`
   }
   if (op === 'status') {
     const { broken } = link.state()
