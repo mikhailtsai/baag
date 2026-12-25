@@ -19,7 +19,7 @@ import test, { type TestContext } from 'node:test'
 import { command, home } from '../integrations/pi-roam/bin.ts'
 import { Repository } from '../integrations/pi-roam/copies.ts'
 import { answerOf, known, Link, runId, settings, statements } from '../integrations/pi-roam/link.ts'
-import { leftovers } from '../integrations/pi-roam/processes.ts'
+import { leftovers, still } from '../integrations/pi-roam/processes.ts'
 import { uid } from '../src/graph.ts'
 import { backlog } from '../src/progress.ts'
 import { studio } from '../src/studio.ts'
@@ -1887,5 +1887,54 @@ test(
     shell.stdin.write('cd / && echo out-$((1 + 1))\n')
     await until(() => out.includes('out-2'))
     await poll()
+  },
+)
+
+test(
+  'a program in a terminal counts until it has ended, wherever it goes',
+  { skip: skip || (script ? false : 'Needs script'), timeout: 60000 },
+  async (t) => {
+    const folder = join(mkdtempSync(join(tmpdir(), 'left-')), 'copy')
+    mkdirSync(folder)
+    const terminal = async () => {
+      const tty = spawn('script', ['-qc', 'sh', '/dev/null'], {
+        cwd: '/',
+        stdio: ['pipe', 'pipe', 'ignore'],
+      })
+      t.after(() => tty.kill('SIGKILL'))
+      let out = ''
+      tty.stdout.on('data', (d) => (out += d))
+      const type = async (line: string, answer: string) => {
+        tty.stdin.write(line + '\n')
+        while (!out.includes(answer)) await new Promise((r) => setTimeout(r, 20))
+      }
+      await type(`cd '${folder}' && echo in-$((1 + 1))`, 'in-2')
+      return type
+    }
+    const program = (code: string) => `exec node -e "${code}; setInterval(() => {}, 1000)"`
+
+    // It is a program already, and leaves the copy when it is told to.
+    const first = await terminal()
+    await first(
+      program(
+        "console.log('is-' + 'up'); process.stdin.once('data', () => { process.chdir('/'); console.log('is-' + 'away') })",
+      ),
+      'is-up',
+    )
+    const [server, ...others] = await leftovers(folder)
+    assert.deepEqual(others, [])
+    await first('', 'is-away')
+    assert.deepEqual(await still([server]), [server])
+
+    // It is only a shell, and becomes a program later.
+    const second = await terminal()
+    const shell = (await leftovers(folder)).filter(
+      (l) => 'pid' in l && 'pid' in server && l.pid !== server.pid,
+    )
+    assert.equal(shell.length, 1)
+    await second('cd / && echo out-$((1 + 1))', 'out-2')
+    assert.deepEqual(await still(shell), [])
+    await second(program("console.log('is-' + 'up')"), 'is-up')
+    assert.deepEqual(await still(shell), shell)
   },
 )

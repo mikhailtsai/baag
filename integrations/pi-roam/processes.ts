@@ -14,11 +14,13 @@ export type Process = {
   group: number
   born: string
   name: string
-  // It runs in a terminal. Executors get none.
-  terminal: boolean
+  // It waits in a terminal for what somebody types, and runs nothing by itself.
+  shell: boolean
 }
+// `sh -c …` and `sh file` are programs, and so is what a shell becomes with `exec`.
+const waits = (name: string) => /^-?(\S*\/)?(ba|da|z|k|c|tc|fi)?sh( --?[a-z]+)*$/.test(name)
 // A program that goes on, or a port that somebody still answers on.
-// The terminal of a person counts only as long as it is in the folder `in`.
+// A shell in a terminal counts only as long as it is in the folder `in`.
 export type Left = { pid: number; born: string; name: string; in?: string } | { port: number }
 
 // Without this list nobody can say what has ended, so trouble with it is never hidden.
@@ -41,7 +43,8 @@ export async function processes() {
     if (!found || /^[ZX]/.test(found[4])) continue
     const [pid, parent, group] = found.slice(1, 4).map(Number)
     const born = found[6].replace(/\s+/g, ' ')
-    all.set(pid, { pid, parent, group, born, name: found[7], terminal: !/^[?-]+$/.test(found[5]) })
+    const shell = !/^[?-]+$/.test(found[5]) && waits(found[7].trim())
+    all.set(pid, { pid, parent, group, born, name: found[7], shell })
   }
   if (!all.has(process.pid)) throw Error('ps does not list the programs of this computer')
   return all
@@ -178,11 +181,11 @@ export async function leftovers(folder: string, port?: number): Promise<Left[]> 
         p.pid !== process.pid &&
         (using.has(p.pid) || [folder, real].some((f) => p.name.includes(f + '/'))),
     )
-    .map(({ pid, born, name, terminal }) => ({
+    .map(({ pid, born, name, shell }) => ({
       pid,
       born,
       name: name.slice(0, 120),
-      ...(terminal && using.has(pid) ? { in: real } : {}),
+      ...(shell && using.has(pid) ? { in: real } : {}),
     }))
   return port && (await answers(port)) ? [...left, { port }] : left
 }
@@ -192,11 +195,11 @@ export async function still(left: Left[]) {
   const folders = new Map<string, Set<number>>()
   for (const l of left) if ('in' in l && l.in) folders.set(l.in, await open(l.in))
   const now = await Promise.all(
-    left.map((l) =>
-      'port' in l
-        ? answers(l.port)
-        : all.get(l.pid)?.born === l.born && (!l.in || folders.get(l.in)!.has(l.pid)),
-    ),
+    left.map((l) => {
+      if ('port' in l) return answers(l.port)
+      const p = all.get(l.pid)
+      return p?.born === l.born && (!l.in || !p.shell || folders.get(l.in)!.has(l.pid))
+    }),
   )
   return left.filter((_, i) => now[i])
 }
