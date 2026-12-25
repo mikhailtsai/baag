@@ -24,7 +24,7 @@ Baag ── events ──▶ link ── message ──▶ Team lead (a Pi Roam 
 | Developer | Any command. The example uses [Claude Code](https://code.claude.com/docs/en/headless) with your sign-in | Does one task in a full copy of the repository. The link puts the result into a branch of its own                                                |
 | Tester    | Any other command. The example uses [Codex](https://developers.openai.com/codex/noninteractive)         | Checks the work before it is merged: every item of the specification, and whether the change does harm that no item mentions. It repairs nothing |
 
-An executor gets the task on its standard input and answers on its standard output. It keeps its own system prompt and reads the rules of your repository. It gets the approved text of the items, the texts of the rules and decisions that are linked with them directly, up to 12,000 characters and marked as background, the notes of the team lead and [a short role](roles). The link gives it no key of Baag, neither in the task nor in its environment.
+An executor gets the task on its standard input and answers on its standard output. It keeps its own system prompt and reads the rules of your repository. It gets the approved text of the items, the texts of the rules and decisions that are linked with them directly in either direction, the decisions behind these rules, all marked as background, the notes of the team lead and [a short role](roles). Related texts take up to 12,000 characters, and the task names those that did not fit. The link gives it no key of Baag, neither in the task nor in its environment.
 
 ## From a task to the product
 
@@ -37,7 +37,7 @@ An executor gets the task on its standard input and answers on its standard outp
 
 Work that reaches the product another way and is reported as done is checked after that, in a copy of exactly that commit. The team lead has a shell, so nothing but its role keeps it from merging with Git itself.
 
-`node bin.ts <project> history` counts attempts, checks, returns and minutes for every task. The team lead adds with `note` which returns were wrong and which harm was found only after the merge. After about twenty tasks this shows whether one tester is enough. For every run `history.jsonl` also keeps the command without values that look secret, the model if the program or the command names it, and a short hash of the role text, so that runs can be compared.
+`node bin.ts <project> history` counts attempts, checks, returns and minutes for every task. The team lead adds with `note` which returns were wrong and which harm was found only after the merge. After about twenty tasks this shows whether one tester is enough. For every run `history.jsonl` also keeps the command without values that look secret, the model if the program or the command names it, a short hash of the role text and how much text the executor was given, so that runs can be compared.
 
 ## Set up
 

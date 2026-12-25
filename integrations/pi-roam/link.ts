@@ -119,6 +119,8 @@ export type Run = {
   // What the history keeps, so that later runs can be compared with this one.
   command?: string
   rules?: string
+  // Characters of its prompt, those of related texts, and how many texts did not fit.
+  given?: { all: number; related: number; left?: number }
 }
 type Saved = { commit: string; branch: string }
 export type Result = {
@@ -734,7 +736,7 @@ export class Link {
         if (fresh) this.product.remove(folder)
         throw e
       })
-    writeAll(this.path(id), {
+    const files = {
       'prompt.md':
         rules +
         '\n\n# Task ' +
@@ -760,9 +762,15 @@ export class Link {
         release +
         ')\n\n' +
         items.map((i) => i.text).join('\n\n') +
-        related +
+        related.text +
         '\n',
-    })
+    }
+    run.given = {
+      all: files['prompt.md'].length,
+      related: related.text.length,
+      ...(related.left ? { left: related.left } : {}),
+    }
+    writeAll(this.path(id), files)
     for (const old of ['stop', 'executor.json']) rmSync(this.path(id, old), { force: true })
     rmSync(this.path(id, 'result.json'), { force: true })
     run.started = Date.now()
@@ -962,12 +970,7 @@ export class Link {
     const more = Object.keys(exact).length
       ? '\n\n```json\n' + JSON.stringify(exact, null, 1) + '\n```'
       : ''
-    const near = [
-      ...(links as { to: string }[]).map((l) => l.to),
-      ...(incoming as { from: string; type: string }[]).flatMap((l) =>
-        l.type === 'tests' ? [] : [l.from],
-      ),
-    ]
+    const near = neighbours(id, links as Linked[], incoming as Linked[])
     const linked = (links as { type: string; to: string; label?: string }[])
       .map((l) => `${l.type} ${l.to}${l.label ? ' (' + l.label + ')' : ''}`)
       .join(', ')
@@ -983,32 +986,60 @@ export class Link {
     return { text: whole, left: release < current, later: !!exact.later, near }
   }
   // The rules and decisions next to the items of a task, so that nobody has to guess why
-  // something is as it is, or breaks a rule that the task only touches.
-  private async related(ids: string[], own: string[], release: number) {
-    const wanted = [...new Set(ids)].filter((id) => !own.includes(id))
+  // something is as it is, or breaks a rule that the task only touches. A rule can have its
+  // reason in a decision of its own, which is one step further.
+  private async related(near: Near[], own: string[], release: number) {
+    const known = new Map<string, { how: Set<string>; text?: string; title: string }>()
+    const read = async (all: Near[], kinds: string[]) => {
+      const ways = new Map<string, Set<string>>()
+      for (const { id, how } of all)
+        if (known.has(id)) known.get(id)!.how.add(how)
+        else if (!own.includes(id)) ways.set(id, (ways.get(id) ?? new Set()).add(how))
+      const wanted = [...ways.keys()]
+      const found: Near[] = []
+      for (let i = 0; i < wanted.length; i += 60) {
+        const page = await this.call('read_spec', { items: wanted.slice(i, i + 60), release })
+        for (const { item, incoming } of page.items) {
+          const { id, kind, title, text, links, source: _s, context: _c, ...exact } = item
+          if (!kinds.includes(kind)) continue
+          const more = Object.keys(exact).length ? '\n\n```json\n' + JSON.stringify(exact) + '\n```' : ''
+          known.set(id, {
+            how: ways.get(id)!,
+            title: `${id} · ${kind} · ${title}`,
+            text: text + more,
+          })
+          if (kind !== 'decision') found.push(...neighbours(id, links, incoming))
+        }
+      }
+      return found
+    }
+    const further = await read(near, ['rule', 'constraint', 'decision'])
+    await read(further, ['decision'])
     const parts: string[] = []
-    const short: string[] = []
+    const left: string[] = []
     let room = 12000
-    for (let i = 0; i < wanted.length; i += 60) {
-      const page = await this.call('read_spec', { items: wanted.slice(i, i + 60), release })
-      for (const { item } of page.items) {
-        const { id, kind, title, text, links: _l, source: _s, context: _c, ...exact } = item
-        if (!['rule', 'constraint', 'decision'].includes(kind)) continue
-        const more = Object.keys(exact).length ? '\n\n```json\n' + JSON.stringify(exact) + '\n```' : ''
-        const part = `### ${id} · ${kind} · ${title}\n\n${text}${more}`
-        if (part.length > room) short.push(`${id} (${title})`)
-        else parts.push(part)
-        room -= part.length > room ? 0 : part.length
+    for (const { how, title, text } of known.values()) {
+      const part = `### ${title}\n\nLinks: ${[...how].join(', ')}\n\n${text}`
+      if (part.length > room) left.push(`- ${title}. Links: ${[...how].join(', ')}`)
+      else {
+        parts.push(part)
+        room -= part.length
       }
     }
-    if (!parts.length && !short.length) return ''
-    return [
-      '\n\n# Related rules and decisions',
+    if (!known.size) return { text: '', left: 0 }
+    const all = [
+      `\n\n# Related rules and decisions (release ${release})`,
       'They only explain the items above and are approved too. They are no part of this task: do not build them, and give no result for them. If the task cannot be done without breaking one, say so.',
       ...parts,
-      ...(short.length ? [`Left out, because it would be too long: ${short.join(', ')}.`] : []),
-    ].join('\n\n')
+      ...(left.length
+        ? [
+            `These are related too, but their texts did not fit. If you need one, say which instead of guessing:\n\n${left.join('\n')}`,
+          ]
+        : []),
+    ]
+    return { text: all.join('\n\n'), left: left.length }
   }
+
   // Stops the executor of a task, or the check of its result.
   stop(number: string) {
     const run = this.run(runId('developer', number))
@@ -1577,7 +1608,7 @@ export class Link {
   }
   // How it ended, how long it took and what exactly worked.
   private wrote(run: ReturnType<Link['run']>) {
-    const { task, started, state, result, executor, command, rules } = run
+    const { task, started, state, result, executor, command, rules, given } = run
     const what = run.role === 'developer' ? 'work' : 'check'
     add(join(this.dir, 'history.jsonl'), {
       key: [what, task, started].join(' '),
@@ -1585,7 +1616,7 @@ export class Link {
       what,
       note: state,
       minutes: ((result?.ended ?? started) - started) / 60000,
-      by: { executor, command, rules, model: result?.model },
+      by: { executor, command, rules, given, model: result?.model },
     })
   }
   history(number?: string) {
@@ -2130,6 +2161,17 @@ export const modelOf = (command: string, log: string) =>
   log.match(/^model: +(\S+)/m)?.[1] ??
   command.match(/\s--model[ =](\S+)/)?.[1] ??
   command.match(/\bcodex\b.*?\s-m[ =]?(\S+)/)?.[1]
+type Linked = { type: string; to?: string; from?: string; label?: string }
+type Near = { id: string; how: string }
+// What an item is linked with in both directions, and how. Its examples come with it.
+const neighbours = (id: string, links: Linked[], incoming: Linked[]): Near[] => {
+  const how = (from: string, { type, label }: Linked, to: string) =>
+    `${from} ${type} ${to}${label ? ` (${label})` : ''}`
+  return [
+    ...links.map((l) => ({ id: l.to!, how: how(id, l, l.to!) })),
+    ...incoming.filter((l) => l.type !== 'tests').map((l) => ({ id: l.from!, how: how(l.from!, l, id) })),
+  ]
+}
 export function answerOf(out: string): {
   text: string
   failed: boolean

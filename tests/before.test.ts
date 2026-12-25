@@ -687,19 +687,26 @@ test('both roles read why something is as it is', { skip }, async (t) => {
   apply(p, { op: 'branch', name: 'Why', base: 1 }, owner)
   const b = p.branches.at(-1)!
   const { context } = head(b).graph.find((n) => n.id === 'refund')!
-  const item = (id: string, text: string, to: string) => ({
+  const item = (id: string, text: string, to: string, kind: 'decision' | 'rule' = 'decision') => ({
     id,
-    kind: 'decision' as const,
+    kind,
     title: 'About ' + id,
     text,
     context,
     source: '',
-    links: [{ type: 'explains' as const, to }],
+    links: [{ type: kind === 'rule' ? ('uses' as const) : ('explains' as const), to }],
   })
   const items = [
     item('why', '**Reason.** Trainers plan two hours ahead.', 'refund'),
     item('long', 'Long. '.repeat(2500), 'refund'),
     item('far', 'Not linked with it.', 'step'),
+    item('twin', 'A trainer gets the same time.', 'refund', 'rule'),
+    {
+      ...item('sample', 'A trainer cancels.', 'twin'),
+      kind: 'example' as const,
+      links: [{ type: 'tests' as const, to: 'twin' }],
+    },
+    item('deep', '**Reason.** Both plan alike.', 'twin'),
   ]
   apply(p, { op: 'save', branch: ref(b), items, remove: [], note: 'Why' }, owner)
   apply(p, { op: 'build', name: 'V', base: 1, branches: [ref(b)] }, owner)
@@ -710,12 +717,23 @@ test('both roles read why something is as it is', { skip }, async (t) => {
   await start('1')
   assert.match(await news(), /it was accepted/)
   for (const text of [prompt(), readFileSync(link().path('check-before-1', 'prompt.md'), 'utf8')]) {
-    const [, related] = text.split('# Related rules and decisions')
+    const [, related] = text.split('# Related rules and decisions (release 2)')
     assert.match(related, /no part of this task/)
-    assert.match(related, /### why · decision · About why\n\n\*\*Reason\.\*\* Trainers plan/)
-    assert.match(related, /Left out, because it would be too long: long \(About long\)/)
+    assert.match(related, /### why · decision · About why\n\nLinks: why explains refund\n\n\*\*Reason/)
+    // The reason of a related rule is one step further.
+    assert.match(related, /### twin · rule · About twin\n\nLinks: twin uses refund\n/)
+    assert.match(related, /### deep · decision · About deep\n\nLinks: deep explains twin\n/)
+    assert.match(
+      related,
+      /did not fit\. [^\n]*\n\n- long · decision · About long\. Links: long explains refund\n$/,
+    )
     assert.doesNotMatch(text, /Not linked|Long\. Long|### refund/)
   }
+  const { all, related, left } = link().run('task-1').given!
+  assert.equal(all, prompt().length)
+  assert.ok(related > 0 && related < all)
+  assert.equal(left, 1)
+  assert.match(await run('history', '1'), /given \d+ characters, \d+ of them related texts, 1 left out/)
 })
 
 test('a copy with files of its own does not hold up what has to be carried over', { skip }, async (t) => {

@@ -1,6 +1,7 @@
 // What happened to each task, so that a person can see after a while whether the
 // checks are worth their price. Nothing depends on this file.
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
+import type { Run } from './link.ts'
 
 export type Entry = {
   // The same event after a break is the same entry.
@@ -11,7 +12,7 @@ export type Entry = {
   minutes?: number
   note?: string
   // What did it, so that runs can be compared. The rules are the text of the role.
-  by?: { executor: string; command?: string; rules?: string; model?: string }
+  by?: { executor: string; command?: string; rules?: string; model?: string; given?: Run['given'] }
 }
 export function add(file: string, entry: Omit<Entry, 'at'>) {
   appendFileSync(file, JSON.stringify({ at: Date.now(), ...entry }) + '\n', { mode: 0o600 })
@@ -29,6 +30,8 @@ function entries(file: string): Entry[] {
   }
   return [...all.values()]
 }
+const given = ({ all, related, left }: NonNullable<Run['given']>) =>
+  `given ${all} characters, ${related} of them related texts` + (left ? `, ${left} left out` : '')
 export function history(file: string, task?: string) {
   const all = entries(file).filter((e) => !task || e.task === task)
   if (!all.length) return 'Nothing is recorded yet.'
@@ -45,6 +48,7 @@ export function history(file: string, task?: string) {
                 `by ${e.by.executor}`,
                 `model ${e.by.model ?? 'unknown'}`,
                 `rules ${e.by.rules ?? 'unknown'}`,
+                ...(e.by.given ? [given(e.by.given)] : []),
               ]
             : []),
         ].join(' · '),
