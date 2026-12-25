@@ -15,6 +15,7 @@ import {
   validate,
   equal,
   merge,
+  reapply,
   diff,
   type Graph,
   type Issue,
@@ -365,25 +366,79 @@ function pinned(p: Project, r: Reference) {
   ensure(v, 'Version not found', 404)
   return v
 }
-// Revisions that came after the candidate was built. Its content stays as it is,
-// and the owner sees which of its items are different in the draft now.
+function conflictText(p: Project, what: 'changed' | 'removed' | 'restored', fields: string) {
+  const ru = !p.language || p.language === 'ru'
+  if (what === 'removed')
+    return ru
+      ? 'Этот черновик удалил элемент, а релиз его изменил. Пока он остался. Удалить его?'
+      : 'This draft removed the item, but the release changed it. It is still here. Remove it?'
+  if (what === 'restored')
+    return ru
+      ? 'Релиз удалил этот элемент, а черновик его изменил. В черновике он остался. Он ещё нужен?'
+      : 'The release removed this item, but this draft changed it. The draft keeps it. Is it still needed?'
+  const names = fields && ' (' + fields + ')'
+  return ru
+    ? 'Релиз и этот черновик изменили в элементе одно и то же' +
+        names +
+        '. В черновике осталась его правка. Она верна?'
+    : 'The release and this draft changed the same part of this item' +
+        names +
+        '. The draft keeps its own edit. Is it right?'
+}
+// What stays of a branch when a candidate with it is released: the edits and
+// questions after the included revision that the candidate does not contain.
+function remains(p: Project, c: Candidate, r: Reference, author: string) {
+  const included = pinned(p, r)
+  const prev = head(find(p.branches, r.id))
+  const conflicts: Question[] = []
+  const graph = reapply(included.graph, prev.graph, c.graph, (item, what, fields) =>
+    conflicts.push({ id: uid(), item, author, body: conflictText(p, what, fields.join(', ')) }),
+  )
+  const changes = diff(c.graph, graph)
+  const changed = new Set(changes.map((x) => x.id))
+  const touched = new Set(diff(prev.graph, graph).map((x) => x.id))
+  const released = new Set(included.questions.flatMap((q) => (q.answer ? [q.id] : [])))
+  const questions = prev.questions.map((q): Question => {
+    // An answer holds while its item stays the same, or stays as it was released with it.
+    if (!q.answer || !touched.has(q.item) || (released.has(q.id) && !changed.has(q.item))) return q
+    const { answer, answeredBy, ...rest } = q
+    return rest
+  })
+  questions.push(...conflicts)
+  return { graph, questions, changes, stays: changes.length > 0 || questions.some((q) => !q.answer) }
+}
+// The candidate stays as it is, and the owner sees what goes on without it.
 export function laterWork(p: Project, c: Candidate) {
   return c.refs.flatMap((r) => {
     const b = find(p.branches, r.id)
     if (b.versions.length === r.rev) return []
-    const changes = diff(pinned(p, r).graph, head(b).graph)
+    const { changes, stays } = remains(p, c, r, '')
+    if (!stays) return []
     return [
       {
         branch: b.id,
         name: b.name,
         included: r.rev,
         latest: b.versions.length,
-        // Items of the candidate that were edited or removed since.
+        // Items of the candidate that the draft changes or removes.
         changed: changes.flatMap((x) => (x.from ? [x.id] : [])),
         added: changes.filter((x) => !x.from).length,
       },
     ]
   })
+}
+// A later question holds a candidate if it is about something in it. That is an
+// item of the candidate to which the branch has no edits that the candidate lacks.
+function held(p: Project, c: Candidate, r: Reference) {
+  const included = pinned(p, r)
+  const known = new Set(included.questions.map((q) => q.id))
+  const latest = head(find(p.branches, r.id))
+  const asked = new Set(latest.questions.flatMap((q) => (q.answer || known.has(q.id) ? [] : [q.item])))
+  if (!asked.size) return false
+  const only = (g: Graph) => g.filter((n) => asked.has(n.id))
+  const items = only(c.graph)
+  const after = new Map(reapply(only(included.graph), only(latest.graph), items).map((n) => [n.id, n]))
+  return items.some((n) => equal(n, after.get(n.id)))
 }
 function checks(p: Project, refs: Reference[], g: Graph) {
   const questions = refs.flatMap((r) =>
@@ -673,9 +728,9 @@ export function apply(p: Project, x: Action, a: Agent): string {
     const source = head(branches[0])
     if (branches.length === 1 && source.rounds && source.base === base && equal(source.graph, graph))
       c.rounds = structuredClone(source.rounds)
-    // A newer version of the same draft replaces the candidate that waits.
+    // A new candidate from the same draft replaces the one that waits.
     for (const old of p.candidates)
-      if (!old.published && old.refs.some((r) => c.refs.some((n) => n.id === r.id && n.rev > r.rev)))
+      if (!old.published && old.refs.some((r) => c.refs.some((n) => n.id === r.id && n.rev >= r.rev)))
         old.stale = true
     p.candidates.push(c)
     return done(
@@ -851,8 +906,12 @@ export function apply(p: Project, x: Action, a: Agent): string {
     )
   } else {
     ensure(b.base !== base, 'The base is already up to date')
-    const { graph, questions } = rebased(p, b)
-    v = revision(graph, local('Updated base to R', 'Обновлена основа до R') + base, questions)
+    const graph = merge(releaseGraph(p, b.base), [releaseGraph(p), prev.graph])
+    v = revision(
+      graph,
+      local('Updated base to R', 'Обновлена основа до R') + base,
+      prev.questions.map(({ answer, answeredBy, ...rest }) => rest),
+    )
     b.base = base
   }
   b.versions.push(v)
@@ -860,70 +919,30 @@ export function apply(p: Project, x: Action, a: Agent): string {
   // question about something in it, or a set aside branch, does hold it.
   for (const c of p.candidates) {
     const r = c.published ? undefined : c.refs.find((r) => r.id === b.id)
-    if (!r || x.op === 'save') continue
-    const included = pinned(p, r)
-    const same = (id: string) => {
-      const item = included.graph.find((n) => n.id === id)
-      return (
-        !!item &&
-        equal(
-          item,
-          v.graph.find((n) => n.id === id),
-        )
-      )
-    }
-    if (
-      x.op === 'question'
-        ? same(x.item)
-        : x.op !== 'answer' || included.questions.some((q) => q.id === x.question)
-    )
-      c.stale = true
+    if (!r) continue
+    const replaced =
+      x.op === 'answer'
+        ? pinned(p, r).questions.some((q) => q.id === x.question)
+        : x.op === 'archive' || x.op === 'rebase'
+    if (replaced || held(p, c, r)) c.stale = true
   }
   return done(b.id, b.name + ' · v' + b.versions.length + ' · ' + v.note)
 }
 
-// Moves the edits of a branch to the current release. If a release after its
-// base contains an earlier revision of this branch, only the later edits are its own.
-function rebased(p: Project, b: Branch) {
-  const included = p.releases
-    .filter((r) => r.num > b.base)
-    .flatMap((r) => find(p.candidates, r.candidate).refs.filter((x) => x.id === b.id))
-    .at(-1)
-  const prev = head(b)
-  const from = included ? pinned(p, included).graph : releaseGraph(p, b.base)
-  const graph = merge(from, [releaseGraph(p), prev.graph])
-  const touched = new Set(diff(prev.graph, graph).map((c) => c.id))
-  // An answer went into that release, so it holds while its item stays the same.
-  // Otherwise the new base may matter for it, and the owner is asked again.
-  const questions = prev.questions.map((q): Question => {
-    if (!q.answer || (included && !touched.has(q.item))) return q
-    const { answer, answeredBy, ...rest } = q
-    return rest
-  })
-  return { graph, questions }
-}
-// What a released candidate leaves behind: a closed branch, or the edits that
-// were made while the owner was reading.
-function goOn(p: Project, r: Reference, author: string, time: number) {
+// A branch without later work is closed by the release. Otherwise it moves to the
+// new release at once, so from here on it is a branch like any other.
+function goOn(p: Project, c: Candidate, r: Reference, author: string, time: number) {
   const b = find(p.branches, r.id)
-  const base = p.releases.length
-  if (b.versions.length > r.rev) {
-    let next: ReturnType<typeof rebased>
-    try {
-      next = rebased(p, b)
-    } catch {
-      // Another branch of this release changed the same field. The branch keeps
-      // its base, and its author decides with Update base.
-      return
-    }
-    if (!equal(next.graph, releaseGraph(p)) || next.questions.some((q) => !q.answer)) {
-      const note = (p.language === 'en' ? 'Goes on after R' : 'Продолжение после R') + base
-      b.base = base
-      b.versions.push({ ...next, base, note, author, time })
-      return
-    }
+  const next = b.versions.length > r.rev ? remains(p, c, r, author) : undefined
+  if (!next?.stays) {
+    b.state = 'released'
+    return
   }
-  b.state = 'released'
+  const { graph, questions } = next
+  const base = p.releases.length
+  const note = (!p.language || p.language === 'ru' ? 'Продолжение после R' : 'Goes on after R') + base
+  b.base = base
+  b.versions.push({ base, graph, questions, note, author, time })
 }
 export function blocked(p: Project, c: Candidate) {
   if (!(fresh(c) ? p.strict : c.strict) || c.signoff) return false
@@ -951,7 +970,7 @@ export function publish(p: Project, c: Candidate, a: Agent, intent: string, time
   for (const other of p.candidates) if (!other.published) other.stale = true
   const r: Release = { num, candidate: c.id, time, owner: a.name, intent, mode: 'spec' }
   p.releases.push(r)
-  for (const included of c.refs) goOn(p, included, a.name, time)
+  for (const included of c.refs) goOn(p, c, included, a.name, time)
   logEvent(
     p,
     a.name,

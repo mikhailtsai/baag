@@ -51,7 +51,7 @@ function Feedback({ props, scene, selection }: { props: Props; scene: Scene; sel
   const effect =
     at.type === 'branch'
       ? msg(
-          'Adds a blocking question to the draft. Existing candidates from this branch will be out of date.',
+          'Adds a blocking question to the draft. Candidates that contain this item as it is here will be out of date. Others stay ready.',
         )
       : at.type === 'candidate'
         ? msg('Returns this candidate for changes. A new candidate will be needed.')

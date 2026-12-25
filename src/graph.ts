@@ -262,6 +262,52 @@ export function merge(base: Graph, inputs: Graph[]): Graph {
   }
   return graphSchema.parse([...next.values()])
 }
+// The edits from one version to the next on top of another version. Unlike merge
+// it never refuses: where both changed the same, the edit stays and is reported.
+// Only an item that the other version changed is not removed.
+export function reapply(
+  from: Graph,
+  edited: Graph,
+  onto: Graph,
+  both: (id: string, what: 'changed' | 'removed' | 'restored', fields: string[]) => void = () => {},
+): Graph {
+  const next = new Map(onto.map((n) => [n.id, n]))
+  for (const { id, from: old, to } of diff(from, edited)) {
+    const current = next.get(id)
+    if (equal(current, to)) continue
+    if (!old || !to || !current) {
+      const same = equal(old, current)
+      if (!same) both(id, !to ? 'removed' : current ? 'changed' : 'restored', [])
+      if (to) next.set(id, to)
+      else if (same) next.delete(id)
+      continue
+    }
+    const fields: string[] = []
+    const item = { ...current }
+    for (const k of Object.keys(nodeSchema.shape) as (keyof Item)[]) {
+      if (equal(old[k], to[k]) || equal(current[k], to[k])) continue
+      let value: unknown = to[k]
+      if (!equal(old[k], current[k])) {
+        // Links are a list of separate facts, so both sides can add and remove.
+        if (k === 'links') value = joinLinks(old.links, to.links, current.links)
+        else fields.push(k)
+      }
+      if (value === undefined) delete item[k]
+      else Object.assign(item, { [k]: value })
+    }
+    if (fields.length) both(id, 'changed', fields)
+    next.set(id, item)
+  }
+  return graphSchema.parse([...next.values()])
+}
+function joinLinks(old: Edge[], edited: Edge[], current: Edge[]) {
+  const key = (l: Edge) => JSON.stringify([l.type, l.to, l.label ?? ''])
+  const [before, mine, theirs] = [old, edited, current].map((links) => new Set(links.map(key)))
+  return [
+    ...edited.filter((l) => theirs.has(key(l)) || !before.has(key(l))),
+    ...current.filter((l) => !mine.has(key(l)) && !before.has(key(l))),
+  ]
+}
 // Items by a key, so that a check never searches the whole graph for each item.
 export function groupItems(g: Graph, keys: (n: Item) => Iterable<string | undefined>) {
   const groups = new Map<string, Item[]>()

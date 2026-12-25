@@ -112,7 +112,9 @@ To see the answer before saving, send the same `change` to `try_change`, without
 
 A candidate never changes, and your later edits do not make it out of date. The answer to an edit lists in `waiting` the candidates that do not contain it. After the release your branch stays open on the new base with these edits, so read its latest revision before the next one. If the owner must not approve without your edit, build a new candidate. It replaces the earlier one.
 
-A question about an item that the candidate contains unchanged does make it out of date.
+An open question about an item of the candidate does make it out of date, unless your branch has a later edit of this item that the candidate does not contain.
+
+If another branch of the same release changed the same field, your edit stays in the draft with a question to the owner about it.
 
 ## Compare with the product
 

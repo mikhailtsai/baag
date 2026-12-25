@@ -23,6 +23,7 @@ import { id, ensure, uid, title, Problem, graphSchema } from './graph.ts'
 import {
   action,
   initialize,
+  laterWork,
   find,
   logEvent,
   personal,
@@ -744,6 +745,8 @@ export function createApp(store: Store, origin: string, localPassword = false) {
               )
           : [],
       },
+      // The page can be older than the draft, so the owner sees what is true now.
+      laterWork: laterWork(store.read(pid), c),
       options,
     })
   })
