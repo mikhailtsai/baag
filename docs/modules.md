@@ -37,6 +37,6 @@ Each module changes its own records through explicit operations. The studio page
 4. The tasks are done. A tester with its own connection learns this, tries the exercise and finds that one step works differently. The executor learns that too.
 5. After the fix everything is confirmed. The school's own pipeline publishes it and [reports the running version](running-version.md).
 
-## Before R10
+## Before R8
 
 Up to version 0.4 BAAG also had an orchestrator, agents and runners of its own. [How an upgrade treats them](work.md#coming-from-04-or-earlier). Verified results of that time are [read only](../src/earlier.ts).

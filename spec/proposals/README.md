@@ -1,10 +1,33 @@
 # Proposals
 
-A proposal is not approved. It becomes a release only when the owner builds a candidate from it and approves it in BAAG.
+A proposal is not approved. It becomes a release only when the owner approves it, in BAAG or in their own words that the [release record](../approved/README.md) quotes.
 
-## R11 · Checks that say what they compared
+## R8 · The specification and an honest view of the work
 
-**Proposed.** [`r11.json`](r11.json) follows R10, keeps its 420 items and adds 15.
+[`r8.json`](r8.json) contains the whole specification: 435 items and 2,178 links. It is approved. The [release record](../approved/README.md#changes-in-r8) says how.
+
+- **BAAG no longer runs agents** (D1, J13). Planning, building, checking and publishing belong to an executor. 186 items left.
+- **It shows how far the product meets the specification** (BK1, PC1) from what the executor and testers report. It checks nothing itself.
+- **Work goes on while the owner reads** (GO1), large versions are read by area (RA1), and nothing is overwritten by accident (CH1).
+- **Semantic checks** ask fewer questions, all in one run, and after an edit only what can have changed (SR1 to SR7).
+
+### What is looser than in R7
+
+1. **A confirmation** is the word of another connection. In R7 BAAG itself required an independent check of the exact result (D4).
+2. **A new text with nothing to compare.** In a strict project a new text of an example, a goal, an actor, a process or a data item holds no candidate if nothing is linked to compare it with (SR1, SR3).
+3. **An open question about something planned** does not hold a release. The same is true for something that was removed (PL1).
+4. **An edit of an included branch** no longer makes a candidate out of date. It stays ready, and the edit goes into the next release. A question about something that the candidate does not contain in the same form leaves it ready too (AC13, GO1, TR1).
+5. **“Nothing to compare” closes a question** of the semantic check. Before, the model could only be unsure about such a pair, and a strict candidate waited for a person (SR3).
+6. **One consent can send all remaining parts** to the model. In R7 each batch needed its own. The owner still sees all contents first and can stop (SR2).
+7. **A question that is too long** with the tables of its rules can be closed by an answer that did not see them. Before, it stayed for a person (SR2).
+8. **Earlier answers outlive an edit** if nothing that the model saw has changed. In R7 every edit needed a new check (SR6, SR7).
+9. **An editor can create a connection for work** without the owner, and a match that it states can confirm an item. In R7 the owner paired every machine that checked in person (EX1, and A2 and F1 in R7).
+
+It grew in four steps, which are described below as they were written. Their files are in [`before-r8`](before-r8). A release number counts approvals, so none of them became a release of its own.
+
+### Fourth step, called R11 · Checks that say what they compared
+
+[`r11.json`](before-r8/r11.json) follows R10, keeps its 420 items and adds 15.
 
 - **Fewer and better questions** (SR1). BAAG calculates examples itself and asks one question for each table, with the whole table. It no longer compares screens with the data they show, and asks about prototypes only for screens and steps.
 - **No question about a change that nobody reads** (SR1), such as another ID of a table row.
@@ -17,9 +40,9 @@ A proposal is not approved. It becomes a release only when the owner builds a ca
 - **New questions need new answers** (SR3). Open drafts and candidates are checked again. Releases keep the answers of their time.
 - O12 and LP09 say exactly which questions and answers a release and a history file hold.
 
-## R10 · The specification and the progress of the work
+### Third step, called R10 · The specification and the progress of the work
 
-**Proposed.** [`r10.json`](r10.json) follows R9. 186 items leave, 49 come, and 420 remain.
+[`r10.json`](before-r8/r10.json) follows R9. 186 items leave, 49 come, and 420 remain.
 
 - **BAAG no longer runs agents** (D1, J13). Machines, agent profiles, work permissions, plans, builds and their checks leave. An executor of the owner's choice does the work. Stored results stay readable (HR1).
 - **The backlog is derived** (BK1, BK2). BAAG compares the release with reported tasks and statements about the product. Reported done, confirmed and running are always shown apart (D4). A confirmation is about one version of the product and never comes from who worked on the item. A record of who worked on what only grows, and after a recovery from a copy the owner allows each connection again (I4).
@@ -29,9 +52,9 @@ A proposal is not approved. It becomes a release only when the owner builds a ca
 - **An executor asks for events** (EV1). BAAG calls no other system.
 - **Planned:** one measure next to a goal (GM1).
 
-## R9 · Work goes on while the owner reads
+### Second step, called R9 · Work goes on while the owner reads
 
-**Proposed.** [`r9.json`](r9.json) follows R8, keeps its 536 items and adds 21.
+[`r9.json`](before-r8/r9.json) follows R8, keeps its 536 items and adds 21.
 
 - **An edit leaves the candidate ready** (GO1). The owner approves exactly what was built. The report names what changed in the draft since, and the draft goes on after the release with its later edits. If another branch of the release changed the same, the draft keeps its edit and the owner is asked.
 - **Two approved items change.** In R7 any edit of an included branch made the candidate out of date (AC13), and so did every question to the owner (TR1). Now a question does so only if the candidate contains the same item. A newer candidate or archiving the branch still replaces it.
@@ -41,9 +64,9 @@ A proposal is not approved. It becomes a release only when the owner builds a ca
 - **The first match decides** (DT1). A table can use the order of its rows, and BAAG names a row that never decides.
 - **Find by file, load as a file** (A3). Items are found by the source they name, a search without a full match offers the closest ones, and a program can load one exact version whole.
 
-## R8 · Predictable changes and a comparison with the product
+### First step, called R8 · Predictable changes and a comparison with the product
 
-**Proposed.** [`r8.json`](r8.json) keeps all 513 items of R7, adds 23 and describes what the next version of BAAG does.
+[`r8.json`](before-r8/r8.json) keeps all 513 items of R7, adds 23 and describes what the next version of BAAG does.
 
 - **Change only what you name** (CH1). An agent replaces an item only if it names it. Many edits fit into one revision, and a trial run stores nothing.
 - **Compare the description with the product** (PC1, W33). An agent states whether an item matches the product, for which version and where. BAAG notices when the description changes afterwards and lists what a change of the code affects. It does not read the code itself.

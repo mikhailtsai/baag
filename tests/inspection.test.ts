@@ -1003,7 +1003,7 @@ test('the text before a change names a linked item as it was called then', () =>
 
 test('changes that raise no question hold no candidate in a strict project', () => {
   const graph = JSON.parse(
-    readFileSync(new URL('../spec/proposals/r11.json', import.meta.url), 'utf8'),
+    readFileSync(new URL('../spec/proposals/r8.json', import.meta.url), 'utf8'),
   ).items
   for (const kind of ['goal', 'actor', 'process', 'object', 'example']) {
     const p = initialize('Demo', structuredClone(graph), owner)
