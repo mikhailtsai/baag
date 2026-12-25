@@ -474,17 +474,14 @@ function remains(p: Project, c: Candidate, r: Reference, author: string) {
     graph,
     whileSame(prev, graph),
   )
-  const open = new Set(prev.questions.flatMap((q) => (q.answer ? [] : [q.id])))
   // What the release leaves open about planned items comes along, but does not
   // keep a branch open.
   const kept = settled.filter((q) => !q.answer)
   const left = new Set(kept.map((q) => q.id))
-  // The draft goes on for its edits, for a question that nobody answered yet and
-  // where both changed the same.
+  // The draft goes on for its edits, where both changed the same, and for a
+  // question without an answer about the item as it is now.
   const stays =
-    changes.length > 0 ||
-    conflicts.length > 0 ||
-    questions.some((q) => !q.answer && open.has(q.id) && !left.has(q.id))
+    changes.length > 0 || conflicts.length > 0 || questions.some((q) => !q.answer && !left.has(q.id))
   // Items of the candidate that the draft changes, removes or disputes.
   const disputed = new Set([
     ...changes.flatMap((x) => (x.from ? [x.id] : [])),
@@ -541,32 +538,16 @@ export function waiting(graph: Graph) {
   return (q: Question) => !q.answer && !built.has(q.item)
 }
 // The questions of several branches. One that waits over a release is in every
-// branch made from it. One answer is enough if it was given for the same item.
-// What the releases left open counts also if no branch has it.
+// branch made from it. An answer closes its question only if it was given for the
+// item exactly as it is in this graph. Otherwise the owner is asked again. What
+// the releases left open counts also if no branch has it.
 export function questionsOf(p: Project, refs: Reference[], g: Graph) {
-  const items = new Map(g.map((n) => [n.id, n]))
-  const copies = new Map<string, { q: Question; same: boolean }[]>()
-  for (const { graph, questions } of refs.map((r) => pinned(p, r))) {
-    if (!questions.length) continue
-    const own = new Map(graph.map((n) => [n.id, n]))
-    for (const q of questions) {
-      const item = own.get(q.item)
-      const copy = { q, same: !!item && equal(item, items.get(q.item)) }
-      const others = copies.get(q.id)
-      if (others) others.push(copy)
-      else copies.set(q.id, [copy])
-    }
-  }
-  const owed = refs.length ? left(p, pinned(p, refs[0]).base, g) : []
-  const asked = [...copies.values()].map((list): Question => {
-    const { q } = list.find((c) => c.q.answer && c.same) ?? list.find((c) => !c.q.answer) ?? list[0]
-    const item = items.get(q.item)
-    if (!q.answer || (item && !item.later) || list.some((c) => c.q === q && c.same)) return q
-    // Every branch has an answer, but for another wording than they have together.
-    // About a planned or removed item it can wait for the next one.
-    return unanswered(q)
-  })
-  return withKept(asked, owed)
+  const asked = new Map<string, Question>()
+  const versions = refs.map((r) => pinned(p, r))
+  for (const { questions } of versions)
+    for (const q of questions) if (!asked.has(q.id)) asked.set(q.id, unanswered(q))
+  const owed = versions.length ? left(p, versions[0].base, g) : []
+  return withKept(answeredIn(versions, g, [...asked.values()]), owed)
 }
 const wording = ({ later, ...item }: Item) => item
 // What the releases up to this one left open for this graph. The last one has
@@ -603,40 +584,73 @@ export const complete = (p: Project, v: Revision): Revision => ({
   questions: withKept(v.questions, left(p, v.base, v.graph)),
 })
 // Different answers to one question from several branches, by its ID.
-export function answersOf(p: Project, refs: Reference[]) {
-  const all = new Map<string, { q: Question; branch: string }[]>()
-  for (const r of refs)
-    for (const q of pinned(p, r).questions) {
-      const known = all.get(q.id) ?? []
-      if (q.answer && !known.some((k) => k.q.answer === q.answer))
-        all.set(q.id, [...known, { q, branch: r.id }])
-    }
+export function answersOf(p: Project, refs: Reference[], shown: Question[] = []) {
+  const all = new Map<string, { q: Question; branch?: string }[]>()
+  const add = (q: Question, branch?: string) => {
+    const known = all.get(q.id) ?? []
+    if (q.answer && !known.some((k) => k.q.answer === q.answer)) all.set(q.id, [...known, { q, branch }])
+  }
+  for (const r of refs) for (const q of pinned(p, r).questions) add(q, r.id)
+  // An answer that came while the owner was reading.
+  for (const q of shown) add(q, refs.find((r) => head(find(p.branches, r.id)).questions.includes(q))?.id)
   return all
 }
 function unanswered({ answer, answeredBy, ...rest }: Question): Question {
   return rest
 }
-// The waiting questions that a version does not answer itself. An
-// answer that came while the owner was reading is in a later revision of a branch
-// and holds for the same item. The release keeps this as it was on approval.
-function settle(p: Project, { refs, graph, published }: Candidate) {
-  if (published) return p.releases[published - 1]?.questions ?? []
+// The questions of a candidate as the owner decides about them. About a waiting
+// item, a question or an answer can come in a later revision of a branch. A
+// released candidate shows what the release recorded, also if it was approved
+// under earlier rules.
+export function questionsIn(p: Project, { refs, graph, published }: Candidate) {
   const all = questionsOf(p, refs, graph)
-  const later = refs.map((r) => head(find(p.branches, r.id)))
-  const open = answeredIn(later, graph, all.filter(waiting(graph)))
+  if (published) {
+    const given = answersOf(p, refs)
+    const kept = p.releases[published - 1]?.questions ?? []
+    const known = new Map(kept.map((q) => [q.id, q]))
+    const shown = all.map((q) => known.get(q.id) ?? (q.answer ? q : (given.get(q.id)?.[0].q ?? q)))
+    return withKept(shown, kept)
+  }
+  const waits = waiting(graph)
+  const items = new Set(graph.map((n) => n.id))
+  const heads = refs.map((r) => head(find(p.branches, r.id)))
+  const later = refs.flatMap((r, i) => {
+    // One about an item that only the later draft has stays there.
+    const old = new Set(pinned(p, r).graph.map((n) => n.id))
+    return heads[i].questions.map(unanswered).filter((q) => items.has(q.item) || old.has(q.item))
+  })
+  const open = answeredIn(heads, graph, withKept(all, later).filter(waits))
+  const now = new Map(open.map((q) => [q.id, q]))
+  return withKept(
+    all.map((q) => now.get(q.id) ?? q),
+    open,
+  )
+}
+// The questions that a release leaves open, and the answers it brought to those of
+// earlier releases. It keeps this as it was on approval.
+function settle(p: Project, c: Candidate) {
+  if (c.published) return p.releases[c.published - 1]?.questions ?? []
+  const waits = waiting(c.graph)
   const before = new Set(
     p.releases.flatMap((r) => (r.questions ?? []).flatMap((q) => (q.answer ? [] : [q.id]))),
   )
-  return [...open, ...all.filter((q) => q.answer && before.has(q.id))]
+  return questionsIn(p, c).filter((q) => waits(q) || (q.answer && before.has(q.id)))
 }
 export function carried(p: Project, release = p.releases.length): Question[] {
   return (p.releases[release - 1]?.questions ?? []).filter((q) => !q.answer)
 }
 function checks(p: Project, refs: Reference[], g: Graph) {
   const waits = waiting(g)
+  const answers = answersOf(p, refs)
   const questions = questionsOf(p, refs, g)
     .filter((q) => !q.answer && !waits(q))
-    .map((q) => ({ id: q.item, message: 'Question for owner · ' + q.body }))
+    .map((q) => ({
+      id: q.item,
+      message:
+        (answers.has(q.id)
+          ? 'The drafts change this item together, and the answer is about another wording. Make all its edits in one draft and answer there · '
+          : 'Question for owner · ') + q.body,
+    }))
   return [...questions, ...validate(g)]
 }
 // Preview and freeze must see the same ordered branch heads and the same base.

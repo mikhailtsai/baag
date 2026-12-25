@@ -281,6 +281,10 @@ const messages: [en: string, ru: string][] = [
 ]
 const openings: [en: string, ru: string][] = [
   ['Question for owner · ', 'Вопрос владельцу: '],
+  [
+    'The drafts change this item together, and the answer is about another wording. Make all its edits in one draft and answer there · ',
+    'Ветки меняют этот элемент вместе, а ответ дан на другую формулировку. Внесите все его правки в одну ветку и ответьте там: ',
+  ],
   ['Link to missing item ', 'Связь ведёт к удалённому элементу '],
   ['Missing numeric example for «', 'Нет числового примера для «'],
   ['Containment cycle through «', 'Цикл вложенности через «'],

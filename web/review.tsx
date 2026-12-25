@@ -33,7 +33,7 @@ import {
   blocked,
   laterWork,
   issuesOf,
-  questionsOf,
+  questionsIn,
   answersOf,
   carried,
   waiting,
@@ -550,9 +550,9 @@ export function Report({
   const questions = useMemo(() => {
     const items = new Set(from.map((n) => n.id))
     const old = new Set(carried(p, c.base).flatMap((q) => (items.has(q.item) ? [] : [q.id])))
-    return questionsOf(p, c.refs, c.graph).filter((q) => present.has(q.item) || !old.has(q.id))
+    return questionsIn(p, c).filter((q) => present.has(q.item) || !old.has(q.id))
   }, [p, c])
-  const given = useMemo(() => answersOf(p, c.refs), [p, c])
+  const given = useMemo(() => answersOf(p, c.refs, questions), [p, c, questions])
   const waits = useMemo(() => waiting(c.graph), [c.graph])
   const warnings = c.advice?.filter((v) => v.label !== 'entailment') ?? []
   const { coverage, changes, immediate, affected } = report

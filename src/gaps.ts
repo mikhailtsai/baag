@@ -47,7 +47,7 @@ const stepsOf = (process: Item, { index }: Context) =>
 const targets = (step: Item) => step.links.filter((l) => l.type === 'next').map((l) => l.to)
 
 // The items that a text links to, read like the page that shows it.
-function mentioned(text: string) {
+export function mentioned(text: string) {
   const found: string[] = []
   if (text.includes('#item='))
     marked.walkTokens(marked.lexer(text), (t) => {
