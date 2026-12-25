@@ -492,7 +492,13 @@ ${code}`,
       claude: run(''),
       detached: run(`git('checkout', '-q', '--detach'); ${made}; writeFileSync('more.txt', 'more')`),
       apart: run(`git('checkout', '-q', '--orphan', 'x'); ${made}; git('checkout', '-q', '--detach')`),
-      inner: run(`mkdirSync('pkg'); process.chdir('pkg'); git('init', '-q'); ${made}`),
+      inner: run(
+        `mkdirSync('pkg'); process.chdir('pkg'); git('init', '-q'); writeFileSync('work.txt', 'made')`,
+      ),
+      // The same with a commit, which Git would take as a number.
+      nested: run(
+        `mkdirSync('pkg'); process.chdir('pkg'); git('init', '-q'); git('config', 'user.name', 'x'); git('config', 'user.email', 'x@example.org'); ${made}`,
+      ),
       broken: run(`rmSync('.git')`),
     },
   })
@@ -511,9 +517,14 @@ ${code}`,
   await command(['product', 'clean', '2'])
   assert.equal(git('for-each-ref', '--contains', 'x', 'refs/heads/baag').split('\n').length, 1)
 
-  const { folder } = await work('3', 'inner')
-  await assert.rejects(command(['product', 'clean', '3']), /another repository in pkg/)
-  assert.ok(existsSync(join(folder, 'pkg/work.txt')))
+  for (const [number, executor] of [
+    ['3', 'inner'],
+    ['5', 'nested'],
+  ]) {
+    const { folder } = await work(number, executor)
+    await assert.rejects(command(['product', 'clean', number]), /another repository in pkg/)
+    assert.ok(existsSync(join(folder, 'pkg/work.txt')))
+  }
 
   assert.equal((await work('4', 'broken')).state, 'failed')
   await poll()

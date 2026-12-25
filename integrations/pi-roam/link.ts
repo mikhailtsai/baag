@@ -501,14 +501,19 @@ export class Link {
     const { folder } = run
     const branch = run.branch!
     if (!this.own(folder)) throw Error(folder + ' is no checkout any more. Look at it yourself.')
-    this.git(folder, 'add', '-A')
-    // Git keeps only the number of a repository inside of this one, not its files.
-    const inner = this.git(folder, 'ls-files', '--stage')
-      .split('\n')
-      .flatMap((l) => (l.startsWith('160000 ') ? [l.slice(l.indexOf('\t') + 1)] : []))
-      .filter((path) => statSync(join(folder, path, '.git'), { throwIfNoEntry: false })?.isDirectory())
+    // Git keeps at most the number of a repository inside of this one, not its files.
+    const inner = [
+      ...this.git(folder, 'ls-files', '--stage')
+        .split('\n')
+        .flatMap((l) => (l.startsWith('160000 ') ? [l.slice(l.indexOf('\t') + 1)] : [])),
+      // It lists one that is new by its folder, and otherwise only files.
+      ...this.git(folder, 'ls-files', '--others', '--exclude-standard')
+        .split('\n')
+        .flatMap((l) => (l.endsWith('/') ? [l.slice(0, -1)] : [])),
+    ].filter((path) => statSync(join(folder, path, '.git'), { throwIfNoEntry: false })?.isDirectory())
     if (inner.length)
       throw Error(`${folder} has another repository in ${inner.join(', ')}. Move it away first.`)
+    this.git(folder, 'add', '-A')
     if (this.git(folder, 'status', '--porcelain'))
       this.git(folder, 'commit', '--no-verify', '-qm', run.title + '\n\nBaag task ' + run.task)
     // The executor can have left its branch. What it made there gets a name too.
