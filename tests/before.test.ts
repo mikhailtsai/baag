@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { command } from '../integrations/pi-roam/bin.ts'
-import { verdict } from '../integrations/pi-roam/link.ts'
+import { Repository } from '../integrations/pi-roam/copies.ts'
+import { Link, verdict } from '../integrations/pi-roam/link.ts'
 import { skip, start, team } from './team.ts'
 
 const run = (...args: string[]) => command(['product', ...args])
@@ -419,6 +420,56 @@ test('only the branch of the product counts as the product', { skip }, async (t)
   await run('merge', '1')
   assert.notEqual(git('rev-parse', 'other'), git('rev-parse', 'main'))
   await poll()
+})
+
+test('the work of another task is never taken for the product', { skip }, async (t) => {
+  const { answer, git, link, news, work } = await cycle(t)
+  work({ 'twelve.txt': 'bad', 'limit.txt': '120\n' })
+  answer({ harm: [{ what: 'Bad', steps: 'Look' }] })
+  await start('12')
+  assert.match(await news(), /not accepted/)
+  git('checkout', '-q', 'baag/product/task-12')
+  for (const number of ['1', '2']) await assert.rejects(start(number), /task-12 is open/)
+  // Its own work goes on, whatever name the branch got.
+  await run('start', '12')
+  git('checkout', '-q', 'main')
+  answer({})
+  assert.match(await news(), /accepted/)
+  assert.equal(
+    link()
+      .runs()
+      .filter((r) => r.role === 'developer').length,
+    1,
+  )
+})
+
+test('a branch that is opened during a merge does not move', { skip }, async (t) => {
+  const { folder, git, link, news } = await cycle(t)
+  await start('1')
+  await news()
+  const main = git('rev-parse', 'main')
+  const real = Link.prototype.call
+  Link.prototype.call = async function (...args) {
+    git('checkout', '-qb', 'other')
+    return real.apply(this, args)
+  }
+  try {
+    await assert.rejects(link().merge('1'), /not at \w+ in the branch main any more/)
+  } finally {
+    Link.prototype.call = real
+  }
+  assert.equal(git('rev-parse', 'other'), main)
+  // It can still happen in the moment before Git begins.
+  const commit = git('rev-parse', 'refs/baag/product/task-1')
+  const product = new Repository(folder)
+  const exactly = product.exactly
+  product.exactly = async function (args, more) {
+    if (args[0] === 'merge') git('checkout', '-q', 'other')
+    return exactly.call(this, args, more)
+  }
+  git('checkout', '-q', 'main')
+  await assert.rejects(product.forward(commit, 'main', main), /main did not get[^]*opened other/)
+  assert.equal(git('rev-parse', 'main'), main)
 })
 
 test('harm counts only with steps, and an answer has to speak about it', () => {

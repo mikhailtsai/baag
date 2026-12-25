@@ -206,7 +206,12 @@ export class Repository {
   // Moves the open branch to a commit that has all of it. That is the person's own folder,
   // so their settings and hooks apply. But Git may take none of their files: not one that
   // they have changed, nor one that it ignores, which it would overwrite without a word.
-  async forward(commit: string) {
+  // It names the branch and where it is, because the person can open another one meanwhile.
+  async forward(commit: string, branch: string, from: string) {
+    if ((await this.branch()) !== branch || (await this.commit('HEAD')) !== from)
+      throw Error(
+        `Nothing was merged, because ${this.folder} is not at ${from} in the branch ${branch} any more. Run merge again.`,
+      )
     try {
       await this.exactly(
         ['merge', '--ff-only', '--no-overwrite-ignore', '--no-autostash', '--no-squash', '-q', commit],
@@ -222,7 +227,14 @@ export class Repository {
       )
     }
     // A hook of the person may have added something.
-    if (!(await this.holds(commit, 'HEAD'))) throw Error('Git did not take over ' + commit)
+    if (await this.holds(commit, 'refs/heads/' + branch)) return
+    const open = await this.branch()
+    throw Error(
+      `The branch ${branch} did not get ${commit}. ` +
+        (open !== branch && (await this.holds(commit, 'HEAD'))
+          ? `Somebody has opened ${open || 'another version'} in ${this.folder} in this moment, and that has it now. Its earlier commits are still in it. The person decides whether it goes back.`
+          : 'Git did not say why.'),
+    )
   }
 
   // Why a copy would not have the files of this version as the product has them.

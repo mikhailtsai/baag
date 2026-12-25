@@ -583,7 +583,8 @@ export class Link {
     if (!this.s.executors[executor]) throw Error('No executor ' + executor + ' in the settings')
     // Whoever goes on in the branch of this very task may have it open.
     const mine = 'baag/' + this.s.name + '/' + id
-    if (role === 'developer' && !(await this.product.branch()).startsWith(mine)) await this.branch()
+    const own = [mine, ...this.saved(before).map((s) => s.branch)]
+    if (role === 'developer' && !own.includes(await this.product.branch())) await this.branch()
     const current: number = (await this.call('backlog', { limit: 1 })).release
     const release = task.release ?? current
     if (release !== current) throw new Refused(newer(release, current))
@@ -1742,7 +1743,7 @@ export class Link {
           this.queue({ ...this.run(runId('developer', number)), notes: b.notes })
           return `Nothing was merged. ${now !== b.base ? `The product is at ${now} now` : `Release ${release} came`}, and the check was about ${now !== b.base ? b.base : 'release ' + b.release}. It is checked again, and you get a message.`
         }
-        await this.product.forward(b.commit!)
+        await this.product.forward(b.commit!, open, now)
       }
       b.state = 'merged'
       writeJson(file, check)
