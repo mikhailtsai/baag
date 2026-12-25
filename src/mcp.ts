@@ -156,7 +156,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
     'events',
     {
       description:
-        'What happened after an event number, oldest first: approved releases, answered questions from work, questions closed by a release and differences found in the product. Remember last and pass it as after next time. An event is news, not permission to work.',
+        'What happened after an event number, oldest first: approved releases, answered questions from work, questions closed by a release, tasks reported done and differences found in the product. A done task is ready for a check by another connection. Remember last and pass it as after next time. An event is news, not permission to work.',
       inputSchema: z.strictObject({ after: z.number().int().min(0).default(0) }),
     },
     ({ after }) => reply(newsAfter(store.read(access().project), after)),

@@ -30,6 +30,7 @@ type NewsBody =
   | { kind: 'release'; release: number; changed: number }
   | { kind: 'answer'; question: string; item: string; body: string; answer: string }
   | { kind: 'closed'; question: string; item: string; release: number }
+  | { kind: 'done'; task: string; by: string; items: string[]; version?: string }
   | { kind: 'differs'; items: string[]; version: string }
 export type News = NewsBody & { num: number; time: number; author: string }
 
@@ -326,6 +327,18 @@ export function accept(p: Project, x: WorkReport, a: Agent, now = Date.now()) {
     for (const item of t.items)
       ensure(allowed(item) || earlier.has(item), 'Nothing to do for this item: ' + item, 404)
     const next: Report = { ...t, release: x.release, time: now }
+    const before = known && last(known)
+    // Sending the same result again is not news.
+    if (
+      t.state === 'done' &&
+      !(before?.state === 'done' && before.version === t.version && before.release === x.release)
+    )
+      announce(
+        p,
+        author,
+        { kind: 'done', task: number, by, items: t.items, ...(t.version ? { version: t.version } : {}) },
+        now,
+      )
     if (known) known.reports.push(next)
     else p.tasks.push({ number, by, author, reports: [next] })
   }

@@ -92,6 +92,30 @@ test('an obligation has the state that rule BK1 gives', () => {
   assert.equal(state(), 'free')
 })
 
+test('finished work is news once for each version', () => {
+  const { p, task } = start()
+  const done = () => newsAfter(p, 0).events.filter((e) => e.kind === 'done')
+  task('working')
+  assert.equal(done().length, 0)
+  task('done', { version: 'abc' })
+  task('done', { version: 'abc' })
+  assert.deepEqual(
+    done().map(({ time: _, num: __, ...e }) => e),
+    [
+      {
+        kind: 'done',
+        task: '1',
+        by: 'Roam',
+        items: ['refund'],
+        version: 'abc',
+        author: 'Owner · Roam',
+      },
+    ],
+  )
+  task('done', { version: 'def' })
+  assert.equal(done().length, 2)
+})
+
 test('one open task keeps an obligation open, and everything has to be confirmed', () => {
   const { p, say, task, observe, state, now } = start()
   task('done')
@@ -292,8 +316,8 @@ test('a key for work reads releases, reports and cannot touch a draft', async (t
   const events = (after: number, token = work.token) =>
     fetch(f.origin + '/api/events?after=' + after, { headers: { Authorization: 'Bearer ' + token } })
   const seen = await (await events(0)).json()
-  assert.deepEqual([seen.release, seen.events[0].kind, seen.last], [1, 'release', 1])
-  assert.deepEqual((await (await events(1)).json()).events, [])
+  assert.deepEqual([seen.release, seen.events[0].kind, seen.last], [1, 'release', 2])
+  assert.deepEqual((await (await events(2)).json()).events, [])
   assert.equal((await events(0, 'wrong')).status, 401)
 
   process.env.BAAG_BLOCKED_OUTPUT = 'marker-of-a-secret'
