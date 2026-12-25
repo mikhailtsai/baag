@@ -350,7 +350,7 @@ export function Inspection({
           )}
         </p>
       )}
-      {strict && active && !c?.signoff && s.undecided > 0 && (
+      {strict && active && !c?.signoff && s.undecided + (external ? 0 : s.canClarify) > 0 && (
         <small>
           {msg('Strict review: what the model could not decide or read waits for the owner.')}
         </small>

@@ -150,22 +150,26 @@ function cellText(cell: string[] | Range | undefined, unit: string | undefined, 
   if (cell.max !== null) parts.push((cell.upper ? '≤ ' : '< ') + edge(cell.max))
   return parts.join(', ') || words.any
 }
-// The whole table in words, in the language of the project.
+// The whole table in words, in the language of the project. Every line is one row.
 export function tableText({ table, conditions }: Item, language: Language) {
+  const line = (text: string) => text.replace(/\s*[\r\n]\s*/g, ' ')
   if (table)
-    return table.rows.map((row) => cellText(row, table.unit, language) + ' → ' + row.result).join('\n')
+    return table.rows
+      .map((row) => line(cellText(row, table.unit, language) + ' → ' + row.result))
+      .join('\n')
   if (!conditions) return ''
-  const rows = conditions.rows.map(
-    (row) =>
+  const rows = conditions.rows.map((row) =>
+    line(
       conditions.facts
         .map((f) => f.name + ': ' + cellText(cellOf(row, f.id), f.unit, language))
         .join('; ') +
-      ' → ' +
-      row.result,
+        ' → ' +
+        row.result,
+    ),
   )
   // A row without a condition also decides for values that no row names.
   const known = conditions.facts.flatMap((f) =>
-    f.values ? [phrases[language].values + f.name + ': ' + options(f.values)] : [],
+    f.values ? [line(phrases[language].values + f.name + ': ' + options(f.values))] : [],
   )
   return [...known, ...(conditions.first ? [phrases[language].first] : []), ...rows].join('\n')
 }
@@ -516,6 +520,7 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
     if (next.length >= 18 || size > maxText) break
     next.push(index)
   }
+  const again = new Set(retry)
   const conflicts = results.filter((r) => r.verdict === 'conflict').length
   const warnings = results.filter((r) => r.verdict === 'missing').length
   const uncertain = results.filter((r) => r.verdict === 'uncertain').length
@@ -545,9 +550,11 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
     next,
     checked: answers.size,
     total: results.length,
-    // What a strict review leaves to the owner in any case.
+    // What a strict review leaves to the owner, because nothing is left to ask.
     undecided: results.filter(
-      (r) => (r.kind !== 'visual' && r.verdict === 'uncertain') || (r.oversized && !r.verdict),
+      (r) =>
+        (r.kind !== 'visual' && r.verdict === 'uncertain' && !again.has(r.index)) ||
+        (r.oversized && !r.verdict),
     ).length,
     // Every question has a clear answer, and none is a finding.
     clear: !!results.length && !remaining && !uncertain && !conflicts && !warnings,
