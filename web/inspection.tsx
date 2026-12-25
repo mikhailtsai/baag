@@ -346,6 +346,7 @@ export function Inspection({
     reason,
     oversized,
     earlier,
+    noTables,
   }: Status['results'][number]) => {
     const check = plan.checks[index]
     return (
@@ -392,7 +393,7 @@ export function Inspection({
                 {msg('Nothing that the model saw has changed since.')}
               </small>
             )}
-            {check.noTables && (
+            {noTables && (
               <small>
                 {msg(
                   'The tables of the rules were too long to go along. The outcome may be in them, so read them yourself.',
@@ -461,7 +462,7 @@ export function Inspection({
           )}
         </p>
       )}
-      {strict && active && !c?.signoff && s.undecided + (external ? 0 : s.canClarify) > 0 && (
+      {strict && active && !c?.signoff && (external ? s.undecided : s.unresolved) > 0 && (
         <small>
           {msg('Strict review: what the model could not decide or read waits for the owner.')}
         </small>

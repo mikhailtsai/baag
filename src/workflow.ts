@@ -1323,6 +1323,7 @@ export function semanticPlan(
   return inspectionPlan(releaseGraph(p, subject.base), subject.graph, {
     language: p.language ?? 'ru',
     rubric: rubricOf(subject, active),
+    closed: !active,
   })
 }
 export function blocked(p: Project, c: Candidate) {

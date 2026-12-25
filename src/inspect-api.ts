@@ -79,7 +79,7 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
       const user = access()
       personal(user)
       ensure(user.user === a.user, 'Session changed', 403)
-      const { p, target, c, plan } = pinned()
+      const { p, target, plan, c } = pinned()
       target.rounds ??= []
       target.rounds.push({
         provider: task.provider,
@@ -91,6 +91,7 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
         time: Date.now(),
         answers: result.answers.map((a) => ({
           ...a,
+          ...(plan.checks[a.index].noTables && { noTables: true }),
           asked: questionMark(plan, a.index, task.provider),
         })),
       })
