@@ -1,5 +1,6 @@
 import { equal, type Graph, type Item } from './graph.ts'
-import { snapshot, type Observation, type Project } from './workflow.ts'
+import type { Observation } from './observation.ts'
+import { snapshot, type Project } from './workflow.ts'
 
 // What an agent or a person found when they compared an item with the product.
 // BAAG does not read the product. It keeps the statement, who made it and for
@@ -22,7 +23,8 @@ export function observedItems(p: Project) {
   const name = (at: Observation['at']) =>
     'release' in at ? 'R' + at.release : at.branch + '/' + at.revision
   const compared = new Map<string, { at: Observation['at']; ids: Set<string> }>()
-  for (const { at, item } of p.observations ?? []) {
+  for (const { at, item, result } of p.observations ?? []) {
+    if (result === 'gone') continue
     const found = compared.get(name(at))
     if (found) found.ids.add(item)
     else compared.set(name(at), { at, ids: new Set([item]) })
@@ -46,11 +48,17 @@ export function productStates(p: Project, graph: Graph): Map<string, ProductStat
   const items = new Map(graph.map((n) => [n.id, n]))
   const original = observedItems(p)
   for (const o of p.observations) {
+    // It was taken out. If it returns, it has to be compared again.
+    if (o.result === 'gone') {
+      states.delete(o.item)
+      continue
+    }
+    if (o.by && o.time <= (p.distrusted?.[o.by] ?? 0)) continue
     const current = items.get(o.item)
     // Nobody has to compare what is not in the product yet. The statement stays
     // and counts again when the item is no longer planned.
     if (!current || current.later) continue
-    const { item, at: _, result, ...about } = o
+    const { item, at: _, result, by: __, ...about } = o
     const exact = sameMeaning(original(o), current)
     const found = states.get(item)
     if (!exact && found && found.state !== 'changed') continue

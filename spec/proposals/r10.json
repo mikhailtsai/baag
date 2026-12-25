@@ -12052,7 +12052,7 @@
    "id": "O33",
    "kind": "object",
    "title": "Statement about the product",
-   "text": "**Fields.** Item and the version of the description that was compared, result, version of the product, note, places in the product, who said it and when.\n\n**States.** Matches, works differently or no longer in the product. Withdrawn when it turns out to be wrong. A new statement about the same description replaces the earlier one.\n\n**Stored with** the project, outside of its releases.",
+   "text": "**Fields.** Item and the version of the description that was compared, result, version of the product, note, places in the product, who said it and when.\n\n**States.** Matches, works differently or no longer in the product. Withdrawn when it turns out to be wrong. A new statement of the same connection about the same description replaces its earlier one.\n\n**Stored with** the project, outside of its releases.",
    "links": [],
    "context": "Result and running version",
    "source": ""
@@ -12974,7 +12974,7 @@
    "id": "BK1",
    "kind": "rule",
    "title": "What is still to be done",
-   "text": "BAAG goes through the [obligations](#item=T25) of the current release and derives the state of each one from two kinds of reports: tasks and [statements about the product](#item=PC1). The table shows every case. Only Confirmed takes an obligation off the backlog.\n\nA task or a statement counts only for the text it was made for. If a release changes the text, the obligation is open again. Planned items are listed separately. If several tasks cover one obligation, one open task keeps it open, and a dropped task does not count.\n\nThe backlog does not start with a release. What was confirmed before and did not change stays confirmed.\n\nBAAG tells connections apart, not the programs behind them. An owner who gives one program two connections gets no independent check.",
+   "text": "BAAG goes through the [obligations](#item=T25) of the current release and derives the state of each one from two kinds of reports: tasks and [statements about the product](#item=PC1). The table shows every case. Only Confirmed takes an obligation off the backlog.\n\nA task or a statement counts only for the text it was made for. If a release changes the text, the obligation is open again. Planned items are listed separately. A later difference cancels the matches before it. If several connections found a match since then, one that did not report the work is enough. If several tasks cover one obligation, one open task keeps it open, and a dropped task does not count.\n\nThe backlog does not start with a release. What was confirmed before and did not change stays confirmed.\n\nBAAG tells connections apart, not the programs behind them. An owner who gives one program two connections gets no independent check.",
    "links": [
     {
      "type": "uses",
@@ -13283,7 +13283,7 @@
    "id": "TK1",
    "kind": "rule",
    "title": "Take over reported tasks",
-   "text": "The executor sends its tasks with its own numbers. A later report about the same number replaces the earlier state, and the history keeps both. Each task names at least one obligation of the release. The connection that created a task is the only one that can report about it, and the owner can drop the tasks of a revoked connection.\n\nBAAG does not create, order, assign or repeat tasks. It has no priorities, deadlines, people or comments for them. The link leads to the place where the executor keeps all this.\n\nA waiting task gives its reason. For a task in work the table says when the owner sees that there is no news. Silence never changes the state of a task.",
+   "text": "The executor sends its tasks with its own numbers. A later report about the same number replaces the earlier state, and the history keeps both. Each task names at least one obligation of the release. The connection that created a task is the only one that can report about it, and the owner can drop the tasks of a connection that no longer works.\n\nBAAG does not create, order, assign or repeat tasks. It has no priorities, deadlines, people or comments for them. The link leads to the place where the executor keeps all this.\n\nA waiting task gives its reason. For a task in work the table says when the owner sees that there is no news. Silence never changes the state of a task.",
    "links": [
     {
      "type": "uses",
@@ -13570,7 +13570,7 @@
    "id": "EV1",
    "kind": "rule",
    "title": "Tell an executor what happened",
-   "text": "BAAG numbers the events of a project. A connection for work asks for everything after the last number it has seen, and gets the events in order. BAAG does not call other systems and does not remember who has read what.\n\n| Event | What it names |\n| --- | --- |\n| A release was approved | The release and the number of changed items |\n| A question from work was answered | The question, the answer and whether the specification will change |\n| A question from work was closed by a release | The question and the release |\n| The product was found to work differently | The item and the statement |\n\nAn event is news, not permission. Whether an approved release starts work is a setting of the executor. A small program can ask once a minute and wake an agent only when something is new.",
+   "text": "BAAG numbers the events of a project. A connection for work asks for everything after the last number it has seen, and gets the events in order. BAAG does not call other systems and does not remember who has read what.\n\n| Event | What it names |\n| --- | --- |\n| A release was approved | The release and the number of changed items |\n| A question from work was answered | The question and the answer |\n| A question from work was closed by a release | The question and the release |\n| The product was found to work differently | The item and the statement |\n\nAn event is news, not permission. Whether an approved release starts work is a setting of the executor. A small program can ask once a minute and wake an agent only when something is new.",
    "links": [
     {
      "type": "uses",
@@ -13627,7 +13627,7 @@
    "id": "EX1",
    "kind": "rule",
    "title": "What a connection may do",
-   "text": "Each connection has one kind. Someone who both writes the specification and does the work uses two connections, so the owner can tell the two apart.\n\n| Action | Read | Prepare | Work |\n| --- | --- | --- | --- |\n| Read releases and the backlog | Yes | Yes | Yes |\n| Read branches and candidates | Yes | Yes | No |\n| Change a branch, build a candidate | No | Yes | No |\n| Report tasks | No | No | Yes |\n| Ask a question about an item | No | Yes | Yes |\n| State what the product does | No | Yes | Yes |\n| Approve a release or answer for the owner | No | No | No |\n\nAn owner or an editor can create a connection for work. It ends with the rights of its person. A connection made before this rule keeps what it could do.",
+   "text": "Each connection has one kind. Someone who both writes the specification and does the work uses two connections, so the owner can tell the two apart.\n\n| Action | Read | Prepare | Work |\n| --- | --- | --- | --- |\n| Read releases and the backlog | Yes | Yes | Yes |\n| Read branches and candidates | Yes | Yes | No |\n| Change a branch, build a candidate | No | Yes | No |\n| Report tasks | No | No | Yes |\n| Ask a question about an item | No | Yes | Yes |\n| State what the product does | No | Yes | Yes |\n| Approve a release or answer for the owner | No | No | No |\n\nAn owner or an editor can create a connection for work. It ends with the rights of its person. A new key of the same person with the same kind and name continues the same connection. A connection made before this rule keeps what it could do.",
    "links": [
     {
      "type": "ref",

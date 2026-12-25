@@ -19,6 +19,7 @@ import {
   snapshot,
 } from './workflow.ts'
 import { productStates, productTotals } from './product.ts'
+import { accept, type WorkReport } from './progress.ts'
 import type { WebAuthnCredential } from '@simplewebauthn/server'
 
 export const secret = () => randomBytes(32).toString('base64url')
@@ -58,6 +59,17 @@ export const schemaVersion = 3
 export const readableSchema = (version: unknown) =>
   version === 1 || version === 2 || version === schemaVersion
 
+// The operator can name one text that must never reach the studio.
+function refuseSecret(sent: unknown) {
+  const marker = process.env.BAAG_BLOCKED_OUTPUT
+  ensure(
+    !(marker && marker.length >= 8 && JSON.stringify(sent).includes(marker)),
+    'The report contains a secret and was not stored',
+    422,
+  )
+}
+export const connectionId = (user: string, scope: string, label: string) =>
+  hash([user, scope, label].join('\n')).slice(0, 16)
 export class Store {
   db: DatabaseSync
   file: string
@@ -219,6 +231,39 @@ export class Store {
   active(pid: string) {
     ensure(this.lifecycle(pid).state === 'active', 'Project closed', 409)
   }
+  // The person behind a key can do no more than their role allows today.
+  client(token: string) {
+    ensure(token.startsWith('Bearer '), 'An MCP token is required', 401)
+    const key = this.get<{ project: string; user: string; scope: string; label: string }>(
+      'SELECT * FROM keys WHERE token=? AND expires>?',
+      hash(token.slice(7)),
+      Date.now(),
+    )
+    ensure(key, 'This connection expired or was revoked', 401)
+    const { project, user, scope, label } = key
+    const a = this.agent(project, user, 'mcp', scope === 'write')
+    // A new key with the same kind and name goes on with the same connection.
+    const connection = connectionId(user, scope, label)
+    if (scope !== 'work') return { project, a: { ...a, connection, label } }
+    ensure(this.agent(project, user, 'mcp').role !== 'viewer', 'Insufficient permissions', 403)
+    return { project, a: { ...a, connection, label, works: true as const } }
+  }
+  used(token: string) {
+    this.run('UPDATE keys SET lastUsed=? WHERE token=?', Date.now(), hash(token.slice(7)))
+  }
+  report(pid: string, a: Agent, intent: string, cmd: WorkReport) {
+    this.active(pid)
+    ensure(a.works, 'This needs a connection for work', 403)
+    refuseSecret(cmd)
+    return this.tx(() =>
+      this.once(pid, a, intent, { type: 'report', by: a.connection!, cmd }, () => {
+        const p = this.read(pid)
+        const result = accept(p, cmd, a)
+        this.save(p)
+        return result
+      }),
+    )
+  }
   agent(project: string, user: string, channel: Agent['channel'] = 'web', write = true): Agent {
     const m = this.get<{ name: string; role: Role }>(
       'SELECT name,role FROM members JOIN users ON id=user WHERE project=? AND user=?',
@@ -313,6 +358,7 @@ export class Store {
       ensure(a.channel === 'web', 'Agents cannot make personal decisions', 403)
       ensure(a.role === 'owner', 'Owner only', 403)
     }
+    if (a.channel === 'mcp') refuseSecret(cmd)
     return this.tx(() =>
       this.once(pid, a, intent, { type: 'change', cmd }, () => {
         const p = this.read(pid)

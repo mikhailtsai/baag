@@ -40,7 +40,9 @@ import {
   secret,
   verifyPassword,
   type User,
+  connectionId,
 } from './store.ts'
+import { dropTasks, newsAfter } from './progress.ts'
 import { configured } from './models.ts'
 import {
   evaluation,
@@ -593,10 +595,11 @@ export function createApp(store: Store, origin: string, localPassword = false) {
         z.object({ op: z.literal('role'), user: id, role: z.enum(['viewer', 'editor', 'remove']) }),
         z.object({
           op: z.literal('key'),
-          scope: z.enum(['read', 'write']),
+          scope: z.enum(['read', 'write', 'work']),
           label: title.max(60).default('MCP'),
         }),
-        z.object({ op: z.literal('revoke'), key: id }),
+        // compromised: what this connection confirmed so far no longer counts.
+        z.object({ op: z.literal('revoke'), key: id, compromised: z.boolean().optional() }),
       ])
       .parse(req.body)
     const value = store.tx(() => {
@@ -643,6 +646,11 @@ export function createApp(store: Store, origin: string, localPassword = false) {
         )
         token = key
       } else {
+        const gone = store.get<{ user: string; scope: string; label: string }>(
+          'SELECT user,scope,label FROM keys WHERE project=? AND substr(token,1,16)=?',
+          pid,
+          body.key,
+        )
         const result = store.run(
           'DELETE FROM keys WHERE project=? AND (user=? OR ?=1) AND substr(token,1,16)=?',
           pid,
@@ -651,6 +659,17 @@ export function createApp(store: Store, origin: string, localPassword = false) {
           body.key,
         )
         ensure(result.changes === 1, 'Connection not found', 404)
+        if (body.compromised && gone) {
+          const { user, scope, label } = gone
+          store.run(
+            'DELETE FROM keys WHERE project=? AND user=? AND scope=? AND label=?',
+            pid,
+            user,
+            scope,
+            label,
+          )
+          p.distrusted = { ...p.distrusted, [connectionId(user, scope, label)]: Date.now() }
+        }
       }
       logEvent(
         p,
@@ -846,6 +865,35 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     const result = await evaluateModel(store, pid, a, evaluation.parse(req.body))
     access(req)
     res.json(result)
+  })
+  // For a small program that wakes an agent only when something is new.
+  app.get('/api/events', (req, res) => {
+    const token = req.get('Authorization') ?? ''
+    const { project } = store.client(token)
+    store.used(token)
+    const after = z.coerce.number().int().min(0).default(0).parse(req.query.after)
+    res.json(newsAfter(store.read(project), after))
+  })
+  app.post('/api/projects/:project/tasks', (req, res) => {
+    const { pid, a } = access(req)
+    const { drop } = z.object({ drop: id }).strict().parse(req.body)
+    ensure(a.role === 'owner', 'Owner only', 403)
+    store.tx(() => {
+      const keys = store.all<{ user: string; scope: string; label: string }>(
+        'SELECT user,scope,label FROM keys WHERE project=? AND expires>?',
+        pid,
+        Date.now(),
+      )
+      ensure(
+        !keys.some((k) => connectionId(k.user, k.scope, k.label) === drop),
+        'This connection still works. Disconnect it first.',
+        409,
+      )
+      const p = store.read(pid)
+      dropTasks(p, drop, a)
+      store.save(p)
+    })
+    res.json({})
   })
   app.post('/mcp', (req, res) => mcp(req, res, store, origin))
   app.use('/mcp', (_, res) => res.sendStatus(405))

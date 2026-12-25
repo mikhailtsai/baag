@@ -263,8 +263,8 @@ export function merge(base: Graph, inputs: Graph[]): Graph {
   return graphSchema.parse([...next.values()])
 }
 // Items by a key, so that a check never searches the whole graph for each item.
-export function groupItems(g: Graph, keys: (n: Item) => Iterable<string | undefined>) {
-  const groups = new Map<string, Item[]>()
+export function groupItems<T = Item>(g: T[], keys: (n: T) => Iterable<string | undefined>) {
+  const groups = new Map<string, T[]>()
   for (const n of g)
     for (const key of new Set(keys(n))) {
       if (key === undefined) continue

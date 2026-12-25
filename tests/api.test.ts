@@ -229,7 +229,17 @@ test('MCP reads only released by default, allows explicit drafts, never approves
     assert.deepEqual(
       list.tools.map((i) => i.name).sort(),
       scope === 'read'
-        ? ['delivery', 'preview', 'product', 'read_spec', 'requirements', 'review', 'versions']
+        ? [
+            'backlog',
+            'delivery',
+            'events',
+            'preview',
+            'product',
+            'read_spec',
+            'requirements',
+            'review',
+            'versions',
+          ]
         : [
             'delivery',
             'prepare',
