@@ -10,6 +10,7 @@ import {
   edge,
   graphSchema,
   nodeSchema,
+  noteSchema,
   ensure,
   uid,
   validate,
@@ -185,11 +186,17 @@ const editShape = {
     .array(edge.omit({ label: true }))
     .min(1)
     .optional(),
+  // Add, replace or remove single notes by their title, without sending the others.
+  setNotes: z.array(noteSchema).min(1).max(30).optional(),
+  dropNotes: z.array(title).min(1).max(30).optional(),
 }
 type Edit = z.infer<z.ZodObject<typeof editShape>>
-const edits = (v: Edit) => Object.keys(v.fields).length || v.clear?.length || v.link || v.unlink
-const whole = (v: Edit) => !(v.fields.links && (v.link || v.unlink))
-const wholeMessage = 'Send either all links or the links to add and remove'
+const edits = (v: Edit) =>
+  Object.keys(v.fields).length || v.clear?.length || v.link || v.unlink || v.setNotes || v.dropNotes
+const whole = (v: Edit) =>
+  !(v.fields.links && (v.link || v.unlink)) &&
+  !((v.fields.notes || v.clear?.includes('notes')) && (v.setNotes || v.dropNotes))
+const wholeMessage = 'Send either all links or notes, or only those to add and remove'
 export const preparation = z.union([
   z
     .object({
@@ -529,9 +536,36 @@ export function personal(a: Agent) {
     403,
   )
 }
-function edited(source: Item, { fields, clear, link, unlink }: Edit): Item {
+function editedNotes(source: Item, { setNotes = [], dropNotes = [] }: Edit) {
+  const notes = [...(source.notes ?? [])]
+  const titles = [...dropNotes, ...setNotes.map((n) => n.title)]
+  ensure(new Set(titles).size === titles.length, 'Duplicate change to one note')
+  const place = (title: string) => {
+    const at = notes.flatMap((n, i) => (n.title === title ? [i] : []))
+    ensure(at.length < 2, 'Several notes of ' + source.id + ' have the title «' + title + '»', 409)
+    return at[0]
+  }
+  for (const title of dropNotes) {
+    const at = place(title)
+    ensure(at !== undefined, 'No such note to remove: ' + source.id + ' «' + title + '»', 409)
+    notes.splice(at, 1)
+  }
+  for (const note of setNotes) {
+    const at = place(note.title)
+    if (at === undefined) notes.push(note)
+    else notes[at] = note
+  }
+  return notes
+}
+function edited(source: Item, edit: Edit): Item {
+  const { fields, clear, link, unlink } = edit
   const item = { ...source, ...fields }
   for (const field of clear ?? []) delete item[field]
+  if (edit.setNotes || edit.dropNotes) {
+    const notes = editedNotes(source, edit)
+    if (notes.length) item.notes = notes
+    else delete item.notes
+  }
   if (!link && !unlink) return item
   // By type and target, because one item can have thousands of links.
   const key = (l: { type: string; to: string }) => l.type + ' ' + l.to
