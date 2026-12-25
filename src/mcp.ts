@@ -1,7 +1,7 @@
 import manifest from '../package.json' with { type: 'json' }
 import { draftReport, selection } from './prototype.ts'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import type { Request, Response } from 'express'
 import { z } from 'zod'
 import { Store, hash } from './store.ts'
@@ -42,7 +42,7 @@ import { approvedStatements, newsAfter, preparedBacklog, report, type Progress }
 import { runningVersion } from './version.ts'
 import { readingPlan } from './reading.ts'
 import { requirements } from './requirements.ts'
-import { maxProjectBytes } from './limits.ts'
+import { maxAnswerBytes, maxProjectBytes } from './limits.ts'
 import { id, ensure, kinds, type Graph } from './graph.ts'
 
 // Candidates that wait for the owner and lack edits of this branch.
@@ -127,7 +127,7 @@ export function specFile(req: Request, res: Response, store: Store, limit: (key:
     graph: version.graph,
   })
 }
-export async function mcp(req: Request, res: Response, store: Store, origin: string) {
+export async function mcp(req: Request, res: Response, body: unknown, store: Store, origin: string) {
   const token = req.get('Authorization') ?? ''
   const access = () => store.client(token)
   const registered = access()
@@ -144,7 +144,13 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
   function reply(value: unknown) {
     access()
     store.used(token)
-    return { content: [{ type: 'text' as const, text: JSON.stringify(value) }] }
+    const text = JSON.stringify(value)
+    ensure(
+      Buffer.byteLength(text) <= maxAnswerBytes,
+      'The answer would be too large. Ask for less at once, such as fewer items or a smaller limit.',
+      413,
+    )
+    return { content: [{ type: 'text' as const, text }] }
   }
   const works = !!registered.a.works
   // A connection for work reads what the owner approved, never a draft.
@@ -881,13 +887,25 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
       },
     )
   }
-  const transport = new StreamableHTTPServerTransport({
+  const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
   })
-  res.on('close', () => {
-    void srv.close()
-  })
+  const stop = () => void srv.close()
+  res.once('close', stop)
   await srv.connect(transport)
-  await transport.handleRequest(req, res, req.body)
+  const answer = await transport.handleRequest(
+    new globalThis.Request(origin + '/mcp', {
+      method: 'POST',
+      headers: req.headers as Record<string, string>,
+    }),
+    { parsedBody: body },
+  )
+  const whole = Buffer.from(await answer.arrayBuffer())
+  // From here on only the answer itself stays in memory until it was read.
+  res.off('close', stop)
+  stop()
+  res.status(answer.status)
+  answer.headers.forEach((value, name) => res.setHeader(name, value))
+  res.end(whole)
 }

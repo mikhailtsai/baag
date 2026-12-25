@@ -58,7 +58,7 @@ import {
 import { manage, ownerCommand } from './manage.ts'
 import { runningVersion } from './version.ts'
 import { mcp, specFile } from './mcp.ts'
-import { places, receive, turns, type Sender } from './turns.ts'
+import { receive, turns, type Place } from './turns.ts'
 import { maxProjectBytes, maxRequestBytes } from './limits.ts'
 
 const loginName = z
@@ -377,8 +377,8 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     return { project, person: a.user, connection: project + a.connection }
   }
   // The key can be revoked while its request waits.
-  const turn = (token: string, from: Sender, res: Response, answer: () => unknown) =>
-    line.turn(from, res, () => {
+  const turn = (token: string, place: Place, answer: () => unknown) =>
+    place.turn(() => {
       store.client(token)
       return answer()
     })
@@ -390,14 +390,14 @@ export function createApp(store: Store, origin: string, localPassword = false, l
   }
   open.post('/mcp', async (req, res) => {
     const { token, from } = counted(req)
-    const text = await receive(req, line.enter(from, res))
-    return turn(token, from, res, () => {
+    const place = line.enter(from, res)
+    const text = await receive(req, place.count)
+    return turn(token, place, () => {
       // Taken apart, a body needs many times its size, so this waits for its turn too.
       const body = JSON.parse(text)
-      req.body = body
       ensure(body && typeof body === 'object' && !Array.isArray(body), 'Send one request at a time')
       if (['report', 'prepare'].includes(body.params?.name)) limit('write:' + hash(token), 60)
-      return mcp(req, res, store, origin)
+      return mcp(req, res, body, store, origin)
     })
   })
   open.get('/mcp', (req, res) => {
@@ -405,20 +405,13 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     if (!Object.keys(req.query).length) return specFile(req, res, store, limit)
     const token = req.get('Authorization') ?? ''
     const from = sender(token)
-    line.enter(from, res, true)
-    return turn(token, from, res, () => {
-      // The whole answer stays in memory until it was read.
-      const late = setTimeout(() => res.destroy(), places.reading)
-      res.once('close', () => clearTimeout(late))
-      return specFile(req, res, store, limit)
-    })
+    return turn(token, line.enter(from, res, true), () => specFile(req, res, store, limit))
   })
   // For a small program that wakes an agent only when something is new.
   open.get('/api/events', (req, res) => {
     const { token, from } = counted(req)
     const after = z.coerce.number().int().min(0).default(0).parse(req.query.after)
-    line.enter(from, res)
-    return turn(token, from, res, () => {
+    return turn(token, line.enter(from, res), () => {
       store.used(token)
       res.json(newsAfter(store.view(from.project), after))
     })

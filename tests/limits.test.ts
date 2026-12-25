@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
 import { request } from 'node:http'
+import { connect, type Socket } from 'node:net'
 import test, { type TestContext } from 'node:test'
-import { gzipSync } from 'node:zlib'
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
+import { brotliCompressSync, gzipSync } from 'node:zlib'
 import { uid } from '../src/graph.ts'
-import { maxHourlyBytes, maxRequestBytes } from '../src/limits.ts'
+import { maxAnswerBytes, maxHourlyBytes, maxRequestBytes } from '../src/limits.ts'
 import { hash, Store } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
 import { places, turns } from '../src/turns.ts'
@@ -42,10 +46,8 @@ const until = async (holds: () => unknown) => {
 async function standing(t: TestContext, keys: Keys, more?: object[]) {
   let go = () => {}
   let gate: Promise<void> | undefined
-  const f = await fixture(
-    false,
-    turns(async () => gate),
-  )
+  const line = turns(async () => gate)
+  const f = await fixture(false, line)
   t.after(f.close)
   const p = fill(f.store, { first: { person: 'first' }, ...keys }, more)
   let asked = 0
@@ -70,6 +72,7 @@ async function standing(t: TestContext, keys: Keys, more?: object[]) {
   }
   return {
     ...f,
+    held: line.held,
     p,
     send,
     asked: () => asked,
@@ -233,22 +236,17 @@ test('a request that never arrives holds up nobody and ends', async (t) => {
   assert.equal(await send('k0', '/mcp', call('events', {})), 200)
   assert.equal(await send('k0', '/mcp', '{"jsonrpc"'), 400)
   assert.equal(await send('k0', '/mcp', 'null'), 400)
-  // What is packed counts with the size that it has unpacked.
-  const pack = async (text: string) =>
-    (
-      await fetch(origin + '/mcp', {
-        method: 'POST',
-        headers: {
-          Authorization: 'Bearer k0',
-          'Content-Type': 'application/json',
-          'Content-Encoding': 'gzip',
-          Accept: 'application/json, text/event-stream',
-        },
-        body: gzipSync(text),
-      })
-    ).status
-  assert.equal(await pack(call('events', {})), 200)
-  assert.equal(await pack(' '.repeat(maxRequestBytes + 1)), 413)
+  // A few packed bytes can become gigabytes.
+  const packed = await fetch(origin + '/mcp', {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer k0',
+      'Content-Type': 'application/json',
+      'Content-Encoding': 'gzip',
+    },
+    body: gzipSync(call('events', {})),
+  })
+  assert.equal(packed.status, 415)
 })
 
 test('versions that nobody reads to the end do not pile up in memory', async (t) => {
@@ -420,4 +418,175 @@ test('a connection for preparing adds only so much in an hour', (t) => {
   assert.throws(() => save(agent('Author')), /in an hour/)
   t.mock.timers.tick(1)
   save(agent('Author'))
+})
+
+// Every way in which a request of a key can end, with its body and its answer.
+test('no body and no answer of a key stays in memory', { timeout: 180000 }, async (t) => {
+  // Six of these items make an answer of seven megabytes.
+  const notes = times(30, (i) => ({ title: 'N' + i, text: 'z'.repeat(39000), source: '' }))
+  const heavy = times(8, (i) => 'heavy-' + i)
+  const items = heavy.map((id) => ({
+    id,
+    kind: 'term',
+    title: id,
+    text: id,
+    context: '',
+    source: '',
+    links: [],
+    notes,
+  }))
+  const { origin, held } = await standing(t, { one: {}, two: {} }, items)
+  const { sending, reading } = places
+  t.after(() => Object.assign(places, { sending, reading }))
+
+  setFlagsFromString('--expose-gc')
+  const gc = runInNewContext('gc') as () => void
+  const memory = async () => {
+    // Some of it is only given back after the first time.
+    gc()
+    await new Promise((done) => setImmediate(done))
+    gc()
+    const { heapUsed, external } = process.memoryUsage()
+    return (heapUsed + external) / 2 ** 20
+  }
+  // Sockets, timers, unpackers: whatever keeps the process busy.
+  const open = () => process.getActiveResourcesInfo().length
+
+  const port = Number(new URL(origin).port)
+  const sockets = new Set<Socket>()
+  const leave = () => {
+    for (const s of sockets) s.destroy()
+    sockets.clear()
+  }
+  t.after(leave)
+  const head = (key: string, first: string, more = '') =>
+    `${first} HTTP/1.1\r\nHost: localhost:${port}\r\nAuthorization: Bearer ${key}\r\n` +
+    `Content-Type: application/json\r\nAccept: application/json, text/event-stream\r\n${more}\r\n`
+  const post = (body: string, key = 'one') =>
+    head(key, 'POST /mcp', `Content-Length: ${Buffer.byteLength(body)}\r\n`) + body
+  const chunked = head('one', 'POST /mcp', 'Transfer-Encoding: chunked\r\n')
+  async function socket() {
+    const s = connect(port, '127.0.0.1')
+    s.on('error', () => {})
+    sockets.add(s)
+    await once(s, 'connect')
+    return s
+  }
+  // Sends this and says which status came. What follows the status is not read.
+  async function status(...parts: (string | Buffer)[]) {
+    const s = await socket()
+    const first = once(s, 'data')
+    for (const part of parts) s.write(part)
+    const [data] = await first
+    s.pause()
+    return Number(String(data).split(' ')[1])
+  }
+  async function read(...parts: string[]) {
+    const s = await socket()
+    s.write(parts.join('').replace('Host:', 'Connection: close\r\nHost:'))
+    let size = 0
+    s.on('data', (part) => (size += part.length))
+    await once(s, 'close')
+    return size
+  }
+  const cards = post(call('read_spec', { items: heavy.slice(0, 6) }))
+  // Taken apart it needs fifty megabytes.
+  const wide = post(call('events', { a: Array(990000).fill({}) }))
+  const wideCards = post(call('read_spec', { items: heavy.slice(0, 6), junk: Array(900000).fill({}) }))
+  const bomb = brotliCompressSync(Buffer.alloc(2 ** 26, 32))
+  const packed = head('one', 'POST /mcp', `Content-Encoding: br\r\nContent-Length: ${bomb.length}\r\n`)
+  const crumbs = '1\r\n \r\n'.repeat(700000)
+  const all = () => held.get('studio')
+  const cases: Record<string, () => Promise<unknown>> = {
+    'read to the end': async () => assert.ok((await read(cards)) > 6 * 2 ** 20),
+    'an answer that would be too large': async () =>
+      assert.ok((await read(post(call('read_spec', { items: heavy })))) < 2000),
+    'a wide body': async () => assert.equal(await status(wide), 200),
+    'a body that is no JSON': async () => assert.equal(await status(post('{'.repeat(2e6))), 400),
+    'an announced body that is too large': async () =>
+      assert.equal(
+        await status(head('one', 'POST /mcp', `Content-Length: ${maxRequestBytes + 1}\r\n`)),
+        413,
+      ),
+    'a body that grows too large': async () =>
+      assert.equal(await status(chunked, '400000\r\n' + ' '.repeat(2 ** 22) + '\r\n0\r\n\r\n'), 413),
+    'a packed body': async () => assert.equal(await status(packed, bomb), 415),
+    'a body in pieces of one byte': async () => {
+      const s = await socket()
+      const before = await memory()
+      s.write(chunked + crumbs)
+      await until(() => all()?.bytes === 700000)
+      const more = (await memory()) - before
+      assert.ok(more < 15, `${more} MiB`)
+      const answer = once(s, 'data')
+      s.write('0\r\n\r\n')
+      assert.match(String((await answer)[0]), / 400 /)
+    },
+    'a body that stops': async () => {
+      places.sending = 100
+      assert.equal(await status(chunked, '200000\r\n' + ' '.repeat(2 ** 21) + '\r\n'), 408)
+      places.sending = sending
+    },
+    'a client that leaves while it sends': async () => {
+      const s = await socket()
+      s.write(chunked + '200000\r\n' + ' '.repeat(2 ** 21) + '\r\n')
+      await until(() => all()?.bytes === 2 ** 21)
+      s.destroy()
+    },
+    'a client that leaves without reading': async () => {
+      const before = await memory()
+      assert.equal(await status(wideCards), 200)
+      assert.ok(all()!.unread > 0)
+      // The body is not needed any more, and taken apart it is far larger than the answer.
+      const more = (await memory()) - before
+      assert.ok(more < 15, `${more} MiB`)
+    },
+    'answers that nobody reads': async () => {
+      const before = await memory()
+      const answers = []
+      for (let i = 0; i < 20; i++)
+        answers.push(
+          await status(post(call('read_spec', { items: heavy.slice(0, 6) }), i % 2 ? 'one' : 'two')),
+        )
+      assert.deepEqual([...new Set(answers)].sort(), [200, 429])
+      const { unread } = all()!
+      assert.ok(unread > places.person.unread / 2, String(unread))
+      assert.ok(unread < places.person.unread + maxAnswerBytes * 1.1, String(unread))
+      const more = (await memory()) - before
+      assert.ok(more < 80, `${more} MiB`)
+      // A short one is refused too, and a file has its own limit.
+      assert.equal(await status(head('one', 'GET /api/events')), 429)
+    },
+    'answers that are cut off': async () => {
+      places.reading = 300
+      const s = await socket()
+      // The later ones wait behind the first one on the same socket.
+      s.write(cards + cards + cards)
+      await until(() => all()?.requests)
+      const file = status(head('two', 'GET /mcp?release=1'))
+      assert.equal(await file, 200)
+      await until(() => !held.size)
+      places.reading = reading
+    },
+  }
+  const gone = async () => {
+    leave()
+    await until(() => !held.size)
+  }
+  // The first round fills whatever is kept once and for all.
+  for (const run of Object.values(cases)) {
+    await run()
+    await gone()
+  }
+  const quiet = open()
+  for (const [name, run] of Object.entries(cases)) {
+    const before = await memory()
+    for (let i = 0; i < 3; i++) {
+      await run()
+      await gone()
+    }
+    await until(() => open() <= quiet)
+    const more = (await memory()) - before
+    assert.ok(more < 5, `${name}: ${more} MiB`)
+  }
 })

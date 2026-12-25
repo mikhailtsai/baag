@@ -8,3 +8,5 @@ export const maxTransferBytes = maxProjectBytes - 1024 * 1024
 export const maxRequestBytes = 3 * 1024 * 1024
 // What one connection for preparing adds to a project in an hour.
 export const maxHourlyBytes = 32 * 1024 * 1024
+// No agent can use more at once, and an answer stays in memory until it was read.
+export const maxAnswerBytes = 8 * 2 ** 20
