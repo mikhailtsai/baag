@@ -1094,12 +1094,13 @@ test(
     git('update-ref', 'refs/heads/baag/product/task-1', first.commit!)
     const fix = git('commit-tree', first.commit + '^{tree}', '-p', first.commit!, '-m', 'Correction')
     git('update-ref', 'refs/heads/baag/product/task-1', fix)
-    await assert.rejects(start('1'), /has moved on[\s\S]*clean 1/)
-    assert.equal(git('rev-parse', 'baag/product/task-1'), fix)
-    git('tag', 'second', second.commit!)
-    await command(['product', 'clean', '1'])
+    // The next attempt begins there. Only the earlier copy still has the second result.
     const last = await work()
     assert.equal(git('rev-parse', last.commit + '~1'), fix)
+    const { from, folder } = link().run('task-1')
+    const [, earlier] = from!.match(/copy is now (\S+) and stays, because it has commits that are in no/)!
+    assert.ok(earlier.startsWith(folder + '.before-'))
+    assert.equal(readFileSync(join(earlier, 'work.txt'), 'utf8'), 'more\nmore\n')
   },
 )
 
@@ -1212,10 +1213,8 @@ test('a new attempt takes nothing back that a person or a merge has added', { sk
   const mine = git('rev-parse', 'HEAD')
   git('checkout', '-q', 'main')
   git('worktree', 'add', '-q', join(folder, '../open'), one.branch!)
-  // Its copy does not know that yet.
-  await assert.rejects(start('1'), RegExp(two.branch + ' has moved on'))
   git('update-ref', 'refs/heads/' + two.branch, two.commit!)
-  // This time the person does it while the executor works.
+  // The person does it while the executor works.
   const moves = `require('child_process').execFileSync('git', ['-C', '${folder}', 'update-ref', 'refs/heads/${two.branch}', '${mine}'])`
   write({ attempts: 9, executors: { claude: { command: [process.execPath, '-e', moves] } } })
   const same = await go()
@@ -1520,6 +1519,7 @@ test('the command works through a link to its folder', { skip }, async (t) => {
 test('work that was merged with squash or rebase is not brought back', { skip }, async (t) => {
   const { git, poll, until, link, write } = await team(t)
   const clean = () => command(['product', 'clean', '1'])
+  const copies = () => readdirSync(join(link().run('task-1').folder, '..'))
   const go = async (code: string, more?: object) => {
     write({ attempts: 9, executors: { claude: { command: ['sh', '-c', code] } } })
     await start('1', more)
@@ -1532,12 +1532,12 @@ test('work that was merged with squash or rebase is not brought back', { skip },
   const one = await go('echo 1 > one; echo x > extra')
   git('merge', '-q', '--squash', one.branch!)
   git('commit', '-qm', 'Squashed')
-  await assert.rejects(start('1'), /merged with squash or rebase[\s\S]*clean 1/)
-  await clean()
   git('rm', '-q', 'extra')
   git('commit', '-qm', 'Without extra')
   const two = await go('echo 2 > two; echo y > other')
-  assert.match(two.from!, /^the current commit/)
+  // Nothing was lost with the earlier copy, so it is not there any more.
+  assert.match(two.from!, /^the current commit [0-9a-f]{40} of \S+$/)
+  assert.deepEqual(copies(), ['task-1'])
   assert.deepEqual(two.files, ['limit.txt', 'one', 'other', 'two'])
   // The person rebases it and removes the branch.
   await clean()
@@ -1552,14 +1552,22 @@ test('work that was merged with squash or rebase is not brought back', { skip },
   const three = await go('echo 3 > three')
   assert.deepEqual(three.files, ['limit.txt', 'one', 'three', 'two'])
   // Whoever merged it in another way says so.
-  await assert.rejects(start('1', { fresh: true }), /Run clean 1 first/)
-  await clean()
   assert.deepEqual((await go('echo 4 > four', { fresh: true })).files, [
     'four',
     'limit.txt',
     'one',
     'two',
   ])
+  // A person has gone on in the branch, and a fresh start leaves that alone for good.
+  await clean()
+  const { branch } = await go('echo 5 > five')
+  git('checkout', '-q', branch!)
+  git('commit', '-q', '--allow-empty', '-m', 'Of the person')
+  git('checkout', '-q', 'main')
+  const six = await go('echo 6 > six', { fresh: true })
+  assert.deepEqual(six.files, ['limit.txt', 'one', 'six', 'two'])
+  await clean()
+  assert.match((await go('true')).from!, RegExp('^the earlier work ' + six.commit))
   // A start that Baag did not hear of leaves no copy behind.
   await clean()
   const real = globalThis.fetch
@@ -1570,6 +1578,116 @@ test('work that was merged with squash or rebase is not brought back', { skip },
   )
   await assert.rejects(start('1'), /502/)
   assert.ok(!existsSync(link().run('task-1').folder))
+})
+
+test('a squash never blocks a task, and nothing is lost with its copy', { skip }, async (t) => {
+  const { git, folder, poll, until, link, write } = await team(t)
+  const begin = async (code: string) => {
+    write({ attempts: 9, executors: { claude: { command: ['sh', '-c', code] } } })
+    await start('1')
+  }
+  const go = async (code: string) => {
+    await begin(code)
+    await until(() => link().run('task-1').state !== 'working')
+    const { result, from } = link().run('task-1')
+    assert.equal(result!.state, 'done', result!.text)
+    return { files: git('ls-tree', '--name-only', result!.commit!).split('\n'), from, ...result! }
+  }
+  const squash = (branch: string) => {
+    git('merge', '-q', '--squash', branch)
+    git('commit', '-qm', 'Squashed')
+  }
+  const earlier = (from?: string) => from!.match(/^the current commit .* copy is now (\S+) and/)![1]
+  writeFileSync(join(folder, '.gitignore'), 'packages\n')
+  git('add', '.')
+  git('commit', '-qm', 'Ignore')
+  await poll()
+  // Something that Git ignores is only in the copy.
+  const one = await go('echo 1 > one; mkdir packages; echo x > packages/x')
+  squash(one.branch!)
+  // Baag does not hear of the start, so everything stays as it was.
+  const real = globalThis.fetch
+  const deaf = t.mock.method(globalThis, 'fetch', (url: URL, init: RequestInit) =>
+    String(init.body).includes('"op":"tasks"')
+      ? Promise.resolve(new Response('no', { status: 502 }))
+      : real(url, init),
+  )
+  await assert.rejects(start('1'), /502/)
+  deaf.mock.restore()
+  const { folder: copy } = link().run('task-1')
+  assert.deepEqual(readdirSync(join(copy, '..')), ['task-1'])
+  assert.ok(existsSync(join(copy, 'packages/x')))
+  const two = await go('echo 2 > two')
+  assert.deepEqual(two.files, ['.gitignore', 'limit.txt', 'one', 'two'])
+  assert.ok(existsSync(join(earlier(two.from), 'packages/x')))
+  // The person removes the branch with the merge.
+  squash(two.branch!)
+  git('branch', '-qD', two.branch!)
+  const three = await go('echo 3 > three')
+  assert.match(three.from!, /because it has commits that are in no branch/)
+  assert.deepEqual(three.files, ['.gitignore', 'limit.txt', 'one', 'three', 'two'])
+  // The next attempt was interrupted, and the one before is merged in the meantime.
+  await begin('echo half > half; sleep 60')
+  await until(() => existsSync(join(copy, 'half')))
+  squash(three.branch!)
+  const { pid, keeper } = JSON.parse(readFileSync(link().path('task-1', 'executor.json'), 'utf8'))
+  process.kill(keeper, 'SIGKILL')
+  process.kill(-pid, 'SIGKILL')
+  await until(() => link().run('task-1').state === 'interrupted')
+  const four = await go('cat > /dev/null; echo 4 > four')
+  assert.deepEqual(four.files, ['.gitignore', 'four', 'limit.txt', 'one', 'three', 'two'])
+  const left = earlier(four.from)
+  assert.equal(readFileSync(join(left, 'half'), 'utf8'), 'half\n')
+  assert.ok(readFileSync(link().path('task-1', 'prompt.md'), 'utf8').includes('left is in ' + left))
+})
+
+test('only a commit that has all of the work counts as its merge', { skip }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'baag-link-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-C', dir, '-c', 'user.name=T', '-c', 'user.email=t@example.org', ...args], {
+      encoding: 'utf8',
+      stdio: 'pipe',
+    }).trim()
+  const text = (changes: Record<number, string>) =>
+    Array.from({ length: 30 }, (_, i) => (changes[i] ?? 'line ' + i) + '\n').join('')
+  const save = (file: string, content: string) => {
+    writeFileSync(join(dir, file), content)
+    git('add', '.')
+    git('commit', '-qm', file)
+    return git('rev-parse', 'HEAD')
+  }
+  const merged = (work: string) => new Repository(dir).merged(work, git('rev-parse', 'main'))
+  git('init', '-qb', 'main')
+  save('.gitattributes', 'lock merge=ours\n')
+  git('config', 'merge.ours.driver', 'true')
+  save('lock', 'a\n')
+  save('app', text({}))
+  // A colleague began before the feature, which this work takes out again.
+  git('checkout', '-qb', 'colleague')
+  save('app', text({ 25: 'Colleague' }))
+  git('checkout', '-q', 'main')
+  save('app', text({ 3: 'Feature' }))
+  git('checkout', '-qb', 'removal')
+  const removal = save('app', text({}))
+  git('checkout', '-q', 'main')
+  git('merge', '-q', '--no-edit', 'colleague')
+  assert.equal(await merged(removal), false)
+  // A setting that always keeps the file of the product says nothing about the work.
+  git('checkout', '-qb', 'locked')
+  const locked = save('lock', 'work\n')
+  git('checkout', '-q', 'main')
+  save('lock', 'other\n')
+  assert.equal(await merged(locked), false)
+  // The product has renamed the file before it took the work, and changed it since.
+  git('mv', 'app', 'main')
+  git('commit', '-qm', 'Renamed')
+  git('merge', '-q', '--squash', 'removal')
+  git('commit', '-qm', 'Squashed')
+  save('main', text({ 3: 'Something else', 25: 'Colleague' }))
+  const objects = git('count-objects')
+  assert.equal(await merged(removal), true)
+  assert.equal(git('count-objects'), objects)
 })
 
 test('an item that left and is still there hides no other result', { skip }, async (t) => {
@@ -1643,11 +1761,32 @@ console.log(JSON.stringify({ check, items: [{ item: 'refund', result: '${refund}
   await check('differs', 'differs')
   assert.equal(state(), 'differs')
   assert.equal(about('balance'), 'remove')
-  assert.match(sent.map((m) => m.text).join(), /still in the product: balance differs \(Still there\)/)
+  const said = () => sent.at(-1)!.text
+  assert.match(said(), /not say that they are gone: balance differs \(Still there\)/)
+  assert.match(said(), /keeps balance in `remove`/)
   // An item of the release that is missing is no reason to lose the other one either.
   await check('gone', 'gone')
   assert.notEqual(about('balance'), 'remove')
   assert.match(sent.map((m) => m.text).join(), /gone that belong to the release: refund gone/)
+  // It has come back. The tester does not say any more that it is gone.
+  await check('matches', 'differs')
+  assert.equal(about('balance'), 'remove')
+  assert.match(said(), /keeps balance in `remove`/)
+  // Somebody else has said that too, and the tester cannot take it back.
+  const other = f.store.read(id)
+  const observed = {
+    op: 'observe',
+    at: { release: 2 },
+    version: 'x',
+    items: [{ item: 'balance', result: 'gone' }],
+  }
+  apply(other, action.parse(observed), owner)
+  f.store.save(other)
+  assert.notEqual(about('balance'), 'remove')
+  await check('differs', 'differs')
+  assert.notEqual(about('balance'), 'remove')
+  assert.match(said(), /The backlog does not name balance/)
+  assert.doesNotMatch(said(), /keeps/)
 })
 
 const script = process.platform === 'linux' && !spawnSync('script', ['--version']).error
