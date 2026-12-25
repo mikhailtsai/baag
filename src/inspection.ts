@@ -8,9 +8,10 @@ import { sha256 } from './sha256.ts'
 // An answer refers to a question by its place, so it counts only for the
 // questions that it was given to. Earlier ones are still built to show the review
 // of a closed candidate as it was.
-export const inspectionRubric = 'review-3'
-// In “review-2” the changes that no model could see also raised questions.
-export const earlierRubrics = ['review-1', 'review-2']
+export const inspectionRubric = 'review-4'
+// In “review-2” the changes that no model could see also raised questions. In
+// “review-3” a limit in a table had only a sign.
+export const earlierRubrics = ['review-1', 'review-2', 'review-3']
 export type CheckKind = 'table' | 'agreement' | 'failure' | 'repeat' | 'visual'
 export type Probe = {
   // One example against the text of its rule, only in earlier reviews.
@@ -129,14 +130,35 @@ function earlierText(item: Item) {
     .filter(Boolean)
     .join('\n')
 }
-// What a model reads about an item besides its table, with the IDs of the links.
+// What a model reads about an item besides its table, with the IDs of the links. The
+// kind decides which questions there are.
 function wordsOf(item: Item) {
   return JSON.stringify([
+    item.kind,
     prose(item),
     item.module?.summary,
     item.links.flatMap((l) => (l.label ? [[l.label, l.to]] : [])),
     choicesOf(item),
   ])
+}
+// What goes along with a step when its refusal and its repeat are asked about.
+const besideStep = ({ kind }: Item) => ['rule', 'constraint', 'example', 'process'].includes(kind)
+function contexts(graph: Graph) {
+  const items = new Map(graph.map((i) => [i.id, i]))
+  const found = new Map<string, Set<string>>()
+  const add = (step: Item, other: Item) => {
+    if (step.kind !== 'step' || !besideStep(other)) return
+    if (!found.has(step.id)) found.set(step.id, new Set())
+    found.get(step.id)!.add(other.id)
+  }
+  for (const item of graph)
+    for (const { type, to } of item.links) {
+      const target = items.get(to)
+      if (!target || type === 'ref') continue
+      add(item, target)
+      add(target, item)
+    }
+  return found
 }
 // What a table says. The IDs of its rows and facts are for programs only. This does
 // not depend on the language, unlike the words that a table is sent in.
@@ -166,6 +188,8 @@ const phrases = {
     any: 'any',
     first: 'The first matching row from the top decides.',
     values: 'Possible values of ',
+    in: 'included',
+    out: 'not included',
     h: 'h',
     min: 'min',
   },
@@ -173,20 +197,21 @@ const phrases = {
     any: 'любое',
     first: 'Решает первая подходящая строка сверху.',
     values: 'Возможные значения: ',
+    in: 'входит',
+    out: 'не входит',
     h: 'ч',
     min: 'мин',
   },
 }
 // A value that has a separator of the table inside is quoted, so that one value
-// never looks like two. So is one that reads as no condition at all or has a line
-// break, which is then written as a code.
+// never looks like two. So is one that reads as no condition at all. A line break is
+// written as a code, here and in names and results, so that every row keeps one line.
 const breaks = /[\n\v\f\r\u0085\u2028\u2029]/g
 const quoted = (value: string) =>
   JSON.stringify(value).replace(breaks, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
+const oneLine = (text: string) => (text.startsWith('"') || text.search(breaks) >= 0 ? quoted(text) : text)
 const options = (values: string[]) =>
-  values
-    .map((v) => (/[/;:"→]|^(any|любое)$/i.test(v) || v.search(breaks) >= 0 ? quoted(v) : v))
-    .join(' / ')
+  values.map((v) => (/[/;:"→]|^(any|любое)$/i.test(v) ? quoted(v) : oneLine(v))).join(' / ')
 function input(value: number, unit = '', { h, min } = phrases.en) {
   // Convert only explicitly declared table units. Never infer units in prose.
   const minutes = ['min', 'minutes', 'мин', 'минут'].includes(unit)
@@ -197,53 +222,73 @@ function input(value: number, unit = '', { h, min } = phrases.en) {
       : hours && Number.isSafeInteger(value * 60)
         ? value * 60 + ' ' + min
         : ''
-  return value + (unit && ' ' + unit) + (alt && value >= 0 ? ' (= ' + alt + ')' : '')
+  return value + (unit && ' ' + oneLine(unit)) + (alt && value >= 0 ? ' (= ' + alt + ')' : '')
 }
-function cellText(cell: string[] | Range | undefined, unit: string | undefined, language: Language) {
+function cellText(
+  cell: string[] | Range | undefined,
+  unit: string | undefined,
+  language: Language,
+  rubric: string,
+) {
   const words = phrases[language]
   if (!cell) return words.any
   if (Array.isArray(cell)) return options(cell)
-  const edge = (value: number) => input(value, unit, words)
-  if (cell.min !== null && cell.min === cell.max) return '= ' + edge(cell.min)
+  if (cell.min !== null && cell.min === cell.max) return '= ' + input(cell.min, unit, words)
+  // Models overlook a sign, so the limit itself is said in words as well.
+  const edge = (sign: string, value: number, included: boolean) =>
+    sign +
+    ' ' +
+    input(value, unit, words) +
+    (rubric === inspectionRubric ? ' (' + value + ' ' + (included ? words.in : words.out) + ')' : '')
   const parts = []
-  if (cell.min !== null) parts.push((cell.lower ? '≥ ' : '> ') + edge(cell.min))
-  if (cell.max !== null) parts.push((cell.upper ? '≤ ' : '< ') + edge(cell.max))
+  if (cell.min !== null) parts.push(edge(cell.lower ? '≥' : '>', cell.min, cell.lower))
+  if (cell.max !== null) parts.push(edge(cell.upper ? '≤' : '<', cell.max, cell.upper))
   return parts.join(', ') || words.any
 }
-// The whole table in words, in the language of the project. Every line is one row.
-export function tableText({ table, conditions }: Item, language: Language) {
-  const line = (text: string) =>
-    text
-      .split(breaks)
-      .map((part) => part.trim())
-      .filter(Boolean)
-      .join(' ')
+// The whole table in words, in the language of the project. Every line is one row. A
+// closed review shows the limits as they were written for its questions.
+export function tableText(
+  { table, conditions }: Item,
+  language: Language,
+  rubric: string = inspectionRubric,
+) {
+  // A name with a separator of the table inside never looks like two facts.
+  const name = (text: string) => (/[:;→]/.test(text) ? quoted(text) : oneLine(text))
   if (table)
     return table.rows
-      .map((row) => line(cellText(row, table.unit, language) + ' → ' + row.result))
+      .map((row) => cellText(row, table.unit, language, rubric) + ' → ' + oneLine(row.result))
       .join('\n')
   if (!conditions) return ''
-  const rows = conditions.rows.map((row) =>
-    line(
+  const rows = conditions.rows.map(
+    (row) =>
       conditions.facts
-        .map((f) => f.name + ': ' + cellText(cellOf(row, f.id), f.unit, language))
+        .map((f) => name(f.name) + ': ' + cellText(cellOf(row, f.id), f.unit, language, rubric))
         .join('; ') +
-        ' → ' +
-        row.result,
-    ),
+      ' → ' +
+      oneLine(row.result),
   )
   // A row without a condition also decides for values that no row names.
   const known = conditions.facts.flatMap((f) =>
-    f.values ? [line(phrases[language].values + f.name + ': ' + options(f.values))] : [],
+    f.values ? [phrases[language].values + name(f.name) + ': ' + options(f.values)] : [],
   )
   return [...known, ...(conditions.first ? [phrases[language].first] : []), ...rows].join('\n')
+}
+export type Plan = {
+  rubric: string
+  changed: number
+  screens: string[]
+  checks: Probe[]
+  order: number[]
+  closed?: boolean
+  // What an earlier version of BAAG asked about the same change.
+  earlierChecks?: (rubric: string) => Probe[] | undefined
 }
 type Options = { language?: Language; rubric?: string; closed?: boolean }
 export function inspectionPlan(
   before: Graph,
   after: Graph,
   { language = 'en', rubric = inspectionRubric, closed }: Options = {},
-) {
+): Plan {
   const earlier = rubric === 'review-1'
   const exactly = rubric === 'review-2'
   const changed = diff(before, after)
@@ -278,7 +323,7 @@ export function inspectionPlan(
       item.module?.summary,
       ...item.links.flatMap((l) => (l.label ? [l.label + ' → ' + title(l.to)] : [])),
       choicesOf(item),
-      item.table || item.conditions ? (instead ?? tableText(item, language)) : '',
+      item.table || item.conditions ? (instead ?? tableText(item, language, rubric)) : '',
     ]
       .filter(Boolean)
       .join('\n')
@@ -290,10 +335,32 @@ export function inspectionPlan(
   const same = (a: Item, b: Item) =>
     earlier || exactly
       ? earlierText(a) === earlierText(b) && (earlier || sameTable(a, b))
-      : wordsOf(a) === wordsOf(b) && equal(tableOf(a), tableOf(b))
+      : wordsOf(a) === wordsOf(b) &&
+        equal(tableOf(a), tableOf(b)) &&
+        // Whatever else a model reads about an edited item, such as the new title of an
+        // item that it links to.
+        describeBefore(a).read() === describe(b).read()
   const wording = new Set(
     changed.filter(({ from, to }) => !from || !to || !same(from, to)).map((c) => c.id),
   )
+  // An item can also read differently because an item that it links to has a new title.
+  // That alone raises no question. But if one item of a question was edited in any way,
+  // the question is asked again as soon as one of its texts is different.
+  const edited = new Set(changed.map((c) => c.id))
+  const texts = new Map<string, boolean>()
+  function differs(id: string) {
+    let result = texts.get(id)
+    if (result === undefined) {
+      const from = previous.get(id)
+      const to = current.get(id)
+      result = wording.has(id) || !from || !to || describeBefore(from).read() !== describe(to).read()
+      texts.set(id, result)
+    }
+    return result
+  }
+  const revisit = (ids: string[]) =>
+    ids.some((id) => wording.has(id)) ||
+    (!earlier && !exactly && ids.some((id) => edited.has(id)) && ids.some(differs))
   const numbers = new Set(
     changed
       .filter(({ from, to }) =>
@@ -311,7 +378,9 @@ export function inspectionPlan(
     if (!neighbors.has(a.id)) neighbors.set(a.id, new Set())
     neighbors.get(a.id)!.add(b)
   }
-  const wholeTable = once((item) => tableText(item, language))
+  const calculated = (item: Item | undefined, rule: string) =>
+    item?.sample?.rule === rule || item?.facts?.rule === rule
+  const wholeTable = once((item) => tableText(item, language, rubric))
   // BAAG calculates every example itself. Only the words of a rule can still say
   // something else than its table.
   if (!earlier)
@@ -325,7 +394,7 @@ export function inspectionPlan(
       connect(item, target)
       connect(target, item)
       const newLink = !previous.get(item.id)?.links.some((old) => old.type === l.type && old.to === l.to)
-      const compare = newLink || wording.has(item.id) || wording.has(target.id)
+      const compare = newLink || revisit([item.id, target.id])
       const table = item.sample?.rule === target.id && l.type === 'tests' ? target.table : undefined
       const conditions =
         item.facts?.rule === target.id && l.type === 'tests' ? target.conditions : undefined
@@ -346,7 +415,8 @@ export function inspectionPlan(
             ),
           )
       } else if (
-        compare &&
+        // An example that BAAG no longer calculates is compared in words from now on.
+        (compare || (!earlier && !exactly && calculated(previous.get(item.id), target.id))) &&
         ['applies', 'tests', 'shows'].includes(l.type) &&
         // A screen that shows an object states no outcome that could differ.
         (earlier || l.type !== 'shows' || target.kind !== 'object')
@@ -356,28 +426,46 @@ export function inspectionPlan(
         )
       }
     }
+  function outcomes(item: Item) {
+    const related = [...(neighbors.get(item.id) ?? [])].filter(besideStep)
+    const step = describe(item)
+    const whole = joined(related.map(describe))
+    const long = !earlier && !exactly && step.size + whole.size > maxText
+    const short =
+      long && related.some((n) => n.table || n.conditions) && joined(related.map(describeShort))
+    // A refusal or a repeat is mostly described in words, so a question that is too
+    // long with the tables of the rules is asked without them and says so.
+    const noTables = short && step.size + short.size <= maxText
+    const context = noTables ? short : whole
+    for (const kind of ['failure', 'repeat'] as const)
+      gaps.push(probe({ kind, item: item.id, ...(noTables && { noTables }) }, step, context))
+  }
+  // The rules, constraints, examples and processes of a step can change without a word
+  // of the step: a link has another type, or it starts at the other item.
+  if (!earlier && !exactly) {
+    const then = contexts(before)
+    const now = contexts(after)
+    const none = new Set<string>()
+    for (const item of after) {
+      if (item.kind !== 'step') continue
+      const a = then.get(item.id) ?? none
+      const b = now.get(item.id) ?? none
+      if (
+        wording.has(item.id) ||
+        a.size !== b.size ||
+        [...a].some((id) => !b.has(id)) ||
+        (edited.has(item.id) && [item.id, ...b].some(differs))
+      )
+        outcomes(item)
+    }
+  }
   for (const { id, from, to } of changed) {
     const item = to ?? from!
     const adjacent = [...(neighbors.get(id) ?? [])]
     if (item.kind === 'screen') screens.add(id)
     for (const n of adjacent) if (n.kind === 'screen') screens.add(n.id)
     if (!wording.has(id)) continue
-    if (to?.kind === 'step') {
-      const related = adjacent.filter((n) =>
-        ['rule', 'constraint', 'example', 'process'].includes(n.kind),
-      )
-      const step = describe(to)
-      const whole = joined(related.map(describe))
-      const long = !earlier && !exactly && step.size + whole.size > maxText
-      const short =
-        long && related.some((n) => n.table || n.conditions) && joined(related.map(describeShort))
-      // A refusal or a repeat is mostly described in words, so a question that is too
-      // long with the tables of the rules is asked without them and says so.
-      const noTables = short && step.size + short.size <= maxText
-      const context = noTables ? short : whole
-      for (const kind of ['failure', 'repeat'] as const)
-        gaps.push(probe({ kind, item: id, ...(noTables && { noTables }) }, step, context))
-    }
+    if (to?.kind === 'step' && (earlier || exactly)) outcomes(to)
     const none = textOf('')
     if (earlier)
       visual.push(
@@ -391,7 +479,11 @@ export function inspectionPlan(
     // A link to another item of the same name reads the same before and after.
     else if (
       (item.kind === 'screen' || item.kind === 'step') &&
-      (exactly || !from || !to || describeBefore(from).read() !== describe(to).read())
+      (exactly ||
+        from?.kind !== to?.kind ||
+        !from ||
+        !to ||
+        describeBefore(from).read() !== describe(to).read())
     )
       visual.push(
         probe(
@@ -420,9 +512,16 @@ export function inspectionPlan(
     checks,
     order,
     ...(closed && { closed }),
+    earlierChecks: (rubric) =>
+      earlierRubrics.includes(rubric)
+        ? inspectionPlan(before, after, { language, rubric }).checks
+        : undefined,
   }
 }
-export type Plan = ReturnType<typeof inspectionPlan>
+// What a question is about, the same in every version of the questions. Today BAAG
+// calculates an example itself, and the question about the table takes its place.
+const about = ({ kind, item, other }: Probe) =>
+  kind === 'sample' ? 'table:' + item : [kind, item, ...(other ? [other] : [])].join(':')
 // One question, one pair of named inputs. The shared state for JEV contains
 // only the task. Gemini accepts string instructions and a shared input.
 type Evidence = Record<string, string | null>
@@ -557,8 +656,25 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
   const origins = new Map<number, Pick<Round, 'from' | 'time' | 'author' | 'model'>>()
   const clarified = new Set<number>()
   const fits = ({ index, noTables }: Answer) => !noTables === !plan.checks[index]?.noTables
+  // Contradictions that were found with earlier questions. An answer from before such a
+  // round does not settle it, so the current question is open again.
+  const before = new Set<string>()
+  const places = new Map<string, number[]>()
+  const found = (r: Round) => r.rubric !== rubric && r.answers.some((a) => a.verdict === 'conflict')
+  if (!plan.closed && rounds.some(found))
+    plan.checks.forEach((c, i) => places.set(about(c), [...(places.get(about(c)) ?? []), i]))
   for (const round of rounds)
-    if (round.rubric === rubric) {
+    if (!plan.closed && found(round)) {
+      const asked = plan.earlierChecks?.(round.rubric)
+      for (const { index, verdict } of round.answers) {
+        if (verdict !== 'conflict') continue
+        const check = asked?.[index]
+        const key = check ? about(check) : round.rubric + ':' + index
+        before.add(key)
+        for (const place of places.get(key) ?? [])
+          if (answers.get(place)?.verdict !== 'conflict') answers.delete(place)
+      }
+    } else if (round.rubric === rubric) {
       for (const answer of round.answers) {
         // An answer without the tables says nothing about the question with them, and
         // the other way round. A closed review shows it if it has no better one.
@@ -638,8 +754,14 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
   const warnings = results.filter((r) => r.verdict === 'missing').length
   const uncertain = results.filter((r) => r.verdict === 'uncertain').length
   const unrelated = results.filter((r) => r.verdict === 'unrelated').length
-  // Answers to earlier questions, if there are current ones that nobody has asked yet.
-  const outdated = !results.length || rounds.some((r) => r.rubric === rubric) ? 0 : rounds.length
+  // An old contradiction counts as asked again when each current question about the
+  // same items has a later answer. Without such a question it stays with the owner.
+  const lost = [...before.keys()].filter((key) => {
+    const now = places.get(key)
+    return !now || now.some((index) => !answers.has(index))
+  }).length
+  const others = rounds.filter((r) => r.rubric !== rubric).length
+  const outdated = lost || (results.length && others === rounds.length) ? others : 0
   const visual = results.filter((r) => r.kind === 'visual')
   const prototype = visual.some((r) => r.verdict === 'prototype')
     ? 'prototype'
@@ -658,6 +780,9 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
     uncertain,
     unrelated,
     outdated,
+    // Contradictions that were found with earlier questions and that nobody has asked
+    // about again. Until then the owner has to look.
+    lost,
     prototype,
     remaining,
     oversized,
@@ -674,10 +799,11 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
     // and here if nobody can be asked.
     unresolved: open.length,
     // Every question has a clear answer, and none is a finding.
-    clear: !!results.length && !remaining && !uncertain && !conflicts && !warnings,
+    clear: !!results.length && !remaining && !uncertain && !conflicts && !warnings && !lost,
     // Changes that raise no question leave nothing to wait for.
     needsReview: !!(
       conflicts ||
+      lost ||
       remaining ||
       results.some((r) => r.kind !== 'visual' && r.verdict === 'uncertain')
     ),

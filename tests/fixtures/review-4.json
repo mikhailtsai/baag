@@ -1,0 +1,229 @@
+{
+  "note": "Invented examples for the question about a rule and its table, with every limit also in words. “choose” are the examples of review-3.json, already seen when this was written. “check” are new and mostly about the exact limit. No reply of a real model is recorded yet.",
+  "cases": [
+    {
+      "set": "choose",
+      "kind": "table",
+      "a": "Возврат занятия\nЕсли клиент отменил запись не позднее чем за два часа, занятие возвращается. Позже занятие сгорает.",
+      "b": "≥ 120 мин (= 2 ч 0 мин) (120 входит) → Вернуть занятие\n< 120 мин (= 2 ч 0 мин) (120 не входит) → Занятие сгорает",
+      "expected": "consistent"
+    },
+    {
+      "set": "choose",
+      "kind": "table",
+      "a": "Возврат занятия\nЕсли клиент отменил запись не позднее чем за три часа, занятие возвращается. Позже занятие сгорает.",
+      "b": "≥ 120 мин (= 2 ч 0 мин) (120 входит) → Вернуть занятие\n< 120 мин (= 2 ч 0 мин) (120 не входит) → Занятие сгорает",
+      "expected": "conflict"
+    },
+    {
+      "set": "choose",
+      "kind": "table",
+      "a": "Возврат занятия\nРешение принимает система, а не администратор. Таблица показывает, что происходит.",
+      "b": "≥ 120 мин (= 2 ч 0 мин) (120 входит) → Вернуть занятие\n< 120 мин (= 2 ч 0 мин) (120 не входит) → Занятие сгорает",
+      "expected": "unrelated"
+    },
+    {
+      "set": "choose",
+      "kind": "table",
+      "a": "Free cancellation\nA guest cancels free of charge up to and including 24 hours before arrival. After that the first night is charged.",
+      "b": "≥ 24 h (= 1440 min) (24 included) → No charge\n< 24 h (= 1440 min) (24 not included) → Charge the first night",
+      "expected": "consistent"
+    },
+    {
+      "set": "choose",
+      "kind": "table",
+      "a": "Free cancellation\nA guest cancels free of charge only if more than 24 hours are left before arrival. Otherwise the first night is charged.",
+      "b": "≥ 24 h (= 1440 min) (24 included) → No charge\n< 24 h (= 1440 min) (24 not included) → Charge the first night",
+      "expected": "conflict"
+    },
+    {
+      "set": "choose",
+      "kind": "table",
+      "a": "Скидка\nСкидка 10 % действует при заказе от 5 000 рублей включительно. Меньшие заказы идут без скидки.",
+      "b": "≥ 5000 ₽ (5000 входит) → Скидка 10 %\n< 5000 ₽ (5000 не входит) → Без скидки",
+      "expected": "consistent"
+    },
+    {
+      "set": "choose",
+      "kind": "table",
+      "a": "Доступ к отчёту\nОтчёт видят владелец и бухгалтер. Остальным доступ закрыт.",
+      "b": "Возможные значения: Роль: Владелец / Бухгалтер / Сотрудник\nРешает первая подходящая строка сверху.\nРоль: Владелец / Бухгалтер → Показать отчёт\nРоль: любое → Отказать",
+      "expected": "consistent"
+    },
+    {
+      "set": "choose",
+      "kind": "table",
+      "a": "Доступ к отчёту\nОтчёт видит только владелец. Остальным доступ закрыт.",
+      "b": "Возможные значения: Роль: Владелец / Бухгалтер / Сотрудник\nРешает первая подходящая строка сверху.\nРоль: Владелец / Бухгалтер → Показать отчёт\nРоль: любое → Отказать",
+      "expected": "conflict"
+    },
+    {
+      "set": "choose",
+      "kind": "table",
+      "a": "Upload size\nFiles up to 20 MB are accepted, larger ones are refused.",
+      "b": "≤ 20 MB (20 included) → Accept the file\n> 20 MB (20 not included) → Refuse the file",
+      "expected": "consistent"
+    },
+    {
+      "set": "choose",
+      "kind": "table",
+      "a": "Delivery price\nOrders of around 50 euros ship free.",
+      "b": "Order total: ≥ 50 EUR (50 included) → Free delivery\nOrder total: < 50 EUR (50 not included) → 5 EUR",
+      "expected": "uncertain"
+    },
+    {
+      "set": "choose",
+      "kind": "table",
+      "a": "Опоздание\nЕсли гость опоздал не больше чем на 15 минут, бронь сохраняется. При большем опоздании стол отдают другим.",
+      "b": "≤ 15 мин (= 0 ч 15 мин) (15 входит) → Сохранить бронь\n> 15 мин (= 0 ч 15 мин) (15 не входит) → Отдать стол",
+      "expected": "consistent"
+    },
+    {
+      "set": "choose",
+      "kind": "table",
+      "a": "Опоздание\nЕсли гость опоздал на 15 минут или больше, стол отдают другим.",
+      "b": "≤ 15 мин (= 0 ч 15 мин) (15 входит) → Сохранить бронь\n> 15 мин (= 0 ч 15 мин) (15 не входит) → Отдать стол",
+      "expected": "conflict"
+    },
+    {
+      "set": "choose",
+      "kind": "table",
+      "a": "Notice before a visit\nThe technician confirms at least one day before the visit. With less time left the visit moves to another date.",
+      "b": "≥ 24 h (= 1440 min) (24 included) → Confirm the visit\n< 24 h (= 1440 min) (24 not included) → Move the visit",
+      "expected": "consistent"
+    },
+    {
+      "set": "choose",
+      "kind": "table",
+      "a": "Подача заявки\nЗаявку принимают не позднее чем за три дня до начала. Поданную позже отклоняют.",
+      "b": "≥ 72 ч (= 4320 мин) (72 входит) → Принять заявку\n< 72 ч (= 4320 мин) (72 не входит) → Отклонить заявку",
+      "expected": "consistent"
+    },
+    {
+      "set": "choose",
+      "kind": "table",
+      "a": "Подача заявки\nЗаявку принимают не позднее чем за три дня до начала. Поданную позже отклоняют.",
+      "b": "≥ 48 ч (= 2880 мин) (48 входит) → Принять заявку\n< 48 ч (= 2880 мин) (48 не входит) → Отклонить заявку",
+      "expected": "conflict"
+    },
+    {
+      "set": "choose",
+      "kind": "table",
+      "a": "Age check\nPeople under 18 need the consent of a parent. Everyone else signs alone.",
+      "b": "Age: < 18 years (18 not included) → Ask for the consent of a parent\nAge: ≥ 18 years (18 included) → The person signs alone",
+      "expected": "consistent"
+    },
+    {
+      "set": "choose",
+      "kind": "table",
+      "a": "Age check\nPeople of 18 and younger need the consent of a parent. Everyone else signs alone.",
+      "b": "Age: < 18 years (18 not included) → Ask for the consent of a parent\nAge: ≥ 18 years (18 included) → The person signs alone",
+      "expected": "conflict"
+    },
+    {
+      "set": "choose",
+      "kind": "table",
+      "a": "Reminder\nWe wrote this table with the support team. It replaces the page in the old handbook.",
+      "b": "< 7 days (7 not included) → Do nothing\n≥ 7 days (7 included) → Send a reminder",
+      "expected": "unrelated"
+    },
+    {
+      "set": "choose",
+      "kind": "table",
+      "a": "Возврат денег\nДеньги возвращаем за неоткрытый товар в течение 14 дней. Открытый товар и поздние обращения не принимаем.",
+      "b": "Возможные значения: Товар: Не открыт / Открыт\nРешает первая подходящая строка сверху.\nТовар: Не открыт; Прошло: ≤ 14 дн. (14 входит) → Вернуть деньги\nТовар: любое; Прошло: любое → Отказать",
+      "expected": "consistent"
+    },
+    {
+      "set": "check",
+      "kind": "table",
+      "a": "Shipping\nOrders of 100 dollars or less pay for shipping. Larger ones ship free.",
+      "b": "≥ 100 USD (100 included) → Free shipping\n< 100 USD (100 not included) → The customer pays for shipping",
+      "expected": "conflict"
+    },
+    {
+      "set": "check",
+      "kind": "table",
+      "a": "Shipping\nOrders below 100 dollars pay for shipping, all others ship free.",
+      "b": "≥ 100 USD (100 included) → Free shipping\n< 100 USD (100 not included) → The customer pays for shipping",
+      "expected": "consistent"
+    },
+    {
+      "set": "check",
+      "kind": "table",
+      "a": "Вход для детей\nДети до 7 лет включительно проходят бесплатно. Остальным нужен билет.",
+      "b": "< 7 лет (7 не входит) → Пустить бесплатно\n≥ 7 лет (7 входит) → Попросить билет",
+      "expected": "conflict"
+    },
+    {
+      "set": "check",
+      "kind": "table",
+      "a": "Вход для детей\nДети младше 7 лет проходят бесплатно. С 7 лет нужен билет.",
+      "b": "< 7 лет (7 не входит) → Пустить бесплатно\n≥ 7 лет (7 входит) → Попросить билет",
+      "expected": "consistent"
+    },
+    {
+      "set": "check",
+      "kind": "table",
+      "a": "Скидка\nСкидка действует, только если заказ больше 3 000 рублей. Заказ ровно на 3 000 рублей идёт без скидки.",
+      "b": "≥ 3000 ₽ (3000 входит) → Скидка 5 %\n< 3000 ₽ (3000 не входит) → Без скидки",
+      "expected": "conflict"
+    },
+    {
+      "set": "check",
+      "kind": "table",
+      "a": "Скидка\nСкидка действует при заказе на 3 000 рублей и больше.",
+      "b": "≥ 3000 ₽ (3000 входит) → Скидка 5 %\n< 3000 ₽ (3000 не входит) → Без скидки",
+      "expected": "consistent"
+    },
+    {
+      "set": "check",
+      "kind": "table",
+      "a": "Long trips\nOnly trips longer than 30 minutes cost extra.",
+      "b": "> 30 min (= 0 h 30 min) (30 not included) → Charge extra\n≤ 30 min (= 0 h 30 min) (30 included) → No extra charge",
+      "expected": "consistent"
+    },
+    {
+      "set": "check",
+      "kind": "table",
+      "a": "Long trips\nTrips of 30 minutes and longer cost extra.",
+      "b": "> 30 min (= 0 h 30 min) (30 not included) → Charge extra\n≤ 30 min (= 0 h 30 min) (30 included) → No extra charge",
+      "expected": "conflict"
+    },
+    {
+      "set": "check",
+      "kind": "table",
+      "a": "Guarantor\nA regular client borrows up to and including 1,000 euros without a guarantor. Everyone else needs one.",
+      "b": "Possible values of Client: Regular / New\nThe first matching row from the top decides.\nClient: Regular; Loan: < 1000 EUR (1000 not included) → No guarantor\nClient: any; Loan: any → Ask for a guarantor",
+      "expected": "conflict"
+    },
+    {
+      "set": "check",
+      "kind": "table",
+      "a": "Guarantor\nA regular client borrows less than 1,000 euros without a guarantor. Everyone else needs one.",
+      "b": "Possible values of Client: Regular / New\nThe first matching row from the top decides.\nClient: Regular; Loan: < 1000 EUR (1000 not included) → No guarantor\nClient: any; Loan: any → Ask for a guarantor",
+      "expected": "consistent"
+    },
+    {
+      "set": "check",
+      "kind": "table",
+      "a": "Parcels\nA courier takes parcels from 2 kg up to and including 10 kg. Lighter ones go by post, heavier ones as freight.",
+      "b": "< 2 kg (2 not included) → Send by post\n≥ 2 kg (2 included), ≤ 10 kg (10 included) → Hand to a courier\n> 10 kg (10 not included) → Send as freight",
+      "expected": "consistent"
+    },
+    {
+      "set": "check",
+      "kind": "table",
+      "a": "Parcels\nA courier takes parcels of 2 kg and more, but a parcel of 10 kg already goes as freight.",
+      "b": "< 2 kg (2 not included) → Send by post\n≥ 2 kg (2 included), ≤ 10 kg (10 included) → Hand to a courier\n> 10 kg (10 not included) → Send as freight",
+      "expected": "conflict"
+    },
+    {
+      "set": "check",
+      "kind": "table",
+      "a": "Shipping\nThe amounts are checked every January by the finance team.",
+      "b": "≥ 100 USD (100 included) → Free shipping\n< 100 USD (100 not included) → The customer pays for shipping",
+      "expected": "unrelated"
+    }
+  ]
+}

@@ -277,7 +277,8 @@ function App() {
       work?.checkedBy,
     )
     return (
-      s.conflicts + s.warnings + s.uncertain || (p.strict && s.needsReview && !candidate?.signoff ? 1 : 0)
+      s.conflicts + s.lost + s.warnings + s.uncertain ||
+      (p.strict && s.needsReview && !candidate?.signoff ? 1 : 0)
     )
   }, [p, candidate, evidence, work?.checkedBy])
   const hasSemantic = !!(work && (candidate || branch) && !version && graph.length > 0)

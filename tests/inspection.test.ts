@@ -84,8 +84,14 @@ test('review uses typed boundaries and only discloses scoped pairs, rejects bad 
   const tables = plan.checks.filter((c) => c.kind === 'table')
   assert.equal(tables.length, 1)
   assert.match(tables[0].a, /three hours/)
-  assert.match(tables[0].b!, /^< 120 min \(= 2 h 0 min\) → .+\n≥ 120 min \(= 2 h 0 min\) → /)
-  assert.match(inspectionPlan(before, after, { language: 'ru' }).checks[0].b!, /\(= 2 ч 0 мин\)/)
+  assert.match(
+    tables[0].b!,
+    /^< 120 min \(= 2 h 0 min\) \(120 not included\) → .+\n≥ 120 min \(= 2 h 0 min\) \(120 included\) → /,
+  )
+  assert.match(
+    inspectionPlan(before, after, { language: 'ru' }).checks[0].b!,
+    /^< 120 min \(= 2 ч 0 мин\) \(120 не входит\)/,
+  )
   const s = inspectionStatus(plan, {})
   const packet = batch(plan, s.next)
   assert.doesNotMatch(JSON.stringify(packet), /private attachment/)
@@ -842,12 +848,15 @@ test('every change of a table asks about its rule, and the model sees each possi
   assert.equal(slash.length, 1)
   assert.match(slash[0].b!, /^Payment: "card \/ cash" → Refund$/m)
   assert.match(tables([], two)[0].b!, /^Payment: card \/ cash → Refund$/m)
-  // A result with a line break stays one row.
+  // A result with a line break stays one row and does not read like another one.
   const broken = paid(['card', 'cash'])
-  broken[0].conditions!.rows[0].result = 'Refund\nPayment: any → Nothing'
-  assert.match(tables([], broken)[0].b!, /^Payment: card → Refund Payment: any → Nothing$/m)
-  broken[0].conditions!.rows[0].result = 'Refund\u2028\u0085 now'
-  assert.match(tables([], broken)[0].b!, /^Payment: card → Refund now$/m)
+  const { rows } = broken[0].conditions!
+  rows[0].result = 'Refund\nPayment: any → Nothing'
+  assert.match(tables([], broken)[0].b!, /^Payment: card → "Refund\\nPayment: any → Nothing"$/m)
+  rows[0].result = 'Refund\u2028\u0085now'
+  rows[1].result = 'Refund now'
+  const read = tables([], broken)[0].b!
+  assert.match(read, /^Payment: card → "Refund\\u2028\\u0085now"\nPayment: any → Refund now$/m)
   // Two values that differ only by a line break do not read the same.
   const lines = paid(['a b', 'a\nb', 'a\u2028b'], ['a\nb'])
   assert.match(tables([], lines)[0].b!, /^Possible values of Payment: a b \/ "a\\nb" \/ "a\\u2028b"$/m)
@@ -855,6 +864,14 @@ test('every change of a table asks about its rule, and the model sees each possi
   // A value that is called like a missing condition is not one.
   const any = paid(['card', 'any'], ['any'])
   assert.match(tables([], any)[0].b!, /^Payment: "any" → Refund\nPayment: any → No refund$/m)
+  // Neither does the name of a fact look like two facts.
+  const named = paid(['card', 'cash'])
+  named[0].conditions!.facts[0].name = 'A: any; B'
+  assert.match(tables([], named)[0].b!, /^"A: any; B": card → Refund$/m)
+  // A closed review keeps the limits as they were sent then.
+  const shown = (rubric: string) => inspectionPlan([], studio(), { rubric, closed: true }).checks[0].b!
+  assert.match(shown(inspectionRubric), /^< 120 min \(= 2 h 0 min\) \(120 not included\) →/)
+  assert.match(shown('review-2'), /^< 120 min \(= 2 h 0 min\) →/)
   // Which questions there are does not depend on the language of the project.
   assert.equal(tables(two, one, 'ru').length, 1)
   assert.match(tables([], two, 'ru')[0].b!, /^Возможные значения: Payment: card/)
@@ -891,6 +908,213 @@ test('a change that the model cannot see raises no question', () => {
   assert.equal(tables(ranges, moved).length, 1)
 })
 
+test('a step is asked about again if other rules belong to it than before', () => {
+  const item = { context: '', source: '', text: 'T' }
+  const rule: Item = { ...item, id: 'rule', kind: 'rule', title: 'Refund', links: [] }
+  const step = (type: 'applies' | 'ref' | '', label?: string): Item => ({
+    ...{ ...item, id: 'step', kind: 'step', title: 'Cancel' },
+    links: type ? [{ type, to: 'rule', ...(label && { label }) }] : [],
+  })
+  const kinds = (before: Item[], after: Item[]) =>
+    inspectionPlan(before, after)
+      .checks.map((c) => c.kind)
+      .filter((k) => k !== 'visual')
+  for (const label of ['Refusal', undefined]) {
+    const applies = [rule, step('applies', label)]
+    const ref = [rule, step('ref', label)]
+    assert.deepEqual(kinds(applies, ref), ['failure', 'repeat'])
+    assert.deepEqual(kinds(ref, applies), ['agreement', 'failure', 'repeat'])
+    assert.deepEqual(kinds(applies, structuredClone(applies)), [])
+  }
+  // The step itself is the same if the link starts at the other item or that is gone.
+  const example: Item = {
+    ...{ ...item, id: 'example', kind: 'example', title: 'E' },
+    links: [{ type: 'tests', to: 'step' }],
+  }
+  assert.deepEqual(kinds([step('')], [step(''), example]), ['agreement', 'failure', 'repeat'])
+  assert.deepEqual(kinds([step(''), example], [step('')]), ['failure', 'repeat'])
+  // Another kind of item with the same words is another item.
+  const asRule: Item = { ...step(''), kind: 'rule' }
+  assert.deepEqual(kinds([asRule], [step('')]), ['failure', 'repeat'])
+})
+
+// Small random graphs, the same in every run.
+function randomGraphs(seed: number) {
+  const random = () => {
+    seed = (seed + 0x6d2b79f5) | 0
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+  const pick = <T>(list: readonly T[]) => list[Math.floor(random() * list.length)]
+  const ids = ['i0', 'i1', 'i2', 'i3', 'i4']
+  const word = () => pick(['A', 'B', 'C\nD', 'pay / cash', 'x'])
+  const types = ['applies', 'tests', 'shows', 'ref', 'uses', 'next', 'contains', 'explains'] as const
+  const link = (): Item['links'][number] => ({
+    ...{ type: pick(types), to: pick(ids) },
+    ...(random() < 0.5 && { label: pick(['L', 'M']) }),
+  })
+  const conditions = (): Item['conditions'] => ({
+    facts: [
+      { id: 'f', name: word(), values: ['a', 'b'] },
+      { id: 'g', name: 'G', unit: pick(['h', 'x']) },
+    ],
+    ...(random() < 0.5 && { first: true as const }),
+    rows: ['r1', 'r2'].map((id) => {
+      const g = {
+        min: pick([null, 1]),
+        lower: random() < 0.5,
+        max: pick([null, 3]),
+        upper: random() < 0.5,
+      }
+      return {
+        id,
+        when: { ...(random() < 0.6 && { f: [pick(['a', 'b'])] }), ...(random() < 0.6 && { g }) },
+        result: word(),
+      }
+    }),
+  })
+  const item = (id: string): Item => {
+    const kind = pick(['rule', 'step', 'step', 'screen', 'example', 'process', 'object', 'goal'] as const)
+    return {
+      ...{ id, kind, title: pick(['T1', 'T2', 'T3']), text: word(), context: '', source: '' },
+      links: Array.from({ length: Math.floor(random() * 3) }, link),
+      ...(kind === 'rule' && random() < 0.6 && { conditions: conditions() }),
+    }
+  }
+  const edits: ((i: Item) => unknown)[] = [
+    (i) => (i.title = pick(['T1', 'T2', 'T3'])),
+    (i) => (i.text = word()),
+    (i) => (i.links = Array.from({ length: Math.floor(random() * 3) }, link)),
+    (i) => i.links.length && (pick(i.links).type = pick(types)),
+    (i) => i.links.length && (pick(i.links).to = pick(ids)),
+    (i) => i.links.length && (pick(i.links).label = pick(['L', 'M'])),
+    (i) => i.conditions && (i.conditions = conditions()),
+    (i) => i.conditions?.rows.forEach((r) => (r.id += '-new')),
+    (i) => i.conditions?.rows.reverse(),
+    (i) => i.conditions || (i.kind = pick(['step', 'screen', 'example', 'goal'] as const)),
+  ]
+  return () => {
+    const before = ids.map(item)
+    const after = structuredClone(before)
+    for (let n = Math.ceil(random() * 3); n; n--) pick(edits)(pick(after))
+    return { before, after }
+  }
+}
+
+test('a question that BAAG asked before is left out only if the model would read the same as before', () => {
+  const next = randomGraphs(7)
+  const key = (c: Probe) => [c.kind, c.item, c.other].join()
+  const read = (graph: Item[]) => {
+    const texts = new Map<string, string[]>()
+    for (const c of inspectionPlan([], graph).checks)
+      texts.set(key(c), [...(texts.get(key(c)) ?? []), c.a + '\0' + c.b])
+    return texts
+  }
+  const contents = (texts: Map<string, string[]>, c: Probe) =>
+    new Set(
+      (texts.get(key(c)) ?? []).map((text) =>
+        text
+          .split(/\0|\n\n/)
+          .sort()
+          .join('\0'),
+      ),
+    )
+  let left = 0
+  for (let n = 0; n < 4000; n++) {
+    const { before, after } = next()
+    const asked = new Set(inspectionPlan(before, after).checks.map(key))
+    // “review-2” asks exactly what version 27da15d of BAAG did.
+    const missing = inspectionPlan(before, after, { rubric: 'review-2' }).checks.filter(
+      (c) => !asked.has(key(c)),
+    )
+    if (!missing.length) continue
+    const then = read(before)
+    const now = read(after)
+    for (const c of missing) {
+      left++
+      const where = JSON.stringify({ missing: key(c), before, after })
+      if (c.kind === 'visual') assert.equal(c.a, c.b, where)
+      // The same pair can be linked twice, and the rules of a step can change places.
+      else assert.deepEqual(contents(now, c), contents(then, c), where)
+    }
+  }
+  assert.ok(left > 100, 'Too few questions were left out to show anything')
+})
+
+test('an example that BAAG no longer calculates is compared in words', () => {
+  const calculated: Item = {
+    ...{ id: 'x', kind: 'example', title: 'By card', text: 'T', context: '', source: '' },
+    links: [{ type: 'tests', to: 'fee' }],
+    facts: { rule: 'fee', values: { pay: 'card' }, expected: 'Refund' },
+  }
+  const { facts: _, ...words } = calculated
+  const rule = paid(['card', 'cash'])
+  const kinds = (after: Item) =>
+    inspectionPlan([...rule, calculated], [...rule, after]).checks.map((c) => c.kind)
+  assert.deepEqual(kinds(words), ['agreement'])
+  assert.deepEqual(kinds(calculated), [])
+})
+
+test('a contradiction from earlier questions stays until that very question is asked again', () => {
+  const plan = inspectionPlan([], studio())
+  const old = inspectionPlan([], studio(), { rubric: 'review-2' })
+  const name = (c: Probe) => [c.kind, c.item, c.other].join()
+  // The same question can have another place in the list of another version.
+  const at = plan.checks.findIndex((c) => c.kind === 'table')
+  const was = old.checks.findIndex((c) => name(c) === name(plan.checks[at]))
+  const round = (rubric: string, verdict: Verdict, index: number) => ({
+    ...{ rubric, model: 'm', provider: 'jev', author: 'A', time: 1 },
+    answers: (rubric === 'review-2' ? old : plan).checks.map((c, i) => ({
+      ...{ index: i, score: 1 },
+      verdict: i === index ? verdict : c.kind === 'visual' ? ('skip' as const) : ('consistent' as const),
+    })),
+  })
+  const status = (...rounds: ReturnType<typeof round>[]) => {
+    const { conflicts, remaining, next, lost, outdated, needsReview, clear } = inspectionStatus(plan, {
+      rounds,
+    })
+    return { conflicts, remaining, next, lost, outdated, needsReview, clear }
+  }
+  const ours = round(inspectionRubric, 'consistent', at)
+  const other = round('review-2', 'conflict', was)
+  // BAAG was an earlier version for a while. Its finding opens the question again.
+  const held = status(ours, other)
+  assert.deepEqual([held.remaining, held.next, held.lost, held.outdated], [1, [at], 1, 1])
+  assert.deepEqual([held.needsReview, held.clear], [true, false])
+  // A round about other questions changes nothing.
+  const elsewhere = { ...ours, answers: ours.answers.filter((a) => a.index !== at) }
+  assert.deepEqual([status(other, elsewhere).lost, status(other, elsewhere).needsReview], [1, true])
+  const again = { ...ours, answers: ours.answers.filter((a) => a.index === at) }
+  const settled = status(other, elsewhere, again)
+  assert.deepEqual(
+    [settled.lost, settled.outdated, settled.needsReview, settled.clear],
+    [0, 0, false, true],
+  )
+  // The same finding in two earlier rounds is one.
+  assert.equal(status(other, other, elsewhere).lost, 1)
+  // A contradiction in an example of a table belongs to the question about the table.
+  const first = inspectionPlan([], studio(), { rubric: 'review-1' })
+  const sample = first.checks.findIndex((c) => c.kind === 'sample' && c.item === plan.checks[at].item)
+  assert.ok(sample >= 0)
+  const oldest = {
+    ...{ ...other, rubric: 'review-1' },
+    answers: [{ index: sample, score: 1, verdict: 'conflict' as const }],
+  }
+  assert.deepEqual([status(oldest, elsewhere).lost, status(oldest, ours).lost], [1, 0])
+  // A version that this one does not know can only be read by a person.
+  assert.equal(status({ ...oldest, rubric: 'later' }, ours).needsReview, true)
+  // Also if no question is left at all, for example after a change of row IDs.
+  const after = studio()
+  for (const i of after) for (const row of i.table?.rows ?? []) row.id += '-new'
+  const nothing = inspectionPlan(studio(), after)
+  const found = { ...other, answers: [{ index: 0, score: 1, verdict: 'conflict' as const }] }
+  const left = inspectionStatus(nothing, { rounds: [found] })
+  assert.deepEqual([left.total, left.outdated, left.lost, left.needsReview], [0, 1, 1, true])
+  const clean = inspectionStatus(nothing, { rounds: [round('review-2', 'consistent', 0)] })
+  assert.deepEqual([clean.outdated, clean.lost, clean.needsReview], [0, 0, false])
+})
+
 test('a prototype is no question if a screen reads as it did', () => {
   const item = { context: '', source: '', text: 'T' }
   const button = (to: string): Item => ({
@@ -906,9 +1130,29 @@ test('a prototype is no question if a screen reads as it did', () => {
   assert.deepEqual(kinds('review-2'), ['agreement', 'visual'])
 })
 
+test('the recorded reply about tables misses one exact limit and nothing else for sure', () => {
+  const { cases, recorded } = JSON.parse(
+    readFileSync(new URL('./fixtures/review-3.json', import.meta.url), 'utf8'),
+  ) as { cases: (Omit<Probe, 'item'> & { expected: Verdict })[]; recorded: object }
+  const checks = cases.map((c, i) => ({ ...c, item: 'test' + i }))
+  const order = checks.map((_, i) => i)
+  const plan = { rubric: inspectionRubric, checks, order, screens: [], changed: checks.length }
+  const { answers } = decode(recorded, batch(plan, order, 'jev'))
+  const other = answers.filter((a) => a.verdict !== cases[a.index].expected)
+  assert.deepEqual(
+    other.map((a) => [a.index, a.verdict]),
+    [
+      [6, 'uncertain'],
+      [11, 'uncertain'],
+      // “18 and younger” against “< 18”. That is why limits now also have words.
+      [16, 'consistent'],
+    ],
+  )
+})
+
 test('every example about a table fits the question', () => {
   const { cases } = JSON.parse(
-    readFileSync(new URL('./fixtures/review-3.json', import.meta.url), 'utf8'),
+    readFileSync(new URL('./fixtures/review-4.json', import.meta.url), 'utf8'),
   ) as { cases: (Omit<Probe, 'item'> & { expected: Verdict; set: string })[] }
   const checks = cases.map((c, i) => ({ ...c, item: 'test' + i }))
   const order = checks.map((_, i) => i)
