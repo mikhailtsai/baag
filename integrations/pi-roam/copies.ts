@@ -199,14 +199,30 @@ export class Repository {
   async drop(name: string) {
     await this.says('update-ref', '-d', 'refs/baag/' + name)
   }
-  // Moves the branch that is open in the folder of the person to a commit that has all of
-  // it. That is their own folder, so their own settings and hooks apply. Git refuses if it
-  // would overwrite a file that they have changed.
+  // The branch that is open in the folder of the person, or nothing.
+  async branch() {
+    return (await this.says('symbolic-ref', '-q', 'HEAD')).replace(/^refs\/heads\//, '')
+  }
+  // Moves the open branch to a commit that has all of it. That is the person's own folder,
+  // so their settings and hooks apply. But Git may take none of their files: not one that
+  // they have changed, nor one that it ignores, which it would overwrite without a word.
   async forward(commit: string) {
-    if (!(await this.says('symbolic-ref', '-q', 'HEAD')))
-      throw Error('No branch is open in ' + this.folder + ', so there is nothing to merge into')
-    await this.exactly(['merge', '--ff-only', '-q', commit], { set: [] })
-    if ((await this.commit('HEAD')) !== commit) throw Error('Git did not take over ' + commit)
+    try {
+      await this.exactly(
+        ['merge', '--ff-only', '--no-overwrite-ignore', '--no-autostash', '--no-squash', '-q', commit],
+        { set: [] },
+      )
+    } catch (e) {
+      // Git changes the files first and moves the branch after that.
+      const wanted = await this.says('rev-parse', commit + '^{tree}')
+      const half = (await this.commit('HEAD')) !== commit && (await this.says('write-tree')) === wanted
+      if (!half) throw e
+      throw Error(
+        `${(e as Error).message}\nGit has put the new files into ${this.folder} and could not move the branch. Nothing of yours is lost. When the reason above is removed, merge again, and that completes it.`,
+      )
+    }
+    // A hook of the person may have added something.
+    if (!(await this.holds(commit, 'HEAD'))) throw Error('Git did not take over ' + commit)
   }
 
   // Why a copy would not have the files of this version as the product has them.

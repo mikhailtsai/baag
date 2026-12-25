@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { command } from '../integrations/pi-roam/bin.ts'
@@ -356,6 +356,69 @@ test('a folder with changes of the person is not overwritten', { skip }, async (
   git('checkout', '-q', 'main')
   await run('merge', '1')
   assert.equal(git('show', 'main:limit.txt'), '120')
+})
+
+test('a merge takes nothing that the person has beside Git', { skip }, async (t) => {
+  const { commit, folder, git, news, work } = await cycle(t)
+  commit('.gitignore', 'secret.env\ndata/\n')
+  const main = git('rev-parse', 'main')
+  // The work stops ignoring these names and has files with them.
+  work({ 'limit.txt': '120\n', '.gitignore': '', 'secret.env': 'theirs', data: 'theirs' })
+  await start('1')
+  assert.match(await news(), /accepted/)
+  writeFileSync(join(folder, 'secret.env'), 'mine')
+  await assert.rejects(run('merge', '1'), /secret\.env/)
+  assert.equal(readFileSync(join(folder, 'secret.env'), 'utf8'), 'mine')
+  rmSync(join(folder, 'secret.env'))
+  mkdirSync(join(folder, 'data'))
+  writeFileSync(join(folder, 'data/a'), 'mine')
+  await assert.rejects(run('merge', '1'), /data/)
+  assert.equal(readFileSync(join(folder, 'data/a'), 'utf8'), 'mine')
+  rmSync(join(folder, 'data'), { recursive: true })
+  // Git would put the change away and bring it back with marks of a conflict.
+  git('config', 'merge.autoStash', 'true')
+  writeFileSync(join(folder, 'limit.txt'), 'mine\n')
+  await assert.rejects(run('merge', '1'), /local changes/)
+  assert.equal(readFileSync(join(folder, 'limit.txt'), 'utf8'), 'mine\n')
+  assert.equal(git('stash', 'list'), '')
+  git('checkout', '-q', '--', '.')
+  // The files are there already when Git cannot move the branch.
+  const lock = join(folder, '.git/refs/heads/main.lock')
+  writeFileSync(lock, '')
+  await assert.rejects(run('merge', '1'), /main\.lock[^]*could not move the branch[^]*merge again/)
+  assert.equal(git('rev-parse', 'main'), main)
+  rmSync(lock)
+  assert.match(await run('merge', '1'), /Merged into the branch main/)
+  assert.equal(git('status', '--porcelain'), '')
+})
+
+test('only the branch of the product counts as the product', { skip }, async (t) => {
+  const { git, link, looks, news, poll, sent, set, until } = await cycle(t)
+  await start('1')
+  await until(() => link().run('task-1').state !== 'working')
+  // The person looks at the work. That does not make it the product.
+  git('checkout', '-q', 'baag/product/task-1')
+  const quiet = () => poll().catch((e: Error) => assert.match(e.message, /is open/))
+  await quiet()
+  await quiet()
+  assert.match(
+    sent.at(-1)!.text,
+    /The branch baag\/product\/task-1 is open[^]*nobody knows where the product is/,
+  )
+  assert.equal(looks(), 0)
+  await assert.rejects(start('2'), /task-1 is open/)
+  git('checkout', '-q', 'main')
+  assert.match(await news(), /accepted[^]*into the branch main/)
+
+  git('checkout', '-qb', 'other')
+  await assert.rejects(run('merge', '1'), /checked for the branch main, and other is open/)
+  assert.equal(git('rev-parse', 'other'), git('rev-parse', 'main'))
+  set({ branch: 'main' })
+  await assert.rejects(run('merge', '1'), /The branch other is open[^]*the product is in main/)
+  git('checkout', '-q', 'main')
+  await run('merge', '1')
+  assert.notEqual(git('rev-parse', 'other'), git('rev-parse', 'main'))
+  await poll()
 })
 
 test('harm counts only with steps, and an answer has to speak about it', () => {

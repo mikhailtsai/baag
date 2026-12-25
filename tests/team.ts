@@ -24,7 +24,8 @@ export async function team(t: TestContext) {
     delete process.env.BAAG_LINK
     delete process.env.BAAG_LINK_STATE
     f.close()
-    rmSync(dir, { recursive: true, force: true })
+    // An executor that a test does not wait for can still write its last file.
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   })
   const folder = join(dir, 'product')
   const git = (...args: string[]) =>

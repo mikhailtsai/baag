@@ -36,6 +36,8 @@ export type Settings = {
   baag: string
   // The repository of the product. Executors never work in it directly.
   folder: string
+  // The branch of the product. Left out, it is the one that is open in the folder.
+  branch?: string
   // Two connections for work. The second one belongs to the tester alone.
   keys: { work: string; check?: string }
   executors: Record<string, Executor>
@@ -579,6 +581,9 @@ export class Link {
       throw Error('Enough executors are working. Wait for one of them.')
     const executor = task.executor ?? this.s[role]!
     if (!this.s.executors[executor]) throw Error('No executor ' + executor + ' in the settings')
+    // Whoever goes on in the branch of this very task may have it open.
+    const mine = 'baag/' + this.s.name + '/' + id
+    if (role === 'developer' && !(await this.product.branch()).startsWith(mine)) await this.branch()
     const current: number = (await this.call('backlog', { limit: 1 })).release
     const release = task.release ?? current
     if (release !== current) throw new Refused(newer(release, current))
@@ -592,7 +597,7 @@ export class Link {
     await this.remember(id)
     if (role === 'tester') await this.quiet()
     const folder = join(this.dir, 'trees', id)
-    const branch = role === 'developer' ? 'baag/' + this.s.name + '/' + id : undefined
+    const branch = role === 'developer' ? mine : undefined
     let kept = role === 'developer' ? (before?.result?.commit ?? before?.kept) : undefined
     const saved = this.saved(before)
     let seen = before?.seen ?? []
@@ -1501,9 +1506,24 @@ export class Link {
         return [{ task: event!.task, ...before, state: over ? before.state : 'waiting' }]
       })
   }
+  // The branch that has the product. What is open in the folder can be something else, for
+  // example the work of a task, and that would then count as merged.
+  private async branch() {
+    const open = await this.product.branch()
+    const wanted = this.s.branch
+    const task = /^baag\/[\w-]+\/(task|check)-/.test(open)
+    if (wanted ? open === wanted : open && !task) return open
+    throw new Stuck(
+      `${open ? `The branch ${open} is` : 'No branch is'} open in ${this.s.folder}` +
+        (wanted ? `, and the product is in ${wanted}.` : ', so nobody knows where the product is.') +
+        ` Open ${wanted ?? 'the branch of the product'} there, and it goes on.`,
+      'branch',
+    )
+  }
   private async unmerged(run: { result?: Result }) {
     const work = run.result?.commit
     if (!work) return false
+    await this.branch()
     const now = await this.product.commit('HEAD')
     return !(await this.product.holds(work, now)) && !(await this.product.merged(work, now))
   }
@@ -1512,7 +1532,12 @@ export class Link {
     if (!this.s.tester || run.state !== 'done') return false
     // It was written down, and the computer went off after that.
     if (record<Check>(this.beforeFile(run.task))?.before?.run === run.started) return true
-    if (!(await this.unmerged(run))) return false
+    // Without the branch of the product nobody knows it, and the check says so.
+    const waits = await this.unmerged(run).catch((e: Error) => {
+      if (e instanceof Stuck) return !!run.result?.commit
+      throw e
+    })
+    if (!waits) return false
     this.queue(run)
     return true
   }
@@ -1563,9 +1588,10 @@ export class Link {
       return end('open', `it was stopped. Run check ${task} to have it checked.`)
     const { red, touched, changed } = run?.result ?? {}
     // An answer about a product that has moved on is about something else.
+    const branch = await this.branch()
     const now = await this.product.commit('HEAD')
     const release: number = (await this.call('backlog', { limit: 1 })).release
-    const moved = !!b.commit && (b.base !== now || b.release !== release)
+    const moved = !!b.commit && (b.branch !== branch || b.base !== now || b.release !== release)
     if (!moved) {
       if (red)
         return back(
@@ -1623,7 +1649,7 @@ export class Link {
           `the repository has ${modules}, which the link does not support, so nothing is checked. The person has to check it and decide about the merge.`,
         )
       await this.forget(id)
-      Object.assign(b, { base: now, commit: joined.commit, release })
+      Object.assign(b, { branch, base: now, commit: joined.commit, release })
       writeJson(file, check)
     }
     try {
@@ -1680,7 +1706,7 @@ export class Link {
         (run.test
           ? 'The tests passed, '
           : 'No `test` command is in the settings, so only the tester says how the tests went, ') +
-        `every item was found as it should be and no harm was found in the work together with the product at ${b.base}. Run merge ${number} now, because other checks wait for it.${small}`,
+        `every item was found as it should be and no harm was found in the work together with the product at ${b.base}. Run merge ${number} now, which puts it into the branch ${b.branch}, because other checks wait for it.${small}`,
       { answer: { task, started, left, later, found } },
     )
   }
@@ -1703,6 +1729,11 @@ export class Link {
       if (!check.over) throw Error(`The check of ${number} is not finished. You get a message.`)
       if (b.state !== 'accepted' && b.state !== 'merged')
         throw Error(`The last result of ${number} was not accepted, so it is not merged.`)
+      const open = await this.branch()
+      if (open !== b.branch)
+        throw Error(
+          `The work was checked for the branch ${b.branch}, and ${open} is open in ${this.s.folder}. Open ${b.branch} and run merge ${number} again, or run check ${number} to have it checked for ${open}.`,
+        )
       const now = await this.product.commit('HEAD')
       if (!(await this.product.holds(b.commit!, now))) {
         const { release } = await this.call('backlog', { limit: 1 })
@@ -1724,7 +1755,7 @@ export class Link {
         release: b.release,
         tasks: [{ number, title, items, state: 'done', version: b.commit }],
       }
-      return `Merged. The product is at ${b.commit}. Report it now, and the answer of the tester goes to Baag for this commit:\ncall report '${JSON.stringify({ intent: `done-${number}-${b.commit!.slice(0, 12)}`, report }).replaceAll("'", "'\\''")}'\nThen run clean ${number}.`
+      return `Merged into the branch ${b.branch}. The product is at ${b.commit}. Report it now, and the answer of the tester goes to Baag for this commit:\ncall report '${JSON.stringify({ intent: `done-${number}-${b.commit!.slice(0, 12)}`, report }).replaceAll("'", "'\\''")}'\nThen run clean ${number}.`
     })
   }
   // The answer that a tester gave before the merge, if it is about exactly this report.
@@ -1936,7 +1967,8 @@ type Before = {
   at?: number
   // How often the product has moved on meanwhile.
   moved: number
-  // The product, the work together with it, and the release that it is checked for.
+  // The branch and commit of the product, the work together with it, and the release that it is checked for.
+  branch?: string
   base?: string
   commit?: string
   release?: number

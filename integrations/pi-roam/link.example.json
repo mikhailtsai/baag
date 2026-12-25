@@ -4,6 +4,7 @@
       "name": "product",
       "baag": "http://localhost:7410",
       "folder": "/home/me/product",
+      "branch": "main",
       "keys": { "work": "token of the connection Roam", "check": "token of the connection Tester" },
       "executors": {
         "claude": {
