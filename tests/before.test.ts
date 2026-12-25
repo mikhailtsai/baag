@@ -384,13 +384,15 @@ test('a merge takes nothing that the person has beside Git', { skip }, async (t)
   assert.equal(git('stash', 'list'), '')
   git('checkout', '-q', '--', '.')
   // The files are there already when Git cannot move the branch.
+  writeFileSync(join(folder, 'mine.txt'), 'mine')
+  git('add', 'mine.txt')
   const lock = join(folder, '.git/refs/heads/main.lock')
   writeFileSync(lock, '')
   await assert.rejects(run('merge', '1'), /main\.lock[^]*could not move the branch[^]*merge again/)
   assert.equal(git('rev-parse', 'main'), main)
   rmSync(lock)
   assert.match(await run('merge', '1'), /Merged into the branch main/)
-  assert.equal(git('status', '--porcelain'), '')
+  assert.equal(git('status', '--porcelain'), 'A  mine.txt')
 })
 
 test('only the branch of the product counts as the product', { skip }, async (t) => {
@@ -486,6 +488,87 @@ test('a branch that is opened during a merge does not move', { skip }, async (t)
   git('checkout', '-q', 'main')
   await assert.rejects(product.forward(commit, 'main', main), /main did not get[^]*opened other/)
   assert.equal(git('rev-parse', 'main'), main)
+})
+
+test('a copy with files of its own does not hold up what has to be carried over', { skip }, async (t) => {
+  const { commit, git, news, until, link } = await cycle(t)
+  commit('.gitignore', 'dep\n')
+  await start('1')
+  await until(() => link().run('task-1').state !== 'working')
+  writeFileSync(join(link().run('task-1').folder, 'dep'), 'installed')
+  commit('limit.txt', '110\n')
+  assert.match(await news(), /contradicts/)
+  const place = (await run('start', '1')).match(/earlier copy, which is now (\S+)\. /)![1]
+  assert.equal(readFileSync(join(place, 'dep'), 'utf8'), 'installed')
+  assert.equal(link().run('task-1').copy.commit, git('rev-parse', 'main'))
+  assert.match(await news(), /accepted/)
+})
+
+test('a check does not take the answer away from a merge', { skip }, async (t) => {
+  const { git, link, looks, news, poll } = await cycle(t)
+  await start('1')
+  await news()
+  const both = await Promise.allSettled([run('merge', '1'), run('check', '1')])
+  assert.deepEqual(
+    both.map((b) => b.status),
+    ['fulfilled', 'rejected'],
+  )
+  await report((both[0] as PromiseFulfilledResult<string>).value)
+  await poll()
+  await poll()
+  assert.equal(looks(), 1)
+  assert.equal(link().run('task-1').result!.commit, git('rev-parse', 'main'))
+})
+
+test('nothing to check and nothing told yet are said plainly', { skip }, async (t) => {
+  const { answer, link, looking, news, program, executors, set, until } = await cycle(t)
+  Object.assign(executors, { slow: program('slow', `setTimeout(() => {}, 60000)`) })
+  set()
+  await start('2', { executor: 'slow' })
+  const { keeper, pid } = JSON.parse(readFileSync(link().path('task-2', 'executor.json'), 'utf8'))
+  process.kill(keeper, 'SIGKILL')
+  process.kill(pid, 'SIGKILL')
+  await until(() => link().run('task-2').state !== 'working')
+  await assert.rejects(run('check', '2'), /was interrupted and has no result[^]*Start it again/)
+  await news()
+
+  // As long as the check goes on, another version of the link would know that nobody was told.
+  answer({ wait: 1000 })
+  await start('1')
+  await looking()
+  assert.equal(link().state().told['task-1'], undefined)
+  assert.match(await news(), /accepted/)
+  await until(async () => {
+    await link().poll(async () => {})
+    return link().state().told['task-1']
+  })
+  assert.equal((await run('history', '1')).match(/ work /g)!.length, 1)
+})
+
+test('what is open in the folder starts nothing anew and costs no second check', { skip }, async (t) => {
+  const { answer, commit, git, link, looking, looks, news, set } = await cycle(t)
+  await start('1')
+  commit('limit.txt', '110\n')
+  assert.match(await news(), /contradicts/)
+  // Going on from the earlier work would only contradict the product again.
+  git('checkout', '-q', 'baag/product/task-1')
+  await assert.rejects(run('start', '1'), /task-1 is open/)
+  git('checkout', '-q', 'main')
+  await run('start', '1')
+  assert.equal(link().run('task-1').copy.commit, git('rev-parse', 'main'))
+  answer({ wait: 1000 })
+  await looking()
+  git('checkout', '-qb', 'other')
+  assert.match(await news(), /accepted[^]*into the branch main/)
+  assert.equal(looks(), 1)
+  await assert.rejects(run('merge', '1'), /checked for the branch main, and other is open/)
+
+  for (const branch of ['refs/heads/main', 5, '']) {
+    set({ branch })
+    await assert.rejects(run('status'), /has to be the name of a branch/)
+  }
+  set({ branch: 'nope' })
+  await assert.rejects(run('merge', '1'), /There is no branch nope/)
 })
 
 test('harm counts only with steps, and an answer has to speak about it', () => {

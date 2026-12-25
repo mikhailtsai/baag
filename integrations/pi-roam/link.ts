@@ -114,6 +114,8 @@ export type Run = {
   test?: Executor
   // How often the work had to be carried over to a product that contradicted it.
   carried?: number
+  // Where the copy of the attempt before is now, if something was only in it.
+  place?: string
 }
 type Saved = { commit: string; branch: string }
 export type Result = {
@@ -283,6 +285,8 @@ function wrong(p: Settings, file: string) {
       return 'A token in ' + file + ' has a character that no token has. Copy it again'
   for (const role of [p.developer, ...(p.tester ? [p.tester] : [])])
     if (!p.executors?.[role]?.command?.length) return 'No executor ' + role + ' in ' + file
+  if (p.branch !== undefined && (typeof p.branch !== 'string' || !p.branch || /^refs\//.test(p.branch)))
+    return '`branch` in ' + file + ' has to be the name of a branch, such as "main"'
   if (p.test && !p.test.command?.length) return '`test` in ' + file + ' has no command'
   if (p.test && !texts(p.test.command))
     return 'The command of `test` in ' + file + ' has to be a list of texts, also for numbers'
@@ -566,7 +570,6 @@ export class Link {
         throw Error(
           `The product has contradicted the work of ${number} ${carried} times. Do the tasks that change the same files one after another, or ask the person.`,
         )
-      if (existsSync(join(this.dir, 'trees', id))) await this.clean(id)
       task.fresh = true
     }
     const attempt = (before?.attempt ?? 0) + (returned?.conflict ? 0 : 1)
@@ -584,7 +587,9 @@ export class Link {
     // Whoever goes on in the branch of this very task may have it open.
     const mine = 'baag/' + this.s.name + '/' + id
     const own = [mine, ...this.saved(before).map((s) => s.branch)]
-    if (role === 'developer' && !own.includes(await this.product.branch())) await this.branch()
+    // But a new copy that begins from the product needs the product.
+    if (role === 'developer' && (task.fresh || !own.includes(await this.product.branch())))
+      await this.branch()
     const current: number = (await this.call('backlog', { limit: 1 })).release
     const release = task.release ?? current
     if (release !== current) throw new Refused(newer(release, current))
@@ -606,6 +611,11 @@ export class Link {
     let copy = before?.copy
     // A tester always gets exactly the version, without traces of an earlier try.
     if (!branch) this.product.remove(folder)
+    // Installed packages, for example, are in no commit. Work that has to be carried over
+    // needs a new copy, and nobody has to decide about the old one before that.
+    let place = ''
+    if (returned?.conflict && existsSync(folder))
+      await this.clean(id).catch(async () => (place = await this.away(id)))
     const fresh = !existsSync(folder)
     if (fresh) {
       const from = !branch
@@ -677,6 +687,7 @@ export class Link {
       base: task.base,
       test,
       ...(carried ? { carried } : {}),
+      ...(place ? { place } : {}),
     }
     if (role === 'developer')
       await this.call('report', {
@@ -973,19 +984,20 @@ export class Link {
   }
   // Moves the copy of a task to a place that the link never looks at again.
   aside(id: string) {
-    return this.between(id, async () => {
-      const folder = join(this.dir, 'trees', id)
-      if (!existsSync(folder)) throw Error('It has no copy')
-      await this.endLeft(id)
-      await this.remember(id)
-      // It could answer in place of another version, and nobody would look for it there.
-      const using = await leftovers(folder)
-      if (using.length) throw Error(`${named(using)} still uses ${folder}. End it first.`)
-      const place = join(this.dir, 'aside', id + '-' + new Date().toISOString().replace(/\D/g, ''))
-      mkdirSync(dirname(place), { recursive: true, mode: 0o700 })
-      renameSync(folder, place)
-      return place
-    })
+    return this.between(id, () => this.away(id))
+  }
+  private async away(id: string) {
+    const folder = join(this.dir, 'trees', id)
+    if (!existsSync(folder)) throw Error('It has no copy')
+    await this.endLeft(id)
+    await this.remember(id)
+    // It could answer in place of another version, and nobody would look for it there.
+    const using = await leftovers(folder)
+    if (using.length) throw Error(`${named(using)} still uses ${folder}. End it first.`)
+    const place = join(this.dir, 'aside', id + '-' + new Date().toISOString().replace(/\D/g, ''))
+    mkdirSync(dirname(place), { recursive: true, mode: 0o700 })
+    renameSync(folder, place)
+    return place
   }
   // Removes the copy of a finished task, if the repository of the product has
   // everything that is in it. It saves nothing itself.
@@ -1208,10 +1220,16 @@ export class Link {
     }
     for (const run of this.runs())
       if (run.role === 'developer' && run.state !== 'working' && state.told[run.id] !== run.started) {
-        const { ended = run.started } = run.result ?? {}
-        this.write(run.task, 'work', String(run.started), run.state, ended - run.started)
-        // The team lead hears of good work together with the result of its check.
-        if (!(await this.submit(run).catch(() => false))) state.waiting.push(this.outcome(run))
+        // The team lead hears of good work together with the result of its check. Until then
+        // it counts as not told, so an earlier version of the link would still say it.
+        const check = record<Check>(this.beforeFile(run.task))
+        const known = check?.before?.run === run.started
+        if (!known) {
+          const { ended = run.started } = run.result ?? {}
+          this.write(run.task, 'work', String(run.started), run.state, ended - run.started)
+          if (await this.submit(run).catch(() => false)) continue
+          state.waiting.push(this.outcome(run))
+        } else if (!check.over) continue
         state.told[run.id] = run.started
       }
     this.damagedRuns(state)
@@ -1387,13 +1405,20 @@ export class Link {
     if (!this.s.tester) throw Error('There is no tester in ' + settingsFile())
     const work = this.find(runId('developer', number))
     if (work?.state === 'working') throw Error(number + ' is being worked on')
-    if (work && (await this.unmerged(work))) {
+    // A merge at the same moment needs the answer that this would replace.
+    const queued = await this.between(runId('developer', number), async () => {
+      if (!work || !(await this.unmerged(work))) return false
       const last = record<Check>(this.beforeFile(number))
       if (last && !last.over) throw Error('The check of ' + number + ' is under way')
       this.queue(work, notes)
-      return
-    }
+      return true
+    })
+    if (queued) return
     const e = (await this.reported()).get(number)
+    if (!e && work && !work.result?.commit)
+      throw Error(
+        `${number} was ${work.state} and has no result that could be checked. Its files are in ${work.folder}. Start it again, and it goes on there.`,
+      )
     if (!e) throw Error('Baag knows no news that ' + number + ' is done. Report it done first.')
     const id = runId('tester', String(e.num))
     if (this.find(id)?.state === 'working') throw Error('The check of ' + number + ' is under way')
@@ -1514,6 +1539,11 @@ export class Link {
     const wanted = this.s.branch
     const task = /^baag\/[\w-]+\/(task|check)-/.test(open)
     if (wanted ? open === wanted : open && !task) return open
+    if (wanted && !(await this.product.tip(wanted)))
+      throw new Stuck(
+        `There is no branch ${wanted} in ${this.s.folder}. The person has to correct \`branch\` in ${settingsFile()}.`,
+        'branch',
+      )
     throw new Stuck(
       `${open ? `The branch ${open} is` : 'No branch is'} open in ${this.s.folder}` +
         (wanted ? `, and the product is in ${wanted}.` : ', so nobody knows where the product is.') +
@@ -1531,8 +1561,6 @@ export class Link {
   // Has the work of a developer checked before anybody merges it. Says whether it will be.
   private async submit(run: ReturnType<Link['run']>) {
     if (!this.s.tester || run.state !== 'done') return false
-    // It was written down, and the computer went off after that.
-    if (record<Check>(this.beforeFile(run.task))?.before?.run === run.started) return true
     // Without the branch of the product nobody knows it, and the check says so.
     const waits = await this.unmerged(run).catch((e: Error) => {
       if (e instanceof Stuck) return !!run.result?.commit
@@ -1592,7 +1620,7 @@ export class Link {
     const branch = await this.branch()
     const now = await this.product.commit('HEAD')
     const release: number = (await this.call('backlog', { limit: 1 })).release
-    const moved = !!b.commit && (b.branch !== branch || b.base !== now || b.release !== release)
+    const moved = !!b.commit && (b.base !== now || b.release !== release)
     if (!moved) {
       if (red)
         return back(
@@ -1731,7 +1759,8 @@ export class Link {
       if (b.state !== 'accepted' && b.state !== 'merged')
         throw Error(`The last result of ${number} was not accepted, so it is not merged.`)
       const open = await this.branch()
-      if (open !== b.branch)
+      // A check that began with an earlier version of the link did not write it down.
+      if (open !== (b.branch ??= open))
         throw Error(
           `The work was checked for the branch ${b.branch}, and ${open} is open in ${this.s.folder}. Open ${b.branch} and run merge ${number} again, or run check ${number} to have it checked for ${open}.`,
         )
