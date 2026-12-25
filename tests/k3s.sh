@@ -92,7 +92,9 @@ for path in api/events/ API/events api/Events api/events/x MCP Mcp mcp/x; do
 done
 # The limit in the manifest: a burst of 100, then 20 a second, for each path.
 burst() {
-  web -Z --parallel-max 50 -w '%{http_code}\n' "${json[@]}" -d '{}' "https://$host/$1?n=[1-$2]" | sort | uniq -c
+  local call=()
+  [ "$1" != mcp ] || call=("${json[@]}" -d '{}')
+  web -Z --parallel-max 50 -w '%{http_code}\n' "${call[@]}" "https://$host/$1?n=[1-$2]" | sort | uniq -c
 }
 passed() { awk -v code="$1" '$2 == code { n = $1 } END { print n + 0 }' <<< "$2"; }
 for try in 'api/events 401' 'mcp 401'; do
