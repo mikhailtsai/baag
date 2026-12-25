@@ -1409,8 +1409,8 @@ export default {
     'Команда сможет ответить здесь или через MCP. Вопрос не блокирует выпуск.',
   'Creates a branch from this release. The release stays unchanged. Your answer on the branch is required before approval.':
     'Появится новая ветка от релиза. Релиз останется прежним. Для выпуска потребуется ваш ответ в ветке.',
-  'Adds a blocking question to the draft. Candidates that contain this item as it is here will be out of date. Others stay ready.':
-    'В черновике появится вопрос, блокирующий выпуск. Кандидаты, в которых этот элемент такой же, устареют. Остальные можно утвердить.',
+  'Adds a blocking question to the draft. Candidates with this item will be out of date, unless this draft changed it after they were built. Others stay ready.':
+    'В черновике появится вопрос, блокирующий выпуск. Кандидаты с этим элементом устареют, если после их сборки его не меняли в этом черновике. Остальные можно утвердить.',
   'Returns this candidate for changes. A new candidate will be needed.':
     'Кандидат вернётся на доработку. Для выпуска понадобится новый.',
   'Create branch and request change': 'Создать ветку с замечанием',

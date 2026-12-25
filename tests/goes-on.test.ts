@@ -423,3 +423,252 @@ test('random work of three branches never releases an open question and keeps ex
     JSON.stringify(seen),
   )
 })
+
+// Three items with links, and three targets for them.
+type Links = [to: string, label?: string][]
+const linked = (id: string, links: Links): Item => ({
+  ...term(id),
+  links: links.map(([to, label]) => ({ type: 'ref', to, ...(label ? { label } : {}) })),
+})
+function linkedPair(links: Links) {
+  const t = start()
+  const targets = ['t1', 't2', 't3', 't4'].map(term)
+  t.send({ op: 'save', branch: ref(t.b), items: [...targets, linked('x', links)], note: 'Add' })
+  t.build()
+  t.release()
+  for (const name of ['A', 'B']) t.send({ op: 'branch', base: 1, name })
+  const [, a, b] = t.p.branches
+  t.edit('goal', { title: 'From A' }, a)
+  t.edit('client', { title: 'From B' }, b)
+  const set = (x: Branch, links: Links) =>
+    t.send({ op: 'save', branch: ref(x), items: [linked('x', links)], note: 'Edit' })
+  const shown = (g: Graph) =>
+    g.find((n) => n.id === 'x')!.links.map((l) => [l.to, l.label ?? ''].join(' ').trim())
+  const open = () =>
+    head(b)
+      .questions.filter((q) => !q.answer)
+      .map((q) => q.item)
+  return { ...t, a, b, set, links: shown, open }
+}
+test('links that the candidate already has are no later edit', () => {
+  const { a, b, set, send, build, release, links } = linkedPair([['t1']])
+  set(a, [['t1'], ['t2'], ['t3']])
+  const c = build([a, b])
+  set(b, [['t1'], ['t3']])
+  assert.deepEqual(links(c.graph), ['t1', 't2', 't3'])
+  send({ op: 'question', branch: ref(b), item: 'x', body: 'Sure?' })
+  assert.equal(c.stale, true)
+  assert.throws(() => release(c), /not ready/)
+})
+test('one link that both branches changed is a question to the owner', () => {
+  for (const [later, expected] of [
+    [[], []],
+    [[['t1', 'mine']], ['t1 mine']],
+  ] as [Links, string[]][]) {
+    const { p, a, b, set, build, release, links, open } = linkedPair([['t1', 'x']])
+    set(a, [['t1', 'new']])
+    const c = build([a, b])
+    set(b, later)
+    assert.deepEqual(laterWork(p, c)[0].changed, ['x'])
+    release()
+    assert.deepEqual([b.state, links(head(b).graph), open()], ['open', expected, ['x']])
+  }
+})
+test('the order of links goes on from the side that changed it', () => {
+  const at = (first: Links, second: Links) => {
+    const { a, b, set, build, release, links, open } = linkedPair([['t1'], ['t2'], ['t3']])
+    set(a, first)
+    build([a, b])
+    set(b, second)
+    release()
+    return [links(head(b).graph).join(), open().length]
+  }
+  assert.deepEqual(at([['t1'], ['t2'], ['t3'], ['t4']], [['t3'], ['t1'], ['t2']]), ['t3,t4,t1,t2', 0])
+  assert.deepEqual(at([['t3'], ['t2'], ['t1']], [['t1'], ['t4'], ['t2'], ['t3']]), ['t3,t2,t1,t4', 0])
+  assert.deepEqual(at([['t3'], ['t2'], ['t1']], [['t2'], ['t1'], ['t3']]), ['t2,t1,t3', 1])
+})
+test('an answer does not outlive a change of its item by another branch', () => {
+  const { p, a, b, send, edit, build, release, open } = pair()
+  send({ op: 'question', branch: ref(b), item: 'goal', body: 'Sure?' })
+  send({ op: 'answer', branch: ref(b), question: open(b)[0].id, answer: 'Yes' })
+  edit('goal', { title: 'From A' }, a)
+  edit('client', { title: 'From B' }, b)
+  build([a, b])
+  edit('refund', { title: 'Later' }, b)
+  release()
+  assert.equal(p.releases.length, 2)
+  assert.deepEqual(
+    open(b).map((q) => q.item),
+    ['goal'],
+  )
+})
+test('the report names an item that the draft removed and the release changed', () => {
+  const { p, a, b, send, edit, build } = pair()
+  edit('client', { title: 'From A' }, a)
+  edit('goal', { title: 'From B' }, b)
+  const c = build([a, b])
+  send({ op: 'save', branch: ref(b), items: [], remove: ['client'], note: 'Remove' })
+  assert.deepEqual(laterWork(p, c)[0].changed, ['client'])
+})
+
+// Everything that an author can change about the three items, one by one.
+const loose = ['x', 'y', 'z']
+function atoms(g: Graph) {
+  const found = new Map<string, string>()
+  for (const id of loose) {
+    const n = g.find((x) => x.id === id)
+    if (!n) continue
+    found.set(id + ' exists', '')
+    found.set(id + ' title', n.title)
+    for (const l of n.links) found.set(id + ' link ' + l.to, l.label ?? '')
+  }
+  return found
+}
+const order = (g: Graph, id: string, only?: string[]) =>
+  (g.find((n) => n.id === id)?.links ?? []).map((l) => l.to).filter((to) => !only || only.includes(to))
+test('random links, removals, questions and answers: no edit goes away without a question', () => {
+  const seen = { released: 0, wentOn: 0, asked: 0, held: 0, moved: 0, reopened: 0, kept: 0 }
+  for (let seed = 1; seed <= 2400; seed++) {
+    const pick = random(seed * 7919)
+    const at = 'seed ' + seed
+    const p = initialize('Test', studio(), owner)
+    const send = (x: object) => apply(p, action.parse(x), owner)
+    const targets = ['t1', 't2', 't3', 't4']
+    const items = loose.map((id) => linked(id, [['t1', 'One'], ['t2'], ['t3']]))
+    send({ op: 'save', branch: ref(p.branches[0]), items: [...targets.map(term), ...items], note: 'Add' })
+    send({ op: 'build', name: 'V', base: 0, branches: [ref(p.branches[0])] })
+    publish(p, p.candidates[0], owner, uid(), Date.now())
+    for (const name of ['A', 'B']) send({ op: 'branch', base: 1, name })
+    const branches = p.branches.slice(1)
+    const act = (b: Branch) => {
+      const id = loose[pick(2) ? 0 : pick(3)]
+      const n = head(b).graph.find((x) => x.id === id)
+      const save = (items: Item[], remove: string[] = []) =>
+        send({ op: 'save', branch: ref(b), items, remove, note: 'Edit' })
+      const what = pick(9)
+      const to = targets[pick(4)]
+      if (!n) save([linked(id, [['t1']])])
+      else if (what === 0) save([], [id])
+      else if (what === 1) save([{ ...n, title: ['Term ' + id, 'One', 'Two'][pick(3)] }])
+      else if (what < 4) save([{ ...n, links: n.links.filter((l) => l.to !== to) }])
+      else if (what < 7) {
+        const label = ['', 'One', 'Two'][pick(3)]
+        const link = { type: 'ref' as const, to, ...(label ? { label } : {}) }
+        const found = n.links.findIndex((l) => l.to === to)
+        const links = [...n.links]
+        if (found < 0) links.splice(pick(links.length + 1), 0, link)
+        else links[found] = link
+        save([{ ...n, links }])
+      } else if (what === 7) save([{ ...n, links: n.links.toSorted(() => pick(3) - 1) }])
+      else send({ op: 'question', branch: ref(b), item: id, body: 'Sure?' })
+    }
+    for (const b of branches) {
+      send({
+        op: 'patch',
+        branch: ref(b),
+        item: b.name === 'A' ? 'goal' : 'client',
+        fields: { title: b.name },
+        note: 'E',
+      })
+      for (let i = pick(4); i > 0; i--) act(b)
+      for (const q of head(b).questions.filter((q) => !q.answer))
+        send({ op: 'answer', branch: ref(b), question: q.id, answer: 'Yes' })
+    }
+    try {
+      send({ op: 'build', name: 'V', base: 1, branches: branches.map(ref) })
+    } catch {
+      continue
+    }
+    const c = p.candidates.at(-1)!
+    for (let i = pick(6); i > 0; i--) act(branches[pick(2)])
+    const before = branches.map((b, i) => ({ b, pinned: b.versions[c.refs[i].rev - 1], prev: head(b) }))
+    const content = atoms(c.graph)
+    const named = new Map(laterWork(p, c).map((w) => [w.branch, w.changed]))
+    // The common links of the draft, its start and the candidate, in the order of each.
+    const orders = (x: (typeof before)[number], id: string) => {
+      const graphs = [x.pinned.graph, x.prev.graph, c.graph]
+      const common = targets.filter((to) => graphs.every((g) => order(g, id).includes(to)))
+      return [...graphs.map((g) => order(g, id, common).join()), common] as [
+        string,
+        string,
+        string,
+        string[],
+      ]
+    }
+    // Whether the branch has anything about the item that the candidate lacks.
+    const adds = (x: (typeof before)[number], id: string) => {
+      const [was, now] = [atoms(x.pinned.graph), atoms(x.prev.graph)]
+      const keys = new Set([...was.keys(), ...now.keys()].filter((k) => k.startsWith(id + ' ')))
+      const [first, own, other] = orders(x, id)
+      return (
+        [...keys].some((k) => now.get(k) !== was.get(k) && now.get(k) !== content.get(k)) ||
+        (own !== first && own !== other)
+      )
+    }
+    const doubt = before.some((x) =>
+      x.prev.questions.some(
+        (q) =>
+          !q.answer &&
+          !x.pinned.questions.some((k) => k.id === q.id && k.answer) &&
+          c.graph.some((n) => n.id === q.item) &&
+          !adds(x, q.item),
+      ),
+    )
+    try {
+      publish(p, c, owner, uid(), Date.now())
+    } catch {
+      seen.held++
+      continue
+    }
+    assert.ok(!doubt, at + ': released with an open question')
+    seen.released++
+    for (const x of before) {
+      const { b, pinned, prev } = x
+      const next = b.state === 'released' ? { graph: c.graph, questions: [] } : head(b)
+      const fresh = next.questions.filter((q) => !prev.questions.some((k) => k.id === q.id))
+      const [was, now, after] = [pinned.graph, prev.graph, next.graph].map(atoms)
+      if (b.state === 'open') seen.wentOn++
+      for (const id of loose) {
+        const disputed = fresh.some((q) => q.item === id)
+        if (disputed) {
+          seen.asked++
+          // Only if both sides really changed the item.
+          const item = (g: Graph) => g.find((n) => n.id === id)
+          assert.notDeepEqual(item(pinned.graph), item(c.graph), at)
+          assert.notDeepEqual(item(pinned.graph), item(prev.graph), at)
+        }
+        const keys = [was, now, after, content].flatMap((m) => [...m.keys()])
+        for (const k of new Set(keys.filter((k) => k.startsWith(id + ' ')))) {
+          const own = now.get(k) !== was.get(k)
+          if (after.get(k) !== (own ? now : content).get(k))
+            assert.ok(disputed, at + ' ' + b.name + ': ' + k + ' went away')
+          // Both sides changed it differently, so the owner has to hear about it.
+          const clash = own && content.get(k) !== was.get(k) && content.get(k) !== now.get(k)
+          if (clash) assert.ok(disputed, at + ' ' + b.name + ': ' + k + ' is not asked')
+        }
+        const [first, own, other, common] = orders(x, id)
+        const result = order(next.graph, id, common).join()
+        if (own !== first) seen.moved++
+        if (result !== (own !== first ? own : other)) assert.ok(disputed, at + ': order of ' + id)
+        if (own !== first && other !== first && own !== other) assert.ok(disputed, at + ': two orders')
+        const mine = next.graph.find((n) => n.id === id)
+        const differs = JSON.stringify(mine) !== JSON.stringify(c.graph.find((n) => n.id === id))
+        if (c.graph.some((n) => n.id === id) && (differs || disputed))
+          assert.ok(named.get(b.id)?.includes(id), at + ': the report does not name ' + id)
+      }
+      for (const q of prev.questions) {
+        const item = (g: Graph) => JSON.stringify(g.find((n) => n.id === q.item))
+        const same = item(prev.graph) === item(next.graph)
+        if (b.state === 'released') assert.ok(q.answer, at + ': a question went away')
+        else if (q.answer) {
+          assert.equal(!!next.questions.find((k) => k.id === q.id)!.answer, same, at)
+          seen[same ? 'kept' : 'reopened']++
+        }
+      }
+    }
+  }
+  assert.ok(
+    Object.values(seen).every((n) => n > 20),
+    JSON.stringify(seen),
+  )
+})

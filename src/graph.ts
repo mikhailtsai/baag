@@ -289,8 +289,9 @@ export function reapply(
       let value: unknown = to[k]
       if (!equal(old[k], current[k])) {
         // Links are a list of separate facts, so both sides can add and remove.
-        if (k === 'links') value = joinLinks(old.links, to.links, current.links)
-        else fields.push(k)
+        const joined = k === 'links' ? joinLinks(old.links, to.links, current.links) : undefined
+        if (joined) value = joined.links
+        if (!joined || joined.conflict) fields.push(k)
       }
       if (value === undefined) delete item[k]
       else Object.assign(item, { [k]: value })
@@ -300,13 +301,52 @@ export function reapply(
   }
   return graphSchema.parse([...next.values()])
 }
+// The type and the target identify a link, as they do for an edit and a check.
 function joinLinks(old: Edge[], edited: Edge[], current: Edge[]) {
-  const key = (l: Edge) => JSON.stringify([l.type, l.to, l.label ?? ''])
-  const [before, mine, theirs] = [old, edited, current].map((links) => new Set(links.map(key)))
-  return [
-    ...edited.filter((l) => theirs.has(key(l)) || !before.has(key(l))),
-    ...current.filter((l) => !mine.has(key(l)) && !before.has(key(l))),
-  ]
+  const byKey = (links: Edge[]) => {
+    const groups = new Map<string, Edge[]>()
+    for (const l of links) {
+      const key = l.type + ' ' + l.to
+      const same = groups.get(key)
+      if (same) same.push(l)
+      else groups.set(key, [l])
+    }
+    return groups
+  }
+  const [before, mine, theirs] = [old, edited, current].map(byKey)
+  let conflict = false
+  const choose = (key: string) => {
+    const [was, own, other] = [before.get(key), mine.get(key), theirs.get(key)]
+    if (equal(was, own) || equal(own, other)) return other
+    if (!equal(was, other)) conflict = true
+    return own
+  }
+  // Both sides can also move links. The place of a new link follows from the
+  // link before it.
+  const order = (links: Map<string, Edge[]>) =>
+    [...links.keys()].filter((k) => before.has(k) && mine.has(k) && theirs.has(k))
+  const [first, own, other] = [before, mine, theirs].map(order)
+  const moved = !equal(first, own) && !equal(own, other)
+  if (moved && !equal(first, other)) conflict = true
+  const keys = moved ? weave(mine, theirs) : weave(theirs, mine)
+  return { links: keys.flatMap((key) => choose(key) ?? []), conflict }
+}
+// The keys of the first list in their order, and those that only the second has
+// after the same neighbor as there.
+function weave(main: Map<string, unknown>, extra: Map<string, unknown>) {
+  const after = new Map<string | undefined, string[]>()
+  let neighbor: string | undefined
+  for (const key of extra.keys())
+    if (main.has(key)) neighbor = key
+    else {
+      const list = after.get(neighbor)
+      if (list) list.push(key)
+      else after.set(neighbor, [key])
+    }
+  const alone = after.get(undefined) ?? []
+  const rest = [...main.keys()].flatMap((key) => [key, ...(after.get(key) ?? [])])
+  // Without any common link there is no place to keep, so new links come last.
+  return neighbor === undefined ? [...rest, ...alone] : [...alone, ...rest]
 }
 // Items by a key, so that a check never searches the whole graph for each item.
 export function groupItems(g: Graph, keys: (n: Item) => Iterable<string | undefined>) {

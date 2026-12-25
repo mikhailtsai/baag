@@ -395,24 +395,31 @@ function remains(p: Project, c: Candidate, r: Reference, author: string) {
     conflicts.push({ id: uid(), item, author, body: conflictText(p, what, fields.join(', ')) }),
   )
   const changes = diff(c.graph, graph)
-  const changed = new Set(changes.map((x) => x.id))
   const touched = new Set(diff(prev.graph, graph).map((x) => x.id))
-  const released = new Set(included.questions.flatMap((q) => (q.answer ? [q.id] : [])))
+  // The draft goes on for its edits, for a question that nobody answered yet and
+  // where both changed the same.
+  const stays = changes.length > 0 || conflicts.length > 0 || prev.questions.some((q) => !q.answer)
   const questions = prev.questions.map((q): Question => {
-    // An answer holds while its item stays the same, or stays as it was released with it.
-    if (!q.answer || !touched.has(q.item) || (released.has(q.id) && !changed.has(q.item))) return q
+    // An answer holds as long as its item stays the same.
+    if (!q.answer || !touched.has(q.item)) return q
     const { answer, answeredBy, ...rest } = q
     return rest
   })
   questions.push(...conflicts)
-  return { graph, questions, changes, stays: changes.length > 0 || questions.some((q) => !q.answer) }
+  // Items of the candidate that the draft changes, removes or disputes.
+  const disputed = new Set([
+    ...changes.flatMap((x) => (x.from ? [x.id] : [])),
+    ...conflicts.map((q) => q.item),
+  ])
+  const changed = c.graph.flatMap((n) => (disputed.has(n.id) ? [n.id] : []))
+  return { graph, questions, changed, added: changes.filter((x) => !x.from).length, stays }
 }
 // The candidate stays as it is, and the owner sees what goes on without it.
 export function laterWork(p: Project, c: Candidate) {
   return c.refs.flatMap((r) => {
     const b = find(p.branches, r.id)
     if (b.versions.length === r.rev) return []
-    const { changes, stays } = remains(p, c, r, '')
+    const { changed, added, stays } = remains(p, c, r, '')
     if (!stays) return []
     return [
       {
@@ -420,9 +427,8 @@ export function laterWork(p: Project, c: Candidate) {
         name: b.name,
         included: r.rev,
         latest: b.versions.length,
-        // Items of the candidate that the draft changes or removes.
-        changed: changes.flatMap((x) => (x.from ? [x.id] : [])),
-        added: changes.filter((x) => !x.from).length,
+        changed,
+        added,
       },
     ]
   })

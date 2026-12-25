@@ -37,17 +37,20 @@ import { requirements } from './requirements.ts'
 import { buildable, maxChecks, maxProjectBytes } from './limits.ts'
 import { id, ensure, kinds, validate, type Graph } from './graph.ts'
 
-// Candidates that wait for the owner and do not contain the edit just made.
+// Candidates that wait for the owner and lack edits of this branch.
 function waiting(p: Project, branch: { id: string; rev: number }) {
   const candidates = p.candidates.flatMap((c) => {
     const r = fresh(c) && c.refs.find((r) => r.id === branch.id && r.rev <= branch.rev)
-    return r ? [{ candidate: c.id, number: c.num, contains: r.rev }] : []
+    // Another branch can have brought the same edit into the candidate.
+    return r && laterWork(p, c).some((b) => b.branch === branch.id && b.changed.length + b.added > 0)
+      ? [{ candidate: c.id, number: c.num, contains: r.rev }]
+      : []
   })
   return candidates.length
     ? {
         waiting: candidates,
         guidance:
-          'These candidates still wait for the owner and do not contain this edit. It stays in the branch and goes on after the release. If the owner must not approve without it, build a new candidate.',
+          'These candidates still wait for the owner and do not contain all edits of this branch. The others stay in the branch and go on after the release. If the owner must not approve without them, build a new candidate.',
       }
     : {}
 }
