@@ -1921,7 +1921,7 @@ export class Link {
       const { release } = await this.call('backlog', { limit: 1 })
       const moved = now !== b.commit
       const known = (await this.reported()).get(number)
-      if (known && (await this.settled(check.event, [b.commit!, now], release)))
+      if (known && (await this.settled(check.event, known.version, b.commit!, now, release)))
         return `The work is in the branch ${b.branch} already, as ${b.commit}. It was reported done, so nothing is left to report. Run clean ${number}.`
       if (!moved && release === b.release) return merged(known)
       const since = [
@@ -1934,23 +1934,38 @@ export class Link {
       return `${already} The answer of the tester was not about that. Report what the product is now, and it is checked there:${report(now, release, known)}`
     })
   }
-  // Whether the last report about a task says that it is done in one of these versions, and
-  // still counts. One for an earlier release does only for what was confirmed since.
-  private async settled({ task, items }: Done, versions: string[], release: number) {
-    let known = false
+  // Whether nothing has to be said about this task any more. Something that is confirmed, or
+  // has left the release and the product, stays so while the product moves on. But the work
+  // must have been in the version that was reported, and not only the work of an earlier start.
+  private async settled(
+    { task, items }: Done,
+    reported: string,
+    work: string,
+    now: string,
+    release: number,
+  ) {
+    const had = async (version: string) =>
+      /^[0-9a-f]{7,64}$/i.test(version) && (await this.product.holds(work, version))
     for (const item of items) {
       const about = await this.call('backlog', { item }).catch((e: Error) => {
-        // Nothing has to be done for it any more.
-        if (e instanceof Refused) return
+        // Any other error says nothing about the item.
+        if (e instanceof Refused && e.message.startsWith('Nothing to do for this item')) return
         throw e
       })
-      if (!about) continue
+      if (!about) {
+        if (!(await had(reported))) return false
+        continue
+      }
       const last = [about.tasks.latest ?? about.tasks].flat().find((t) => t.number === task)
-      if (last?.state !== 'done' || !versions.includes(last.version)) return false
-      if (last.release !== release && about.state !== 'confirmed') return false
-      known = true
+      if (last?.state !== 'done') return false
+      if (
+        about.state === 'confirmed'
+          ? !(await had(last.version))
+          : last.release !== release || ![work, now].includes(last.version)
+      )
+        return false
     }
-    return known
+    return true
   }
   // The answer that a tester gave before the merge, if it is about exactly this report.
   private ready(e: Done): Answer | undefined {

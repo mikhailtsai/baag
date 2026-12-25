@@ -6,8 +6,9 @@ import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { command, home } from '../integrations/pi-roam/bin.ts'
 import { Repository } from '../integrations/pi-roam/copies.ts'
-import { answerOf, Link, modelOf, outline, verdict } from '../integrations/pi-roam/link.ts'
+import { answerOf, Link, modelOf, outline, Refused, verdict } from '../integrations/pi-roam/link.ts'
 import { uid } from '../src/graph.ts'
+import { backlog } from '../src/progress.ts'
 import { apply, head, publish, ref } from '../src/workflow.ts'
 import { owner, skip, start, team } from './team.ts'
 
@@ -597,6 +598,112 @@ test('a merge says that a report is needed until one counts', { skip }, async (t
   // What was confirmed and did not change needs no report for the next one.
   release()
   assert.match(await run('merge', '1'), /nothing is left to report/)
+})
+
+test('a finished removal is not checked again', { skip }, async (t) => {
+  const { answer, commit, f, id, looks, news, poll, release, until, work } = await cycle(t)
+  // A rule that is in one release only.
+  const publishWith = (items: any[], remove: string[]) => {
+    const p = f.store.read(id)
+    const base = p.releases.length
+    apply(p, { op: 'branch', name: 'Rule ' + base, base }, owner)
+    const b = p.branches.at(-1)!
+    apply(p, { op: 'save', branch: ref(b), items, remove, note: 'The rule' }, owner)
+    apply(p, { op: 'build', name: 'V', base, branches: [ref(b)] }, owner)
+    publish(p, p.candidates.at(-1)!, owner, uid(), Date.now())
+    f.store.save(p)
+  }
+  const { context } = head(f.store.read(id).branches.at(-1)!).graph.find((n) => n.id === 'refund')!
+  const about = { context, source: '' }
+  publishWith(
+    [
+      {
+        id: 'fee',
+        kind: 'rule',
+        title: 'Fee',
+        text: 'A fee.',
+        ...about,
+        links: [{ type: 'uses', to: 'refund' }],
+      },
+      {
+        id: 'fee-why',
+        kind: 'decision',
+        title: 'Why',
+        text: 'Costs.',
+        ...about,
+        links: [{ type: 'explains', to: 'fee' }],
+      },
+      {
+        id: 'fee-case',
+        kind: 'example',
+        title: 'Case',
+        text: 'A guest pays.',
+        ...about,
+        links: [{ type: 'tests', to: 'fee' }],
+      },
+    ],
+    [],
+  )
+  const left = () => backlog(f.store.read(id), Date.now()).obligations.find((o) => o.id === 'fee')?.state
+  const ends = (state?: string) =>
+    until(async () => {
+      await poll()
+      return left() === state
+    })
+  await poll()
+  answer({ items: [{ item: 'fee', result: 'matches' }] })
+  await start('1', { items: ['fee'], title: 'Build the fee' })
+  await news()
+  await report(await run('merge', '1'))
+  await ends('confirmed')
+  publishWith([], ['fee', 'fee-why', 'fee-case'])
+  await ends('remove')
+  answer({ items: [{ item: 'fee', result: 'gone' }] })
+  work({ 'limit.txt': '130\n' })
+  await start('2', { items: ['fee'], title: 'Remove the fee' })
+  await news()
+  await report(await run('merge', '2'))
+  await ends()
+  const before = looks()
+  assert.match(await run('merge', '2'), /nothing is left to report/)
+  commit('other.txt', 'new\n')
+  assert.match(await run('merge', '2'), /nothing is left to report/)
+  release()
+  await poll()
+  assert.match(await run('merge', '2'), /nothing is left to report/)
+  assert.equal(looks(), before)
+  // Only that answer counts, and no trouble with the network or the access.
+  const { call } = Link.prototype
+  t.after(() => (Link.prototype.call = call))
+  for (const trouble of [Error('Baag does not answer'), new Refused('Too many requests')]) {
+    Link.prototype.call = function (tool, args) {
+      return (args as { item?: string })?.item ? Promise.reject(trouble) : call.call(this, tool, args)
+    }
+    await assert.rejects(run('merge', '2'), trouble)
+  }
+})
+
+test('what is confirmed stays so when the product moves on', { skip }, async (t) => {
+  const { commit, looks, news, poll, state, until, work } = await cycle(t)
+  await start('1')
+  await news()
+  await run('merge', '1')
+  commit('other.txt', '1\n')
+  await report(await run('merge', '1'))
+  await until(async () => {
+    await poll()
+    return state() === 'confirmed'
+  })
+  const before = looks()
+  commit('other.txt', '2\n')
+  assert.match(await run('merge', '1'), /nothing is left to report/)
+  assert.equal(looks(), before)
+  // But new work of the same task was never reported.
+  work({ 'more.txt': 'x' })
+  await start('1')
+  await news()
+  await run('merge', '1')
+  assert.match(await run('merge', '1'), /^Merged into/)
 })
 
 test('a very long log does not lose the work', { skip }, async (t) => {
