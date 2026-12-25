@@ -282,6 +282,10 @@ test('a key for work reads releases, reports and cannot touch a draft', async (t
     ['read_spec', { candidate: p.candidates[0].id }],
   ] as const)
     assert.match((await work.raw(name, args)).text, /releases only/)
+  const file = (query: string) =>
+    fetch(f.origin + '/mcp?' + query, { headers: { Authorization: 'Bearer ' + work.token } })
+  assert.equal((await (await file('release=1')).json()).graph.length, studio().length)
+  assert.equal((await file('branch=' + draft + '&revision=1')).status, 403)
   const all = await work.call('backlog', { limit: 1 })
   assert.equal(all.totals.confirmed, 0)
   const rest = await work.call('backlog', { ...all.next, limit: 200 })

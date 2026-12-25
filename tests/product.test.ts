@@ -568,6 +568,15 @@ test('an agent tries, saves, compares and finds what to compare again over MCP',
   const versions = () => f.store.read(id).branches[0].versions.length
   const change = { op: 'save', branch: { id: branch, rev: 1 }, items: [step('call')], note: 'Call' }
 
+  // The search says when nothing matches fully, and the outline names the file.
+  const outline = await call('read_spec', { branch })
+  assert.equal(outline.file, f.origin + '/mcp?branch=' + branch + '&revision=1')
+  const words = 'refund xylophone'
+  const unmatched = await call('read_spec', { branch, query: words })
+  assert.deepEqual([unmatched.total, unmatched.items], [0, []])
+  assert.ok(unmatched.near.items.some((n: { id: string }) => n.id === 'refund'))
+  assert.equal((await call('read_spec', { branch, source: 'no/such/file.ts' })).total, 0)
+
   const tried = await call('try_change', { change })
   // Nobody saves by mistake with an argument that this version does not know.
   assert.ok((await raw('prepare', { intent: 'one', change, dryRun: true })).failed)

@@ -49,6 +49,21 @@ const serving = new Set<string | undefined>(['process', 'constraint'])
 // Defects that make the description unusable. They always block a release.
 export function structure(g: Graph): Issue[] {
   const context = connect(g)
+  return [...broken(g, context), ...unserving(g, context)]
+}
+// Related only explains and never replaces a required link. Releases from before
+// this check may have such a goal, so a file with one can still be opened.
+function unserving(g: Graph, { index }: Context) {
+  return g.flatMap((goal): Issue[] => {
+    const serves =
+      goal.kind === 'goal' ? goal.links.filter((l) => serving.has(index.get(l.to)?.kind)) : []
+    return serves.length && serves.every((l) => l.type === 'ref')
+      ? [{ id: goal.id, message: 'Link the goal to a process or constraint', fix: linkFix.uses }]
+      : []
+  })
+}
+// The checks that every file of a release has to pass.
+export function broken(g: Graph, context = connect(g)): Issue[] {
   const issues: Issue[] = []
   const text = { do: 'edit', field: 'text' } as const
   const links = { do: 'edit', field: 'links' } as const
@@ -64,14 +79,6 @@ export function structure(g: Graph): Issue[] {
         message: 'Unfinished text «' + mark.replace(/^[^\p{L}?]+/u, '') + '»',
         fix: text,
       })
-  }
-  for (const goal of g) {
-    // Related only explains and never replaces a required link. Releases from
-    // before this check may have such a goal, so it is not a part of consistent.
-    const serves =
-      goal.kind === 'goal' ? goal.links.filter((l) => serving.has(context.index.get(l.to)?.kind)) : []
-    if (serves.length && serves.every((l) => l.type === 'ref'))
-      issues.push({ id: goal.id, message: 'Link the goal to a process or constraint', fix: linkFix.uses })
   }
   for (const step of g) {
     const to = step.kind === 'step' && !step.later ? targets(step) : []

@@ -35,7 +35,7 @@ bearer_token_env_var = "BAAG_MCP_TOKEN"
 | Tool | What it does |
 | --- | --- |
 | `versions` | Project, access, releases, open branches, returned candidates, questions. Start here |
-| `read_spec` | Without arguments, an outline of areas and processes. `area` returns its full items page by page, `query` and `kind` a paged index with sources and the comparison with the product, `item` one card with its incoming links. Pass `next` to continue in the same version |
+| `read_spec` | Without arguments, an outline of areas and processes. `area` returns its full items page by page, `query` and `kind` a paged index with sources and the comparison with the product, `item` one card with its incoming links. `source` finds the items that name a file of the code. If no item has all words of `query`, `near` lists the closest ones. Pass `next` to continue in the same version |
 | `review` | What is missing, with the fix for each gap. Also the exact checks, changes, impact and semantic questions of a branch revision or a candidate |
 | `preview` | A prototype of selected branch revisions before a candidate is built |
 | `try_change` | What a `save` or `patch` would do, without saving. Needs the right to prepare |
@@ -93,6 +93,32 @@ bearer_token_env_var = "BAAG_MCP_TOKEN"
 The answer to `save` and `patch` lists the IDs in `items` as `created`, `changed` and `removed`. Its `remarks` hold what this change added to the list of missing things, also on items it did not touch, and the owner’s questions that it opened again. The first 50 are in `new.items`, with a `fix` if one exact step solves the remark. `new.more` lists the others by message with the IDs of their items. A repeated request gets the answer about the revision it made: `head` names it, and `latest` appears if the branch went on.
 
 To see the answer before saving, send the same `change` to `try_change`, without an `intent`. It refuses what `prepare` would refuse and stores nothing.
+
+## Change one note
+
+`setNotes` adds a note or replaces the one with the same title. `dropNotes` removes notes by title. The other notes stay and are not sent. Both work in `patch` and in `edits` of `save`.
+
+```json
+{
+  "op": "patch",
+  "branch": { "id": "branch_id", "rev": 3 },
+  "item": "order",
+  "setNotes": [{ "title": "Fields", "text": "Number, date, amount", "source": "src/order.ts" }],
+  "dropNotes": ["Old fields"],
+  "note": "Name the fields of the order"
+}
+```
+
+## Load a whole version
+
+`read_spec` gives an outline and pages, so an agent never has to read everything. A program that compares the whole specification with the code can load one version as a file. The outline has its address in `file`. It needs the token of the connection, and read access is enough.
+
+```sh
+curl -H "Authorization: Bearer $BAAG_MCP_TOKEN" "http://localhost:7410/mcp?release=3" -o spec.json
+curl -H "Authorization: Bearer $BAAG_MCP_TOKEN" "http://localhost:7410/mcp?branch=branch_id&revision=4" -o draft.json
+```
+
+`graph` holds the items. The file is for reading. To move a project with its history, the owner exports it in the studio.
 
 ## Many edits in one revision
 

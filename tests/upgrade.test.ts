@@ -269,7 +269,12 @@ test('a release that a newer check would refuse stays whole, and new work follow
     blockers(head(next.branches[0]).graph, undefined, next.branches[0]).map((i) => i.message),
     [message],
   )
-  shared.graph.find((n: Item) => n.kind === 'goal').links[0].to = 'nowhere'
+  const goalText = shared.graph.find((n: Item) => n.kind === 'goal')
+  goalText.text += ' [Gone](#item=gone)'
+  assert.throws(() => readRelease(shared), /integrity/)
+  goalText.text = goalText.text.replace(' [Gone](#item=gone)', '')
+  readRelease(shared)
+  goalText.links[0].to = 'nowhere'
   assert.throws(() => readRelease(shared), /integrity/)
 
   // The open candidate shows the reason and is no longer ready.

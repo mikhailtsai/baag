@@ -119,16 +119,16 @@ export const conditionsSchema = z
   })
   .strict()
 const assertion = z.object({ rule: id, row: title, column: title, expected: title }).strict()
+export const noteSchema = z
+  .object({ title, text: z.string().max(40000), source: z.string().max(800) })
+  .strict()
 export const nodeSchema = z
   .object({
     id,
     kind: z.enum(kinds),
     title,
     text: z.string().max(20000),
-    notes: z
-      .array(z.object({ title, text: z.string().max(40000), source: z.string().max(800) }).strict())
-      .max(30)
-      .optional(),
+    notes: z.array(noteSchema).max(30).optional(),
     links: z.array(edge),
     context: z.string().max(80).default(''),
     source: z.string().max(800).default(''),

@@ -56,7 +56,7 @@ import {
 } from './integrations.ts'
 import { manage, ownerCommand } from './manage.ts'
 import { runningVersion } from './version.ts'
-import { mcp } from './mcp.ts'
+import { mcp, specFile } from './mcp.ts'
 import { maxProjectBytes } from './limits.ts'
 
 const loginName = z
@@ -360,6 +360,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
   const open = express.Router({ strict: true, caseSensitive: true })
   app.use(open)
   open.post('/mcp', (req, res) => mcp(req, res, store, origin))
+  open.get('/mcp', (req, res) => void specFile(req, res, store))
   // For a small program that wakes an agent only when something is new.
   open.get('/api/events', (req, res) => {
     const token = req.get('Authorization') ?? ''
@@ -546,7 +547,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     const { pid, a } = access(req)
     const { intent, cmd } = z.object({ intent: id, cmd: action }).strict().parse(req.body)
     const result = store.act(pid, a, intent, cmd)
-    res.json(result.report ? withLatest(store.read(pid), result) : result)
+    res.json(cmd.op === 'build' || 'candidate' in cmd ? withLatest(store.read(pid), result) : result)
   })
   app.post('/api/projects/:project/connect', (req, res) => {
     const { pid, u, a } = access(req)
