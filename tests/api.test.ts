@@ -241,7 +241,9 @@ test('MCP reads only released by default, allows explicit drafts, never approves
             'versions',
           ]
         : [
+            'backlog',
             'delivery',
+            'events',
             'prepare',
             'preview',
             'product',
