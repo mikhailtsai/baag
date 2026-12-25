@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test, { type TestContext } from 'node:test'
-import { accept, allow, backlog, carryOver, forget, distrust, report } from '../src/progress.ts'
+import {
+  accept,
+  allow,
+  backlog,
+  carryOver,
+  connectionLimits,
+  contain,
+  distrust,
+  report,
+} from '../src/progress.ts'
 import { studio } from '../src/studio.ts'
 import { action, apply, initialize, publish, ref, type Agent, type Project } from '../src/workflow.ts'
 
@@ -176,12 +185,15 @@ function expected(h: History, item: string, counts: (by: string, n: number) => b
 function play(
   t: TestContext,
   forgets: boolean,
-  check: (state: string, wanted: string, at: string) => void,
+  check: (state: string | undefined, wanted: string | undefined, at: string) => void,
+  gone: (state: string | undefined, at: string) => void = () => {},
 ) {
   t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 })
   let refused = 0
   for (let seed = 1; seed <= 400; seed++) {
     const next = chance(seed)
+    // Forgetting changes nothing else about the sequence.
+    const often = chance(-seed)
     let n = 0
     const tick = () => {
       t.mock.timers.tick(1)
@@ -299,13 +311,23 @@ function play(
         refused++
         p = saved
       }
-      if (forgets && !next(4)) forget(p, by)
+      if (forgets && !often(4)) {
+        // As in the moment when the connection has reached its limit.
+        const { bytes } = connectionLimits
+        connectionLimits.bytes = -1
+        assert.throws(() => contain(p, by), /as much as BAAG keeps/)
+        connectionLimits.bytes = bytes
+      }
       const list = backlog(p, Date.now()).obligations
       for (const id of items) {
-        if (!h.texts.at(-1)!.has(id) || h.planned.at(-1)!.has(id)) continue
-        const { state } = list.find((o) => o.id === id)!
+        const at = `seed ${seed}, step ${i}, ${id}`
+        const state = list.find((o) => o.id === id)?.state
+        if (!h.texts.at(-1)!.has(id) || h.planned.at(-1)!.has(id)) {
+          gone(state, at)
+          continue
+        }
         const wanted = expected(h, id, (by, n) => restored < 0 || n > (allowed.get(by) ?? Infinity))
-        check(state, called[wanted], `seed ${seed}, step ${i}, ${id}`)
+        check(state, called[wanted], at)
       }
     }
   }
@@ -316,14 +338,34 @@ test('every obligation has exactly the state that the table of rule BK1 gives it
   const seen: Record<string, number> = {}
   play(t, false, (state, wanted, at) => {
     assert.equal(state, wanted, at)
-    seen[state] = (seen[state] ?? 0) + 1
+    seen[state!] = (seen[state!] ?? 0) + 1
   })
   // The sequences have to reach every row at all.
   for (const state of Object.values(called)) assert.ok(seen[state] > 300, JSON.stringify(seen))
 })
 
-test('what BAAG forgets near the limit of a connection confirms nothing', (t) => {
-  play(t, true, (state, wanted, at) => {
-    if (state === 'confirmed') assert.equal(wanted, state, at)
-  })
+test('what BAAG forgets near the limit of a connection only calls for another look', (t) => {
+  // What left the release, in the same sequences without a limit.
+  const left = new Map<string, string | undefined>()
+  play(
+    t,
+    false,
+    () => {},
+    (state, at) => left.set(at, state),
+  )
+  t.mock.timers.reset()
+  let looks = 0
+  play(
+    t,
+    true,
+    (state, wanted, at) => {
+      if (state === wanted) return
+      looks++
+      // A difference that somebody found is never lost, and nothing gets better.
+      assert.notEqual(wanted, 'differs', at)
+      assert.ok(state !== 'confirmed' && (state !== 'own' || wanted === 'confirmed'), at + ' ' + state)
+    },
+    (state, at) => assert.equal(state, left.get(at), at),
+  )
+  assert.ok(looks > 20, String(looks))
 })

@@ -6,7 +6,7 @@ import { promisify } from 'node:util'
 import { lstatSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { ensure, uid, equal } from './graph.ts'
-import { maxProjectBytes } from './limits.ts'
+import { maxHourlyBytes, maxProjectBytes } from './limits.ts'
 import { stableJson } from './stable.ts'
 import {
   type Action,
@@ -392,6 +392,39 @@ export class Store {
       ensure(a.role === 'owner', 'Owner only', 403)
     }
     if (a.channel === 'mcp') refuseSecret(cmd)
+    if (!a.connection) {
+      // Decisions of the owner have to work in a full project too.
+      const decides =
+        a.channel === 'web' &&
+        a.role === 'owner' &&
+        ['return', 'strict', 'signoff', 'read', 'archive'].includes(cmd.op)
+      return this.change(pid, a, intent, cmd, decides ? Infinity : this.projectBytes)
+    }
+    // A request counts before anything is done, also if it is refused then.
+    const sent = Buffer.byteLength(JSON.stringify(cmd))
+    const hour = this.hour(pid + a.connection)
+    ensure(
+      hour.bytes + sent <= maxHourlyBytes,
+      'This connection has sent as much as BAAG takes in an hour. Try again later.',
+      429,
+    )
+    hour.bytes += sent
+    const before = this.bytes(pid)
+    const result = this.change(pid, a, intent, cmd, this.projectBytes)
+    // In a large specification a new version takes more than the change itself.
+    hour.bytes += Math.max(0, this.bytes(pid) - before - sent)
+    return result
+  }
+  // What each connection for preparing has added, counted from its first request.
+  private added = new Map<string, { start: number; bytes: number }>()
+  private hour(connection: string) {
+    const now = Date.now()
+    for (const [key, v] of this.added) if (now - v.start >= 3600000) this.added.delete(key)
+    const known = this.added.get(connection) ?? { start: now, bytes: 0 }
+    this.added.set(connection, known)
+    return known
+  }
+  private change(pid: string, a: Agent, intent: string, cmd: Action, max: number) {
     return this.tx(() =>
       this.once(pid, a, intent, changeRequest(cmd), () => {
         const p = this.read(pid)
@@ -440,7 +473,7 @@ export class Store {
         }
         // The statements of a key have a limit of their own, like its reports.
         if (cmd.op === 'observe' && a.connection) contain(p, a.connection)
-        this.save(p, this.projectBytes)
+        this.save(p, max)
         // Later statements must not change the answer to a repeated request.
         if (cmd.op === 'observe') {
           const graph = snapshot(p, cmd.at)

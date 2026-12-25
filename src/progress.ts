@@ -130,19 +130,25 @@ const reliable = (p: Project, { by, time }: Observation) =>
   trusted(p, by, time) && !suspended(p, by, time)
 // A comparison with a draft belongs to the draft. It counts for a release, and a
 // connection for work sees it, once the owner has approved exactly that text.
-function released(p: Project) {
+function releasing(p: Project) {
   const at = texts(p)
   const wording = observedItems(p)
-  return (p.observations ?? []).flatMap((o): Said[] => {
-    if ('release' in o.at) return [{ ...o, release: o.at.release }]
+  return (o: Observation) => {
+    if ('release' in o.at) return o.at.release
     const { branch, revision } = o.at
-    const found = p.candidates.find(
+    return p.candidates.find(
       (c) =>
         c.published &&
         c.refs.some((r) => r.id === branch && r.rev >= revision) &&
         sameMeaning(wording(o), at(c.published, o.item)),
-    )
-    return found ? [{ ...o, release: found.published! }] : []
+    )?.published
+  }
+}
+function released(p: Project) {
+  const release = releasing(p)
+  return (p.observations ?? []).flatMap((o): Said[] => {
+    const found = release(o)
+    return found ? [{ ...o, release: found }] : []
   })
 }
 type Said = Observation & { release: number }
@@ -637,37 +643,25 @@ export function contain(p: Project, by: string) {
     )
   }
 }
-// Checks that say nothing about the present any more. A difference stays unless somebody
-// has checked the last result since. So forgetting can call for another look, but it
-// never confirms anything.
+// Matches with versions before the last one say nothing about the present. The latest of
+// each item stays, because it also says that the item was made. A difference always
+// stays, since the executor may go back to its version. So forgetting can call for
+// another look, but it never confirms anything.
 export function forget(p: Project, by: string) {
   const made = handiwork(p)
-  const workers = authors(p)
-  const all = p.observations ?? []
-  const last = new Map(all.flatMap((o) => (o.by === by && o.result === 'matches' ? [[o.item, o]] : [])))
-  const checked = new Set(
-    all
-      .filter((o) => {
-        const done = made.get(o.item)?.last
-        return (
-          o.result === 'matches' &&
-          o.by &&
-          reliable(p, o) &&
-          !workers.get(o.item)?.has(o.by) &&
-          'release' in o.at &&
-          o.at.release === done?.release &&
-          o.version === done.version
-        )
-      })
-      .map((o) => o.item),
+  const release = releasing(p)
+  const latest = new Map<string, Observation>()
+  const drafts = new Map<string, Observation>()
+  for (const o of p.observations ?? [])
+    if (o.by === by && o.result === 'matches') (release(o) ? latest : drafts).set(o.item, o)
+  p.observations = p.observations?.filter(
+    (o) =>
+      o.by !== by ||
+      o.result !== 'matches' ||
+      latest.get(o.item) === o ||
+      drafts.get(o.item) === o ||
+      made.get(o.item)?.last.version === o.version,
   )
-  p.observations = all.filter((o) => {
-    if (o.by !== by || o.result === 'gone' || last.get(o.item) === o) return true
-    const done = made.get(o.item)
-    if (o.result === 'matches') return done?.last.version === o.version
-    const time = done?.at.get(o.version)
-    return time === undefined || time >= done!.last.time || !checked.has(o.item)
-  })
 }
 function shorten(p: Project, author: string) {
   let room = connectionLimits.log

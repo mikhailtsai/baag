@@ -59,7 +59,7 @@ import { manage, ownerCommand } from './manage.ts'
 import { runningVersion } from './version.ts'
 import { mcp, specFile } from './mcp.ts'
 import { turns } from './turns.ts'
-import { maxProjectBytes } from './limits.ts'
+import { maxProjectBytes, maxRequestBytes } from './limits.ts'
 
 const loginName = z
   .string()
@@ -117,7 +117,9 @@ export function createApp(store: Store, origin: string, localPassword = false) {
   app.post('/api/transfer', (req, res) => {
     res.json(importHistory(store, requireUser(req).id, req.body))
   })
-  app.use(express.json({ limit: '3mb' }))
+  // Agents send theirs to /mcp, where the key is checked before anything is read.
+  const small = express.json({ limit: maxRequestBytes })
+  app.use((req, res, next) => (req.path === '/mcp' ? next() : small(req, res, next)))
   const deviceCookie = cookie + '_device'
   function cookieValue(req: Request, name: string) {
     return req
@@ -370,31 +372,56 @@ export function createApp(store: Store, origin: string, localPassword = false) {
   app.use(open)
   // One key must not keep the studio busy for everybody else. Whatever it writes stays
   // for good, so it writes less often than it reads.
-  const turn = turns()
+  const line = turns()
+  // The key can be revoked while its request waits.
+  const turn = (token: string, res: Response, answer: () => unknown) =>
+    line.turn(token, res, () => {
+      store.client(token)
+      return answer()
+    })
   function counted(req: Request) {
     const token = req.get('Authorization') ?? ''
     const { project } = store.client(token)
     limit('calls:' + hash(token), 600)
     return { token, project }
   }
-  open.post('/mcp', (req, res) => {
-    const { token } = counted(req)
-    ensure(!Array.isArray(req.body), 'Send one request at a time')
-    if (['report', 'prepare'].includes(req.body?.params?.name)) limit('write:' + hash(token), 60)
-    return turn(token, res, () => mcp(req, res, store, origin))
-  })
+  const raw = express.raw({ limit: maxRequestBytes, type: () => true })
+  open.post(
+    '/mcp',
+    (req, res, next) => {
+      const { token } = counted(req)
+      // A body without a length or a packed one can be as large as any.
+      const length = req.get('Content-Encoding') ? NaN : Number(req.get('Content-Length') ?? NaN)
+      line.enter(token, res, Math.min(length || maxRequestBytes, maxRequestBytes))
+      next()
+    },
+    raw,
+    (req, res) => {
+      const token = req.get('Authorization') ?? ''
+      return turn(token, res, () => {
+        // Taken apart, a body needs many times its size, so this waits for its turn too.
+        const body = JSON.parse(String(req.body ?? ''))
+        req.body = body
+        ensure(body && typeof body === 'object' && !Array.isArray(body), 'Send one request at a time')
+        if (['report', 'prepare'].includes(body.params?.name)) limit('write:' + hash(token), 60)
+        return mcp(req, res, store, origin)
+      })
+    },
+  )
   open.get('/mcp', (req, res) => {
     const token = req.get('Authorization') ?? ''
     const answer = () => specFile(req, res, store, limit)
     // Without a version it has nothing to say to anybody.
     if (!Object.keys(req.query).length) return answer()
     store.client(token)
+    line.enter(token, res)
     return turn(token, res, answer)
   })
   // For a small program that wakes an agent only when something is new.
   open.get('/api/events', (req, res) => {
     const { token, project } = counted(req)
     const after = z.coerce.number().int().min(0).default(0).parse(req.query.after)
+    line.enter(token, res)
     return turn(token, res, () => {
       store.used(token)
       res.json(newsAfter(store.view(project), after))

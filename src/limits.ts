@@ -4,3 +4,7 @@ export const maxProjectMiB = 256
 export const maxProjectBytes = maxProjectMiB * 1024 * 1024
 // A request with a whole project also carries a name and a digest.
 export const maxTransferBytes = maxProjectBytes - 1024 * 1024
+// One request of an agent, or of a person who does not import anything.
+export const maxRequestBytes = 3 * 1024 * 1024
+// What one connection for preparing adds to a project in an hour.
+export const maxHourlyBytes = 32 * 1024 * 1024

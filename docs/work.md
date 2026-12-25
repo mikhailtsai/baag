@@ -132,17 +132,19 @@ If the operator has set `BAAG_BLOCKED_OUTPUT`, a report that contains this text 
 
 ## Limits
 
-One key must not stop the studio for the others or fill the project. Over a limit BAAG refuses and says why. A full project takes no new content from anybody, but a release can be approved, a connection closed, the project archived or deleted and a copy restored.
+One key must not stop the studio for the others or quickly fill the project. Over a limit BAAG refuses and says why. A full project takes no new content from anybody, but the owner can still approve a release with its semantic check, return a candidate, archive a branch, close a connection, archive or delete the project and restore a copy.
 
 | What                                            | Limit                                                                                                                                         |
 | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | Requests of one key to `/mcp` and `/api/events` | 600 a minute, one request in each call. They wait for each other, so that people in the studio do not                                         |
+| Requests that wait at the same time             | 100 of one key with 8 MiB of content, 400 of all keys with 32 MiB. The next one gets 429 at once                                              |
+| What one connection adds with `prepare`         | 32 MiB an hour. A refused request counts too                                                                                                  |
 | What one key writes with `report` and `prepare` | 60 a minute, up to 200 tasks and 5,000 items in a report                                                                                      |
 | What one connection leaves in a project         | 100,000 mentions of items and 16 MiB of reports and statements. Before that, earlier states of its tasks leave, except versions reported done |
 | Questions of one connection without an answer   | 100                                                                                                                                           |
 | News about finished work and differences        | 50,000 mentions of items, then the oldest leaves                                                                                              |
 
-A long list in an answer of `backlog` is cut to `total` and `latest`. Ask for one `item` to see more about it. The status is 429 for too many requests. Try again after a minute. The [k3s manifests](k3s.md) also limit one address to 20 requests a second.
+A long list in an answer of `backlog` is cut to `total` and `latest`. Ask for one `item` to see more about it. The status is 429 for too many requests. Try again after a minute, or after the next answer if too many of yours wait. `prepare` names the hourly limit in its answer. The [k3s manifests](k3s.md) also limit one address to 20 requests a second.
 
 ## What the owner sees
 
