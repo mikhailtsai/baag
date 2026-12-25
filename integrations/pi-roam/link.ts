@@ -1735,7 +1735,8 @@ export class Link {
         throw Error(
           `The work was checked for the branch ${b.branch}, and ${open} is open in ${this.s.folder}. Open ${b.branch} and run merge ${number} again, or run check ${number} to have it checked for ${open}.`,
         )
-      const now = await this.product.commit('HEAD')
+      // Not HEAD: the person can open the branch of this task meanwhile, which has the work.
+      const now = await this.product.commit('refs/heads/' + open)
       if (!(await this.product.holds(b.commit!, now))) {
         const { release } = await this.call('backlog', { limit: 1 })
         if (now !== b.base || release !== b.release) {

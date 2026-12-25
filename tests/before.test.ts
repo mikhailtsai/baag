@@ -448,6 +448,22 @@ test('a branch that is opened during a merge does not move', { skip }, async (t)
   await start('1')
   await news()
   const main = git('rev-parse', 'main')
+  // The work is in the branch of the task already, so that must not count as merged.
+  const branch = Repository.prototype.branch
+  Repository.prototype.branch = async function () {
+    const open = await branch.call(this)
+    git('checkout', '-q', 'baag/product/task-1')
+    return open
+  }
+  try {
+    await assert.rejects(link().merge('1'), /not at \w+ in the branch main any more/)
+  } finally {
+    Repository.prototype.branch = branch
+  }
+  assert.equal(git('rev-parse', 'main'), main)
+  assert.match(await run('status'), /accepted, run merge/)
+  git('checkout', '-q', 'main')
+
   const real = Link.prototype.call
   Link.prototype.call = async function (...args) {
     git('checkout', '-qb', 'other')
