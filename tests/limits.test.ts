@@ -181,7 +181,8 @@ test('people take turns, and so do the connections of one person', async (t) => 
 })
 
 test('large requests do not pile up in memory', async (t) => {
-  const { send, stop, go } = await standing(t, { one: {}, two: {}, three: {}, other: { person: 'o' } })
+  const keys = { one: {}, two: {}, three: {}, other: { person: 'o' } }
+  const { held, send, stop, go } = await standing(t, keys)
   await stop()
   // Taken apart, each of these needs dozens of megabytes.
   const body = call('events', { a: Array(990000).fill({}) })
@@ -190,6 +191,9 @@ test('large requests do not pile up in memory', async (t) => {
   const large = (key: string) => send(key, '/mcp', body)
   const one = watch([large('one'), large('one')])
   await until(() => one.n[429] === 1)
+  // The other one is accepted only when all of it has arrived. Until then it could still be
+  // refused instead of one of the next two.
+  await until(() => held.get('person u')!.bytes === body.length)
   const rest = watch([large('two'), large('three')])
   await until(() => rest.n[429] === 1)
   const other = watch([large('other')])
