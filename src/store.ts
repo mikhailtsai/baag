@@ -21,7 +21,7 @@ import {
   snapshot,
 } from './workflow.ts'
 import { productStates, productTotals } from './product.ts'
-import { carryInto } from './carry.ts'
+import { carryInto, keepConflicts } from './carry.ts'
 import { routing } from './providers.ts'
 import { accept, contain, type WorkReport } from './progress.ts'
 import type { WebAuthnCredential } from '@simplewebauthn/server'
@@ -454,6 +454,8 @@ export class Store {
             )
           }
         }
+        if (cmd.op === 'language' && cmd.language !== p.language)
+          keepConflicts(p, routing(this).tasks.decision)
         const id = apply(p, cmd, a)
         if (cmd.op === 'build') {
           // Freeze the latest relevant pair comparisons with the candidate, including for MCP builds.

@@ -21,7 +21,13 @@ import {
 import { routing } from '../src/providers.ts'
 import { allowance, evaluateModel, setPolicy } from '../src/integrations.ts'
 import { inspect } from '../src/inspect-api.ts'
-import { inspectionPlan, inspectionStatus, inspectionRubric, batch } from '../src/inspection.ts'
+import {
+  inspectionPlan,
+  inspectionStatus,
+  inspectionRubric,
+  questionMark,
+  batch,
+} from '../src/inspection.ts'
 import { decode } from '../src/decision.ts'
 import { semanticReview } from '../src/carry.ts'
 import { sha256 } from '../src/sha256.ts'
@@ -226,13 +232,22 @@ test('all remaining questions go in known calls, and a failed call loses only it
 async function answeredDraft(t: TestContext) {
   const all = setup(t, 50)
   const { store, p, change } = all
-  const replies = { model: 'jev-1', verdict: undefined as Verdict | undefined, calls: 0 }
+  const replies = {
+    model: 'jev-1' as string | undefined,
+    verdict: undefined as Verdict | undefined,
+    // The verdicts of single questions, by their key in the request.
+    of: {} as Record<string, Verdict>,
+    calls: 0,
+    wait: undefined as Promise<void> | undefined,
+  }
   t.mock.method(globalThis, 'fetch', async (_url: URL, opts: RequestInit) => {
     replies.calls++
+    await replies.wait
     const reply = simulated(JSON.parse(String(opts.body)).questions)
-    for (const a of Object.values(reply.answers)) {
+    for (const [key, a] of Object.entries(reply.answers)) {
       const quiet = ['consistent', 'covered', 'skip'].find((v) => v in a.probabilities)!
-      const best = replies.verdict && replies.verdict in a.probabilities ? replies.verdict : quiet
+      const wanted = replies.of[key] ?? replies.verdict
+      const best = wanted && wanted in a.probabilities ? wanted : quiet
       a.choice = best
       for (const v of Object.keys(a.probabilities)) a.probabilities[v] = v === best ? 1 : 0
     }
@@ -381,6 +396,98 @@ test('an answer with the mark of another question does not count', async (t) => 
   store.save(p)
   assert.equal(look().status.remaining, 1)
   assert.equal(look().status.checked, total - 1)
+})
+
+// Two examples with the same words test one rule, so two questions are the same.
+function twins(graph: Item[]) {
+  const rule = graph.find((i) => i.kind === 'rule')!
+  return ['twin-1', 'twin-2'].map((id): Item => ({
+    ...{ id, kind: 'example', title: 'Same words', text: 'It happens twice.' },
+    ...{ context: rule.context, source: '', links: [{ type: 'tests', to: rule.id }] },
+  }))
+}
+for (const verdict of ['conflict', 'uncertain'] as const)
+  test('of two equal questions the stricter answer stays after an edit: ' + verdict, async (t) => {
+    const { look, act, ask, edit, read, replies } = await answeredDraft(t)
+    act({ op: 'strict', previous: false, enabled: true })
+    const { branches } = read()
+    const items = twins(head(branches[0]).graph)
+    act({ op: 'save', branch: ref(branches[0]), items, remove: [], note: 'Twins' })
+    const place = (id: string) => look().plan.checks.findIndex((c) => c.other === id)
+    for (const strict of ['twin-1', 'twin-2']) {
+      replies.of = { ['q' + place(strict)]: verdict }
+      edit(strict, { text: 'It happens twice, ' + strict })
+      edit(strict === 'twin-1' ? 'twin-2' : 'twin-1', { text: 'It happens twice, ' + strict })
+      while (look().status.remaining) await ask()
+      const of = (s: ReturnType<typeof look>['status']) => s.results.filter((r) => r.verdict === verdict)
+      assert.equal(of(look().status).length, 1)
+      edit('goal', { title: 'Another goal, ' + strict })
+      assert.deepEqual([of(look().status).length, look().status.remaining], [2, 0])
+    }
+    const p = read()
+    act({ op: 'build', base: 0, name: 'V', branches: [ref(p.branches[0])] })
+    assert.equal(blocked(read(), read().candidates.at(-1)!), true)
+  })
+
+test('a paid answer is saved although another draft got the same answers meanwhile', async (t) => {
+  const { look, act, ask, edit, read, replies, store } = await answeredDraft(t)
+  const step = head(read().branches[0]).graph.find((i) => i.kind === 'step')!
+  edit(step.id, { text: step.text + ' More.' })
+  let answer = () => {}
+  replies.wait = new Promise((done) => (answer = done))
+  const paid = ask()
+  // The other draft has the same new text and gets its answers first.
+  const p = read()
+  const { graph } = head(p.branches[0])
+  act({ op: 'branch', name: 'Other', base: 0 })
+  const other = read()
+  const at = other.branches.at(-1)!
+  const { plan, status } = look()
+  Object.assign(head(at), { graph, rounds: structuredClone(other.branches[0].versions[0].rounds) })
+  head(at).rounds!.push({
+    ...head(at).rounds![0],
+    time: Date.now(),
+    answers: status.next.map((index) => ({
+      ...{ index, verdict: 'consistent' as const, score: 1 },
+      asked: questionMark(plan, index, 'jev'),
+    })),
+  })
+  store.save(other)
+  assert.equal(look().status.remaining, 0)
+  answer()
+  await paid
+  assert.equal(head(read().branches[0]).rounds!.length, 1)
+})
+
+test('an answer of a model that did not say its name is not used again', async (t) => {
+  const { look, ask, edit, read, replies } = await answeredDraft(t)
+  const step = head(read().branches[0]).graph.find((i) => i.kind === 'step')!
+  replies.model = undefined
+  edit(step.id, { text: step.text + ' More.' })
+  while (look().status.remaining) await ask()
+  assert.equal(look().status.checked, look().status.total)
+  edit('goal', { title: 'Another goal' })
+  assert.equal(look().status.carried, 0)
+})
+
+test('another language of the project takes no conflict away', async (t) => {
+  const { look, act, ask, edit, read, replies } = await answeredDraft(t)
+  const { table } = head(read().branches[0]).graph.find((i) => i.id === 'refund')!
+  const rows = table!.rows.map((r, i) => (i ? r : { ...r, result: 'Half' }))
+  replies.verdict = 'conflict'
+  edit('refund', { table: { ...table!, rows } })
+  while (look().status.remaining) await ask()
+  const tables = () => look().status.results.filter((r) => r.kind === 'table' && r.verdict === 'conflict')
+  const { length } = tables()
+  assert.ok(length)
+  // Found in this version, and in an earlier one.
+  act({ op: 'language', language: read().language === 'en' ? 'ru' : 'en' })
+  assert.equal(tables().length, length)
+  act({ op: 'language', language: read().language === 'en' ? 'ru' : 'en' })
+  edit('goal', { title: 'Another goal' })
+  assert.equal(tables().length, length)
+  act({ op: 'language', language: read().language === 'en' ? 'ru' : 'en' })
+  assert.equal(tables().length, length)
 })
 
 test('the page and the server make the same marks', () => {

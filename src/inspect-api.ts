@@ -3,7 +3,7 @@ import { id, ensure, Problem } from './graph.ts'
 import { hash, type Store } from './store.ts'
 import { routing } from './providers.ts'
 import { policy, reserveCall } from './integrations.ts'
-import { find, fresh, head, personal, logEvent, type Agent } from './workflow.ts'
+import { find, fresh, head, personal, logEvent, semanticPlan, type Agent } from './workflow.ts'
 import { semanticReview } from './carry.ts'
 import { inspectionRubric, questionMark, batch, type Reviewable } from './inspection.ts'
 import { decide } from './decision.ts'
@@ -55,14 +55,14 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
       'Run checks again',
       409,
     )
-    const { plan, status } = semanticReview(p, target, true, task)
-    const { next, followUp } = status
-    ensure(next.length > 0, 'There are no pending questions.')
-    const packet = batch(plan, next, task.provider, followUp)
-    ensure(hash(JSON.stringify(packet)) === body.disclosure, 'Run checks again', 409)
-    return { p, task, c, target: target as Reviewable, plan, packet, followUp }
+    return { p, task, c, target: target as Reviewable & typeof target }
   }
-  const { p, task, packet, followUp } = pinned()
+  const { p, task, target } = pinned()
+  const { plan, status } = semanticReview(p, target, true, task)
+  const { next: questions, followUp } = status
+  ensure(questions.length > 0, 'There are no pending questions.')
+  const packet = batch(plan, questions, task.provider, followUp)
+  ensure(hash(JSON.stringify(packet)) === body.disclosure, 'Run checks again', 409)
   const key = pid + ':' + body.type + ':' + body.id
   ensure(!inFlight.has(key), 'Request accepted already. Open the model log.', 409)
   reserveCall(
@@ -84,7 +84,16 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
       const user = access()
       personal(user)
       ensure(user.user === a.user, 'Session changed', 403)
-      const { p, target, plan, c } = pinned()
+      const { p, target, c } = pinned()
+      // What to ask next can depend on other versions by now. The answers are paid and
+      // count as long as this version still asks the same.
+      const now = semanticPlan(p, target, true)
+      const mark = (at: typeof plan, i: number) => questionMark(at, i, task.provider)
+      ensure(
+        questions.every((i) => mark(now, i) === mark(plan, i)),
+        'Run checks again',
+        409,
+      )
       target.rounds ??= []
       target.rounds.push({
         provider: task.provider,
@@ -96,8 +105,9 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
         time: Date.now(),
         answers: result.answers.map((a) => ({
           ...a,
-          ...(plan.checks[a.index].noTables && { noTables: true }),
-          asked: questionMark(plan, a.index, task.provider),
+          ...(now.checks[a.index].noTables && { noTables: true }),
+          // Without the name of the model nobody can say later whether it is the same.
+          ...(result.model && { asked: mark(now, a.index) }),
         })),
       })
       // A release challenge issued before these results is no longer valid.
