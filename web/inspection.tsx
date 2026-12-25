@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { ArrowRight, ScanSearch, TriangleAlert, ShieldCheck } from 'lucide-react'
 import { msg } from './i18n.ts'
 import { api, when, type Workspace } from './api.ts'
@@ -10,12 +10,15 @@ import {
   releaseGraph,
   fresh,
   blocked,
+  semanticPlan,
 } from '../src/workflow.ts'
 import { uid } from '../src/graph.ts'
-import { inspectionPlan, inspectionStatus, batch, type Verdict } from '../src/inspection.ts'
+import { inspectionStatus, batch, type Verdict } from '../src/inspection.ts'
+import { Rows } from './ui.tsx'
 import './inspection.css'
 
 const purpose = {
+  table: msg('Does the text of the rule agree with its table?'),
   sample: msg('Does the rule agree with the table at this value?'),
   agreement: msg('Do these requirements conflict?'),
   failure: msg('What happens on failure or refusal?'),
@@ -25,12 +28,13 @@ const purpose = {
 const outcome: Record<Verdict, string> = {
   conflict: msg('Possible conflict'),
   consistent: msg('Consistent for this case'),
+  unrelated: msg('Nothing to compare'),
   missing: msg('Outcome missing'),
   covered: msg('Outcome described'),
   irrelevant: msg('Not applicable here'),
   prototype: msg('Try a prototype'),
   skip: msg('No mock suggested'),
-  uncertain: msg('Needs manual review'),
+  uncertain: msg('The model could not decide'),
 }
 type Status = ReturnType<typeof inspectionStatus>
 function Summary({ s }: { s: Status }) {
@@ -52,10 +56,8 @@ function Summary({ s }: { s: Status }) {
           {msg('Missing outcomes')} <b>{s.warnings}</b>
         </span>
       )}
-      {!!s.uncertain && (
-        <span>
-          {msg('Needs manual review')} <b>{s.uncertain}</b>
-        </span>
+      {!!s.outdated && (
+        <span className="missing">{msg('The questions have changed. Run the checks again.')}</span>
       )}
       {s.prototype !== 'uncertain' && (
         <span className="visual">{s.prototype === 'prototype' ? outcome.prototype : outcome.skip}</span>
@@ -64,7 +66,7 @@ function Summary({ s }: { s: Status }) {
   )
 }
 export function InspectionNotice({ p, c, open }: { p: Project; c: Candidate; open: () => void }) {
-  const s = useMemo(() => inspectionStatus(inspectionPlan(releaseGraph(p, c.base), c.graph), c), [p, c])
+  const s = useMemo(() => inspectionStatus(semanticPlan(p, c, fresh(c)), c), [p, c])
   const hold = blocked(p, c)
   return (
     <button className={'reviewScan' + (hold || s.conflicts ? ' attention' : '')} onClick={open}>
@@ -88,6 +90,34 @@ async function fingerprint(value: unknown) {
   const digest = await crypto.subtle.digest('SHA-256', bytes)
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')
 }
+function Group({
+  title,
+  hint,
+  rows,
+  open,
+  children,
+}: {
+  title: string
+  hint?: string
+  rows: unknown[]
+  open?: boolean
+  children: ReactNode
+}) {
+  const [shown, show] = useState(!!open)
+  return (
+    <details open={shown} onToggle={(e) => e.currentTarget === e.target && show(e.currentTarget.open)}>
+      <summary>
+        {title} · {rows.length}
+      </summary>
+      {shown && (
+        <div className="inspectionRows">
+          {hint && <small>{hint}</small>}
+          {children}
+        </div>
+      )}
+    </details>
+  )
+}
 export function Inspection({
   work,
   c,
@@ -103,17 +133,17 @@ export function Inspection({
 }) {
   const { p } = work
   const subject = c ?? head(b!)
-  const plan = useMemo(() => inspectionPlan(releaseGraph(p, subject.base), subject.graph), [p, subject])
+  const current = c ? fresh(c) : b!.state === 'open'
+  const active = subject.base === p.releases.length && current
+  const plan = useMemo(() => semanticPlan(p, subject, current), [p, subject, current])
   const s = inspectionStatus(plan, subject, work.tasks.decision)
   const [confirm, show] = useState(false)
   const [reason, write] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, fail] = useState('')
-  const [amount, more] = useState(6)
   const route = work.tasks.decision
   const rounds = subject.rounds ?? []
   const last = rounds.at(-1)
-  const active = subject.base === p.releases.length && (c ? fresh(c) : b!.state === 'open')
   const owner = active && work.role === 'owner'
   const external =
     route &&
@@ -158,22 +188,80 @@ export function Inspection({
       setBusy(false)
     }
   }
-  const priority = (v?: Verdict) =>
-    v === 'conflict'
-      ? 0
-      : v === 'missing'
-        ? 1
-        : v === 'uncertain'
-          ? 2
-          : v === 'prototype'
-            ? 3
-            : !v
-              ? 4
-              : 5
   const rank = new Map(plan.order.map((index, i) => [index, i]))
-  const rows = s.results.toSorted(
-    (a, b) => priority(a.verdict) - priority(b.verdict) || rank.get(a.index)! - rank.get(b.index)!,
-  )
+  const rows = s.results.toSorted((a, b) => rank.get(a.index)! - rank.get(b.index)!)
+  const of = (...verdicts: Verdict[]) => rows.filter((r) => r.verdict && verdicts.includes(r.verdict))
+  const findings = [...of('conflict'), ...of('missing')]
+  // Everything else takes one line and opens on request.
+  const groups = [
+    {
+      title: msg('The model could not decide'),
+      hint: msg('If the place matters, read both texts yourself.'),
+      rows: of('uncertain'),
+    },
+    {
+      title: msg('Too long to send'),
+      hint: msg('BAAG never shortens a text or a table without saying so. Read these yourself.'),
+      rows: rows.filter((r) => r.oversized && !r.verdict),
+    },
+    { title: outcome.prototype, rows: of('prototype') },
+    {
+      title: outcome.unrelated,
+      hint: msg('The model says that the two texts speak about different things. It can be wrong.'),
+      rows: of('unrelated'),
+    },
+    { title: msg('No remarks'), rows: of('consistent', 'covered', 'irrelevant', 'skip') },
+    {
+      title: msg('Not checked'),
+      rows: rows.filter((r) => !r.verdict && !r.oversized),
+      open: !s.checked,
+    },
+  ].filter((g) => g.rows.length)
+  const probe = ({ index, kind, item, other, verdict, reason, oversized }: Status['results'][number]) => {
+    const check = plan.checks[index]
+    return (
+      <details key={index} className={'probe ' + (verdict ?? '')}>
+        <summary>
+          <span>
+            {purpose[kind]}
+            <small>
+              {title(item)}
+              {other ? ' · ' + title(other) : ''}
+            </small>
+          </span>
+          <b>
+            {reason === 'insufficient_evidence'
+              ? msg('More context needed')
+              : verdict
+                ? outcome[verdict]
+                : oversized
+                  ? msg('Too long to send')
+                  : msg('Not checked')}
+          </b>
+        </summary>
+        <div className="stack">
+          {kind === 'visual' && <small>{msg('Before')}</small>}
+          <p>{check.a || '—'}</p>
+          {check.b !== undefined && (
+            <>
+              {kind === 'visual' && <small>{msg('After')}</small>}
+              {kind === 'table' && <small>{msg('Table')}</small>}
+              <p>{check.b || '—'}</p>
+            </>
+          )}
+          <div className="flow wrap">
+            {[item, other].map((id) =>
+              id && subject.graph.some((n) => n.id === id) ? (
+                <button key={id} className="textBtn" onClick={() => pick(id)}>
+                  {msg('Open source item')} · {id}
+                </button>
+              ) : null,
+            )}
+          </div>
+        </div>
+      </details>
+    )
+  }
   return (
     <section className="inspection stack">
       <div className="spread wrap">
@@ -208,21 +296,22 @@ export function Inspection({
           {plan.screens.length > 4 && <small>+{plan.screens.length - 4}</small>}
         </div>
       )}
-      {!!s.oversized && (
-        <small>
-          {msg('Too long for automatic review')} · {s.oversized}
-        </small>
+      {!!s.outdated && (
+        <p role="status" className="notice">
+          {msg(
+            'BAAG now asks these questions more precisely, so the answers of earlier rounds no longer count. Run the checks again.',
+          )}
+        </p>
       )}
-      {!!s.needsContext && (
+      {strict && !!(s.uncertain || s.oversized) && (
         <small>
-          {msg('More context needed')} · {s.needsContext}.{' '}
-          {msg('Check that the inputs refer to the same situation and specify the outcome.')}
+          {msg('Strict review: what the model could not decide or read waits for the owner.')}
         </small>
       )}
       {owner && external && s.followUp && (
         <small>
           {msg(
-            'Only low-confidence questions will be rephrased. The evidence stays the same. One new call requires your confirmation.',
+            'Only questions that the model could not decide will be rephrased. The evidence stays the same. One new call requires your confirmation.',
           )}
         </small>
       )}
@@ -304,64 +393,19 @@ export function Inspection({
           {!strict && msg('These questions are advice. You can release without finishing them.')}
         </small>
       )}
-      {!!rows.length && (
+      {!!findings.length && (
         <div className="inspectionRows">
-          {rows.slice(0, amount).map(({ index, kind, item, other, verdict, score, reason }) => {
-            const check = plan.checks[index]
-            return (
-              <details key={index} className={'probe ' + (verdict ?? '')}>
-                <summary>
-                  <span>
-                    {purpose[kind]}
-                    <small>
-                      {title(item)}
-                      {other ? ' · ' + title(other) : ''}
-                    </small>
-                  </span>
-                  <b>
-                    {reason === 'insufficient_evidence'
-                      ? msg('More context needed')
-                      : reason === 'low_score'
-                        ? msg('Low confidence')
-                        : verdict
-                          ? outcome[verdict]
-                          : msg('Not checked')}
-                  </b>
-                </summary>
-                <div className="stack">
-                  {kind === 'visual' && <small>{msg('Before')}</small>}
-                  <p>{check.a || '—'}</p>
-                  {check.b !== undefined && (
-                    <>
-                      {kind === 'visual' && <small>{msg('After')}</small>}
-                      <p>{check.b || '—'}</p>
-                    </>
-                  )}
-                  {score !== undefined && reason !== 'insufficient_evidence' && (
-                    <small>
-                      {msg('Model score')} · {Math.round(score * 100)}%
-                    </small>
-                  )}
-                  <div className="flow wrap">
-                    {[item, other].map((id) =>
-                      id && subject.graph.some((n) => n.id === id) ? (
-                        <button key={id} className="textBtn" onClick={() => pick(id)}>
-                          {msg('Open source item')} · {id}
-                        </button>
-                      ) : null,
-                    )}
-                  </div>
-                </div>
-              </details>
-            )
-          })}
-          {amount < rows.length && (
-            <button className="subtle" onClick={() => more(amount + 12)}>
-              {msg('Show more questions')} · {rows.length - amount}
-            </button>
-          )}
+          <Rows items={findings}>{probe}</Rows>
         </div>
       )}
+      {!!s.checked && !findings.length && (
+        <p>{msg('The model found no contradiction and no missing outcome.')}</p>
+      )}
+      {groups.map((g) => (
+        <Group key={g.title} {...g}>
+          <Rows items={g.rows}>{probe}</Rows>
+        </Group>
+      ))}
       {rounds.length > 0 && (
         <details>
           <summary>

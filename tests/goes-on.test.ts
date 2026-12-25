@@ -563,6 +563,31 @@ test('an answer that came while the owner was reading stays in the report, the r
     assert.equal(transfer(p).releases.at(-1)!.questions![0].answer, 'The studio')
   }
 })
+test('a release approved under earlier rules shows the answer that counted then', () => {
+  const { p, a, b, send, edit, build, release, open } = pair()
+  edit('refund', { later: true }, a)
+  send({ op: 'question', branch: ref(a), item: 'refund', body: 'Who pays?' })
+  send({ op: 'answer', branch: ref(a), question: open(a)[0].id, answer: 'The studio' })
+  edit('refund', { text: 'Other text' }, b)
+  const c = build([a, b])
+  release()
+  const shown = () => questionsIn(p, c).map((q) => q.answer)
+  assert.deepEqual(shown(), [undefined])
+  // Such a release has no record of the question, because it counted as answered.
+  delete p.releases.at(-1)!.questions
+  assert.deepEqual(shown(), ['The studio'])
+})
+test('the remark is right also if a draft has the item but not its question', () => {
+  const { a, b, send, edit, build, open } = pair()
+  send({ op: 'question', branch: ref(a), item: 'refund', body: 'Who pays?' })
+  send({ op: 'answer', branch: ref(a), question: open(a)[0].id, answer: 'The studio' })
+  edit('goal', { title: 'New goal' }, a)
+  edit('refund', { title: 'New title' }, b)
+  assert.match(build([a, b]).issues[0].message, /one draft with this question/)
+  edit('refund', { title: 'New title' }, a)
+  send({ op: 'answer', branch: ref(a), question: open(a)[0].id, answer: 'The studio' })
+  assert.deepEqual(build([a, b]).issues, [])
+})
 test('a draft that goes on shows an older question about a wording that is back', () => {
   const { p, send, edit, build, release, branch, answer } = waiting()
   const old = releaseGraph(p).find((n) => n.id === 'refund')!.title
@@ -588,7 +613,10 @@ test('a draft that goes on shows an older question about a wording that is back'
   const [d, e] = [branch('D'), branch('E')]
   send({ op: 'patch', branch: ref(d), item: 'refund', clear: ['later'], fields: {}, note: 'Now' })
   edit('refund', { text: 'Other text' }, e)
-  assert.match(build([d, e]).issues[0].message, /^No draft has this item as it is here/)
+  assert.match(
+    build([d, e]).issues[0].message,
+    /^No answer to this question is about the item as it is here/,
+  )
 })
 test('a waiting question moves with the history of a project', () => {
   const { p } = waiting()
@@ -1195,7 +1223,10 @@ test('an answer does not outlive a change of its item by another branch', () => 
     answer()
     edit('goal', { title: 'From A' }, a)
     edit('client', { title: 'From B' }, b)
-    assert.match(build([a, b]).issues[0].message, /^No draft has this item as it is here.* · Sure\?$/)
+    assert.match(
+      build([a, b]).issues[0].message,
+      /^No answer to this question is about the item as it is here.* · Sure\?$/,
+    )
     if (how === 'one draft') {
       edit('goal', { title: 'From A' }, b)
       answer()

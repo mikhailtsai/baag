@@ -2,6 +2,16 @@
 
 A proposal is not approved. It becomes a release only when the owner builds a candidate from it and approves it in BAAG.
 
+## R11 · Checks that say what they compared
+
+**Proposed.** [`r11.json`](r11.json) follows R10, keeps its 420 items and adds 3.
+
+- **Fewer and better questions** (SR1). BAAG calculates examples itself and asks one question for each table, with the whole table. It no longer compares screens with the data they show, and asks about prototypes only for screens and steps.
+- **Nothing to compare is an answer** (SR3). It closes a question and holds nothing. The owner can still open every such pair.
+- **Findings first, no percentages** (SR1). What the model could not decide or what is too long to send has its own line.
+- **New questions need new answers** (SR3). Open drafts and candidates are checked again. Releases keep the answers of their time.
+- O12 and LP09 say exactly which questions and answers a release and a history file hold.
+
 ## R10 · The specification and the progress of the work
 
 **Proposed.** [`r10.json`](r10.json) follows R9. 186 items leave, 49 come, and 420 remain.

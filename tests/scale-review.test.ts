@@ -243,7 +243,7 @@ test('open questions start with exact values and the most connected steps, and k
     plan.checks.map((_, i) => i),
   )
   const kinds = plan.order.map((i) => plan.checks[i].kind)
-  assert.equal(kinds[0], 'sample')
+  assert.equal(kinds[0], 'table')
   assert.equal(kinds.at(-1), 'visual')
   assert.ok(kinds.lastIndexOf('failure') < kinds.indexOf('agreement'))
   const { next } = inspectionStatus(plan, {})

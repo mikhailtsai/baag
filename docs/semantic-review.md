@@ -5,9 +5,9 @@
 ## Try the boundary case
 
 1. Create a project from **Forma Studio**. On the first draft change “at least two hours” in **Class credit refund** to “at least three hours”. Leave the table and tested examples at 119 and 120 minutes.
-2. Open **What is missing**. The table still agrees with its examples. A separate question compares the wording to the actual table result at 120 minutes, also displayed as two hours.
+2. Open **What is missing**. The table still agrees with its examples. A separate question compares the text of the rule with its whole table, where 120 minutes is also given as two hours.
 3. Read the question locally, or use **Review batch** as the owner. Expand **Exact inputs and questions**, check the destination and send one batch. This is the only step in this workflow that contacts the decision provider.
-4. Open a finding to see the two inputs, the score and the source items. A model can miss a conflict. Decide the policy first. If three hours is correct, update the table, expectations and boundary examples together. If two hours is correct, restore the wording.
+4. Contradictions and missing outcomes are at the top. Open one to see the two inputs and the source items. A model can miss a conflict. Decide the policy first. If three hours is correct, update the table, expectations and boundary examples together. If two hours is correct, restore the wording.
 5. Review the new revision. Build the candidate, check the full scope and decide personally whether to release it.
 
 When a base release exists, **Scenarios → In this version** starts with the new or changed examples and scenarios that use a changed rule. The other scenarios and processes stay in the selector.
@@ -18,18 +18,24 @@ When a base release exists, **Scenarios → In this version** starts with the ne
 | --- | --- | --- |
 | Possible conflict | Compare the two requirements for the same situation. | Holds the candidate. |
 | Missing outcome | Define what happens on failure or repeat, or explain why it does not apply. | Warning. |
-| Low confidence | Check the inputs. After the initial pass you may send a rephrased question. | Holds a nonvisual question. |
+| Nothing to compare | The model says that the two texts speak about different things. It can be wrong, so every pair can be opened. | Holds nothing. |
+| The model could not decide | If the place matters, read both texts. After the initial pass you may send a rephrased question. | Holds a nonvisual question. |
 | More context needed | Check the actor, the conditions and the expected outcome. Clarify which case each requirement describes. | Holds a nonvisual question. |
+| Too long to send | Read the texts and the table yourself. BAAG never shortens them. | Holds the candidate. |
 | Prototype suggested | Try the interaction with the owner before settling the design. | Advisory. No prototype or design is generated. |
-| Unchecked | Check the next batch. Oversized inputs require manual review or a smaller change. | An incomplete pass holds the candidate. |
+| Unchecked | Check the next batch. A round takes up to 18 questions. | An incomplete pass holds the candidate. |
 
 **Project review policy** controls whether review is advisory or strict. Only the owner can record a manual rationale on a blocked candidate. This resolves the semantic hold for that snapshot, preserves the findings and leaves release approval to a separate action. An open owner question or a formal error still prevents release.
 
 ## Data, limits and history
 
-BAAG builds a plan from the difference against the base release. On the first version it covers the proposed graph. Questions use changed items and selected linked requirements. An individual packet contains up to 18 questions and 24,000 UTF-16 code units of source material. Each question includes its own input, instructions and allowed answers. The owner can inspect the packet before sending. Text may itself contain private data. Notes, credentials, file contents, account fields and chat history are never added to the packet.
+BAAG builds a plan from the difference against the base release. On the first version it covers the proposed graph. Questions use changed items and selected linked requirements. BAAG calculates the examples of a table itself and asks one question for each rule with a table: does its text say anything else? The table goes along with its rule in every question. Screens are not compared with the data they show, and prototypes are considered only for screens and steps.
 
-A valid response must match the question set and its choices. The lower of confidence, when supplied, and the winning probability must reach 0.80. The two highest probabilities must differ by at least 0.25. These are triage thresholds. They do not guarantee accuracy. A declined call, a malformed reply or a reply for a stale revision adds no evidence. BAAG never retries automatically. Each round takes the pending questions in one order: exact values, refusals and repeats, agreement, prototypes, and in each group the items with the most links first. In advisory mode you can stop at any point. Later rounds cover pending questions first. With fresh consent, BAAG can ask about a low-confidence result in different words once per assigned model for that revision. The second phrasing uses the same evidence. A confident selection of “insufficient evidence” calls for clarification in the draft and is excluded from retries. Findings are tied to the reviewed revision. An identical single branch can pass its rounds to a candidate. A merge requires fresh evidence.
+Answers count only for the questions they were given to. If an upgrade changes the questions, open drafts and candidates have to be checked again, and the page says so. Closed candidates and releases keep their answers.
+
+An individual packet contains up to 18 questions and 24,000 UTF-16 code units of source material. Each question includes its own input, instructions and allowed answers. The owner can inspect the packet before sending. Text may itself contain private data. Notes, credentials, file contents, account fields and chat history are never added to the packet.
+
+A valid response must match the question set and its choices. The winning probability must reach 0.80. JEV derives its confidence from the same probability, so BAAG does not use it. The two highest probabilities must differ by at least 0.25. These are triage thresholds. They do not guarantee accuracy. A declined call, a malformed reply or a reply for a stale revision adds no evidence. BAAG never retries automatically. Each round takes the pending questions in one order: tables, refusals and repeats, agreement, prototypes, and in each group the items with the most links first. In advisory mode you can stop at any point. Later rounds cover pending questions first. With fresh consent, BAAG can ask about an undecided question in different words once per assigned model for that revision. The second phrasing uses the same evidence. A confident selection of “insufficient evidence” calls for clarification in the draft and is excluded from retries. Findings are tied to the reviewed revision. An identical single branch can pass its rounds to a candidate. A merge requires fresh evidence.
 
 For JEV, each [Choice question](https://docs.typesafe.ai/primitives/choice) contains one evidence object. Only the task and instructions for handling quoted text are shared. A visual check, for example, compares the previous and proposed interaction, including additions and removals. Gemini receives named inputs and string instructions. See the [test cases and limitations](quality/decision-review.md).
 
