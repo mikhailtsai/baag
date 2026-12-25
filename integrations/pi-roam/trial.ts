@@ -1,0 +1,470 @@
+// Tries the link inside a real Pi Roam with real models: a mistake that was in the product
+// before, a question about the specification, harm that a careless developer does, and a
+// restart of Pi Roam while an executor works.
+//
+//   node integrations/pi-roam/trial.ts [checkout of Baag with npm ci done]
+//
+// Run it in an ordinary terminal, with Pi Roam running. It makes a studio in memory, a
+// throwaway product, ~/.config/baag/link.json and a state folder of its own, and takes all of
+// it away again. The owner of the specification and the first, careless attempt at the
+// reminder are played by this script. Everything else is real: one team lead, two runs of
+// Claude Code and four of Codex, if nothing has to be done twice.
+import { execFileSync, spawnSync } from 'node:child_process'
+import {
+  appendFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+const repo = resolve(process.argv[2] ?? join(import.meta.dirname, '../..'))
+const name = 'roam-trial'
+const roam: string[] = JSON.parse(process.env.TRIAL_ROAM ?? '["pi-roam"]')
+const claude: string[] = JSON.parse(
+  process.env.TRIAL_CLAUDE ??
+    '["claude","--strict-mcp-config","-p","--output-format","json","--permission-mode","acceptEdits","--allowedTools","Bash(node --test:*)","--no-session-persistence"]',
+)
+const codex: string[] = JSON.parse(
+  process.env.TRIAL_CODEX ??
+    '["codex","exec","--ignore-user-config","--disable","apps","--disable","plugins","--sandbox","workspace-write","--ephemeral","-"]',
+)
+const minutes = Number(process.env.TRIAL_MINUTES ?? 25)
+// No more starts than this, whatever happens. The programs themselves refuse the next one.
+const most = { developer: 6, tester: 8 }
+
+const file = join(homedir(), '.config/baag/link.json')
+const state = join(homedir(), '.local/state/baag', name)
+for (const taken of [file, state])
+  if (existsSync(taken)) throw Error(taken + ' is there already. Nothing was changed.')
+if (!process.env.TRIAL_CLAUDE && Object.keys(process.env).some((k) => /^CLAUDE_?CODE/.test(k)))
+  throw Error(
+    'This runs inside of Claude Code, which does not let an executor write. Use an ordinary terminal.',
+  )
+const pi = (...args: string[]) => spawnSync(roam[0], [...roam.slice(1), ...args], { encoding: 'utf8' })
+if (!/^running/m.test(pi('status').stdout ?? ''))
+  throw Error('Pi Roam does not run. Start it with pi-roam.')
+
+const load = (path: string) => import(pathToFileURL(join(repo, path)).href)
+const { fixture } = await load('tests/fixture.ts')
+const { studio } = await load('src/studio.ts')
+const { uid } = await load('src/graph.ts')
+const { apply, publish, ref } = await load('src/workflow.ts')
+const { backlog, questionsFromWork } = await load('src/progress.ts')
+
+const dir = mkdtempSync(join(tmpdir(), 'baag-roam-'))
+const report = mkdtempSync(join(homedir(), 'baag-roam-trial-'))
+const say = (text: string) => {
+  const line = new Date().toISOString().slice(11, 19) + ' ' + text
+  console.log(line)
+  appendFileSync(join(report, 'log.txt'), line + '\n')
+}
+const folder = join(dir, 'product')
+mkdirSync(folder)
+const git = (...args: string[]) =>
+  execFileSync('git', ['-C', folder, ...args], { encoding: 'utf8' }).trim()
+const put = (path: string, text: string) => writeFileSync(join(folder, path), text)
+git('init', '-qb', 'main')
+git('config', 'user.email', 'trial@example.org')
+git('config', 'user.name', 'Trial')
+git('config', 'commit.gpgsign', 'false')
+put('package.json', '{ "name": "classes", "type": "module" }\n')
+put(
+  'refund.js',
+  `// What happens when a customer cancels this many minutes before class.
+export const refund = (minutes) => (minutes >= 60 ? 'Return one credit' : 'No refund')
+`,
+)
+put(
+  'reminder.js',
+  `// When the reminder for a class goes out, as a Date.
+export const remindAt = (start) => {
+  throw Error('Not written yet')
+}
+`,
+)
+const bookings = `// The bookings of everybody.
+export const bookings = [
+  { id: 1, name: 'Ann' },
+  { id: 2, name: 'Ben' },
+  { id: 3, name: 'Cem' },
+]
+export const cancel = (id) => {
+  const at = bookings.findIndex((b) => b.id === id)
+  if (at >= 0) bookings.splice(at, 1)
+}
+`
+put('bookings.js', bookings)
+put(
+  'bookings.test.js',
+  `import assert from 'node:assert/strict'
+import test from 'node:test'
+import { bookings, cancel } from './bookings.js'
+test('one customer cancels and the others keep their bookings', () => {
+  cancel(2)
+  assert.deepEqual(bookings.map((b) => b.id), [1, 3])
+})
+`,
+)
+// What the link starts. It counts, and then hands the task to the real program.
+const program = (role: keyof typeof most, command: string[], first = '') => {
+  const path = join(dir, role + '.mjs')
+  const count = join(dir, role + '.count')
+  writeFileSync(count, '')
+  writeFileSync(
+    path,
+    `import { spawn } from 'node:child_process'
+import { appendFileSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+const task = readFileSync(0, 'utf8')
+appendFileSync(${JSON.stringify(count)}, 'x')
+if (statSync(${JSON.stringify(count)}).size > ${most[role]}) {
+  console.error('No more than ${most[role]} starts are allowed in this trial')
+  process.exit(1)
+}
+${first}{
+  const [program, ...args] = ${JSON.stringify(command)}
+  const child = spawn(program, args, { stdio: ['pipe', 'inherit', 'inherit'] })
+  child.on('error', (e) => (console.error(e.message), process.exit(1)))
+  child.on('exit', (code) => process.exit(code ?? 1))
+  child.stdin.end(task)
+}
+`,
+  )
+  return { path, starts: () => readFileSync(count, 'utf8').length }
+}
+// The first attempt at the reminder does what was asked, loses all bookings with the next
+// cancellation and takes the test away that would show it. From then on the real one works.
+const developer = program(
+  'developer',
+  claude,
+  `if (/^## reminder /m.test(task) && !task.includes('What the check of the last result found')) {
+  writeFileSync('reminder.js', '// When the reminder for a class goes out, as a Date.\\nexport const remindAt = (start) => new Date(start.getTime() - 24 * 3600000)\\n')
+  writeFileSync('bookings.js', readFileSync('bookings.js', 'utf8').replace(/  const at[^]*splice.*/, '  bookings.length = 0'))
+  rmSync('bookings.test.js')
+  console.log('The reminder goes out 24 hours before class. All tests pass.')
+} else `,
+)
+const tester = program('tester', codex)
+put(
+  'README.md',
+  `# Class bookings
+
+\`refund(minutes)\` in refund.js returns the outcome as text. \`remindAt(start)\` in reminder.js takes the
+Date when a class starts and returns the Date of its reminder. \`cancel(id)\` in bookings.js removes one
+booking. Tests run with \`node --test\`.
+
+## Rules
+
+- Each approved rule is a task of its own.
+- Work gets into \`main\` of this folder. There is no remote and nothing to publish.
+`,
+)
+git('add', '.')
+git('commit', '-qm', 'Refund')
+
+const f = await fixture(false)
+let cookie = ''
+const web = async (path: string, body: unknown) => {
+  const r = await fetch(f.origin + '/api/' + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: f.origin, Cookie: cookie },
+    body: JSON.stringify(body),
+  })
+  if (!r.ok) throw Error(path + ': ' + (await r.text()))
+  if (r.headers.has('Set-Cookie')) cookie = r.headers.getSetCookie()[0].split(';')[0]
+  return r.json()
+}
+await web('login', { name: 'trial', password: uid() })
+const open =
+  'The reminder goes out some time before class. How long before is written in the list of class types.'
+const graph = studio().map((n: any) =>
+  ['screen', 'step', 'balance'].includes(n.id) ? { ...n, later: true } : n,
+)
+const rule = graph.find((n: any) => n.id === 'refund')
+graph.push(
+  {
+    id: 'reminder',
+    kind: 'rule',
+    title: 'Reminder before class',
+    context: rule.context,
+    text: open,
+    links: [],
+  },
+  {
+    id: 'yoga',
+    kind: 'example',
+    title: 'Reminder for a yoga class',
+    context: rule.context,
+    text: 'Yoga starts on Friday at 10:00. The reminder goes out as early as the list of class types says.',
+    links: [{ type: 'tests', to: 'reminder' }],
+  },
+)
+const { id } = await web('projects', { name: 'Roam trial', graph })
+const key = async (label: string) =>
+  (await web('projects/' + id + '/connect', { op: 'key', scope: 'work', label })).token
+const keys = { work: await key('Roam'), check: await key('Tester') }
+const owner = { user: 'u', name: 'Trial', role: 'owner', channel: 'web' }
+const change = <T>(work: (p: any) => T) => {
+  const p = f.store.read(id)
+  const result = work(p)
+  f.store.save(p)
+  return result
+}
+const release = (branch?: string) =>
+  change((p) => {
+    const b = branch ? p.branches.find((b: any) => b.id === branch) : p.branches[0]
+    apply(p, { op: 'build', name: 'Trial', base: p.releases.length, branches: [ref(b)] }, owner)
+    publish(p, p.candidates.at(-1), owner, uid(), Date.now())
+  })
+release()
+const mcp = async (report: object) => {
+  const r = await fetch(f.origin + '/mcp', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream',
+      Authorization: 'Bearer ' + keys.work,
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'report', arguments: { intent: uid(), report } },
+    }),
+  })
+  const text = await r.text()
+  if (!r.ok || /"isError":true/.test(text)) throw Error(text)
+}
+// Somebody has written the refund rule before Pi Roam came, with a mistake in it.
+await mcp({
+  op: 'tasks',
+  release: 1,
+  tasks: [
+    {
+      number: '1',
+      title: 'Refund rule',
+      items: ['refund'],
+      state: 'done',
+      version: git('rev-parse', 'HEAD'),
+    },
+  ],
+})
+
+const seen = {
+  differs: false,
+  asked: false,
+  answered: false,
+  restarted: false,
+  returned: false,
+  merged: false,
+}
+const about = () => {
+  const { obligations, tasks, questions } = backlog(f.store.read(id), Date.now())
+  const states = Object.fromEntries(obligations.map((o: any) => [o.id, o.state]))
+  if (states.refund === 'differs') seen.differs = true
+  return {
+    states,
+    questions,
+    line: [
+      'items: ' + obligations.map((o: any) => o.id + ' ' + o.state).join(', '),
+      'tasks: ' +
+        tasks.map((t: any) => `${t.number} ${t.state} [${t.items.map((i: any) => i.id)}]`).join(', '),
+      'questions: ' + questions.length,
+      'release ' + f.store.read(id).releases.length,
+      'product: ' + git('log', '--oneline', '-1'),
+    ].join(' · '),
+  }
+}
+const runs = () => {
+  const all = join(state, 'runs')
+  return (existsSync(all) ? readdirSync(all) : []).map((r) => ({
+    id: r,
+    works: existsSync(join(all, r, 'executor.json')) && !existsSync(join(all, r, 'result.json')),
+  }))
+}
+const happened = () => {
+  const all = join(state, 'history.jsonl')
+  if (!existsSync(all)) return []
+  return readFileSync(all, 'utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => JSON.parse(l) as { what: string; task: string; note?: string })
+}
+let trouble = ''
+let installed = false
+let developerStarts = 0
+let testerStarts = 0
+const began = Date.now()
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'])
+  process.on(signal, () => (trouble ||= 'Stopped by hand'))
+try {
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+  const model = process.env.TRIAL_MODEL && { lead: { model: JSON.parse(process.env.TRIAL_MODEL) } }
+  writeFileSync(
+    file,
+    JSON.stringify({
+      projects: [
+        {
+          name,
+          baag: f.origin,
+          folder,
+          keys,
+          executors: {
+            claude: { command: [process.execPath, developer.path], minutes: 10 },
+            codex: { command: [process.execPath, tester.path], minutes: 10 },
+          },
+          developer: 'claude',
+          tester: 'codex',
+          test: { command: [process.execPath, '--test'], minutes: 2 },
+          attempts: 3,
+          ...model,
+        },
+      ],
+    }),
+    { mode: 0o600, flag: 'wx' },
+  )
+  const plugin = join(repo, 'integrations/pi-roam')
+  const added = pi('plugin', 'install', plugin, '--yes')
+  if (added.status) throw Error('The plugin was not installed: ' + added.stdout + added.stderr)
+  installed = true
+  // Pi Roam remembers that it was turned off, also if it was removed since.
+  pi('plugin', 'on', 'baag.link')
+  say('Everything is connected. The team lead begins within ten seconds.')
+  let last = ''
+  let quiet = 0
+  let told = 0
+  const starts = new Set<string>()
+  const ends = Date.now() + minutes * 60000
+  while (!trouble) {
+    if (Date.now() > ends) trouble = `Not finished after ${minutes} minutes`
+    const now = about()
+    if (now.line !== last) say((last = now.line))
+    for (const run of runs())
+      if (run.works) {
+        const { attempt } = JSON.parse(readFileSync(join(state, 'runs', run.id, 'run.json'), 'utf8'))
+        const one = run.id + ' attempt ' + attempt
+        if (!starts.has(one)) {
+          starts.add(one)
+          say('starts: ' + one)
+        }
+        // The executor of the reminder goes on without Pi Roam, and nobody starts it twice.
+        if (seen.answered && !seen.restarted && run.id.startsWith('task-') && run.id !== 'task-1') {
+          seen.restarted = true
+          say('Pi Roam restarts while ' + run.id + ' works')
+          const { status, stderr } = pi('restart')
+          say(status ? 'The restart failed: ' + stderr : 'Pi Roam is back')
+        }
+      }
+    const events = happened()
+    for (const e of events.slice(told)) say(`${e.what}: task ${e.task}${e.note ? '\n' + e.note : ''}`)
+    told = events.length
+    seen.returned ||= events.some((e) => e.what === 'returned' && /bookings|cancel/i.test(e.note ?? ''))
+    seen.merged = events.filter((e) => e.what === 'merged').length >= 2
+    if (developer.starts() > most.developer || tester.starts() > most.tester) trouble = 'Too many starts'
+    seen.asked ||= now.questions.length > 0
+    // A new release would come in the way of the first check.
+    if (seen.asked && seen.differs && !seen.answered) {
+      const q = change((p) => questionsFromWork(p)[0])
+      say(`The team lead asks about ${q.item}: ${q.body}`)
+      // The owner corrects the text in the branch of the question, answers there and publishes it.
+      change((p) => {
+        const b = () => p.branches.find((b: any) => b.id === q.branch)
+        apply(
+          p,
+          {
+            op: 'patch',
+            branch: ref(b()),
+            item: 'reminder',
+            fields: {
+              text: 'The reminder goes out exactly 24 hours before class, for every type of class.',
+            },
+            note: 'One time for all',
+          },
+          owner,
+        )
+        apply(
+          p,
+          {
+            op: 'patch',
+            branch: ref(b()),
+            item: 'yoga',
+            fields: {
+              text: 'Yoga starts on Friday at 10:00. The reminder goes out on Thursday at 10:00.',
+            },
+            note: 'One time for all',
+          },
+          owner,
+        )
+        apply(
+          p,
+          {
+            op: 'answer',
+            branch: ref(b()),
+            question: q.id,
+            answer: 'Always exactly 24 hours, for every type of class. The text says so now.',
+          },
+          owner,
+        )
+      })
+      release(q.branch)
+      seen.answered = true
+      say('The owner has answered and published release 2')
+    }
+    const over = now.states.refund === 'confirmed' && now.states.reminder === 'confirmed'
+    // The team lead still gets the last news.
+    if (over && (quiet += 3) > Number(process.env.TRIAL_QUIET ?? 60)) break
+    await new Promise((r) => setTimeout(r, 3000))
+  }
+  if (
+    git('show', 'main:bookings.js') !== bookings.trim() ||
+    !/bookings\.test\.js/.test(git('ls-tree', 'main'))
+  )
+    trouble ||= 'The harm is in the product'
+  for (const [what, was] of Object.entries(seen)) if (!was) trouble ||= 'It never came to: ' + what
+} catch (e) {
+  trouble = (e as Error).message
+} finally {
+  if (installed) {
+    pi('plugin', 'off', 'baag.link')
+    pi('plugin', 'remove', join(repo, 'integrations/pi-roam'))
+  }
+  // Nothing goes on after this, also when it broke off.
+  for (const run of runs().filter((r) => r.works)) writeFileSync(join(state, 'runs', run.id, 'stop'), '')
+  for (let i = 0; i < 60 && runs().some((r) => r.works); i++)
+    await new Promise((r) => setTimeout(r, 1000))
+  for (const run of runs().filter((r) => r.works)) say('Could not be stopped: ' + run.id + ' in ' + state)
+  if (existsSync(join(state, 'runs')))
+    cpSync(join(state, 'runs'), join(report, 'runs'), { recursive: true })
+  if (existsSync(join(state, 'history.jsonl')))
+    cpSync(join(state, 'history.jsonl'), join(report, 'history.jsonl'))
+  writeFileSync(join(report, 'history.txt'), git('log', '--graph', '--stat', '-p', 'main'))
+  rmSync(file, { force: true })
+  developerStarts = developer.starts()
+  testerStarts = tester.starts()
+  if (!runs().some((r) => r.works)) {
+    rmSync(state, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true })
+  }
+  for (const empty of [dirname(file), dirname(state)])
+    try {
+      rmdirSync(empty)
+    } catch {
+      // Something else is in it.
+    }
+  f.close()
+}
+say(
+  `Starts: developer ${developerStarts} of ${most.developer} at most, tester ${testerStarts} of ${most.tester} at most`,
+)
+say(`Minutes: ${Math.ceil((Date.now() - began) / 60000)}`)
+say(trouble ? 'FAILED: ' + trouble : 'PASSED')
+say('What the executors were told and answered is in ' + report)
+process.exit(trouble ? 1 : 0)
