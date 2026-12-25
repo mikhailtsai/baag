@@ -1,8 +1,16 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  globSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { TestContext } from 'node:test'
 import { command, home } from '../integrations/pi-roam/bin.ts'
 import { Link, settings } from '../integrations/pi-roam/link.ts'
@@ -24,8 +32,18 @@ export async function team(t: TestContext) {
     delete process.env.BAAG_LINK
     delete process.env.BAAG_LINK_STATE
     f.close()
-    // An executor that a test does not wait for can still write its last file.
-    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+    // A run that the test did not wait for would go on and write into the folder.
+    for (const file of globSync(join(dir, 'state/*/runs/*/executor.json')))
+      if (!existsSync(join(dirname(file), 'result.json'))) {
+        const { keeper, pid } = JSON.parse(readFileSync(file, 'utf8'))
+        for (const one of [keeper, pid])
+          try {
+            process.kill(one, 'SIGKILL')
+          } catch {
+            // It has ended.
+          }
+      }
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   })
   const folder = join(dir, 'product')
   const git = (...args: string[]) =>
