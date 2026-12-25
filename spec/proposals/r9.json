@@ -2132,6 +2132,10 @@
     {
      "type": "contains",
      "to": "SZ1-2"
+    },
+    {
+     "type": "contains",
+     "to": "UP-2"
     }
    ],
    "context": "Installation and transfer",
@@ -4077,6 +4081,10 @@
     {
      "type": "observes",
      "to": "GO1-5"
+    },
+    {
+     "type": "observes",
+     "to": "UP-2"
     }
    ],
    "context": "Project-wide",
@@ -10875,11 +10883,15 @@
    "id": "C4",
    "kind": "constraint",
    "title": "Compatibility and files",
-   "text": "Both sides state the versions and features they support. Without a common version only diagnostics are available. An unknown required field or action is refused. An extra explanation may be skipped. Before an upgrade the platform checks that it can still read earlier releases, questions, open tasks and links. An upgrade never approves or rewrites history. An application installed before the upgrade [keeps working](#item=UP-1) without a rebuild, and a started run continues from its last confirmed step.\n\nAn attachment or package is first placed in isolation and checked for size, type and integrity. Only a complete version enters a snapshot or a plan. Reading an attachment checks the project and the reader’s permissions. If a required file is missing or replaced, approval or the dependent step stops.\n\nAn outside connection states its operations, how to observe them, what it guarantees on repeats and its access limits. A replacement must pass the same acceptance examples.",
+   "text": "Both sides state the versions and features they support. Without a common version only diagnostics are available. An unknown required field or action is refused. An extra explanation may be skipped. Before an upgrade the platform checks that it can still read earlier releases, questions, open tasks and links. An upgrade never approves or rewrites history. A new check applies to drafts and open candidates, [never to a release](#item=UP-2). An application installed before the upgrade [keeps working](#item=UP-1) without a rebuild, and a started run continues from its last confirmed step.\n\nAn attachment or package is first placed in isolation and checked for size, type and integrity. Only a complete version enters a snapshot or a plan. Reading an attachment checks the project and the reader’s permissions. If a required file is missing or replaced, approval or the dependent step stops.\n\nAn outside connection states its operations, how to observe them, what it guarantees on repeats and its access limits. A replacement must pass the same acceptance examples.",
    "links": [
     {
      "type": "ref",
      "to": "UP-1"
+    },
+    {
+     "type": "ref",
+     "to": "UP-2"
     }
    ],
    "context": "Installation and transfer",
@@ -19272,7 +19284,7 @@
    "id": "CH1",
    "kind": "rule",
    "title": "Change only what you name",
-   "text": "An agent chooses the IDs of its items, so it can take one that already belongs to another item. A save therefore replaces an item only if the agent names its ID for replacement. The table says what happens to each item it sends. If one item is refused, nothing of the save is stored, and the answer names every item in the way. An item sent without a difference counts as untouched, so an owner’s answer about it stays.\n\nAn agent can also edit an item without sending all of it. An edit changes the named fields, removes optional ones, or adds and removes single links. New items and edits of many others fit into one revision. One item appears only once in a save.\n\nThe answer lists what was created, changed and removed, and [the gaps](#item=QG1) that this change added, together with the owner’s questions that it opened again. The first fifty come with their fix, the others by message with their items. A trial run is a request of its own. It checks everything that a save checks, including [the space](#item=SZ1), gives the same answer and stores nothing. A repeated save gets the answer about the revision it made, also if the branch went on since.\n\nIn the editor a person opens an item before changing it, so the table applies to agents only.",
+   "text": "An agent chooses the IDs of its items, so it can take one that already belongs to another item. A save therefore replaces an item only if the agent names its ID for replacement. The table says what happens to each item it sends. If one item is refused, nothing of the save is stored, and the answer names every item in the way. An item sent without a difference counts as untouched, so an owner’s answer about it stays.\n\nAn agent can also edit an item without sending all of it. An edit changes the named fields, removes optional ones, or adds and removes single links. New items and edits of many others fit into one revision. One item appears only once in a save.\n\nThe answer lists what was created, changed and removed, and [the gaps](#item=QG1) that this change added, together with the owner’s questions that it opened again. The first fifty come in full, with a fix if one exact step solves the gap. The others come by message with their items. A trial run is a request of its own. It checks everything that a save checks, including [the space](#item=SZ1), gives the same answer and stores nothing. A repeated save gets the answer about the revision it made, also if the branch went on since.\n\nIn the editor a person opens an item before changing it, so the table applies to agents only.",
    "links": [
     {
      "type": "ref",
@@ -19944,7 +19956,7 @@
    "id": "GO1",
    "kind": "rule",
    "title": "Work goes on while the owner reads",
-   "text": "A candidate never changes, so the owner approves exactly what they read. The draft it was built from stays open. The table says what happens to the candidate when something happens in an included branch. An item counts as the same unless the branch has a later edit of it that the candidate does not contain. A new candidate replaces an earlier one with the same branch, also if it was built from the same version.\n\nLater edits are not in the candidate. The report and the confirmation say that the draft went on, and name the items of the candidate that are different there now. The confirmation looks this up at the moment it is requested. An agent learns with its edit which candidates do not contain it.\n\nWhen the candidate is released, a branch without later edits is closed. A branch with later edits or questions moves to the new release at once and keeps only what the release does not contain. An answer of the owner holds there as long as its item stays the same. If another branch of the release changed the item, the owner is asked again.\n\nIf another branch of the same release changed the same field, the release stands, the draft keeps its own edit and BAAG asks the owner which one is right. An item that the draft removed and the release changed stays until the owner answers. Links added on both sides are all kept. The type and the target identify a link, so a new label on one side and another label or a removal on the other is such a question too.",
+   "text": "A candidate never changes, so the owner approves exactly what they read. The draft it was built from stays open. The table says what happens to the candidate when something happens in an included branch. An item counts as the same unless the branch has a later edit of it that the candidate does not contain. A new candidate replaces an earlier one with the same branch, also if it was built from the same version.\n\nLater edits are not in the candidate. The report and the confirmation say that the draft went on, and name the items of the candidate that are different there now. The confirmation looks this up at the moment it is requested. An agent learns with its edit which candidates lack edits of its branch.\n\nAn answer that the candidate contains holds for it. If a later edit of the item opens the question again in the draft, the candidate can still be approved, also after this edit was taken back. The question stays open in the draft.\n\nWhen the candidate is released, a branch without later edits is closed. A branch with later edits or questions moves to the new release at once and keeps only what the release does not contain. An answer of the owner holds there as long as its item stays the same. If another branch of the release changed the item, the owner is asked again.\n\nIf another branch of the same release changed the same field, the release stands, the draft keeps its own edit and BAAG asks the owner which one is right. An item that the draft removed and the release changed stays until the owner answers. Links added on both sides are all kept. The type and the target identify a link, so a new label on one side and another label or a removal on the other is such a question too. So are links that both sides put in a different order. A place in this order is dropped without a question only if the release removed the link, or if both sides added the same one.",
    "links": [
     {
      "type": "ref",
@@ -20134,6 +20146,20 @@
     },
     "expected": "The candidate stays ready"
    }
+  },
+  {
+   "id": "UP-2",
+   "kind": "example",
+   "title": "A new check leaves releases alone",
+   "text": "**When** an upgrade brings a check that a released version and an open candidate do not pass,\n\n**then** the release stays readable, and its backup, recovery and transfer work. The candidate shows the finding and cannot be approved until a corrected one is built.",
+   "links": [
+    {
+     "type": "tests",
+     "to": "C4"
+    }
+   ],
+   "context": "Installation and transfer",
+   "source": ""
   }
  ],
  "presentation": {

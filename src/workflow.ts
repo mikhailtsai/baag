@@ -299,11 +299,32 @@ export const stateOf = (c: Candidate, p?: Project) =>
     ? 'Released'
     : c.stale
       ? 'Out of date'
-      : c.rejection || c.issues.length
+      : c.rejection || issuesOf(c, p).length
         ? 'Needs changes'
         : p && blocked(p, c)
           ? 'Semantic review needed'
           : 'Ready for review'
+// What the author of a candidate gets back after building or checking it again.
+export const candidateReport = (p: Project, c: Candidate) => ({
+  status: stateOf(c, p),
+  candidateNumber: c.num,
+  targetRelease: c.published ?? c.base + 1,
+  semanticBlocked: blocked(p, c),
+  issues: issuesOf(c, p).length,
+  review: c.review,
+})
+export type CandidateReport = ReturnType<typeof candidateReport>
+// An open candidate also has to pass the checks of this version of BAAG, which
+// may be newer than its record. The record counts until the next check. A closed
+// candidate keeps only its record.
+const judged = new WeakMap<Candidate, Issue[]>()
+export function issuesOf(c: Candidate, p?: Project) {
+  if (!p || !fresh(c)) return c.issues
+  let found = judged.get(c)
+  if (!found) judged.set(c, (found = checks(p, c.refs, c.graph)))
+  const known = new Set(c.issues.map((i) => i.id + '\n' + i.message))
+  return [...c.issues, ...found.filter((i) => !known.has(i.id + '\n' + i.message))]
+}
 export const fresh = (c: Candidate) => !c.stale && !c.published && !c.rejection
 export function find<T extends { id: string }>(a: T[], id: string) {
   const item = a.find((i) => i.id === id)
@@ -366,6 +387,31 @@ function pinned(p: Project, r: Reference) {
   ensure(v, 'Version not found', 404)
   return v
 }
+// What stops the version that is shown. A new check applies to drafts and open
+// candidates. A closed candidate keeps its record, and a release has passed.
+export function blockers(graph: Graph, candidate?: Candidate, branch?: Branch) {
+  if (candidate ? candidate.published : branch?.state === 'released') return []
+  const found = validate(graph)
+  if (!candidate || fresh(candidate)) return found
+  const known = new Set(candidate.issues.map((i) => i.id + '\n' + i.message))
+  return found.filter((i) => known.has(i.id + '\n' + i.message))
+}
+// The answer to a repeated request about a candidate, with its state now if it
+// went on since.
+export function withLatest<T extends { id: string; report?: CandidateReport }>(p: Project, result: T) {
+  const c = result.report && p.candidates.find((c) => c.id === result.id)
+  const latest = c && candidateReport(p, c)
+  return latest && !equal(result.report, latest) ? { ...result, latest } : result
+}
+// An answer belongs to the item it was given for. It holds until this changes.
+function whileSame({ graph, questions }: Revision, next: Graph) {
+  const touched = new Set(diff(graph, next).map((x) => x.id))
+  return questions.map((q): Question => {
+    if (!q.answer || !touched.has(q.item)) return q
+    const { answer, answeredBy, ...rest } = q
+    return rest
+  })
+}
 function conflictText(p: Project, what: 'changed' | 'removed' | 'restored', fields: string) {
   const ru = !p.language || p.language === 'ru'
   if (what === 'removed')
@@ -395,16 +441,10 @@ function remains(p: Project, c: Candidate, r: Reference, author: string) {
     conflicts.push({ id: uid(), item, author, body: conflictText(p, what, fields.join(', ')) }),
   )
   const changes = diff(c.graph, graph)
-  const touched = new Set(diff(prev.graph, graph).map((x) => x.id))
   // The draft goes on for its edits, for a question that nobody answered yet and
   // where both changed the same.
   const stays = changes.length > 0 || conflicts.length > 0 || prev.questions.some((q) => !q.answer)
-  const questions = prev.questions.map((q): Question => {
-    // An answer holds as long as its item stays the same.
-    if (!q.answer || !touched.has(q.item)) return q
-    const { answer, answeredBy, ...rest } = q
-    return rest
-  })
+  const questions = whileSame(prev, graph)
   questions.push(...conflicts)
   // Items of the candidate that the draft changes, removes or disputes.
   const disputed = new Set([
@@ -443,8 +483,11 @@ function held(p: Project, c: Candidate, r: Reference) {
   if (!asked.size) return false
   const only = (g: Graph) => g.filter((n) => asked.has(n.id))
   const items = only(c.graph)
-  const after = new Map(reapply(only(included.graph), only(latest.graph), items).map((n) => [n.id, n]))
-  return items.some((n) => equal(n, after.get(n.id)))
+  // Where both changed the same, the branch has an edit that the candidate lacks.
+  const disputed = new Set<string>()
+  const later = reapply(only(included.graph), only(latest.graph), items, (id) => disputed.add(id))
+  const after = new Map(later.map((n) => [n.id, n]))
+  return items.some((n) => !disputed.has(n.id) && equal(n, after.get(n.id)))
 }
 function checks(p: Project, refs: Reference[], g: Graph) {
   const questions = refs.flatMap((r) =>
@@ -533,13 +576,19 @@ const asSave = ({ op: _, branch, note, ...edit }: Extract<Action, { op: 'patch' 
 export function saved(before: Graph, cmd: Extract<Action, { op: 'save' | 'patch' }>): Graph {
   const { items, remove, edits } = cmd.op === 'patch' ? asSave(cmd) : cmd
   const nodes = new Map(before.map((n) => [n.id, n]))
-  for (const k of remove) ensure(nodes.delete(k), 'Cannot find the item to delete')
+  const gone = remove.filter((k) => !nodes.delete(k))
   for (const item of items) nodes.set(item.id, item)
-  for (const edit of edits ?? []) {
-    const item = nodes.get(edit.item)
-    ensure(item, 'Cannot find the item to edit: ' + edit.item, 404)
-    nodes.set(edit.item, edited(item, edit))
-  }
+  const unknown = (edits ?? []).map((e) => e.item).filter((k) => !nodes.has(k))
+  // One refusal names all of them, so one correction is enough.
+  ensure(
+    !gone.length && !unknown.length,
+    [
+      ...(gone.length ? ['Cannot find the item to delete: ' + gone.join(', ')] : []),
+      ...(unknown.length ? ['Cannot find the item to edit: ' + unknown.join(', ')] : []),
+    ].join('. '),
+    404,
+  )
+  for (const edit of edits ?? []) nodes.set(edit.item, edited(nodes.get(edit.item)!, edit))
   return graphSchema.parse([...nodes.values()])
 }
 // What a save did to the items, by ID. Items sent without a difference are left out.
@@ -880,18 +929,7 @@ export function apply(p: Project, x: Action, a: Agent): string {
       ensure((kinds.get(item.id) ?? item.kind) === item.kind, 'Item type cannot be changed')
     const graph = saved(prev.graph, x)
     if (equal(graph, prev.graph)) return b.id
-    // An answer belongs to the item it was given for. It holds until this changes.
-    const touched = new Set(diff(prev.graph, graph).map((c) => c.id))
-    v = revision(
-      graph,
-      x.note,
-      prev.questions.map((q) => {
-        if (!q.answer || !touched.has(q.item)) return q
-        const { answer, answeredBy, ...rest } = q
-        return rest
-      }),
-      b.base,
-    )
+    v = revision(graph, x.note, whileSame(prev, graph), b.base)
   } else if (x.op === 'question') {
     find(prev.graph, x.item)
     v = revision(
@@ -916,7 +954,7 @@ export function apply(p: Project, x: Action, a: Agent): string {
     v = revision(
       graph,
       local('Updated base to R', 'Обновлена основа до R') + base,
-      prev.questions.map(({ answer, answeredBy, ...rest }) => rest),
+      whileSame(prev, graph),
     )
     b.base = base
   }
@@ -928,7 +966,7 @@ export function apply(p: Project, x: Action, a: Agent): string {
     if (!r) continue
     const replaced =
       x.op === 'answer'
-        ? pinned(p, r).questions.some((q) => q.id === x.question)
+        ? pinned(p, r).questions.some((q) => q.id === x.question && !q.answer)
         : x.op === 'archive' || x.op === 'rebase'
     if (replaced || held(p, c, r)) c.stale = true
   }
@@ -956,7 +994,7 @@ export function blocked(p: Project, c: Candidate) {
 }
 export function ready(p: Project, c: Candidate) {
   ensure(
-    fresh(c) && c.base === p.releases.length && c.issues.length === 0,
+    fresh(c) && c.base === p.releases.length && issuesOf(c, p).length === 0,
     'Candidate not ready or out of date',
     409,
   )
