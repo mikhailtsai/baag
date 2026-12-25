@@ -320,12 +320,22 @@ export type CandidateReport = ReturnType<typeof candidateReport>
 // may be newer than its record. The record counts until the next check. A closed
 // candidate keeps only its record.
 const judged = new WeakMap<Candidate, Issue[]>()
+const elsewhere =
+  'No answer to this question is about the item as it is here. Put all edits of the item into one draft with this question and answer there · '
+// Candidates that were built before have this wording of the same remark.
+const elsewhereBefore =
+  'No draft has this item as it is here, so its question has no answer yet. Make all its edits in one draft and answer there · '
 export function issuesOf(c: Candidate, p?: Project) {
   if (!p || !fresh(c)) return c.issues
   let found = judged.get(c)
   if (!found) judged.set(c, (found = checks(p, c.refs, c.graph)))
-  const known = new Set(c.issues.map((i) => i.id + '\n' + i.message))
-  return [...c.issues, ...found.filter((i) => !known.has(i.id + '\n' + i.message))]
+  const stored = c.issues.map((i) =>
+    i.message.startsWith(elsewhereBefore)
+      ? { ...i, message: elsewhere + i.message.slice(elsewhereBefore.length) }
+      : i,
+  )
+  const known = new Set(stored.map((i) => i.id + '\n' + i.message))
+  return [...stored, ...found.filter((i) => !known.has(i.id + '\n' + i.message))]
 }
 export const fresh = (c: Candidate) => !c.stale && !c.published && !c.rejection
 export function find<T extends { id: string }>(a: T[], id: string) {
@@ -657,11 +667,7 @@ function checks(p: Project, refs: Reference[], g: Graph) {
     .filter((q) => !q.answer && !waits(q))
     .map((q) => ({
       id: q.item,
-      message:
-        (answerable(q)
-          ? 'Question for owner · '
-          : 'No answer to this question is about the item as it is here. Put all edits of the item into one draft with this question and answer there · ') +
-        q.body,
+      message: (answerable(q) ? 'Question for owner · ' : elsewhere) + q.body,
     }))
   return [...questions, ...validate(g)]
 }

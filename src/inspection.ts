@@ -108,9 +108,25 @@ const tableLeftOut = {
   ru: 'У этого правила есть ещё таблица. Она слишком длинная и сюда не вошла, но исход может быть в ней.',
 }
 const phrases = {
-  en: { any: 'any', first: 'The first matching row from the top decides.', h: 'h', min: 'min' },
-  ru: { any: 'любое', first: 'Решает первая подходящая строка сверху.', h: 'ч', min: 'мин' },
+  en: {
+    any: 'any',
+    first: 'The first matching row from the top decides.',
+    values: 'Possible values of ',
+    h: 'h',
+    min: 'min',
+  },
+  ru: {
+    any: 'любое',
+    first: 'Решает первая подходящая строка сверху.',
+    values: 'Возможные значения: ',
+    h: 'ч',
+    min: 'мин',
+  },
 }
+// A value that has a separator of the table inside is quoted, so that one value
+// never looks like two. So is one that reads as no condition at all.
+const options = (values: string[]) =>
+  values.map((v) => (/[/;:"→]|^(any|любое)$/i.test(v) ? JSON.stringify(v) : v)).join(' / ')
 function input(value: number, unit = '', { h, min } = phrases.en) {
   // Convert only explicitly declared table units. Never infer units in prose.
   const minutes = ['min', 'minutes', 'мин', 'минут'].includes(unit)
@@ -126,7 +142,7 @@ function input(value: number, unit = '', { h, min } = phrases.en) {
 function cellText(cell: string[] | Range | undefined, unit: string | undefined, language: Language) {
   const words = phrases[language]
   if (!cell) return words.any
-  if (Array.isArray(cell)) return cell.join(' / ')
+  if (Array.isArray(cell)) return options(cell)
   const edge = (value: number) => input(value, unit, words)
   if (cell.min !== null && cell.min === cell.max) return '= ' + edge(cell.min)
   const parts = []
@@ -147,7 +163,11 @@ export function tableText({ table, conditions }: Item, language: Language) {
       ' → ' +
       row.result,
   )
-  return [...(conditions.first ? [phrases[language].first] : []), ...rows].join('\n')
+  // A row without a condition also decides for values that no row names.
+  const known = conditions.facts.flatMap((f) =>
+    f.values ? [phrases[language].values + f.name + ': ' + options(f.values)] : [],
+  )
+  return [...known, ...(conditions.first ? [phrases[language].first] : []), ...rows].join('\n')
 }
 type Options = { language?: Language; rubric?: string }
 export function inspectionPlan(
@@ -193,9 +213,8 @@ export function inspectionPlan(
   // A new edge does not change the text of every existing neighbor, and neither
   // does a new title of an item that it links to. Revisit a pair only if one of its
   // inputs or the link itself is new.
-  const sameTable = (a: Item, b: Item) =>
-    (equal(a.table, b.table) && equal(a.conditions, b.conditions)) ||
-    tableText(a, language) === tableText(b, language)
+  // The content of a table counts, not how it reads in one language.
+  const sameTable = (a: Item, b: Item) => equal(a.table, b.table) && equal(a.conditions, b.conditions)
   const wording = new Set(
     changed
       .filter(
@@ -526,6 +545,10 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
     next,
     checked: answers.size,
     total: results.length,
+    // What a strict review leaves to the owner in any case.
+    undecided: results.filter(
+      (r) => (r.kind !== 'visual' && r.verdict === 'uncertain') || (r.oversized && !r.verdict),
+    ).length,
     // Every question has a clear answer, and none is a finding.
     clear: !!results.length && !remaining && !uncertain && !conflicts && !warnings,
     // Changes that raise no question leave nothing to wait for.

@@ -17,6 +17,7 @@ import {
   type Branch,
   type Candidate,
   type Project,
+  issuesOf,
 } from '../src/workflow.ts'
 import { Store } from '../src/store.ts'
 import { historyBundle, importHistory, packHistory, verifyHistory } from '../src/transfer.ts'
@@ -1217,15 +1218,21 @@ test('the order of links goes on from the side that changed it', () => {
 test('an answer does not outlive a change of its item by another branch', () => {
   // The owner answers again with all edits in one draft, or after the other release.
   for (const how of ['one draft', 'one after another']) {
-    const { a, b, send, edit, build, release, open } = pair()
+    const { p, a, b, send, edit, build, release, open } = pair()
     const answer = () => send({ op: 'answer', branch: ref(b), question: open(b)[0].id, answer: 'Yes' })
     send({ op: 'question', branch: ref(b), item: 'goal', body: 'Sure?' })
     answer()
     edit('goal', { title: 'From A' }, a)
     edit('client', { title: 'From B' }, b)
-    assert.match(
-      build([a, b]).issues[0].message,
-      /^No answer to this question is about the item as it is here.* · Sure\?$/,
+    const held = build([a, b])
+    const { message } = held.issues[0]
+    assert.match(message, /^No answer to this question is about the item as it is here.* · Sure\?$/)
+    // A candidate built before this wording shows the remark once, in the new words.
+    held.issues[0].message =
+      'No draft has this item as it is here, so its question has no answer yet. Make all its edits in one draft and answer there · Sure?'
+    assert.deepEqual(
+      issuesOf(held, p).map((i) => i.message),
+      [message],
     )
     if (how === 'one draft') {
       edit('goal', { title: 'From A' }, b)

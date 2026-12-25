@@ -476,7 +476,11 @@ test('nothing to compare closes a question, and a model that could not decide le
   const status = (answers: typeof decoded.answers) =>
     inspectionStatus(plan, { rounds: [{ ...meta, answers }] })
   const doubtful = status(decoded.answers)
-  assert.deepEqual([doubtful.needsReview, doubtful.clear], [true, false])
+  assert.deepEqual([doubtful.needsReview, doubtful.clear, doubtful.undecided], [true, false, 1])
+  // A doubt about a prototype is advice and waits for nobody.
+  const visual = { ...plan, checks: plan.checks.map((c) => ({ ...c, kind: 'visual' as const })) }
+  const advice = inspectionStatus(visual, { rounds: [{ ...meta, answers: decoded.answers }] })
+  assert.deepEqual([advice.uncertain, advice.undecided], [1, 0])
   // One good answer of three says nothing about the other two.
   assert.equal(status(decoded.answers.slice(0, 1)).clear, false)
   assert.equal(inspectionStatus({ ...plan, checks: [], order: [] }, {}).clear, false)
@@ -563,6 +567,69 @@ test('changes that raise no question hold no candidate in a strict project', () 
     assert.equal(blocked(p, c), false)
     ready(p, c)
   }
+})
+
+// A choice of the way to pay, where the last row decides for everything else.
+const paid = (values: string[], refunded = values.slice(0, 1)): Item[] => {
+  const item = { context: '', source: '' }
+  const rows: NonNullable<Item['conditions']>['rows'] = [
+    { id: 'yes', when: { pay: refunded }, result: 'Refund' },
+    { id: 'no', when: {}, result: 'No refund' },
+  ]
+  const facts = [{ id: 'pay', name: 'Payment', values }]
+  return [
+    {
+      ...{ ...item, id: 'fee', kind: 'rule', title: 'Late fee', links: [] },
+      text: 'Card payments get the fee back. Cash payments do not.',
+      conditions: { first: true, facts, rows },
+    },
+  ]
+}
+const tables = (before: Item[], after: Item[], language: 'en' | 'ru' = 'en') =>
+  inspectionPlan(before, after, { language }).checks.filter((c) => c.kind === 'table')
+
+test('every change of a table asks about its rule, and the model sees each possible value', () => {
+  // The last row now decides a case that the words of the rule do not name.
+  const more = tables(paid(['card', 'cash']), paid(['card', 'cash', 'voucher']))
+  assert.equal(more.length, 1)
+  assert.match(more[0].b!, /^Possible values of Payment: card \/ cash \/ voucher$/m)
+  // One value with the sign that stands between values is not two values.
+  const two = paid(['card', 'cash', 'card / cash'], ['card', 'cash'])
+  const one = paid(['card', 'cash', 'card / cash'], ['card / cash'])
+  const slash = tables(two, one)
+  assert.equal(slash.length, 1)
+  assert.match(slash[0].b!, /^Payment: "card \/ cash" → Refund$/m)
+  assert.match(tables([], two)[0].b!, /^Payment: card \/ cash → Refund$/m)
+  // A value that is called like a missing condition is not one.
+  const any = paid(['card', 'any'], ['any'])
+  assert.match(tables([], any)[0].b!, /^Payment: "any" → Refund\nPayment: any → No refund$/m)
+  // Which questions there are does not depend on the language of the project.
+  assert.equal(tables(two, one, 'ru').length, 1)
+  assert.match(tables([], two, 'ru')[0].b!, /^Возможные значения: Payment: card/)
+  assert.equal(tables(two, structuredClone(two)).length, 0)
+})
+
+test('a new value in a table holds a candidate of a strict project', () => {
+  const example = (id: string, pay: string, expected: string): Item => ({
+    ...{ id, kind: 'example', title: 'Pays by ' + pay, text: pay, context: '', source: '' },
+    links: [{ type: 'tests', to: 'fee' }],
+    facts: { rule: 'fee', values: { pay }, expected },
+  })
+  const examples = [example('x1', 'card', 'Refund'), example('x2', 'cash', 'No refund')]
+  const p = initialize('Demo', [...studio(), ...paid(['card', 'cash']), ...examples], owner)
+  const first = build(p)
+  assert.deepEqual(first.issues, [])
+  publish(p, first, owner, uid(), 1)
+  apply(p, { op: 'strict', previous: false, enabled: true }, owner)
+  apply(p, { op: 'branch', name: 'B', base: 1 }, owner)
+  const b = p.branches.at(-1)!
+  const items = paid(['card', 'cash', 'voucher'], ['card'])
+  apply(p, { op: 'save', branch: ref(b), items, remove: [], note: 'Voucher' }, owner)
+  apply(p, { op: 'build', base: 1, name: 'Next', branches: [ref(b)] }, owner)
+  const c = p.candidates.at(-1)!
+  assert.deepEqual(c.issues, [])
+  assert.equal(blocked(p, c), true)
+  assert.throws(() => publish(p, c, owner, uid(), 2), /semantic checks/)
 })
 
 test('a long table that many steps share is put together only when somebody reads it', () => {
