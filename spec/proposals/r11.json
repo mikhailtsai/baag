@@ -9659,7 +9659,7 @@
    "id": "SR7",
    "kind": "rule",
    "title": "When an earlier answer is used again",
-   "text": "After an edit BAAG asks again only what the edit can have changed. An answer stays good while nothing that the model saw has changed. It is used for another version of the same project, a draft or a new candidate, only if all of this is the same:\n\n- the words of the question and the possible answers, in both wordings;\n- the whole text of both descriptions with their tables;\n- the assigned provider and model, and the actual model that last answered under this name;\n- how sure the model must be.\n\nSome models read all questions of a call as one text. Their answer is used again only if every question of that call is still there and unchanged. A contradiction stays also without the others.\n\nIf anything differs or BAAG does not know it, the question is asked again. That includes a reply in which the model did not say its name. Answers from before this rule have no mark of their question, so they count only for the version that they were given to.\n\nEvery earlier answer is marked. It names the version, the time, the person and the model of its check, and the summary counts such answers. A contradiction passes on like any other answer and holds a strict candidate. A later answer to the same question does not hide it. If two questions of one version read the same and got different answers, the stricter one counts for both in every later draft and candidate, also if nothing was edited. If the project gets another language, tables read differently. The contradictions found so far stay all the same, also after an edit of something else. Other answers about texts that now read differently are asked for again. A new candidate takes the earlier answers along when it is built and keeps them, also if another model is assigned later.",
+   "text": "After an edit BAAG asks again only what the edit can have changed. An answer stays good while nothing that the model saw has changed. It is used for another version of the same project, a draft or a new candidate, only if all of this is the same:\n\n- the words of the question and the possible answers, in both wordings;\n- the whole text of both descriptions with their tables;\n- the assigned provider and model, and the actual model that last answered under this name;\n- how sure the model must be.\n\nSome models read all questions of a call as one text. Their answer is used again only if every question of that call is still there and unchanged. A contradiction stays also without the others.\n\nIf anything differs or BAAG does not know it, the question is asked again. That includes a reply in which the model did not say its name. Answers from before this rule have no mark of their question, so they count only for the version that they were given to.\n\nEvery earlier answer is marked. It names the version, the time, the person and the model of its check, and the summary counts such answers. A contradiction passes on like any other answer and holds a strict candidate. A later answer to the same question does not hide it. If two questions of one version read the same and got different answers, the stricter one counts for both in every later draft and candidate, also if nothing was edited. If the project gets another language, tables read differently. The contradictions found so far stay all the same, also after an edit of something else. Other answers about texts that now read differently are asked for again. A new candidate takes the earlier answers along when it is built and keeps them, also if another model is assigned later. A draft does not: after another model is assigned, a contradiction from an earlier version does not stay with it, and its question is asked again.",
    "links": [],
    "context": "Review",
    "source": ""
@@ -10374,6 +10374,10 @@
     {
      "type": "contains",
      "to": "BK1-10"
+    },
+    {
+     "type": "contains",
+     "to": "BK1-11"
     }
    ],
    "context": "Progress",
@@ -13823,7 +13827,7 @@
    "id": "BK1",
    "kind": "rule",
    "title": "What is still to be done",
-   "text": "BAAG goes through the [obligations](#item=T25) of the current release and derives the state of each one from two kinds of reports: tasks and [statements about the product](#item=PC1). The table shows every case. Only Confirmed takes an obligation off the backlog.\n\n**The text.** A task or a statement counts only for the text it was made for. If a release changes the text, the obligation is open again. If a statement says that an item is gone, the tasks and statements before it no longer count, and a check needs work that was reported done since. Planned items are listed separately. If several tasks cover one obligation, one open task keeps it open, and a dropped task does not count.\n\n**The author.** A connection that ever reported a task about an item is an author of it. BAAG keeps a separate record of this, planned tasks included, and it only grows. A dropped task, a new text, a release without the item, its return, a statement that it is gone and a restore take nobody out of it. So a check can be refused as independent once too often, but nobody confirms their own work, and the word of an author never ends a difference that somebody else found.\n\n**A difference** counts until one of these happens:\n\n- The connection that stated it takes it back. It withdraws it or later finds a match in the same version, or in any version while nobody has reported work on the item done. It can do so after a restore too, before the owner allows it again.\n- A connection that is no author later finds a match in the same version.\n- A connection that is no author finds a match in a version that was reported done after the one that differs. If the one that differs was never reported done, both the match and the report have to come after the difference.\n\n**A match** counts if it is about the work that was reported done last for this item: the same release and the same version of the product. If nobody reported work on it done, a match with the current text is enough. A difference that somebody states after the match makes it out of date, also when the difference has ended since, unless it was taken back or is about a version that was reported done before the last one. Then a new check is needed. If the check came after the next release, the executor reports the work done once more for this release. A match by somebody who is no author goes before one by an author.\n\nBAAG derives all this again each time from every report. A connection that was closed as compromised states nothing that counts, but what it reported done still makes the checks before it out of date. A statement without a connection never confirms. What was compared with a draft counts, and a connection for work sees it, only after the owner has approved exactly that text. Near the [limit of a connection](#item=EX1) BAAG forgets matches with earlier versions, but never a difference or the check of a draft that can still be approved. That can call for another look, but never confirms anything.\n\nThe backlog does not start with a release. What was confirmed before and did not change stays confirmed.\n\nBAAG tells connections apart, not the programs behind them. An owner who gives one program two connections gets no independent check.",
+   "text": "BAAG goes through the [obligations](#item=T25) of the current release and derives the state of each one from two kinds of reports: tasks and [statements about the product](#item=PC1). The table shows every case. Only Confirmed takes an obligation off the backlog.\n\n**The text.** A task or a statement counts only for the text it was made for. If a release changes the text, the obligation is open again. If a statement says that an item is gone, the tasks and statements before it no longer count, and a check needs work that was reported done since. Planned items are listed separately. If several tasks cover one obligation, one open task keeps it open, and a dropped task does not count.\n\n**The author.** A connection that ever reported a task about an item is an author of it. BAAG keeps a separate record of this, planned tasks included, and it only grows. A dropped task, a new text, a release without the item, its return, a statement that it is gone and a restore take nobody out of it. So a check can be refused as independent once too often, but nobody confirms their own work, and the word of an author never ends a difference that somebody else found.\n\n**A difference** counts until one of these two things happens:\n\n- The connection that stated it takes it back. It withdraws it or later finds a match in the same version, or in any version while nobody has reported work on the item done. It can do so after a restore too, before the owner allows it again.\n- A connection that is no author finds a match in a version that was reported done after the one that differs. If the one that differs was never reported done, both the match and the report have to come after the difference.\n\nIf two connections disagree about one version, the difference holds, whichever of them reports first. A difference that was stated by mistake ends in the same two ways: the connection that stated it takes it back, or a new version is reported done and checked again. One from before connections had names is replaced by any connection that prepares the specification and states something about the same text.\n\n**A match** counts if it is about the work that was reported done last for this item: the same release and the same version of the product. If nobody reported work on it done, a match with the current text is enough. A difference that somebody states after the match makes it out of date, also when the difference has ended since, unless it was taken back or is about a version that was reported done before the last one. Then a new check is needed. If the check came after the next release, the executor reports the work done once more for this release. A match by somebody who is no author goes before one by an author.\n\nBAAG derives all this again each time from every report. A connection that was closed as compromised states nothing that counts, but what it reported done still makes the checks before it out of date. A statement without a connection never confirms. What was compared with a draft counts, and a connection for work sees it, only after the owner has approved exactly that text. Near the [limit of a connection](#item=EX1) BAAG forgets matches with earlier versions, but never a difference or the check of a draft that can still be approved. That can call for another look, but never confirms anything.\n\nThe backlog does not start with a release. What was confirmed before and did not change stays confirmed.\n\nBAAG tells connections apart, not the programs behind them. An owner who gives one program two connections gets no independent check.",
    "links": [
     {
      "type": "uses",
@@ -14934,7 +14938,33 @@
     },
     {
      "label": "Let another tester compare the same version",
-     "outcome": "If it matches, the rule is confirmed.",
+     "outcome": "The rule still works differently, also if this tester finds a match. The first tester takes the difference back, or a new version is reported done and checked.",
+     "source": "BK1"
+    }
+   ]
+  },
+  {
+   "id": "BK1-11",
+   "kind": "example",
+   "title": "Two testers disagree",
+   "text": "**Given** a refund rule that is reported done. **When** one tester finds a difference and another one a match in the same version, **then** the rule works differently, whichever of them reports first. Both statements are shown.",
+   "links": [
+    {
+     "type": "tests",
+     "to": "BK1"
+    }
+   ],
+   "context": "Progress",
+   "source": "",
+   "choices": [
+    {
+     "label": "The first tester made a mistake and checks the same version again",
+     "outcome": "The match takes the difference back, and the rule is confirmed.",
+     "source": "BK1"
+    },
+    {
+     "label": "The developer repairs it and reports a new version done",
+     "outcome": "The rule works differently until a tester finds a match in the new version.",
      "source": "BK1"
     }
    ]

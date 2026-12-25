@@ -148,9 +148,10 @@ function expected(h: History, item: string, counts: (by: string, n: number) => b
         (m) => m.result === 'matches' && m.by === d.by && m.n > d.n && (m.version === d.version || !last),
       ),
   )
+  // Another connection ends a difference only with a newer version, never with a match in
+  // the same one.
   const ended = (d: Said & { n: number }) =>
     checks.some((m) => {
-      if (m.version === d.version) return m.n > d.n
       const then = reported(d.version)
       const newer = reported(m.version)
       if (newer === undefined) return false
