@@ -20,7 +20,7 @@ import {
 } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir, uptime } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { Repository, type Copy } from './copies.ts'
 import { Family, leftovers, named, processes, still, type Left } from './processes.ts'
@@ -129,6 +129,8 @@ type State = {
   since?: number
   said?: Record<string, number>
   tested?: true
+  // Since when the last turn of the team lead is one that broke off, and when it was last woken.
+  broken?: { why: string; since: number; woken: number }
 }
 
 export const settingsFile = () => process.env.BAAG_LINK || join(homedir(), '.config/baag/link.json')
@@ -158,6 +160,21 @@ function record<T>(file: string): T | undefined {
   }
   renameSync(file, file + damaged)
 }
+// Without these words the programs open the personal connections of the person. One of them
+// can be Baag itself, and a tester would then speak there as somebody else.
+const closed: Record<string, string[]> = {
+  claude: ['--strict-mcp-config'],
+  codex: ['--ignore-user-config', '--disable apps', '--disable plugins'],
+}
+const before = /^(env|npx|-.*|\w+=.*)$/
+function personal(command: string[]) {
+  const program = basename(command.find((w) => !before.test(w)) ?? '').replace(
+    /(\.(exe|cmd)|@[^@]*)$/i,
+    '',
+  )
+  const line = ' ' + command.join(' ').replaceAll('--disable=', '--disable ') + ' '
+  return (closed[program.replace(/-code$/, '')] ?? []).filter((w) => !line.includes(' ' + w + ' '))
+}
 export function settings(name?: string): Settings[] {
   const file = settingsFile()
   if (!existsSync(file)) return []
@@ -179,6 +196,13 @@ export function settings(name?: string): Settings[] {
     if (!/^[\w-]{1,60}$/.test(p.name)) throw Error('A project name has letters, digits, - and _ only')
     for (const role of [p.developer, ...(p.tester ? [p.tester] : [])])
       if (!p.executors[role]?.command?.length) throw Error('No executor ' + role + ' in ' + file)
+    for (const [executor, { command }] of Object.entries(p.executors)) {
+      const missing = personal(command ?? [])
+      if (missing.length)
+        throw Error(
+          `The executor ${executor} would get your personal connections, and Baag can be one of them. Add ${missing.join(' ')} to its command in ${file}`,
+        )
+    }
     if (p.tester && !p.keys.check) throw Error('The tester needs a connection of its own: keys.check')
     if (p.keys.check === p.keys.work)
       throw Error('keys.work and keys.check are the same. Create a second connection for the tester')
@@ -189,6 +213,8 @@ export function settings(name?: string): Settings[] {
 // still, it hears about it again every day.
 const patience = 15 * 60000
 const day = 24 * 3600000
+// The first pause before a team lead whose turn broke off is woken.
+const rest = 5 * 60000
 // The start of this computer. A process number means nothing after it.
 const starting = 20000
 const boot = () => Date.now() - uptime() * 1000
@@ -671,7 +697,7 @@ export class Link {
   private free(left: Left[], id: string, link: Link) {
     if (left.length)
       throw new Stuck(
-        `${named(left)} was left by ${id} of ${link.s.name} and still runs. It could answer in place of the version to check, so no check begins. Nobody ends it by itself, because it may be yours. End it, and the checks go on. If it is a shell in a terminal, it is not enough to leave the folder: close the shell.`,
+        `${named(left)} was left by ${id} of ${link.s.name} and still runs. It could answer in place of the version to check, so no check begins. Nobody ends it by itself, because it may be yours. End it, and the checks go on. If it is a shell in a terminal, close it.`,
         id + ' of ' + link.s.name,
       )
   }
@@ -834,7 +860,11 @@ export class Link {
       detached: true,
       stdio: [input, out, err],
       // The executor learns nothing about the link from its surroundings.
-      env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^BAAG_/i.test(k))),
+      env: {
+        ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^BAAG_/i.test(k))),
+        // Claude Code also opens the connections that the person has on claude.ai.
+        ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
+      },
     })
     const code = new Promise<number | string>((done) => {
       child.on('error', (e) => done(e.message))
@@ -934,17 +964,17 @@ export class Link {
   // Everything that waits: events of Baag, finished work and a check that was
   // cut off. The news for the team lead go out through `send`, which has to
   // accept the same id only once.
-  async poll(send: Send) {
+  async poll(send: Send, lead?: Lead) {
     const release = hold(join(this.dir, 'polling.lock'))
     // Another process does the same right now.
     if (!release) return
     try {
-      await this.look(send)
+      await this.look(send, lead)
     } finally {
       release()
     }
   }
-  private async look(send: Send) {
+  private async look(send: Send, lead?: Lead) {
     const state = this.state()
     this.goesOn(state, 'settings')
     // Whatever Baag does, the news from this computer still go out.
@@ -964,8 +994,28 @@ export class Link {
         state.waiting.push(this.outcome(run))
       }
     this.damagedRuns(state)
+    if (lead && state.session) this.wake(state, await lead(state).catch(() => 'busy' as const))
     await this.deliver(state, send)
     if (trouble) throw trouble
+    if (state.broken) throw Error(brokenOff(state.broken))
+  }
+  // Pi Roam keeps a message whose turn broke off, for example because the limit of the account
+  // is used up, but nobody goes on. The time until the next try doubles, up to a day.
+  private wake(state: State, turn: Turn) {
+    if (turn === 'busy') return
+    if (turn === 'fine') return void delete state.broken
+    const now = Date.now()
+    const broken = (state.broken ??= { why: '', since: now, woken: now })
+    broken.why = turn.broke
+    // Any other news wakes it too.
+    const news = state.waiting.length || state.sending
+    const pause = Math.min(day, Math.max(rest, broken.woken - broken.since))
+    if (!news && Math.abs(now - broken.woken) < pause) return
+    broken.woken = now
+    if (!news)
+      state.waiting.push(
+        `Your last turn broke off (${broken.why}). Read the backlog and what your executors do, and go on from there.`,
+      )
   }
   // Nothing can be asked without settings. The team lead that is known hears why.
   async stopped(e: Error, send: Send) {
@@ -1290,6 +1340,15 @@ export class Link {
         missing.length &&
           `the tester calls items gone that belong to the release: ${told(missing)}. Baag does not take that word for them, so nothing is recorded about them. Look yourself and run check ${task} again.`,
       ].filter(Boolean)
+      if (
+        !news.length &&
+        said.every((f) => f.result !== 'differs') &&
+        !this.runs().some((r) => r.role === 'developer' && r.state === 'working') &&
+        (await this.call('backlog', { limit: 1 })).confirmed
+      )
+        news.push(
+          `it found no difference, and with that everything in release ${release} is confirmed. Tell the person so in one short message. There is nothing else to do.`,
+        )
       return over(news.length ? news.join(' ') : undefined)
     }
     if ((run?.attempt ?? 0) >= (this.s.attempts ?? 3))
@@ -1329,6 +1388,13 @@ export class Link {
     return true
   }
 }
+// How the last turn of the team lead ended. `busy` says nothing about it yet.
+export type Turn = { broke: string } | 'busy' | 'fine'
+export type Lead = (state: State) => Promise<Turn>
+export const brokenOff = ({ why, since }: NonNullable<State['broken']>) =>
+  `The team lead stands still since ${new Date(since).toISOString()}, because its turn broke off: ${why}. ` +
+  (why === 'no_model' ? 'It has no model. Choose one in' : 'Look at') +
+  ' its session in Pi Roam. The link wakes it again.'
 export type Send = (text: string, id: string, state: State) => Promise<Partial<State> | void>
 // `since` is when it stopped because Baag or something on this computer is in its way.
 type Check = { event: Done; over?: true; tries?: number; since?: number }

@@ -4,10 +4,14 @@ import { BACKGROUND_CONTEXT, contribute, defineFacet, sessionOf } from '@earendi
 import { pluginFile } from '@earendil-works/chord/plugins'
 import { Project } from '@earendil-works/pi-roam/v1/coding'
 import { makeWorkspace, ServerRuntime, Things } from '@earendil-works/pi-roam/v1/server'
-import { SessionControl, SessionWorkspace } from '@earendil-works/pi-roam/v1/sessions'
+import {
+  SessionControl,
+  type SessionSummary,
+  SessionWorkspace,
+} from '@earendil-works/pi-roam/v1/sessions'
 import { existsSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { known, Link, settings, settingsFile, type Send, type Settings } from './link.ts'
+import { known, Link, settings, settingsFile, type Lead, type Send, type Settings } from './link.ts'
 import { linkPlugin } from './plugin.ts'
 
 const every = 10000
@@ -66,6 +70,14 @@ export default defineFacet((host) =>
           const author = { kind: 'plugin', plugin: linkPlugin.name, name: 'Baag' } as const
           await session.send({ text, author, requestId }, root)
         }, BACKGROUND_CONTEXT)
+    const lead: Lead = (state) =>
+      runtime.value.host.root(async (root) => {
+        const things = await root.get(Things, {})
+        const [row] = await things.factsOf({ rows: [sessionOf(state.session as never)] }, root)
+        const about = row?.summary as SessionSummary | null | undefined
+        if (about?.run === 'failed') return { broke: about.reason ?? 'unknown' }
+        return about?.run === 'busy' ? 'busy' : 'fine'
+      }, BACKGROUND_CONTEXT)
     async function poll() {
       if (busy) return
       busy = true
@@ -82,7 +94,7 @@ export default defineFacet((host) =>
         for (const s of all) {
           const link = new Link(s, home)
           try {
-            await link.poll(send(link))
+            await link.poll(send(link), lead)
             note(s.name, '')
           } catch (e) {
             note(s.name, (e as Error).message)

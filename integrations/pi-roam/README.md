@@ -31,19 +31,21 @@ You need Node.js 24.10 or newer, Git 2.40 or newer and Pi Roam 1.11 or newer, wh
 pi-roam plugin install /path/to/baag/integrations/pi-roam
 ```
 
-Within ten seconds a project **Baag · product** with the session **Team lead** appears. If the backlog has something to do, it starts. To pause everything, run `pi-roam plugin off baag.link`. Executors that already work finish their task.
+Within ten seconds a project **Baag · product** with the session **Team lead** appears. If the backlog has something to do, it starts. To pause everything, run `pi-roam plugin off baag.link`. Executors that already work finish their task. Pi Roam remembers this, also if you remove the link and install it again: `pi-roam plugin on baag.link` turns it on. If nothing appears, the log of Pi Roam says why, in a line with `[baag.link]`.
 
 A token lasts 30 days. Create a new one with the same name and replace it in the file. Tasks and checks go on.
 
 ## Settings
 
-| Field                 | Meaning                                                                                                                              |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `executors`           | Named commands with `minutes`, the longest time for one task                                                                         |
-| `developer`, `tester` | Which executor has the role. The team lead can name another one for a single task. Without `tester` nothing is checked automatically |
-| `parallel`            | Executors at the same time, by default 2                                                                                             |
-| `attempts`            | Starts of one task or check before a person has to look, by default 3                                                                |
-| `lead.model`          | A model for the team lead: `provider`, `model` and `thinking` as in Pi Roam. Without it Pi Roam's default applies                    |
+| Field                 | Meaning                                                                                                                                                                                                                                                                        |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `executors`           | Named commands with `minutes`, the longest time for one task                                                                                                                                                                                                                   |
+| `developer`, `tester` | Which executor has the role. The team lead can name another one for a single task. Without `tester` nothing is checked automatically                                                                                                                                           |
+| `parallel`            | Executors at the same time, by default 2                                                                                                                                                                                                                                       |
+| `attempts`            | Starts of one task or check before a person has to look, by default 3                                                                                                                                                                                                          |
+| `lead.model`          | A model for the team lead: `provider`, `model` and `thinking`. `provider` is the ID of your sign-in in Pi Roam, not a name such as `openai`. It is easier to leave this out and choose **Set default model…** in the commands of Pi Roam. Without it Pi Roam's default applies |
+
+An executor must not get your personal connections, because Baag can be one of them, and a tester would then speak there as you. So the link refuses a command of Claude Code without `--strict-mcp-config` and one of Codex without `--ignore-user-config --disable apps --disable plugins`. With these words Codex does not read your `config.toml` either: name a model with `--model` and `--effort` if you do not want its default. A connection that the work needs, such as a browser, goes into the command itself, for Claude Code with `--mcp-config`. The link looks only at the program that the command begins with, so in a script of your own you have to take care of this yourself.
 
 Permissions are part of the command. Claude Code with `--permission-mode acceptEdits` may edit files and nothing else. To let it run your tests, add for example `--allowedTools "Bash(npm test:*)"`. The copy is no sandbox: a program that may run commands can reach what your account can reach.
 
@@ -67,16 +69,17 @@ The link sends a result only if the copy still has the commit to check, none of 
 - If the work of a task was merged with squash or rebase, or somebody went on in its branch, an earlier copy does not know that. The next start then refuses and changes nothing. The team lead runs `clean`, or `aside` if something is only in the copy, and starts the task again. It begins from the product or from what was added to the branch.
 - `clean` saves nothing. It removes a copy only if your repository has everything in it. A file that is in no commit, also one that Git ignores such as an installed package, another repository inside, a folder of `git worktree`, a stash or a commit that is in no branch, for example one that was replaced, keeps the copy. `clean` then names what it found and the folder, and a person removes it.
 - `aside` moves the copy of a task to `aside` next to the state, whatever is in it, and names the new place. It refuses while a program uses the copy. The link never looks there again, and only you remove it. A folder that `git worktree` has made from such a copy needs `git worktree repair`.
-- When an executor ends, the programs that it started end too. Something that made itself independent, such as `tmux` or a database service, stays, because you may be using it. If it holds the copy or answers on the port of the task, the check does not count, no other check begins and the team lead is told which process it is. That holds until the program has ended, also if the task or the check is started again or its copy is removed. A shell that you opened in the copy counts too, until you close it. Only one check of a product runs at a time. A program that left the copy and uses a port of its own is not found.
+- When an executor ends, the programs that it started end too. Something that made itself independent, such as `tmux` or a database service, stays, because you may be using it. If it holds the copy or answers on the port of the task, the check does not count, no other check begins and the team lead is told which process it is. That holds until the program has ended, also if the task or the check is started again or its copy is removed. A shell that is open in the copy when an executor ends there counts too, until you close it. One that you open later counts as long as it is in the copy. Only one check of a product runs at a time. A program that left the copy and uses a port of its own is not found.
 - If a check cannot begin, it is tried `attempts` times and then the team lead hears why. If something of an earlier check still runs, the check waits.
 - While something stands still, the team lead hears about it: at once if a key ended, a program was left or the settings cannot be used, and after 15 minutes without success for any other trouble with Baag. It hears it again every day until it goes on. The link keeps asking.
 - If a file of the link is damaged, the team lead is told once, the file stays next to it with `.damaged` at the end, and everything else goes on.
 - If the computer goes off during a task, the team lead learns that the task was interrupted. It looks at the files and decides. An interrupted check starts again by itself in a fresh copy. The time that a computer sleeps does not count as `minutes`.
+- If the turn of the team lead breaks off, for example because the limit of your account is used up or it has no model, the link wakes it again after five minutes and then after pauses that double, up to a day. `node bin.ts <project> status` and the log of Pi Roam say since when and why. A turn that you stopped yourself stays stopped until there is news.
 - A message to the team lead that Pi Roam did not confirm is sent again with the same number, and Pi Roam takes it once.
 
 ## Without Pi Roam
 
-`link.ts` does not depend on Pi Roam. `node bin.ts <project>` lists its commands, and another program can call `new Link(settings, folder).poll(send)` with its own way to wake a team lead.
+`link.ts` does not depend on Pi Roam. `node bin.ts <project>` lists its commands, and another program can call `new Link(settings, folder).poll(send)` with its own way to wake a team lead. If it also passes a function that says how the last turn ended, the link wakes a team lead whose turn broke off.
 
 ## Files
 

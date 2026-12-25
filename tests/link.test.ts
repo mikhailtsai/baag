@@ -18,7 +18,15 @@ import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { command, home } from '../integrations/pi-roam/bin.ts'
 import { Repository } from '../integrations/pi-roam/copies.ts'
-import { answerOf, known, Link, runId, settings, statements } from '../integrations/pi-roam/link.ts'
+import {
+  answerOf,
+  known,
+  Link,
+  runId,
+  settings,
+  statements,
+  type Turn,
+} from '../integrations/pi-roam/link.ts'
 import { leftovers } from '../integrations/pi-roam/processes.ts'
 import { uid } from '../src/graph.ts'
 import { backlog } from '../src/progress.ts'
@@ -1887,9 +1895,142 @@ test(
     // It could still start something there that nobody has written down.
     shell.stdin.write('cd / && echo out-$((1 + 1))\n')
     await until(() => out.includes('out-2'))
-    await assert.rejects(poll(), /close the shell/)
+    await assert.rejects(poll(), /shell in a terminal, close it/)
     shell.stdin.write('exit\n')
     await once(shell, 'exit')
     await poll()
   },
 )
+
+test('an executor gets no personal connections', { skip }, async (t) => {
+  const { write, link, executors, poll, until } = await team(t)
+  const refused = (command: string[]) => {
+    write({ executors: { ...executors, other: { command } } })
+    try {
+      settings()
+    } catch (e) {
+      return (e as Error).message
+    }
+  }
+  const claude = ['claude', '-p', '--output-format', 'json']
+  const codex = ['codex', 'exec', '--sandbox', 'workspace-write']
+  assert.match(refused(claude)!, /executor other .* Add --strict-mcp-config to/)
+  assert.match(refused(['/usr/bin/claude', '-p'])!, /--strict-mcp-config/)
+  assert.match(refused(['npx', '-y', '@anthropic-ai/claude-code@latest', '-p'])!, /--strict-mcp-config/)
+  assert.match(refused(['env', 'A=1', 'C:/bin/codex.cmd', 'exec'])!, /--ignore-user-config/)
+  assert.match(refused(codex)!, /Add --ignore-user-config --disable apps --disable plugins to/)
+  assert.match(
+    refused([...codex, '--ignore-user-config', '--disable', 'apps'])!,
+    /Add --disable plugins to/,
+  )
+  assert.equal(refused([...claude, '--strict-mcp-config']), undefined)
+  assert.equal(
+    refused([...codex, '--ignore-user-config', '--disable', 'apps', '--disable=plugins', '-']),
+    undefined,
+  )
+  // Any other program is the business of the person.
+  assert.equal(refused(['node', 'mine.mjs', 'codex']), undefined)
+  const { projects } = JSON.parse(readFileSync(join(home, 'link.example.json'), 'utf8'))
+  for (const { command } of Object.values<{ command: string[] }>(projects[0].executors))
+    assert.equal(refused(command), undefined)
+
+  // Claude Code opens the connections of claude.ai unless its environment says no.
+  const told = `writeFileSync('env.txt', String(process.env.ENABLE_CLAUDEAI_MCP_SERVERS))`
+  writeFileSync(executors.curious.command[1], `import { writeFileSync } from 'node:fs'\n` + told)
+  write()
+  await poll()
+  await start('1', { executor: 'curious' })
+  await until(() => link().run('task-1').state === 'done')
+  assert.equal(readFileSync(join(link().run('task-1').folder, 'env.txt'), 'utf8'), 'false')
+})
+
+test('a team lead whose turn broke off is woken again', { skip }, async (t) => {
+  const { link, sent } = await team(t)
+  let turn: Turn = 'fine'
+  const poll = async () => {
+    await link().poll(
+      async (text, id) => {
+        sent.push({ id, text })
+        return { session: 's' }
+      },
+      async () => turn,
+    )
+  }
+  const real = Date.now
+  let later = 0
+  Date.now = () => real() + later * 60000
+  t.after(() => void (Date.now = real))
+  const woken = () => sent.filter((m) => /Your last turn broke off \(no_model\)/.test(m.text)).length
+  await poll()
+  assert.equal(sent.length, 1)
+  turn = { broke: 'no_model' }
+  await assert.rejects(poll(), /stands still since .*no_model.*It has no model/)
+  assert.equal(woken(), 0)
+  assert.match(await command(['product', 'status']), /^The team lead stands still .*\nNo executor/s)
+  // The pauses are 5 minutes and then as long as it stands still already. A turn that is under way says nothing.
+  for (const [minutes, times] of [
+    [4, 0],
+    [6, 1],
+    [10, 1],
+    [13, 2],
+    [21, 2],
+    [27, 3],
+    [48, 3],
+    [55, 4],
+  ]) {
+    later = minutes
+    turn = 'busy'
+    await assert.rejects(poll(), /stands still/)
+    turn = { broke: 'no_model' }
+    await assert.rejects(poll(), /stands still/)
+    assert.equal(woken(), times, minutes + ' minutes')
+  }
+  turn = 'fine'
+  await poll()
+  assert.equal(await command(['product', 'status']), 'No executor was started yet.')
+  later += 24 * 60
+  await poll()
+  assert.equal(woken(), 4)
+})
+
+test('the team lead hears when everything is confirmed', { skip }, async (t) => {
+  const { sent, poll, state, link, write, keys, executors } = await team(t)
+  // It finds the same for everything that it is asked about.
+  const each = join(link().dir, 'each.mjs')
+  mkdirSync(link().dir, { recursive: true })
+  writeFileSync(
+    each,
+    `import { readFileSync } from 'node:fs'
+const task = readFileSync(0, 'utf8')
+const check = task.match(/is ([0-9a-f]{8}) and ([0-9a-f]{8}) written/).slice(1).join('')
+const items = [...task.split('# What was approved')[1].matchAll(/^## (\\S+) /gm)].map((m) => ({ item: m[1], result: 'matches' }))
+console.log('\`\`\`json\\n' + JSON.stringify({ check, items }) + '\\n\`\`\`')`,
+  )
+  write({
+    tester: 'each',
+    keys,
+    executors: { ...executors, each: { command: [process.execPath, each] } },
+  })
+  const good = () => sent.filter((m) => /everything in release 1 is confirmed/.test(m.text)).length
+  const checked = async (number: string, items: string[]) => {
+    await report([{ ...ready()[0], number, items }])
+    for (
+      let i = 0;
+      i < 100 &&
+      link()
+        .runs()
+        .filter((r) => r.state === 'done').length < Number(number);
+      i++
+    ) {
+      await poll()
+      await new Promise((r) => setTimeout(r, 100))
+    }
+    await poll()
+  }
+  await poll()
+  await checked('1', ['refund'])
+  assert.equal(state(), 'confirmed')
+  assert.equal(good(), 0)
+  await checked('2', ['step', 'balance', 'screen'])
+  assert.equal(good(), 1)
+})
