@@ -100,6 +100,7 @@ if (example && params.get('example') === 'baag') {
 const selectedItem = () => new URLSearchParams(location.hash.slice(1)).get('item')
 const tourRequested = () => new URLSearchParams(location.hash.slice(1)).get('view') === 'tour'
 const mapRequested = () => new URLSearchParams(location.hash.slice(1)).get('view') === 'map'
+const refusals = { refused: 'Refused', confirmationFailed: 'Confirmation failed' } as const
 function setRoute(id: string, map = false, replace = false, tour = false, lens?: Lens) {
   const hash = new URLSearchParams()
   if (id) hash.set('item', id)
@@ -1724,17 +1725,25 @@ function App() {
                 </>
               )}
               {page === 'history' &&
-                p.events.map((e, i) => (
-                  <div className="event" key={i}>
-                    <History />
-                    <div>
-                      {e.what}
-                      <small>
-                        {e.actor} · {when(e.time)}
-                      </small>
+                [
+                  ...p.events,
+                  ...(work?.refusals ?? []).map(({ action, subject, ...r }) => ({
+                    ...r,
+                    what: msg(refusals[action]) + ' · ' + systemText(subject),
+                  })),
+                ]
+                  .sort((a, b) => b.time - a.time)
+                  .map((e, i) => (
+                    <div className="event" key={i}>
+                      <History />
+                      <div>
+                        {e.what}
+                        <small>
+                          {e.actor} · {when(e.time)}
+                        </small>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  ))}
               {page === 'connect' &&
                 (work ? (
                   <Connections

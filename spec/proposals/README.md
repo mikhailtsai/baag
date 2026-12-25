@@ -2,16 +2,14 @@
 
 A proposal is not approved. It becomes a release only when the owner approves it, in BAAG or in their own words that the [release record](../approved/README.md) quotes.
 
-## R9 · What works in production
+## R9 · What the product says about itself
 
-[`r9.json`](r9.json) follows R8 and adds 11 items. The owner asked for it on 25 December 2026: BAAG has to know what really works in production, but an unreliable link would be worse than none. The owner has not approved this text.
+[`r9.json`](r9.json) follows R8, adds one decision and removes nothing. The owner has not approved this text.
 
-- **Two sources** (PD1). The project names the running commit at its version address (RV1, X10). An executor says once what a build contains (S75, O36).
-- **No report about a deployment** (J16). It would become wrong in silence after a rollback by hand. The address follows the rollback by itself.
-- **Only full commits are compared** (PD1-6), because two builds can have the same version number.
-- **Every doubt means unknown** (PD1-7). A rule that was changed and changed back, a dropped later task or a compromised connection takes the mark away. That work was undone only the executor can say, and the page tells so.
-- **Unknown stays unknown** (PD1-3 to PD1-5). Finished work that nobody named as part of the running commit is not called missing.
+- **Which items are in production is not shown** (J16). The owner asked whether BAAG can know it, and set the condition that no link is better than an unreliable one. It was built, and two reviews in a row each found ordinary cases in which true reports led to a false mark. So BAAG shows only what the product says about itself.
+- **The product can name its commit** (RV1, X10, O32), because two builds can have the same version number.
 - **A difference holds everywhere** (PC1). The comparison with the product shows the same as the progress if two testers disagree.
+- **What was refused is in the log** (A5), and the texts agree about connections after a restore (AC46, S48, S49, E19 with I4). R8 differed from the code or from itself here.
 
 ## R8 · The specification and an honest view of the work
 

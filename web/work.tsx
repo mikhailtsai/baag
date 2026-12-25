@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { ArrowRight, CheckCircle2, CircleDashed, Clock3, TriangleAlert } from 'lucide-react'
-import type { Production } from '../src/contents.ts'
 import type { EarlierResult } from '../src/earlier.ts'
 import type { Backlog, Obligation, Progress, TaskView } from '../src/progress.ts'
 import type { workConnections } from '../src/store.ts'
@@ -12,10 +11,9 @@ import { Running } from './running.tsx'
 import { Empty, Rows, Tag } from './ui.tsx'
 import './work.css'
 
-type State = Omit<Backlog, 'finished'> & {
+type State = Backlog & {
   now: number
   running: ReturnType<typeof runningVersion>
-  production: Production
   connections: ReturnType<typeof workConnections>
   earlier: number[]
   suspended: ReturnType<typeof workConnections>
@@ -74,7 +72,7 @@ function useProgress(project: string) {
       if (!document.hidden) void refresh()
     }
     visible()
-    const timer = setInterval(visible, 15000)
+    const timer = setInterval(visible, 8000)
     document.addEventListener('visibilitychange', visible)
     return () => {
       clearInterval(timer)
@@ -155,14 +153,11 @@ function Compromised({ close }: { close: () => void }) {
 }
 function Part({
   item,
-  runs,
   tasks,
   read,
   revoke,
 }: {
   item: Obligation
-  // Whether its finished work is in the running version. Empty if nobody can say.
-  runs?: boolean
   tasks: TaskView[]
   read: (id: string) => void
   revoke?: (connection: string) => void
@@ -172,8 +167,6 @@ function Part({
       <summary>
         <Tag kind={item.kind} iconOnly />
         <span>{item.title}</span>
-        {runs && <span className="pill ready">{msg('In the running version')}</span>}
-        {runs === false && <span className="pill">{msg('Unknown if in the running version')}</span>}
         <small>{item.tasks.map((t) => t.number).join(', ')}</small>
       </summary>
       <div className="stack">
@@ -247,15 +240,7 @@ export default function Work({
     ) : (
       <p>{msg('Please wait…')}</p>
     )
-  const { totals, obligations, tasks, release, production } = state
-  const runs = new Map(
-    production.state === 'known'
-      ? [
-          ...production.live.map((id) => [id, true] as const),
-          ...production.ready.map((id) => [id, false] as const),
-        ]
-      : [],
-  )
+  const { totals, obligations, tasks, release } = state
   const open = state.questions.filter((q) => !q.answer)
   const attention = tasks.filter(
     (t) =>
@@ -411,7 +396,6 @@ export default function Work({
                       <Part
                         key={o.id}
                         item={o}
-                        runs={runs.get(o.id)}
                         tasks={tasks.filter((t) => o.tasks.some((x) => x.number === t.number))}
                         read={read}
                         revoke={owner ? (compromised) => void change({ compromised }) : undefined}
@@ -434,7 +418,7 @@ export default function Work({
                 </button>
               </section>
             ))}
-          <Running running={state.running} production={production} owner={owner} ask={ask} />
+          <Running running={state.running} owner={owner} ask={ask} />
         </>
       )}
       {!!state.earlier.length && (

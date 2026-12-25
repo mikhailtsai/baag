@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { keptContents, production } from '../src/contents.ts'
 import { uid } from '../src/graph.ts'
 import { productStates } from '../src/product.ts'
 import {
@@ -13,9 +12,7 @@ import {
   contain,
   distrust,
   newsAfter,
-  reliableContents,
   report,
-  reported,
   silentAfter,
 } from '../src/progress.ts'
 import { hash, Store } from '../src/store.ts'
@@ -31,7 +28,6 @@ import {
   type Action,
   type Agent,
 } from '../src/workflow.ts'
-import { versionManifest } from '../src/version.ts'
 import { fixture } from './fixture.ts'
 
 const owner: Agent = { user: 'u', name: 'Owner', role: 'owner', channel: 'web' }
@@ -89,10 +85,7 @@ const start = () => {
   const now = () => clock
   const state = (id = 'refund') => backlog(p, clock).obligations.find((o) => o.id === id)?.state
   release()
-  // What the page says about production while the address answers this.
-  const running = (answer: object, state = 'running') =>
-    production(reliableContents(p), { state, seen: versionManifest.parse(answer) }, backlog(p, clock))
-  return { p, send, release, change, say, task, observe, state, now, running }
+  return { p, send, release, change, say, task, observe, state, now }
 }
 const wait = () => new Promise((done) => setTimeout(done, 3))
 
@@ -843,21 +836,6 @@ test('a key for work reads releases, reports and cannot touch a draft', async (t
   assert.equal(first.totals.done, 1)
   assert.deepEqual(await work.call('report', { intent: 'one', report: tasks }), first)
   assert.equal(f.store.read(id).tasks![0].reports.length, 1)
-  // Which work runs: the address names the commit, and the executor what is in it.
-  assert.deepEqual((await work.call('backlog')).production, { state: 'unknown', missing: 'reading' })
-  const source = { revision: 1, owner: 'u', url: 'x', seen: { commit: c, time: Date.now() } }
-  f.store.run('INSERT INTO version_sources VALUES(?,?)', id, JSON.stringify(source))
-  assert.equal((await work.call('backlog')).production.missing, 'contents')
-  const again = { tasks: [{ ...tasks.tasks[0], version: a }] }
-  await work.call('report', { intent: 'commit', report: { ...tasks, ...again } })
-  await work.call('report', { intent: 'contents', report: contains(c, [a]) })
-  assert.ok((await author.raw('prepare', { intent: 'c', change: contains(c, []) })).failed)
-  const placed = await work.call('backlog', { item: 'refund' })
-  assert.equal(placed.production.live, 1)
-  assert.equal(placed.inProduction, 'live')
-  await work.call('report', { intent: 'short', report: tasks })
-  const listed = (await work.call('backlog', { limit: 200 })).items
-  assert.equal(listed.find((o: { id: string }) => o.id === 'refund').inProduction, 'ready')
   const matches = {
     op: 'observe',
     at: { release: 1 },
@@ -899,8 +877,7 @@ test('a key for work reads releases, reports and cannot touch a draft', async (t
   assert.ok(!JSON.stringify(seen).includes('hidden'))
   assert.deepEqual(
     [seen.release, seen.events.map((e: { kind: string }) => e.kind)],
-    // The same task was reported done for three versions.
-    [1, ['release', 'done', 'done', 'done']],
+    [1, ['release', 'done']],
   )
   assert.deepEqual((await (await events(seen.last)).json()).events, [])
   assert.equal((await events(0, 'wrong')).status, 401)
@@ -910,6 +887,25 @@ test('a key for work reads releases, reports and cannot touch a draft', async (t
   const ask = { op: 'ask', release: 1, item: 'refund', question: 'Is marker-of-a-secret right?' }
   assert.match((await work.raw('report', { intent: 'six', report: ask })).text, /not stored/)
   assert.ok(!JSON.stringify(f.store.db.prepare('SELECT * FROM receipts').all()).includes('marker-of-a'))
+  // The log says that it was refused and why, once, and never shows the marker.
+  await work.raw('report', { intent: 'six', report: ask })
+  await author.raw('prepare', {
+    intent: 'secret',
+    change: { op: 'branch', name: 'marker-of-a-secret', base: 1 },
+  })
+  const log = () =>
+    f.store
+      .refusals(id)
+      .filter((r) => r.subject === secret)
+      .map((r) => [r.actor, r.action, r.subject])
+  const secret = 'The report contains a secret and was not stored'
+  assert.deepEqual(log().sort(), [
+    ['user · Author', 'refused', secret],
+    ['user · Roam', 'refused', secret],
+  ])
+  assert.ok(!JSON.stringify(f.store.all('SELECT * FROM delivery_log')).includes('marker-of-a'))
+  for (let i = 0; i < 200; i++) f.store.refused(id, 'user · Roam', 'refused', 'reason ' + i)
+  assert.equal(f.store.all('SELECT * FROM delivery_log').length, 101)
 
   // One call at a time, and only so many.
   const post = (body: unknown) =>
@@ -1232,153 +1228,4 @@ test('near the limit a check of each draft stays until one of them is approved',
     release(id)
     assert.equal(state(), 'remove')
   }
-})
-
-const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((x) => x.repeat(40))
-const places = (x: ReturnType<ReturnType<typeof start>['running']>) =>
-  x.state === 'known' ? { live: x.live, ready: x.ready } : x.missing
-const contains = (commit: string, contains: string[]) => ({ op: 'contents', commit, contains })
-
-test('work is in the running version only if its full commit is in the running one', () => {
-  const { say, task, running } = start()
-  task('done', { version: a })
-  assert.equal(places(running({ commit: c })), 'contents', 'nobody said what it contains')
-  say(roam, contains(b, []))
-  say(roam, contains(c, [a]))
-  assert.deepEqual(places(running({ commit: c })), { live: ['refund'], ready: [] })
-  assert.deepEqual(places(running({ commit: c.toUpperCase() })), { live: ['refund'], ready: [] })
-  // A rollback: the address names the earlier build.
-  assert.deepEqual(places(running({ commit: b })), { live: [], ready: ['refund'] })
-  assert.equal(places(running({ commit: d })), 'contents')
-  assert.equal(places(running({ commit: c }, 'unknown')), 'reading', 'an old reading says nothing')
-})
-test('two builds with one version number are told apart by the commit', () => {
-  const { say, task, running } = start()
-  task('done', { version: a })
-  say(roam, contains(b, []))
-  say(roam, contains(c, [a]))
-  const version = '1.4.0'
-  assert.deepEqual(places(running({ version, commit: b })), { live: [], ready: ['refund'] })
-  assert.deepEqual(places(running({ version, commit: c })), { live: ['refund'], ready: [] })
-  assert.equal(places(running({ version })), 'commit')
-  // A short commit is no commit, also inside of the version. The rest of the answer counts.
-  assert.equal(places(running({ version: c, commit: c.slice(0, 7) })), 'commit')
-  // Work that was reported done without a full commit is never found.
-  task('done', { version })
-  assert.deepEqual(places(running({ version, commit: c })), { live: [], ready: ['refund'] })
-  for (const short of ['1.4.0', c.slice(0, 7), 'main']) {
-    assert.throws(() => say(roam, contains(short, [])))
-    assert.throws(() => say(roam, contains(c, [short])))
-  }
-})
-test('all work on an item has to be in the running version, the latest too', () => {
-  const { say, task, observe, running, state, change } = start()
-  task('done', { version: a })
-  say(roam, contains(c, [a]))
-  const now = () => places(running({ commit: c }))
-  observe(tester, 'matches', 'refund', a)
-  assert.equal(state(), 'confirmed')
-  assert.deepEqual(now(), { live: ['refund'], ready: [] })
-  assert.equal(state(), 'confirmed', 'the mark changes no state')
-  task('done', { number: '2', version: b })
-  assert.deepEqual(now(), { live: [], ready: ['refund'] }, 'a second task is not in it')
-  task('working', { number: '2' })
-  assert.deepEqual(now(), { live: [], ready: [] }, 'the work is not done')
-  task('done', { number: '2', version: b })
-  say(roam, contains(c, [a, b]))
-  assert.deepEqual(now(), { live: ['refund'], ready: [] })
-  // Another text needs other work, whatever the build contains.
-  change({ op: 'patch', item: 'refund', fields: { text: 'Another rule' } })
-  assert.deepEqual(now(), { live: [], ready: [] })
-})
-test('any doubt about the last work on an item takes the mark away', () => {
-  const live = { live: ['refund'], ready: [] }
-  const doubt = { live: [], ready: ['refund'] }
-  const running = () => {
-    const x = start()
-    x.task('done', { version: a })
-    x.say(tester, contains(c, [a, b]))
-    const now = () => places(x.running({ commit: c }))
-    assert.deepEqual(now(), live)
-    return { ...x, now }
-  }
-  // The text was changed, built and changed back. The build does the text in between.
-  const back = running()
-  const text = releaseGraph(back.p).find((n) => n.id === 'refund')!.text
-  back.change({ op: 'patch', item: 'refund', fields: { text: 'Another rule' } })
-  back.task('done', { number: '2', version: b })
-  assert.deepEqual(back.now(), live)
-  back.change({ op: 'patch', item: 'refund', fields: { text } })
-  assert.equal(back.state(), 'done')
-  assert.deepEqual(back.now(), doubt)
-  back.task('done', { number: '3', version: d })
-  assert.deepEqual(back.now(), doubt)
-  back.say(tester, contains(c, [a, b, d]))
-  assert.deepEqual(back.now(), live)
-  // The work between was not even finished.
-  const half = running()
-  half.change({ op: 'patch', item: 'refund', fields: { text: 'Another rule' } })
-  half.task('working', { number: '2' })
-  half.change({ op: 'patch', item: 'refund', fields: { text } })
-  assert.deepEqual(half.now(), doubt)
-  // Undone work is reported as in work again.
-  const undone = running()
-  undone.task('working')
-  assert.deepEqual(undone.now(), { live: [], ready: [] })
-  // A later task that is not in the build, and then is dropped or names something else.
-  for (const more of [{ state: 'dropped' }, { state: 'done', items: ['step'], version: d }]) {
-    const other = running()
-    other.task('done', { number: '2', version: d })
-    assert.deepEqual(other.now(), doubt)
-    other.task(more.state, { number: '2', ...more })
-    const found = other.now()
-    assert.ok(typeof found === 'object' && !found.live.length, more.state)
-    assert.ok(found.ready.includes('refund'), more.state)
-  }
-  // A stolen key says that the work was done in a commit that runs.
-  const stolen = running()
-  stolen.task('done', { version: d })
-  stolen.task('done', { version: a })
-  assert.deepEqual(stolen.now(), live)
-  distrust(stolen.p, 'Roam', Date.now() + 1000)
-  assert.deepEqual(stolen.now(), doubt)
-})
-test('a corrected record about a build never comes back', () => {
-  const { p, say, task, running } = start()
-  task('done', { version: a })
-  say(roam, contains(c, [a]))
-  say(tester, contains(c, []))
-  assert.deepEqual(places(running({ commit: c })), { live: [], ready: ['refund'] })
-  for (let i = 0; i < keptContents; i++) say(tester, contains(i.toString(16).padStart(40, '0'), []))
-  assert.equal(places(running({ commit: c })), 'contents')
-  assert.equal(p.contents!.length, keptContents)
-})
-test('the same contents again change nothing, and a build that left is unknown', () => {
-  const { p, say, task, running } = start()
-  task('done', { version: a })
-  say(roam, contains(c, [a, a]))
-  const before = p.contents!.map(({ time: _, ...x }) => x)
-  say(roam, contains(c, [a]))
-  assert.deepEqual(
-    p.contents!.map(({ time: _, ...x }) => x),
-    before,
-  )
-  say(tester, contains(b, [a]))
-  for (let i = 0; i < keptContents; i++) say(roam, contains(i.toString(16).padStart(40, '0'), [a]))
-  assert.equal(p.contents!.length, keptContents + 1)
-  assert.equal(places(running({ commit: c })), 'contents')
-  assert.deepEqual(places(running({ commit: b })), { live: ['refund'], ready: [] })
-})
-test('contents from a compromised connection or from before a restore do not count', () => {
-  const { p, say, task, running, now } = start()
-  const pipeline = worker('Pipeline')
-  task('done', { version: a })
-  say(pipeline, contains(c, [a]))
-  assert.ok(reported(p, 'Pipeline'), 'the owner can mark it as compromised')
-  distrust(p, 'Pipeline', now())
-  assert.equal(places(running({ commit: c })), 'contents')
-  say(roam, contains(c, [a]))
-  assert.deepEqual(places(running({ commit: c })), { live: ['refund'], ready: [] })
-  carryOver(p, undefined, now())
-  assert.equal(places(running({ commit: c })), 'contents')
 })

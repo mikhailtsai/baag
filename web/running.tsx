@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { msg, type Message } from './i18n.ts'
 import { when } from './api.ts'
-import type { Production } from '../src/contents.ts'
 import type { runningVersion } from '../src/version.ts'
 import type { OwnerRequest } from './confirm.tsx'
 
@@ -16,22 +15,14 @@ const describe = (seen: NonNullable<Reading['seen']>) =>
   [seen.release && 'R' + seen.release, seen.version, seen.commit?.slice(0, 12)]
     .filter(Boolean)
     .join(' · ')
-const missing: Record<Extract<Production, { state: 'unknown' }>['missing'], Message> = {
-  reading: 'It is unknown which work is running, because the running version is unknown.',
-  commit:
-    'It is unknown which work is running, because the version address does not name the full commit.',
-  contents: 'It is unknown which work is running, because no executor said what this commit contains.',
-}
 
 // The project's own statement about what runs. It is never shown as a check.
 export function Running({
   running,
-  production,
   owner,
   ask,
 }: {
   running: Reading
-  production: Production
   owner: boolean
   ask: (request: OwnerRequest) => void
 }) {
@@ -75,29 +66,13 @@ export function Running({
           {msg('The last reading failed. Check the address and the format of the answer.')}
         </p>
       )}
-      {state !== 'unset' && production.state === 'unknown' && <p>{msg(missing[production.missing])}</p>}
-      {production.state === 'known' && (
-        <>
-          <p>
-            {msg('Parts of the release whose finished work is in this version')} ·{' '}
-            {production.live.length}
-            <br />
-            {msg('Finished, but not known to be in it')} · {production.ready.length}
-          </p>
-          <small>
-            {msg('What this commit contains was reported by')} {production.author} ·{' '}
-            {when(production.time)}.{' '}
-            {msg('BAAG does not see that work was undone later. The executor has to leave it out.')}
-          </small>
-        </>
-      )}
       {owner && (
         <details>
           <summary>{msg(state === 'unset' ? 'Set the version address' : 'Change the address')}</summary>
           <div className="stack">
             <p>
               {msg(
-                'Your project publishes its releases in its own way and can report here which version runs. The answer is a small JSON object with a version, a release number, the full commit or all of them.',
+                'Your project publishes its releases in its own way and can report here which version runs. The answer is a small JSON object with a version, a release number, the full commit or several of them.',
               )}
             </p>
             <pre className="repoMeta">{'{ "version": "1.4.2", "release": 7, "commit": "3f9c…" }'}</pre>

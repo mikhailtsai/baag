@@ -1,5 +1,4 @@
 import { z } from 'zod'
-import { contents, withContents } from './contents.ts'
 import { ensure, groupItems, id, title, uid, type Graph, type Item, type Kind } from './graph.ts'
 import { comment, observation, type Observation } from './observation.ts'
 import { observedItems, sameMeaning } from './product.ts'
@@ -106,7 +105,6 @@ export const report = z.discriminatedUnion('op', [
     .object({ op: z.literal('ask'), release: z.number().int().positive(), item: id, question: comment })
     .strict(),
   observation,
-  contents,
 ])
 export type WorkReport = z.infer<typeof report>
 
@@ -128,9 +126,8 @@ const trusted = (p: Project, by: string | undefined, time: number) =>
 // allowed it again, and what it said before that is only shown.
 const suspended = (p: Project, by: string | undefined, time: number) =>
   !!by && !!p.recovered && !(time > (p.allowed?.[by] ?? Infinity))
-export const reliable = (p: Project, { by, time }: { by?: string; time: number }) =>
+export const reliable = (p: Project, { by, time }: Observation) =>
   trusted(p, by, time) && !suspended(p, by, time)
-export const reliableContents = (p: Project) => (p.contents ?? []).filter((c) => reliable(p, c))
 // A comparison with a draft belongs to the draft. It counts for a release, and a
 // connection for work sees it, once the owner has approved exactly that text.
 function releasing(p: Project) {
@@ -251,22 +248,6 @@ export function preparedBacklog(p: Readonly<Project>, now: number): Backlog {
   prepared.set(p, { minute, list })
   return list
 }
-// The versions that finished the work on an item. Every task that covers it has to be done,
-// and so has whatever was reported about it last, by any task: about this text, by a
-// connection that is trusted. Work on another text, a dropped task or a stolen key in
-// between leaves a doubt, and then there is no answer.
-function lastReports(p: Project) {
-  const latest = new Map<string, { by: string; report: Report }[]>()
-  for (const { by, reports } of p.tasks ?? [])
-    for (const report of reports)
-      for (const id of report.items) {
-        const known = latest.get(id)
-        const time = known?.[0].report.time ?? -1
-        if (report.time > time) latest.set(id, [{ by, report }])
-        else if (report.time === time) known!.push({ by, report })
-      }
-  return latest
-}
 export function backlog(p: Project, now: number) {
   const release = p.releases.length
   const graph = releaseGraph(p)
@@ -321,8 +302,6 @@ export function backlog(p: Project, now: number) {
     })
   }
   const list: Obligation[] = []
-  const newest = lastReports(p)
-  const finished = new Map<string, string[] | undefined>()
   const earlier = (o: Said) => {
     const latest = made.get(o.item)?.last
     return !!latest && (latest.version !== o.version || latest.release !== o.release)
@@ -346,14 +325,6 @@ export function backlog(p: Project, now: number) {
       (o) => since(n.id, o.time) && sameMeaning(wording(o), n),
     )
     const mine = covering.get(n.id) ?? []
-    if (mine.length && mine.every((t) => last(t).state === 'done')) {
-      const work = [...mine.map((t) => ({ by: t.by, report: last(t) })), ...newest.get(n.id)!]
-      const certain = work.every(
-        ({ by, report: r }) =>
-          r.state === 'done' && unchanged(r.release, n) && reliable(p, { by, time: r.time }),
-      )
-      finished.set(n.id, certain ? work.map(({ report }) => report.version!) : undefined)
-    }
     const weighed = weigh(p, statements, made.get(n.id), by.get(n.id))
     list.push({
       id: n.id,
@@ -395,7 +366,6 @@ export function backlog(p: Project, now: number) {
     confirmed: list.length > 0 && totals.confirmed === list.length,
     planned: graph.filter((n) => obligations.includes(n.kind) && n.later).length,
     obligations: list,
-    finished,
     tasks,
     questions: questionsFromWork(p),
   }
@@ -558,15 +528,6 @@ export function accept(p: Project, x: WorkReport, a: Agent, now = Date.now()) {
     409,
   )
   if (x.op === 'observe') ensure('release' in x.at, 'Compare the product with a release', 403)
-  // What a build contains does not depend on the current release.
-  if (x.op === 'contents') {
-    const { commit, contains } = x
-    p.contents = withContents(p.contents, { commit, contains, by, author, time: now })
-    logEvent(p, author, local('Contents of a build', 'Состав сборки') + ' · ' + commit.slice(0, 12))
-    contain(p, by)
-    shorten(p, author)
-    return { commit }
-  }
   const release = x.op === 'observe' ? (x.at as { release: number }).release : x.release
   ensure(
     release === p.releases.length,
@@ -689,7 +650,7 @@ export function contain(p: Project, by: string) {
         items += r.items.length
         bytes += size(r)
       }
-    for (const o of [...(p.observations ?? []), ...(p.contents ?? [])]) if (o.by === by) bytes += size(o)
+    for (const o of p.observations ?? []) if (o.by === by) bytes += size(o)
     return items <= connectionLimits.items && bytes <= connectionLimits.bytes
   }
   if (!fits()) {
@@ -731,7 +692,7 @@ export function distrust(p: Project, connection: string, now = Date.now()) {
   p.distrusted = { ...p.distrusted, [connection]: now }
 }
 export const reported = (p: Project, connection: string) =>
-  [...(p.tasks ?? []), ...(p.observations ?? []), ...(p.contents ?? [])].some((x) => x.by === connection)
+  [...(p.tasks ?? []), ...(p.observations ?? [])].some((x) => x.by === connection)
 // The owner closes what nobody can report about any more.
 export function dropTasks(p: Project, by: string, a: Agent, now = Date.now()) {
   ensure(

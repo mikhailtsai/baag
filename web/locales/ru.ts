@@ -1353,6 +1353,8 @@ export default {
   'the time is free and the patient knows it': 'время свободно, и пациент об этом знает',
   'Booking cancellation policy': 'Правила отмены записи',
   'Running version': 'Работающая версия',
+  Refused: 'Отказано',
+  'Confirmation failed': 'Подтверждение не удалось',
   Screenshot: 'Снимок экрана',
   'The checker confirmed this example without a comment.':
     'Проверяющий подтвердил этот пример без пояснения.',
@@ -1412,22 +1414,8 @@ export default {
     'В релизе есть возможности на будущее. В подтверждении видно, кто узнает о релизе.',
   'The running version will be unknown. The progress of the release stays unchanged.':
     'Запущенная версия станет неизвестной. Ход релиза не изменится.',
-  'Your project publishes its releases in its own way and can report here which version runs. The answer is a small JSON object with a version, a release number, the full commit or all of them.':
-    'Проект публикует релизы по-своему и может сообщать здесь, какая версия работает. Ответ — небольшой объект JSON с версией, номером релиза, полным хешем коммита или всем сразу.',
-  'In the running version': 'В работающей версии',
-  'Unknown if in the running version': 'Неизвестно, есть ли в версии',
-  'Parts of the release whose finished work is in this version':
-    'Части релиза, готовая работа по которым есть в этой версии',
-  'Finished, but not known to be in it': 'Готовы, но неизвестно, вошли ли в неё',
-  'BAAG does not see that work was undone later. The executor has to leave it out.':
-    'BAAG не видит, что работу потом отменили. Её должен исключить исполнитель.',
-  'What this commit contains was reported by': 'Состав этого коммита сообщает',
-  'It is unknown which work is running, because the running version is unknown.':
-    'Неизвестно, какая работа уже действует: работающая версия неизвестна.',
-  'It is unknown which work is running, because the version address does not name the full commit.':
-    'Неизвестно, какая работа уже действует: адрес версии не называет полный хеш коммита.',
-  'It is unknown which work is running, because no executor said what this commit contains.':
-    'Неизвестно, какая работа уже действует: исполнитель не сообщил, что входит в этот коммит.',
+  'Your project publishes its releases in its own way and can report here which version runs. The answer is a small JSON object with a version, a release number, the full commit or several of them.':
+    'Проект публикует релизы по-своему и может сообщать здесь, какая версия работает. Ответ — небольшой объект JSON с версией, номером релиза, полным хешем коммита или несколькими из них.',
   'Works differently': 'Работает иначе',
   'Not planned by anyone': 'Никем не запланировано',
   'To be removed from the product': 'Нужно убрать из продукта',

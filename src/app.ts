@@ -44,16 +44,7 @@ import {
   connectionId,
   workConnections,
 } from './store.ts'
-import {
-  allow,
-  distrust,
-  dropTasks,
-  newsAfter,
-  preparedBacklog,
-  reliableContents,
-  reported,
-  waits,
-} from './progress.ts'
+import { allow, distrust, dropTasks, newsAfter, preparedBacklog, reported, waits } from './progress.ts'
 import { configured } from './models.ts'
 import {
   evaluation,
@@ -65,7 +56,6 @@ import {
   policy,
 } from './integrations.ts'
 import { manage, ownerCommand } from './manage.ts'
-import { production } from './contents.ts'
 import { runningVersion } from './version.ts'
 import { mcp, specFile } from './mcp.ts'
 import { receive, turns, type Place } from './turns.ts'
@@ -309,6 +299,7 @@ export function createApp(store: Store, origin: string, localPassword = false, l
         p: { id: pid, name, language, branches: [], candidates: [], releases: [], events: [] },
         lifecycle,
         role: a.role,
+        refusals: [],
         members: [],
         keys: [],
         evaluations: [],
@@ -370,6 +361,7 @@ export function createApp(store: Store, origin: string, localPassword = false, l
         : undefined,
       p: req.query.compact === '1' ? pack(p) : p,
       role: a.role,
+      refusals: owner ? store.refusals(pid) : [],
       members,
       keys,
       evaluations,
@@ -438,14 +430,10 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     const { pid, a } = access(req)
     const p = store.view(pid)
     const now = Date.now()
-    const list = preparedBacklog(p, now)
-    const { finished: _, ...shown } = list
-    const running = runningVersion(store, p, a.role === 'owner', now)
     res.json({
       now,
-      ...shown,
-      running,
-      production: production(reliableContents(p), running, list),
+      ...preparedBacklog(p, now),
+      running: runningVersion(store, p, a.role === 'owner', now),
       connections: workConnections(store, pid, now),
       // After a restore, the connections that the owner has not allowed again.
       suspended: ['work', 'write'].flatMap((scope) =>
@@ -469,6 +457,16 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     return options
   }
   async function authenticate(req: Request, u: UserSession, challenge: string | null, code: string) {
+    try {
+      return await proven(req, u, challenge, code)
+    } catch (e) {
+      const { pid, a } = access(req)
+      if (e instanceof Problem && e.status === 403)
+        store.refused(pid, a.name, 'confirmationFailed', e.message)
+      throw e
+    }
+  }
+  async function proven(req: Request, u: UserSession, challenge: string | null, code: string) {
     const user = store.user(u.id)
     const key = credential(user)
     let nextCounter: number | undefined

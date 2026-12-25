@@ -3,7 +3,6 @@ import { request as http, type RequestOptions } from 'node:http'
 import { request as https } from 'node:https'
 import { BlockList, isIP, type LookupFunction } from 'node:net'
 import { z } from 'zod'
-import { fullCommit } from './contents.ts'
 import { ensure } from './graph.ts'
 import type { Store } from './store.ts'
 import type { Project } from './workflow.ts'
@@ -25,6 +24,11 @@ export const sourceUrl = z
       return false
     }
   }, 'Use an HTTP or HTTPS address without a name or password')
+// Shown next to the version, because two builds can have the same number.
+const fullCommit = z
+  .string()
+  .regex(/^([0-9a-f]{40}|[0-9a-f]{64})$/i)
+  .toLowerCase()
 export const versionManifest = z
   .object({
     version: z

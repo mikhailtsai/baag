@@ -1,7 +1,7 @@
 {
  "base": 8,
  "language": "en",
- "name": "BAAG · What works in production",
+ "name": "BAAG · What the product says about itself",
  "supersedes": [],
  "items": [
   {
@@ -1219,10 +1219,6 @@
     {
      "type": "contains",
      "to": "W33"
-    },
-    {
-     "type": "contains",
-     "to": "PD1"
     }
    ],
    "context": "Project-wide",
@@ -1328,43 +1324,7 @@
     },
     {
      "type": "contains",
-     "to": "PD1"
-    },
-    {
-     "type": "contains",
-     "to": "PD1-1"
-    },
-    {
-     "type": "contains",
-     "to": "PD1-2"
-    },
-    {
-     "type": "contains",
-     "to": "PD1-3"
-    },
-    {
-     "type": "contains",
-     "to": "PD1-4"
-    },
-    {
-     "type": "contains",
-     "to": "PD1-5"
-    },
-    {
-     "type": "contains",
-     "to": "PD1-6"
-    },
-    {
-     "type": "contains",
-     "to": "O36"
-    },
-    {
-     "type": "contains",
      "to": "J16"
-    },
-    {
-     "type": "contains",
-     "to": "PD1-7"
     }
    ],
    "context": "Result and running version",
@@ -5372,7 +5332,7 @@
    "id": "S48",
    "kind": "step",
    "title": "Choose a verified backup and keep connections closed",
-   "text": "[Compare](#item=S49) an intact copy with what happened since. Otherwise stay in recovery mode.",
+   "text": "[Compare](#item=S49) an intact copy with what happened since. Otherwise stay in recovery mode. Who puts a whole backup back without this comparison [closes every connection first](#item=I4).",
    "links": [
     {
      "type": "reads",
@@ -5406,7 +5366,7 @@
    "id": "S49",
    "kind": "step",
    "title": "Settle deletions and access",
-   "text": "Compare access and deletions with the separate current source. Connections stay closed until the owner opens them again. Executors ask for the [events](#item=EV1) again and repeat reports that got lost.",
+   "text": "Compare access and deletions with the separate current source. The recovery closes all connections, and they stay closed until the owner opens them again. After a whole backup was put back the operator closes them. Executors ask for the [events](#item=EV1) again and repeat reports that got lost.",
    "links": [
     {
      "type": "reads",
@@ -6634,7 +6594,7 @@
    "id": "E18",
    "kind": "screen",
    "title": "Running version",
-   "text": "**What you can do**\n\nSee the version the project reports next to the current release, and how much of that release is [confirmed](#item=BE1). See which finished work [is in the running version](#item=PD1) and which is not known to be. Open stored results of earlier versions of BAAG. The owner can set the version address.\n\n**What happens**\n\nA version that cannot be read is shown as unknown. If a commit or its contents are missing, the page says which. It also says that undone work is left out only by the executor. No state can be set by hand.",
+   "text": "**What you can do**\n\nSee the version the project reports next to the current release, and how much of that release is [confirmed](#item=BE1). Open stored results of earlier versions of BAAG. The owner can set the version address.\n\n**What happens**\n\nA version that cannot be read is shown as unknown. No state can be set by hand.",
    "links": [
     {
      "type": "visibleTo",
@@ -6679,18 +6639,6 @@
     {
      "type": "applies",
      "to": "GM1"
-    },
-    {
-     "type": "shows",
-     "to": "O36"
-    },
-    {
-     "type": "shows",
-     "to": "PD1"
-    },
-    {
-     "type": "shows",
-     "to": "S75"
     }
    ],
    "context": "Result and running version",
@@ -6700,7 +6648,7 @@
    "id": "E19",
    "kind": "screen",
    "title": "Installation and backups",
-   "text": "**What you can do**\n\nCheck readiness, the first setup and an upgrade. Choose a verified recovery point and read the differences.\n\n**What happens**\n\nWithout a backup the risk is stated. An incompatible version leaves the original state. After a restore connections stay closed until access and deletions have been compared. The installation operator does not see project content here.",
+   "text": "**What you can do**\n\nCheck readiness, the first setup and an upgrade. Choose a verified recovery point and read the differences.\n\n**What happens**\n\nWithout a backup the risk is stated. An incompatible version leaves the original state. After a recovery connections stay closed until access and deletions have been compared. After a whole backup was put back [the operator closes them](#item=I4). The installation operator does not see project content here.",
    "links": [
     {
      "type": "visibleTo",
@@ -7792,7 +7740,7 @@
    "id": "A1",
    "kind": "rule",
    "title": "Who acts in a project",
-   "text": "A workspace separates one organization and its data from others. Permissions are granted per project. Membership in one project opens no other. The same person can own one project and only read another. The full list of actions is in [project permissions](#item=RL1).\n\n| Subject | Allowed | Limit |\n| --- | --- | --- |\n| Owner | The whole specification cycle, invitations, further owners, version address, export and deletion | Important actions need personal confirmation. A stored secret cannot be read back |\n| Editor | Read the project, prepare branches, answers, examples, candidates and fixes, see the progress | No approval or permission changes |\n| Viewer | Read the specification, branches, releases, comparisons and a safe status summary | No edits, checks, technical logs or secrets |\n| Connected agent | Act on the specification within the permissions of its person and its connection | No personal confirmation, no control of members, policies or budgets |\n| Executor | Read releases and the backlog, report tasks, ask questions, state what the product does and what a build contains | No access to branches, no edits, no decision |\n\nThe installation operator runs the host. This is not a project role. One person can be both the operator and an owner, and the audit log keeps the two apart. Program roles do not protect against someone who controls the host itself.\n\nThe first owner creates the project in their own confirmed session. An invitation works once, lasts 48 hours and names its recipient, role and project. A change or a revocation applies to the next operation and to the next page of data. The owner can make a member an owner. That member must already have a sign-in key. The last owner cannot be removed or demoted.",
+   "text": "A workspace separates one organization and its data from others. Permissions are granted per project. Membership in one project opens no other. The same person can own one project and only read another. The full list of actions is in [project permissions](#item=RL1).\n\n| Subject | Allowed | Limit |\n| --- | --- | --- |\n| Owner | The whole specification cycle, invitations, further owners, version address, export and deletion | Important actions need personal confirmation. A stored secret cannot be read back |\n| Editor | Read the project, prepare branches, answers, examples, candidates and fixes, see the progress | No approval or permission changes |\n| Viewer | Read the specification, branches, releases, comparisons and a safe status summary | No edits, checks, technical logs or secrets |\n| Connected agent | Act on the specification within the permissions of its person and its connection | No personal confirmation, no control of members, policies or budgets |\n| Executor | Read releases and the backlog, report tasks, ask questions, state what the product does | No access to branches, no edits, no decision |\n\nThe installation operator runs the host. This is not a project role. One person can be both the operator and an owner, and the audit log keeps the two apart. Program roles do not protect against someone who controls the host itself.\n\nThe first owner creates the project in their own confirmed session. An invitation works once, lasts 48 hours and names its recipient, role and project. A change or a revocation applies to the next operation and to the next page of data. The owner can make a member an owner. That member must already have a sign-in key. The last owner cannot be removed or demoted.",
    "links": [
     {
      "type": "ref",
@@ -7885,7 +7833,7 @@
    "id": "A5",
    "kind": "constraint",
    "title": "Audit and a breach of trust",
-   "text": "The audit entry records the project, the person or client, on whose behalf they acted, the time, the subject and version, the decision, the intent and the result. Role changes, failed confirmations, new and revoked connections, refusals and changes of the version address are recorded separately. Users and agents cannot edit the history. Viewers see the part that is safe for them.\n\nSecrets are never included in the specification, model context, exports, logs or reports. Results are checked before they are stored. Suspicious material is refused or quarantined. Masking a string does not prove that nothing leaked.\n\nIf a breach is suspected, the owner revokes the connection, also if its key has ended or was reset. Its reports and statements stay readable and are marked, and what only this connection confirmed, or said to be gone, no longer counts. Trust returns with a new connection. Responding never erases evidence.",
+   "text": "The audit entry records the project, the person or client, on whose behalf they acted, the time, the subject and version, the decision, the intent and the result. Role changes, failed confirmations, new and revoked connections, refusals and changes of the version address are recorded separately. An entry about a refusal names who and why, never what was sent. The owner reads it in the activity. The same refusal is written once an hour and at most a hundred of one connection or person a day, so nobody can fill the log. Users and agents cannot edit the history. Viewers see the part that is safe for them.\n\nSecrets are never included in the specification, model context, exports, logs or reports. Results are checked before they are stored. Suspicious material is refused or quarantined. Masking a string does not prove that nothing leaked.\n\nIf a breach is suspected, the owner revokes the connection, also if its key has ended or was reset. Its reports and statements stay readable and are marked, and what only this connection confirmed, or said to be gone, no longer counts. Trust returns with a new connection. Responding never erases evidence.",
    "links": [],
    "context": "Membership and authority",
    "source": ""
@@ -7940,7 +7888,7 @@
    "id": "D1",
    "kind": "rule",
    "title": "Where BAAG ends",
-   "text": "BAAG keeps the approved specification, shows what is still to be done and collects what others say about the work. It does not plan, build, check, publish or host the product, and it holds no code, keys or addresses of its environments except the one [version address](#item=RV1).\n\nAn [executor](#item=H19) does the work with its own tools. It can be an agent system, a team or one person. BAAG gives it the release, the backlog and the [events](#item=EV1), and takes back [tasks](#item=TK1), [questions](#item=LP04), [statements about the product](#item=PC1) and [what a build contains](#item=PD1). The format is the same for every executor and names none of them.\n\nSo the quality of the product depends on the executor. BAAG cannot guarantee it, but it shows what is unplanned, unchecked or different.",
+   "text": "BAAG keeps the approved specification, shows what is still to be done and collects what others say about the work. It does not plan, build, check, publish or host the product, and it holds no code, keys or addresses of its environments except the one [version address](#item=RV1).\n\nAn [executor](#item=H19) does the work with its own tools. It can be an agent system, a team or one person. BAAG gives it the release, the backlog and the [events](#item=EV1), and takes back [tasks](#item=TK1), [questions](#item=LP04) and [statements about the product](#item=PC1). The format is the same for every executor and names none of them.\n\nSo the quality of the product depends on the executor. BAAG cannot guarantee it, but it shows what is unplanned, unchecked or different.",
    "links": [],
    "context": "Result and running version",
    "source": ""
@@ -7949,7 +7897,7 @@
    "id": "D4",
    "kind": "rule",
    "title": "What a status means",
-   "text": "| What the owner reads | Where it comes from |\n| --- | --- |\n| Approved | The personal decision of the owner |\n| Reported done | The executor, about its own work |\n| Confirmed | A statement of another connection, for one version of the product |\n| Running | The version [the project reports](#item=RV1) |\n| In the running version | The commit the project reports, and [what an executor said it contains](#item=PD1) |\n\nThese five are always shown apart, and none changes another. A release is confirmed when every obligation is. The page names each source with its time, because a statement is only as reliable as the one who made it. BAAG checked none of them itself.",
+   "text": "| What the owner reads | Where it comes from |\n| --- | --- |\n| Approved | The personal decision of the owner |\n| Reported done | The executor, about its own work |\n| Confirmed | A statement of another connection, for one version of the product |\n| Running | The version [the project reports](#item=RV1) |\n\nThese four are always shown apart, and none is derived from another. A release is confirmed when every obligation is. The page names each source with its time, because a statement is only as reliable as the one who made it. BAAG checked none of them itself.",
    "links": [
     {
      "type": "uses",
@@ -8049,7 +7997,7 @@
    "id": "L2",
    "kind": "constraint",
    "title": "Test sets",
-   "text": "| Set | What runs | Result |\n| --- | --- | --- |\n| Basic | Web interface, storage, specification checks and local identity | A first release, later versions and a restoration without agents or a network |\n| Collaboration | Also a test MCP client, three roles and repeatable assistant answers | The agent prepares a candidate and is refused approval. The owner approves in person |\n| Work | A stand-in executor, a separate tester and a stand-in version address | The [progress](#item=BE1) shows a missing task, a question, a difference, work in the running version and then a confirmed release |\n| Failure and transfer | Lost connections, restarts, delays, repeated messages and a clean second installation | Decisions survive, actions are not doubled and nothing unknown counts as success |\n\nThe tests use only synthetic data and fictional permissions. A stand-in executor proves that the reports work. It does not prove that a real one builds well. Personal approval also needs one run with a real passkey.",
+   "text": "| Set | What runs | Result |\n| --- | --- | --- |\n| Basic | Web interface, storage, specification checks and local identity | A first release, later versions and a restoration without agents or a network |\n| Collaboration | Also a test MCP client, three roles and repeatable assistant answers | The agent prepares a candidate and is refused approval. The owner approves in person |\n| Work | A stand-in executor, a separate tester and a stand-in version address | The [progress](#item=BE1) shows a missing task, a question, a difference and then a confirmed release |\n| Failure and transfer | Lost connections, restarts, delays, repeated messages and a clean second installation | Decisions survive, actions are not doubled and nothing unknown counts as success |\n\nThe tests use only synthetic data and fictional permissions. A stand-in executor proves that the reports work. It does not prove that a real one builds well. Personal approval also needs one run with a real passkey.",
    "links": [
     {
      "type": "ref",
@@ -8873,7 +8821,7 @@
    "id": "AC46",
    "kind": "example",
    "title": "Never revive a deleted project from a copy",
-   "text": "**When** a copy is restored that holds an open connection, a deleted project and an unfinished write,\n\n**then** the old rights are closed and the deleted project stays hidden. No connection works before the check of access and deletions. The loss and recovery time are measured.",
+   "text": "**When** the recovery of BAAG restores a copy that holds an open connection, a deleted project and an unfinished write,\n\n**then** the old rights are closed and the deleted project stays hidden. No connection works before the check of access and deletions. The loss and recovery time are measured.",
    "links": [
     {
      "type": "tests",
@@ -10433,10 +10381,6 @@
     {
      "type": "contains",
      "to": "BK1-11"
-    },
-    {
-     "type": "contains",
-     "to": "S75"
     }
    ],
    "context": "Progress",
@@ -10514,7 +10458,7 @@
    "id": "BE1",
    "kind": "screen",
    "title": "Progress of the release",
-   "text": "**What you can do**\n\nSee how much of the current release is confirmed, reported done, in work or not planned by anyone. Open an obligation with its tasks, statements and versions. See the questions that work waits for and tasks without news.\n\n**What happens**\n\nThe page starts with what needs a decision, then what works differently, then what nobody has planned. An obligation whose work [is in the running version](#item=PD1) is marked. An obligation opens [the text](#item=E4). A question opens [its discussion](#item=E8). Nobody moves cards here, because every state comes from a report or a release.",
+   "text": "**What you can do**\n\nSee how much of the current release is confirmed, reported done, in work or not planned by anyone. Open an obligation with its tasks, statements and versions. See the questions that work waits for and tasks without news.\n\n**What happens**\n\nThe page starts with what needs a decision, then what works differently, then what nobody has planned. An obligation opens [the text](#item=E4). A question opens [its discussion](#item=E8). Nobody moves cards here, because every state comes from a report or a release.",
    "links": [
     {
      "type": "visibleTo",
@@ -10583,10 +10527,6 @@
     {
      "type": "opens",
      "to": "E18"
-    },
-    {
-     "type": "shows",
-     "to": "PD1"
     }
    ],
    "context": "Progress",
@@ -10644,7 +10584,7 @@
    "id": "baag-delivery",
    "kind": "context",
    "title": "Results",
-   "text": "What does the product really do? Those who look at it [state it](#item=PC1), item by item. If the owner has given a [version address](#item=RV1), show which version the project reports and [which finished work is in it](#item=PD1). Neither is a check by BAAG.",
+   "text": "What does the product really do? Those who look at it [state it](#item=PC1), item by item. If the owner has given a [version address](#item=RV1), show which version the project reports. Neither is a check by BAAG.",
    "links": [
     {
      "type": "contains",
@@ -12107,16 +12047,16 @@
   {
    "id": "J16",
    "kind": "decision",
-   "title": "Who says what works in production?",
-   "text": "**Choice.** The project names the commit that runs, and the executor says what a commit contains.\n\n**Reason.** A report about each deployment becomes wrong in silence as soon as someone rolls back by hand or one message is lost. BAAG cannot tell a quiet month from a lost report. The project itself always knows its commit, and the contents of a commit never change. An unreliable link would be worse than none.\n\n**Review it if** many projects cannot publish their commit at an address.",
+   "title": "Does BAAG show which items are in production?",
+   "text": "**Choice.** No. BAAG shows which release, version and commit run, because the product itself says so at its [version address](#item=RV1). If it says nothing, that is unknown.\n\n**Reason.** Which items a build contains could only be concluded from reports about tasks and builds. Such a conclusion becomes wrong in silence although every report was true: when work is reverted, when a rule is changed, built and changed back, or when a report comes too late and is refused. This was built, and two reviews in a row each found ordinary cases with a false mark. An unreliable link is worse than none. Whether an item works in production is known when a [tester](#item=PC1) looks at the product and names its version.\n\n**Review it if** a product can say about itself which items it contains, without a conclusion from reports.",
    "links": [
     {
      "type": "explains",
-     "to": "PD1"
+     "to": "RV1"
     },
     {
      "type": "explains",
-     "to": "RV1"
+     "to": "D1"
     }
    ],
    "context": "Result and running version",
@@ -12126,7 +12066,7 @@
    "id": "RV1",
    "kind": "rule",
    "title": "Show the version the project reports",
-   "text": "The owner may enter one address where the project publishes its current version. How the project fills it is its own choice. BAAG only reads it, about once a minute, and never writes to it or sends a key.\n\nThe answer is a small JSON object. `version` is any text, such as a build number or a commit. `release` is the number of the BAAG release it contains. `commit` is the full commit it was built from, with 40 or 64 characters. One of them is enough. Another value of `commit` is ignored. [Which work runs](#item=PD1) is known only with it.\n\n| What was read | What is shown |\n| --- | --- |\n| `release` equals the current release | The current release is running |\n| `release` is another number | That release is running, next to the current one |\n| Only `version` | The version, without a comparison |\n| `commit` | The start of the commit, and which work it contains if an executor said so |\n| No answer, a redirect or another format | The last good reading with its time |\n\nThe table says how long a reading counts. A reading is a statement of the project, not a check by BAAG. It starts no work, blocks no release and confirms nothing. Without an address the running version is unknown, and everything else works.\n\nOnly the owner sets, changes or removes the address. If the saved address changes while an owner types another one, both are shown, and nothing is saved until this owner decides. It must not contain a password. The studio must be able to reach it.",
+   "text": "The owner may enter one address where the project publishes its current version. How the project fills it is its own choice. BAAG only reads it, about once a minute, and never writes to it or sends a key.\n\nThe answer is a small JSON object. `version` is any text, such as a build number. `release` is the number of the BAAG release it contains. `commit` is the full commit it was built from, with 40 or 64 characters. It tells two builds with one version number apart. Another value of `commit` is ignored. One of the three is enough.\n\n| What was read | What is shown |\n| --- | --- |\n| `release` equals the current release | The current release is running |\n| `release` is another number | That release is running, next to the current one |\n| Only `version` or `commit` | The version or the start of the commit, without a comparison |\n| No answer, a redirect or another format | The last good reading with its time |\n\nThe table says how long a reading counts. A reading is a statement of the project, not a check by BAAG. It starts no work, blocks no release and confirms nothing. Without an address the running version is unknown, and everything else works. BAAG [does not conclude](#item=J16) which items are in production.\n\nOnly the owner sets, changes or removes the address. If the saved address changes while an owner types another one, both are shown, and nothing is saved until this owner decides. It must not contain a password. The studio must be able to reach it.",
    "links": [
     {
      "type": "uses",
@@ -12166,159 +12106,10 @@
    }
   },
   {
-   "id": "PD1",
-   "kind": "rule",
-   "title": "Which work is in the running version",
-   "text": "Two sources answer this together, and each of them says only what it knows itself. The project says at its [version address](#item=RV1) which commit runs. An executor says which commits of finished work a build contains. The second never changes, so it does not become wrong when a version is rolled back or put into production by hand. A report that something was deployed would, and nobody would notice. So BAAG takes none.\n\nThe two are compared by the full commit only. A version number is shown for people and compared with nothing, because two builds can have the same one. The same commit deployed again changes nothing.\n\nThe table applies to each obligation whose tasks are all reported done. Its work is all in the running version only if this holds for each of these tasks and for whatever any task reported last about the obligation:\n\n- it is finished work on the current text, from a connection that is neither compromised nor waiting to be allowed after a restore;\n- its full commit is the running one or was named as part of it.\n\nSo a rule that was changed, built and changed back is not shown as running, because the last work was about another text. The same goes for a later task that was dropped or moved elsewhere. Every doubt means that it is not known. BAAG says that work is there, or that this is not known. It never says that it is not there.\n\nBAAG cannot see that work was undone later, and the page says so. The executor leaves such a commit out or reports the task as in work again. Then the mark goes in every build.\n\nThis is no check and changes no state of an obligation. It starts nothing and blocks nothing. A failed deployment is not reported here: the running version simply stays the same.\n\nThere is one record about a commit, the latest. The records of a compromised connection, and after a restore those of a connection that the owner has not allowed again, do not. BAAG keeps the last 50 builds of each connection. An older one that runs again is unknown until its contents are sent again.",
-   "links": [
-    {
-     "type": "uses",
-     "to": "RV1"
-    },
-    {
-     "type": "uses",
-     "to": "TK1"
-    },
-    {
-     "type": "uses",
-     "to": "O36"
-    },
-    {
-     "type": "ref",
-     "to": "D4"
-    },
-    {
-     "type": "ref",
-     "to": "J16"
-    }
-   ],
-   "context": "Result and running version",
-   "source": "",
-   "conditions": {
-    "facts": [
-     {
-      "id": "reading",
-      "name": "Last good reading",
-      "values": [
-       "Recent",
-       "Old or none"
-      ]
-     },
-     {
-      "id": "commit",
-      "name": "Full commit in the reading",
-      "values": [
-       "Named",
-       "Missing"
-      ]
-     },
-     {
-      "id": "contents",
-      "name": "Contents of this commit",
-      "values": [
-       "Reported",
-       "Not reported"
-      ]
-     },
-     {
-      "id": "work",
-      "name": "Commits of the finished tasks",
-      "values": [
-       "All in it",
-       "Not all in it"
-      ]
-     }
-    ],
-    "rows": [
-     {
-      "id": "old",
-      "when": {
-       "reading": [
-        "Old or none"
-       ]
-      },
-      "result": "Unknown, because the running version is unknown"
-     },
-     {
-      "id": "nameless",
-      "when": {
-       "reading": [
-        "Recent"
-       ],
-       "commit": [
-        "Missing"
-       ]
-      },
-      "result": "Unknown, because the commit is not named"
-     },
-     {
-      "id": "silent",
-      "when": {
-       "reading": [
-        "Recent"
-       ],
-       "commit": [
-        "Named"
-       ],
-       "contents": [
-        "Not reported"
-       ]
-      },
-      "result": "Unknown, because nobody said what it contains"
-     },
-     {
-      "id": "live",
-      "when": {
-       "reading": [
-        "Recent"
-       ],
-       "commit": [
-        "Named"
-       ],
-       "contents": [
-        "Reported"
-       ],
-       "work": [
-        "All in it"
-       ]
-      },
-      "result": "In the running version"
-     },
-     {
-      "id": "ready",
-      "when": {
-       "reading": [
-        "Recent"
-       ],
-       "commit": [
-        "Named"
-       ],
-       "contents": [
-        "Reported"
-       ],
-       "work": [
-        "Not all in it"
-       ]
-      },
-      "result": "Finished, not known to be in it"
-     }
-    ]
-   }
-  },
-  {
    "id": "O32",
    "kind": "object",
    "title": "Version source and reading",
    "text": "**Fields.** Address, who set it, last good reading with version, release, commit and time, last failure.\n\n**States.** Not set → waiting → read → out of date. Changing the address clears the reading.\n\n**Stored with** the project. It never holds a key.",
-   "links": [],
-   "context": "Result and running version",
-   "source": ""
-  },
-  {
-   "id": "O36",
-   "kind": "object",
-   "title": "Contents of a build",
-   "text": "**Fields.** Full commit of the build, full commits of the finished work in it, connection and time.\n\n**States.** Reported. A new record about the same commit replaces the earlier one, whoever sent it. The oldest leave.\n\n**Stored with** the project, outside of its releases.",
    "links": [],
    "context": "Result and running version",
    "source": ""
@@ -12404,14 +12195,6 @@
     {
      "type": "next",
      "to": "W25"
-    },
-    {
-     "type": "reads",
-     "to": "O36"
-    },
-    {
-     "type": "applies",
-     "to": "PD1"
     }
    ],
    "context": "Result and running version",
@@ -12498,205 +12281,6 @@
     "input": 5,
     "expected": "Running version unknown"
    }
-  },
-  {
-   "id": "PD1-1",
-   "kind": "example",
-   "title": "Finished work runs",
-   "text": "**When** the project names commit C and an executor said that C contains the commit of the finished task, **then** the obligation is shown as in the running version.",
-   "links": [
-    {
-     "type": "tests",
-     "to": "PD1"
-    }
-   ],
-   "context": "Result and running version",
-   "source": "",
-   "facts": {
-    "rule": "PD1",
-    "values": {
-     "reading": "Recent",
-     "commit": "Named",
-     "contents": "Reported",
-     "work": "All in it"
-    },
-    "expected": "In the running version"
-   }
-  },
-  {
-   "id": "PD1-2",
-   "kind": "example",
-   "title": "One of two tasks is missing",
-   "text": "**When** two finished tasks cover a rule and the running commit contains only the first, **then** the rule is shown as done and not known to be in the running version.",
-   "links": [
-    {
-     "type": "tests",
-     "to": "PD1"
-    }
-   ],
-   "context": "Result and running version",
-   "source": "",
-   "facts": {
-    "rule": "PD1",
-    "values": {
-     "reading": "Recent",
-     "commit": "Named",
-     "contents": "Reported",
-     "work": "Not all in it"
-    },
-    "expected": "Finished, not known to be in it"
-   }
-  },
-  {
-   "id": "PD1-3",
-   "kind": "example",
-   "title": "Nobody said what the build contains",
-   "text": "**When** the project names a full commit that no executor has described, **then** the page says that it is unknown which work is running, and why.",
-   "links": [
-    {
-     "type": "tests",
-     "to": "PD1"
-    }
-   ],
-   "context": "Result and running version",
-   "source": "",
-   "facts": {
-    "rule": "PD1",
-    "values": {
-     "reading": "Recent",
-     "commit": "Named",
-     "contents": "Not reported",
-     "work": "Not all in it"
-    },
-    "expected": "Unknown, because nobody said what it contains"
-   }
-  },
-  {
-   "id": "PD1-4",
-   "kind": "example",
-   "title": "Only a version number",
-   "text": "**When** the address answers 1.4.0 without a commit, **then** it is unknown which work is running.",
-   "links": [
-    {
-     "type": "tests",
-     "to": "PD1"
-    }
-   ],
-   "context": "Result and running version",
-   "source": "",
-   "facts": {
-    "rule": "PD1",
-    "values": {
-     "reading": "Recent",
-     "commit": "Missing",
-     "contents": "Reported",
-     "work": "All in it"
-    },
-    "expected": "Unknown, because the commit is not named"
-   }
-  },
-  {
-   "id": "PD1-5",
-   "kind": "example",
-   "title": "The address is silent",
-   "text": "**When** the last good reading is an hour old, **then** it is unknown which work is running, although the contents of the last build are known.",
-   "links": [
-    {
-     "type": "tests",
-     "to": "PD1"
-    }
-   ],
-   "context": "Result and running version",
-   "source": "",
-   "facts": {
-    "rule": "PD1",
-    "values": {
-     "reading": "Old or none",
-     "commit": "Named",
-     "contents": "Reported",
-     "work": "All in it"
-    },
-    "expected": "Unknown, because the running version is unknown"
-   }
-  },
-  {
-   "id": "PD1-6",
-   "kind": "example",
-   "title": "Two builds called 1.4.0",
-   "text": "An executor said that commit B contains nothing new and that commit C contains the finished task 41. Both builds have the version number 1.4.0.",
-   "links": [
-    {
-     "type": "tests",
-     "to": "PD1"
-    },
-    {
-     "type": "tests",
-     "to": "S75"
-    },
-    {
-     "type": "tests",
-     "to": "S66"
-    },
-    {
-     "type": "tests",
-     "to": "D4"
-    }
-   ],
-   "context": "Result and running version",
-   "source": "",
-   "choices": [
-    {
-     "label": "The address says 1.4.0 and commit C",
-     "outcome": "The work of task 41 is shown as in the running version.",
-     "source": "PD1"
-    },
-    {
-     "label": "The project goes back to commit B",
-     "outcome": "The next reading names B. The work of task 41 is done and not known to be in the running version. Nobody had to report anything.",
-     "source": "PD1"
-    },
-    {
-     "label": "The executor sends the contents of C again",
-     "outcome": "Nothing changes except the time of the record.",
-     "source": "PD1"
-    },
-    {
-     "label": "Commit C is deployed once more",
-     "outcome": "Nothing changes.",
-     "source": "PD1"
-    }
-   ]
-  },
-  {
-   "id": "PD1-7",
-   "kind": "example",
-   "title": "A rule was changed and changed back",
-   "text": "Task 1 built the first text of a rule in commit A. Release two changed the text, and task 2 built it in commit B, which contains A. Release three brings the first text back. Nothing was built since, and B runs.",
-   "links": [
-    {
-     "type": "tests",
-     "to": "PD1"
-    }
-   ],
-   "context": "Result and running version",
-   "source": "",
-   "choices": [
-    {
-     "label": "Look at the running version",
-     "outcome": "The work on the rule is finished, but not known to be in the running version, because the last work was about another text.",
-     "source": "PD1"
-    },
-    {
-     "label": "The executor builds the first text again in commit C, and C runs",
-     "outcome": "The rule is shown as in the running version.",
-     "source": "PD1"
-    },
-    {
-     "label": "The executor undoes this work and reports the task as in work again",
-     "outcome": "The mark is gone at once.",
-     "source": "PD1"
-    }
-   ]
   },
   {
    "id": "CH1",
@@ -13962,7 +13546,7 @@
    "id": "H19",
    "kind": "actor",
    "title": "Executor",
-   "text": "Plans and does the work outside of BAAG with its own agents, people and tools. Reads approved releases, reports tasks, asks about the specification, says what the product does and what a build contains. It cannot change the specification.",
+   "text": "Plans and does the work outside of BAAG with its own agents, people and tools. Reads approved releases, reports tasks, asks about the specification and says what the product does. It cannot change the specification.",
    "links": [
     {
      "type": "acts",
@@ -13987,10 +13571,6 @@
     {
      "type": "acts",
      "to": "S69"
-    },
-    {
-     "type": "acts",
-     "to": "S75"
     }
    ],
    "context": "Project-wide",
@@ -14017,10 +13597,6 @@
     {
      "type": "contains",
      "to": "S73"
-    },
-    {
-     "type": "contains",
-     "to": "S75"
     }
    ],
    "context": "Progress",
@@ -14143,36 +13719,6 @@
     {
      "type": "next",
      "to": "S69"
-    },
-    {
-     "type": "next",
-     "to": "S75"
-    }
-   ],
-   "context": "Progress",
-   "source": ""
-  },
-  {
-   "id": "S75",
-   "kind": "step",
-   "title": "Say what a build contains",
-   "text": "Before a build is put into production, the executor names its full commit and the full commits of the reported work that is in it. BAAG [shows](#item=PD1) this work as running once the project names the commit.",
-   "links": [
-    {
-     "type": "reads",
-     "to": "BO1"
-    },
-    {
-     "type": "changes",
-     "to": "O36"
-    },
-    {
-     "type": "applies",
-     "to": "PD1"
-    },
-    {
-     "type": "applies",
-     "to": "D1"
     }
    ],
    "context": "Progress",
@@ -14212,7 +13758,7 @@
    "id": "X14",
    "kind": "exchange",
    "title": "Reports of the executor",
-   "text": "**Carries** a connection for work, the release and tasks, a question, a statement about the product or the contents of a build. **Returns** the backlog, the events after a given number and what the report changed.\n\n**On refusal or repeat.** The same report twice changes nothing. A task about an unknown item or an earlier release is refused with the reason. This channel cannot read or change a branch.",
+   "text": "**Carries** a connection for work, the release and tasks, a question or a statement about the product. **Returns** the backlog, the events after a given number and what the report changed.\n\n**On refusal or repeat.** The same report twice changes nothing. A task about an unknown item or an earlier release is refused with the reason. This channel cannot read or change a branch.",
    "links": [
     {
      "type": "sender",
@@ -14261,14 +13807,6 @@
     {
      "type": "uses",
      "to": "O3"
-    },
-    {
-     "type": "involves",
-     "to": "S75"
-    },
-    {
-     "type": "uses",
-     "to": "O36"
     }
    ],
    "context": "Progress",
@@ -14963,7 +14501,7 @@
    "id": "EX1",
    "kind": "rule",
    "title": "What a connection may do",
-   "text": "Each connection has one kind. Someone who both writes the specification and does the work uses two connections, so the owner can tell the two apart.\n\n| Action | Read | Prepare | Work |\n| --- | --- | --- | --- |\n| Read releases and the backlog | Yes | Yes | Yes |\n| Read branches and candidates | Yes | Yes | No |\n| Change a branch, build a candidate | No | Yes | No |\n| Report tasks | No | No | Yes |\n| Say what a build contains | No | No | Yes |\n| Ask a question about an item | No | Yes | Yes |\n| State what the product does | No | Yes | Yes |\n| Approve a release or answer for the owner | No | No | No |\n\nA connection for work also sees nothing that was compared with a draft, and it states what the product does for the current release only.\n\nAn owner or an editor can create a connection for work. It ends with the rights of its person. A new key of the same person with the same kind and name continues the same connection. A connection made before this rule keeps what it could do.\n\nNo connection can stop the others or quickly fill the project. A key can make 600 requests a minute, one at a time. 60 of them can write: a report, a statement or a change of a draft. Requests of keys wait for each other, and somebody who works in the studio does not wait for them. Up to 50 requests of one connection, 100 of one person and 400 of all people wait, with 4, 8 and 32 MiB of what they carry. A person loads up to two whole versions at once, and all people eight. The next request is refused at once, and one that takes longer than 30 seconds to arrive ends. An answer has up to 8 MiB, except a whole version, and it ends if nobody reads it within two minutes. If the answer about a change would be larger, it only says that the change is saved. A request is refused before it does anything while 16 MiB of answers of the connection, 32 MiB of the person or 128 MiB of all people are still unread. The studio takes no compressed requests from a key. A key that is revoked gets no answer to what still waits. A connection for preparing adds up to 32 MiB to a project in an hour, so it can still fill one in a day, and the owner has time to notice and close it. One report names up to 5,000 items, one connection leaves up to 100,000 item mentions and 16 MiB of reports and statements, and up to 100 of its questions wait for an answer. Its log keeps the last 1,000 lines, and the oldest news about finished work and differences leaves after 50,000 item mentions. Over a limit BAAG refuses and says which one. A long answer is cut and says how much there is. A repeated request is known by a short mark, so repeating it fills nothing. Limits hold for what a connection adds. The owner can always [decide and close](#item=SZ1), also in a full project.",
+   "text": "Each connection has one kind. Someone who both writes the specification and does the work uses two connections, so the owner can tell the two apart.\n\n| Action | Read | Prepare | Work |\n| --- | --- | --- | --- |\n| Read releases and the backlog | Yes | Yes | Yes |\n| Read branches and candidates | Yes | Yes | No |\n| Change a branch, build a candidate | No | Yes | No |\n| Report tasks | No | No | Yes |\n| Ask a question about an item | No | Yes | Yes |\n| State what the product does | No | Yes | Yes |\n| Approve a release or answer for the owner | No | No | No |\n\nA connection for work also sees nothing that was compared with a draft, and it states what the product does for the current release only.\n\nAn owner or an editor can create a connection for work. It ends with the rights of its person. A new key of the same person with the same kind and name continues the same connection. A connection made before this rule keeps what it could do.\n\nNo connection can stop the others or quickly fill the project. A key can make 600 requests a minute, one at a time. 60 of them can write: a report, a statement or a change of a draft. Requests of keys wait for each other, and somebody who works in the studio does not wait for them. Up to 50 requests of one connection, 100 of one person and 400 of all people wait, with 4, 8 and 32 MiB of what they carry. A person loads up to two whole versions at once, and all people eight. The next request is refused at once, and one that takes longer than 30 seconds to arrive ends. An answer has up to 8 MiB, except a whole version, and it ends if nobody reads it within two minutes. If the answer about a change would be larger, it only says that the change is saved. A request is refused before it does anything while 16 MiB of answers of the connection, 32 MiB of the person or 128 MiB of all people are still unread. The studio takes no compressed requests from a key. A key that is revoked gets no answer to what still waits. A connection for preparing adds up to 32 MiB to a project in an hour, so it can still fill one in a day, and the owner has time to notice and close it. One report names up to 5,000 items, one connection leaves up to 100,000 item mentions and 16 MiB of reports and statements, and up to 100 of its questions wait for an answer. Its log keeps the last 1,000 lines, and the oldest news about finished work and differences leaves after 50,000 item mentions. Over a limit BAAG refuses and says which one. A long answer is cut and says how much there is. A repeated request is known by a short mark, so repeating it fills nothing. Limits hold for what a connection adds. The owner can always [decide and close](#item=SZ1), also in a full project.",
    "links": [
     {
      "type": "ref",
@@ -15454,46 +14992,40 @@
   }
  ],
  "presentation": {
-  "overview": "BAAG shows which finished work is in the version that runs. The project names the running commit at its version address, and the executor says once what a build contains. BAAG still deploys nothing and holds no keys. If anything is missing, it says that it does not know.",
+  "overview": "BAAG shows which release, version and commit run, because the product says so. It does not conclude from reports which items are in production, because such a conclusion can be wrong without anybody noticing. Refusals are now in the activity.",
   "topics": [
    {
-    "title": "See what is in production",
+    "title": "The product names its commit",
     "stage": "available",
-    "outcome": "Each part of the release whose work is in the running commit is marked. Finished work that nobody named as part of it is counted apart.",
-    "example": "Three tasks are done and two of them are in the running commit. The page marks the parts of these two.",
-    "items": [
-     "PD1",
-     "PD1-1",
-     "PD1-2",
-     "S75",
-     "O36"
-    ]
-   },
-   {
-    "title": "Nothing becomes wrong in silence",
-    "stage": "available",
-    "outcome": "After a rollback the project names the earlier commit, and the page follows it. No report about a deployment can be forgotten, because there is none.",
-    "example": "A build is rolled back by hand at night. The next reading shows the earlier commit and its contents.",
-    "items": [
-     "J16",
-     "PD1-6",
-     "PD1-5",
-     "PD1-7"
-    ]
-   },
-   {
-    "title": "The commit counts, not the version number",
-    "stage": "available",
-    "outcome": "Two builds with one version number are told apart. Without a full commit the page says that it does not know.",
-    "example": "Two builds are called 1.4.0. Only one contains the finished work, and only that one marks it.",
+    "outcome": "Two builds with one version number are told apart. If the product says nothing, the running version is unknown.",
+    "example": "The address answers release 7, version 1.4.0 and a commit. The page shows all three with the time of the reading.",
     "items": [
      "RV1",
-     "PD1-4",
-     "PD1-3",
-     "X10"
+     "X10",
+     "O32"
+    ]
+   },
+   {
+    "title": "No guess about items in production",
+    "stage": "available",
+    "outcome": "The reason is written down, so nobody has to try it again: true reports can lead to a false mark.",
+    "example": "A rule was changed, built and changed back. From the reports it looks as if the build did what the rule says. It does not.",
+    "items": [
+     "J16",
+     "PC1"
+    ]
+   },
+   {
+    "title": "Refusals leave a trace",
+    "stage": "available",
+    "outcome": "The owner sees in the activity who was refused and why. What was sent is not shown.",
+    "example": "An executor sends a report with a secret. It is not stored, and the activity says so.",
+    "items": [
+     "A5",
+     "AC30"
     ]
    }
   ],
-  "consideration": "Both sources are statements, not checks by BAAG. A project without a version address, or an executor that does not say what a build contains, sees that it is unknown."
+  "consideration": "The version, the release and the commit are a statement of the product, not a check by BAAG. Whether an item works in production is known only when somebody compares it with the product."
  }
 }

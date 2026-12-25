@@ -35,7 +35,7 @@ Each module changes its own records through explicit operations. The studio page
 2. An executor on someone's computer asks for events, reads the release and reports five tasks. **Release progress** shows two rules that no task covers.
 3. One rule contradicts a screen. The executor asks. The question opens a branch, the owner answers, and the answer comes back as an event.
 4. The tasks are done. A tester with its own connection learns this, tries the exercise and finds that one step works differently. The executor learns that too.
-5. After the fix everything is confirmed. The school's own pipeline publishes it and [names the running commit](running-version.md). The executor has said what is in it, so the owner sees which work the students have.
+5. After the fix everything is confirmed. The school's own pipeline publishes it and [reports the running version](running-version.md).
 
 ## Before R8
 

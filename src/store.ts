@@ -5,7 +5,7 @@ import { randomBytes, createHash, scrypt, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
 import { lstatSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { ensure, uid, equal } from './graph.ts'
+import { ensure, uid, equal, Problem } from './graph.ts'
 import { maxHourlyBytes, maxProjectBytes } from './limits.ts'
 import { stableJson } from './stable.ts'
 import {
@@ -57,6 +57,12 @@ export function credential(u: User): WebAuthnCredential | undefined {
   if (!u.credential) return
   const key = JSON.parse(u.credential)
   return { ...key, publicKey: new Uint8Array(Buffer.from(key.publicKey, 'base64url')) }
+}
+export type Refusal = {
+  time: number
+  actor: string
+  action: 'refused' | 'confirmationFailed'
+  subject: string
 }
 export type Session = { id: string; sid: string; name: string }
 export const studioId = 0x42414147 // BAAG
@@ -245,7 +251,42 @@ export class Store {
   used(token: string) {
     this.run('UPDATE keys SET lastUsed=? WHERE token=?', Date.now(), hash(token.slice(7)))
   }
+  // What was refused is kept outside of the project, so that a full one can say it too,
+  // and without what was sent. The same refusal is written once an hour, and a hundred
+  // of one actor a day, so nobody can fill the log or hide something in it.
+  refused(pid: string, actor: string, action: Refusal['action'], reason: string) {
+    const now = Date.now()
+    const recent = this.all<Refusal>(
+      `SELECT time,actor,action,subject FROM delivery_log
+      WHERE project=? AND actor=? AND action IN ('refused','confirmationFailed') AND time>? AND time<=?`,
+      pid,
+      actor,
+      now - 24 * 3600000,
+      now,
+    )
+    const same = (r: Refusal) => r.action === action && r.subject === reason && r.time > now - 3600000
+    if (recent.length < 100 && !recent.some(same))
+      this.run('INSERT INTO delivery_log VALUES(?,?,?,?,?)', pid, now, actor, action, reason)
+  }
+  refusals(pid: string) {
+    return this.all<Refusal>(
+      "SELECT time,actor,action,subject FROM delivery_log WHERE project=? AND action IN ('refused','confirmationFailed') ORDER BY time DESC LIMIT 100",
+      pid,
+    )
+  }
+  private audited<T>(pid: string, a: Agent, act: () => T): T {
+    try {
+      return act()
+    } catch (e) {
+      if (e instanceof Problem && [403, 422].includes(e.status))
+        this.refused(pid, a.label ? a.name + ' · ' + a.label : a.name, 'refused', e.message)
+      throw e
+    }
+  }
   report(pid: string, a: Agent, intent: string, cmd: WorkReport) {
+    return this.audited(pid, a, () => this.accept(pid, a, intent, cmd))
+  }
+  private accept(pid: string, a: Agent, intent: string, cmd: WorkReport) {
     this.active(pid)
     ensure(a.works, 'This needs a connection for work', 403)
     refuseSecret(cmd)
@@ -385,6 +426,9 @@ export class Store {
     )!.size
   }
   act(pid: string, a: Agent, intent: string, cmd: Action) {
+    return this.audited(pid, a, () => this.decide(pid, a, intent, cmd))
+  }
+  private decide(pid: string, a: Agent, intent: string, cmd: Action) {
     this.active(pid)
     ensure(a.role !== 'viewer', 'Read only', 403)
     if (

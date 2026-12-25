@@ -79,7 +79,7 @@ Ask no more often than every few seconds. See [the limits](#limits).
 
 ## Report
 
-The MCP tool `report` takes an `intent`, a new one for each report, and one of four reports. Repeat the same `intent` only after a lost connection. Every report except the last one is about the current release. If a new one came in between, BAAG refuses it, so read the backlog again.
+The MCP tool `report` takes an `intent`, a new one for each report, and one of three reports. Repeat the same `intent` only after a lost connection. Every report is about the current release. If a new one came in between, BAAG refuses it, so read the backlog again.
 
 **Tasks.** Use your own numbers. A later report about a number replaces its state. The states are `planned`, `working`, `waiting` with a `reason`, `done` with the `version` that contains the work, and `dropped`. Name the full commit, not a branch: the tester has to find exactly this version.
 
@@ -130,21 +130,6 @@ The MCP tool `report` takes an `intent`, a new one for each report, and one of f
 }
 ```
 
-**What a build contains.** Name the full commit of the build, and in `contains` the full commits of the done tasks that are in it. Leave out work that was undone later. Send it before you deploy the build. BAAG does not need to know when that happens: the project [names the running commit itself](running-version.md#see-which-work-runs).
-
-```json
-{
-  "intent": "contents-001",
-  "report": {
-    "op": "contents",
-    "commit": "c04d5e6fc04d5e6fc04d5e6fc04d5e6fc04d5e6f",
-    "contains": ["3f9c2ab13f9c2ab13f9c2ab13f9c2ab13f9c2ab1"]
-  }
-}
-```
-
-With Git, take each `version` that you reported done and keep it if `git merge-base --is-ancestor <version> <commit>` succeeds. **This command also succeeds for a commit that was reverted later.** BAAG cannot see that either. So when you revert the work of a task, report the task as `working` again. The studio then stops saying that this work runs, at once and in every build, until you report it done with a new commit. Report tasks done with the full commit on the main branch, not with one that a squash merge replaces. Sending the same contents again changes nothing. BAAG keeps the last 50 builds of a connection, each with up to 2,000 commits.
-
 If the operator has set `BAAG_BLOCKED_OUTPUT`, a report that contains this text is refused and not stored. BAAG recognizes no other secrets, so keep keys and passwords out of reports.
 
 ## Limits
@@ -171,8 +156,6 @@ A long list in an answer of `backlog` is cut to `total` and `latest`. Ask for on
 **Release progress** shows how many items are confirmed, what differs, what waits for an answer and which tasks have had no news for a day. It names the connection behind each statement. If a connection was compromised, the owner marks it so under **Connections**, or at any of its statements here if its key is gone already. Its statements stay visible and no longer count.
 
 After a [recovery from a copy](operations.md#back-up-and-recover) no connection confirms anything until the owner allows it again on this page. The copy may not know that its key was stolen, or what it worked on. After a full restore [close every connection first](operations.md#back-up-and-recover).
-
-If the project names its running commit, the page also marks [the work that runs](running-version.md#see-which-work-runs).
 
 Reported done, confirmed and [running](running-version.md) are three different facts, and BAAG never turns one into another.
 
