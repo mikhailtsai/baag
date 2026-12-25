@@ -1891,5 +1891,12 @@ test(
     shell.stdin.write('exit\n')
     await once(shell, 'exit')
     await poll()
+    // The report is taken now, and its check still writes to the folder of this test.
+    const check = () =>
+      link()
+        .runs()
+        .find((r) => r.role === 'tester')
+    assert.ok(check())
+    await until(() => check()!.state !== 'working')
   },
 )
