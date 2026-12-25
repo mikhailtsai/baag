@@ -145,7 +145,16 @@ export function turns(pause: (ms: number) => Promise<unknown> = rest) {
         res.once('close', () => clearTimeout(late))
       }
       return {
-        count: (bytes: number) => count({ bytes }),
+        count(bytes: number) {
+          try {
+            count({ bytes })
+          } catch (e) {
+            // What came of it is thrown away. If it still counted until the refusal was
+            // sent, another request that fits would be refused too.
+            if (open) add({ bytes: -mine.bytes })
+            throw e
+          }
+        },
         turn: (answer: () => unknown) =>
           wait({ person, connection }, res, async () => {
             room()
