@@ -342,7 +342,7 @@ export function Inspection({
           )}
         </p>
       )}
-      {strict && !!(s.uncertain || s.oversized) && (
+      {strict && active && !c?.signoff && s.undecided > 0 && (
         <small>
           {msg('Strict review: what the model could not decide or read waits for the owner.')}
         </small>
