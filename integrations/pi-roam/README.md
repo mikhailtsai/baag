@@ -109,7 +109,7 @@ Settings are in `~/.config/baag/link.json`. State, prompts, answers and logs are
 
 ## Try it
 
-`node integrations/pi-roam/trial.ts` tries the link in your Pi Roam with a throwaway product and a studio in memory. It needs `npm ci` in this repository, Pi Roam with a default model, Claude Code and Codex, and no `~/.config/baag/link.json`. It uses your subscriptions: usually two runs of Claude Code and four of Codex, never more than six and eight, and the turns of one team lead. After 25 minutes it stops. In the end it says `PASSED` or `FAILED` and leaves a folder `~/baag-roam-trial-…` with what everybody was told and answered, and the project `Baag · roam-trial` in Pi Roam, which you can delete.
+`node integrations/pi-roam/trial.ts` tries the link in your Pi Roam with a throwaway product and a studio in memory. It needs `npm ci` in this repository, Pi Roam with a default model, Claude Code and Codex, and no `~/.config/baag/link.json`. It uses your subscriptions: usually two runs of Claude Code and four of Codex, never more than six and eight, and the turns of one team lead. It installs the plugin in your Pi Roam, restarts Pi Roam once, which breaks off what other sessions are doing there, and removes the plugin in the end. It does not begin if that plugin, its settings or its state are there already, or if `BAAG_LINK` or `BAAG_LINK_STATE` is set. After 25 minutes it stops. In the end it says `PASSED` or `FAILED` and leaves a folder `~/baag-roam-trial-…` with what everybody was told and answered, and the project `Baag · roam-trial` in Pi Roam, which you can delete.
 
 ## What does not work yet
 
