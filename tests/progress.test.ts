@@ -44,10 +44,14 @@ const roam = worker('Roam')
 const tester = worker('Tester')
 const start = () => {
   const p = initialize('Test', studio(), owner, 'en')
+  // One clock for releases and reports, because statements are compared by time. It
+  // never stands still and is never behind the real one, which other edits use.
+  let clock = 0
+  const tick = () => (clock = Math.max(clock + 1, Date.now()))
   const send = (x: object) => apply(p, action.parse(x), owner)
   const release = (b = p.branches.at(-1)!) => {
     send({ op: 'build', name: 'V', base: p.releases.length, branches: [ref(b)] })
-    publish(p, p.candidates.at(-1)!, owner, uid(), Date.now())
+    publish(p, p.candidates.at(-1)!, owner, uid(), tick())
   }
   const change = (x: object) => {
     send({ op: 'branch', name: 'Next', base: p.releases.length })
@@ -55,9 +59,7 @@ const start = () => {
     send({ branch: ref(b), note: 'Edit', ...x })
     release(b)
   }
-  // Later than everything before, because statements are compared by time.
-  let clock = Date.now()
-  const say = (a: Agent, x: object) => accept(p, report.parse(x), a, ++clock)
+  const say = (a: Agent, x: object) => accept(p, report.parse(x), a, tick())
   const task = (state: string, more: object = {}, a = roam) =>
     say(a, {
       op: 'tasks',

@@ -9405,7 +9405,7 @@
    "id": "SR2",
    "kind": "rule",
    "title": "What an outside model may receive",
-   "text": "The list of questions is built locally. Only the owner, in the browser, can open the exact contents of a batch, check the recipient and send one batch. A batch holds up to 18 questions and up to 24,000 characters of source text. A question that is too long, for example because of its table, stays for a person. It is never shortened, and the list names it. The request contains the changed texts, the related requirements, the tables of their rules, the possible answers and criteria. Files, members and chat history are not added. The text itself may be confidential. MCP can read the report and give the owner a link. It cannot send a batch, accept a finding or approve a release.",
+   "text": "The list of questions is built locally. Only the owner, in the browser, can open the exact contents of a batch, check the recipient and send one batch. A batch holds up to 18 questions and up to 24,000 characters of source text. A question about a refusal or a repeat that is too long with the tables of its rules goes without all of them. The request itself, the owner before sending and the opened question all say so. Any other question that is too long stays for a person, and the list names it. A text or a table is never cut. The request contains the changed texts, the related requirements, the tables of their rules, the possible answers and criteria. Files, members and chat history are not added. The text itself may be confidential. MCP can read the report and give the owner a link. It cannot send a batch, accept a finding or approve a release.",
    "links": [
     {
      "type": "ref",

@@ -21,6 +21,8 @@ export type Probe = {
   readonly b?: string
   size: number
   subject?: Item['kind']
+  // The rules went along without their tables, because these were too long.
+  noTables?: boolean
 }
 export type Verdict =
   | 'conflict'
@@ -62,7 +64,11 @@ const joined = (parts: Text[]): Text => ({
   size: parts.reduce((n, t) => n + t.size, 2 * Math.max(0, parts.length - 1)),
   read: () => parts.map((t) => t.read()).join('\n\n'),
 })
-function probe(about: Pick<Probe, 'kind' | 'item' | 'other' | 'subject'>, a: Text, b: Text): Probe {
+function probe(
+  about: Pick<Probe, 'kind' | 'item' | 'other' | 'subject' | 'noTables'>,
+  a: Text,
+  b: Text,
+): Probe {
   return {
     ...about,
     size: a.size + b.size,
@@ -95,6 +101,11 @@ function earlierText(item: Item) {
   ]
     .filter(Boolean)
     .join('\n')
+}
+// Takes the place of a table in a question that is too long with it.
+const tableLeftOut = {
+  en: 'This rule also has a table. It is too long to be included here, and it may state the outcome.',
+  ru: 'У этого правила есть ещё таблица. Она слишком длинная и сюда не вошла, но исход может быть в ней.',
 }
 const phrases = {
   en: {
@@ -183,9 +194,10 @@ export function inspectionPlan(
     }
   }
   const describe = once((item) => write(item, current, previous))
+  const describeShort = once((item) => write(item, current, previous, tableLeftOut[language]))
   const describeBefore = once((item) => write(item, previous, current))
   // What a model reads about an item. A table is a part of its rule.
-  function write(item: Item, version: Map<string, Item>, other: Map<string, Item>) {
+  function write(item: Item, version: Map<string, Item>, other: Map<string, Item>, instead?: string) {
     if (earlier) return earlierText(item)
     const title = (id: string) => (version.get(id) ?? other.get(id))?.title ?? id
     return [
@@ -193,7 +205,7 @@ export function inspectionPlan(
       item.module?.summary,
       ...item.links.flatMap((l) => (l.label ? [l.label + ' → ' + title(l.to)] : [])),
       choicesOf(item),
-      tableText(item, language),
+      item.table || item.conditions ? (instead ?? tableText(item, language)) : '',
     ]
       .filter(Boolean)
       .join('\n')
@@ -280,13 +292,21 @@ export function inspectionPlan(
     for (const n of adjacent) if (n.kind === 'screen') screens.add(n.id)
     if (!wording.has(id)) continue
     if (to?.kind === 'step') {
-      const context = joined(
-        adjacent
-          .filter((n) => ['rule', 'constraint', 'example', 'process'].includes(n.kind))
-          .map(describe),
+      const related = adjacent.filter((n) =>
+        ['rule', 'constraint', 'example', 'process'].includes(n.kind),
       )
+      const step = describe(to)
+      const whole = joined(related.map(describe))
+      // A refusal or a repeat is mostly described in words, so a question that is too
+      // long with the tables of the rules is asked without them and says so.
+      const noTables =
+        !earlier &&
+        step.size + whole.size > maxText &&
+        related.some((n) => n.table || n.conditions) &&
+        step.size + joined(related.map(describeShort)).size <= maxText
+      const context = noTables ? joined(related.map(describeShort)) : whole
       for (const kind of ['failure', 'repeat'] as const)
-        gaps.push(probe({ kind, item: id }, describe(to), context))
+        gaps.push(probe({ kind, item: id, ...(noTables && { noTables }) }, step, context))
     }
     const none = textOf('')
     if (earlier)
@@ -456,7 +476,7 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
     oversized = 0
   const pending: number[] = [],
     retry: number[] = []
-  const results = plan.checks.map(({ kind, item, other, size }, index) => {
+  const results = plan.checks.map(({ kind, item, other, size, noTables }, index) => {
     const answer = answers.get(index)
     const long = size > maxText
     if (long) oversized++
@@ -476,6 +496,7 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
       score: answer?.score,
       reason: answer?.reason,
       ...(long && { oversized: true }),
+      ...(noTables && { noTables }),
     }
   })
   const rank = new Map(plan.order.map((index, i) => [index, i]))

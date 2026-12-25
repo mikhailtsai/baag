@@ -182,6 +182,7 @@ export function Inspection({
     (route.provider === 'jev' || route.provider === 'gemini') &&
     !work.policy?.disabled.includes(route.provider)
   const left = work.quotas.decision?.remaining ?? 0
+  const withoutTables = s.next.filter((i) => plan.checks[i].noTables).length
   const packet = batch(plan, s.next, route?.provider, s.followUp)
   const path = 'projects/' + p.id + '/'
   const revision = c?.review ?? b!.versions.length
@@ -286,6 +287,13 @@ export function Inspection({
                 {kind === 'table' && <small>{msg('Table')}</small>}
                 <p>{check.b || '—'}</p>
               </>
+            )}
+            {check.noTables && (
+              <small>
+                {msg(
+                  'The tables of the rules were too long to go along. The outcome may be in them, so read them yourself.',
+                )}
+              </small>
             )}
             <div className="flow wrap">
               {[item, other].map((id) =>
@@ -396,6 +404,14 @@ export function Inspection({
                     'They may contain private text. One attempt is charged even if the request fails.',
                   )}
                 </p>
+                {withoutTables > 0 && (
+                  <p>
+                    {msg(
+                      'Questions that go without the tables of their rules, because they are too long',
+                    )}{' '}
+                    · {withoutTables}
+                  </p>
+                )}
                 <details>
                   <summary>{msg('Exact inputs and questions')}</summary>
                   <pre>{JSON.stringify(packet, null, 2)}</pre>
