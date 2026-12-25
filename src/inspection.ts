@@ -151,11 +151,19 @@ export function inspectionPlan(before: Graph, after: Graph) {
       b: to ? to.kind + ': ' + describe(to) : '',
     })
   }
-  return {
-    changed: changed.length,
-    screens: [...screens],
-    checks: [...samples, ...linked, ...gaps, ...visual],
-  }
+  const checks = [...samples, ...linked, ...gaps, ...visual]
+  // Where a mistake costs most: exact values, then missing outcomes of steps,
+  // then agreement. In each group the items with the most connections go first.
+  // Answers refer to a check by its index, so the list itself never moves.
+  const group = { sample: 0, failure: 1, repeat: 1, agreement: 2, visual: 3 }
+  const weight = (c: Probe) => neighbors.get(c.item)?.size ?? 0
+  const order = checks
+    .map((_, i) => i)
+    .sort(
+      (a, b) =>
+        group[checks[a].kind] - group[checks[b].kind] || weight(checks[b]) - weight(checks[a]) || a - b,
+    )
+  return { changed: changed.length, screens: [...screens], checks, order }
 }
 export type Plan = ReturnType<typeof inspectionPlan>
 // One question, one pair of named inputs. The shared state for JEV contains
@@ -303,6 +311,8 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
       reason: answer?.reason,
     }
   })
+  const rank = new Map(plan.order.map((index, i) => [index, i]))
+  pending.sort((a, b) => rank.get(a)! - rank.get(b)!)
   // Put less frequently reviewed uncertainties first so that repeated
   // ambiguous answers cannot keep the next set out of reach.
   if (!pending.length && retry.length) {

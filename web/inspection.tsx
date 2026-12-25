@@ -170,7 +170,10 @@ export function Inspection({
             : !v
               ? 4
               : 5
-  const rows = s.results.toSorted((a, b) => priority(a.verdict) - priority(b.verdict))
+  const rank = new Map(plan.order.map((index, i) => [index, i]))
+  const rows = s.results.toSorted(
+    (a, b) => priority(a.verdict) - priority(b.verdict) || rank.get(a.index)! - rank.get(b.index)!,
+  )
   return (
     <section className="inspection stack">
       <div className="spread wrap">
@@ -294,6 +297,12 @@ export function Inspection({
       )}
       {active && work.role !== 'owner' && (
         <small>{msg('Only the owner can send this batch or record a decision.')}</small>
+      )}
+      {s.remaining > 6 && (
+        <small>
+          {msg('Start from the top. Exact values and steps that most depends on come first.')}{' '}
+          {!strict && msg('These questions are advice. You can release without finishing them.')}
+        </small>
       )}
       {!!rows.length && (
         <div className="inspectionRows">

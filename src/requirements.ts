@@ -51,10 +51,17 @@ const table = [
   ),
   need('The table has too many combinations to check', 'Split a rule with too many combinations.'),
   need('The table has no answer for · ', 'Every combination of facts has a row.'),
-  need('Two rows answer «', 'No combination of facts has two rows.'),
+  need(
+    'Two rows answer «',
+    'No combination of facts has two rows. If the first matching row from the top decides, say so with first: true.',
+  ),
+  need(
+    'This row never decides, earlier rows answer first «',
+    'With first: true every row is the first match for some combination.',
+  ),
   need(
     'Missing example for the table row «',
-    'Every conditions row has an example with facts for this row.',
+    'Every conditions row has an example with facts that this row decides.',
   ),
   need(
     'Add an example that tests this',

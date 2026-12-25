@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { ensure, title, uid } from './graph.ts'
 import { maxTransferBytes } from './limits.ts'
-import { releaseGraph, type Project } from './workflow.ts'
+import { carried, releaseGraph, type Project } from './workflow.ts'
 import { hash, serialize, type Store } from './store.ts'
 import { stableJson } from './stable.ts'
 import { checkHistory, historySchema, historyContents, type HistoryBundle } from './history.ts'
@@ -18,6 +18,7 @@ export function verifyHistory(history: HistoryBundle) {
 
 export const importRequest = z.object({ name: title, history: historySchema }).strict()
 export function historyBundle(p: Project) {
+  const open = carried(p).map(({ item, body }) => ({ item, body }))
   return packHistory({
     format: 'baag-history-1',
     language: p.language ?? 'ru',
@@ -30,6 +31,7 @@ export function historyBundle(p: Project) {
         time: r.time,
         graph: releaseGraph(p, r.num),
         ...(candidate.presentation ? { presentation: candidate.presentation } : {}),
+        ...(open.length && r.num === p.releases.length ? { questions: open } : {}),
       }
     }),
     drafts: p.branches.flatMap((b) =>
@@ -71,6 +73,19 @@ export function importHistory(store: Store, user: string, input: unknown) {
       ensure(access.role === 'owner', 'Owner only', 403)
       return { id: existing.project, repeated: true }
     }
+    // A question about a planned item is in several places, so there it keeps one ID.
+    const ids = new Map<string, string>()
+    const identify = <T extends { item: string; body: string }>(questions: T[]) => {
+      const times = new Map<string, number>()
+      return questions.map((q) => {
+        const text = JSON.stringify([q.item, q.body])
+        const nth = times.get(text) ?? 0
+        times.set(text, nth + 1)
+        const key = nth + text
+        if (!ids.has(key)) ids.set(key, uid())
+        return { ...q, id: ids.get(key)!, author: actor }
+      })
+    }
     const p: Project = {
       id: uid(),
       name,
@@ -89,7 +104,16 @@ export function importHistory(store: Store, user: string, input: unknown) {
         name: r.name,
         state: 'released',
         base: i,
-        versions: [{ graph: r.graph, base: i, time: r.time, author: actor, note: actor, questions: [] }],
+        versions: [
+          {
+            graph: r.graph,
+            base: i,
+            time: r.time,
+            author: actor,
+            note: actor,
+            questions: identify(r.questions ?? []),
+          },
+        ],
       })
       p.candidates.push({
         id: cid,
@@ -125,10 +149,8 @@ export function importHistory(store: Store, user: string, input: unknown) {
         versions: b.versions.map((v) => ({
           ...v,
           author: actor,
-          questions: v.questions.map((q) => ({
+          questions: identify(v.questions).map((q) => ({
             ...q,
-            id: uid(),
-            author: actor,
             ...(q.answer ? { answeredBy: actor } : {}),
           })),
         })),

@@ -499,8 +499,8 @@ export function createApp(store: Store, origin: string, localPassword = false) {
   })
   app.post('/api/projects/:project/preview', (req, res) => {
     const { pid } = access(req)
-    const { base, branches } = selection.parse(req.body)
-    res.json(draftReport(store.read(pid), base, branches))
+    const { base, branches, scope } = selection.parse(req.body)
+    res.json(draftReport(store.read(pid), base, branches, scope))
   })
   app.get('/api/projects/:project/prototype', (req, res) => {
     const { pid } = access(req)

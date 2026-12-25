@@ -54,6 +54,7 @@ A reverse proxy can require its own sign-in before the studio. Runners and MCP c
 | ------------------ | ---------------------------------- | ------------------------------------------------------------------------------------------- |
 | `POST /api/runner` | Every runner, for pairing and work | A signature from the runner's own key, valid for 30 seconds. The owner admits each new key. |
 | `POST /mcp`        | MCP agents, if you use them        | A project token in `Authorization`. The proxy must pass this header through.                |
+| `GET /mcp`         | Programs that load a whole version | The same token and header. It only reads, and without a token it returns nothing.           |
 
 `GET /api/health` returns only the version and can stay behind the sign-in. Check it from inside the container with `node src/health.ts`. Limit request rates or source addresses on the exempt paths where you can: pairing accepts 20 requests a minute for the whole installation.
 

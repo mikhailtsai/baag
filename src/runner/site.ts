@@ -94,6 +94,11 @@ for(const b of document.querySelectorAll('button[data-case]')) b.onclick=()=>{
     x.nextElementSibling.textContent=x===b?value:''
   }
 }`
+// Only a page with a table whose order decides differs from the pages before it.
+const orderedScript = factsScript.replace(
+  "return rows.length===1 ? rows[0].result : '—'",
+  "return rows.length===1||(rule.conditions?.first&&rows.length) ? rows[0].result : '—'",
+)
 
 // Reference target for an installation without a model. Uses only authored
 // examples, with all authored strings treated as text and no external assets.
@@ -187,7 +192,7 @@ export function example(input: Exclude<Input, { phase: 'verify' }>) {
     '</main><script type="application/json" id="data">' +
     safeJson({ values, rules }) +
     '</script><script>' +
-    (facts ? factsScript : tableScript) +
+    (rules.some((r) => r.conditions?.first) ? orderedScript : facts ? factsScript : tableScript) +
     '</script></html>'
   )
 }

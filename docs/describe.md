@@ -32,7 +32,7 @@ Open a rule and choose what decides.
 
 - **Only the description** suits a rule that a person applies with judgement.
 - **Ranges of one number** suits a limit in hours, money or pieces. Say what happens exactly at the limit.
-- **Several facts together** suits a rule such as “a season pass and at least two hours”. List the facts, then the cases. BAAG names a combination without an answer or with two different answers.
+- **Several facts together** suits a rule such as “a season pass and at least two hours”. List the facts, then the cases. BAAG names a combination without an answer or with two different answers. If your cases are a list where the first match counts, tick **The first matching case from the top decides**. BAAG then names a case that never decides, because earlier ones always answer first.
 
 State a number in one place. If the text says two hours and the table says 180 minutes, BAAG points at it.
 
@@ -43,5 +43,7 @@ Tick **Planned** on an item that you describe now and build later. It stays in t
 ## 5. Try it, then ask for a decision
 
 **Scenarios** lets you change a number or choose an action and see the outcome. **Build candidate** freezes the text for the owner. The report shows open remarks, explained ones, planned items and whether the release can be built automatically. Only an owner approves, in person.
+
+If the version is large, the owner can read it by area in the report and mark what is done. A mark stays while the area does not change, also in the next candidate. It approves nothing. One approval covers the whole version. A prototype can show a single area or process.
 
 BAAG describes itself the same way. Import [its history](../spec/approved/README.md#continue-the-baag-project) to look around in a complete specification.

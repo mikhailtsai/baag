@@ -34,6 +34,8 @@ export const historyContents = z
           time: z.number().int().nonnegative(),
           graph: graphSchema,
           presentation: presentationSchema.optional(),
+          // Open questions about planned items, only in the current release.
+          questions: z.array(question).min(1).optional(),
         })
         .strict(),
     ),

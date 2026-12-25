@@ -380,7 +380,7 @@ test('JEV review replays the held-out cases and keeps unrelated inputs out of ea
     readFileSync(new URL('./fixtures/jev-review.json', import.meta.url), 'utf8'),
   ) as { cases: (Omit<Probe, 'item'> & { expected: Verdict })[]; packetHash: string; recorded: unknown }
   const checks = cases.map(({ kind, a, b }, i) => ({ kind, a, b, item: 'test' + i }))
-  const plan = { checks, screens: [], changed: checks.length }
+  const plan = { checks, order: checks.map((_, i) => i), screens: [], changed: checks.length }
   const packet = batch(plan, inspectionStatus(plan, {}).next, 'jev')
   // A changed question or rubric calls for a new capture, not reuse of old scores.
   assert.equal(hash(JSON.stringify(packet)), packetHash)

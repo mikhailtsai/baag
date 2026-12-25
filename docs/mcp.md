@@ -35,9 +35,9 @@ bearer_token_env_var = "BAAG_MCP_TOKEN"
 | Tool | What it does |
 | --- | --- |
 | `versions` | Project, access, releases, open branches, returned candidates, questions. Start here |
-| `read_spec` | Without arguments, an outline of areas and processes. `area` returns its full items page by page, `query` and `kind` a paged index with sources and the comparison with the product, `item` one card with its incoming links. `source` finds the items that name a file of the code. If no item has all words of `query`, `near` lists the closest ones. Pass `next` to continue in the same version |
-| `review` | What is missing, with the fix for each gap. Also the exact checks, changes, impact and semantic questions of a branch revision or a candidate |
-| `preview` | A prototype of selected branch revisions before a candidate is built |
+| `read_spec` | Without arguments, an outline of areas and processes. `area` returns its full items page by page, `query` and `kind` a paged index with sources and the comparison with the product, `item` one card with its incoming links, `items` up to 60 cards at once with the IDs that are `missing`. `source` finds the items that name a file of the code. If no item has all words of `query`, `near` lists the closest ones. Pass `next` to continue in the same version |
+| `review` | What is missing, with the fix for each gap. Also the exact checks, changes, impact and semantic questions of a branch revision or a candidate, those to start with first. For a candidate also the areas that the owner has read |
+| `preview` | A prototype of selected branch revisions before a candidate is built. If there are too many exact checks for one prototype, pass `scope` with an area or a process from `scopes` |
 | `try_change` | What a `save` or `patch` would do, without saving. Needs the right to prepare |
 | `prepare` | Changes a branch, asks a question, builds or rechecks a candidate. Needs the right to prepare |
 | `delivery` | The plan, the runners and the version the project reports. Read only |
@@ -82,7 +82,7 @@ bearer_token_env_var = "BAAG_MCP_TOKEN"
 }
 ```
 
-The answer to `save` and `patch` lists the IDs in `items` as `created`, `changed` and `removed`. Its `remarks` hold what this change added to the list of missing things, also on items it did not touch, and the owner’s questions that it opened again. The first 50 are in `new.items`, with a `fix` if one exact step solves the remark. `new.more` lists the others by message with the IDs of their items. A repeated request gets the answer about the revision it made: `head` names it, and `latest` appears if the branch went on.
+The answer to `save` and `patch` lists the IDs in `items` as `created`, `changed` and `removed`. Its `remarks` hold what this change added to the list of missing things, also on items it did not touch, and the owner’s questions that it opened again. The first 50 are in `new.items`, with a `fix` if one exact step solves the remark. `new.more` lists the others by message with the IDs of their items. A repeated request gets the answer about the revision it made: `head` names it, and `latest` appears if the branch went on. `build` and `recheck` do the same with the state of the candidate.
 
 To see the answer before saving, send the same `change` to `try_change`, without an `intent`. It refuses what `prepare` would refuse and stores nothing.
 
@@ -112,6 +112,8 @@ curl -H "Authorization: Bearer $BAAG_MCP_TOKEN" "http://localhost:7410/mcp?branc
 
 `graph` holds the items. The file is for reading. To move a project with its history, the owner exports it in the studio.
 
+If your own sign-in protects the studio, the proxy also has to let `GET /mcp` through with its `Authorization` header. A rule for `POST /mcp` alone is enough for agents, but not for this file. [Which paths to exempt](self-hosted.md#put-your-own-sign-in-in-front).
+
 ## Many edits in one revision
 
 `edits` holds any number of partial edits. Each one takes `item` and what `patch` takes. `link` and `unlink` change single links and leave the others alone. This adds a step together with the person who performs it.
@@ -138,9 +140,11 @@ curl -H "Authorization: Bearer $BAAG_MCP_TOKEN" "http://localhost:7410/mcp?branc
 
 A candidate never changes, and your later edits do not make it out of date. The answer to an edit lists in `waiting` the candidates that do not contain all edits of your branch. After the release your branch stays open on the new base with these edits, so read its latest revision before the next one. If the owner must not approve without your edit, build a new candidate. It replaces the earlier one.
 
-An open question about an item of the candidate does make it out of date, unless your branch has a later edit of this item that the candidate does not contain.
+An open question about an item of the candidate does make it out of date, unless your branch has a later edit of this item that the candidate does not contain, or the item is planned.
 
 If another branch of the same release changed the same field, your edit stays in the draft with a question to the owner about it.
+
+An open question about a planned item does not hold a release. `review` marks it with `planned`. It is in every branch made from the release and blocks again once the item is no longer planned.
 
 ## Compare with the product
 

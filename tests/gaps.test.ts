@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { readArtifact, releaseDocument } from '../scripts/artifact.ts'
-import { answers, findFault } from '../src/conditions.ts'
+import { answers, findFault, type Fault } from '../src/conditions.ts'
 import type { Conditions } from '../src/graph.ts'
 import { acceptance, releasePlan } from '../src/delivery/plan.ts'
 import { reviewPlan } from '../src/delivery/review.ts'
@@ -416,16 +416,19 @@ test('the guide turns plain answers into linked items and leaves skipped answers
 })
 
 // Every combination in order, each compared with every row.
-function slowFault(table: Conditions, axes: Record<string, (string | number)[]>) {
+function slowFault(table: Conditions, axes: Record<string, (string | number)[]>): Fault | undefined {
   const all = table.facts.reduce<Record<string, string | number>[]>(
     (list, f) => list.flatMap((v) => axes[f.id].map((x) => ({ ...v, [f.id]: x }))),
     [{}],
   )
+  const unused = new Set(table.first ? table.rows : [])
   for (const values of all) {
     const found = answers(table, values)
     if (!found.length) return { kind: 'missing', values }
     if (found.length > 1) return { kind: 'overlap', values, rows: [found[0].result, found[1].result] }
+    unused.delete(found[0])
   }
+  for (const { result } of unused) return { kind: 'never', row: result }
 }
 test('the quick check of a table finds the same first fault as trying everything', () => {
   let seed = 7
@@ -458,10 +461,10 @@ test('the quick check of a table finds the same first fault as trying everything
         result: 'More ' + n,
         when: { who: some(axes.who), ...(pick(2) ? { how: some(axes.how) } : {}) },
       })
-    const table = { facts, rows }
+    const table: Conditions = { facts, rows, ...(pick(2) && { first: true as const }) }
     const fault = findFault(table)
     assert.deepEqual(fault, slowFault(table, axes))
     seen.add(fault?.kind)
   }
-  assert.deepEqual([...seen].sort(), ['missing', 'overlap', undefined])
+  assert.deepEqual([...seen].sort(), ['missing', 'never', 'overlap', undefined])
 })

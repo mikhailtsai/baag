@@ -104,6 +104,8 @@ const fact = z
 export const conditionsSchema = z
   .object({
     facts: z.array(fact).min(1).max(5),
+    // The first matching row from the top decides. Without it exactly one row matches.
+    first: z.literal(true).optional(),
     rows: z
       .array(
         z
@@ -674,6 +676,11 @@ export function consistent(g: Graph): Issue[] {
               field: 'table',
             },
           )
+        if (fault?.kind === 'never')
+          issue('This row never decides, earlier rows answer first «' + fault.row + '»', undefined, {
+            do: 'edit',
+            field: 'table',
+          })
         if (fault?.kind === 'overlap')
           issue(
             'Two rows answer «' +
@@ -683,10 +690,8 @@ export function consistent(g: Graph): Issue[] {
             undefined,
             { do: 'edit', field: 'table' },
           )
-        for (const row of rows)
-          if (
-            !factual.get(n.id)?.some((e) => answers({ facts, rows: [row] }, e.facts!.values).length === 1)
-          )
+        for (const row of fault?.kind === 'never' ? [] : rows)
+          if (!factual.get(n.id)?.some((e) => answers(n.conditions!, e.facts!.values).includes(row)))
             issue(
               'Missing example for the table row «' +
                 row.result +

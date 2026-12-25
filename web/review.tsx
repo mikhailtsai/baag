@@ -33,6 +33,8 @@ import {
   blocked,
   laterWork,
   issuesOf,
+  questionsOf,
+  waiting,
 } from '../src/workflow.ts'
 import { api, when, words, type Me } from './api.ts'
 import { Dialog, Message, Rows, Tag } from './ui.tsx'
@@ -41,6 +43,7 @@ import { buildable, maxChecks } from '../src/limits.ts'
 import { todos, type Todo } from '../src/fixes.ts'
 import { gaps } from '../src/gaps.ts'
 import { Details, Planned } from './table.tsx'
+import { Reading, useReading } from './reading.tsx'
 
 // What the owner should know before approving. The numbers come from exact
 // checks, and the full list is one click away.
@@ -296,6 +299,8 @@ export function ReleaseDialog({
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [uncertain, pending] = useState(false)
+  const areas = useReading(p, c)
+  const unread = areas.filter((a) => !a.read).length
   // The confirmation answers with the work that went on since this page was opened.
   const known = useMemo(() => laterWork(p, c), [p, c])
   const later: typeof known = proof?.laterWork ?? known
@@ -368,6 +373,15 @@ export function ReleaseDialog({
         )}
         {!uncertain && <Readiness graph={c.graph} />}
         {!uncertain && <LaterWork c={c} later={later} />}
+        {areas.length > 1 && unread > 0 && (
+          <p className="notice warning">
+            <AlertTriangle />
+            <span>
+              {msg('Areas without a reading mark')} · {unread} / {areas.length}.{' '}
+              {msg('You can still approve. The approval covers them too.')}
+            </span>
+          </p>
+        )}
         <div className="callout stack">
           {c.base ? 'R' + c.base + ' → R' + (c.base + 1) : msg('First release R1')} {msg('· Review #')}
           {c.review}
@@ -504,7 +518,11 @@ export function Report({
   publish,
   exportRelease,
   copy,
+  mark,
+  busy,
 }: {
+  mark: (area: string, read: boolean) => Promise<boolean>
+  busy: boolean
   c: Candidate
   p: Project
   open: (k: string) => void
@@ -525,7 +543,8 @@ export function Report({
   const report = useMemo(() => summary(base.graph, c.graph), [base.graph, c.graph])
   const records = c.refs.map((r) => ({ r, b: p.branches.find((x) => x.id === r.id)! }))
   const edits = records.flatMap(({ r, b }) => b.versions.slice(1, r.rev)).sort((a, b) => b.time - a.time)
-  const questions = records.flatMap(({ r, b }) => b.versions[r.rev - 1].questions)
+  const questions = useMemo(() => questionsOf(p, c.refs, c.graph), [p, c])
+  const waits = useMemo(() => waiting(c.graph), [c.graph])
   const warnings = c.advice?.filter((v) => v.label !== 'entailment') ?? []
   const { coverage, changes, immediate, affected } = report
   const unchecked = coverage.examples - coverage.formal
@@ -675,6 +694,7 @@ export function Report({
           })}
         </section>
       )}
+      {!preview && <Reading {...{ p, c, open, busy }} mark={active && owner ? mark : undefined} />}
       <div className="decisionGrid">
         <div className="guideColumn">
           <Brief
@@ -796,7 +816,12 @@ export function Report({
           {questions.map((q) => (
             <div key={q.id}>
               <strong>{q.body}</strong>
-              <p>{q.answer ?? msg('Awaiting reply')}</p>
+              <p>
+                {q.answer ??
+                  (waits(q)
+                    ? msg('About a planned item. It does not hold the release and stays open.')
+                    : msg('Awaiting reply'))}
+              </p>
             </div>
           ))}
         </section>

@@ -1,4 +1,4 @@
-import { answers, cellOf } from './conditions.ts'
+import { answers, cellOf, deciding } from './conditions.ts'
 import type { Gap } from './gaps.ts'
 import {
   groupItems,
@@ -44,6 +44,10 @@ const inside = (r: Range) => {
 }
 // A value that only this row answers, so a new example starts from a real case.
 export function rowValues(table: Conditions, row: Conditions['rows'][number]) {
+  if (table.first) {
+    const values = deciding(table, row)
+    if (values) return values
+  }
   return Object.fromEntries(
     table.facts.map((f) => {
       const cell = cellOf(row, f.id)

@@ -29,7 +29,7 @@ import {
 } from 'lucide-react'
 import { kinds, type Graph, type Item, type Kind, type Relation } from '../src/graph.ts'
 import { relations } from './terms.ts'
-import { Rows, Tag, Icons } from './ui.tsx'
+import { Group, Rows, Tag, Icons } from './ui.tsx'
 import { RichText } from './text.tsx'
 import { areaOutline, byKind, type RuleView } from '../src/outline.ts'
 import { ProductNote, type States } from './product.tsx'
@@ -252,20 +252,6 @@ function Overview({
           : graph.map((n) => <Entry key={n.id} n={n} pick={pick} />)}
       </section>
     </>
-  )
-}
-// One example can belong to many rules and one rule to many steps, so a closed
-// group builds its content only when somebody opens it. Then it stays.
-function Group(props: { title: ReactNode; count: ReactNode; open?: boolean; children: () => ReactNode }) {
-  const { title, count, open = false, children } = props
-  const [opened, build] = useState(open)
-  return (
-    <details open={open} onToggle={(e) => e.currentTarget.open && build(true)}>
-      <summary>
-        {title} <small>{count}</small>
-      </summary>
-      {opened && children()}
-    </details>
   )
 }
 function Examples({ items, pick }: { items: Graph; pick: Pick }) {

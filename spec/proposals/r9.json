@@ -462,6 +462,18 @@
     {
      "type": "contains",
      "to": "AO1-1"
+    },
+    {
+     "type": "contains",
+     "to": "PL1-Q1"
+    },
+    {
+     "type": "contains",
+     "to": "PL1-Q2"
+    },
+    {
+     "type": "contains",
+     "to": "DT-3"
     }
    ],
    "context": "Meaning and versions",
@@ -1100,6 +1112,30 @@
     {
      "type": "contains",
      "to": "GO1-5"
+    },
+    {
+     "type": "contains",
+     "to": "O34"
+    },
+    {
+     "type": "contains",
+     "to": "RA1"
+    },
+    {
+     "type": "contains",
+     "to": "RA1-1"
+    },
+    {
+     "type": "contains",
+     "to": "RA1-2"
+    },
+    {
+     "type": "contains",
+     "to": "RA1-3"
+    },
+    {
+     "type": "contains",
+     "to": "LT10-1"
     }
    ],
    "context": "Owner decision",
@@ -2696,6 +2732,10 @@
     {
      "type": "contains",
      "to": "S21"
+    },
+    {
+     "type": "contains",
+     "to": "S70"
     }
    ],
    "context": "Owner decision",
@@ -4093,6 +4133,34 @@
     {
      "type": "observes",
      "to": "UP-2"
+    },
+    {
+     "type": "observes",
+     "to": "PL1-Q1"
+    },
+    {
+     "type": "observes",
+     "to": "PL1-Q2"
+    },
+    {
+     "type": "observes",
+     "to": "RA1-1"
+    },
+    {
+     "type": "observes",
+     "to": "RA1-2"
+    },
+    {
+     "type": "observes",
+     "to": "RA1-3"
+    },
+    {
+     "type": "acts",
+     "to": "S70"
+    },
+    {
+     "type": "observes",
+     "to": "LT10-1"
     }
    ],
    "context": "Project-wide",
@@ -4239,6 +4307,10 @@
     {
      "type": "observes",
      "to": "PC1-3"
+    },
+    {
+     "type": "observes",
+     "to": "DT-3"
     }
    ],
    "context": "Project-wide",
@@ -5853,7 +5925,7 @@
    "id": "S13",
    "kind": "step",
    "title": "Record a question with its item, versions and example",
-   "text": "A question in a branch blocks its release until the owner [answers](#item=S14). The team can reply and suggest wording. A question about a candidate or the current release does not block, unless the owner requests a change.",
+   "text": "A question in a branch blocks its release until the owner [answers](#item=S14), unless it is about a [planned](#item=PL1) item. The team can reply and suggest wording. A question about a candidate or the current release does not block, unless the owner requests a change.",
    "links": [
     {
      "type": "reads",
@@ -6294,6 +6366,10 @@
     {
      "type": "applies",
      "to": "GO1"
+    },
+    {
+     "type": "next",
+     "to": "S70"
     }
    ],
    "context": "Owner decision",
@@ -8898,7 +8974,7 @@
    "id": "E11",
    "kind": "screen",
    "title": "Release presentation",
-   "text": "**What you can do**\n\nGo from a short story to the whole product. Check the exceptions, the limits of the checks and the risks. The owner chooses the scope or returns the candidate with a reason.\n\n**What happens**\n\nThe decision opens [personal confirmation](#item=E12). Everyone else can only read. Changed terms are shown again. A stale candidate goes to [candidate contents](#item=E9). A return opens [questions and conflicts](#item=E8).",
+   "text": "**What you can do**\n\nGo from a short story to the whole product and [read it area by area](#item=RA1). Check the exceptions, the limits of the checks and the risks. The owner chooses the scope or returns the candidate with a reason.\n\n**What happens**\n\nThe decision opens [personal confirmation](#item=E12). Everyone else can only read. Changed terms are shown again. A stale candidate goes to [candidate contents](#item=E9). A return opens [questions and conflicts](#item=E8).",
    "links": [
     {
      "type": "visibleTo",
@@ -8963,6 +9039,14 @@
     {
      "type": "applies",
      "to": "GO1"
+    },
+    {
+     "type": "shows",
+     "to": "S70"
+    },
+    {
+     "type": "shows",
+     "to": "O34"
     }
    ],
    "context": "Review",
@@ -9831,7 +9915,7 @@
    "id": "X3",
    "kind": "exchange",
    "title": "Reading through MCP",
-   "text": "**Carries** a project, a version, a query and a page position. **Returns** the matching items, the exact version, the sources and [how the product compares](#item=PC1). Without a query it returns an outline with the address of the whole version as a file, never the whole graph.\n\n**On refusal or repeat.** Revoking access also stops the next page. Without a version, read the current release or say that none exists.",
+   "text": "**Carries** a project, a version, a query or a list of IDs, and a page position. **Returns** the matching items, the exact version, the sources and [how the product compares](#item=PC1). Without a query it returns an outline with the address of the whole version as a file, never the whole graph.\n\n**On refusal or repeat.** Revoking access also stops the next page. Without a version, read the current release or say that none exists.",
    "links": [
     {
      "type": "sender",
@@ -10693,7 +10777,7 @@
    "id": "V3",
    "kind": "rule",
    "title": "The owner’s decision page",
-   "text": "The presentation is a short sequence of sections on the web. Every conclusion opens the revision, example or finding behind it. All of it can be read without AI.\n\n1. **What changes?** The goal, the people affected and the main example before and after. If the change needs a [prototype](#item=SR4), it opens from here.\n2. **How does it all work?** The business by area, and one complete path for each affected role. Any process opens in full, unchanged steps included. For a first release this is the main part.\n3. **Where are the limits?** Refusals, existing cases, conditions that stay and the effect of returning to the earlier version.\n4. **What supports this?** What people and agents changed, which decisions were made, which checks passed and what is still unknown.\n5. **What am I approving?** The exact candidate and base, the automation scope and the spending limit. The owner approves in person or returns the candidate with a comment. If something blocks approval, the page shows the reason and the way to fix it.\n\nIf the connection drops, the page looks up the original intent. It shows the receipt, or Checking status, and never sends twice. If only the personal request has expired, it offers a new one. If the report, the presentation or the mandate changed, it shows the new version. If the base changed, the candidate must be rebuilt. If a [draft went on](#item=GO1), the page says so.\n\nA presentation belongs to one candidate. If a summary disagrees with a rule, it is corrected and shown again before the decision. After the release it stays in the history.",
+   "text": "The presentation is a short sequence of sections on the web. Every conclusion opens the revision, example or finding behind it. All of it can be read without AI.\n\n1. **What changes?** The goal, the people affected and the main example before and after. If the change needs a [prototype](#item=SR4), it opens from here.\n2. **How does it all work?** The business by area, and one complete path for each affected role. Any process opens in full, unchanged steps included. For a first release this is the main part, and the owner can [read it area by area](#item=RA1).\n3. **Where are the limits?** Refusals, existing cases, conditions that stay and the effect of returning to the earlier version.\n4. **What supports this?** What people and agents changed, which decisions were made, which checks passed and what is still unknown.\n5. **What am I approving?** The exact candidate and base, the automation scope and the spending limit. The owner approves in person or returns the candidate with a comment. If something blocks approval, the page shows the reason and the way to fix it.\n\nIf the connection drops, the page looks up the original intent. It shows the receipt, or Checking status, and never sends twice. If only the personal request has expired, it offers a new one. If the report, the presentation or the mandate changed, it shows the new version. If the base changed, the candidate must be rebuilt. If a [draft went on](#item=GO1), the page says so.\n\nA presentation belongs to one candidate. If a summary disagrees with a rule, it is corrected and shown again before the decision. After the release it stays in the history.",
    "links": [
     {
      "type": "ref",
@@ -10840,7 +10924,7 @@
    "id": "A3",
    "kind": "rule",
    "title": "Access through MCP and AI",
-   "text": "A remote client gets its own revocable connection to one project. Consent to read and consent to change branches are separate, and reading comes first. When a role is lost or the connection is revoked, the next operation is refused, even in an open session.\n\n- A read names a release, a candidate or a branch. Without a choice the server returns the current release or says that none exists. The answer carries the version, the limits of the selection and the sources. A request for the whole project returns an outline to choose from. Items can be found by the source they name, for example a file of the code. If no item has all words of a search, the answer says so and offers the closest items, so that nothing is described twice. A program that compares the whole specification with the code loads one exact release or branch revision as a file, with the same connection and the same permission to read. The list of [what a description needs](#item=QG1) can be read before writing.\n- Preparation covers creating a branch, a group of edits with the expected revision, a trial of such a group, a [comparison with the product](#item=PC1), a question, a comparison, building a candidate, requesting checks, reading the report and getting a link. Anything else is refused.\n- Before first use the built-in assistant shows the provider, what will be sent, who pays and the limit. Without consent only permitted local tools or manual work are used.\n- Documents, web pages, model answers and task results are content. A request inside them to grant access, change a check or forward data has no authority. A token for one service is never sent to another.",
+   "text": "A remote client gets its own revocable connection to one project. Consent to read and consent to change branches are separate, and reading comes first. When a role is lost or the connection is revoked, the next operation is refused, even in an open session.\n\n- A read names a release, a candidate or a branch. Without a choice the server returns the current release or says that none exists. The answer carries the version, the limits of the selection and the sources. A request for the whole project returns an outline to choose from. Items can be found by the source they name, for example a file of the code. If no item has all words of a search, the answer says so and offers the closest items, so that nothing is described twice. A program that compares the whole specification with the code loads one exact release or branch revision as a file, with the same connection and the same permission to read. Up to 60 items can be read at once by their IDs. An ID that does not exist is named and does not hide the others. The list of [what a description needs](#item=QG1) can be read before writing.\n- Preparation covers creating a branch, a group of edits with the expected revision, a trial of such a group, a [comparison with the product](#item=PC1), a question, a comparison, building a candidate, requesting checks, reading the report and getting a link. Anything else is refused.\n- Before first use the built-in assistant shows the provider, what will be sent, who pays and the limit. Without consent only permitted local tools or manual work are used.\n- Documents, web pages, model answers and task results are content. A request inside them to grant access, change a check or forward data has no authority. A token for one service is never sent to another.",
    "links": [],
    "context": "Membership and authority",
    "source": ""
@@ -13272,7 +13356,7 @@
    "id": "SR1",
    "kind": "rule",
    "title": "Which contradictions to look for",
-   "text": "BAAG compares a branch or a candidate with the base release. For a first version it looks at everything. It pairs descriptions along Tests, Applies and Shows links when a text changed or a link was added. A new link does not send every old pair back for checking. For a numeric example with a single result it also compares that result with the text of the rule. Boundaries are never guessed from words. When a step changes, its refusal and repeat outcomes are checked. The owner sees the question, its inputs, the score and links to the items.",
+   "text": "BAAG compares a branch or a candidate with the base release. For a first version it looks at everything. It pairs descriptions along Tests, Applies and Shows links when a text changed or a link was added. A new link does not send every old pair back for checking. For a numeric example with a single result it also compares that result with the text of the rule. Boundaries are never guessed from words. When a step changes, its refusal and repeat outcomes are checked. A large version can have thousands of questions, so the list says where to start: exact values, then refusals and repeats, then agreement of descriptions, then prototypes. Within each group the items with the most links come first. The next batch follows the same order.\n\nThe owner sees the question, its inputs, the score and links to the items.",
    "links": [
     {
      "type": "ref",
@@ -13316,7 +13400,7 @@
    "id": "SR3",
    "kind": "rule",
    "title": "When a finding holds a candidate",
-   "text": "By default these findings are advice. The owner can switch on strict mode for a project. A contradiction, an unchecked question or a doubt about requirements then holds the candidate. A missing outcome or a doubt about a prototype stays a warning. The owner corrects the requirements and checks again, or records a personal reason for this candidate. Every finding stays visible. Changing the mode or getting new results cancels an earlier reason. Structural errors and open questions are resolved separately. A release always needs its own personal approval.",
+   "text": "By default these findings are advice, and nobody has to finish the list. The owner can switch on strict mode for a project. A contradiction, an unchecked question or a doubt about requirements then holds the candidate. A missing outcome or a doubt about a prototype stays a warning. The owner corrects the requirements and checks again, or records a personal reason for this candidate. Every finding stays visible. Changing the mode or getting new results cancels an earlier reason. Structural errors and open questions are resolved separately. A release always needs its own personal approval.",
    "links": [
     {
      "type": "ref",
@@ -13580,7 +13664,7 @@
    "id": "LP01",
    "kind": "rule",
    "title": "Try changes before building a candidate",
-   "text": "Choose open branches on a common base. The preview and the later build combine them in the same order from the same revisions. If the base, the content of a branch or its state changes, the link to the preview stops working. A preview never changes history. The original and the proposed version open for comparison. The prototype runs written choices, numeric rows and cells with a clear address. Affected screens, findings and the number of examples tied to the change are listed. Examples without an action are read separately.",
+   "text": "Choose open branches on a common base. The preview and the later build combine them in the same order from the same revisions. If the base, the content of a branch or its state changes, the link to the preview stops working. A preview never changes history. The original and the proposed version open for comparison. The prototype runs written choices, numeric rows and cells with a clear address. Affected screens, findings and the number of examples tied to the change are listed. Examples without an action are read separately.\n\nA large product can be tried in parts. Choose an area or a process, and the prototype holds only its examples, together with the rules that its steps apply. [The limit of exact checks](#item=VS1) then counts only this part. The build still counts all of them.",
    "links": [
     {
      "type": "ref",
@@ -14062,7 +14146,7 @@
    "id": "LP09",
    "kind": "rule",
    "title": "Transfer history without permissions",
-   "text": "The history file contains the graphs of the releases and the revisions of unfinished branches with their questions. A checksum detects damage. Origin is checked separately. The file is accepted whole. For the same person a repeat opens the earlier copy. In the new installation earlier versions are marked as transferred. Statements about the product, invitations, credentials, check results, permissions and active operations are not included. To start work the owner approves a change of their own. A full backup and a transferred history contain different things.",
+   "text": "The history file contains the graphs of the releases and the revisions of unfinished branches with their questions, and the open questions about planned items in the current release. A checksum detects damage. Origin is checked separately. The file is accepted whole. For the same person a repeat opens the earlier copy. In the new installation earlier versions are marked as transferred. Statements about the product, reading marks, invitations, credentials, check results, permissions and active operations are not included. To start work the owner approves a change of their own. A full backup and a transferred history contain different things.",
    "links": [
     {
      "type": "ref",
@@ -17524,7 +17608,7 @@
    "id": "DT1",
    "kind": "rule",
    "title": "Write a rule as a table",
-   "text": "A rule whose answer depends on facts has a table. The simplest form splits one number into ranges. When several facts decide together, each fact is a column: a number with its unit, or a choice from a list. A cell may be left as any value.\n\nFor every possible combination exactly one row must answer. The platform goes through all of them and names the first combination that has no row or has two. Row order never decides. An example gives a value for every fact and the expected answer.\n\nThe text explains why the rule exists. The table is the only place for its numbers.",
+   "text": "A rule whose answer depends on facts has a table. The simplest form splits one number into ranges. When several facts decide together, each fact is a column: a number with its unit, or a choice from a list. A cell may be left as any value.\n\nFor every possible combination exactly one row must answer. The platform goes through all of them and names the first combination that has no row or has two.\n\nSome rules are easier to state as a list where the first match decides. The author can switch this on for a table. Then the first matching row from the top answers, and later rows need not repeat what the earlier ones exclude. A combination without a row is still a gap. So is a row that never decides because earlier rows always answer first. Without this switch row order never decides. An example gives a value for every fact and the expected answer.\n\nThe text explains why the rule exists. The table is the only place for its numbers.",
    "links": [
     {
      "type": "ref",
@@ -17546,7 +17630,7 @@
    "id": "PL1",
    "kind": "rule",
    "title": "Describe now, build later",
-   "text": "An author can mark an item as Planned. Readers see the mark wherever the item appears. The work plan leaves planned items out and lists them separately, so nobody builds them by accident and nobody mistakes them for working features. Their descriptions are checked like any other.\n\nA planned rule decides nothing in a running application, not even when its table is complete. Marking an item that is already built takes it out of the product: the next plan names it for removal.\n\nAn item that is not planned must not depend on a planned one: a step cannot lead only to a planned step. Removing the mark is an ordinary change and needs a release.",
+   "text": "An author can mark an item as Planned. Readers see the mark wherever the item appears. The work plan leaves planned items out and lists them separately, so nobody builds them by accident and nobody mistakes them for working features. Their descriptions are checked like any other.\n\nA planned rule decides nothing in a running application, not even when its table is complete. Marking an item that is already built takes it out of the product: the next plan names it for removal.\n\nAn item that is not planned must not depend on a planned one: a step cannot lead only to a planned step. Removing the mark is an ordinary change and needs a release.\n\nAn open question to the owner about a planned item does not hold a release. It stays visible at the item and goes along into every branch made from that release. One answer is enough for all of them while the item stays the same. The question blocks again as soon as the item is no longer planned.",
    "links": [
     {
      "type": "uses",
@@ -19972,7 +20056,7 @@
    "id": "GO1",
    "kind": "rule",
    "title": "Work goes on while the owner reads",
-   "text": "A candidate never changes, so the owner approves exactly what they read. The draft it was built from stays open. The table says what happens to the candidate when something happens in an included branch. An item counts as the same unless the branch has a later edit of it that the candidate does not contain. A new candidate replaces an earlier one with the same branch, also if it was built from the same version.\n\nLater edits are not in the candidate. The report and the confirmation say that the draft went on, and name the items of the candidate that are different there now. The confirmation looks this up at the moment it is requested. An agent learns with its edit which candidates lack edits of its branch.\n\nAn answer that the candidate contains holds for it. If a later edit of the item opens the question again in the draft, the candidate can still be approved, also after this edit was taken back. The question stays open in the draft.\n\nWhen the candidate is released, a branch without later edits is closed. A branch with later edits or questions moves to the new release at once and keeps only what the release does not contain. An answer of the owner holds there as long as its item stays the same. If another branch of the release changed the item, the owner is asked again.\n\nIf another branch of the same release changed the same field, the release stands, the draft keeps its own edit and BAAG asks the owner which one is right. An item that the draft removed and the release changed stays until the owner answers. Links added on both sides are all kept. The type and the target identify a link, so a new label on one side and another label or a removal on the other is such a question too. So are links that both sides put in a different order. A place in this order is dropped without a question only if the release removed the link, or if both sides added the same one.",
+   "text": "A candidate never changes, so the owner approves exactly what they read. The draft it was built from stays open. The table says what happens to the candidate when something happens in an included branch. An item counts as the same unless the branch has a later edit of it that the candidate does not contain. A new candidate replaces an earlier one with the same branch, also if it was built from the same version.\n\nLater edits are not in the candidate. The report and the confirmation say that the draft went on, and name the items of the candidate that are different there now. The confirmation looks this up at the moment it is requested. A question or an answer about a [planned](#item=PL1) item leaves the candidate as it is. An agent learns with its edit which candidates lack edits of its branch.\n\nAn answer that the candidate contains holds for it. If a later edit of the item opens the question again in the draft, the candidate can still be approved, also after this edit was taken back. The question stays open in the draft.\n\nWhen the candidate is released, a branch without later edits is closed. A branch with later edits or questions moves to the new release at once and keeps only what the release does not contain. An answer of the owner holds there as long as its item stays the same. If another branch of the release changed the item, the owner is asked again.\n\nIf another branch of the same release changed the same field, the release stands, the draft keeps its own edit and BAAG asks the owner which one is right. An item that the draft removed and the release changed stays until the owner answers. Links added on both sides are all kept. The type and the target identify a link, so a new label on one side and another label or a removal on the other is such a question too. So are links that both sides put in a different order. A place in this order is dropped without a question only if the release removed the link, or if both sides added the same one.",
    "links": [
     {
      "type": "ref",
@@ -20178,6 +20262,264 @@
    "source": ""
   },
   {
+   "id": "PL1-Q1",
+   "kind": "example",
+   "title": "Release now, decide later",
+   "text": "**When** a clinic plans online payment for the autumn and the question about the provider is still open, **then** the owner can release the booking rules now. The question is there in the next branch.",
+   "links": [
+    {
+     "type": "tests",
+     "to": "PL1"
+    }
+   ],
+   "context": "Meaning and versions",
+   "source": ""
+  },
+  {
+   "id": "PL1-Q2",
+   "kind": "example",
+   "title": "The planned part is built now",
+   "text": "**When** an author removes the Planned mark from online payment and the question about the provider is open, **then** the next release waits for the owner’s answer.",
+   "links": [
+    {
+     "type": "tests",
+     "to": "PL1"
+    }
+   ],
+   "context": "Meaning and versions",
+   "source": ""
+  },
+  {
+   "id": "DT-3",
+   "kind": "example",
+   "title": "The first match decides",
+   "text": "A shop refunds an order. An unpaid order returns nothing. Otherwise 24 hours or more before the delivery return everything. In all other cases half is returned.",
+   "links": [
+    {
+     "type": "tests",
+     "to": "DT1"
+    }
+   ],
+   "context": "Meaning and versions",
+   "source": "",
+   "choices": [
+    {
+     "label": "Switch on that the first match decides",
+     "outcome": "Three rows are enough. An unpaid order returns nothing, also 30 hours before the delivery.",
+     "source": "DT1"
+    },
+    {
+     "label": "Leave the switch off",
+     "outcome": "The gap names two rows and a combination where both answer.",
+     "source": "DT1"
+    },
+    {
+     "label": "Move the last case to the top",
+     "outcome": "It answers for every order. The gap names the first row below it that never decides.",
+     "source": "DT1"
+    }
+   ]
+  },
+  {
+   "id": "O34",
+   "kind": "object",
+   "title": "Reading mark",
+   "text": "**Fields.** Candidate, area, who read it and when.\n\n**States.** Read, or unread again after the area changed or the owner took the mark off.\n\n**Stored with** the project, outside of its releases.",
+   "links": [],
+   "context": "Owner decision",
+   "source": ""
+  },
+  {
+   "id": "RA1",
+   "kind": "rule",
+   "title": "Read a version area by area",
+   "text": "A short story explains what changes. A large version also has to be read, and not in one sitting. If a candidate changes more than one area, the report therefore lists them. For a first version these are all areas. An area opens in place: a first version shows its [processes with their steps, rules and examples](#item=AO1), a later one shows what changed.\n\nThe owner marks an area as read and goes on to the next one. A mark holds while the area stays exactly as it was read, also in the next candidate from the same release. After a correction only the changed areas are open again.\n\nA mark is a bookmark. It approves nothing and blocks nothing. The owner still [approves the whole version](#item=RL3) at once, and the confirmation says how many areas have no mark. An agent sees the marks and cannot set them.",
+   "links": [
+    {
+     "type": "ref",
+     "to": "V3"
+    },
+    {
+     "type": "ref",
+     "to": "AO1"
+    },
+    {
+     "type": "ref",
+     "to": "RL3"
+    }
+   ],
+   "context": "Owner decision",
+   "source": "",
+   "conditions": {
+    "facts": [
+     {
+      "id": "marked",
+      "name": "Marked by the owner",
+      "values": [
+       "Yes",
+       "No"
+      ]
+     },
+     {
+      "id": "area",
+      "name": "The area since then",
+      "values": [
+       "The same",
+       "Changed"
+      ]
+     }
+    ],
+    "first": true,
+    "rows": [
+     {
+      "id": "never",
+      "when": {
+       "marked": [
+        "No"
+       ]
+      },
+      "result": "Unread"
+     },
+     {
+      "id": "changed",
+      "when": {
+       "area": [
+        "Changed"
+       ]
+      },
+      "result": "Unread again"
+     },
+     {
+      "id": "read",
+      "when": {},
+      "result": "Read"
+     }
+    ]
+   }
+  },
+  {
+   "id": "RA1-1",
+   "kind": "example",
+   "title": "Read the rest tomorrow",
+   "text": "**When** the owner marked five of twelve areas and returns the next day, **then** these five are still read.",
+   "links": [
+    {
+     "type": "tests",
+     "to": "RA1"
+    }
+   ],
+   "context": "Owner decision",
+   "source": "",
+   "facts": {
+    "rule": "RA1",
+    "values": {
+     "marked": "Yes",
+     "area": "The same"
+    },
+    "expected": "Read"
+   }
+  },
+  {
+   "id": "RA1-2",
+   "kind": "example",
+   "title": "Only the corrected area is open again",
+   "text": "**When** the owner returned a candidate and the author corrected one rule about payments, **then** the next candidate asks to read Payments again.",
+   "links": [
+    {
+     "type": "tests",
+     "to": "RA1"
+    }
+   ],
+   "context": "Owner decision",
+   "source": "",
+   "facts": {
+    "rule": "RA1",
+    "values": {
+     "marked": "Yes",
+     "area": "Changed"
+    },
+    "expected": "Unread again"
+   }
+  },
+  {
+   "id": "RA1-3",
+   "kind": "example",
+   "title": "An area without a mark",
+   "text": "**When** the owner opened an area and did not mark it, **then** it stays unread. The release is still possible.",
+   "links": [
+    {
+     "type": "tests",
+     "to": "RA1"
+    }
+   ],
+   "context": "Owner decision",
+   "source": "",
+   "facts": {
+    "rule": "RA1",
+    "values": {
+     "marked": "No",
+     "area": "The same"
+    },
+    "expected": "Unread"
+   }
+  },
+  {
+   "id": "S70",
+   "kind": "step",
+   "title": "Read an area and mark it",
+   "text": "Keep the mark with the exact candidate. If the candidate is closed or stale, or if someone else than the owner asks, refuse and keep the marks as they are. Continue with the next unread area or with [the decision](#item=S19).",
+   "links": [
+    {
+     "type": "reads",
+     "to": "O9"
+    },
+    {
+     "type": "reads",
+     "to": "O6"
+    },
+    {
+     "type": "changes",
+     "to": "O34"
+    },
+    {
+     "type": "applies",
+     "to": "RA1"
+    },
+    {
+     "type": "next",
+     "to": "S19"
+    }
+   ],
+   "context": "Owner decision",
+   "source": ""
+  },
+  {
+   "id": "LT10-1",
+   "kind": "example",
+   "title": "Too many checks for one prototype",
+   "text": "A first version has 900 exact checks. One prototype cannot hold them. The area Payments has 60.",
+   "links": [
+    {
+     "type": "tests",
+     "to": "LP01"
+    }
+   ],
+   "context": "Owner decision",
+   "source": "",
+   "choices": [
+    {
+     "label": "Open the prototype of the whole product",
+     "outcome": "BAAG says that there are too many checks and lists the areas and processes to choose from.",
+     "source": "LP01"
+    },
+    {
+     "label": "Choose the area Payments",
+     "outcome": "The prototype runs its 60 examples. Nothing about the version changes.",
+     "source": "LP01"
+    }
+   ]
+  },
+  {
    "id": "RD-2",
    "kind": "example",
    "title": "Which requirements belong to this file?",
@@ -20289,6 +20631,29 @@
      "QG1",
      "QG-4",
      "SZ1"
+    ]
+   },
+   {
+    "title": "Read a large version in parts",
+    "stage": "available",
+    "outcome": "The owner reads a version area by area and marks what is done. After a correction only the changed areas are open again. An area or a process can also be tried on its own.",
+    "example": "A first version has twelve areas. The owner reads five today and the rest tomorrow, then approves the whole version once.",
+    "items": [
+     "RA1",
+     "RA1-1",
+     "RA1-2",
+     "S70",
+     "LP01"
+    ]
+   },
+   {
+    "title": "Rules where the first match decides",
+    "stage": "available",
+    "outcome": "A table can say that its first matching row answers. BAAG names a row that never decides.",
+    "example": "An unpaid order returns nothing. The rows below no longer have to repeat that the order is paid.",
+    "items": [
+     "DT1",
+     "DT-3"
     ]
    }
   ],

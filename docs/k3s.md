@@ -54,7 +54,7 @@ To change the settings from [.env.example](../.env.example), put them in a Secre
 
 ## Sign-in in front
 
-The manifests have two Ingresses. `studio` is for people and takes your sign-in. `machines` leaves exactly `/api/runner` and `/mcp` open, because runners and agents cannot pass a sign-in page. [What protects these paths](self-hosted.md#put-your-own-sign-in-in-front). If you do not use MCP agents, remove `/mcp` from `machines`.
+The manifests have two Ingresses. `studio` is for people and takes your sign-in. `machines` leaves exactly `/api/runner` and `/mcp` open for every method, because runners and agents cannot pass a sign-in page. [What protects these paths](self-hosted.md#put-your-own-sign-in-in-front). If you do not use MCP agents, remove `/mcp` from `machines`. If you replace `machines` with rules of your own, let both `POST /mcp` and [`GET /mcp`](mcp.md#load-a-whole-version) through with the `Authorization` header.
 
 ## Connect a runner at home
 

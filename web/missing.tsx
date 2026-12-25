@@ -16,7 +16,7 @@ type Props = {
   blocks: Issue[]
   // Without these a reader sees the list and cannot change anything.
   edit?: { save: Save; open: (item: Item) => void; describe: () => void }
-  questions?: { id: string; item: string; body: string }[]
+  questions?: { id: string; item: string; body: string; planned?: boolean }[]
   answer?: (id: string) => void
   pick: (id: string) => void
   build?: () => void
@@ -391,6 +391,7 @@ export function Missing({
   const open = all.filter((t) => !t.accepted)
   const settled = all.filter((t) => t.accepted)
   const blocking = open.filter((t) => t.blocks)
+  const holding = questions.filter((q) => !q.planned).length
   const [position, move] = useState(0)
   const active = Math.min(position, open.length - 1)
   const chosen = useRef<HTMLDivElement>(null)
@@ -479,14 +480,11 @@ export function Missing({
   }
   return (
     <div className="stack missing">
-      <div
-        className={'notice ' + (blocking.length || questions.length ? 'warning' : 'success')}
-        role="status"
-      >
-        {blocking.length || questions.length ? <AlertTriangle /> : <CheckCircle2 />}
+      <div className={'notice ' + (blocking.length || holding ? 'warning' : 'success')} role="status">
+        {blocking.length || holding ? <AlertTriangle /> : <CheckCircle2 />}
         <span>
-          {blocking.length || questions.length
-            ? msg('Blocks a release') + ' · ' + (blocking.length + questions.length)
+          {blocking.length || holding
+            ? msg('Blocks a release') + ' · ' + (blocking.length + holding)
             : msg('Nothing blocks a release')}
           {open.length > blocking.length &&
             '. ' + msg('Worth checking') + ' · ' + (open.length - blocking.length)}
@@ -494,12 +492,13 @@ export function Missing({
       </div>
       <Failure error={error} />
       {questions.map((q) => (
-        <div className="gap blocks" key={q.id}>
+        <div className={q.planned ? 'gap' : 'gap blocks'} key={q.id}>
           <HelpCircle />
           <span>
             {q.body}
             <small>
               {msg('Question for the owner')} · {find(q.item)?.title}
+              {q.planned && ' · ' + msg('Planned')}
             </small>
           </span>
           {answer && (
@@ -512,7 +511,7 @@ export function Missing({
       <Rows items={open} reach={active}>
         {row}
       </Rows>
-      {!blocking.length && !questions.length && build && (
+      {!blocking.length && !holding && build && (
         <button className="btn primary" onClick={build}>
           {msg('Build candidate|action')}
           <ArrowRight />
