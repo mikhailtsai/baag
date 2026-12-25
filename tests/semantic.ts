@@ -4,7 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { fixture } from './fixture.ts'
 import { uid } from '../src/graph.ts'
-import { assign, simulated } from './decision-fixture.ts'
+import { assign, simulated, decision, draft } from './decision-fixture.ts'
 
 export async function semanticReview(browser: Browser) {
   const f = await fixture(false)
@@ -266,6 +266,119 @@ export async function semanticReview(browser: Browser) {
   } finally {
     globalThis.fetch = realFetch
     await client.close()
+    await page.close()
+    f.close()
+  }
+}
+
+// The owner checks everything that is left with one confirmation.
+export async function checkAll(browser: Browser) {
+  const f = await fixture(false)
+  const page = await browser.newPage({ viewport: { width: 1360, height: 960 }, locale: 'ru-RU' })
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.setDefaultTimeout(5000)
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
+  const realFetch = globalThis.fetch
+  const sent: string[] = []
+  let mode: 'answer' | 'fail' = 'answer'
+  let release = () => {}
+  let gate = Promise.resolve()
+  const hold = () => (gate = new Promise((done) => (release = done)))
+  globalThis.fetch = async (url, opts) => {
+    const dest = new URL(url instanceof Request ? url.url : url)
+    if (dest.origin === f.origin) return realFetch(url, opts)
+    const { questions } = JSON.parse(String(opts?.body))
+    await gate
+    if (mode === 'fail') return Response.json({}, { status: 529 })
+    sent.push(...Object.keys(questions))
+    const reply = simulated(questions)
+    for (const a of Object.values(reply.answers)) {
+      const best = ['consistent', 'covered', 'skip'].find((v) => v in a.probabilities)!
+      a.choice = best
+      for (const v of Object.keys(a.probabilities)) a.probabilities[v] = v === best ? 1 : 0
+    }
+    return Response.json(reply)
+  }
+  try {
+    const post = async (path: string, data: unknown) => {
+      const r = await page.request.post(f.origin + '/api/' + path, {
+        ...{ data, headers: { Origin: f.origin } },
+      })
+      assert.ok(r.ok(), await r.text())
+      return r.json()
+    }
+    await post('login', { name: 'owner', password: uid() })
+    const item = { context: '', source: '', links: [] }
+    const graph = Array.from({ length: 26 }, (_, i) => ({
+      ...{ ...item, id: 's' + i, kind: 'step', title: 'Шаг ' + i, text: 'Описание шага ' + i },
+    }))
+    const { id } = await post('projects', { name: 'Много вопросов', graph, language: 'ru' })
+    const change = assign(f.store, f.store.get<{ owner: string }>('SELECT owner FROM platform')!.owner)
+    const daily = (limit: number) =>
+      change({
+        op: 'daily',
+        limits: [
+          { ...decision, limit },
+          { ...draft, limit: 1 },
+        ],
+      })
+    daily(4)
+    const { branches } = f.store.read(id)
+    const url = f.origin + '/?project=' + id + '&branch=' + branches[0].id + '#view=checks'
+    const saved = () => f.store.read(id).branches[0].versions.at(-1)!.rounds?.length ?? 0
+    const text = (value: string | RegExp) => page.locator('.inspection').getByText(value).first()
+    // 78 questions take five calls, and today's limit has four.
+    await page.goto(url)
+    await text(/78 вопросов осталось · 5 вызовов/).waitFor()
+    await click('Проверить все оставшиеся')
+    await text(/72 вопроса · 4 вызова/).waitFor()
+    await text(/На потом останется: 6/).waitFor()
+    await page.getByText('Что будет отправлено · 4').click()
+    await page.getByText('Вызов 2 · 18').click()
+    const seen = JSON.parse(await page.locator('.sentCall pre').innerText())
+    assert.equal(sent.length, 0)
+    // The run goes on in another view and stops after the call that is under way.
+    hold()
+    await click('Отправить все эти вызовы')
+    await text('Проверяю оставшиеся вопросы').waitFor()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.locator('.checksRun').screenshot({ path: 'test-results/checks-run-phone.png' })
+    assert.ok(await page.locator('.inspection').evaluate((e) => e.scrollWidth <= e.clientWidth + 1))
+    await page.setViewportSize({ width: 1360, height: 960 })
+    await click('Остановить')
+    await text('Остановлюсь после этого вызова…').waitFor()
+    release()
+    await text('Остановлено').waitFor()
+    await text(/60 вопросов осталось · 4 вызова/).waitFor()
+    assert.deepEqual([sent.length, saved()], [18, 1])
+    // A failure keeps the answers that came before it.
+    mode = 'fail'
+    await click('Проверить все оставшиеся')
+    await click('Отправить все эти вызовы')
+    await text('Запуск прервался из-за ошибки').waitFor()
+    assert.deepEqual([sent.length, saved()], [18, 1])
+    mode = 'answer'
+    daily(9)
+    await page.goto('about:blank')
+    await page.goto(url)
+    await click('Проверить все оставшиеся')
+    await text(/60 вопросов · 4 вызова/).waitFor()
+    await click('Отправить все эти вызовы')
+    await text('Все вызовы этого запуска выполнены.').waitFor()
+    await text(/Модель не нашла ни/).waitFor()
+    await page.screenshot({ path: 'test-results/checks-run.png' })
+    // Every question was asked once, as the owner had seen it.
+    assert.deepEqual([sent.length, new Set(sent).size, saved()], [78, 78, 5])
+    assert.deepEqual(sent.slice(18, 36), Object.keys(seen.questions))
+    assert.deepEqual(errors, [])
+    console.log('OK: all remaining checks in one run, limit, stop, failure and going on')
+  } catch (e) {
+    await page.screenshot({ path: 'test-results/checks-run-error.png' })
+    throw e
+  } finally {
+    globalThis.fetch = realFetch
+    release()
     await page.close()
     f.close()
   }

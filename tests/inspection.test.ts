@@ -165,6 +165,52 @@ test('owner-only consent is pinned to the route, actual packet, revision and rou
   assert.equal(c.stale, false)
 })
 
+test('all remaining questions go in known calls, and a failed call loses only itself', async (t) => {
+  const { store, p, request, review, read } = setup(t, 9)
+  const base = { context: '', source: '', text: 'Text' }
+  const steps = Array.from({ length: 14 }, (_, i): Item => {
+    return { ...base, id: 'more' + i, kind: 'step', title: 'More ' + i, links: [] }
+  })
+  apply(p, { op: 'save', branch: ref(p.branches[0]), items: steps, remove: [], note: 'More' }, owner)
+  store.save(p)
+  const status = () => {
+    const branch = head(read().branches[0])
+    return inspectionStatus(semanticPlan(read(), branch, true), branch, decision)
+  }
+  const { batches, total } = status()
+  assert.ok(batches.length > 2)
+  assert.equal(new Set(batches.flat()).size, total)
+  const sent: string[][] = []
+  let broken = false
+  t.mock.method(globalThis, 'fetch', async (_url: URL, opts: RequestInit) => {
+    const { questions } = JSON.parse(String(opts.body))
+    sent.push(Object.keys(questions))
+    if (broken) return Response.json({}, { status: 529 })
+    const reply = simulated(questions)
+    return Response.json(reply)
+  })
+  const first = request()
+  const next = await review(first)
+  assert.deepEqual([next.revision, next.round], [first.revision, 1])
+  // What the owner saw before the run is what the later calls ask.
+  assert.deepEqual(status().batches[0], batches[1])
+  broken = true
+  await assert.rejects(review(), /rejected the request/)
+  assert.equal(status().checked, batches[0].length)
+  broken = false
+  while (status().remaining) await review()
+  const keys = batches.map((b) => b.map((i) => 'q' + i))
+  assert.deepEqual(sent, [keys[0], keys[1], ...keys.slice(1)])
+  // A candidate goes on from the number that the call before has left.
+  const saved = read()
+  const c = build(saved)
+  delete c.rounds
+  store.save(saved)
+  const { revision, round } = await review()
+  assert.deepEqual([revision, round], [read().candidates[0].review, 1])
+  assert.equal(revision, c.review + 1)
+})
+
 test('strict mode needs evidence or a personal review, cannot override formal errors or publish', async (t) => {
   const { store, p, read, review } = setup(t)
   t.mock.method(globalThis, 'fetch', fake)
@@ -641,6 +687,10 @@ test('every change of a table asks about its rule, and the model sees each possi
   // A value that is called like a missing condition is not one.
   const any = paid(['card', 'any'], ['any'])
   assert.match(tables([], any)[0].b!, /^Payment: "any" → Refund\nPayment: any → No refund$/m)
+  // Neither does the name of a fact look like two facts.
+  const named = paid(['card', 'cash'])
+  named[0].conditions!.facts[0].name = 'A: any; B'
+  assert.match(tables([], named)[0].b!, /^"A: any; B": card → Refund$/m)
   // Which questions there are does not depend on the language of the project.
   assert.equal(tables(two, one, 'ru').length, 1)
   assert.match(tables([], two, 'ru')[0].b!, /^Возможные значения: Payment: card/)
@@ -851,6 +901,13 @@ test('a contradiction from earlier questions stays until that very question is a
   const held = status(ours, other)
   assert.deepEqual([held.remaining, held.next, held.lost, held.outdated], [1, [at], 1, 1])
   assert.deepEqual([held.needsReview, held.clear], [true, false])
+  const { lostAbout } = inspectionStatus(plan, { rounds: [ours, other] })
+  assert.deepEqual(lostAbout, [{ item: plan.checks[at].item, other: undefined }])
+  // The question can be asked in the second wording again, too.
+  const weak = { index: at, score: 0.5, verdict: 'uncertain' as const, reason: 'low_score' as const }
+  const only = (extra = {}) => ({ ...ours, ...extra, answers: [weak] })
+  const clarified = [ours, only({ wording: 'clarify-1' as const }), other, only()]
+  assert.equal(inspectionStatus(plan, { rounds: clarified }).canClarify, 1)
   // A round about other questions changes nothing.
   const elsewhere = { ...ours, answers: ours.answers.filter((a) => a.index !== at) }
   assert.deepEqual([status(other, elsewhere).lost, status(other, elsewhere).needsReview], [1, true])
@@ -871,6 +928,13 @@ test('a contradiction from earlier questions stays until that very question is a
     answers: [{ index: sample, score: 1, verdict: 'conflict' as const }],
   }
   assert.deepEqual([status(oldest, elsewhere).lost, status(oldest, ours).lost], [1, 0])
+  // A closed review still names it and does not claim that nothing was found.
+  const closed = inspectionPlan([], studio(), { closed: true })
+  const shown = inspectionStatus(closed, { rounds: [other, elsewhere] })
+  assert.deepEqual([shown.lost, shown.clear], [1, false])
+  const kept = inspectionStatus(closed, { rounds: [ours, other, elsewhere] })
+  assert.deepEqual([kept.remaining, kept.lost], [0, 1])
+  assert.equal(inspectionStatus(closed, { rounds: [other, ours] }).clear, true)
   // A version that this one does not know can only be read by a person.
   assert.equal(status({ ...oldest, rubric: 'later' }, ours).needsReview, true)
   // Also if no question is left at all, for example after a change of row IDs.
@@ -880,6 +944,7 @@ test('a contradiction from earlier questions stays until that very question is a
   const found = { ...other, answers: [{ index: 0, score: 1, verdict: 'conflict' as const }] }
   const left = inspectionStatus(nothing, { rounds: [found] })
   assert.deepEqual([left.total, left.outdated, left.lost, left.needsReview], [0, 1, 1, true])
+  assert.deepEqual([left.unasked, inspectionStatus(plan, { rounds: [other] }).unasked], [1, 0])
   const clean = inspectionStatus(nothing, { rounds: [round('review-2', 'consistent', 0)] })
   assert.deepEqual([clean.outdated, clean.lost, clean.needsReview], [0, 0, false])
 })
@@ -899,18 +964,26 @@ test('a prototype is no question if a screen reads as it did', () => {
   assert.deepEqual(kinds('review-2'), ['agreement', 'visual'])
 })
 
-test('every example about a table fits the question', () => {
-  const { cases } = JSON.parse(
-    readFileSync(new URL('./fixtures/review-3.json', import.meta.url), 'utf8'),
-  ) as { cases: (Omit<Probe, 'item'> & { expected: Verdict; set: string })[] }
-  const checks = cases.map((c, i) => ({ ...c, item: 'test' + i }))
-  const order = checks.map((_, i) => i)
-  const plan = { rubric: inspectionRubric, checks, order, screens: [], changed: checks.length }
-  const { questions } = batch(plan, order, 'jev')
-  for (const [i, c] of cases.entries()) assert.ok(c.expected in questions['q' + i].criteria)
-  for (const set of ['choose', 'check'])
-    for (const expected of ['consistent', 'conflict', 'unrelated'])
-      assert.ok(cases.some((c) => c.set === set && c.expected === expected))
+test('the recorded replies about tables have only the known confident mistakes', () => {
+  const mistakes = (file: string) => {
+    const { cases, recorded } = JSON.parse(
+      readFileSync(new URL('./fixtures/' + file, import.meta.url), 'utf8'),
+    ) as { cases: (Omit<Probe, 'item'> & { expected: Verdict })[]; recorded: object }
+    const checks = cases.map((c, i) => ({ ...c, item: 'test' + i }))
+    const order = checks.map((_, i) => i)
+    const plan = { rubric: inspectionRubric, checks, order, screens: [], changed: checks.length }
+    const packet = batch(plan, order, 'jev')
+    for (const [i, c] of cases.entries())
+      assert.ok(Object.hasOwn(packet.questions['q' + i].criteria, c.expected))
+    const { answers } = decode(recorded, packet)
+    const other = answers.filter((a) => a.verdict !== cases[a.index].expected)
+    const open = other.filter((a) => a.verdict === 'uncertain').length
+    return { open, sure: other.filter((a) => a.verdict !== 'uncertain').map((a) => a.index) }
+  }
+  // “18 and younger” against “< 18”.
+  assert.deepEqual(mistakes('review-3.json'), { open: 2, sure: [16] })
+  // “30 minutes and longer” against “> 30 min”, and “too long” against “≥ 90 min”.
+  assert.deepEqual(mistakes('review-4.json'), { open: 4, sure: [7, 40] })
 })
 
 test('a new value in a table holds a candidate of a strict project', () => {

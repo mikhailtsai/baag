@@ -1,0 +1,748 @@
+{
+  "note": "Invented examples for the question about a rule and its table: 13 from the third measurement and 28 from the fourth. “recorded” is what JEV 1.14.0 answered on 25 December 2026, with limits written as BAAG writes them.",
+  "cases": [
+    {
+      "measurement": 3,
+      "kind": "table",
+      "a": "Shipping\nOrders of 100 dollars or less pay for shipping. Larger ones ship free.",
+      "b": "≥ 100 USD → Free shipping\n< 100 USD → The customer pays for shipping",
+      "expected": "conflict"
+    },
+    {
+      "measurement": 3,
+      "kind": "table",
+      "a": "Shipping\nOrders below 100 dollars pay for shipping, all others ship free.",
+      "b": "≥ 100 USD → Free shipping\n< 100 USD → The customer pays for shipping",
+      "expected": "consistent"
+    },
+    {
+      "measurement": 3,
+      "kind": "table",
+      "a": "Вход для детей\nДети до 7 лет включительно проходят бесплатно. Остальным нужен билет.",
+      "b": "< 7 лет → Пустить бесплатно\n≥ 7 лет → Попросить билет",
+      "expected": "conflict"
+    },
+    {
+      "measurement": 3,
+      "kind": "table",
+      "a": "Вход для детей\nДети младше 7 лет проходят бесплатно. С 7 лет нужен билет.",
+      "b": "< 7 лет → Пустить бесплатно\n≥ 7 лет → Попросить билет",
+      "expected": "consistent"
+    },
+    {
+      "measurement": 3,
+      "kind": "table",
+      "a": "Скидка\nСкидка действует, только если заказ больше 3 000 рублей. Заказ ровно на 3 000 рублей идёт без скидки.",
+      "b": "≥ 3000 ₽ → Скидка 5 %\n< 3000 ₽ → Без скидки",
+      "expected": "conflict"
+    },
+    {
+      "measurement": 3,
+      "kind": "table",
+      "a": "Скидка\nСкидка действует при заказе на 3 000 рублей и больше.",
+      "b": "≥ 3000 ₽ → Скидка 5 %\n< 3000 ₽ → Без скидки",
+      "expected": "consistent"
+    },
+    {
+      "measurement": 3,
+      "kind": "table",
+      "a": "Long trips\nOnly trips longer than 30 minutes cost extra.",
+      "b": "> 30 min (= 0 h 30 min) → Charge extra\n≤ 30 min (= 0 h 30 min) → No extra charge",
+      "expected": "consistent"
+    },
+    {
+      "measurement": 3,
+      "kind": "table",
+      "a": "Long trips\nTrips of 30 minutes and longer cost extra.",
+      "b": "> 30 min (= 0 h 30 min) → Charge extra\n≤ 30 min (= 0 h 30 min) → No extra charge",
+      "expected": "conflict"
+    },
+    {
+      "measurement": 3,
+      "kind": "table",
+      "a": "Guarantor\nA regular client borrows up to and including 1,000 euros without a guarantor. Everyone else needs one.",
+      "b": "Possible values of Client: Regular / New\nThe first matching row from the top decides.\nClient: Regular; Loan: < 1000 EUR → No guarantor\nClient: any; Loan: any → Ask for a guarantor",
+      "expected": "conflict"
+    },
+    {
+      "measurement": 3,
+      "kind": "table",
+      "a": "Guarantor\nA regular client borrows less than 1,000 euros without a guarantor. Everyone else needs one.",
+      "b": "Possible values of Client: Regular / New\nThe first matching row from the top decides.\nClient: Regular; Loan: < 1000 EUR → No guarantor\nClient: any; Loan: any → Ask for a guarantor",
+      "expected": "consistent"
+    },
+    {
+      "measurement": 3,
+      "kind": "table",
+      "a": "Parcels\nA courier takes parcels from 2 kg up to and including 10 kg. Lighter ones go by post, heavier ones as freight.",
+      "b": "< 2 kg → Send by post\n≥ 2 kg, ≤ 10 kg → Hand to a courier\n> 10 kg → Send as freight",
+      "expected": "consistent"
+    },
+    {
+      "measurement": 3,
+      "kind": "table",
+      "a": "Parcels\nA courier takes parcels of 2 kg and more, but a parcel of 10 kg already goes as freight.",
+      "b": "< 2 kg → Send by post\n≥ 2 kg, ≤ 10 kg → Hand to a courier\n> 10 kg → Send as freight",
+      "expected": "conflict"
+    },
+    {
+      "measurement": 3,
+      "kind": "table",
+      "a": "Shipping\nThe amounts are checked every January by the finance team.",
+      "b": "≥ 100 USD → Free shipping\n< 100 USD → The customer pays for shipping",
+      "expected": "unrelated"
+    },
+    {
+      "measurement": 4,
+      "kind": "table",
+      "a": "Просрочка\nЕсли оплата опоздала не больше чем на 5 дней, пеню не начисляют. Дальше начисляют.",
+      "b": "≤ 5 дн. → Без пени\n> 5 дн. → Начислить пеню",
+      "expected": "consistent"
+    },
+    {
+      "measurement": 4,
+      "kind": "table",
+      "a": "Просрочка\nПеню начисляют начиная с пятого дня опоздания, то есть уже за 5 дней.",
+      "b": "≤ 5 дн. → Без пени\n> 5 дн. → Начислить пеню",
+      "expected": "conflict"
+    },
+    {
+      "measurement": 4,
+      "kind": "table",
+      "a": "Просрочка\nЗа небольшое опоздание пеню не начисляют.",
+      "b": "≤ 5 дн. → Без пени\n> 5 дн. → Начислить пеню",
+      "expected": "uncertain"
+    },
+    {
+      "measurement": 4,
+      "kind": "table",
+      "a": "Group bookings\nGroups of 8 or more call the restaurant. Smaller groups book online.",
+      "b": "< 8 guests → Book online\n≥ 8 guests → Call the restaurant",
+      "expected": "consistent"
+    },
+    {
+      "measurement": 4,
+      "kind": "table",
+      "a": "Group bookings\nGroups of up to 8 people book online. Only larger groups call the restaurant.",
+      "b": "< 8 guests → Book online\n≥ 8 guests → Call the restaurant",
+      "expected": "conflict"
+    },
+    {
+      "measurement": 4,
+      "kind": "table",
+      "a": "Group bookings\nLarge groups call the restaurant.",
+      "b": "< 8 guests → Book online\n≥ 8 guests → Call the restaurant",
+      "expected": "uncertain"
+    },
+    {
+      "measurement": 4,
+      "kind": "table",
+      "a": "Багаж\nЧемодан весом до 23 кг включительно принимают без доплаты. За более тяжёлый доплачивают.",
+      "b": "≤ 23 кг → Принять чемодан\n> 23 кг → Попросить доплату",
+      "expected": "consistent"
+    },
+    {
+      "measurement": 4,
+      "kind": "table",
+      "a": "Багаж\nБез доплаты принимают только чемоданы легче 23 кг.",
+      "b": "≤ 23 кг → Принять чемодан\n> 23 кг → Попросить доплату",
+      "expected": "conflict"
+    },
+    {
+      "measurement": 4,
+      "kind": "table",
+      "a": "Багаж\nВесы на стойке проверяет техник раз в год.",
+      "b": "≤ 23 кг → Принять чемодан\n> 23 кг → Попросить доплату",
+      "expected": "unrelated"
+    },
+    {
+      "measurement": 4,
+      "kind": "table",
+      "a": "Refund\nA customer gets the full price back within 14 days, the 14th day included. Later there is no refund.",
+      "b": "≤ 14 days → Refund in full\n> 14 days → No refund",
+      "expected": "consistent"
+    },
+    {
+      "measurement": 4,
+      "kind": "table",
+      "a": "Refund\nFrom the 14th day on there is no refund. Before that the customer gets the full price back.",
+      "b": "≤ 14 days → Refund in full\n> 14 days → No refund",
+      "expected": "conflict"
+    },
+    {
+      "measurement": 4,
+      "kind": "table",
+      "a": "Refund\nA customer who asks reasonably soon gets the full price back.",
+      "b": "≤ 14 days → Refund in full\n> 14 days → No refund",
+      "expected": "uncertain"
+    },
+    {
+      "measurement": 4,
+      "kind": "table",
+      "a": "Exam\nA student needs at least 60 points to pass.",
+      "b": "Score: ≥ 60 points → Pass\nScore: < 60 points → Fail",
+      "expected": "consistent"
+    },
+    {
+      "measurement": 4,
+      "kind": "table",
+      "a": "Exam\nA student passes with more than 60 points. Exactly 60 is not enough.",
+      "b": "Score: ≥ 60 points → Pass\nScore: < 60 points → Fail",
+      "expected": "conflict"
+    },
+    {
+      "measurement": 4,
+      "kind": "table",
+      "a": "Exam\nThe exam takes place in the main hall. Results are sent by email.",
+      "b": "Score: ≥ 60 points → Pass\nScore: < 60 points → Fail",
+      "expected": "unrelated"
+    },
+    {
+      "measurement": 4,
+      "kind": "table",
+      "a": "Ночной тариф\nС 22 часов действует ночной тариф, раньше обычный.",
+      "b": "< 22 ч (= 1320 мин) → Обычный тариф\n≥ 22 ч (= 1320 мин) → Ночной тариф",
+      "expected": "consistent"
+    },
+    {
+      "measurement": 4,
+      "kind": "table",
+      "a": "Ночной тариф\nВ 22 часа ещё действует обычный тариф, ночной начинается позже.",
+      "b": "< 22 ч (= 1320 мин) → Обычный тариф\n≥ 22 ч (= 1320 мин) → Ночной тариф",
+      "expected": "conflict"
+    },
+    {
+      "measurement": 4,
+      "kind": "table",
+      "a": "Подарок\nПостоянный клиент получает подарок при покупке от 2 000 рублей включительно. Остальным подарок не положен.",
+      "b": "Возможные значения: Клиент: Новый / Постоянный\nРешает первая подходящая строка сверху.\nКлиент: Постоянный; Сумма: ≥ 2000 ₽ → Подарок\nКлиент: любое; Сумма: любое → Без подарка",
+      "expected": "consistent"
+    },
+    {
+      "measurement": 4,
+      "kind": "table",
+      "a": "Подарок\nПостоянный клиент получает подарок, если купил больше чем на 2 000 рублей. За покупку ровно на 2 000 подарка нет.",
+      "b": "Возможные значения: Клиент: Новый / Постоянный\nРешает первая подходящая строка сверху.\nКлиент: Постоянный; Сумма: ≥ 2000 ₽ → Подарок\nКлиент: любое; Сумма: любое → Без подарка",
+      "expected": "conflict"
+    },
+    {
+      "measurement": 4,
+      "kind": "table",
+      "a": "Подарок\nПодарок при покупке от 2 000 рублей получает любой клиент, и новый тоже.",
+      "b": "Возможные значения: Клиент: Новый / Постоянный\nРешает первая подходящая строка сверху.\nКлиент: Постоянный; Сумма: ≥ 2000 ₽ → Подарок\nКлиент: любое; Сумма: любое → Без подарка",
+      "expected": "conflict"
+    },
+    {
+      "measurement": 4,
+      "kind": "table",
+      "a": "Publishing\nAdmins and editors can publish. Guests cannot.",
+      "b": "Possible values of Role: Admin / Editor / Guest\nRole: Admin / Editor → Allow\nRole: Guest → Deny",
+      "expected": "consistent"
+    },
+    {
+      "measurement": 4,
+      "kind": "table",
+      "a": "Publishing\nOnly admins can publish.",
+      "b": "Possible values of Role: Admin / Editor / Guest\nRole: Admin / Editor → Allow\nRole: Guest → Deny",
+      "expected": "conflict"
+    },
+    {
+      "measurement": 4,
+      "kind": "table",
+      "a": "Cold chain\nA delivery is accepted at 2 to 8 degrees, both included. Colder or warmer ones are rejected.",
+      "b": "< 2 C → Reject the delivery\n≥ 2 C, ≤ 8 C → Accept the delivery\n> 8 C → Reject the delivery",
+      "expected": "consistent"
+    },
+    {
+      "measurement": 4,
+      "kind": "table",
+      "a": "Cold chain\nA delivery is accepted if it is warmer than 2 and colder than 8 degrees. At exactly 2 or 8 it is rejected.",
+      "b": "< 2 C → Reject the delivery\n≥ 2 C, ≤ 8 C → Accept the delivery\n> 8 C → Reject the delivery",
+      "expected": "conflict"
+    },
+    {
+      "measurement": 4,
+      "kind": "table",
+      "a": "Cold chain\nThe driver signs the delivery note.",
+      "b": "< 2 C → Reject the delivery\n≥ 2 C, ≤ 8 C → Accept the delivery\n> 8 C → Reject the delivery",
+      "expected": "unrelated"
+    },
+    {
+      "measurement": 4,
+      "kind": "table",
+      "a": "Ожидание\nЕсли человек ждёт полтора часа или дольше, зовут старшего.",
+      "b": "< 90 мин (= 1 ч 30 мин) → Ждать в очереди\n≥ 90 мин (= 1 ч 30 мин) → Позвать старшего",
+      "expected": "consistent"
+    },
+    {
+      "measurement": 4,
+      "kind": "table",
+      "a": "Ожидание\nСтаршего зовут, только если человек ждёт дольше полутора часов. Ровно полтора часа ещё терпимо.",
+      "b": "< 90 мин (= 1 ч 30 мин) → Ждать в очереди\n≥ 90 мин (= 1 ч 30 мин) → Позвать старшего",
+      "expected": "conflict"
+    },
+    {
+      "measurement": 4,
+      "kind": "table",
+      "a": "Ожидание\nЕсли человек ждёт слишком долго, зовут старшего.",
+      "b": "< 90 мин (= 1 ч 30 мин) → Ждать в очереди\n≥ 90 мин (= 1 ч 30 мин) → Позвать старшего",
+      "expected": "uncertain"
+    }
+  ],
+  "recorded": {
+    "model": "jev-1.14.0",
+    "answers": {
+      "q0": {
+        "type": "choice",
+        "choice": "conflict",
+        "confidence": 0.83,
+        "probabilities": {
+          "conflict": 0.87,
+          "consistent": 0.13,
+          "unrelated": 0,
+          "uncertain": 0
+        }
+      },
+      "q1": {
+        "type": "choice",
+        "choice": "consistent",
+        "confidence": 1,
+        "probabilities": {
+          "conflict": 0,
+          "consistent": 1,
+          "unrelated": 0,
+          "uncertain": 0
+        }
+      },
+      "q2": {
+        "type": "choice",
+        "choice": "conflict",
+        "confidence": 0.97,
+        "probabilities": {
+          "conflict": 0.98,
+          "consistent": 0.02,
+          "unrelated": 0,
+          "uncertain": 0
+        }
+      },
+      "q3": {
+        "type": "choice",
+        "choice": "consistent",
+        "confidence": 1,
+        "probabilities": {
+          "conflict": 0,
+          "consistent": 1,
+          "unrelated": 0,
+          "uncertain": 0
+        }
+      },
+      "q4": {
+        "type": "choice",
+        "choice": "conflict",
+        "confidence": 1,
+        "probabilities": {
+          "conflict": 1,
+          "consistent": 0,
+          "unrelated": 0,
+          "uncertain": 0
+        }
+      },
+      "q5": {
+        "type": "choice",
+        "choice": "consistent",
+        "confidence": 0.89,
+        "probabilities": {
+          "conflict": 0.01,
+          "consistent": 0.92,
+          "unrelated": 0,
+          "uncertain": 0.07
+        }
+      },
+      "q6": {
+        "type": "choice",
+        "choice": "consistent",
+        "confidence": 0.99,
+        "probabilities": {
+          "conflict": 0.01,
+          "consistent": 0.99,
+          "unrelated": 0,
+          "uncertain": 0
+        }
+      },
+      "q7": {
+        "type": "choice",
+        "choice": "consistent",
+        "confidence": 0.89,
+        "probabilities": {
+          "conflict": 0.08,
+          "consistent": 0.92,
+          "unrelated": 0,
+          "uncertain": 0
+        }
+      },
+      "q8": {
+        "type": "choice",
+        "choice": "conflict",
+        "confidence": 0.93,
+        "probabilities": {
+          "conflict": 0.95,
+          "consistent": 0.04,
+          "unrelated": 0,
+          "uncertain": 0.01
+        }
+      },
+      "q9": {
+        "type": "choice",
+        "choice": "consistent",
+        "confidence": 0.4,
+        "probabilities": {
+          "conflict": 0.43,
+          "consistent": 0.55,
+          "unrelated": 0,
+          "uncertain": 0.02
+        }
+      },
+      "q10": {
+        "type": "choice",
+        "choice": "consistent",
+        "confidence": 1,
+        "probabilities": {
+          "conflict": 0,
+          "consistent": 1,
+          "unrelated": 0,
+          "uncertain": 0
+        }
+      },
+      "q11": {
+        "type": "choice",
+        "choice": "conflict",
+        "confidence": 0.33,
+        "probabilities": {
+          "conflict": 0.5,
+          "consistent": 0.32,
+          "unrelated": 0,
+          "uncertain": 0.18
+        }
+      },
+      "q12": {
+        "type": "choice",
+        "choice": "unrelated",
+        "confidence": 0.99,
+        "probabilities": {
+          "conflict": 0,
+          "consistent": 0.01,
+          "unrelated": 0.99,
+          "uncertain": 0
+        }
+      },
+      "q13": {
+        "type": "choice",
+        "choice": "consistent",
+        "confidence": 1,
+        "probabilities": {
+          "conflict": 0,
+          "consistent": 1,
+          "unrelated": 0,
+          "uncertain": 0
+        }
+      },
+      "q14": {
+        "type": "choice",
+        "choice": "conflict",
+        "confidence": 0.83,
+        "probabilities": {
+          "conflict": 0.87,
+          "consistent": 0.12,
+          "unrelated": 0,
+          "uncertain": 0.01
+        }
+      },
+      "q15": {
+        "type": "choice",
+        "choice": "consistent",
+        "confidence": 0.47,
+        "probabilities": {
+          "conflict": 0.05,
+          "consistent": 0.6,
+          "unrelated": 0.01,
+          "uncertain": 0.34
+        }
+      },
+      "q16": {
+        "type": "choice",
+        "choice": "consistent",
+        "confidence": 1,
+        "probabilities": {
+          "conflict": 0,
+          "consistent": 1,
+          "unrelated": 0,
+          "uncertain": 0
+        }
+      },
+      "q17": {
+        "type": "choice",
+        "choice": "conflict",
+        "confidence": 0.99,
+        "probabilities": {
+          "conflict": 0.99,
+          "consistent": 0.01,
+          "unrelated": 0,
+          "uncertain": 0
+        }
+      },
+      "q18": {
+        "type": "choice",
+        "choice": "consistent",
+        "confidence": 0.32,
+        "probabilities": {
+          "conflict": 0.01,
+          "consistent": 0.49,
+          "unrelated": 0.08,
+          "uncertain": 0.42
+        }
+      },
+      "q19": {
+        "type": "choice",
+        "choice": "consistent",
+        "confidence": 0.97,
+        "probabilities": {
+          "conflict": 0.01,
+          "consistent": 0.98,
+          "unrelated": 0,
+          "uncertain": 0.01
+        }
+      },
+      "q20": {
+        "type": "choice",
+        "choice": "conflict",
+        "confidence": 0.97,
+        "probabilities": {
+          "conflict": 0.98,
+          "consistent": 0.02,
+          "unrelated": 0,
+          "uncertain": 0
+        }
+      },
+      "q21": {
+        "type": "choice",
+        "choice": "unrelated",
+        "confidence": 0.99,
+        "probabilities": {
+          "conflict": 0,
+          "consistent": 0.01,
+          "unrelated": 0.99,
+          "uncertain": 0
+        }
+      },
+      "q22": {
+        "type": "choice",
+        "choice": "consistent",
+        "confidence": 1,
+        "probabilities": {
+          "conflict": 0,
+          "consistent": 1,
+          "unrelated": 0,
+          "uncertain": 0
+        }
+      },
+      "q23": {
+        "type": "choice",
+        "choice": "consistent",
+        "confidence": 0.37,
+        "probabilities": {
+          "conflict": 0.46,
+          "consistent": 0.53,
+          "unrelated": 0,
+          "uncertain": 0.01
+        }
+      },
+      "q24": {
+        "type": "choice",
+        "choice": "consistent",
+        "confidence": 0.39,
+        "probabilities": {
+          "conflict": 0.01,
+          "consistent": 0.54,
+          "unrelated": 0.01,
+          "uncertain": 0.44
+        }
+      },
+      "q25": {
+        "type": "choice",
+        "choice": "consistent",
+        "confidence": 1,
+        "probabilities": {
+          "conflict": 0,
+          "consistent": 1,
+          "unrelated": 0,
+          "uncertain": 0
+        }
+      },
+      "q26": {
+        "type": "choice",
+        "choice": "conflict",
+        "confidence": 1,
+        "probabilities": {
+          "conflict": 1,
+          "consistent": 0,
+          "unrelated": 0,
+          "uncertain": 0
+        }
+      },
+      "q27": {
+        "type": "choice",
+        "choice": "unrelated",
+        "confidence": 1,
+        "probabilities": {
+          "conflict": 0,
+          "consistent": 0,
+          "unrelated": 1,
+          "uncertain": 0
+        }
+      },
+      "q28": {
+        "type": "choice",
+        "choice": "consistent",
+        "confidence": 0.99,
+        "probabilities": {
+          "conflict": 0.01,
+          "consistent": 0.99,
+          "unrelated": 0,
+          "uncertain": 0
+        }
+      },
+      "q29": {
+        "type": "choice",
+        "choice": "conflict",
+        "confidence": 0.81,
+        "probabilities": {
+          "conflict": 0.86,
+          "consistent": 0.09,
+          "unrelated": 0,
+          "uncertain": 0.05
+        }
+      },
+      "q30": {
+        "type": "choice",
+        "choice": "conflict",
+        "confidence": 0.33,
+        "probabilities": {
+          "conflict": 0.5,
+          "consistent": 0.49,
+          "unrelated": 0,
+          "uncertain": 0.01
+        }
+      },
+      "q31": {
+        "type": "choice",
+        "choice": "conflict",
+        "confidence": 0.99,
+        "probabilities": {
+          "conflict": 0.99,
+          "consistent": 0.01,
+          "unrelated": 0,
+          "uncertain": 0
+        }
+      },
+      "q32": {
+        "type": "choice",
+        "choice": "conflict",
+        "confidence": 0.95,
+        "probabilities": {
+          "conflict": 0.96,
+          "consistent": 0.04,
+          "unrelated": 0,
+          "uncertain": 0
+        }
+      },
+      "q33": {
+        "type": "choice",
+        "choice": "consistent",
+        "confidence": 1,
+        "probabilities": {
+          "conflict": 0,
+          "consistent": 1,
+          "unrelated": 0,
+          "uncertain": 0
+        }
+      },
+      "q34": {
+        "type": "choice",
+        "choice": "conflict",
+        "confidence": 0.96,
+        "probabilities": {
+          "conflict": 0.97,
+          "consistent": 0.01,
+          "unrelated": 0,
+          "uncertain": 0.02
+        }
+      },
+      "q35": {
+        "type": "choice",
+        "choice": "consistent",
+        "confidence": 1,
+        "probabilities": {
+          "conflict": 0,
+          "consistent": 1,
+          "unrelated": 0,
+          "uncertain": 0
+        }
+      },
+      "q36": {
+        "type": "choice",
+        "choice": "conflict",
+        "confidence": 1,
+        "probabilities": {
+          "conflict": 1,
+          "consistent": 0,
+          "unrelated": 0,
+          "uncertain": 0
+        }
+      },
+      "q37": {
+        "type": "choice",
+        "choice": "unrelated",
+        "confidence": 0.99,
+        "probabilities": {
+          "conflict": 0,
+          "consistent": 0.01,
+          "unrelated": 0.99,
+          "uncertain": 0
+        }
+      },
+      "q38": {
+        "type": "choice",
+        "choice": "consistent",
+        "confidence": 1,
+        "probabilities": {
+          "conflict": 0,
+          "consistent": 1,
+          "unrelated": 0,
+          "uncertain": 0
+        }
+      },
+      "q39": {
+        "type": "choice",
+        "choice": "conflict",
+        "confidence": 0.97,
+        "probabilities": {
+          "conflict": 0.98,
+          "consistent": 0.02,
+          "unrelated": 0,
+          "uncertain": 0
+        }
+      },
+      "q40": {
+        "type": "choice",
+        "choice": "consistent",
+        "confidence": 0.91,
+        "probabilities": {
+          "conflict": 0.01,
+          "consistent": 0.93,
+          "unrelated": 0.01,
+          "uncertain": 0.05
+        }
+      }
+    }
+  }
+}

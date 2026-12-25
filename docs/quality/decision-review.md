@@ -6,7 +6,37 @@
 
 After the measurement below, the question about a rule and its table (`table`) was worded again. It asked whether the text says _anything else_ than the table. Now it asks how the two relate, in the same way as the question about two descriptions. It also says that a number without a name in the table measures what the text measures. The second wording changed a little. The other questions stayed the same, but they are no longer asked about a change that the model cannot see.
 
-[19 invented examples](../../tests/fixtures/review-3.json) are ready for this question, most of them with matching limits. Ten of them may decide between wordings, the other nine only show how the chosen one does. **They have not been sent to a live model yet.**
+[19 invented examples](../../tests/fixtures/review-3.json), most of them with matching limits, went to JEV 1.14.0 on 25 December 2026. The rule for choosing was written before the replies: the first ten may decide, the other nine only show how the chosen wording does. The numbers are answers as expected after the thresholds of BAAG. None of the first ten was wrong and sure.
+
+| Wording             | First ten | Other nine | Wrong and sure |
+| ------------------- | --------: | ---------: | -------------: |
+| New, used now       |         9 |          7 |              1 |
+| Previous            |         7 |          7 |              1 |
+| New, second wording |         8 |          6 |              1 |
+
+- The example of two hours is clear again, with 0.95. The previous wording gave it 0.70.
+- **All three wordings missed the same exact limit.** The text says “18 and younger”, the table “< 18”. JEV called them consistent with 0.91, 0.86 and 0.96. A second wording would not help, because nobody asks again after a sure answer.
+- One contradiction about an exact limit became uncertain: 0.71 instead of 0.87.
+- “Around 50 euros” is shown as uncertain, as expected, but the model leaned to consistent with 0.71.
+
+### How to write a limit
+
+Two more measurements compared three ways to write a limit in the table. The third used the 19 examples above and 13 new ones, the fourth 28 that the model had never seen. Each cell counts answers as expected, clear cases left uncertain, and wrong and sure answers.
+
+| Limit                            | Third, 32 examples | Fourth, 28 examples | Fourth, repeated |
+| -------------------------------- | -----------------: | ------------------: | ---------------: |
+| `< 18 years`                     |         27 / 3 / 2 |          25 / 2 / 1 |                  |
+| `< 18 years (18 not included)`   |         28 / 3 / 1 |          24 / 3 / 1 |       25 / 2 / 1 |
+| `less than 18 years, but not 18` |         23 / 9 / 0 |          21 / 5 / 2 |                  |
+
+By the rule of the third measurement the last way would have won. That rule hardly counted the clear cases it left to a person. We therefore wrote another rule, with a price for both mistakes, before the fourth measurement and after we had seen the third. By that rule the sign alone won, by a difference within the spread of a repeated call. **So BAAG keeps the sign alone.** The [examples and replies](../../tests/fixtures/review-4.json) of both are kept with limits written this way.
+
+### Known weaknesses
+
+Look at these places yourself. BAAG shows a wrong sure answer as “no remarks”, so nobody asks again.
+
+- **The exact limit.** “18 and younger” against “< 18” and “30 minutes and longer” against “> 30 min” were called consistent, the first in each call that wrote the limit as a sign. Exact examples at the limit find this in BAAG itself: they are calculated without a model.
+- **A vague word against an exact limit.** “If somebody waits for too long” was called consistent with “≥ 90 min” in all four calls, with 0.93 in the wording that BAAG uses. “Around 50 euros” got 0.71 and 0.76 with a sign, just below the limit for a sure answer.
 
 ## The questions before that
 

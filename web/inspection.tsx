@@ -1,7 +1,7 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ArrowRight, ScanSearch, TriangleAlert, ShieldCheck } from 'lucide-react'
-import { msg } from './i18n.ts'
-import { api, when, type Workspace } from './api.ts'
+import { msg, locale } from './i18n.ts'
+import { api, when, words, type Workspace } from './api.ts'
 import {
   type Branch,
   type Candidate,
@@ -15,6 +15,16 @@ import {
 import { uid } from '../src/graph.ts'
 import { inspectionStatus, batch, type Verdict } from '../src/inspection.ts'
 import { Rows } from './ui.tsx'
+import {
+  active as underWay,
+  dismiss,
+  loaded,
+  start,
+  stop,
+  useRun,
+  fingerprint,
+  type Run,
+} from './checks-run.ts'
 import './inspection.css'
 
 const purpose = {
@@ -122,10 +132,48 @@ function Probe({
     </details>
   )
 }
-async function fingerprint(value: unknown) {
-  const bytes = new TextEncoder().encode(JSON.stringify(value))
-  const digest = await crypto.subtle.digest('SHA-256', bytes)
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')
+function Progress({ run }: { run: Run }) {
+  const going = underWay(run)
+  return (
+    <div className="stack checksRun" role="status">
+      <b>
+        {going
+          ? msg('Checking the remaining questions')
+          : run.state === 'done'
+            ? msg('All calls of this run are done.')
+            : run.state === 'stopped'
+              ? msg('Stopped')
+              : msg('The run ended with an error')}
+      </b>
+      <progress max={run.calls} value={run.saved} />
+      <small>
+        {msg('Calls done')} {run.saved} / {run.calls} · {msg('Questions checked')} {run.checked} /{' '}
+        {run.questions}
+      </small>
+      {run.error && <small className="danger">{run.error}</small>}
+      {going ? (
+        <>
+          <small>
+            {msg(
+              'Every answer is saved at once. You can look at other parts of BAAG meanwhile. Keep this page open and do not edit this version, or the run ends.',
+            )}
+          </small>
+          <div>
+            <button className="btn" disabled={run.state === 'stopping'} onClick={stop}>
+              {run.state === 'stopping' ? msg('Stopping after this call…') : msg('Stop')}
+            </button>
+          </div>
+        </>
+      ) : (
+        run.state !== 'done' && (
+          <small>
+            {msg('The answers received so far are saved. Going on asks only what is left.')}{' '}
+            {run.state === 'failed' && msg('The failed call may be charged.')}
+          </small>
+        )
+      )}
+    </div>
+  )
 }
 function Group({
   title,
@@ -174,7 +222,7 @@ export function Inspection({
   const active = subject.base === p.releases.length && current
   const plan = useMemo(() => semanticPlan(p, subject, current), [p, subject, current])
   const s = inspectionStatus(plan, subject, work.tasks.decision)
-  const [confirm, show] = useState(false)
+  const [confirm, show] = useState<'one' | 'all' | false>(false)
   const [reason, write] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, fail] = useState('')
@@ -187,17 +235,39 @@ export function Inspection({
     (route.provider === 'jev' || route.provider === 'gemini') &&
     !work.policy?.disabled.includes(route.provider)
   const left = work.quotas.decision?.remaining ?? 0
-  const withoutTables = s.next.filter((i) => plan.checks[i].noTables).length
-  const packet = batch(plan, s.next, route?.provider, s.followUp)
-  const path = 'projects/' + p.id + '/'
   const revision = c?.review ?? b!.versions.length
+  const run = useRun()
+  const own = run?.subject === (c?.id ?? b!.id) ? run : undefined
+  const going = underWay(run)
+  // Once the version was edited, an earlier run says nothing about it.
+  const mine = own && (underWay(own) || own.revision === revision) ? own : undefined
+  const ended = own && !underWay(own) && !own.loaded
+  // The page shows the state before the run until it ends.
+  useEffect(() => {
+    if (ended) void reload().then(loaded, (e) => fail((e as Error).message))
+  }, [ended])
+  // One call, or all that are left as far as the limit allows.
+  const asked = confirm === 'all' ? s.batches.slice(0, left) : [s.next]
+  const withoutTables = asked.flat().filter((i) => plan.checks[i].noTables).length
+  const packetOf = (indices: number[]) => batch(plan, indices, route?.provider, s.followUp)
+  const more = !s.followUp && s.batches.length > 1
+  const path = 'projects/' + p.id + '/'
   const title = (id: string) =>
     subject.graph.find((n) => n.id === id)?.title ??
     releaseGraph(p, subject.base).find((n) => n.id === id)?.title ??
     id
   const strict = c?.strict ?? (!c && p.strict)
+  function sendAll() {
+    show(false)
+    const at = {
+      ...{ project: p.id, type: c ? ('candidate' as const) : ('branch' as const), id: c?.id ?? b!.id },
+      ...{ revision, round: rounds.length, routeKey: route!.key },
+    }
+    void start(at, asked.map(packetOf))
+  }
   async function send(cmd?: unknown) {
-    if (busy) return
+    if (busy || going) return
+    dismiss()
     setBusy(true)
     fail('')
     show(false)
@@ -213,7 +283,7 @@ export function Inspection({
           type: c ? 'candidate' : 'branch',
           id: c?.id ?? b!.id,
           revision,
-          disclosure: await fingerprint(packet),
+          disclosure: await fingerprint(packetOf(s.next)),
         })
     } catch (e) {
       fail((e as Error).message)
@@ -359,7 +429,7 @@ export function Inspection({
       )}
       {!!s.outdated && (
         <p role="status" className="notice">
-          {s.remaining > 0
+          {s.remaining > 0 && active
             ? msg(
                 'BAAG now asks these questions more precisely, so the answers of earlier rounds no longer count. Run the checks again.',
               )
@@ -367,15 +437,26 @@ export function Inspection({
                 'Another version of BAAG also checked this. It asked other questions, so its answers do not count here.',
               )}{' '}
           {s.lost > 0 &&
-            msg('Contradictions found in them. Compare these descriptions yourself:') +
+            msg('Contradictions found in them:') +
               ' ' +
-              s.lost +
+              (s.lostAbout.length === s.lost && s.lost <= 5
+                ? s.lostAbout
+                    .map(
+                      ({ item, other }) =>
+                        '«' + [item, ...(other ? [other] : [])].map(title).join(' · ') + '»',
+                    )
+                    .join(', ')
+                : s.lost) +
               '.'}{' '}
           {s.lost > 0 &&
             strict &&
             active &&
             !c?.signoff &&
-            msg('They hold the candidate until they are asked again or you record a manual review.')}
+            (s.unasked > 0
+              ? msg(
+                  'They hold the candidate. BAAG has no question about some of them any more. Compare the texts and record a manual review.',
+                )
+              : msg('They hold the candidate until they are asked again or you record a manual review.'))}
         </p>
       )}
       {strict && active && !c?.signoff && (external ? s.undecided : s.unresolved) > 0 && (
@@ -395,8 +476,10 @@ export function Inspection({
           {msg('A second wording still left open questions. Review the sources or refine the draft.')}
         </small>
       )}
+      {mine && <Progress run={mine} />}
       {owner &&
         !!s.next.length &&
+        !(mine && going) &&
         (external ? (
           <div className="inspectionRun">
             <div>
@@ -404,17 +487,44 @@ export function Inspection({
                 {route.name} · {route.model}
               </b>
               <small>
-                {msg('Questions in this batch')} {s.next.length} · {msg('Remaining')} {left}
+                {more
+                  ? words(
+                      s.batches.flat().length,
+                      msg('question left'),
+                      msg('questions left (2–4)'),
+                      msg('questions left'),
+                    ) +
+                    ' · ' +
+                    words(s.batches.length, msg('call'), msg('calls (2–4)'), msg('calls'))
+                  : msg('Questions in this batch') + ' ' + s.next.length}{' '}
+                · {msg('Calls left in the limit')} {left}
               </small>
             </div>
             {!confirm && (
-              <button className="btn primary" disabled={!left || busy} onClick={() => show(true)}>
-                {busy
-                  ? msg('Checking…')
-                  : s.remaining > s.oversized
-                    ? msg('Review batch')
-                    : msg('Review rephrased questions')}
-              </button>
+              <div className="flow wrap">
+                {more && (
+                  <button
+                    className="btn primary"
+                    disabled={!left || busy || going}
+                    onClick={() => show('all')}
+                  >
+                    {msg('Check all remaining')}
+                  </button>
+                )}
+                <button
+                  className={more ? 'btn' : 'btn primary'}
+                  disabled={!left || busy || going}
+                  onClick={() => show('one')}
+                >
+                  {busy
+                    ? msg('Checking…')
+                    : s.followUp
+                      ? msg('Review rephrased questions')
+                      : more
+                        ? msg('Only the first call')
+                        : msg('Review batch')}
+                </button>
+              </div>
             )}
             {!left && (
               <small>
@@ -428,10 +538,37 @@ export function Inspection({
               <div className="stack sendReview">
                 <p>
                   {msg('This sends the inputs and questions below to')} <b>{route.host}</b>.{' '}
-                  {msg(
-                    'They may contain private text. One attempt is charged even if the request fails.',
-                  )}
+                  {confirm === 'all'
+                    ? msg('They may contain private text. Each call is charged even if it fails.')
+                    : msg(
+                        'They may contain private text. One attempt is charged even if the request fails.',
+                      )}
                 </p>
+                {confirm === 'all' && (
+                  <p>
+                    <b>
+                      {words(
+                        asked.flat().length,
+                        msg('question'),
+                        msg('questions (2–4)'),
+                        msg('questions'),
+                      )}{' '}
+                      · {words(asked.length, msg('call'), msg('calls (2–4)'), msg('calls'))}
+                    </b>{' '}
+                    · {msg('Characters of your text')}{' '}
+                    {asked
+                      .flat()
+                      .reduce((n, i) => n + plan.checks[i].size, 0)
+                      .toLocaleString(locale)}
+                    . {msg('The calls go one after another. You can stop at any time.')}
+                  </p>
+                )}
+                {confirm === 'all' && asked.length < s.batches.length && (
+                  <p>
+                    {msg('The call limit is not enough for all questions. The rest stay for later:')}{' '}
+                    {s.batches.slice(asked.length).flat().length}
+                  </p>
+                )}
                 {withoutTables > 0 && (
                   <p>
                     {msg(
@@ -440,16 +577,36 @@ export function Inspection({
                     · {withoutTables}
                   </p>
                 )}
-                <details>
-                  <summary>{msg('Exact inputs and questions')}</summary>
-                  <pre>{JSON.stringify(packet, null, 2)}</pre>
-                </details>
+                {asked.length > 1 ? (
+                  <Group title={msg('Exact inputs and questions')} rows={asked}>
+                    <Rows items={asked}>
+                      {(indices, i) => (
+                        <Probe
+                          key={i}
+                          name="sentCall"
+                          summary={msg('Call') + ' ' + (i + 1) + ' · ' + indices.length}
+                        >
+                          {() => <pre>{JSON.stringify(packetOf(indices), null, 2)}</pre>}
+                        </Probe>
+                      )}
+                    </Rows>
+                  </Group>
+                ) : (
+                  <details>
+                    <summary>{msg('Exact inputs and questions')}</summary>
+                    <pre>{JSON.stringify(packetOf(asked[0]), null, 2)}</pre>
+                  </details>
+                )}
                 <div className="flow wrap">
                   <button className="btn" onClick={() => show(false)}>
                     {msg('Cancel')}
                   </button>
-                  <button className="btn primary" disabled={busy || !left} onClick={() => void send()}>
-                    {msg('Send one batch')}
+                  <button
+                    className="btn primary"
+                    disabled={busy || !left || going}
+                    onClick={() => (confirm === 'all' ? sendAll() : void send())}
+                  >
+                    {confirm === 'all' ? msg('Send all these calls') : msg('Send one batch')}
                   </button>
                 </div>
               </div>
@@ -527,7 +684,7 @@ export function Inspection({
             <div>
               <button
                 className="btn"
-                disabled={busy || !reason.trim()}
+                disabled={busy || going || !reason.trim()}
                 onClick={() => void send({ op: 'signoff', candidate: c.id, review: c.review, reason })}
               >
                 {msg('Save review without releasing')}
@@ -548,7 +705,7 @@ export function Inspection({
             <div>
               <button
                 className="btn"
-                disabled={busy}
+                disabled={busy || going}
                 onClick={() => void send({ op: 'strict', previous: !!p.strict, enabled: !p.strict })}
               >
                 {p.strict ? msg('Use advisory review') : msg('Require semantic review')}

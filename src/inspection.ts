@@ -210,6 +210,8 @@ function cellText(cell: string[] | Range | undefined, unit: string | undefined, 
 }
 // The whole table in words, in the language of the project. Every line is one row.
 export function tableText({ table, conditions }: Item, language: Language) {
+  // A name with a separator of the table inside never looks like two facts.
+  const name = (text: string) => (/[:;→]/.test(text) ? quoted(text) : oneLine(text))
   if (table)
     return table.rows
       .map((row) => cellText(row, table.unit, language) + ' → ' + oneLine(row.result))
@@ -218,14 +220,14 @@ export function tableText({ table, conditions }: Item, language: Language) {
   const rows = conditions.rows.map(
     (row) =>
       conditions.facts
-        .map((f) => oneLine(f.name) + ': ' + cellText(cellOf(row, f.id), f.unit, language))
+        .map((f) => name(f.name) + ': ' + cellText(cellOf(row, f.id), f.unit, language))
         .join('; ') +
       ' → ' +
       oneLine(row.result),
   )
   // A row without a condition also decides for values that no row names.
   const known = conditions.facts.flatMap((f) =>
-    f.values ? [phrases[language].values + oneLine(f.name) + ': ' + options(f.values)] : [],
+    f.values ? [phrases[language].values + name(f.name) + ': ' + options(f.values)] : [],
   )
   return [...known, ...(conditions.first ? [phrases[language].first] : []), ...rows].join('\n')
 }
@@ -236,8 +238,8 @@ export type Plan = {
   checks: Probe[]
   order: number[]
   closed?: boolean
-  // What an earlier version of BAAG asked about the same change.
-  earlierChecks?: (rubric: string) => Probe[] | undefined
+  // What another version of BAAG asked about the same change.
+  checksOf?: (rubric: string) => Probe[] | undefined
 }
 type Options = { language?: Language; rubric?: string; closed?: boolean }
 export function inspectionPlan(
@@ -458,6 +460,8 @@ export function inspectionPlan(
       (a, b) =>
         group[checks[a].kind] - group[checks[b].kind] || weight(checks[b]) - weight(checks[a]) || a - b,
     )
+  // Built once, however many rounds refer to it and however often a page asks.
+  const others = new Map<string, Probe[]>()
   return {
     rubric,
     changed: changed.length,
@@ -465,10 +469,13 @@ export function inspectionPlan(
     checks,
     order,
     ...(closed && { closed }),
-    earlierChecks: (rubric) =>
-      earlierRubrics.includes(rubric)
-        ? inspectionPlan(before, after, { language, rubric }).checks
-        : undefined,
+    checksOf: (other) => {
+      if (other !== inspectionRubric && !earlierRubrics.includes(other)) return
+      let checks = others.get(other)
+      if (!checks)
+        others.set(other, (checks = inspectionPlan(before, after, { language, rubric: other }).checks))
+      return checks
+    },
   }
 }
 // What a question is about, the same in every version of the questions. Today BAAG
@@ -592,23 +599,30 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
   const answers = new Map<number, Answer>()
   const clarified = new Set<number>()
   const fits = ({ index, noTables }: Answer) => !noTables === !plan.checks[index]?.noTables
-  // Contradictions that were found with earlier questions. An answer from before such a
-  // round does not settle it, so the current question is open again.
-  const before = new Set<string>()
+  // Contradictions that were found with other versions of the questions. An answer from
+  // before such a round does not settle it, so the current question is open again.
+  const before = new Map<string, Probe | undefined>()
+  const reopened = new Set<number>()
   const places = new Map<string, number[]>()
   const found = (r: Round) => r.rubric !== rubric && r.answers.some((a) => a.verdict === 'conflict')
-  if (!plan.closed && rounds.some(found))
+  if (rounds.some(found))
     plan.checks.forEach((c, i) => places.set(about(c), [...(places.get(about(c)) ?? []), i]))
   for (const round of rounds)
-    if (!plan.closed && found(round)) {
-      const asked = plan.earlierChecks?.(round.rubric)
+    if (found(round)) {
+      const asked = plan.checksOf?.(round.rubric)
       for (const { index, verdict } of round.answers) {
         if (verdict !== 'conflict') continue
         const check = asked?.[index]
         const key = check ? about(check) : round.rubric + ':' + index
-        before.add(key)
+        before.set(key, check)
         for (const place of places.get(key) ?? [])
-          if (answers.get(place)?.verdict !== 'conflict') answers.delete(place)
+          if (answers.get(place)?.verdict !== 'conflict') {
+            reopened.add(place)
+            // A closed review still shows what it was closed with.
+            if (plan.closed) continue
+            answers.delete(place)
+            clarified.delete(place)
+          }
       }
     } else if (round.rubric === rubric) {
       for (const answer of round.answers) {
@@ -624,10 +638,10 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
           clarified.add(answer.index)
         // A second model pass cannot make a reported conflict disappear.
         if (previous?.verdict !== 'conflict') answers.set(answer.index, answer)
+        reopened.delete(answer.index)
       }
     }
-  let size = 0,
-    oversized = 0
+  let oversized = 0
   const pending: number[] = [],
     retry: number[] = []
   const results = plan.checks.map(({ kind, item, other, size, noTables }, index) => {
@@ -664,12 +678,20 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
         for (const a of r.answers) attempts.set(a.index, (attempts.get(a.index) ?? 0) + 1)
     retry.sort((a, b) => attempts.get(a)! - attempts.get(b)!)
   }
-  const next: number[] = []
+  // The remaining questions in the calls that would ask them, one after another.
+  // Answers to one call leave the later ones as they are.
+  const batches: number[][] = []
+  let size = 0
   for (const index of pending.length ? pending : retry) {
-    size += plan.checks[index].size
-    if (next.length >= 18 || size > maxText) break
-    next.push(index)
+    const cost = plan.checks[index].size
+    if (!batches.length || batches.at(-1)!.length >= 18 || size + cost > maxText) {
+      batches.push([])
+      size = 0
+    }
+    batches.at(-1)!.push(index)
+    size += cost
   }
+  const next = batches[0] ?? []
   const again = new Set(retry)
   const conflicts = results.filter((r) => r.verdict === 'conflict').length
   const warnings = results.filter((r) => r.verdict === 'missing').length
@@ -677,10 +699,11 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
   const unrelated = results.filter((r) => r.verdict === 'unrelated').length
   // An old contradiction counts as asked again when each current question about the
   // same items has a later answer. Without such a question it stays with the owner.
-  const lost = [...before.keys()].filter((key) => {
-    const now = places.get(key)
-    return !now || now.some((index) => !answers.has(index))
-  }).length
+  const old = [...before.keys()].filter((key) =>
+    (places.get(key) ?? [-1]).some((index) => !answers.has(index) || reopened.has(index)),
+  )
+  const lost = old.length
+  const unasked = old.filter((key) => !places.has(key)).length
   const others = rounds.filter((r) => r.rubric !== rubric).length
   const outdated = lost || (results.length && others === rounds.length) ? others : 0
   const visual = results.filter((r) => r.kind === 'visual')
@@ -704,6 +727,13 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
     // Contradictions that were found with earlier questions and that nobody has asked
     // about again. Until then the owner has to look.
     lost,
+    // What they are about, as far as this version knows the questions.
+    lostAbout: old.flatMap((key) => {
+      const check = before.get(key)
+      return check ? [{ item: check.item, other: check.other }] : []
+    }),
+    // How many of them no question is about any more.
+    unasked,
     prototype,
     remaining,
     oversized,
@@ -711,6 +741,7 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
     needsContext: results.filter((r) => r.reason === 'insufficient_evidence').length,
     canClarify: retry.length,
     next,
+    batches,
     checked: answers.size,
     total: results.length,
     // What a strict review leaves to the owner: here because nothing is left to ask,

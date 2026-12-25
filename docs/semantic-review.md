@@ -6,7 +6,7 @@
 
 1. Create a project from **Forma Studio**. On the first draft change “at least two hours” in **Class credit refund** to “at least three hours”. Leave the table and tested examples at 119 and 120 minutes.
 2. Open **What is missing**. The table still agrees with its examples. A separate question compares the text of the rule with its whole table, where 120 minutes is also given as two hours.
-3. Read the question locally, or use **Review batch** as the owner. Expand **Exact inputs and questions**, check the destination and send one batch. This is the only step in this workflow that contacts the decision provider.
+3. Read the question locally, or send it as the owner. **Check all remaining** covers everything that is left, **Review batch** one call. Expand **Exact inputs and questions**, check the destination, the number of questions and calls, and confirm. This is the only step in this workflow that contacts the decision provider.
 4. Contradictions and missing outcomes are at the top. Open one to see the two inputs and the source items. A model can miss a conflict. Decide the policy first. If three hours is correct, update the table, expectations and boundary examples together. If two hours is correct, restore the wording.
 5. Review the new revision. Build the candidate, check the full scope and decide personally whether to release it.
 
@@ -23,7 +23,7 @@ When a base release exists, **Scenarios → In this version** starts with the ne
 | More context needed | Check the actor, the conditions and the expected outcome. Clarify which case each requirement describes. | Holds a nonvisual question. |
 | Too long to send | Read the texts and the table yourself. BAAG never shortens them. | Holds the candidate. |
 | Prototype suggested | Try the interaction with the owner before settling the design. | Advisory. No prototype or design is generated. |
-| Unchecked | Check the next batch. A round takes up to 18 questions. | An incomplete pass holds the candidate. |
+| Unchecked | Check all that remain, or one call of up to 18 questions. | An incomplete pass holds the candidate. |
 
 **Project review policy** controls whether review is advisory or strict. Only the owner can record a manual rationale on a blocked candidate. This resolves the semantic hold for that snapshot, preserves the findings and leaves release approval to a separate action. An open owner question or a formal error still prevents release.
 
@@ -31,7 +31,9 @@ When a base release exists, **Scenarios → In this version** starts with the ne
 
 BAAG builds a plan from the difference against the base release. On the first version it covers the proposed graph. Questions use changed items and selected linked requirements. BAAG calculates the examples of a table itself and asks one question for each rule with a table: does its text agree with it? The table goes along with its rule in every question, except as described below. A change that the model would not see, such as another ID of a table row, raises no question. Screens are not compared with the data they show, and prototypes are considered only for screens and steps. A change of a goal can therefore raise no question. BAAG then says so, and strict review holds nothing.
 
-Answers count only for the questions they were given to. If an upgrade changes the questions, open drafts and candidates have to be checked again, and the page says so. Closed candidates and releases keep their answers. The other way round, a version of BAAG from before the change does not know the new answers. If you go back to it, a contradiction that only a new round found holds no candidate there, and if its own earlier rounds were complete, it asks nothing again. So look at the contradictions before you go back.
+Answers count only for the questions they were given to. If an upgrade changes the questions, open drafts and candidates have to be checked again, and the page says so. If a contradiction was among the old answers, the page names the items. In strict mode it holds the candidate until exactly that question is asked again. If BAAG has no such question any more, only a manual rationale of the owner settles it. Closed candidates and releases keep their answers. The other way round, a version of BAAG from before the change does not know the new answers. If you go back to it, a contradiction that only a new round found holds no candidate there, and if its own earlier rounds were complete, it asks nothing again. So look at the contradictions before you go back.
+
+If more than one call is needed, **Check all remaining** sends them one after another after one confirmation. It shows the number of questions, calls and characters and the contents of each call first. If the call limit is lower, it covers what fits and says how many questions stay. Every call counts towards the limit, also a failed one. The answers of each call are saved at once. You can look at other parts of BAAG meanwhile. The run ends if you stop it, close the page or edit the version, and at the first error. Going on asks only what is left.
 
 An individual packet contains up to 18 questions and 24,000 UTF-16 code units of source material. Each question includes its own input, instructions and allowed answers. If a question about a refusal or a repeat is too long with the tables of its rules, it goes without them, and the packet and the page say so. Such an answer counts only while the question is still asked without the tables. A text or a table is never cut. The owner can inspect the packet before sending. Text may itself contain private data. Notes, credentials, file contents, account fields and chat history are never added to the packet.
 

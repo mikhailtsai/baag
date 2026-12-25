@@ -166,8 +166,10 @@ export default {
   'The questions have changed. Run the checks again.': 'Вопросы изменились. Повторите проверку.',
   'BAAG now asks these questions more precisely, so the answers of earlier rounds no longer count. Run the checks again.':
     'BAAG теперь задаёт эти вопросы точнее, поэтому прежние ответы не засчитываются. Повторите проверку.',
-  'Contradictions found in them. Compare these descriptions yourself:':
-    'В них были противоречия. Сверьте эти описания сами:',
+  'Contradictions found in them:':
+    'В них были противоречия:',
+  'They hold the candidate. BAAG has no question about some of them any more. Compare the texts and record a manual review.':
+    'Они держат кандидата. Не обо всех BAAG спросит снова, поэтому сверьте тексты и запишите личное решение.',
   'They hold the candidate until they are asked again or you record a manual review.':
     'Они держат кандидата, пока эти вопросы не заданы заново или вы не записали личное решение.',
   'Contradictions in answers that no longer count': 'Противоречий в ответах, которые не засчитываются',
@@ -217,6 +219,39 @@ export default {
     'Вопросы без таблиц правил, потому что таблицы слишком длинные',
   'Exact inputs and questions': 'Что будет отправлено',
   'Send one batch': 'Отправить один пакет',
+  'Check all remaining': 'Проверить все оставшиеся',
+  'Only the first call': 'Только первый вызов',
+  'Send all these calls': 'Отправить все эти вызовы',
+  'They may contain private text. Each call is charged even if it fails.':
+    'Текст может содержать закрытые данные. Каждый вызов учитывается даже при ошибке.',
+  'Characters of your text': 'Знаков вашего текста',
+  'The calls go one after another. You can stop at any time.':
+    'Вызовы идут по очереди, остановить можно в любой момент.',
+  'The call limit is not enough for all questions. The rest stay for later:':
+    'Лимита вызовов не хватит на все вопросы. На потом останется:',
+  'question left': 'вопрос остался',
+  'questions left (2–4)': 'вопроса осталось',
+  'questions left': 'вопросов осталось',
+  question: 'вопрос',
+  'questions (2–4)': 'вопроса',
+  questions: 'вопросов',
+  call: 'вызов',
+  'calls (2–4)': 'вызова',
+  calls: 'вызовов',
+  Call: 'Вызов',
+  'Calls left in the limit': 'Вызовов по лимиту осталось:',
+  'Checking the remaining questions': 'Проверяю оставшиеся вопросы',
+  'All calls of this run are done.': 'Все вызовы этого запуска выполнены.',
+  Stopped: 'Остановлено',
+  'The run ended with an error': 'Запуск прервался из-за ошибки',
+  'Calls done': 'Вызовов выполнено',
+  'Every answer is saved at once. You can look at other parts of BAAG meanwhile. Keep this page open and do not edit this version, or the run ends.':
+    'Ответы сохраняются сразу. Пока идёт проверка, можно смотреть другие разделы. Не закрывайте страницу и не меняйте эту версию, иначе запуск прервётся.',
+  'Stopping after this call…': 'Остановлюсь после этого вызова…',
+  Stop: 'Остановить',
+  'The answers received so far are saved. Going on asks only what is left.':
+    'Полученные ответы сохранены. Если продолжить, уйдут только оставшиеся вопросы.',
+  'The failed call may be charged.': 'Неудачный вызов может быть оплачен.',
   'For batch review assign Jev or Gemini Decision in Connections. You can review these questions manually.':
     'Для пакетной проверки назначьте Jev или Gemini Decision в подключениях. Можно проверить эти вопросы вручную.',
   'Only the owner can send this batch or record a decision.':

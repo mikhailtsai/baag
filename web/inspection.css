@@ -141,3 +141,13 @@
     gap: 8px;
   }
 }
+.checksRun {
+  background: #f6f8ff;
+  border: 1px solid #dce3fe;
+  border-radius: 12px;
+  padding: 16px;
+}
+.checksRun progress {
+  width: 100%;
+  accent-color: var(--blue);
+}
