@@ -34,7 +34,7 @@ Every step, rule, constraint, screen, data item and exchange of the current rele
 
 A check confirms only what was reported done last for the item: the same release, the same text and the same version of the product. A check of anything else, for example one that arrives late, leaves the item as it is. If a new release came before the check, report the task `done` once more for this release. If nobody ever reported a task about the item, a check of its current text is enough.
 
-A difference stays until a connection that never worked on the item later finds a match in the same version, or in a version that was reported done after it. The connection that stated the difference can also take it back. The word of an author never ends a difference that somebody else found. After a difference in the last version only a new check confirms.
+A difference stays until the connection that stated it takes it back, or a connection that never worked on the item finds a match in a version that was reported done after it. If two testers disagree about one version, the difference holds, whichever of them reports first. So after a mistake let the same tester check again, or report a new version done and have it checked. The word of an author never ends a difference that somebody else found. After a difference in the last version only a new check confirms.
 
 BAAG remembers for good which connection ever reported a task about which item, also a planned or dropped one. Such a connection cannot confirm the item. So let the tester only check, and give it a connection that never reports tasks.
 

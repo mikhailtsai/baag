@@ -442,7 +442,7 @@ test('a comparison leaves the statements of others and of releases alone', async
   observe(tester, 'matches')
   assert.equal(state(), 'differs')
   observe(tester, 'matches', 'refund', 'old')
-  assert.equal(state(), 'confirmed')
+  assert.equal(state(), 'differs')
   // The same text in a draft is another statement.
   const author: Agent = { ...owner, channel: 'mcp', connection: 'Author', label: 'Author' }
   const said = (at: object, result: string) =>
@@ -451,6 +451,9 @@ test('a comparison leaves the statements of others and of releases alone', async
       action.parse({ op: 'observe', at, version: 'abc', items: [{ item: 'refund', result }] }),
       author,
     )
+  // Nobody can take back a statement without a name, so who prepares replaces it.
+  said({ release: 1 }, 'matches')
+  assert.equal(state(), 'confirmed')
   p.observations = []
   said({ release: 1 }, 'matches')
   send({ op: 'branch', name: 'Draft', base: 1 })
@@ -535,6 +538,60 @@ test('a check confirms only the release and the version that were reported done 
         ['dev', 'v1'],
         ['qa', 'differs', 'v1'],
         ['qb', 'matches', 'v1'],
+      ],
+      'differs',
+    ],
+    // Two testers disagree. It does not matter who was first, or whether there was a task.
+    [
+      [
+        ['dev', 'v1'],
+        ['qb', 'matches', 'v1'],
+        ['qa', 'differs', 'v1'],
+      ],
+      'differs',
+    ],
+    [
+      [
+        ['qa', 'differs', 'v1'],
+        ['qb', 'matches', 'v1'],
+      ],
+      'differs',
+    ],
+    // The one who was wrong takes it back.
+    [
+      [
+        ['dev', 'v1'],
+        ['qa', 'differs', 'v1'],
+        ['qb', 'matches', 'v1'],
+        ['qa', 'matches', 'v1'],
+      ],
+      'confirmed',
+    ],
+    // Finished work breaks in a version that nobody reported done for this item.
+    [
+      [
+        ['dev', 'v1'],
+        ['qa', 'matches', 'v1'],
+        ['qa', 'differs', 'v5'],
+      ],
+      'differs',
+    ],
+    [
+      [
+        ['dev', 'v1'],
+        ['qa', 'matches', 'v1'],
+        ['qa', 'differs', 'v5'],
+        ['release', ''],
+      ],
+      'differs',
+    ],
+    [
+      [
+        ['dev', 'v1'],
+        ['qa', 'matches', 'v1'],
+        ['qb', 'differs', 'v5'],
+        ['dev', 'v6'],
+        ['qa', 'matches', 'v6'],
       ],
       'confirmed',
     ],

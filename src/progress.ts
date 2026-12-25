@@ -377,18 +377,14 @@ function stateOfItem(
   const matches = statements.map((o) => o.result === 'matches' && !!o.by && reliable(p, o))
   const checks = (i: number) => matches[i] && !authors?.has(statements[i].by!)
   const done = (version: string) => made?.at.get(version)
-  // The last match of each connection, which takes back what it said itself, and of all
-  // that never worked on the item. The
-  // order of versions is known only once one was reported done.
+  // The last match of each connection, which takes back what it said itself. The order of
+  // versions is known only once one was reported done.
   const own = (o: Said) => (made ? o.by + '\0' + o.version : o.by!)
   const taken = new Map<string, number>()
-  const checked = new Map<string, number>()
   let newest = -1
   for (const [i, o] of statements.entries()) {
     if (o.result === 'matches' && o.by) taken.set(own(o), i)
-    if (!checks(i)) continue
-    checked.set(o.version, i)
-    newest = Math.max(newest, done(o.version) ?? -1)
+    if (checks(i)) newest = Math.max(newest, done(o.version) ?? -1)
   }
   // The last difference that ends the matches before it.
   let against = -1
@@ -397,11 +393,12 @@ function stateOfItem(
     const o = statements[i]
     if (checks(i)) after = Math.max(after, done(o.version) ?? -1)
     // Whoever saw it, a difference calls for a look, unless it was a stolen key. Only the
-    // same connection can take it back.
+    // same connection can take it back. If another one finds a match in the same version,
+    // the two disagree, and it must not matter who was first.
     if (o.result !== 'differs' || !trusted(p, o.by, o.time)) continue
     if (o.by && taken.get(own(o))! > i) continue
     const time = done(o.version)
-    const ended = checked.get(o.version)! > i || (time === undefined ? after > o.time : newest > time)
+    const ended = time === undefined ? after > o.time : newest > time
     if (!ended) return 'differs'
     if (time === undefined || time >= made!.last.time) against = Math.max(against, i)
   }
