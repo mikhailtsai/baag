@@ -702,6 +702,10 @@ test('an agent tries, saves, compares and finds what to compare again over MCP',
   const report = await call('review', { candidate })
   assert.equal(report.current, true)
   assert.deepEqual(report.laterWork[0].changed, { total: 1, items: ['people'] })
+  // Once the branch adds nothing to the candidate, there is nothing to warn about.
+  const { title } = (await call('read_spec', { branch, revision: 9, item: 'people' })).item
+  const back = { ...on, branch: { id: branch, rev: 10 }, fields: { title } }
+  assert.equal((await call('prepare', { intent: 'twelve', change: back })).waiting, undefined)
   assert.ok(storage.used > 0 && storage.used + storage.left === storage.limit)
   assert.equal((await call('requirements', { kind: 'process' })).kinds.length, 1)
 })

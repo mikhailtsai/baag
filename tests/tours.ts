@@ -107,6 +107,10 @@ export async function tours(browser: Browser) {
     const requests = await call('versions')
     assert.equal(requests.changeRequests[0].branch, updated.branches[1].id)
     const branch = ref(updated.branches[1])
+    // In a draft the form promises only what happens: other candidates stay ready.
+    await page.goto(f.origin + '/?project=' + project + '&branch=' + branch.id + '#view=tour')
+    await click('Request a change')
+    await page.getByText('Others stay ready.', { exact: false }).waitFor()
     const change = await call('prepare', {
       intent: uid(),
       change: {

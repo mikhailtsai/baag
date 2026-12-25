@@ -1165,8 +1165,8 @@ export default {
   'You are approving the full specification ·': 'Вы утверждаете всю спецификацию ·',
   'Branch «': 'Ветка «',
   '» · version': '» · версия',
-  'BAAG will save a new version and close the included branches. No tasks, external delivery, or charges.':
-    'Сохранится новая версия. Включённые ветки закроются. Заданий, внешней поставки и расходов нет.',
+  'BAAG will save a new version and close the included branches without later edits. No tasks, external delivery, or charges.':
+    'Сохранится новая версия. Включённые ветки без новых правок закроются. Заданий, внешней поставки и расходов нет.',
   'Check the outcome of the same request. Checking will never issue another release.':
     'Результат нужно сверить по тому же намерению. Нового выпуска при сверке не будет.',
   'Confirm by': 'Подтвердите до',
@@ -1201,8 +1201,10 @@ export default {
     'Это пример из открытого репозитория. В рабочую базу ничего не записано.',
   'Connect an agent to your project': 'Подключить агента к своему проекту',
   'Returned with feedback ·': 'Возвращено с замечанием ·',
-  'The draft stays open with the edits made after this candidate was built.':
-    'Черновик останется открытым с правками, сделанными после сборки этого кандидата.',
+  'The draft stays open with the work done after this candidate was built:':
+    'Черновик останется открытым с тем, что сделано после сборки этого кандидата:',
+  'The draft stayed open with the work done after this candidate was built:':
+    'Черновик остался открытым с тем, что сделано после сборки этого кандидата:',
   'Work on the draft goes on.': 'Работа над черновиком продолжается.',
   'Later edits are not in this candidate. They stay in the draft and go into the next one.':
     'Новых правок в этом кандидате нет. Они остаются в черновике и войдут в следующий.',
@@ -1217,7 +1219,7 @@ export default {
   'requirements version': 'версия требований',
   closed: 'закрыта',
   'will close': 'закроется',
-  'Included branches': 'Включённые ветки',
+  'Branches|list': 'Ветки',
   'closed|plural': 'закрыты',
   'will close|plural': 'закроются',
   'Further edits will go into a new branch.': 'Дальнейшие правки пойдут в новую ветку.',
@@ -1407,8 +1409,8 @@ export default {
     'Команда сможет ответить здесь или через MCP. Вопрос не блокирует выпуск.',
   'Creates a branch from this release. The release stays unchanged. Your answer on the branch is required before approval.':
     'Появится новая ветка от релиза. Релиз останется прежним. Для выпуска потребуется ваш ответ в ветке.',
-  'Adds a blocking question to the draft. Existing candidates from this branch will be out of date.':
-    'В черновике появится вопрос, блокирующий выпуск. Кандидаты из этой ветки устареют.',
+  'Adds a blocking question to the draft. Candidates with this item will be out of date, unless this draft changed it after they were built. Others stay ready.':
+    'В черновике появится вопрос, блокирующий выпуск. Кандидаты с этим элементом устареют, если после их сборки его не меняли в этом черновике. Остальные можно утвердить.',
   'Returns this candidate for changes. A new candidate will be needed.':
     'Кандидат вернётся на доработку. Для выпуска понадобится новый.',
   'Create branch and request change': 'Создать ветку с замечанием',
