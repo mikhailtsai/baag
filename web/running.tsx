@@ -79,13 +79,15 @@ export function Running({
       {production.state === 'known' && (
         <>
           <p>
-            {msg('In the running version')} · {production.live.length}
+            {msg('Parts of the release whose finished work is in this version')} ·{' '}
+            {production.live.length}
             <br />
-            {msg('Done, not known to be in it')} · {production.ready.length}
+            {msg('Finished, but not known to be in it')} · {production.ready.length}
           </p>
           <small>
             {msg('What this commit contains was reported by')} {production.author} ·{' '}
-            {when(production.time)}
+            {when(production.time)}.{' '}
+            {msg('BAAG does not see that work was undone later. The executor has to leave it out.')}
           </small>
         </>
       )}

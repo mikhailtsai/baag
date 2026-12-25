@@ -439,10 +439,11 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     const p = store.view(pid)
     const now = Date.now()
     const list = preparedBacklog(p, now)
+    const { finished: _, ...shown } = list
     const running = runningVersion(store, p, a.role === 'owner', now)
     res.json({
       now,
-      ...list,
+      ...shown,
       running,
       production: production(reliableContents(p), running, list),
       connections: workConnections(store, pid, now),

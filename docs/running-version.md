@@ -43,9 +43,13 @@ The address says which commit runs. What is in that commit only the executor kno
 
 | What is known                                                           | What the studio shows                                      |
 | ----------------------------------------------------------------------- | ---------------------------------------------------------- |
-| The commits of all tasks about an item are in the running commit        | In the running version                                     |
-| The work is done, but nobody named one of its commits as part of it     | Done, not known to be in it                                |
+| The commits of all finished work on an item are in the running commit   | In the running version                                     |
+| The work is done, but it is not certain that all of it is there         | Unknown if in the running version                          |
 | No reading for five minutes, no `commit`, or nobody said what is inside | It is unknown which work is running, with the missing part |
+
+The studio says that work runs only if nothing leaves a doubt. The last report about an item has to be about finished work on its current text. So the mark goes if the item was worked on for another text in between, if a later task about it was dropped, if a connection that reported the work was compromised, or after a restore. Report the work done once more to end the doubt.
+
+BAAG does not see that work was undone, for example by `git revert`. Only the executor can say so: it [reports the task as working again](work.md#report).
 
 Only full commits are compared, never version numbers, because two builds can share one. The same commit deployed again changes nothing. After a rollback the address names the earlier commit, and the studio follows it without any report. For the same reason BAAG takes no report such as “deployed”: after a rollback by hand it would be wrong, and nobody would notice. A failed deployment changes nothing here either, so look for it where you deploy.
 

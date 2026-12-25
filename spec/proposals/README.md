@@ -4,11 +4,12 @@ A proposal is not approved. It becomes a release only when the owner approves it
 
 ## R9 · What works in production
 
-[`r9.json`](r9.json) follows R8 and adds 10 items. The owner asked for it on 25 December 2026: BAAG has to know what really works in production, but an unreliable link would be worse than none. The owner has not approved this text.
+[`r9.json`](r9.json) follows R8 and adds 11 items. The owner asked for it on 25 December 2026: BAAG has to know what really works in production, but an unreliable link would be worse than none. The owner has not approved this text.
 
 - **Two sources** (PD1). The project names the running commit at its version address (RV1, X10). An executor says once what a build contains (S75, O36).
 - **No report about a deployment** (J16). It would become wrong in silence after a rollback by hand. The address follows the rollback by itself.
 - **Only full commits are compared** (PD1-6), because two builds can have the same version number.
+- **Every doubt means unknown** (PD1-7). A rule that was changed and changed back, a dropped later task or a compromised connection takes the mark away. That work was undone only the executor can say, and the page tells so.
 - **Unknown stays unknown** (PD1-3 to PD1-5). Finished work that nobody named as part of the running commit is not called missing.
 - **A difference holds everywhere** (PC1). The comparison with the product shows the same as the progress if two testers disagree.
 

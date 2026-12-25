@@ -1361,6 +1361,10 @@
     {
      "type": "contains",
      "to": "J16"
+    },
+    {
+     "type": "contains",
+     "to": "PD1-7"
     }
    ],
    "context": "Result and running version",
@@ -6630,7 +6634,7 @@
    "id": "E18",
    "kind": "screen",
    "title": "Running version",
-   "text": "**What you can do**\n\nSee the version the project reports next to the current release, and how much of that release is [confirmed](#item=BE1). See which finished work [is in the running version](#item=PD1) and which is not known to be. Open stored results of earlier versions of BAAG. The owner can set the version address.\n\n**What happens**\n\nA version that cannot be read is shown as unknown. If a commit or its contents are missing, the page says which. No state can be set by hand.",
+   "text": "**What you can do**\n\nSee the version the project reports next to the current release, and how much of that release is [confirmed](#item=BE1). See which finished work [is in the running version](#item=PD1) and which is not known to be. Open stored results of earlier versions of BAAG. The owner can set the version address.\n\n**What happens**\n\nA version that cannot be read is shown as unknown. If a commit or its contents are missing, the page says which. It also says that undone work is left out only by the executor. No state can be set by hand.",
    "links": [
     {
      "type": "visibleTo",
@@ -12165,7 +12169,7 @@
    "id": "PD1",
    "kind": "rule",
    "title": "Which work is in the running version",
-   "text": "Two sources answer this together, and each of them says only what it knows itself. The project says at its [version address](#item=RV1) which commit runs. An executor says which commits of finished work a build contains. The second never changes, so it does not become wrong when a version is rolled back or put into production by hand. A report that something was deployed would, and nobody would notice. So BAAG takes none.\n\nThe two are compared by the full commit only. A version number is shown for people and compared with nothing, because two builds can have the same one. The same commit deployed again changes nothing.\n\nThe table applies to each obligation whose tasks are all reported done. Work is in the running version if the commit of every one of these tasks is the running one or was named as part of it. An executor leaves out a commit whose work was undone later. If the commit of a task is not known in full, it is never found. So BAAG says that work is there, or that nobody said so. It never says that it is not there.\n\nThis is no check and changes no state of an obligation. It starts nothing and blocks nothing. A failed deployment is not reported here: the running version simply stays the same.\n\nThe latest record about a commit counts. The records of a compromised connection, and after a restore those of a connection that the owner has not allowed again, do not. BAAG keeps the last 50 builds of each connection. An older one that runs again is unknown until its contents are sent again.",
+   "text": "Two sources answer this together, and each of them says only what it knows itself. The project says at its [version address](#item=RV1) which commit runs. An executor says which commits of finished work a build contains. The second never changes, so it does not become wrong when a version is rolled back or put into production by hand. A report that something was deployed would, and nobody would notice. So BAAG takes none.\n\nThe two are compared by the full commit only. A version number is shown for people and compared with nothing, because two builds can have the same one. The same commit deployed again changes nothing.\n\nThe table applies to each obligation whose tasks are all reported done. Its work is all in the running version only if this holds for each of these tasks and for whatever any task reported last about the obligation:\n\n- it is finished work on the current text, from a connection that is neither compromised nor waiting to be allowed after a restore;\n- its full commit is the running one or was named as part of it.\n\nSo a rule that was changed, built and changed back is not shown as running, because the last work was about another text. The same goes for a later task that was dropped or moved elsewhere. Every doubt means that it is not known. BAAG says that work is there, or that this is not known. It never says that it is not there.\n\nBAAG cannot see that work was undone later, and the page says so. The executor leaves such a commit out or reports the task as in work again. Then the mark goes in every build.\n\nThis is no check and changes no state of an obligation. It starts nothing and blocks nothing. A failed deployment is not reported here: the running version simply stays the same.\n\nThere is one record about a commit, the latest. The records of a compromised connection, and after a restore those of a connection that the owner has not allowed again, do not. BAAG keeps the last 50 builds of each connection. An older one that runs again is unknown until its contents are sent again.",
    "links": [
     {
      "type": "uses",
@@ -12296,7 +12300,7 @@
         "Not all in it"
        ]
       },
-      "result": "Done, not known to be in it"
+      "result": "Finished, not known to be in it"
      }
     ]
    }
@@ -12314,7 +12318,7 @@
    "id": "O36",
    "kind": "object",
    "title": "Contents of a build",
-   "text": "**Fields.** Full commit of the build, full commits of the finished work in it, connection and time.\n\n**States.** Reported. A new record of the same connection about the same commit replaces the earlier one. The oldest leave.\n\n**Stored with** the project, outside of its releases.",
+   "text": "**Fields.** Full commit of the build, full commits of the finished work in it, connection and time.\n\n**States.** Reported. A new record about the same commit replaces the earlier one, whoever sent it. The oldest leave.\n\n**Stored with** the project, outside of its releases.",
    "links": [],
    "context": "Result and running version",
    "source": ""
@@ -12540,7 +12544,7 @@
      "contents": "Reported",
      "work": "Not all in it"
     },
-    "expected": "Done, not known to be in it"
+    "expected": "Finished, not known to be in it"
    }
   },
   {
@@ -12659,6 +12663,37 @@
     {
      "label": "Commit C is deployed once more",
      "outcome": "Nothing changes.",
+     "source": "PD1"
+    }
+   ]
+  },
+  {
+   "id": "PD1-7",
+   "kind": "example",
+   "title": "A rule was changed and changed back",
+   "text": "Task 1 built the first text of a rule in commit A. Release two changed the text, and task 2 built it in commit B, which contains A. Release three brings the first text back. Nothing was built since, and B runs.",
+   "links": [
+    {
+     "type": "tests",
+     "to": "PD1"
+    }
+   ],
+   "context": "Result and running version",
+   "source": "",
+   "choices": [
+    {
+     "label": "Look at the running version",
+     "outcome": "The work on the rule is finished, but not known to be in the running version, because the last work was about another text.",
+     "source": "PD1"
+    },
+    {
+     "label": "The executor builds the first text again in commit C, and C runs",
+     "outcome": "The rule is shown as in the running version.",
+     "source": "PD1"
+    },
+    {
+     "label": "The executor undoes this work and reports the task as in work again",
+     "outcome": "The mark is gone at once.",
      "source": "PD1"
     }
    ]
@@ -15442,7 +15477,8 @@
     "items": [
      "J16",
      "PD1-6",
-     "PD1-5"
+     "PD1-5",
+     "PD1-7"
     ]
    },
    {

@@ -1291,6 +1291,68 @@ test('all work on an item has to be in the running version, the latest too', () 
   change({ op: 'patch', item: 'refund', fields: { text: 'Another rule' } })
   assert.deepEqual(now(), { live: [], ready: [] })
 })
+test('any doubt about the last work on an item takes the mark away', () => {
+  const live = { live: ['refund'], ready: [] }
+  const doubt = { live: [], ready: ['refund'] }
+  const running = () => {
+    const x = start()
+    x.task('done', { version: a })
+    x.say(tester, contains(c, [a, b]))
+    const now = () => places(x.running({ commit: c }))
+    assert.deepEqual(now(), live)
+    return { ...x, now }
+  }
+  // The text was changed, built and changed back. The build does the text in between.
+  const back = running()
+  const text = releaseGraph(back.p).find((n) => n.id === 'refund')!.text
+  back.change({ op: 'patch', item: 'refund', fields: { text: 'Another rule' } })
+  back.task('done', { number: '2', version: b })
+  assert.deepEqual(back.now(), live)
+  back.change({ op: 'patch', item: 'refund', fields: { text } })
+  assert.equal(back.state(), 'done')
+  assert.deepEqual(back.now(), doubt)
+  back.task('done', { number: '3', version: d })
+  assert.deepEqual(back.now(), doubt)
+  back.say(tester, contains(c, [a, b, d]))
+  assert.deepEqual(back.now(), live)
+  // The work between was not even finished.
+  const half = running()
+  half.change({ op: 'patch', item: 'refund', fields: { text: 'Another rule' } })
+  half.task('working', { number: '2' })
+  half.change({ op: 'patch', item: 'refund', fields: { text } })
+  assert.deepEqual(half.now(), doubt)
+  // Undone work is reported as in work again.
+  const undone = running()
+  undone.task('working')
+  assert.deepEqual(undone.now(), { live: [], ready: [] })
+  // A later task that is not in the build, and then is dropped or names something else.
+  for (const more of [{ state: 'dropped' }, { state: 'done', items: ['step'], version: d }]) {
+    const other = running()
+    other.task('done', { number: '2', version: d })
+    assert.deepEqual(other.now(), doubt)
+    other.task(more.state, { number: '2', ...more })
+    const found = other.now()
+    assert.ok(typeof found === 'object' && !found.live.length, more.state)
+    assert.ok(found.ready.includes('refund'), more.state)
+  }
+  // A stolen key says that the work was done in a commit that runs.
+  const stolen = running()
+  stolen.task('done', { version: d })
+  stolen.task('done', { version: a })
+  assert.deepEqual(stolen.now(), live)
+  distrust(stolen.p, 'Roam', Date.now() + 1000)
+  assert.deepEqual(stolen.now(), doubt)
+})
+test('a corrected record about a build never comes back', () => {
+  const { p, say, task, running } = start()
+  task('done', { version: a })
+  say(roam, contains(c, [a]))
+  say(tester, contains(c, []))
+  assert.deepEqual(places(running({ commit: c })), { live: [], ready: ['refund'] })
+  for (let i = 0; i < keptContents; i++) say(tester, contains(i.toString(16).padStart(40, '0'), []))
+  assert.equal(places(running({ commit: c })), 'contents')
+  assert.equal(p.contents!.length, keptContents)
+})
 test('the same contents again change nothing, and a build that left is unknown', () => {
   const { p, say, task, running } = start()
   task('done', { version: a })

@@ -1415,7 +1415,12 @@ export default {
   'Your project publishes its releases in its own way and can report here which version runs. The answer is a small JSON object with a version, a release number, the full commit or all of them.':
     'Проект публикует релизы по-своему и может сообщать здесь, какая версия работает. Ответ — небольшой объект JSON с версией, номером релиза, полным хешем коммита или всем сразу.',
   'In the running version': 'В работающей версии',
-  'Done, not known to be in it': 'Готово, но неизвестно, вошло ли в неё',
+  'Unknown if in the running version': 'Неизвестно, есть ли в версии',
+  'Parts of the release whose finished work is in this version':
+    'Части релиза, готовая работа по которым есть в этой версии',
+  'Finished, but not known to be in it': 'Готовы, но неизвестно, вошли ли в неё',
+  'BAAG does not see that work was undone later. The executor has to leave it out.':
+    'BAAG не видит, что работу потом отменили. Её должен исключить исполнитель.',
   'What this commit contains was reported by': 'Состав этого коммита сообщает',
   'It is unknown which work is running, because the running version is unknown.':
     'Неизвестно, какая работа уже действует: работающая версия неизвестна.',

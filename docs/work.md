@@ -143,7 +143,7 @@ The MCP tool `report` takes an `intent`, a new one for each report, and one of f
 }
 ```
 
-With Git, take each `version` that you reported done and keep it if `git merge-base --is-ancestor <version> <commit>` succeeds. Report tasks done with the full commit on the main branch, not with one that a squash merge replaces. Sending the same contents again changes nothing. BAAG keeps the last 50 builds of a connection, each with up to 2,000 commits.
+With Git, take each `version` that you reported done and keep it if `git merge-base --is-ancestor <version> <commit>` succeeds. **This command also succeeds for a commit that was reverted later.** BAAG cannot see that either. So when you revert the work of a task, report the task as `working` again. The studio then stops saying that this work runs, at once and in every build, until you report it done with a new commit. Report tasks done with the full commit on the main branch, not with one that a squash merge replaces. Sending the same contents again changes nothing. BAAG keeps the last 50 builds of a connection, each with up to 2,000 commits.
 
 If the operator has set `BAAG_BLOCKED_OUTPUT`, a report that contains this text is refused and not stored. BAAG recognizes no other secrets, so keep keys and passwords out of reports.
 

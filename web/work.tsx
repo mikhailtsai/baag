@@ -12,7 +12,7 @@ import { Running } from './running.tsx'
 import { Empty, Rows, Tag } from './ui.tsx'
 import './work.css'
 
-type State = Backlog & {
+type State = Omit<Backlog, 'finished'> & {
   now: number
   running: ReturnType<typeof runningVersion>
   production: Production
@@ -155,13 +155,14 @@ function Compromised({ close }: { close: () => void }) {
 }
 function Part({
   item,
-  live,
+  runs,
   tasks,
   read,
   revoke,
 }: {
   item: Obligation
-  live: boolean
+  // Whether its finished work is in the running version. Empty if nobody can say.
+  runs?: boolean
   tasks: TaskView[]
   read: (id: string) => void
   revoke?: (connection: string) => void
@@ -171,7 +172,8 @@ function Part({
       <summary>
         <Tag kind={item.kind} iconOnly />
         <span>{item.title}</span>
-        {live && <span className="pill ready">{msg('In the running version')}</span>}
+        {runs && <span className="pill ready">{msg('In the running version')}</span>}
+        {runs === false && <span className="pill">{msg('Unknown if in the running version')}</span>}
         <small>{item.tasks.map((t) => t.number).join(', ')}</small>
       </summary>
       <div className="stack">
@@ -246,7 +248,14 @@ export default function Work({
       <p>{msg('Please wait…')}</p>
     )
   const { totals, obligations, tasks, release, production } = state
-  const live = new Set(production.state === 'known' ? production.live : [])
+  const runs = new Map(
+    production.state === 'known'
+      ? [
+          ...production.live.map((id) => [id, true] as const),
+          ...production.ready.map((id) => [id, false] as const),
+        ]
+      : [],
+  )
   const open = state.questions.filter((q) => !q.answer)
   const attention = tasks.filter(
     (t) =>
@@ -402,7 +411,7 @@ export default function Work({
                       <Part
                         key={o.id}
                         item={o}
-                        live={live.has(o.id)}
+                        runs={runs.get(o.id)}
                         tasks={tasks.filter((t) => o.tasks.some((x) => x.number === t.number))}
                         read={read}
                         revoke={owner ? (compromised) => void change({ compromised }) : undefined}

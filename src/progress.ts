@@ -251,6 +251,22 @@ export function preparedBacklog(p: Readonly<Project>, now: number): Backlog {
   prepared.set(p, { minute, list })
   return list
 }
+// The versions that finished the work on an item. Every task that covers it has to be done,
+// and so has whatever was reported about it last, by any task: about this text, by a
+// connection that is trusted. Work on another text, a dropped task or a stolen key in
+// between leaves a doubt, and then there is no answer.
+function lastReports(p: Project) {
+  const latest = new Map<string, { by: string; report: Report }[]>()
+  for (const { by, reports } of p.tasks ?? [])
+    for (const report of reports)
+      for (const id of report.items) {
+        const known = latest.get(id)
+        const time = known?.[0].report.time ?? -1
+        if (report.time > time) latest.set(id, [{ by, report }])
+        else if (report.time === time) known!.push({ by, report })
+      }
+  return latest
+}
 export function backlog(p: Project, now: number) {
   const release = p.releases.length
   const graph = releaseGraph(p)
@@ -305,6 +321,8 @@ export function backlog(p: Project, now: number) {
     })
   }
   const list: Obligation[] = []
+  const newest = lastReports(p)
+  const finished = new Map<string, string[] | undefined>()
   const earlier = (o: Said) => {
     const latest = made.get(o.item)?.last
     return !!latest && (latest.version !== o.version || latest.release !== o.release)
@@ -328,6 +346,14 @@ export function backlog(p: Project, now: number) {
       (o) => since(n.id, o.time) && sameMeaning(wording(o), n),
     )
     const mine = covering.get(n.id) ?? []
+    if (mine.length && mine.every((t) => last(t).state === 'done')) {
+      const work = [...mine.map((t) => ({ by: t.by, report: last(t) })), ...newest.get(n.id)!]
+      const certain = work.every(
+        ({ by, report: r }) =>
+          r.state === 'done' && unchanged(r.release, n) && reliable(p, { by, time: r.time }),
+      )
+      finished.set(n.id, certain ? work.map(({ report }) => report.version!) : undefined)
+    }
     const weighed = weigh(p, statements, made.get(n.id), by.get(n.id))
     list.push({
       id: n.id,
@@ -369,6 +395,7 @@ export function backlog(p: Project, now: number) {
     confirmed: list.length > 0 && totals.confirmed === list.length,
     planned: graph.filter((n) => obligations.includes(n.kind) && n.later).length,
     obligations: list,
+    finished,
     tasks,
     questions: questionsFromWork(p),
   }
