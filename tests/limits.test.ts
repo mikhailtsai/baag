@@ -590,3 +590,106 @@ test('no body and no answer of a key stays in memory', { timeout: 180000 }, asyn
     assert.ok(more < 5, `${name}: ${more} MiB`)
   }
 })
+
+test(
+  'a request without a body is not unpacked, and whoever left keeps no place',
+  { timeout: 60000 },
+  async (t) => {
+    const { origin, held, send } = await standing(t, { one: {} })
+    const body = gzipSync(JSON.stringify({ a: ' '.repeat(2900000) }))
+    const about =
+      `GET /api/events HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer one\r\n` +
+      `Content-Type: application/json\r\nContent-Encoding: gzip\r\nContent-Length: ${body.length}\r\n\r\n`
+    for (let i = 0; i < 60; i++) {
+      const s = connect(Number(new URL(origin).port), '127.0.0.1')
+      s.on('error', () => {})
+      await once(s, 'connect')
+      s.write(about.replace('localhost', new URL(origin).host))
+      s.write(body)
+      await new Promise((done) => setTimeout(done, i % 5))
+      s.resetAndDestroy()
+    }
+    assert.equal(await send('one'), 200)
+    await until(() => !held.size)
+  },
+)
+
+test('an agent hears that a change is saved, also if the answer would be too large', async (t) => {
+  const { store, p, origin } = await standing(t, { write: { scope: 'write' } })
+  const n = 130000
+  const name = (i: number) => (i + 50000).toString(36)
+  const item = (id: string, links: object[] = []) => ({
+    id,
+    kind: 'term',
+    title: 't',
+    text: 't',
+    context: '',
+    source: '',
+    links,
+  })
+  apply(p, action.parse({ op: 'branch', name: 'Next', base: 1 }), owner)
+  const branch = p.branches.at(-1)!
+  const items = times(n, (i) => item(name(i)))
+  items.push(
+    item(
+      'hub',
+      times(n, (i) => ({ type: 'ref', to: name(i) })),
+    ),
+  )
+  apply(p, action.parse({ op: 'save', branch: ref(branch), items, note: 'n' }), owner)
+  store.save(p)
+  const ask = async (tool: string, args: object) => {
+    const r = await fetch(origin + '/mcp', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer write',
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+      },
+      body: call(tool, args),
+    })
+    const { result } = await r.json()
+    return { failed: !!result.isError, text: result.content[0].text as string }
+  }
+  const change = {
+    op: 'save',
+    branch: { id: branch.id, rev: 2 },
+    items: [],
+    remove: times(n, name),
+    note: 'n',
+  }
+  const tried = await ask('try_change', { change })
+  assert.ok(tried.failed)
+  assert.match(tried.text, /too large/)
+  for (let i = 0; i < 2; i++) {
+    const { failed, text } = await ask('prepare', { intent: 'gone', change })
+    assert.ok(!failed, text.slice(0, 300))
+    const { saved, head } = JSON.parse(text)
+    assert.deepEqual([saved, head], [true, { id: branch.id, rev: 3 }])
+  }
+  const { versions } = store.read(p.id).branches.at(-1)!
+  assert.equal(versions.length, 3)
+  assert.ok(versions[2].graph.length < 100)
+})
+
+test('a message about thousands of mistakes stays short', async (t) => {
+  const { origin } = await standing(t, { work: { scope: 'work' } })
+  const tasks = Array(200).fill({
+    number: '1',
+    title: 't',
+    state: 'working',
+    items: Array(500).fill('?'),
+  })
+  const r = await fetch(origin + '/mcp', {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer work',
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream',
+    },
+    body: call('report', { intent: 'a', report: { op: 'tasks', release: 1, tasks } }),
+  })
+  const { id, result } = await r.json()
+  assert.deepEqual([id, result.isError], [1, true])
+  assert.match(result.content[0].text, /too many mistakes/)
+})

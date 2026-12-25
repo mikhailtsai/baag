@@ -117,9 +117,12 @@ export function createApp(store: Store, origin: string, localPassword = false, l
   app.post('/api/transfer', (req, res) => {
     res.json(importHistory(store, requireUser(req).id, req.body))
   })
-  // Agents send theirs to /mcp, where the key is checked before anything is read.
+  // Agents send theirs to /mcp, where the key is checked before anything is read. A GET
+  // has nothing to say there, so nothing of it is read or unpacked.
   const small = express.json({ limit: maxRequestBytes })
-  app.use((req, res, next) => (req.path === '/mcp' ? next() : small(req, res, next)))
+  app.use((req, res, next) =>
+    req.path === '/mcp' || req.method === 'GET' ? next() : small(req, res, next),
+  )
   const deviceCookie = cookie + '_device'
   function cookieValue(req: Request, name: string) {
     return req
