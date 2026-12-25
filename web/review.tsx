@@ -25,7 +25,14 @@ import {
 import { type Graph, diff, impact, uid, equal } from '../src/graph.ts'
 import { relations } from './terms.ts'
 import { InspectionNotice } from './inspection.tsx'
-import { type Candidate, type Project, type Release, releaseGraph, blocked } from '../src/workflow.ts'
+import {
+  type Candidate,
+  type Project,
+  type Release,
+  releaseGraph,
+  blocked,
+  laterWork,
+} from '../src/workflow.ts'
 import { api, when, words, type Me } from './api.ts'
 import { Dialog, Message, Rows, Tag } from './ui.tsx'
 import { acceptance } from '../src/acceptance.ts'
@@ -246,6 +253,31 @@ function ReturnComparison({ p, c }: { p: Project; c: Candidate }) {
   )
 }
 
+// The draft can go on while the owner reads. The candidate stays as it is.
+function LaterWork({ p, c }: { p: Project; c: Candidate }) {
+  const later = useMemo(() => laterWork(p, c), [p, c])
+  if (!later.length) return null
+  const ids = new Set(later.flatMap((b) => b.changed))
+  const changed = c.graph.filter((n) => ids.has(n.id))
+  return (
+    <div className="notice">
+      <History />
+      <div>
+        <strong>{msg('Work on the draft goes on.')}</strong>{' '}
+        {msg('Later edits are not in this candidate. They stay in the draft and go into the next one.')}
+        {changed.length > 0 && (
+          <details>
+            <summary>
+              {msg('Changed in the draft since')} · {changed.length}
+            </summary>
+            <Rows items={changed}>{(n) => <div key={n.id}>{n.title}</div>}</Rows>
+          </details>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export function ReleaseDialog({
   c,
   p,
@@ -332,6 +364,7 @@ export function ReleaseDialog({
           </p>
         )}
         {!uncertain && <Readiness graph={c.graph} />}
+        {!uncertain && <LaterWork {...{ p, c }} />}
         <div className="callout stack">
           {c.base ? 'R' + c.base + ' → R' + (c.base + 1) : msg('First release R1')} {msg('· Review #')}
           {c.review}
@@ -495,6 +528,14 @@ export function Report({
   const unchecked = coverage.examples - coverage.formal
   const target = 'R' + (c.published ?? c.base + 1)
   const active = !preview && !c.published && !c.stale && !c.rejection
+  // A released branch went on if one of its later versions has the new base.
+  const goesOn =
+    !preview &&
+    (c.published
+      ? c.refs.some((r) =>
+          p.branches.find((b) => b.id === r.id)?.versions.some((v) => v.base >= c.published!),
+        )
+      : c.refs.some((r) => p.branches.find((b) => b.id === r.id)!.versions.length > r.rev))
   const size = words(c.graph.length, msg('item'), msg('items'), msg('items|many'))
   const changed = words(changes.length, msg('edit'), msg('edits'), msg('edits|many'))
   const release = c.published ? p.releases[c.published - 1] : undefined
@@ -598,6 +639,7 @@ export function Report({
           {msg('Returned with feedback ·')} {c.rejection}
         </p>
       )}
+      {active && <LaterWork {...{ p, c }} />}
       {c.stale && (
         <p className="notice warning">
           {msg('This candidate is out of date. Build a new one from the latest branch versions.')}
@@ -652,7 +694,9 @@ export function Report({
             <div>
               <GitBranch />
               <p>
-                {records.length === 1 ? (
+                {goesOn ? (
+                  msg('The draft stays open with the edits made after this candidate was built.')
+                ) : records.length === 1 ? (
                   <>
                     {msg('Branch «')}
                     {records[0].b.name}» {release ? msg('closed') : msg('will close')}.
@@ -663,7 +707,7 @@ export function Report({
                     .
                   </>
                 )}{' '}
-                {msg('Further edits will go into a new branch.')}{' '}
+                {!goesOn && msg('Further edits will go into a new branch.')}{' '}
               </p>
             </div>
             <div>

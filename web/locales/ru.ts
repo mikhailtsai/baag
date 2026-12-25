@@ -1201,6 +1201,12 @@ export default {
     'Это пример из открытого репозитория. В рабочую базу ничего не записано.',
   'Connect an agent to your project': 'Подключить агента к своему проекту',
   'Returned with feedback ·': 'Возвращено с замечанием ·',
+  'The draft stays open with the edits made after this candidate was built.':
+    'Черновик останется открытым с правками, сделанными после сборки этого кандидата.',
+  'Work on the draft goes on.': 'Работа над черновиком продолжается.',
+  'Later edits are not in this candidate. They stay in the draft and go into the next one.':
+    'Новых правок в этом кандидате нет. Они остаются в черновике и войдут в следующий.',
+  'Changed in the draft since': 'С тех пор изменено в черновике',
   'This candidate is out of date. Build a new one from the latest branch versions.':
     'Кандидат устарел. Соберите актуальные версии веток заново.',
   'Release outcome': 'Результат выпуска',

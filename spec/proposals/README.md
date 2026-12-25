@@ -2,6 +2,13 @@
 
 A proposal is not approved. It becomes a release only when the owner builds a candidate from it and approves it in BAAG.
 
+## R9 · Work goes on while the owner reads
+
+**Proposed.** [`r9.json`](r9.json) follows R8, keeps its 536 items and adds 5.
+
+- **An edit leaves the candidate ready** (GO1). The owner approves exactly what was built. The report names what changed in the draft since, and the draft goes on after the release with its later edits.
+- **Two approved items change.** In R7 any edit of an included branch made the candidate out of date (AC13), and so did every question to the owner (TR1). Now a question does so only if the candidate contains the same item. A newer candidate or archiving the branch still replaces it.
+
 ## R8 · Predictable changes and a comparison with the product
 
 **Proposed.** [`r8.json`](r8.json) keeps all 513 items of R7, adds 23 and describes what the next version of BAAG does.

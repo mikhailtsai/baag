@@ -130,7 +130,9 @@ test('a copy of BAAG survives 100 edits and a candidate without changing its sou
       remove: [],
       note: 'Restore',
     })
-    assert.ok(store.read(p.id).candidates[0].stale)
+    // The edit goes on in the draft. The candidate stays as it was built.
+    assert.equal(store.read(p.id).candidates[0].stale, false)
+    assert.deepEqual(store.read(p.id).candidates[0].graph, copy.candidates[0].graph)
     assert.deepEqual(graphSchema.parse(JSON.parse(JSON.stringify(graph))), graph)
   } finally {
     store.db.close()

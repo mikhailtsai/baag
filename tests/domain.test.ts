@@ -75,9 +75,11 @@ test('open question, stale edit, expired RC, personal answer and manual approval
   assert.throws(() => publish(p, c, { ...a, role: 'editor' }, uid(), Date.now()))
   const item = { ...head(b).graph.find((n) => n.id === 'refund')!, text: 'Поменялось' }
   apply(p, { op: 'save', branch: ref(b), note: 'Изменение', items: [item], remove: [] }, a)
-  assert.ok(c.stale)
+  // The candidate keeps the answer it was built with. The draft asks again.
   assert.ok(!head(b).questions[0].answer)
-  assert.throws(() => publish(p, c, a, uid(), Date.now()))
+  publish(p, c, a, uid(), Date.now())
+  assert.equal(b.state, 'open')
+  assert.ok(!head(b).questions[0].answer)
 })
 test('restore through a third release keeps both earlier snapshots', () => {
   const p = initialize('Test', studio(), a)

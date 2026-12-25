@@ -156,7 +156,7 @@ test('owner-only consent is pinned to the route, actual packet, revision and rou
     owner,
   )
   assert.equal(head(b).rounds, undefined)
-  assert.equal(c.stale, true)
+  assert.equal(c.stale, false)
 })
 
 test('strict mode needs evidence or a personal review, cannot override formal errors or publish', async (t) => {

@@ -24,10 +24,11 @@ const latest = approved('spec/approved')
 if (!latest) throw Error('No approved release')
 inspect(latest.release, 'approved', latest.graph)
 
-const file = 'spec/proposals/r' + (latest.release + 1) + '.json'
-if (existsSync(file)) {
+// Proposals can follow each other before the owner approves the first.
+for (let n = latest.release + 1; existsSync(`spec/proposals/r${n}.json`); n++) {
+  const file = `spec/proposals/r${n}.json`
   const next = JSON.parse(readFileSync(file, 'utf8'))
   const graph = graphSchema.parse(next.items)
   checkSources(presentationSchema.parse(next.presentation), graph)
-  inspect(latest.release + 1, 'proposed', graph)
+  inspect(n, 'proposed', graph)
 }

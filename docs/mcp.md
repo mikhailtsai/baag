@@ -108,6 +108,12 @@ To see the answer before saving, send the same `change` to `try_change`, without
 }
 ```
 
+## Edit while the owner reads
+
+A candidate never changes, and your later edits do not make it out of date. The answer to an edit lists in `waiting` the candidates that do not contain it. After the release your branch stays open on the new base with these edits, so read its latest revision before the next one. If the owner must not approve without your edit, build a new candidate. It replaces the earlier one.
+
+A question about an item that the candidate contains unchanged does make it out of date.
+
 ## Compare with the product
 
 BAAG does not read your code. An agent that does can record what it found. It needs no branch and changes no candidate.
