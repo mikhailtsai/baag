@@ -10,7 +10,6 @@ import { evaluateModel, routes, policy } from './integrations.ts'
 import { inspectionPlan, inspectionStatus } from './inspection.ts'
 import { summary, reviewBase, returnComparison } from './review.ts'
 import {
-  head,
   preparation,
   ref,
   outcome,
@@ -553,7 +552,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
       const waits = waiting(graph)
       const present = new Set(graph.map((n) => n.id))
       const asked = c ? questionsIn(p, c) : questionsOf(p, refs, graph)
-      const answers = answersOf(p, refs, asked)
+      const answers = answersOf(p, refs, c)
       const questions = asked.map((q) => {
         // Branches can have answered the same question in different ways.
         const given = answers.get(q.id) ?? []
@@ -569,8 +568,12 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
           // The branch whose answer counts, or one that has the question.
           branch: (
             revisions.find(({ v }) => v.questions.includes(q)) ??
-            refs.find((r) => head(find(p.branches, r.id)).questions.includes(q)) ??
-            revisions.find(({ v }) => v.questions.some((k) => k.id === q.id))
+            revisions.find((r) => given.some((k) => k.q.answer === q.answer && k.branch === r.id)) ??
+            revisions.find(({ v }) => v.questions.some((k) => k.id === q.id)) ??
+            // It came while the owner was reading.
+            refs.find((r) =>
+              find(p.branches, r.id).versions.some((v) => v.questions.some((k) => k.id === q.id)),
+            )
           )?.id,
           ...(waits(q) && (present.has(q.item) ? { planned: true } : { removed: true })),
         }

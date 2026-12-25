@@ -552,7 +552,7 @@ export function Report({
     const old = new Set(carried(p, c.base).flatMap((q) => (items.has(q.item) ? [] : [q.id])))
     return questionsIn(p, c).filter((q) => present.has(q.item) || !old.has(q.id))
   }, [p, c])
-  const given = useMemo(() => answersOf(p, c.refs, questions), [p, c, questions])
+  const given = useMemo(() => answersOf(p, c.refs, c), [p, c])
   const waits = useMemo(() => waiting(c.graph), [c.graph])
   const warnings = c.advice?.filter((v) => v.label !== 'entailment') ?? []
   const { coverage, changes, immediate, affected } = report

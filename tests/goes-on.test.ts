@@ -539,18 +539,57 @@ test('a question and its answer about an old wording while the owner reads are n
   send({ op: 'patch', branch: ref(next), item: 'refund', clear: ['later'], fields: {}, note: 'Now' })
   assert.equal(build([next]).issues[0].message, 'Question for owner · Which one?')
 })
-test('an answer that came while the owner was reading is in the report', () => {
-  const { p, edit, build, release, branch, answer } = waiting()
-  const a = branch('A')
-  edit('goal', { title: 'New goal' }, a)
-  const c = build([a])
-  answer(a)
-  const shown = () => questionsIn(p, c).map((q) => q.answer)
-  assert.deepEqual(shown(), ['Yes'])
-  release()
-  assert.deepEqual(shown(), ['Yes'])
+test('an answer that came while the owner was reading stays in the report, the release and its file', () => {
+  for (const early of [true, false]) {
+    const { p, a, send, edit, build, release, open } = pair()
+    edit('refund', { later: true }, a)
+    const ask = () => send({ op: 'question', branch: ref(a), item: 'refund', body: 'Who pays?' })
+    if (early) ask()
+    const c = build([a])
+    if (!early) ask()
+    send({ op: 'answer', branch: ref(a), question: open(a)[0].id, answer: 'The studio' })
+    // A later edit asks again in the draft, and the answer holds for the candidate.
+    edit('refund', { title: 'Other' }, a)
+    const report = () => questionsIn(p, c).map((q) => [q.body, q.answer])
+    assert.deepEqual(report(), [['Who pays?', 'The studio']])
+    release()
+    assert.deepEqual(report(), [['Who pays?', 'The studio']])
+    assert.equal(open(a).length, 1)
+    const file = historyBundle(p).contents.releases.at(-1)!
+    assert.deepEqual(
+      file.questions!.map((q) => [q.body, q.answer]),
+      [['Who pays?', 'The studio']],
+    )
+    assert.equal(transfer(p).releases.at(-1)!.questions![0].answer, 'The studio')
+  }
 })
-
+test('a draft that goes on shows an older question about a wording that is back', () => {
+  const { p, send, edit, build, release, branch, answer } = waiting()
+  const old = releaseGraph(p).find((n) => n.id === 'refund')!.title
+  const a = branch('A')
+  edit('refund', { title: 'New wording' }, a)
+  answer(a)
+  build([a])
+  release()
+  const b = branch('B')
+  assert.equal(head(b).questions.length, 0)
+  edit('goal', { title: 'New goal' }, b)
+  const c = branch('C')
+  edit('refund', { title: old }, c)
+  build([b, c])
+  edit('client', { title: 'Later' }, b)
+  release()
+  assert.equal(b.state, 'open')
+  assert.deepEqual(
+    head(b).questions.map((q) => [q.body, q.answer]),
+    [['Later?', undefined]],
+  )
+  // Built again with edits of two drafts, it says how to answer.
+  const [d, e] = [branch('D'), branch('E')]
+  send({ op: 'patch', branch: ref(d), item: 'refund', clear: ['later'], fields: {}, note: 'Now' })
+  edit('refund', { text: 'Other text' }, e)
+  assert.match(build([d, e]).issues[0].message, /^No draft has this item as it is here/)
+})
 test('a waiting question moves with the history of a project', () => {
   const { p } = waiting()
   const history = historyBundle(p)
@@ -784,7 +823,7 @@ test('random planned items, edits, answers, releases and transfers: no open ques
   const seen = {
     ...{ released: 0, blocked: 0, settled: 0, late: 0, copied: 0, updated: 0 },
     ...{ removed: 0, restored: 0, again: 0, joined: 0, reopened: 0 },
-    ...{ during: 0, drafts: 0 },
+    ...{ during: 0, drafts: 0, saved: 0 },
   }
   for (let seed = 1; seed <= 300; seed++) {
     const pick = random(seed * 104729)
@@ -800,7 +839,7 @@ test('random planned items, edits, answers, releases and transfers: no open ques
     publish(p, p.candidates[0], owner, uid(), Date.now())
     // Answers with the branch and the item as the owner saw it, then what the
     // releases left open and what they answered.
-    let answers: { id: string; branch: string; item: string }[] = []
+    let answers: { id: string; branch: string; item: string; rev: number; answer: string }[] = []
     let open: { id: string; item: string; body: string }[] = []
     let left: { id: string; item: string; body: string; wording: string }[] = []
     let closed: { id: string; wording: string }[] = []
@@ -868,8 +907,9 @@ test('random planned items, edits, answers, releases and transfers: no open ques
         for (const q of head(b).questions.filter((q) => !q.answer && pick(3))) {
           const now = item(head(b).graph, q.item)
           if (!now) continue
-          send({ op: 'answer', branch: ref(b), question: q.id, answer: 'Yes' })
-          answers.push({ id: q.id, branch: b.name, item: full(now) })
+          const answer = 'Yes ' + answers.length
+          send({ op: 'answer', branch: ref(b), question: q.id, answer })
+          answers.push({ id: q.id, branch: b.name, item: full(now), rev: b.versions.length, answer })
         }
       }
       if (active().length < 3) {
@@ -1006,6 +1046,11 @@ test('random planned items, edits, answers, releases and transfers: no open ques
         })
         const known = [...asked, ...during.flatMap((k) => (k.own ? [] : [k.q]))]
         const expected = due(c.graph, names, known)
+        const report = () => [
+          questionsIn(p, c).map((q) => [q.id, q.body, q.answer]),
+          [...answersOf(p, c.refs, c)].map(([id, list]) => [id, list.map((k) => k.q.answer)]),
+        ]
+        const shown = report()
         try {
           publish(p, c, owner, uid(), Date.now())
         } catch {
@@ -1013,6 +1058,24 @@ test('random planned items, edits, answers, releases and transfers: no open ques
         }
         seen.released++
         const kept = p.releases.at(-1)!.questions ?? []
+        // The approval takes nothing out of the report.
+        assert.deepEqual(report(), shown, at)
+        for (const k of answers) {
+          const i = names.indexOf(k.branch)
+          const now = item(c.graph, known.find((q) => q.id === k.id)?.item ?? '')
+          if (i < 0 || k.rev <= c.refs[i].rev || !now?.later) continue
+          const given = answersOf(p, c.refs, c).get(k.id)
+          assert.ok(
+            given?.some((x) => x.q.answer === k.answer),
+            at + ': an answer went away',
+          )
+          if (k.item !== full(now)) continue
+          // The release and so its file have an answer about this wording.
+          const saved = kept.find((q) => q.id === k.id)
+          const early = asked.some((q) => q.id === k.id && q.answer)
+          assert.ok(saved?.answer || early, at + ': the release lost an answer')
+          seen.saved++
+        }
         const before = open
         open = kept.filter((q) => !q.answer)
         for (const q of expected) {
@@ -1132,7 +1195,7 @@ test('an answer does not outlive a change of its item by another branch', () => 
     answer()
     edit('goal', { title: 'From A' }, a)
     edit('client', { title: 'From B' }, b)
-    assert.match(build([a, b]).issues[0].message, /about another wording.* · Sure\?$/)
+    assert.match(build([a, b]).issues[0].message, /^No draft has this item as it is here.* · Sure\?$/)
     if (how === 'one draft') {
       edit('goal', { title: 'From A' }, b)
       answer()
