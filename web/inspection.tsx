@@ -250,7 +250,16 @@ export function Inspection({
       open: !s.checked,
     },
   ].filter((g) => g.rows.length)
-  const probe = ({ index, kind, item, other, verdict, reason, oversized }: Status['results'][number]) => {
+  const probe = ({
+    index,
+    kind,
+    item,
+    other,
+    verdict,
+    reason,
+    oversized,
+    noTables,
+  }: Status['results'][number]) => {
     const check = plan.checks[index]
     return (
       <Probe
@@ -288,7 +297,7 @@ export function Inspection({
                 <p>{check.b || '—'}</p>
               </>
             )}
-            {check.noTables && (
+            {noTables && (
               <small>
                 {msg(
                   'The tables of the rules were too long to go along. The outcome may be in them, so read them yourself.',
@@ -350,7 +359,7 @@ export function Inspection({
           )}
         </p>
       )}
-      {strict && active && !c?.signoff && s.undecided + (external ? 0 : s.canClarify) > 0 && (
+      {strict && active && !c?.signoff && (external ? s.undecided : s.unresolved) > 0 && (
         <small>
           {msg('Strict review: what the model could not decide or read waits for the owner.')}
         </small>
