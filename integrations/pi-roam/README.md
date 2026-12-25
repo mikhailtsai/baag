@@ -11,13 +11,13 @@ Baag ── events ──▶ link ── message ──▶ Team lead (a Pi Roam 
   └──────────────────────────────── Tester (another program, another connection)
 ```
 
-| Role      | Who it is                                                                                               | What it does                                                                              |
-| --------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Team lead | A session in Pi Roam with the model you choose there                                                    | Splits a release, starts tasks, reviews and merges, reports, asks about the specification |
-| Developer | Any command. The example uses [Claude Code](https://code.claude.com/docs/en/headless) with your sign-in | Does one task in a checkout and branch of its own                                         |
-| Tester    | Any other command. The example uses [Codex](https://developers.openai.com/codex/noninteractive)         | Checks every task that was reported done, in a checkout of exactly that commit            |
+| Role      | Who it is                                                                                               | What it does                                                                                                           |
+| --------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Team lead | A session in Pi Roam with the model you choose there                                                    | Splits a release, starts tasks, reviews and merges, reports, asks about the specification                              |
+| Developer | Any command. The example uses [Claude Code](https://code.claude.com/docs/en/headless) with your sign-in | Does one task in a checkout and branch of its own                                                                      |
+| Tester    | Any other command. The example uses [Codex](https://developers.openai.com/codex/noninteractive)         | Checks every task that was reported done, in a checkout of exactly that commit and against the release it was done for |
 
-An executor gets the task on its standard input and answers on its standard output. It keeps its own system prompt and reads the rules of your repository. It gets the approved text of the items, the notes of the team lead and [a short role](roles). It gets no key of Baag.
+An executor gets the task on its standard input and answers on its standard output. It keeps its own system prompt and reads the rules of your repository. It gets the approved text of the items, the notes of the team lead and [a short role](roles). The link gives it no key of Baag, neither in the task nor in its environment.
 
 ## Set up
 
@@ -47,11 +47,19 @@ A token lasts 30 days. Create a new one with the same name and replace it in the
 
 Permissions are part of the command. Claude Code with `--permission-mode acceptEdits` may edit files and nothing else. To let it run your tests, add for example `--allowedTools "Bash(npm test:*)"`. The checkout is no sandbox: a program that may run commands can reach what your account can reach.
 
+## What keeps the check independent
+
+Baag tells the developer and the tester apart by their two tokens. The link refuses to start if both are the same. But every program here runs as you, so an executor that may read your files can also open `link.json` and speak as the tester. The rules of a task forbid nothing to a program that ignores them.
+
+For a real separation let the executors run as another user of the system, or in a sandbox that hides `~/.config/baag` and `~/.local/state/baag/<project>/runs`. Put the wrapper into `command`, for example `["sudo", "-u", "builder", "claude", "-p"]`. Without it treat a confirmation as a second opinion, not as protection against a dishonest developer.
+
 ## Sleep, restart and power cuts
 
 - The link asks Baag for events after the last number it has handled. After sleep it catches up.
 - Each task and each check has a folder with a fixed name. While its executor works, a second start is refused. An executor goes on when Pi Roam restarts.
-- If the computer goes off during a task, the team lead learns that the task was interrupted. It looks at the branch and decides. An interrupted check starts again by itself.
+- The system itself drops the lock of a task when its process ends, so no mark is left behind by a power cut.
+- `clean` first commits what an interrupted executor left, so its branch keeps everything.
+- If the computer goes off during a task, the team lead learns that the task was interrupted. It looks at the branch and decides. An interrupted check starts again by itself in a fresh checkout.
 - A message to the team lead that Pi Roam did not confirm is sent again with the same number, and Pi Roam takes it once.
 
 ## Without Pi Roam

@@ -48,12 +48,12 @@ export function productStates(p: Project, graph: Graph): Map<string, ProductStat
   const items = new Map(graph.map((n) => [n.id, n]))
   const original = observedItems(p)
   for (const o of p.observations) {
+    if (o.by && o.time <= (p.distrusted?.[o.by] ?? 0)) continue
     // It was taken out. If it returns, it has to be compared again.
     if (o.result === 'gone') {
       states.delete(o.item)
       continue
     }
-    if (o.by && o.time <= (p.distrusted?.[o.by] ?? 0)) continue
     const current = items.get(o.item)
     // Nobody has to compare what is not in the product yet. The statement stays
     // and counts again when the item is no longer planned.

@@ -3,6 +3,7 @@
 // It has no dependencies and knows nothing about Pi Roam: server.ts connects
 // the two, and bin.ts is the command that an agent uses, see roles/lead.md.
 import { execFileSync, spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import {
   closeSync,
   existsSync,
@@ -17,6 +18,7 @@ import {
 } from 'node:fs'
 import { homedir, uptime } from 'node:os'
 import { dirname, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 
 export type Executor = {
   // Gets the task on its standard input and answers on its standard output.
@@ -41,7 +43,17 @@ export type Settings = {
   lead?: { model?: { provider: string; model: string; thinking: string } }
 }
 type Role = 'developer' | 'tester'
-type Task = { title: string; items: string[]; notes?: string; executor?: string; version?: string }
+type Task = {
+  title: string
+  items: string[]
+  notes?: string
+  executor?: string
+  version?: string
+  // The release that a tester checks. An author always works on the current one.
+  release?: number
+}
+// The event about finished work, as Baag sends it.
+type Done = { num: number; kind: 'done'; task: string; release: number; items: string[]; version: string }
 export type Run = {
   id: string
   role: Role
@@ -51,8 +63,6 @@ export type Run = {
   executor: string
   attempt: number
   started: number
-  pid?: number
-  boot?: number
   folder: string
   branch?: string
   version?: string
@@ -90,10 +100,13 @@ export function settings(name?: string): Settings[] {
     for (const role of [p.developer, ...(p.tester ? [p.tester] : [])])
       if (!p.executors[role]?.command?.length) throw Error('No executor ' + role + ' in ' + file)
     if (p.tester && !p.keys.check) throw Error('The tester needs a connection of its own: keys.check')
+    if (p.keys.check === p.keys.work)
+      throw Error('keys.work and keys.check are the same. Create a second connection for the tester')
   }
   return name ? projects.filter((p) => p.name === name) : projects
 }
 // The start of this computer. A process number means nothing after it.
+const starting = 20000
 const boot = () => Date.now() - uptime() * 1000
 const sameBoot = (then = 0) => Math.abs(then - boot()) < 120000
 function endGroup(pid: number, signal: NodeJS.Signals) {
@@ -103,17 +116,69 @@ function endGroup(pid: number, signal: NodeJS.Signals) {
     // It has ended in the meantime.
   }
 }
-function alive(run: Run) {
-  // Just being started.
-  if (!run.pid) return Date.now() - run.started < 30000
-  if (!sameBoot(run.boot)) return false
+// Who a process is, not only its number, because numbers are used again.
+function birth(pid: number) {
   try {
-    process.kill(run.pid, 0)
-    return true
+    return execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
+      encoding: 'utf8',
+      env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' },
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim()
   } catch {
-    return false
+    return ''
   }
 }
+const groupExists = (pid: number) => {
+  try {
+    process.kill(-pid, 0)
+    return true
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+// The system itself drops this lock when its process ends in any way. So it is
+// never left behind by a power cut and never taken from someone who still works.
+function hold(file: string, wait = 0): (() => void) | undefined {
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+  const db = new DatabaseSync(file, { timeout: wait })
+  try {
+    db.exec('BEGIN EXCLUSIVE')
+  } catch (e) {
+    db.close()
+    if (/locked|busy/i.test((e as Error).message)) return
+    throw e
+  }
+  return () => db.close()
+}
+function held(file: string) {
+  if (!existsSync(file)) return false
+  const db = new DatabaseSync(file, { readOnly: true, timeout: 0 })
+  try {
+    db.prepare('SELECT count(*) FROM sqlite_schema').get()
+    return false
+  } catch (e) {
+    if (/locked|busy/i.test((e as Error).message)) return true
+    throw e
+  } finally {
+    db.close()
+  }
+}
+// One folder and one branch for one number, also on a disk that does not tell
+// capital letters apart.
+export function runId(role: Role, number: string) {
+  const plain = /^[a-z0-9][a-z0-9_-]{0,59}$/.test(number) && !/-[0-9a-f]{10}$/.test(number)
+  const name = plain
+    ? number
+    : number
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, '_')
+        .slice(0, 40) +
+      '-' +
+      createHash('sha256').update(number).digest('hex').slice(0, 10)
+  return (role === 'tester' ? 'check-' : 'task-') + name
+}
+// Baag understood the request and says no. Asking again gives the same answer.
+export class Refused extends Error {}
 const cut = (text: string, size: number) =>
   text.length > size ? text.slice(0, size) + '\n… (cut, the whole answer is in the file)' : text
 
@@ -156,7 +221,7 @@ export class Link {
       result?: { isError?: boolean; content: { text: string }[] }
     }
     const text = error?.message ?? result?.content[0]?.text ?? ''
-    if (error || result?.isError) throw Error(text)
+    if (error || result?.isError) throw new Refused(text)
     return JSON.parse(text)
   }
   async events(after: number) {
@@ -189,7 +254,11 @@ export class Link {
     const result = existsSync(this.path(id, 'result.json'))
       ? readJson<Result>(this.path(id, 'result.json'))
       : undefined
-    const state = result ? result.state : alive(run) ? 'working' : 'interrupted'
+    // It has a few seconds to begin. Then its keeper holds the lock to its end.
+    const begins =
+      !existsSync(this.path(id, 'executor.json')) && Date.now() - run.started < starting && !result
+    const works = begins || held(this.path(id, 'keeper.lock'))
+    const state = result ? result.state : works ? 'working' : 'interrupted'
     return { ...run, result, state: state as Result['state'] | 'working' | 'interrupted' }
   }
   git(folder: string, ...args: string[]) {
@@ -203,24 +272,16 @@ export class Link {
   // One executor for one task in a checkout of its own. The same number goes on
   // in the same checkout, and a number that is being worked on is refused.
   async start(role: Role, number: string, task: Task) {
-    const lock = join(this.dir, 'starting')
-    mkdirSync(this.dir, { recursive: true, mode: 0o700 })
-    // A start takes seconds. An older mark was left by a power cut.
-    if (existsSync(lock) && Date.now() - statSync(lock).mtimeMs > 120000)
-      rmSync(lock, { recursive: true })
-    try {
-      mkdirSync(lock)
-    } catch {
-      throw Error('Another executor is just being started. Try again.')
-    }
+    const release = hold(join(this.dir, 'starting.lock'))
+    if (!release) throw Error('Another executor is just being started. Try again.')
     try {
       return await this.begin(role, number, task)
     } finally {
-      rmSync(lock, { recursive: true, force: true })
+      release()
     }
   }
   private async begin(role: Role, number: string, task: Task) {
-    const id = (role === 'tester' ? 'check-' : 'task-') + number.replace(/[^\w.-]/g, '_')
+    const id = runId(role, number)
     const before = existsSync(this.path(id, 'run.json')) ? this.run(id) : undefined
     if (before?.state === 'working') throw Error(number + ' is being worked on already')
     const attempt = (before?.attempt ?? 0) + 1
@@ -233,11 +294,17 @@ export class Link {
       throw Error('Enough executors are working. Wait for one of them.')
     const executor = task.executor ?? this.s[role]!
     if (!this.s.executors[executor]) throw Error('No executor ' + executor + ' in the settings')
-    const { release } = await this.call('backlog', { limit: 1 })
+    const current: number = (await this.call('backlog', { limit: 1 })).release
+    const release = task.release ?? current
+    if (release !== current) throw new Refused(newer(release, current))
     const parts = []
     for (const item of task.items) parts.push(await this.describe(item, release))
+    // Two authors never share a checkout.
+    this.endLeft(id)
     const folder = join(this.dir, 'trees', id)
     const branch = role === 'developer' ? 'baag/' + id : undefined
+    // A tester always gets exactly the version, without traces of an earlier try.
+    if (role === 'tester') this.clean(id)
     if (!existsSync(folder)) {
       this.git(this.s.folder, 'worktree', 'prune')
       const how = !branch
@@ -254,30 +321,6 @@ export class Link {
           before.state +
           '). Look at the state of the files first.'
         : ''
-    writeAll(this.path(id), {
-      'prompt.md':
-        readFileSync(join(this.home, 'roles', role + '.md'), 'utf8').trim() +
-        '\n\n# Task ' +
-        number +
-        ': ' +
-        task.title +
-        notes +
-        again +
-        '\n\n# What was approved (release ' +
-        release +
-        ')\n\n' +
-        parts.join('\n\n') +
-        '\n',
-    })
-    // Its keeper may have been killed alone. Two authors never share a checkout.
-    const left = this.path(id, 'executor.json')
-    if (existsSync(left)) {
-      const { pid, boot: then } = readJson<{ pid?: number; boot: number }>(left)
-      if (!before?.result && pid && sameBoot(then)) endGroup(pid, 'SIGKILL')
-      rmSync(left)
-    }
-    rmSync(this.path(id, 'result.json'), { force: true })
-    rmSync(this.path(id, 'stop'), { force: true })
     const run: Run = {
       id,
       role,
@@ -301,6 +344,24 @@ export class Link {
           tasks: [{ number, title: task.title, items: task.items, state: 'working' }],
         },
       })
+    writeAll(this.path(id), {
+      'prompt.md':
+        readFileSync(join(this.home, 'roles', role + '.md'), 'utf8').trim() +
+        '\n\n# Task ' +
+        number +
+        ': ' +
+        task.title +
+        notes +
+        again +
+        '\n\n# What was approved (release ' +
+        release +
+        ')\n\n' +
+        parts.join('\n\n') +
+        '\n',
+    })
+    rmSync(this.path(id, 'stop'), { force: true })
+    rmSync(this.path(id, 'result.json'), { force: true })
+    run.started = Date.now()
     writeJson(this.path(id, 'run.json'), run)
     // It goes on when Pi Roam restarts, so it is no child of this process.
     const child = spawn(process.execPath, [join(this.home, 'bin.ts'), 'exec', this.s.name, id], {
@@ -308,9 +369,30 @@ export class Link {
       stdio: 'ignore',
       env: process.env,
     })
+    child.on('error', () => {})
     child.unref()
-    writeJson(this.path(id, 'run.json'), { ...run, pid: child.pid, boot: boot() })
+    // The next start may come only when this one can be seen.
+    while (!existsSync(this.path(id, 'executor.json')) && !existsSync(this.path(id, 'result.json'))) {
+      if (Date.now() - run.started > starting) throw Error('The executor of ' + number + ' did not start')
+      await new Promise((r) => setTimeout(r, 50))
+    }
     return run
+  }
+  // The keeper of an earlier attempt may have been killed alone, and then its
+  // executor still works. Only a process that is surely this one is ended.
+  endLeft(id: string) {
+    const file = this.path(id, 'executor.json')
+    if (!existsSync(file)) return
+    const { pid, boot: then, born } = readJson<{ pid?: number; boot: number; born: string }>(file)
+    if (pid && sameBoot(then) && groupExists(pid)) {
+      const now = birth(pid)
+      if (now && now === born) endGroup(pid, 'SIGKILL')
+      else if (!now)
+        throw Error(
+          `Processes of an earlier attempt may still work in ${join(this.dir, 'trees', id)}. Look at process group ${pid}, end it and try again.`,
+        )
+    }
+    rmSync(file)
   }
   // The full text of an item with the examples that test it.
   async describe(id: string, current: number) {
@@ -346,19 +428,45 @@ export class Link {
     )
   }
   stop(number: string) {
-    const run = this.run('task-' + number.replace(/[^\w.-]/g, '_'))
+    const run = this.run(runId('developer', number))
     if (run.state !== 'working') return run.state
     writeFileSync(this.path(run.id, 'stop'), '')
     return 'stopping'
   }
-  // Removes the checkout of a finished task. Its branch stays.
+  // Removes the checkout of a finished task. Its branch keeps everything, also
+  // what an interrupted executor had not committed.
   clean(id: string) {
     const folder = join(this.dir, 'trees', id)
-    if (existsSync(folder)) this.git(this.s.folder, 'worktree', 'remove', '--force', folder)
+    if (!existsSync(folder)) return
+    this.endLeft(id)
+    const run = this.run(id)
+    if (run.role === 'developer') this.keep(run)
+    this.git(this.s.folder, 'worktree', 'remove', '--force', folder)
+  }
+  keep(run: Run) {
+    this.git(run.folder, 'add', '-A')
+    if (this.git(run.folder, 'status', '--porcelain'))
+      this.git(run.folder, 'commit', '--no-verify', '-qm', run.title + '\n\nBaag task ' + run.task)
+  }
+  // A branch moves on. Reports and checks name the commit itself.
+  commit(version: string) {
+    try {
+      return this.git(this.s.folder, 'rev-parse', '--verify', '--end-of-options', version + '^{commit}')
+    } catch {
+      throw Error('there is no commit ' + version + ' in ' + this.s.folder)
+    }
+  }
+  // What the team lead sends with `call report`.
+  exact(args: { report?: { tasks?: { state?: string; version?: string }[] } }) {
+    for (const t of args.report?.tasks ?? [])
+      if (t.state === 'done' && t.version) t.version = this.commit(t.version)
+    return args
   }
 
   // The process that waits for one executor. See start().
   async exec(id: string) {
+    const release = hold(this.path(id, 'keeper.lock'), 5000)
+    if (!release) throw Error(id + ' has a keeper already')
     const run = readJson<Run>(this.path(id, 'run.json'))
     const { command, minutes = 60 } = this.s.executors[run.executor]
     const out = openSync(this.path(id, 'answer.txt'), 'w', 0o600)
@@ -369,9 +477,20 @@ export class Link {
       cwd: run.folder,
       detached: true,
       stdio: [input, out, err],
+      // The executor learns nothing about the link from its surroundings.
+      env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^BAAG_/i.test(k))),
     })
-    writeJson(this.path(id, 'executor.json'), { pid: child.pid, boot: boot() })
-    const kill = (signal: NodeJS.Signals) => endGroup(child.pid!, signal)
+    const code = new Promise<number | string>((done) => {
+      child.on('error', (e) => done(e.message))
+      child.on('close', (code, signal) => done(code ?? signal ?? 1))
+    })
+    writeJson(this.path(id, 'executor.json'), {
+      pid: child.pid,
+      keeper: process.pid,
+      boot: boot(),
+      born: child.pid ? birth(child.pid) : '',
+    })
+    const kill = (signal: NodeJS.Signals) => child.pid && endGroup(child.pid, signal)
     const end = (state: Result['state']) => {
       if (ended) return
       ended = state
@@ -382,36 +501,42 @@ export class Link {
       if (existsSync(this.path(id, 'stop'))) end('stopped')
       else if (Date.now() - run.started > minutes * 60000) end('late')
     }, 500)
-    const code = await new Promise<number | string>((done) => {
-      child.on('error', (e) => done(e.message))
-      child.on('close', (code, signal) => done(code ?? signal ?? 1))
-    })
+    const how = await code
     clearInterval(watch)
     for (const f of [out, err, input]) closeSync(f)
     const said = answerOf(readFileSync(this.path(id, 'answer.txt'), 'utf8'))
     const log = () => readFileSync(this.path(id, 'log.txt'), 'utf8').slice(-1500)
-    let state = ended ?? (code === 0 && !said.failed ? 'done' : 'failed')
-    let text = said.text || (state === 'done' ? '' : 'Ended with ' + code + '. ' + log())
+    let state = ended ?? (how === 0 && !said.failed ? 'done' : 'failed')
+    let text = said.text || (state === 'done' ? '' : 'Ended with ' + how + '. ' + log())
     if (run.role === 'developer')
       try {
         // The work is kept whatever happened to its author.
-        this.git(run.folder, 'add', '-A')
-        if (this.git(run.folder, 'status', '--porcelain'))
-          this.git(run.folder, 'commit', '--no-verify', '-qm', run.title + '\n\nBaag task ' + run.task)
+        this.keep(run)
       } catch (e) {
         state = 'failed'
         text += '\nThe work could not be committed: ' + (e as Error).message
       }
     writeJson(this.path(id, 'result.json'), { state, text, ended: Date.now() } satisfies Result)
+    release()
   }
 
   // Everything that waits: events of Baag, finished work and a check that was
   // cut off. The news for the team lead go out through `send`, which has to
   // accept the same id only once.
   async poll(send: (text: string, id: string, state: State) => Promise<Partial<State> | void>) {
+    const release = hold(join(this.dir, 'polling.lock'))
+    // Another process does the same right now.
+    if (!release) return
+    try {
+      await this.look(send)
+    } finally {
+      release()
+    }
+  }
+  private async look(send: (text: string, id: string, state: State) => Promise<Partial<State> | void>) {
     let state = this.state()
     if (state.last === undefined) {
-      const { lastEvent } = await this.call('backlog', { limit: 1 })
+      const lastEvent = await this.catchUp()
       state = {
         ...state,
         last: lastEvent,
@@ -424,12 +549,13 @@ export class Link {
       for (const e of news.events) {
         if (e.kind !== 'done') state.waiting.push('Baag: ' + JSON.stringify(e))
         // Written before the event counts as seen. Seeing it again changes nothing.
-        else if (this.s.tester) this.expect(e)
+        else if (this.s.tester) this.expect(e as Done)
       }
       more = news.more && news.last > state.last!
       if (news.events.length) this.save((state = { ...state, last: news.last }))
     }
-    await this.checks(state)
+    // Trouble with one check holds up neither the others nor the messages.
+    const trouble = await this.checks(state)
     for (const run of this.runs())
       if (run.role === 'developer' && run.state !== 'working' && state.told[run.id] !== run.started) {
         state.told[run.id] = run.started
@@ -448,6 +574,7 @@ export class Link {
       const kept = await send(state.sending.text, state.sending.id, state)
       this.save({ ...state, ...kept, sending: undefined })
     }
+    if (trouble) throw trouble
   }
   intro() {
     const command = [process.execPath, join(this.home, 'bin.ts'), this.s.name]
@@ -467,77 +594,113 @@ export class Link {
     )
   }
 
-  // A tester gets every task that was reported done, exactly once.
-  expect(e: Record<string, unknown> & { num: number }) {
-    const file = join(this.dir, 'checks', e.num + '.json')
-    if (!existsSync(file)) writeJson(file, { event: e })
+  // Work that was reported done before this link existed has to be checked too.
+  async catchUp() {
+    const { lastEvent } = await this.call('backlog', { limit: 1 })
+    if (!this.s.tester) return lastEvent as number
+    const open = new Set<string>()
+    for (const state of ['done', 'own'])
+      for (let next: object | undefined = { state, limit: 200 }; next;) {
+        const page = await this.call('backlog', next)
+        for (const { id } of page.items as { id: string }[]) open.add(id)
+        next = page.next
+      }
+    // Only the last word about each task counts.
+    const done = new Map<string, Done>()
+    for (let after = 0, more = true; more;) {
+      const news = await this.events(after)
+      for (const e of news.events)
+        if (e.kind === 'done' && e.num <= lastEvent) done.set((e as Done).task, e as Done)
+      more = news.more && news.last > after && after < lastEvent
+      after = news.last
+    }
+    for (const e of done.values()) if (e.items.some((i) => open.has(i))) this.expect(e)
+    return lastEvent as number
   }
-  async checks(state: State) {
+  // A tester gets every task that was reported done, exactly once.
+  expect(e: Done) {
+    const file = join(this.dir, 'checks', e.num + '.json')
+    if (existsSync(file)) return
+    let version = e.version
+    try {
+      version = this.commit(version)
+    } catch {
+      // checks() says so when it comes to it.
+    }
+    writeJson(file, { event: { ...e, version } })
+  }
+  async checks(state: State): Promise<Error | undefined> {
     const dir = join(this.dir, 'checks')
     if (!existsSync(dir)) return
-    type Check = {
-      event: { num: number; task: string; items: string[]; version?: string }
-      over?: true
-    }
-    for (const name of readdirSync(dir).filter((n) => /^\d+\.json$/.test(n))) {
-      const check = readJson<Check>(join(dir, name))
-      if (check.over) continue
-      const { num, task, items, version } = check.event
-      const id = 'check-' + num
-      const over = (text?: string) => {
-        if (text) state.waiting.push(`Check of task ${task}: ${text}`)
-        this.save(state)
-        writeJson(join(dir, name), { ...check, over: true })
-        this.clean(id)
+    let trouble: Error | undefined
+    for (const name of readdirSync(dir).filter((n) => /^\d+\.json$/.test(n)))
+      try {
+        await this.check(state, join(dir, name))
+      } catch (e) {
+        trouble ??= e as Error
       }
-      const run = existsSync(this.path(id, 'run.json')) ? this.run(id) : undefined
-      if (run?.state === 'working') continue
-      const found = run?.state === 'done' ? statements(run.result!.text, items) : undefined
-      if (found) {
-        const said = found.filter((f) => f.result !== 'unknown')
+    return trouble
+  }
+  private async check(state: State, file: string) {
+    const check = readJson<{ event: Done; over?: true }>(file)
+    if (check.over) return
+    const { num, task, items, version, release } = check.event
+    const id = runId('tester', String(num))
+    const over = (text?: string) => {
+      if (text) state.waiting.push(`Check of task ${task}: ${text}`)
+      this.save(state)
+      writeJson(file, { ...check, over: true })
+      this.clean(id)
+    }
+    const run = existsSync(this.path(id, 'run.json')) ? this.run(id) : undefined
+    if (run?.state === 'working') return
+    const found = run?.state === 'done' ? statements(run.result!.text, items) : undefined
+    if (found) {
+      const said = found.filter((f) => f.result !== 'unknown')
+      try {
         if (said.length)
           await this.call(
             'report',
             {
               // The same answer again after a break is the same report.
               intent: ['check', num, run!.started].join('-'),
-              report: { op: 'observe', at: { release: run!.release }, version, items: said },
+              report: { op: 'observe', at: { release }, version, items: said },
             },
             this.s.keys.check,
           )
-        const open = found.filter((f) => f.result === 'unknown')
-        over(
-          open.length
-            ? 'could not be decided for ' + open.map((f) => `${f.item} (${f.note ?? ''})`).join(', ')
-            : undefined,
-        )
-        continue
-      }
-      if (!version) {
-        over('the report named no version, so there was nothing exact to check. Report the commit.')
-        continue
-      }
-      if ((run?.attempt ?? 0) >= (this.s.attempts ?? 3)) {
-        over('no usable answer after ' + run!.attempt + ' attempts. See ' + this.path(id))
-        continue
-      }
-      if (this.runs().filter((r) => r.state === 'working').length >= (this.s.parallel ?? 2)) continue
-      try {
-        this.git(this.s.folder, 'cat-file', '-e', version + '^{commit}')
-      } catch {
-        over('there is no commit ' + version + ' in ' + this.s.folder)
-        continue
-      }
-      try {
-        await this.start('tester', String(num), { title: 'Check task ' + task, items, version })
       } catch (e) {
-        // Part of the task may have left the release since.
-        if (/not found/i.test((e as Error).message)) over((e as Error).message)
-        else if (!/just being started/.test((e as Error).message)) throw e
+        if (!(e instanceof Refused)) throw e
+        const what = said.map((f) => f.item + ' ' + f.result + (f.note ? ' (' + f.note + ')' : ''))
+        return over(
+          `Baag did not take the answer: ${e.message} The tester said: ${what.join(', ')}. If it still matters, report the task done again for the current release.`,
+        )
       }
+      const open = found.filter((f) => f.result === 'unknown')
+      return over(
+        open.length
+          ? 'could not be decided for ' + open.map((f) => `${f.item} (${f.note ?? ''})`).join(', ')
+          : undefined,
+      )
+    }
+    if ((run?.attempt ?? 0) >= (this.s.attempts ?? 3))
+      return over('no usable answer after ' + run!.attempt + ' attempts. See ' + this.path(id))
+    if (this.runs().filter((r) => r.state === 'working').length >= (this.s.parallel ?? 2)) return
+    try {
+      this.commit(version)
+    } catch (e) {
+      return over((e as Error).message + '. Report the full commit.')
+    }
+    try {
+      await this.start('tester', String(num), { title: 'Check task ' + task, items, version, release })
+    } catch (e) {
+      // The release has moved on since, or an item is not there any more.
+      if (e instanceof Refused) over(e.message)
+      else if (!/just being started/.test((e as Error).message)) throw e
     }
   }
 }
+const newer = (release: number, current: number) =>
+  `release ${current} came after release ${release}, for which it was reported done. Nothing was checked. Look at the task again and report it done for release ${current}.`
 function writeAll(dir: string, files: Record<string, string>) {
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text, { mode: 0o600 })
@@ -554,17 +717,27 @@ export function answerOf(out: string): { text: string; failed: boolean } {
   return { text: out.trim(), failed: false }
 }
 type Statement = { item: string; result: 'matches' | 'differs' | 'gone' | 'unknown'; note?: string }
-// The tester's last JSON block. Anything but one clear word for each item is no answer.
+// The tester's JSON block. Anything but one clear word for each item is no answer:
+// if it says two things about an item, nobody can tell which one it means.
 export function statements(text: string, items: string[]): Statement[] | undefined {
-  const blocks = [...text.matchAll(/```(?:json)?\s*\n([\s\S]*?)```/g)].map((m) => m[1])
+  const blocks = [...text.matchAll(/```(?:json)?\s*\n([\s\S]*?)```/g)].flatMap((m) => {
+    try {
+      const block = JSON.parse(m[1])
+      return Array.isArray(block?.items) ? [block] : []
+    } catch {
+      return []
+    }
+  })
   try {
-    const { items: found } = JSON.parse(blocks.at(-1) ?? text) as { items: Statement[] }
+    const found = (blocks.length ? blocks : [JSON.parse(text)]).flatMap((b) => b.items as Statement[])
     const by = new Map(found.map((f) => [f.item, f]))
+    for (const f of found)
+      if (f.result !== by.get(f.item)!.result) throw Error('Two answers about ' + f.item)
     return items.map((item) => {
       const { result, note } = by.get(item)!
       if (!['matches', 'differs', 'gone', 'unknown'].includes(result)) throw Error('No result')
       if (result === 'differs' && !note?.trim()) throw Error('No note')
-      return { item, result, ...(note?.trim() ? { note: note.trim().slice(0, 2000) } : {}) }
+      return { item, result, ...(note?.trim() ? { note: note.trim().slice(0, 1200) } : {}) }
     })
   } catch {
     return undefined

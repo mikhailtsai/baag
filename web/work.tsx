@@ -34,7 +34,7 @@ const hints: Record<Progress, Message> = {
   remove: 'It left the specification and is still in the product.',
   open: 'At least one task is not done.',
   done: 'The author says it is done. Nobody has checked it yet.',
-  own: 'The same connection did the work and the check. Another one has to confirm it.',
+  own: 'The connection that checked it also worked on it. Another one has to confirm it.',
   confirmed: 'Another connection found that the product works as described.',
 }
 const taskStates: Record<TaskView['state'], Message> = {
@@ -129,14 +129,37 @@ function TaskLine({ task, children }: { task: TaskView; children?: ReactNode }) 
     </div>
   )
 }
+// A key can be stolen and expire before anybody notices.
+function Compromised({ close }: { close: () => void }) {
+  const [sure, confirm] = useState(false)
+  if (!sure)
+    return (
+      <button type="button" className="subtle" onClick={() => confirm(true)}>
+        {msg('It was compromised')}
+      </button>
+    )
+  return (
+    <div className="flow wrap">
+      <small>{msg('All its keys are closed, and what it confirmed so far no longer counts.')}</small>
+      <button type="button" className="btn" onClick={() => confirm(false)}>
+        {msg('Cancel')}
+      </button>
+      <button type="button" className="btn red" onClick={close}>
+        {msg('Close the connection')}
+      </button>
+    </div>
+  )
+}
 function Part({
   item,
   tasks,
   read,
+  revoke,
 }: {
   item: Obligation
   tasks: TaskView[]
   read: (id: string) => void
+  revoke?: (connection: string) => void
 }) {
   return (
     <details className="workItem">
@@ -156,10 +179,17 @@ function Part({
             <small>
               {s.author} · {s.version} · {when(s.time)}
             </small>
-            {s.distrusted && (
+            {s.outdated && (
+              <p>
+                {msg('The work was reported done for another version since. This one was not checked.')}
+              </p>
+            )}
+            {s.distrusted ? (
               <p className="workAlert">
                 {msg('This connection was compromised. The statement does not count.')}
               </p>
+            ) : (
+              s.by && revoke && <Compromised close={() => revoke(s.by!)} />
             )}
           </div>
         ))}
@@ -219,10 +249,10 @@ export default function Work({
         .map((t) => [t.by, t.author]),
     ),
   ]
-  async function drop(by: string) {
+  async function change(body: { drop: string } | { compromised: string }) {
     fail('')
     try {
-      await api('projects/' + pid + '/tasks', { drop: by })
+      await api('projects/' + pid + '/tasks', body)
       await refresh()
     } catch (e) {
       fail((e as Error).message)
@@ -340,6 +370,7 @@ export default function Work({
                         item={o}
                         tasks={tasks.filter((t) => o.tasks.some((x) => x.number === t.number))}
                         read={read}
+                        revoke={owner ? (compromised) => void change({ compromised }) : undefined}
                       />
                     )}
                   </Rows>
@@ -354,7 +385,7 @@ export default function Work({
                   {author} ·{' '}
                   {msg('This connection no longer works. Its open tasks still count as in work.')}
                 </span>
-                <button className="btn" onClick={() => void drop(by)}>
+                <button className="btn" onClick={() => void change({ drop: by })}>
                   {msg('Drop its tasks')}
                 </button>
               </section>

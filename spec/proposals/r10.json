@@ -7686,7 +7686,7 @@
    "id": "A5",
    "kind": "constraint",
    "title": "Audit and a breach of trust",
-   "text": "The audit entry records the project, the person or client, on whose behalf they acted, the time, the subject and version, the decision, the intent and the result. Role changes, failed confirmations, new and revoked connections, refusals and changes of the version address are recorded separately. Users and agents cannot edit the history. Viewers see the part that is safe for them.\n\nSecrets are never included in the specification, model context, exports, logs or reports. Results are checked before they are stored. Suspicious material is refused or quarantined. Masking a string does not prove that nothing leaked.\n\nIf a breach is suspected, the owner revokes the connection. Its reports and statements stay readable and are marked, and what only this connection confirmed counts as unconfirmed. Trust returns with a new connection. Responding never erases evidence.",
+   "text": "The audit entry records the project, the person or client, on whose behalf they acted, the time, the subject and version, the decision, the intent and the result. Role changes, failed confirmations, new and revoked connections, refusals and changes of the version address are recorded separately. Users and agents cannot edit the history. Viewers see the part that is safe for them.\n\nSecrets are never included in the specification, model context, exports, logs or reports. Results are checked before they are stored. Suspicious material is refused or quarantined. Masking a string does not prove that nothing leaked.\n\nIf a breach is suspected, the owner revokes the connection, also if its key has ended or was reset. Its reports and statements stay readable and are marked, and what only this connection confirmed, or said to be gone, no longer counts. Trust returns with a new connection. Responding never erases evidence.",
    "links": [],
    "context": "Membership and authority",
    "source": ""
@@ -9683,7 +9683,7 @@
    "id": "LP04",
    "kind": "rule",
    "title": "Ask about the specification during the work",
-   "text": "When the specification is unclear, contradicts itself or does not fit what happens in reality, the executor sends a question about one item of the release it works on. It says what it found and may suggest an answer. BAAG opens a branch from the current release with this question. Repeating the report opens no second one.\n\nThe team can reply, but only the owner decides. Either the specification stays, and the executor reads the answer. Or an author changes the branch, and the change comes with the next release. The current release does not change in between.\n\nThe owner sees which tasks cover this item. BAAG does not stop them. An executor never changes a requirement and never answers for the owner. A report that contains a configured secret marker is refused before its text is stored.",
+   "text": "When the specification is unclear, contradicts itself or does not fit what happens in reality, the executor sends a question about one item of the release it works on. It says what it found and may suggest an answer. BAAG opens a branch from the current release with this question. Repeating the report opens no second one, unless the text of the item has changed since.\n\nThe team can reply, but only the owner decides. Either the specification stays, and the executor reads the answer. Or an author changes the branch, and the change comes with the next release. The current release does not change in between.\n\nThe owner sees which tasks cover this item. BAAG does not stop them. An executor never changes a requirement and never answers for the owner. A report that contains a configured secret marker is refused before its text is stored.",
    "links": [
     {
      "type": "ref",
@@ -10149,6 +10149,10 @@
     {
      "type": "contains",
      "to": "EV1-1"
+    },
+    {
+     "type": "contains",
+     "to": "BK1-7"
     }
    ],
    "context": "Progress",
@@ -13442,7 +13446,7 @@
    "id": "BK1",
    "kind": "rule",
    "title": "What is still to be done",
-   "text": "BAAG goes through the [obligations](#item=T25) of the current release and derives the state of each one from two kinds of reports: tasks and [statements about the product](#item=PC1). The table shows every case. Only Confirmed takes an obligation off the backlog.\n\nA task or a statement counts only for the text it was made for. If a release changes the text, the obligation is open again. Planned items are listed separately. A later difference cancels the matches before it. If several connections found a match since then, one that did not report the work is enough. If several tasks cover one obligation, one open task keeps it open, and a dropped task does not count.\n\nThe backlog does not start with a release. What was confirmed before and did not change stays confirmed.\n\nBAAG tells connections apart, not the programs behind them. An owner who gives one program two connections gets no independent check.",
+   "text": "BAAG goes through the [obligations](#item=T25) of the current release and derives the state of each one from two kinds of reports: tasks and [statements about the product](#item=PC1). The table shows every case. Only Confirmed takes an obligation off the backlog.\n\nA task or a statement counts only for the text it was made for. If a release changes the text, the obligation is open again. Planned items are listed separately. A later difference cancels the matches before it. If several connections found a match since then, one that never worked on the item is enough. If several tasks cover one obligation, one open task keeps it open, and a dropped task does not count.\n\nA match is about one version of the product. If the work on an obligation is reported done for another version later, the match no longer counts, and the obligation is reported done until somebody compares the new version. This also holds if the answer about the earlier version arrives late. A difference stays until somebody finds a match.\n\nWhoever reported work on an item stays its author, also if the task was dropped or no longer names the item. A statement without a connection is shown and confirms nothing. What was compared with a draft counts, and a connection for work sees it, only after the owner has approved exactly that text.\n\nThe backlog does not start with a release. What was confirmed before and did not change stays confirmed.\n\nBAAG tells connections apart, not the programs behind them. An owner who gives one program two connections gets no independent check.",
    "links": [
     {
      "type": "uses",
@@ -13475,7 +13479,7 @@
       "name": "Who made it",
       "values": [
        "Another connection",
-       "The connection that reported the task"
+       "A connection that worked on it"
       ]
      },
      {
@@ -13517,7 +13521,7 @@
         "Matches"
        ],
        "by": [
-        "The connection that reported the task"
+        "A connection that worked on it"
        ]
       },
       "result": "Checked only by its author"
@@ -13657,7 +13661,7 @@
    "id": "BK1-5",
    "kind": "example",
    "title": "The author checks their own work",
-   "text": "**When** the connection that reported the task also states that the product matches, **then** the owner sees that only its author checked it.",
+   "text": "**When** the connection that reported the task drops it and states that the product matches, **then** the owner sees that only its author checked it.",
    "links": [
     {
      "type": "tests",
@@ -13670,7 +13674,7 @@
     "rule": "BK1",
     "values": {
      "said": "Matches",
-     "by": "The connection that reported the task",
+     "by": "A connection that worked on it",
      "task": "Reported done"
     },
     "expected": "Checked only by its author"
@@ -13751,7 +13755,7 @@
    "id": "TK1",
    "kind": "rule",
    "title": "Take over reported tasks",
-   "text": "The executor sends its tasks with its own numbers. A later report about the same number replaces the earlier state, and the history keeps both. Each task names at least one obligation of the release. The connection that created a task is the only one that can report about it, and the owner can drop the tasks of a connection that no longer works.\n\nBAAG does not create, order, assign or repeat tasks. It has no priorities, deadlines, people or comments for them. The link leads to the place where the executor keeps all this.\n\nA waiting task gives its reason. For a task in work the table says when the owner sees that there is no news. Silence never changes the state of a task.",
+   "text": "The executor sends its tasks with its own numbers. A later report about the same number replaces the earlier state, and the history keeps both. Each task names at least one obligation of the release. A task that is reported done names the exact version of the product, such as the full commit. The connection that created a task is the only one that can report about it, and the owner can drop the tasks of a connection that no longer works.\n\nBAAG does not create, order, assign or repeat tasks. It has no priorities, deadlines, people or comments for them. The link leads to the place where the executor keeps all this.\n\nA waiting task gives its reason. For a task in work the table says when the owner sees that there is no news. Silence never changes the state of a task.",
    "links": [
     {
      "type": "uses",
@@ -14038,7 +14042,7 @@
    "id": "EV1",
    "kind": "rule",
    "title": "Tell an executor what happened",
-   "text": "BAAG numbers the events of a project. A connection for work asks for everything after the last number it has seen, and gets the events in order. BAAG does not call other systems and does not remember who has read what.\n\n| Event | What it names |\n| --- | --- |\n| A release was approved | The release and the number of changed items |\n| A question from work was answered | The question and the answer |\n| A question from work was closed by a release | The question and the release |\n| A task was reported done | The task, its items, its version and the connection that reported it |\n| The product was found to work differently | The item and the statement |\n\nAn event is news, not permission. Whether an approved release starts work is a setting of the executor. A small program can ask once a minute and wake an agent only when something is new. The report of a done task is what tells a tester with another connection to begin. The same report twice is one event.",
+   "text": "BAAG numbers the events of a project. The numbers only grow, with gaps, also after a [recovery from an older copy](#item=I4). A connection for work asks for everything after the last number it has seen, and gets the events in order. BAAG does not call other systems and does not remember who has read what.\n\n| Event | What it names |\n| --- | --- |\n| A release was approved | The release and the number of changed items |\n| A question from work was answered | The question and the answer |\n| A question from work was closed by a release | The question and the release |\n| A task was reported done | The task, its release, its items, its version and the connection that reported it |\n| The product was found to work differently | The items and the version of the product |\n\nAn event is news, not permission. Whether an approved release starts work is a setting of the executor. A small program can ask once a minute and wake an agent only when something is new. The report of a done task is what tells a tester with another connection to begin. The same report twice is one event. A new version or one more item is a new one. A comparison with a draft is no event.",
    "links": [
     {
      "type": "uses",
@@ -14095,7 +14099,7 @@
    "id": "EX1",
    "kind": "rule",
    "title": "What a connection may do",
-   "text": "Each connection has one kind. Someone who both writes the specification and does the work uses two connections, so the owner can tell the two apart.\n\n| Action | Read | Prepare | Work |\n| --- | --- | --- | --- |\n| Read releases and the backlog | Yes | Yes | Yes |\n| Read branches and candidates | Yes | Yes | No |\n| Change a branch, build a candidate | No | Yes | No |\n| Report tasks | No | No | Yes |\n| Ask a question about an item | No | Yes | Yes |\n| State what the product does | No | Yes | Yes |\n| Approve a release or answer for the owner | No | No | No |\n\nAn owner or an editor can create a connection for work. It ends with the rights of its person. A new key of the same person with the same kind and name continues the same connection. A connection made before this rule keeps what it could do.",
+   "text": "Each connection has one kind. Someone who both writes the specification and does the work uses two connections, so the owner can tell the two apart.\n\n| Action | Read | Prepare | Work |\n| --- | --- | --- | --- |\n| Read releases and the backlog | Yes | Yes | Yes |\n| Read branches and candidates | Yes | Yes | No |\n| Change a branch, build a candidate | No | Yes | No |\n| Report tasks | No | No | Yes |\n| Ask a question about an item | No | Yes | Yes |\n| State what the product does | No | Yes | Yes |\n| Approve a release or answer for the owner | No | No | No |\n\nA connection for work also sees nothing that was compared with a draft, and it states what the product does for the current release only.\n\nAn owner or an editor can create a connection for work. It ends with the rights of its person. A new key of the same person with the same kind and name continues the same connection. A connection made before this rule keeps what it could do.",
    "links": [
     {
      "type": "ref",
@@ -14207,7 +14211,7 @@
    "id": "HR1",
    "kind": "rule",
    "title": "Results of earlier versions of BAAG",
-   "text": "BAAG could once plan, build and check a release itself. It no longer does. What it stored then stays with its release and can be read: the result, its evidence, who made it and when. Nothing can be started, repeated or installed from it, and it does not confirm an obligation.\n\nThe upgrade stops unfinished work, revokes the keys of all machines and closes installed practice copies. It says beforehand what will stop. The earlier plans and tasks stay in the stored data and are not shown.",
+   "text": "BAAG could once plan, build and check a release itself. It no longer does. What it stored then stays with its release and can be read in the studio: the result, its evidence, who made it and when. Nothing can be started, repeated or installed from it, and it does not confirm an obligation.\n\nThe upgrade stops unfinished work, revokes the keys of all machines and closes installed practice copies. It says beforehand what will stop. A connection does not get these results, because they belong to a finished way of working and prove nothing about the product today. The earlier plans and tasks stay in the stored data and are not shown.",
    "links": [
     {
      "type": "ref",
@@ -14327,6 +14331,29 @@
      "source": "HR1"
     }
    ]
+  },
+  {
+   "id": "BK1-7",
+   "kind": "example",
+   "title": "The product went on",
+   "text": "**When** a tester confirmed a rule in one version and its work is then reported done for another version, **then** the rule is reported done until somebody compares the new version.",
+   "links": [
+    {
+     "type": "tests",
+     "to": "BK1"
+    }
+   ],
+   "context": "Progress",
+   "source": "",
+   "facts": {
+    "rule": "BK1",
+    "values": {
+     "said": "None for this text",
+     "by": "Another connection",
+     "task": "Reported done"
+    },
+    "expected": "Reported done"
+   }
   }
  ],
  "presentation": {

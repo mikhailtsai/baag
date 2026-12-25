@@ -45,8 +45,8 @@ docker run -d --privileged --name "$name" -p 127.0.0.1::443 -v "$work:/work:ro" 
   "$k3s" server --disable metrics-server >/dev/null
 port=$(docker port "$name" 443/tcp | sed 's/.*://')
 until_ok k get crd serverstransports.traefik.io middlewares.traefik.io
-docker tag "$image" ghcr.io/mikhailtsai/baag:0.4.0
-docker save ghcr.io/mikhailtsai/baag:0.4.0 | docker exec -i "$name" ctr -n k8s.io images import - >/dev/null
+docker tag "$image" ghcr.io/mikhailtsai/baag:0.5.0
+docker save ghcr.io/mikhailtsai/baag:0.5.0 | docker exec -i "$name" ctr -n k8s.io images import - >/dev/null
 
 k create namespace baag
 k create namespace auth

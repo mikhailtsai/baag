@@ -786,7 +786,9 @@ export function apply(p: Project, x: Action, a: Agent): string {
         })
     p.observations = kept
     const differs = x.items.filter((o) => o.result === 'differs').map((o) => o.item)
-    if (differs.length) announce(p, actor, { kind: 'differs', items: differs, version: x.version }, time)
+    // Events are about the current release. A connection for work reads them.
+    if (differs.length && 'release' in x.at && x.at.release === base)
+      announce(p, actor, { kind: 'differs', items: differs, version: x.version }, time)
     return done(
       p.id,
       local('Compared with the product', 'Сверка с продуктом') +

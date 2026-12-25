@@ -6,9 +6,9 @@ Software versions identify the code that runs a BAAG installation. Each project 
 
 **BAAG keeps the specification and shows the progress of the work.** Agents and their machines are no longer its business. This version follows the [proposal R10](spec/proposals/README.md).
 
-- **Release progress.** Every step, rule, constraint, screen, data item and exchange of the release is free, in work, reported done, confirmed or different. Work is confirmed only by a connection other than the one that did it.
-- **Connect any executor.** A connection with **Do the work** reads releases, reports tasks, asks about the specification and says what the product does. It cannot see drafts or change anything. [How to connect the work](docs/work.md).
-- **Events.** An executor asks `GET /api/events` or the MCP tool `events` for what happened since its last number: a release, an answer, a finished task, a difference. BAAG calls nobody.
+- **Release progress.** Every step, rule, constraint, screen, data item and exchange of the release is free, in work, reported done, confirmed or different. Work is confirmed only by a connection that never worked on it, and only for the version that was reported done last.
+- **Connect any executor.** A connection with **Do the work** reads releases, reports tasks, asks about the specification and says what the product does. It cannot see drafts, or what was compared with them, or change anything. [How to connect the work](docs/work.md).
+- **Events.** An executor asks `GET /api/events` or the MCP tool `events` for what happened since its last number: a release, an answer, a finished task, a difference. BAAG calls nobody. The numbers also grow after a recovery from an older copy.
 - **A link for Pi Roam** wakes a team lead on your own computer, starts Claude Code or any other program for a task and lets another one check it. [Set it up](integrations/pi-roam/README.md).
 - **Questions from work** open a branch for the owner. The answer comes back as an event.
 

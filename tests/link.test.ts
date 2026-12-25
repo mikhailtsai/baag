@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { command, home } from '../integrations/pi-roam/bin.ts'
-import { answerOf, Link, settings, statements } from '../integrations/pi-roam/link.ts'
+import { answerOf, Link, runId, settings, statements } from '../integrations/pi-roam/link.ts'
 import { uid } from '../src/graph.ts'
 import { backlog } from '../src/progress.ts'
 import { studio } from '../src/studio.ts'
@@ -56,7 +56,13 @@ async function team(t: TestContext) {
     if (p.releases.length)
       apply(
         p,
-        { op: 'patch', branch: ref(b), item: 'refund', fields: { context: 'Since May' }, note: 'Edit' },
+        {
+          op: 'patch',
+          branch: ref(b),
+          item: 'refund',
+          fields: { context: 'Edit ' + p.releases.length },
+          note: 'Edit',
+        },
         owner,
       )
     apply(p, { op: 'build', name: 'V', base: p.releases.length, branches: [ref(b)] }, owner)
@@ -87,6 +93,10 @@ writeFileSync('limit.txt', '120\\n')
 console.log(JSON.stringify({ type: 'result', is_error: false, result: 'Changed the limit' }))`,
     ),
     slow: program('slow', `writeFileSync('half.txt', 'half'); setTimeout(() => {}, 60000)`),
+    curious: program(
+      'curious',
+      `writeFileSync('env.txt', Object.keys(process.env).filter((k) => k.startsWith('BAAG')).join() || 'none')`,
+    ),
     broken: program('broken', `console.error('No login'); process.exit(1)`),
     tester: program(
       'tester',
@@ -123,7 +133,7 @@ ${say(`{item:'refund',result:right?'matches':'differs',note:right?undefined:'The
     const p = f.store.read(id)
     return backlog(p, Date.now()).obligations.find((o) => o.id === 'refund')!.state
   }
-  return { git, folder, release, sent, poll, until, link, state, write, dir }
+  return { git, folder, release, sent, poll, until, link, state, write, keys }
 }
 const running = (pid: number) => {
   try {
@@ -249,10 +259,9 @@ test('an executor can be stopped, fail and be cut off, and its work is kept', { 
 
   // The computer went off: the process is gone and there is no answer.
   await start('3', { executor: 'slow' })
-  const run = link().run('task-3')
   await until(() => existsSync(link().path('task-3', 'executor.json')))
-  const { pid } = JSON.parse(readFileSync(link().path('task-3', 'executor.json'), 'utf8'))
-  process.kill(run.pid!, 'SIGKILL')
+  const { pid, keeper } = JSON.parse(readFileSync(link().path('task-3', 'executor.json'), 'utf8'))
+  process.kill(keeper, 'SIGKILL')
   await until(() => link().run('task-3').state !== 'working')
   assert.equal(link().run('task-3').state, 'interrupted')
   await poll()
@@ -267,6 +276,175 @@ test('an executor can be stopped, fail and be cut off, and its work is kept', { 
   await assert.rejects(start('3'), /Ask the person/)
 })
 
+test('of several starts at the same moment only one begins', { skip }, async (t) => {
+  const { poll, until, link } = await team(t)
+  await poll()
+  const task = JSON.stringify({ title: 'Refund limit', items: ['refund'], executor: 'slow' })
+  const starts = await Promise.all(
+    [1, 2, 3].map(
+      () =>
+        new Promise<number>((done) =>
+          execFile(
+            process.execPath,
+            [join(home, 'bin.ts'), 'product', 'start', '5', task],
+            { env: process.env },
+            (e) => done(e ? 1 : 0),
+          ),
+        ),
+    ),
+  )
+  assert.equal(starts.filter((code) => code === 0).length, 1)
+  assert.equal(link().run('task-5').attempt, 1)
+  assert.equal(link().run('task-5').state, 'working')
+  await assert.rejects(start('5'), /worked on already/)
+  link().stop('5')
+  await until(() => link().run('task-5').state !== 'working')
+})
+
+test('numbers that look alike have folders of their own', () => {
+  const all = ['a/b', 'a_b', 'A_b', 'a b', 'a.lock', '..', 'x'.repeat(80), 'x'.repeat(81)]
+  const ids = all.map((n) => runId('developer', n))
+  assert.equal(new Set(ids.map((i) => i.toLowerCase())).size, all.length)
+  assert.ok(ids.every((i) => /^task-[a-z0-9_-]{1,60}$/.test(i)))
+  assert.equal(runId('developer', '12'), 'task-12')
+  // Nobody can choose the name that another number gets.
+  assert.notEqual(runId('developer', ids[0].slice(5)), ids[0])
+})
+
+test('cleaning keeps what an interrupted executor left', { skip }, async (t) => {
+  const { git, poll, until, link } = await team(t)
+  await poll()
+  await start('1', { executor: 'slow' })
+  await until(() => existsSync(join(link().run('task-1').folder, 'half.txt')))
+  const left = JSON.parse(readFileSync(link().path('task-1', 'executor.json'), 'utf8'))
+  process.kill(left.keeper, 'SIGKILL')
+  await until(() => link().run('task-1').state === 'interrupted')
+  await command(['product', 'clean', '1'])
+  await until(() => !running(left.pid))
+  assert.equal(existsSync(link().run('task-1').folder), false)
+  assert.equal(git('show', 'baag/task-1:half.txt'), 'half')
+
+  // The number of a process was given to another program.
+  await new Promise((r) => setTimeout(r, 1100))
+  const other = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { detached: true })
+  t.after(() => other.kill('SIGKILL'))
+  writeFileSync(link().path('task-1', 'executor.json'), JSON.stringify({ ...left, pid: other.pid }))
+  assert.equal(link().run('task-1').state, 'interrupted')
+  await start('1')
+  assert.ok(running(other.pid!))
+  await until(() => link().run('task-1').state !== 'working')
+})
+
+test('a check names one commit and one release, and its trouble stays its own', { skip }, async (t) => {
+  const { git, folder, release, sent, poll, until, link, state, write } = await team(t)
+  const done = (number: string, version: string, r = 1) =>
+    command([
+      'product',
+      'call',
+      'report',
+      JSON.stringify({
+        intent: uid(),
+        report: {
+          op: 'tasks',
+          release: r,
+          tasks: [{ number, title: 'Refund limit', items: ['refund'], state: 'done', version }],
+        },
+      }),
+    ])
+  const checked = async (count: number) => {
+    await until(
+      () =>
+        link()
+          .runs()
+          .filter((r) => r.role === 'tester' && r.state === 'done').length === count,
+    )
+    await poll()
+  }
+  // Reported before the link was ever started.
+  await done('1', 'main')
+  const first = git('rev-parse', 'main')
+  await poll()
+  writeFileSync(join(folder, 'limit.txt'), '120\n')
+  git('commit', '-qam', 'Fix')
+  await checked(1)
+  // The branch went on. The answer is about the commit it named then.
+  assert.equal(link().runs()[0].version, first)
+  assert.equal(state(), 'differs')
+  await assert.rejects(done('1', 'no-such-branch'), /no commit/)
+
+  // Baag refuses this answer: it is about a release that is not the current one.
+  await done('1', 'main')
+  await poll()
+  await until(
+    () =>
+      link()
+        .runs()
+        .filter((r) => r.role === 'tester').length === 2,
+  )
+  release()
+  await checked(2)
+  await poll()
+  assert.match(sent.at(-1)!.text, /did not take the answer[\s\S]*refund matches/)
+  const count = sent.length
+  await poll()
+  assert.equal(sent.length, count)
+
+  // The release changed before the check began.
+  write({ tester: 'tester', parallel: 0 })
+  await done('1', 'HEAD', 2)
+  await poll()
+  release()
+  write({ tester: 'tester' })
+  await poll()
+  await poll()
+  assert.match(sent.at(-1)!.text, /release 3 came after release 2/)
+  await done('1', 'HEAD', 3)
+  await poll()
+  await checked(3)
+  assert.equal(state(), 'confirmed')
+})
+
+test('a tester whose key ended holds up no message', { skip }, async (t) => {
+  const { sent, poll, link, write, keys } = await team(t)
+  assert.throws(() => {
+    write({ tester: 'tester', keys: { work: keys.work, check: keys.work } })
+    settings()
+  }, /are the same/)
+  write({ tester: 'tester', keys: { ...keys, check: 'ended' } })
+  await poll()
+  await start('1')
+  const done = {
+    op: 'tasks',
+    release: 1,
+    tasks: [{ number: '1', title: 'x', items: ['refund'], state: 'done', version: 'main' }],
+  }
+  await command(['product', 'call', 'report', JSON.stringify({ intent: uid(), report: done })])
+  let trouble = ''
+  for (let i = 0; i < 100 && !(trouble && sent.length === 2); i++) {
+    await poll().catch((e: Error) => (trouble = e.message))
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  assert.match(trouble, /401/)
+  assert.match(sent[1].text, /Task 1 .*done/)
+  // The answer of the tester waits for the new key.
+  write({ tester: 'tester' })
+  await poll()
+  assert.equal(
+    link()
+      .runs()
+      .filter((r) => r.role === 'tester').length,
+    1,
+  )
+})
+
+test('an executor finds no address of the settings in its surroundings', { skip }, async (t) => {
+  const { poll, until, link, git } = await team(t)
+  await poll()
+  await start('1', { executor: 'curious' })
+  await until(() => link().run('task-1').state !== 'working')
+  assert.equal(git('show', 'baag/task-1:env.txt'), 'none')
+})
+
 test('an answer counts only if it is complete', () => {
   const block = (v: unknown) => 'Text\n```json\n' + JSON.stringify(v) + '\n```\n'
   const good = { items: [{ item: 'a', result: 'matches' }] }
@@ -274,6 +452,11 @@ test('an answer counts only if it is complete', () => {
   assert.equal(statements(block(good), ['a', 'b']), undefined)
   assert.equal(statements('All fine', ['a']), undefined)
   assert.equal(statements(block({ items: [{ item: 'a', result: 'differs' }] }), ['a']), undefined)
+  // Two words about one item are no answer, in one block or in two.
+  const other = { items: [{ item: 'a', result: 'differs', note: 'No' }] }
+  assert.equal(statements(block({ items: [...good.items, ...other.items] }), ['a']), undefined)
+  assert.equal(statements(block(other) + block(good), ['a']), undefined)
+  assert.equal(statements(block({ note: 'Some output' }) + block(good), ['a'])!.length, 1)
   // An item that nobody asked about is not reported.
   assert.equal(
     statements(block({ items: [...good.items, { item: 'x', result: 'gone' }] }), ['a'])!.length,

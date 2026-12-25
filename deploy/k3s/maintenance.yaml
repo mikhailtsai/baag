@@ -17,7 +17,7 @@ spec:
     seccompProfile: { type: RuntimeDefault }
   containers:
     - name: maintenance
-      image: ghcr.io/mikhailtsai/baag:0.4.0
+      image: ghcr.io/mikhailtsai/baag:0.5.0
       command: [sleep, '3600']
       securityContext:
         readOnlyRootFilesystem: true

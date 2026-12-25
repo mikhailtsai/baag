@@ -1337,8 +1337,13 @@ export default {
   'At least one task is not done.': 'Хотя бы одна задача не готова.',
   'The author says it is done. Nobody has checked it yet.':
     'Автор сообщил, что готово. Никто ещё не проверял.',
-  'The same connection did the work and the check. Another one has to confirm it.':
-    'Работу и проверку сделало одно и то же подключение. Подтвердить должно другое.',
+  'The connection that checked it also worked on it. Another one has to confirm it.':
+    'Проверившее подключение само над этим работало. Подтвердить должно другое.',
+  'The work was reported done for another version since. This one was not checked.':
+    'С тех пор готовой названа другая версия продукта. Её ещё не проверили.',
+  'All its keys are closed, and what it confirmed so far no longer counts.':
+    'Все его ключи закроются, а прежние подтверждения перестанут учитываться.',
+  'Close the connection': 'Закрыть подключение',
   'Another connection found that the product works as described.':
     'Другое подключение убедилось, что продукт работает как описано.',
   Waiting: 'Ждёт',

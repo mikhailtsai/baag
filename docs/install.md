@@ -22,7 +22,7 @@ Docker builds the UI and runs the tests. A source build needs registry access. B
 
 ## From a blank database to a first release
 
-1. Run `./baag status`. Expect version `0.4.0`, schema `4` and `ownerConfigured: false` on a fresh local installation. There is no preset password. Open [MCP setup](http://localhost:7410/?setup=mcp&lang=en), choose **Create a project for an agent**, register the first administrator and name a project. Choose **Example · Forma Studio ** to try the cancellation scenario. Link a passkey in **Settings**.
+1. Run `./baag status`. Expect version `0.5.0`, schema `4` and `ownerConfigured: false` on a fresh local installation. There is no preset password. Open [MCP setup](http://localhost:7410/?setup=mcp&lang=en), choose **Create a project for an agent**, register the first administrator and name a project. Choose **Example · Forma Studio ** to try the cancellation scenario. Link a passkey in **Settings**.
 2. In **Connections** create a token for this project, save it in the MCP client and use the displayed configuration. Ask the agent to read `versions`, prepare a draft, check its candidate with `review` and send you the review link. Keep the token out of prompts. A browser-only workflow also works.
 3. Try both sides of a decision in **Scenarios**, review the changes and resolve blocking issues. The project owner approves with a passkey. If you want the work to start by itself, [connect an executor](work.md) before or after.
 4. Invite editors and viewers as needed. External model calls start disabled. The administrator can configure providers, assignments and daily limits under **Connections → Models**. Any model your key can use may be assigned.

@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { Link, settings } from './link.ts'
+import { Link, runId, settings } from './link.ts'
 
 export const home = dirname(fileURLToPath(import.meta.url))
 const usage = `bin.ts <project> <command>
@@ -28,8 +28,12 @@ export async function command([name, op, ...args]: string[]): Promise<string> {
     )
   const link = new Link(found, home)
   const json = (v?: string) => (v ? JSON.parse(v === '-' ? readFileSync(0, 'utf8') : v) : {})
-  const id = 'task-' + (args[0] ?? '').replace(/[^\w.-]/g, '_')
-  if (op === 'call') return JSON.stringify(await link.call(args[0], json(args[1])), null, 1)
+  const id = runId('developer', args[0] ?? '')
+  if (op === 'call') {
+    const given = json(args[1])
+    const exact = args[0] === 'report' ? link.exact(given) : given
+    return JSON.stringify(await link.call(args[0], exact), null, 1)
+  }
   if (op === 'start') {
     const run = await link.start('developer', args[0], json(args[1]))
     return `Started ${run.executor} for ${run.task}, attempt ${run.attempt}. You get a message when it ends.`

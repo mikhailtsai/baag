@@ -16,7 +16,7 @@ If you use [Pi Roam](https://github.com/earendil-works/pi), a [ready link](../in
 
 Create one under **Connections → MCP agent** with **Do the work** and a name such as `Builder`. The name is the identity. A new token with the same name continues the same connection, so tasks stay in the same hands when a token ends.
 
-Give the tester a connection of its own. A check by the connection that reported the work is shown as **checked only by its author**.
+Give the tester a connection of its own. A check by a connection that ever reported work on the item is shown as **checked only by its author**, also after the task was dropped.
 
 ## What is still to be done
 
@@ -32,6 +32,8 @@ Every step, rule, constraint, screen, data item and exchange of the current rele
 | `differs`   | The product works in another way                     |
 | `remove`    | It left the release and is still in the product      |
 
+A confirmation is about one version of the product. If the work on an item is reported done for another version later, the item is `done` again until somebody checks that version. A difference stays until somebody finds a match.
+
 A new release starts nothing from zero. What did not change keeps its state. A task about changed text asks for another look.
 
 ## Wait for events
@@ -46,9 +48,16 @@ curl -fsS -H "Authorization: Bearer $BAAG_WORK_TOKEN" "http://localhost:7410/api
 {
   "release": 7,
   "events": [
-    { "num": 1, "time": 1798185600000, "author": "owner", "kind": "release", "release": 7, "changed": 12 }
+    {
+      "num": 1798185600000,
+      "time": 1798185600000,
+      "author": "owner",
+      "kind": "release",
+      "release": 7,
+      "changed": 12
+    }
   ],
-  "last": 1,
+  "last": 1798185600000,
   "more": false
 }
 ```
@@ -60,15 +69,15 @@ curl -fsS -H "Authorization: Bearer $BAAG_WORK_TOKEN" "http://localhost:7410/api
 | `done`             | The tester: a task is ready for a check                        |
 | `differs`          | The executor: something works in another way                   |
 
-Store `last` after you have handled the events. If `more` is true, ask again at once. An event is news, not permission to work. The MCP tool `events` answers the same.
+Store `last` after you have handled the events. The numbers only grow, also after the studio was recovered from an older copy, and they have gaps. If `more` is true, ask again at once. An event is news, not permission to work. The MCP tool `events` answers the same.
 
 Ask no more often than every few seconds. The [k3s manifests](k3s.md) let one address ask 20 times a second.
 
 ## Report
 
-The MCP tool `report` takes an `intent`, a new one for each report, and one of three reports. Repeat the same `intent` only after a lost connection.
+The MCP tool `report` takes an `intent`, a new one for each report, and one of three reports. Repeat the same `intent` only after a lost connection. Every report is about the current release. If a new one came in between, BAAG refuses it, so read the backlog again.
 
-**Tasks.** Use your own numbers. A later report about a number replaces its state. The states are `planned`, `working`, `waiting` with a `reason`, `done` and `dropped`.
+**Tasks.** Use your own numbers. A later report about a number replaces its state. The states are `planned`, `working`, `waiting` with a `reason`, `done` with the `version` that contains the work, and `dropped`. Name the full commit, not a branch: the tester has to find exactly this version.
 
 ```json
 {
@@ -117,11 +126,11 @@ The MCP tool `report` takes an `intent`, a new one for each report, and one of t
 }
 ```
 
-A report that seems to contain a key or a password is refused and not stored.
+If the operator has set `BAAG_BLOCKED_OUTPUT`, a report that contains this text is refused and not stored. BAAG recognizes no other secrets, so keep keys and passwords out of reports.
 
 ## What the owner sees
 
-**Release progress** shows how many items are confirmed, what differs, what waits for an answer and which tasks have had no news for a day. It names the connection behind each statement. If an account or a machine was compromised, the owner disconnects it and marks it so. Its statements stay visible and no longer count.
+**Release progress** shows how many items are confirmed, what differs, what waits for an answer and which tasks have had no news for a day. It names the connection behind each statement. If a connection was compromised, the owner marks it so under **Connections**, or at any of its statements here if its key is gone already. Its statements stay visible and no longer count.
 
 Reported done, confirmed and [running](running-version.md) are three different facts, and BAAG never turns one into another.
 
@@ -131,5 +140,6 @@ BAAG used to plan, build and check a release itself. That part is gone. Before y
 
 - Unfinished builds end. Machines, their invitations and agents lose their access. A machine that still asks for work gets status 410.
 - Practice copies opened in the studio close.
-- Verified results stay readable and downloadable at the end of **Release progress**.
+- Verified results stay readable and downloadable at the end of **Release progress**. MCP does not return them, because they say nothing about the product today.
+- A comparison with the product from before connections had names stays visible, but it confirms nothing. Let a tester repeat it.
 - Nothing is turned into a new permission. Create connections for work yourself.

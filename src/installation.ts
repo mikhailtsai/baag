@@ -65,6 +65,11 @@ function unfinished(db: DatabaseSync) {
   return {
     work: count('delivery_runs', "json_extract(body,'$.state') IN ('running','paused')"),
     machines: count('runner_keys', "json_extract(body,'$.phase')<>'revoked'"),
+    invitations: count('runner_invitations', 'runner IS NULL AND expires>' + Date.now()),
+    agents: count(
+      'agent_profiles',
+      'revoked IS NULL AND revision=(SELECT max(revision) FROM agent_profiles x WHERE x.project=agent_profiles.project AND x.agent=agent_profiles.agent)',
+    ),
     copies: count('installations', "json_extract(body,'$.current') IS NOT NULL"),
   }
 }

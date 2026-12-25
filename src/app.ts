@@ -30,6 +30,7 @@ import {
   publish,
   type Role,
   type Release,
+  type Project,
 } from './workflow.ts'
 import {
   credential,
@@ -43,7 +44,7 @@ import {
   connectionId,
   workConnections,
 } from './store.ts'
-import { backlog, dropTasks, newsAfter } from './progress.ts'
+import { backlog, distrust, dropTasks, newsAfter, reported } from './progress.ts'
 import { configured } from './models.ts'
 import {
   evaluation,
@@ -91,6 +92,11 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       // For every spelling of a path. Only the files of the page itself are kept.
       'Cache-Control': 'no-store',
     })
+    // A machine of an earlier version may still ask for work, in any form.
+    if (req.path === '/api/runner')
+      return res.status(410).json({
+        error: 'BAAG no longer gives out work. Connect an executor with a connection for work.',
+      })
     if (secure && !('encrypted' in req.socket && req.socket.encrypted)) return res.sendStatus(403)
     if (req.get('host') !== url.host || (req.get('origin') && req.get('origin') !== origin))
       return res.sendStatus(403)
@@ -370,13 +376,6 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     const after = z.coerce.number().int().min(0).default(0).parse(req.query.after)
     res.json(newsAfter(store.read(project), after))
   })
-  // A machine of an earlier version may still ask for work. It gets a plain answer.
-  open.post('/api/runner', () => {
-    throw new Problem(
-      'BAAG no longer gives out work. Connect an executor with a connection for work.',
-      410,
-    )
-  })
   app.get('/api/projects/:project/progress', (req, res) => {
     const { pid, a } = access(req)
     const p = store.read(pid)
@@ -550,6 +549,16 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     const result = store.act(pid, a, intent, cmd)
     res.json('rev' in result ? result : withLatest(store.read(pid), result))
   })
+  // Closes every key of a connection, also when the one it used is long gone.
+  function compromised(p: Project, connection: string) {
+    for (const k of store.all<{ token: string; user: string; scope: string; label: string }>(
+      'SELECT token,user,scope,label FROM keys WHERE project=?',
+      p.id,
+    ))
+      if (connectionId(k.user, k.scope, k.label) === connection)
+        store.run('DELETE FROM keys WHERE token=?', k.token)
+    distrust(p, connection)
+  }
   app.post('/api/projects/:project/connect', (req, res) => {
     const { pid, u, a } = access(req)
     const body = z
@@ -621,17 +630,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
           body.key,
         )
         ensure(result.changes === 1, 'Connection not found', 404)
-        if (body.compromised && gone) {
-          const { user, scope, label } = gone
-          store.run(
-            'DELETE FROM keys WHERE project=? AND user=? AND scope=? AND label=?',
-            pid,
-            user,
-            scope,
-            label,
-          )
-          p.distrusted = { ...p.distrusted, [connectionId(user, scope, label)]: Date.now() }
-        }
+        if (body.compromised && gone) compromised(p, connectionId(gone.user, gone.scope, gone.label))
       }
       logEvent(
         p,
@@ -818,9 +817,20 @@ export function createApp(store: Store, origin: string, localPassword = false) {
   })
   app.post('/api/projects/:project/tasks', (req, res) => {
     const { pid, a } = access(req)
-    const { drop } = z.object({ drop: id }).strict().parse(req.body)
+    const body = z
+      .union([z.object({ drop: id }).strict(), z.object({ compromised: id }).strict()])
+      .parse(req.body)
     ensure(a.role === 'owner', 'Owner only', 403)
     store.tx(() => {
+      if ('compromised' in body) {
+        const p = store.read(pid)
+        ensure(reported(p, body.compromised), 'Connection not found', 404)
+        compromised(p, body.compromised)
+        logEvent(p, a.name, 'MCP disconnected')
+        store.save(p)
+        return
+      }
+      const { drop } = body
       const keys = store.all<{ user: string; scope: string; label: string }>(
         'SELECT user,scope,label FROM keys WHERE project=? AND expires>?',
         pid,

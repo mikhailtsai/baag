@@ -50,13 +50,22 @@ const start = () => {
     say(a, {
       op: 'tasks',
       release: p.releases.length,
-      tasks: [{ number: '1', title: 'Refunds', items: ['refund'], state, ...more }],
+      tasks: [
+        {
+          number: '1',
+          title: 'Refunds',
+          items: ['refund'],
+          state,
+          ...(state === 'done' ? { version: 'abc' } : {}),
+          ...more,
+        },
+      ],
     })
-  const observe = (a: Agent, result: string, item = 'refund') =>
+  const observe = (a: Agent, result: string, item = 'refund', version = 'abc') =>
     say(a, {
       op: 'observe',
       at: { release: p.releases.length },
-      version: 'abc',
+      version,
       items: [{ item, result, ...(result === 'differs' ? { note: 'No refund' } : {}) }],
     })
   const now = () => clock
@@ -92,6 +101,134 @@ test('an obligation has the state that rule BK1 gives', () => {
   assert.equal(state(), 'free')
 })
 
+test('who worked on an item never confirms it, whatever becomes of the task', () => {
+  for (const later of [
+    { state: 'dropped' },
+    { state: 'done', items: ['step'] },
+    { state: 'planned', items: ['step'] },
+  ]) {
+    const { task, observe, state } = start()
+    task('done')
+    observe(roam, 'matches')
+    task(later.state, later)
+    assert.equal(state(), 'own')
+    observe(tester, 'matches')
+    assert.equal(state(), 'confirmed')
+  }
+  // Work that was never called done counts as well.
+  const { task, observe, state } = start()
+  task('working')
+  task('dropped')
+  observe(roam, 'matches')
+  assert.equal(state(), 'own')
+})
+
+test('a confirmation is about one version of the product', async () => {
+  const { p, task, observe, state, now } = start()
+  task('done', { version: 'v1' })
+  await wait()
+  observe(tester, 'matches', 'refund', 'v1')
+  assert.equal(state(), 'confirmed')
+  await wait()
+  task('done', { version: 'v1' })
+  assert.equal(state(), 'confirmed')
+  await wait()
+  task('done', { version: 'v2' })
+  assert.equal(state(), 'done')
+  assert.equal(backlog(p, now()).obligations.find((o) => o.id === 'refund')!.statements[0].outdated, true)
+  await wait()
+  // The check of the earlier version ends late.
+  observe(tester, 'matches', 'refund', 'v1')
+  assert.equal(state(), 'done')
+  await wait()
+  observe(tester, 'matches', 'refund', 'v2')
+  assert.equal(state(), 'confirmed')
+  await wait()
+  // Work on something else leaves it alone.
+  task('done', { number: '2', items: ['step'], version: 'v3' })
+  assert.equal(state(), 'confirmed')
+  // The product went back to the version before.
+  task('done', { version: 'v1' })
+  assert.equal(state(), 'done')
+  await wait()
+  observe(tester, 'matches', 'refund', 'v1')
+  assert.equal(state(), 'confirmed')
+})
+
+test('a check of an earlier release does not reach the current one', () => {
+  const { p, change, say, state } = start()
+  change({ op: 'patch', item: 'goal', fields: { title: 'Other' } })
+  for (const result of ['matches', 'differs'])
+    assert.throws(
+      () =>
+        say(tester, {
+          op: 'observe',
+          at: { release: 1 },
+          version: 'abc',
+          items: [{ item: 'refund', result, note: 'Late' }],
+        }),
+      /is the current one/,
+    )
+  assert.equal(state(), 'free')
+  assert.equal(p.observations?.length ?? 0, 0)
+})
+
+test('a statement without a connection is shown and confirms nothing', () => {
+  const { p, observe, state, now } = start()
+  observe(tester, 'matches')
+  delete p.observations![0].by
+  assert.equal(state(), 'free')
+  assert.equal(
+    backlog(p, now()).obligations.find((o) => o.id === 'refund')!.statements[0].result,
+    'matches',
+  )
+})
+
+test('event numbers go on after a recovery from an older copy', async () => {
+  const { p, task } = start()
+  const copy = structuredClone(p)
+  task('done')
+  const { last } = newsAfter(p, 0)
+  await wait()
+  accept(
+    copy,
+    report.parse({
+      op: 'tasks',
+      release: 1,
+      tasks: [{ number: '7', title: 'After', items: ['refund'], state: 'done', version: 'x' }],
+    }),
+    roam,
+  )
+  assert.equal(newsAfter(copy, last).events.length, 1)
+})
+
+test('what was compared with a draft counts once the owner approves that text', () => {
+  const { p, send, release, state } = start()
+  const author = { ...worker('Author'), works: undefined, role: 'editor' } as Agent
+  send({ op: 'branch', name: 'Next', base: 1 })
+  const b = p.branches.at(-1)!
+  const at = () => ({ branch: b.id, revision: b.versions.length })
+  const compare = (item: string, note: string) =>
+    apply(
+      p,
+      action.parse({
+        op: 'observe',
+        at: at(),
+        version: 'draft-version',
+        items: [{ item, result: 'differs', note, places: ['draft.ts'] }],
+      }),
+      author,
+    )
+  compare('refund', 'About a text that is dropped again')
+  compare('step', 'About a text that is approved')
+  assert.deepEqual([state(), state('step')], ['free', 'free'])
+  assert.equal(newsAfter(p, 0).events.filter((e) => e.kind === 'differs').length, 0)
+  send({ op: 'patch', branch: ref(b), item: 'refund', fields: { text: 'The visit returns.' }, note: 'x' })
+  release(b)
+  assert.deepEqual([state(), state('step')], ['free', 'differs'])
+  assert.ok(!JSON.stringify(backlog(p, Date.now())).includes('dropped again'))
+})
+
 test('finished work is news once for each version', () => {
   const { p, task } = start()
   const done = () => newsAfter(p, 0).events.filter((e) => e.kind === 'done')
@@ -104,6 +241,7 @@ test('finished work is news once for each version', () => {
     [
       {
         kind: 'done',
+        release: 1,
         task: '1',
         by: 'Roam',
         items: ['refund'],
@@ -114,6 +252,11 @@ test('finished work is news once for each version', () => {
   )
   task('done', { version: 'def' })
   assert.equal(done().length, 2)
+  // One more item was added to the same work, and one less is no news.
+  task('done', { version: 'def', items: ['refund', 'step'] })
+  task('done', { version: 'def' })
+  assert.equal(done().length, 3)
+  assert.throws(() => task('done', { version: undefined }), /which version/)
 })
 
 test('one open task keeps an obligation open, and everything has to be confirmed', () => {
@@ -190,7 +333,7 @@ test('a connection reports only its own tasks and about items of the release', (
 })
 
 test('a question from work reaches the owner, and the answer comes back as an event', () => {
-  const { p, say, send, release } = start()
+  const { p, say, send, release, change } = start()
   const ask = { op: 'ask', release: 1, item: 'refund', question: 'What if the class was moved?' }
   const before = newsAfter(p, 0).last
   const q = say(roam, ask)
@@ -209,6 +352,11 @@ test('a question from work reaches the owner, and the answer comes back as an ev
   )
   assert.deepEqual(newsAfter(p, before).events, events)
   assert.deepEqual(newsAfter(p, last).events, [])
+  // The rule was rewritten. The same words are a new question.
+  change({ op: 'patch', item: 'refund', fields: { text: 'Other terms.' } })
+  const again = say(roam, { ...ask, release: p.releases.length })
+  assert.notEqual(again.id, q.id)
+  assert.deepEqual(say(roam, { ...ask, release: p.releases.length }), again)
 })
 
 test('what a compromised connection confirmed goes back to the backlog', async () => {
@@ -225,6 +373,16 @@ test('what a compromised connection confirmed goes back to the backlog', async (
   // A new key with this name starts with a clean record.
   observe(tester, 'matches')
   assert.equal(state(), 'confirmed')
+  // Nor does it take anything out of the product.
+  const other = start()
+  other.task('done')
+  await wait()
+  other.change({ op: 'patch', item: 'refund', fields: { later: true } })
+  await wait()
+  other.observe(tester, 'gone')
+  assert.equal(other.state(), undefined)
+  other.p.distrusted = { Tester: Date.now() }
+  assert.equal(other.state(), 'remove')
 })
 
 test('a key for work reads releases, reports and cannot touch a draft', async (t) => {
@@ -282,6 +440,29 @@ test('a key for work reads releases, reports and cannot touch a draft', async (t
     ['read_spec', { candidate: p.candidates[0].id }],
   ] as const)
     assert.match((await work.raw(name, args)).text, /releases only/)
+  // What was compared with a draft leaves no trace in any answer.
+  await author.call('prepare', {
+    intent: 'draft',
+    change: {
+      op: 'observe',
+      at: { branch: draft, revision: 1 },
+      version: 'hidden-version',
+      items: [{ item: 'refund', result: 'differs', note: 'hidden-note', places: ['hidden-place'] }],
+    },
+  })
+  assert.ok((await author.raw('product')).text.includes('hidden-note'))
+  for (const [name, args] of [
+    ['backlog', {}],
+    ['backlog', { item: 'refund' }],
+    ['events', {}],
+    ['read_spec', {}],
+    ['read_spec', { item: 'refund' }],
+    ['read_spec', { items: ['refund'] }],
+    ['read_spec', { query: 'refund' }],
+    ['product', {}],
+    ['product', { state: 'differs' }],
+  ] as [string, Record<string, unknown>][])
+    assert.ok(!(await work.raw(name, args)).text.includes('hidden'), name)
   const file = (query: string) =>
     fetch(f.origin + '/mcp?' + query, { headers: { Authorization: 'Bearer ' + work.token } })
   assert.equal((await (await file('release=1')).json()).graph.length, studio().length)
@@ -320,8 +501,11 @@ test('a key for work reads releases, reports and cannot touch a draft', async (t
   const events = (after: number, token = work.token) =>
     fetch(f.origin + '/api/events?after=' + after, { headers: { Authorization: 'Bearer ' + token } })
   const seen = await (await events(0)).json()
-  assert.deepEqual([seen.release, seen.events[0].kind, seen.last], [1, 'release', 2])
-  assert.deepEqual((await (await events(2)).json()).events, [])
+  assert.deepEqual(
+    [seen.release, seen.events.map((e: { kind: string }) => e.kind)],
+    [1, ['release', 'done']],
+  )
+  assert.deepEqual((await (await events(seen.last)).json()).events, [])
   assert.equal((await events(0, 'wrong')).status, 401)
 
   process.env.BAAG_BLOCKED_OUTPUT = 'marker-of-a-secret'
@@ -336,6 +520,13 @@ test('a key for work reads releases, reports and cannot touch a draft', async (t
   await web('projects/' + id + '/connect', { op: 'revoke', key: keys[0].id, compromised: true })
   // Both keys of this connection are closed.
   assert.deepEqual([(await events(0)).status, (await events(0, renewed.token)).status], [401, 401])
+  // The key expired or the password was reset. Its connection can still be closed.
+  const now = f.store.read(id)
+  delete now.distrusted
+  f.store.save(now)
+  await web('projects/' + id + '/tasks', { compromised: by })
+  assert.ok(f.store.read(id).distrusted![by])
+  await web('projects/' + id + '/tasks', { compromised: 'unknown' }, 404)
   await web('projects/' + id + '/tasks', { drop: by })
   assert.equal(backlog(f.store.read(id), Date.now()).tasks[0].state, 'dropped')
 })
