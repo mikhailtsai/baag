@@ -254,15 +254,26 @@ function Overview({
     </>
   )
 }
+// One example can belong to many rules and one rule to many steps, so a closed
+// group builds its content only when somebody opens it. Then it stays.
+function Group(props: { title: ReactNode; count: ReactNode; open?: boolean; children: () => ReactNode }) {
+  const { title, count, open = false, children } = props
+  const [opened, build] = useState(open)
+  return (
+    <details open={open} onToggle={(e) => e.currentTarget.open && build(true)}>
+      <summary>
+        {title} <small>{count}</small>
+      </summary>
+      {opened && children()}
+    </details>
+  )
+}
 function Examples({ items, pick }: { items: Graph; pick: Pick }) {
   if (!items.length) return null
   return (
-    <details>
-      <summary>
-        {msg('Examples')} <small>{items.length}</small>
-      </summary>
-      <Rows items={items}>{(n) => <Entry key={n.id} n={n} pick={pick} />}</Rows>
-    </details>
+    <Group title={msg('Examples')} count={items.length}>
+      {() => <Rows items={items}>{(n) => <Entry key={n.id} n={n} pick={pick} />}</Rows>}
+    </Group>
   )
 }
 function RuleEntries({ rules, pick }: { rules: RuleView[]; pick: Pick }) {
@@ -290,43 +301,45 @@ function AreaOutline({
       <h2>{msg('How it works')}</h2>
       <Rows items={processes}>
         {({ process, steps, rules, examples }) => (
-          <details key={process.id} open={processes.length < 4}>
-            <summary>
-              {process.title}
-              <small>{words(steps.length, msg('step'), msg('steps'), msg('steps|many'))}</small>
-            </summary>
-            <Entry n={process} pick={pick} hint={msg('Description')} />
-            <RuleEntries rules={rules} pick={pick} />
-            <Examples items={examples} pick={pick} />
-            <ol>
-              <Rows items={steps}>
-                {({ step, actors, rules, examples }) => (
-                  <li key={step.id}>
-                    <Entry n={step} pick={pick} hint={actors.map((a) => a.title).join(', ')} />
-                    {rules.length > 0 && (
-                      <details>
-                        <summary>
-                          {msg('Rules')} <small>{rules.length}</small>
-                        </summary>
-                        <RuleEntries rules={rules} pick={pick} />
-                      </details>
+          <Group
+            key={process.id}
+            title={process.title}
+            count={words(steps.length, msg('step'), msg('steps'), msg('steps|many'))}
+            open={processes.length < 4}
+          >
+            {() => (
+              <>
+                <Entry n={process} pick={pick} hint={msg('Description')} />
+                <RuleEntries rules={rules} pick={pick} />
+                <Examples items={examples} pick={pick} />
+                <ol>
+                  <Rows items={steps}>
+                    {({ step, actors, rules, examples }) => (
+                      <li key={step.id}>
+                        <Entry n={step} pick={pick} hint={actors.map((a) => a.title).join(', ')} />
+                        {rules.length > 0 && (
+                          <Group title={msg('Rules')} count={rules.length}>
+                            {() => <RuleEntries rules={rules} pick={pick} />}
+                          </Group>
+                        )}
+                        <Examples items={examples} pick={pick} />
+                      </li>
                     )}
-                    <Examples items={examples} pick={pick} />
-                  </li>
-                )}
-              </Rows>
-            </ol>
-          </details>
+                  </Rows>
+                </ol>
+              </>
+            )}
+          </Group>
         )}
       </Rows>
       {rules.length > 0 && (
-        <details open={!processes.length}>
-          <summary>
-            {msg('Rules outside of these processes')}
-            <small>{rules.length}</small>
-          </summary>
-          <RuleEntries rules={rules} pick={pick} />
-        </details>
+        <Group
+          title={msg('Rules outside of these processes')}
+          count={rules.length}
+          open={!processes.length}
+        >
+          {() => <RuleEntries rules={rules} pick={pick} />}
+        </Group>
       )}
     </section>
   )

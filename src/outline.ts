@@ -101,9 +101,15 @@ export function areaOutline(graph: Graph, members: Graph) {
     return items
   }
   const examples = (id: string) => show(testing.get(id) ?? [])
+  // Many steps can apply one rule with many examples, so it is read once.
+  const views = new Map<Item, RuleView>()
   const view = (rule: Item): RuleView => {
+    const known = views.get(rule)
+    if (known) return known
     show([rule])
-    return { rule, examples: examples(rule.id) }
+    const made = { rule, examples: examples(rule.id) }
+    views.set(rule, made)
+    return made
   }
   const linked = (n: Item, type: 'contains' | 'applies', kinds: Item['kind'][]) =>
     [...new Set(targetsOf(n, type))].flatMap((id) => {
