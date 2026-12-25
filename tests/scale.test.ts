@@ -141,7 +141,7 @@ test('a project above its byte limit is refused with a clear message', () => {
 })
 
 test('the specification of BAAG promises exactly the limit of the code', () => {
-  const { items } = JSON.parse(readFileSync('spec/proposals/r11.json', 'utf8'))
+  const { items } = JSON.parse(readFileSync('spec/proposals/r8.json', 'utf8'))
   const size = items.find((n: { id: string }) => n.id === 'SZ1').table.rows[0]
   assert.equal(size.max, maxProjectBytes / 2 ** 20)
 })

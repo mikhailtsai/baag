@@ -4,7 +4,7 @@ Software versions identify the code that runs a BAAG installation. Each project 
 
 ## Unreleased
 
-**BAAG keeps the specification and shows the progress of the work.** Agents and their machines are no longer its business. This version follows the [proposal R10](spec/proposals/README.md).
+**BAAG keeps the specification and shows the progress of the work.** Agents and their machines are no longer its business. This version follows [R8](spec/approved/README.md#changes-in-r8).
 
 - **Release progress.** Every step, rule, constraint, screen, data item and exchange of the release is free, in work, reported done, confirmed or different. Work is confirmed only by a connection that never reported a task about it, and only for the release and the version that were reported done last. A difference stays until the one who found it takes it back or a newer version is found to match.
 - **Connect any executor.** A connection with **Do the work** reads releases, reports tasks, asks about the specification and says what the product does. It cannot see drafts, or what was compared with them, or change anything. [How to connect the work](docs/work.md).
