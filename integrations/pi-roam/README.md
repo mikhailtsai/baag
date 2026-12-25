@@ -1,0 +1,63 @@
+# Baag
+
+This link lets agents on your own computer do the work that Baag describes. Baag stays where it runs. [Pi Roam](https://github.com/earendil-works/pi), the executors and the code of the product stay on your computer, with your own accounts.
+
+```text
+Baag ── events ──▶ link ── message ──▶ Team lead (a Pi Roam session)
+  ▲                                        │ starts a task
+  │ tasks, questions                       ▼
+  ├──────────────────────────────── Developer (Claude Code or another program)
+  │ what the product does
+  └──────────────────────────────── Tester (another program, another connection)
+```
+
+| Role      | Who it is                                                                                               | What it does                                                                              |
+| --------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Team lead | A session in Pi Roam with the model you choose there                                                    | Splits a release, starts tasks, reviews and merges, reports, asks about the specification |
+| Developer | Any command. The example uses [Claude Code](https://code.claude.com/docs/en/headless) with your sign-in | Does one task in a checkout and branch of its own                                         |
+| Tester    | Any other command. The example uses [Codex](https://developers.openai.com/codex/noninteractive)         | Checks every task that was reported done, in a checkout of exactly that commit            |
+
+An executor gets the task on its standard input and answers on its standard output. It keeps its own system prompt and reads the rules of your repository. It gets the approved text of the items, the notes of the team lead and [a short role](roles). It gets no key of Baag.
+
+## Set up
+
+You need Node.js 24.10 or newer, Git and Pi Roam 1.11 or newer. Sign in to the executors once yourself, for example with `claude` and `codex login`.
+
+1. In Baag open **Connections → MCP agent** and create two connections with **Do the work**: `Roam` and `Tester`.
+2. Copy [`link.example.json`](link.example.json) to `~/.config/baag/link.json`. Enter the address of Baag, the folder of your product, the two tokens and your commands. Then `chmod 600 ~/.config/baag/link.json`.
+3. Start Pi Roam with `pi-roam`, choose a model for its sessions and install the link from this checkout:
+
+```sh
+pi-roam plugin install /path/to/baag/integrations/pi-roam
+```
+
+Within ten seconds a project **Baag · product** with the session **Team lead** appears. If the backlog has something to do, it starts. To pause everything, run `pi-roam plugin off baag.link`. Executors that already work finish their task.
+
+A token lasts 30 days. Create a new one with the same name and replace it in the file. Tasks and checks go on.
+
+## Settings
+
+| Field                 | Meaning                                                                                                                              |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `executors`           | Named commands with `minutes`, the longest time for one task                                                                         |
+| `developer`, `tester` | Which executor has the role. The team lead can name another one for a single task. Without `tester` nothing is checked automatically |
+| `parallel`            | Executors at the same time, by default 2                                                                                             |
+| `attempts`            | Starts of one task or check before a person has to look, by default 3                                                                |
+| `lead.model`          | A model for the team lead: `provider`, `model` and `thinking` as in Pi Roam. Without it Pi Roam's default applies                    |
+
+Permissions are part of the command. Claude Code with `--permission-mode acceptEdits` may edit files and nothing else. To let it run your tests, add for example `--allowedTools "Bash(npm test:*)"`. The checkout is no sandbox: a program that may run commands can reach what your account can reach.
+
+## Sleep, restart and power cuts
+
+- The link asks Baag for events after the last number it has handled. After sleep it catches up.
+- Each task and each check has a folder with a fixed name. While its executor works, a second start is refused. An executor goes on when Pi Roam restarts.
+- If the computer goes off during a task, the team lead learns that the task was interrupted. It looks at the branch and decides. An interrupted check starts again by itself.
+- A message to the team lead that Pi Roam did not confirm is sent again with the same number, and Pi Roam takes it once.
+
+## Without Pi Roam
+
+`link.ts` does not depend on Pi Roam. `node bin.ts <project>` lists its commands, and another program can call `new Link(settings, folder).poll(send)` with its own way to wake a team lead.
+
+## Files
+
+Settings are in `~/.config/baag/link.json`. State, prompts, answers and logs are in `~/.local/state/baag/<project>`. `BAAG_LINK` and `BAAG_LINK_STATE` name other places. The work itself is in branches `baag/task-…` of your repository.

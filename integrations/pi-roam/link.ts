@@ -1,8 +1,7 @@
-#!/usr/bin/env node
 // The link between Baag and the agents on this computer. It asks Baag for
 // events, starts executors for single tasks and reports what a tester found.
 // It has no dependencies and knows nothing about Pi Roam: server.ts connects
-// the two. An agent uses it as a command, see roles/lead.md.
+// the two, and bin.ts is the command that an agent uses, see roles/lead.md.
 import { execFileSync, spawn } from 'node:child_process'
 import {
   closeSync,
@@ -17,8 +16,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { homedir, uptime } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
 
 export type Executor = {
   // Gets the task on its standard input and answers on its standard output.
@@ -72,7 +70,6 @@ type State = {
   session?: string
 }
 
-const here = dirname(fileURLToPath(import.meta.url))
 export const settingsFile = () => process.env.BAAG_LINK || join(homedir(), '.config/baag/link.json')
 const stateRoot = () => process.env.BAAG_LINK_STATE || join(homedir(), '.local/state/baag')
 const readJson = <T>(file: string): T => JSON.parse(readFileSync(file, 'utf8'))
@@ -123,8 +120,11 @@ const cut = (text: string, size: number) =>
 export class Link {
   readonly s: Settings
   readonly dir: string
-  constructor(s: Settings) {
+  // The folder with bin.ts and the roles.
+  readonly home: string
+  constructor(s: Settings, home: string) {
     this.s = s
+    this.home = home
     this.dir = join(stateRoot(), s.name)
   }
   state(): State {
@@ -256,7 +256,7 @@ export class Link {
         : ''
     writeAll(this.path(id), {
       'prompt.md':
-        readFileSync(join(here, 'roles', role + '.md'), 'utf8').trim() +
+        readFileSync(join(this.home, 'roles', role + '.md'), 'utf8').trim() +
         '\n\n# Task ' +
         number +
         ': ' +
@@ -303,7 +303,7 @@ export class Link {
       })
     writeJson(this.path(id, 'run.json'), run)
     // It goes on when Pi Roam restarts, so it is no child of this process.
-    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'exec', this.s.name, id], {
+    const child = spawn(process.execPath, [join(this.home, 'bin.ts'), 'exec', this.s.name, id], {
       detached: true,
       stdio: 'ignore',
       env: process.env,
@@ -450,10 +450,10 @@ export class Link {
     }
   }
   intro() {
-    const command = [process.execPath, fileURLToPath(import.meta.url), this.s.name]
+    const command = [process.execPath, join(this.home, 'bin.ts'), this.s.name]
       .map((w) => (/^[\w./-]+$/.test(w) ? w : "'" + w.replaceAll("'", "'\\''") + "'"))
       .join(' ')
-    return `Your role is in ${join(here, 'roles/lead.md')}. Read it if you have not yet. The command: ${command}\n\n`
+    return `Your role is in ${join(this.home, 'roles/lead.md')}. Read it if you have not yet. The command: ${command}\n\n`
   }
   outcome(run: ReturnType<Link['run']>) {
     const head = run.branch && existsSync(run.folder) ? this.git(run.folder, 'rev-parse', 'HEAD') : ''
@@ -569,58 +569,4 @@ export function statements(text: string, items: string[]): Statement[] | undefin
   } catch {
     return undefined
   }
-}
-
-const usage = `link.ts <project> <command>
-
-  call <tool> [json]     a tool of Baag: backlog, read_spec, report, product, events, requirements
-  start <number> [json]  starts an executor: {"title", "items", "notes"?, "executor"?}
-  status                 what the executors do
-  result <number>        the whole answer of a finished task
-  stop <number>          stops the executor of a task
-  clean <number>         removes the checkout of a task, its branch stays
-
-The JSON can also come on standard input: use - for it.`
-export async function command([name, op, ...args]: string[]): Promise<string> {
-  const [found] = name ? settings(name) : []
-  if (!found)
-    return (
-      usage +
-      '\n\nProjects: ' +
-      settings()
-        .map((s) => s.name)
-        .join(', ')
-    )
-  const link = new Link(found)
-  const json = (v?: string) => (v ? JSON.parse(v === '-' ? readFileSync(0, 'utf8') : v) : {})
-  const id = 'task-' + (args[0] ?? '').replace(/[^\w.-]/g, '_')
-  if (op === 'call') return JSON.stringify(await link.call(args[0], json(args[1])), null, 1)
-  if (op === 'start') {
-    const run = await link.start('developer', args[0], json(args[1]))
-    return `Started ${run.executor} for ${run.task}, attempt ${run.attempt}. You get a message when it ends.`
-  }
-  if (op === 'status')
-    return (
-      link
-        .runs()
-        .map((r) => `${r.id} · ${r.state} · ${r.executor} · attempt ${r.attempt} · ${r.title}`)
-        .join('\n') || 'No executor was started yet.'
-    )
-  if (op === 'result') return link.run(id).result?.text ?? link.run(id).state
-  if (op === 'stop') return link.stop(args[0])
-  if (op === 'clean') {
-    if (link.run(id).state === 'working') throw Error('It is being worked on')
-    link.clean(id)
-    return 'Removed'
-  }
-  return usage
-}
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const args = process.argv.slice(2)
-  if (args[0] === 'exec') await new Link(settings(args[1])[0]).exec(args[2])
-  else
-    await command(args).then(console.log, (e: Error) => {
-      console.error(e.message)
-      process.exitCode = 1
-    })
 }

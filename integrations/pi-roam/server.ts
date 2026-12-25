@@ -1,14 +1,18 @@
 // Pi Roam's side of the link: one project with one team lead for each project
 // in the settings. Everything else is in link.ts.
 import { BACKGROUND_CONTEXT, contribute, defineFacet, sessionOf } from '@earendil-works/pi-roam/v1'
+import { pluginFile } from '@earendil-works/chord/plugins'
 import { Project } from '@earendil-works/pi-roam/v1/coding'
 import { makeWorkspace, ServerRuntime, Things } from '@earendil-works/pi-roam/v1/server'
 import { SessionControl, SessionWorkspace } from '@earendil-works/pi-roam/v1/sessions'
+import { dirname } from 'node:path'
 import { Link, settings } from './link.ts'
 import { linkPlugin } from './plugin.ts'
 
 const every = 10000
 const by = { kind: 'plugin', plugin: linkPlugin.name } as const
+
+const home = dirname(pluginFile('bin.ts'))
 
 export default defineFacet((host) =>
   contribute(host, linkPlugin.id('poll'), (self) => {
@@ -25,7 +29,7 @@ export default defineFacet((host) =>
       busy = true
       try {
         for (const s of settings()) {
-          const link = new Link(s)
+          const link = new Link(s, home)
           try {
             await link.poll((text, requestId, state) =>
               runtime.value.host.root(async (root) => {

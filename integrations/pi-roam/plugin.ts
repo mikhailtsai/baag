@@ -1,3 +1,5 @@
 import { plugin } from '@earendil-works/pi-roam/v1'
 
-export const linkPlugin = plugin('baag.link')
+// Pi Roam reads the name from the text and looks for these quotes.
+// prettier-ignore
+export const linkPlugin = plugin("baag.link")

@@ -4,7 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
-import { answerOf, command, Link, settings, statements } from '../integrations/pi-roam/link.ts'
+import { command, home } from '../integrations/pi-roam/bin.ts'
+import { answerOf, Link, settings, statements } from '../integrations/pi-roam/link.ts'
 import { uid } from '../src/graph.ts'
 import { backlog } from '../src/progress.ts'
 import { studio } from '../src/studio.ts'
@@ -107,7 +108,7 @@ ${say(`{item:'refund',result:right?'matches':'differs',note:right?undefined:'The
   })
   const sent: { id: string; text: string }[] = []
   // A new object each time, as after a restart.
-  const poll = () => new Link(settings()[0]).poll(async (text, id) => void sent.push({ id, text }))
+  const poll = () => new Link(settings()[0], home).poll(async (text, id) => void sent.push({ id, text }))
   const until = async (done: () => unknown) => {
     for (let i = 0; i < 100; i++) {
       if (done()) return
@@ -115,7 +116,7 @@ ${say(`{item:'refund',result:right?'matches':'differs',note:right?undefined:'The
     }
     assert.fail('Nothing happened')
   }
-  const link = () => new Link(settings()[0])
+  const link = () => new Link(settings()[0], home)
   const state = () => {
     const p = f.store.read(id)
     return backlog(p, Date.now()).obligations.find((o) => o.id === 'refund')!.state
