@@ -122,6 +122,8 @@ function Feedback({ props, scene, selection }: { props: Props; scene: Scene; sel
       {form && (
         <form
           className="stack"
+          // A new version of a draft ends the tour. The text of a candidate never changes.
+          data-draft={at.type === 'branch' || undefined}
           onSubmit={(e) => {
             e.preventDefault()
             if (!body.trim() || busy) return
@@ -377,7 +379,8 @@ export function Tour(props: Props) {
         {i + 1}. {s.title}
       </option>
     ))
-  const changed = pin.type !== at.type || pin.rev !== at.rev || pin.id !== at.id
+  // The text of a candidate never changes. New answers or its release only move its number.
+  const changed = pin.id !== at.id || (at.type === 'branch' && pin.rev !== at.rev)
   if (changed || !scene)
     return (
       <div className="tourLoading stack">

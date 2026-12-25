@@ -1,11 +1,12 @@
 import { useSyncExternalStore } from 'react'
-import { api } from './api.ts'
+import { api, ApiError } from './api.ts'
 import { uid } from '../src/graph.ts'
 import { batch } from '../src/inspection.ts'
 
 export type Packet = ReturnType<typeof batch>
 export type Subject = {
   project: string
+  user: string
   type: 'branch' | 'candidate'
   id: string
   revision: number
@@ -13,11 +14,18 @@ export type Subject = {
   routeKey: string
 }
 export type Run = {
+  project: string
   subject: string
   // The version as the server left it after the last saved call.
   revision: number
   // The page has loaded the answers since the run ended.
   loaded?: boolean
+  // The server refused a call because what it was about had changed.
+  refused?: boolean
+  // The revision that is there instead of the one that the run was about.
+  changed?: number
+  // Its text is another one too, so the answers of the run are about an earlier text.
+  edited?: boolean
   state: 'running' | 'stopping' | 'stopped' | 'failed' | 'done'
   calls: number
   // Calls whose answers are saved.
@@ -25,6 +33,8 @@ export type Run = {
   questions: number
   checked: number
   error?: string
+  // The server refused the call that failed before anything went out.
+  unsent?: boolean
 }
 
 export async function fingerprint(value: unknown) {
@@ -50,7 +60,12 @@ export const active = (run?: Run) => run?.state === 'running' || run?.state === 
 export const dismiss = () => {
   if (!active(current)) set()
 }
-export const loaded = () => set({ ...current!, loaded: true })
+// What the page finds in the version once it has loaded it after the run.
+export function loaded(run: Run, found?: { revision: number; stale: boolean }) {
+  if (current !== run) return
+  const changed = !!run.refused && !!found && (found.revision !== run.revision || found.stale)
+  set({ ...run, loaded: true, ...(changed && { changed: found.revision, edited: found.stale }) })
+}
 export const stop = () => {
   if (current?.state === 'running') set({ ...current, state: 'stopping' })
 }
@@ -59,10 +74,11 @@ export const stop = () => {
 // refuses one that is no longer the next, and the first failure ends the run.
 export async function start(subject: Subject, packets: Packet[]) {
   if (active(current)) return
-  const { project, type, id, routeKey } = subject
+  const { project, user, type, id, routeKey } = subject
   let { revision, round } = subject
   const count = (p: Packet) => Object.keys(p.questions).length
   set({
+    project,
     subject: id,
     revision,
     state: 'running',
@@ -75,13 +91,15 @@ export async function start(subject: Subject, packets: Packet[]) {
     if (current!.state === 'stopping') return set({ ...current!, state: 'stopped' })
     try {
       const next = await api<{ revision: number; round: number }>('projects/' + project + '/inspect', {
-        ...{ intent: uid(), consent: true, routeKey, type, id, revision, round },
+        ...{ intent: uid(), user, consent: true, routeKey, type, id, revision, round },
         disclosure: await fingerprint(packet),
       })
       revision = next.revision
       round = next.round
     } catch (e) {
-      return set({ ...current!, state: 'failed', error: (e as Error).message })
+      const refused = e instanceof ApiError && e.status === 409
+      const unsent = e instanceof ApiError && e.sent === false
+      return set({ ...current!, state: 'failed', refused, unsent, error: (e as Error).message })
     }
     set({ ...current!, revision, saved: current!.saved + 1, checked: current!.checked + count(packet) })
   }

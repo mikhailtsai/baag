@@ -10,6 +10,8 @@ import { decide } from './decision.ts'
 export const requestSchema = z
   .object({
     intent: id,
+    // Who agreed to send. Another person may have signed in to the same browser since.
+    user: id.optional(),
     consent: z.literal(true),
     routeKey: id,
     disclosure: id,
@@ -24,6 +26,8 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
   const body = requestSchema.parse(raw)
   const a = access()
   personal(a)
+  ensure(body.user, 'BAAG was updated. Reload the page.', 409)
+  ensure(a.user === body.user, 'Another person signed in. Reload the page.', 403)
   function pinned() {
     const p = store.read(pid)
     const task = routing(store).tasks.decision
@@ -71,8 +75,9 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
     'inspection',
   )
   inFlight.add(key)
+  let sent = false
   try {
-    const result = await decide(store, task, packet)
+    const result = await decide(store, task, packet, () => (sent = true))
     // Where the next call of the same run goes on.
     const next = store.tx(() => {
       const user = access()
@@ -113,8 +118,12 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
     return { run: body.intent, ...next }
   } catch (error) {
     store.run("UPDATE evaluations SET status='failed' WHERE id=? AND status='pending'", body.intent)
-    if (error instanceof Problem) throw error
-    throw new Problem('No reliable answer. Check model settings or proceed manually.', 502)
+    const problem =
+      error instanceof Problem
+        ? error
+        : new Problem('No reliable answer. Check model settings or proceed manually.', 502)
+    problem.sent = sent
+    throw problem
   } finally {
     inFlight.delete(key)
   }

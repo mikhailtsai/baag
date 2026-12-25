@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
-import type { Browser } from 'playwright-core'
+import type { Browser, Route } from 'playwright-core'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { fixture } from './fixture.ts'
 import { uid } from '../src/graph.ts'
+import { hash } from '../src/store.ts'
+import { apply, ref } from '../src/workflow.ts'
 import { assign, simulated, decision, draft } from './decision-fixture.ts'
 
 export async function semanticReview(browser: Browser) {
@@ -328,6 +330,186 @@ export async function checkAll(browser: Browser) {
     const url = f.origin + '/?project=' + id + '&branch=' + branches[0].id + '#view=checks'
     const saved = () => f.store.read(id).branches[0].versions.at(-1)!.rounds?.length ?? 0
     const text = (value: string | RegExp) => page.locator('.inspection').getByText(value).first()
+    // What the owner has opened to confirm stays as it is, and a run says how it ended.
+    async function interrupted() {
+      const owner = { user: 'owner', name: 'owner', role: 'owner', channel: 'web' } as const
+      const edit = (n: number) => {
+        const p = f.store.read(id)
+        const b = p.branches[0]
+        const items = Array.from({ length: 26 }, (_, i) => ({
+          ...{ ...item, id: 's' + i, kind: 'step' as const, title: 'Шаг ' + i },
+          text: 'Описание ' + n + ' шага ' + i,
+        }))
+        apply(p, { op: 'save', branch: ref(b), note: 'Edit', items, remove: [] }, owner)
+        f.store.save(p)
+      }
+      edit(1)
+      daily(60)
+      // The page asks for the new limit at the turn of the day, here in two seconds.
+      let limits = [1, 9]
+      await page.route('**/api/projects/' + id + '?compact=1', async (route) => {
+        const response = await route.fetch()
+        const body = await response.json()
+        if (limits.length)
+          Object.assign(body.quotas.decision, { remaining: limits.shift(), reset: Date.now() + 2000 })
+        await route.fulfill({ response, json: body })
+      })
+      const reopen = async () => {
+        await page.goto('about:blank')
+        await page.goto(url)
+      }
+      for (const [limit, says] of [
+        [9, /Вызовов по лимиту осталось: 9/],
+        [0, /Лимит внешних вызовов/],
+      ] as const) {
+        limits = [1, limit]
+        await reopen()
+        await click('Проверить все оставшиеся')
+        await text(/18 вопросов · 1 вызов/).waitFor()
+        await text(says).waitFor()
+        await text(/18 вопросов · 1 вызов/).waitFor()
+        const send = page.getByRole('button', { name: 'Отправить все эти вызовы', exact: true })
+        assert.equal(await send.isDisabled(), limit === 0)
+      }
+      // The answers are there although the checks were closed when the run ended.
+      limits = []
+      await reopen()
+      hold()
+      await click('Проверить все оставшиеся')
+      await click('Отправить все эти вызовы')
+      await text('Проверяю оставшиеся вопросы').waitFor()
+      await page.keyboard.press('Escape')
+      const all = page.waitForResponse((r) => r.url().endsWith('?compact=1'))
+      release()
+      await all
+      assert.equal(saved(), 5)
+      const checks = page.locator('[data-checks]')
+      await checks.click()
+      await text('78 / 78').waitFor()
+      // An edit ends a run, and the page says so.
+      edit(2)
+      await reopen()
+      hold()
+      await click('Проверить все оставшиеся')
+      await click('Отправить все эти вызовы')
+      await text('Проверяю оставшиеся вопросы').waitFor()
+      edit(3)
+      release()
+      await text('Версия изменилась, поэтому запуск прервался.').waitFor()
+      await page.locator('.checksRun').screenshot({ path: 'test-results/checks-run-edited.png' })
+      // New answers never take away text that is not saved. The page says that it waits.
+      const startRun = async () => {
+        hold()
+        await click('Проверить все оставшиеся')
+        await click('Отправить все эти вызовы')
+        await text('Проверяю оставшиеся вопросы').waitFor()
+      }
+      const field = page.locator('.tourDiscuss textarea')
+      const typeInTour = async () => {
+        await page.keyboard.press('Escape')
+        await click('Сценарии')
+        await click('Попросить изменить')
+        await field.fill('Мой текст')
+      }
+      const refocus = () => page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      const ready = page.getByText('Ответы проверок готовы.')
+      edit(4)
+      await reopen()
+      await startRun()
+      await typeInTour()
+      release()
+      await ready.waitFor()
+      await page.screenshot({ path: 'test-results/checks-run-waits.png' })
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.screenshot({ path: 'test-results/checks-run-waits-phone.png' })
+      await page.setViewportSize({ width: 1360, height: 960 })
+      edit(5)
+      await refocus()
+      await page.waitForTimeout(700)
+      assert.equal(await field.inputValue(), 'Мой текст')
+      await click('Отмена')
+      await ready.waitFor({ state: 'detached' })
+      // The text of a candidate never changes, so the tour goes on with the new answers.
+      {
+        const p = f.store.read(id)
+        apply(p, { op: 'build', name: 'RC', base: 0, branches: [ref(p.branches[0])] }, owner)
+        f.store.save(p)
+        await page.goto('about:blank')
+        await page.goto(url.replace(/branch=.*#/, 'candidate=' + p.candidates.at(-1)!.id + '#'))
+      }
+      await startRun()
+      await typeInTour()
+      const answers = page.waitForResponse((r) => r.url().endsWith('?compact=1'))
+      release()
+      await answers
+      await refocus()
+      await page.waitForTimeout(700)
+      assert.equal(await field.inputValue(), 'Мой текст')
+      await checks.click()
+      await text('78 / 78').waitFor()
+      // A search is no draft, so the page still learns that the candidate came back.
+      await page.keyboard.press('Escape')
+      await click('Вернуться к спецификации')
+      await page.getByText('Весь состав первой версии').click()
+      await page.getByLabel('Найти изменение').last().fill('Шаг 1')
+      {
+        const p = f.store.read(id)
+        const candidate = p.candidates.at(-1)!.id
+        apply(p, { op: 'return', candidate, reason: 'Не тот шаг' }, owner)
+        f.store.save(p)
+      }
+      await refocus()
+      await page.getByText('Не тот шаг').first().waitFor()
+      // Neither is the name of a connection that exists already.
+      await page.goto(f.origin + '/?project=' + id + '&setup=mcp')
+      await page.getByLabel('Название подключения').fill('Робот')
+      await click('Создать токен')
+      await page.getByText('Ожидаем первый вызов инструмента').waitFor()
+      f.store.run('UPDATE keys SET lastUsed=?', Date.now())
+      await refocus()
+      await page.getByText('Клиент обращался к проекту').waitFor()
+      // The page tries again if it could not load the answers.
+      edit(6)
+      await reopen()
+      await startRun()
+      let broken = 0
+      await page.route('**/api/projects/' + id + '?compact=1', (route) =>
+        broken++ ? route.fallback() : route.abort(),
+      )
+      release()
+      await text(/страница не смогла их загрузить/).waitFor()
+      assert.equal(await page.getByRole('button', { name: 'Проверить все оставшиеся' }).count(), 0)
+      await text('78 / 78').waitFor()
+      // Without access it does not try for ever.
+      edit(7)
+      await reopen()
+      await startRun()
+      let denied = 0
+      const api = '**/api/projects/' + id + '?compact=1'
+      const deny = (route: Route) => (denied++, route.fulfill({ status: 403, json: { error: 'No' } }))
+      await page.route(api, deny)
+      release()
+      await text(/больше нет доступа/).waitFor()
+      await page.waitForTimeout(1500)
+      assert.equal(denied, 1)
+      await page.unroute(api, deny)
+      edit(8)
+      // Nothing goes out in the name of another person of the same browser.
+      const before = sent.length
+      await reopen()
+      await click('Проверить все оставшиеся')
+      const invite = uid()
+      const expires = Date.now() + 60000
+      f.store.run(
+        'INSERT INTO invites(token,project,role,name,expires) VALUES(?,?,?,?,?)',
+        ...[hash(invite), id, 'editor', 'other', expires],
+      )
+      await post('login', { name: 'other', password: uid(), invite })
+      f.store.run("UPDATE members SET role='owner' WHERE project=?", id)
+      await click('Отправить все эти вызовы')
+      await text(/вошёл другой человек/).waitFor()
+      assert.deepEqual([sent.length, saved()], [before, 0])
+    }
     // 78 questions take five calls, and today's limit has four.
     await page.goto(url)
     await text(/78 вопросов осталось · 5 вызовов/).waitFor()
@@ -372,6 +554,7 @@ export async function checkAll(browser: Browser) {
     assert.deepEqual([sent.length, new Set(sent).size, saved()], [78, 78, 5])
     assert.deepEqual(sent.slice(18, 36), Object.keys(seen.questions))
     assert.deepEqual(errors, [])
+    await interrupted()
     console.log('OK: all remaining checks in one run, limit, stop, failure and going on')
   } catch (e) {
     await page.screenshot({ path: 'test-results/checks-run-error.png' })

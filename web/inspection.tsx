@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { ArrowRight, ScanSearch, TriangleAlert, ShieldCheck } from 'lucide-react'
 import { msg, locale } from './i18n.ts'
 import { api, when, words, type Workspace } from './api.ts'
@@ -18,11 +18,11 @@ import { Rows } from './ui.tsx'
 import {
   active as underWay,
   dismiss,
-  loaded,
   start,
   stop,
   useRun,
   fingerprint,
+  type Packet,
   type Run,
 } from './checks-run.ts'
 import './inspection.css'
@@ -143,14 +143,16 @@ function Progress({ run }: { run: Run }) {
             ? msg('All calls of this run are done.')
             : run.state === 'stopped'
               ? msg('Stopped')
-              : msg('The run ended with an error')}
+              : run.changed
+                ? msg('This version has changed, so the run ended.')
+                : msg('The run ended with an error')}
       </b>
       <progress max={run.calls} value={run.saved} />
       <small>
         {msg('Calls done')} {run.saved} / {run.calls} · {msg('Questions checked')} {run.checked} /{' '}
         {run.questions}
       </small>
-      {run.error && <small className="danger">{run.error}</small>}
+      {run.error && !run.changed && <small className="danger">{run.error}</small>}
       {going ? (
         <>
           <small>
@@ -167,8 +169,11 @@ function Progress({ run }: { run: Run }) {
       ) : (
         run.state !== 'done' && (
           <small>
-            {msg('The answers received so far are saved. Going on asks only what is left.')}{' '}
-            {run.state === 'failed' && msg('The failed call may be charged.')}
+            {run.saved > 0 &&
+              (run.edited
+                ? msg('The answers received so far belong to the text before the edit.')
+                : msg('The answers received so far are saved. Going on asks only what is left.'))}{' '}
+            {run.state === 'failed' && !run.unsent && msg('The failed call may be charged.')}
           </small>
         )
       )}
@@ -203,14 +208,33 @@ function Group({
     </details>
   )
 }
+// What the owner agrees to. It stays as it was opened, even if the page loads a
+// new limit meanwhile, and exactly this is sent.
+type Offer = {
+  all: boolean
+  round: number
+  calls: { packet: Packet; questions: number }[]
+  size: number
+  withoutTables: number
+  later: number
+}
 export function Inspection({
   work,
+  user,
+  waiting,
+  reason,
+  write,
   c,
   b,
   reload,
   pick,
 }: {
   work: Workspace
+  user: string
+  // Says why the answers of a run are not here yet.
+  waiting?: ReactNode
+  reason: string
+  write: (reason: string) => void
   c?: Candidate
   b?: Branch
   reload: () => Promise<unknown>
@@ -222,8 +246,7 @@ export function Inspection({
   const active = subject.base === p.releases.length && current
   const plan = useMemo(() => semanticPlan(p, subject, current), [p, subject, current])
   const s = inspectionStatus(plan, subject, work.tasks.decision)
-  const [confirm, show] = useState<'one' | 'all' | false>(false)
-  const [reason, write] = useState('')
+  const [offer, show] = useState<Offer>()
   const [busy, setBusy] = useState(false)
   const [error, fail] = useState('')
   const route = work.tasks.decision
@@ -239,17 +262,27 @@ export function Inspection({
   const run = useRun()
   const own = run?.subject === (c?.id ?? b!.id) ? run : undefined
   const going = underWay(run)
+  // The run has ended, but the page does not show its answers yet.
+  const late = !!own && !going && !own.loaded
   // Once the version was edited, an earlier run says nothing about it.
-  const mine = own && (underWay(own) || own.revision === revision) ? own : undefined
-  const ended = own && !underWay(own) && !own.loaded
-  // The page shows the state before the run until it ends.
-  useEffect(() => {
-    if (ended) void reload().then(loaded, (e) => fail((e as Error).message))
-  }, [ended])
+  const mine =
+    own && (underWay(own) || own.revision === revision || own.changed === revision) ? own : undefined
   // One call, or all that are left as far as the limit allows.
-  const asked = confirm === 'all' ? s.batches.slice(0, left) : [s.next]
-  const withoutTables = asked.flat().filter((i) => plan.checks[i].noTables).length
-  const packetOf = (indices: number[]) => batch(plan, indices, route?.provider, s.followUp)
+  function prepare(all: boolean) {
+    const asked = all ? s.batches.slice(0, left) : [s.next]
+    const checks = asked.flat().map((i) => plan.checks[i])
+    show({
+      all,
+      round: rounds.length,
+      calls: asked.map((indices) => ({
+        packet: batch(plan, indices, route?.provider, s.followUp),
+        questions: indices.length,
+      })),
+      size: checks.reduce((n, c) => n + c.size, 0),
+      withoutTables: checks.filter((c) => c.noTables).length,
+      later: all ? s.batches.slice(asked.length).flat().length : 0,
+    })
+  }
   const more = !s.followUp && s.batches.length > 1
   const path = 'projects/' + p.id + '/'
   const title = (id: string) =>
@@ -257,33 +290,44 @@ export function Inspection({
     releaseGraph(p, subject.base).find((n) => n.id === id)?.title ??
     id
   const strict = c?.strict ?? (!c && p.strict)
-  function sendAll() {
-    show(false)
+  function sendAll({ calls, round }: Offer) {
+    show(undefined)
     const at = {
-      ...{ project: p.id, type: c ? ('candidate' as const) : ('branch' as const), id: c?.id ?? b!.id },
-      ...{ revision, round: rounds.length, routeKey: route!.key },
+      ...{
+        project: p.id,
+        user,
+        type: c ? ('candidate' as const) : ('branch' as const),
+        id: c?.id ?? b!.id,
+      },
+      ...{ revision, round, routeKey: route!.key },
     }
-    void start(at, asked.map(packetOf))
+    void start(
+      at,
+      calls.map((c) => c.packet),
+    )
   }
-  async function send(cmd?: unknown) {
+  async function send(what: { cmd: unknown } | { offer: Offer }, done?: () => void) {
     if (busy || going) return
     dismiss()
     setBusy(true)
     fail('')
-    show(false)
+    show(undefined)
     try {
       const intent = uid()
-      if (cmd) await api(path + 'change', { intent, cmd })
-      else
+      if ('cmd' in what) {
+        await api(path + 'change', { intent, cmd: what.cmd })
+        done?.()
+      } else
         await api(path + 'inspect', {
           intent,
+          user,
           consent: true,
           routeKey: route!.key,
-          round: rounds.length,
+          round: what.offer.round,
           type: c ? 'candidate' : 'branch',
           id: c?.id ?? b!.id,
           revision,
-          disclosure: await fingerprint(packetOf(s.next)),
+          disclosure: await fingerprint(what.offer.calls[0].packet),
         })
     } catch (e) {
       fail((e as Error).message)
@@ -477,9 +521,11 @@ export function Inspection({
         </small>
       )}
       {mine && <Progress run={mine} />}
+      {late && waiting}
       {owner &&
         !!s.next.length &&
         !(mine && going) &&
+        !late &&
         (external ? (
           <div className="inspectionRun">
             <div>
@@ -500,13 +546,13 @@ export function Inspection({
                 · {msg('Calls left in the limit')} {left}
               </small>
             </div>
-            {!confirm && (
+            {!offer && (
               <div className="flow wrap">
                 {more && (
                   <button
                     className="btn primary"
                     disabled={!left || busy || going}
-                    onClick={() => show('all')}
+                    onClick={() => prepare(true)}
                   >
                     {msg('Check all remaining')}
                   </button>
@@ -514,7 +560,7 @@ export function Inspection({
                 <button
                   className={more ? 'btn' : 'btn primary'}
                   disabled={!left || busy || going}
-                  onClick={() => show('one')}
+                  onClick={() => prepare(false)}
                 >
                   {busy
                     ? msg('Checking…')
@@ -534,59 +580,55 @@ export function Inspection({
                   : ''}
               </small>
             )}
-            {confirm && (
+            {offer && (
               <div className="stack sendReview">
                 <p>
                   {msg('This sends the inputs and questions below to')} <b>{route.host}</b>.{' '}
-                  {confirm === 'all'
+                  {offer.all
                     ? msg('They may contain private text. Each call is charged even if it fails.')
                     : msg(
                         'They may contain private text. One attempt is charged even if the request fails.',
                       )}
                 </p>
-                {confirm === 'all' && (
+                {offer.all && (
                   <p>
                     <b>
                       {words(
-                        asked.flat().length,
+                        offer.calls.reduce((n, c) => n + c.questions, 0),
                         msg('question'),
                         msg('questions (2–4)'),
                         msg('questions'),
                       )}{' '}
-                      · {words(asked.length, msg('call'), msg('calls (2–4)'), msg('calls'))}
+                      · {words(offer.calls.length, msg('call'), msg('calls (2–4)'), msg('calls'))}
                     </b>{' '}
-                    · {msg('Characters of your text')}{' '}
-                    {asked
-                      .flat()
-                      .reduce((n, i) => n + plan.checks[i].size, 0)
-                      .toLocaleString(locale)}
-                    . {msg('The calls go one after another. You can stop at any time.')}
+                    · {msg('Characters of your text')} {offer.size.toLocaleString(locale)}.{' '}
+                    {msg('The calls go one after another. You can stop at any time.')}
                   </p>
                 )}
-                {confirm === 'all' && asked.length < s.batches.length && (
+                {offer.later > 0 && (
                   <p>
                     {msg('The call limit is not enough for all questions. The rest stay for later:')}{' '}
-                    {s.batches.slice(asked.length).flat().length}
+                    {offer.later}
                   </p>
                 )}
-                {withoutTables > 0 && (
+                {offer.withoutTables > 0 && (
                   <p>
                     {msg(
                       'Questions that go without the tables of their rules, because they are too long',
                     )}{' '}
-                    · {withoutTables}
+                    · {offer.withoutTables}
                   </p>
                 )}
-                {asked.length > 1 ? (
-                  <Group title={msg('Exact inputs and questions')} rows={asked}>
-                    <Rows items={asked}>
-                      {(indices, i) => (
+                {offer.calls.length > 1 ? (
+                  <Group title={msg('Exact inputs and questions')} rows={offer.calls}>
+                    <Rows items={offer.calls}>
+                      {({ packet, questions }, i) => (
                         <Probe
                           key={i}
                           name="sentCall"
-                          summary={msg('Call') + ' ' + (i + 1) + ' · ' + indices.length}
+                          summary={msg('Call') + ' ' + (i + 1) + ' · ' + questions}
                         >
-                          {() => <pre>{JSON.stringify(packetOf(indices), null, 2)}</pre>}
+                          {() => <pre>{JSON.stringify(packet, null, 2)}</pre>}
                         </Probe>
                       )}
                     </Rows>
@@ -594,19 +636,24 @@ export function Inspection({
                 ) : (
                   <details>
                     <summary>{msg('Exact inputs and questions')}</summary>
-                    <pre>{JSON.stringify(packetOf(asked[0]), null, 2)}</pre>
+                    <pre>{JSON.stringify(offer.calls[0].packet, null, 2)}</pre>
                   </details>
                 )}
+                {left > 0 && left < offer.calls.length && (
+                  <p className="danger">
+                    {msg('The call limit no longer covers this list. Close it and open it again.')}
+                  </p>
+                )}
                 <div className="flow wrap">
-                  <button className="btn" onClick={() => show(false)}>
+                  <button className="btn" onClick={() => show(undefined)}>
                     {msg('Cancel')}
                   </button>
                   <button
                     className="btn primary"
-                    disabled={busy || !left || going}
-                    onClick={() => (confirm === 'all' ? sendAll() : void send())}
+                    disabled={busy || left < offer.calls.length || going}
+                    onClick={() => (offer.all ? sendAll(offer) : void send({ offer }))}
                   >
-                    {confirm === 'all' ? msg('Send all these calls') : msg('Send one batch')}
+                    {offer.all ? msg('Send all these calls') : msg('Send one batch')}
                   </button>
                 </div>
               </div>
@@ -684,8 +731,12 @@ export function Inspection({
             <div>
               <button
                 className="btn"
-                disabled={busy || going || !reason.trim()}
-                onClick={() => void send({ op: 'signoff', candidate: c.id, review: c.review, reason })}
+                disabled={busy || going || late || !reason.trim()}
+                onClick={() =>
+                  void send({ cmd: { op: 'signoff', candidate: c.id, review: c.review, reason } }, () =>
+                    write(''),
+                  )
+                }
               >
                 {msg('Save review without releasing')}
               </button>
@@ -706,7 +757,9 @@ export function Inspection({
               <button
                 className="btn"
                 disabled={busy || going}
-                onClick={() => void send({ op: 'strict', previous: !!p.strict, enabled: !p.strict })}
+                onClick={() =>
+                  void send({ cmd: { op: 'strict', previous: !!p.strict, enabled: !p.strict } })
+                }
               >
                 {p.strict ? msg('Use advisory review') : msg('Require semantic review')}
               </button>

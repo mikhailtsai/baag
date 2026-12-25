@@ -953,6 +953,18 @@
     },
     {
      "type": "contains",
+     "to": "SR2-3"
+    },
+    {
+     "type": "contains",
+     "to": "SR2-4"
+    },
+    {
+     "type": "contains",
+     "to": "SR2-5"
+    },
+    {
+     "type": "contains",
      "to": "M4"
     }
    ],
@@ -2763,6 +2775,18 @@
     {
      "type": "observes",
      "to": "SR2-2"
+    },
+    {
+     "type": "observes",
+     "to": "SR2-3"
+    },
+    {
+     "type": "observes",
+     "to": "SR2-4"
+    },
+    {
+     "type": "observes",
+     "to": "SR2-5"
     },
     {
      "type": "observes",
@@ -9421,7 +9445,7 @@
    "id": "SR2",
    "kind": "rule",
    "title": "What an outside model may receive",
-   "text": "The list of questions is built locally. Only the owner, in the browser, can open the exact contents, check the recipient and send. A batch is one call to the model and holds up to 18 questions and up to 24,000 characters of source text. The owner sends one batch or, with one confirmation, all that are left.\n\nBefore a run of all batches BAAG shows the number of questions, calls and characters and the contents of every call. If the call limit is lower, the run covers what fits and BAAG says how many questions stay. The calls go one after another, exactly as shown, and the page shows how many are done. The owner can look at other parts of BAAG meanwhile and can stop the run. The call under way then still ends. The first error, an edit of the version or closing the page ends the run too. The answers of each call are saved at once, so going on asks only what is left. A failed call is not repeated by itself.\n\nA question about a refusal or a repeat that is too long with the tables of its rules goes without all of them. The request itself, the owner before sending and the opened question all say so. Such an answer counts only while the question is still asked without the tables. If it fits with them later, for example in another language, BAAG asks again. Any other question that is too long stays for a person, and the list names it. A text or a table is never cut. The request contains the changed texts, the related requirements, the tables of their rules, the possible answers and criteria. Files, members and chat history are not added. The text itself may be confidential. MCP can read the report and give the owner a link. It cannot send a batch, accept a finding or approve a release.",
+   "text": "The list of questions is built locally. Only the owner, in the browser, can open the exact contents, check the recipient and send. A batch is one call to the model and holds up to 18 questions and up to 24,000 characters of source text. The owner sends one batch or, with one confirmation, all that are left.\n\nBefore a run of all batches BAAG shows the number of questions, calls and characters and the contents of every call. If the call limit is lower, the run covers what fits and BAAG says how many questions stay. This list stays as it was opened, also if the limit changes meanwhile. The calls go one after another, exactly as shown, and the page shows how many are done. The owner can look at other parts of BAAG meanwhile and can stop the run. The call under way then still ends. The first error, an edit of the version, another person who signs in to the same browser or closing the page ends the run too. After an edit BAAG says that this was the reason. When the run ends, the page loads the answers by itself and tries again if that fails. Text that somebody has typed and not saved never disappears through new data. The page waits for it and says so. The answers of each call are saved at once, so going on asks only what is left. A failed call is not repeated by itself.\n\nA question about a refusal or a repeat that is too long with the tables of its rules goes without all of them. The request itself, the owner before sending and the opened question all say so. Such an answer counts only while the question is still asked without the tables. If it fits with them later, for example in another language, BAAG asks again. Any other question that is too long stays for a person, and the list names it. A text or a table is never cut. The request contains the changed texts, the related requirements, the tables of their rules, the possible answers and criteria. Files, members and chat history are not added. The text itself may be confidential. MCP can read the report and give the owner a link. It cannot send a batch, accept a finding or approve a release.",
    "links": [
     {
      "type": "ref",
@@ -11783,6 +11807,48 @@
    "kind": "example",
    "title": "A run that ends early",
    "text": "**Given** a run of four calls. **When** the owner stops it after the first or the second call fails, **then** the 18 answers of the first call are saved. Going on asks the other questions and none of these 18 again.",
+   "links": [
+    {
+     "type": "tests",
+     "to": "SR2"
+    }
+   ],
+   "context": "Review",
+   "source": ""
+  },
+  {
+   "id": "SR2-3",
+   "kind": "example",
+   "title": "The limit changes before the consent",
+   "text": "**Given** an opened list of one call, because the limit had one left. **When** the day turns and the limit allows nine, **then** the list still shows this one call, and only this one is sent. If the page learns that the limit no longer covers the list, it asks to open the list again.",
+   "links": [
+    {
+     "type": "tests",
+     "to": "SR2"
+    }
+   ],
+   "context": "Review",
+   "source": ""
+  },
+  {
+   "id": "SR2-4",
+   "kind": "example",
+   "title": "Another person in the same browser",
+   "text": "**Given** a list that one owner has opened. **When** another owner signs in to the same browser and the first page confirms, **then** nothing is sent and BAAG asks to reload the page.",
+   "links": [
+    {
+     "type": "tests",
+     "to": "SR2"
+    }
+   ],
+   "context": "Review",
+   "source": ""
+  },
+  {
+   "id": "SR2-5",
+   "kind": "example",
+   "title": "Unsaved text while a run ends",
+   "text": "**Given** a run under way and a half-written question to the team about the same draft. **When** the run ends, **then** the text stays, and the page says that the answers are ready and that it waits. **When** the text is sent or dropped, **then** the answers appear.",
    "links": [
     {
      "type": "tests",

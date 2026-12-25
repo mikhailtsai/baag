@@ -199,6 +199,8 @@ export function successors(index: Map<string, Item>, step: Item) {
 }
 export class Problem extends Error {
   status: number
+  // An outside service was called before this failed, so the call may be charged.
+  sent?: boolean
   constructor(message: string, status = 400) {
     super(message)
     this.status = status

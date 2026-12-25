@@ -166,8 +166,7 @@ export default {
   'The questions have changed. Run the checks again.': 'Вопросы изменились. Повторите проверку.',
   'BAAG now asks these questions more precisely, so the answers of earlier rounds no longer count. Run the checks again.':
     'BAAG теперь задаёт эти вопросы точнее, поэтому прежние ответы не засчитываются. Повторите проверку.',
-  'Contradictions found in them:':
-    'В них были противоречия:',
+  'Contradictions found in them:': 'В них были противоречия:',
   'They hold the candidate. BAAG has no question about some of them any more. Compare the texts and record a manual review.':
     'Они держат кандидата. Не обо всех BAAG спросит снова, поэтому сверьте тексты и запишите личное решение.',
   'They hold the candidate until they are asked again or you record a manual review.':
@@ -244,6 +243,22 @@ export default {
   'All calls of this run are done.': 'Все вызовы этого запуска выполнены.',
   Stopped: 'Остановлено',
   'The run ended with an error': 'Запуск прервался из-за ошибки',
+  'This version has changed, so the run ended.': 'Версия изменилась, поэтому запуск прервался.',
+  'The answers received so far belong to the text before the edit.':
+    'Полученные ответы относятся к тексту до правки.',
+  'The checks have ended early. Open them to see why.':
+    'Проверки прервались. Откройте их, чтобы увидеть причину.',
+  'The answers of the checks are ready. This page has text that is not saved, so it waits.':
+    'Ответы проверок готовы. На странице есть несохранённый текст, поэтому она ждёт.',
+  'The answers of the checks are saved, but the page could not load them. It tries again.':
+    'Ответы проверок сохранены, но страница не смогла их загрузить. Она попробует ещё раз.',
+  'Show the answers, the text may be lost': 'Показать ответы, текст может пропасть',
+  'The answers of the checks are saved, but this page has no access any more.':
+    'Ответы проверок сохранены, но у этой страницы больше нет доступа.',
+  'Open the start page': 'Открыть начальную страницу',
+  'Load now': 'Загрузить сейчас',
+  'The call limit no longer covers this list. Close it and open it again.':
+    'Лимита вызовов уже не хватит на этот список. Закройте его и откройте снова.',
   'Calls done': 'Вызовов выполнено',
   'Every answer is saved at once. You can look at other parts of BAAG meanwhile. Keep this page open and do not edit this version, or the run ends.':
     'Ответы сохраняются сразу. Пока идёт проверка, можно смотреть другие разделы. Не закрывайте страницу и не меняйте эту версию, иначе запуск прервётся.',

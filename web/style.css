@@ -864,6 +864,18 @@ form {
   padding: 12px 18px;
   border-radius: 10px;
 }
+/* What the notice covers can be scrolled above it. */
+body:has(.toast.wrap) .scroll {
+  padding-bottom: 140px;
+}
+.toast .btn {
+  color: #202943;
+}
+@media (max-width: 700px) {
+  .toast.wrap {
+    width: calc(100% - 24px);
+  }
+}
 .empty {
   margin: auto;
   display: grid;

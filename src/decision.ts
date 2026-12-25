@@ -45,11 +45,13 @@ export function decode(raw: unknown, packet: Batch) {
   }
   return { model, answers: results }
 }
-export async function decide(store: Store, route: Route, packet: Batch) {
+// Calls `out` right before the request leaves.
+export async function decide(store: Store, route: Route, packet: Batch, out = () => {}) {
   const { token, project } = credentials(store, route)
   ensure(token, 'Missing provider key')
   const { model, provider } = route
   ensure(provider === 'jev' || (provider === 'gemini' && !!project), 'Check the assigned model.')
+  out()
   const raw =
     provider === 'jev'
       ? await post(
