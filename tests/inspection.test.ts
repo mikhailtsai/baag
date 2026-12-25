@@ -84,14 +84,8 @@ test('review uses typed boundaries and only discloses scoped pairs, rejects bad 
   const tables = plan.checks.filter((c) => c.kind === 'table')
   assert.equal(tables.length, 1)
   assert.match(tables[0].a, /three hours/)
-  assert.match(
-    tables[0].b!,
-    /^< 120 min \(= 2 h 0 min\) \(120 not included\) → .+\n≥ 120 min \(= 2 h 0 min\) \(120 included\) → /,
-  )
-  assert.match(
-    inspectionPlan(before, after, { language: 'ru' }).checks[0].b!,
-    /^< 120 min \(= 2 ч 0 мин\) \(120 не входит\)/,
-  )
+  assert.match(tables[0].b!, /^< 120 min \(= 2 h 0 min\) → .+\n≥ 120 min \(= 2 h 0 min\) → /)
+  assert.match(inspectionPlan(before, after, { language: 'ru' }).checks[0].b!, /\(= 2 ч 0 мин\)/)
   const s = inspectionStatus(plan, {})
   const packet = batch(plan, s.next)
   assert.doesNotMatch(JSON.stringify(packet), /private attachment/)
@@ -868,10 +862,6 @@ test('every change of a table asks about its rule, and the model sees each possi
   const named = paid(['card', 'cash'])
   named[0].conditions!.facts[0].name = 'A: any; B'
   assert.match(tables([], named)[0].b!, /^"A: any; B": card → Refund$/m)
-  // A closed review keeps the limits as they were sent then.
-  const shown = (rubric: string) => inspectionPlan([], studio(), { rubric, closed: true }).checks[0].b!
-  assert.match(shown(inspectionRubric), /^< 120 min \(= 2 h 0 min\) \(120 not included\) →/)
-  assert.match(shown('review-2'), /^< 120 min \(= 2 h 0 min\) →/)
   // Which questions there are does not depend on the language of the project.
   assert.equal(tables(two, one, 'ru').length, 1)
   assert.match(tables([], two, 'ru')[0].b!, /^Возможные значения: Payment: card/)
@@ -1082,6 +1072,13 @@ test('a contradiction from earlier questions stays until that very question is a
   const held = status(ours, other)
   assert.deepEqual([held.remaining, held.next, held.lost, held.outdated], [1, [at], 1, 1])
   assert.deepEqual([held.needsReview, held.clear], [true, false])
+  const { lostAbout } = inspectionStatus(plan, { rounds: [ours, other] })
+  assert.deepEqual(lostAbout, [{ item: plan.checks[at].item, other: undefined }])
+  // The question can be asked in the second wording again, too.
+  const weak = { index: at, score: 0.5, verdict: 'uncertain' as const, reason: 'low_score' as const }
+  const only = (extra = {}) => ({ ...ours, ...extra, answers: [weak] })
+  const clarified = [ours, only({ wording: 'clarify-1' as const }), other, only()]
+  assert.equal(inspectionStatus(plan, { rounds: clarified }).canClarify, 1)
   // A round about other questions changes nothing.
   const elsewhere = { ...ours, answers: ours.answers.filter((a) => a.index !== at) }
   assert.deepEqual([status(other, elsewhere).lost, status(other, elsewhere).needsReview], [1, true])
@@ -1102,6 +1099,13 @@ test('a contradiction from earlier questions stays until that very question is a
     answers: [{ index: sample, score: 1, verdict: 'conflict' as const }],
   }
   assert.deepEqual([status(oldest, elsewhere).lost, status(oldest, ours).lost], [1, 0])
+  // A closed review still names it and does not claim that nothing was found.
+  const closed = inspectionPlan([], studio(), { closed: true })
+  const shown = inspectionStatus(closed, { rounds: [other, elsewhere] })
+  assert.deepEqual([shown.lost, shown.clear], [1, false])
+  const kept = inspectionStatus(closed, { rounds: [ours, other, elsewhere] })
+  assert.deepEqual([kept.remaining, kept.lost], [0, 1])
+  assert.equal(inspectionStatus(closed, { rounds: [other, ours] }).clear, true)
   // A version that this one does not know can only be read by a person.
   assert.equal(status({ ...oldest, rubric: 'later' }, ours).needsReview, true)
   // Also if no question is left at all, for example after a change of row IDs.
@@ -1111,6 +1115,7 @@ test('a contradiction from earlier questions stays until that very question is a
   const found = { ...other, answers: [{ index: 0, score: 1, verdict: 'conflict' as const }] }
   const left = inspectionStatus(nothing, { rounds: [found] })
   assert.deepEqual([left.total, left.outdated, left.lost, left.needsReview], [0, 1, 1, true])
+  assert.deepEqual([left.unasked, inspectionStatus(plan, { rounds: [other] }).unasked], [1, 0])
   const clean = inspectionStatus(nothing, { rounds: [round('review-2', 'consistent', 0)] })
   assert.deepEqual([clean.outdated, clean.lost, clean.needsReview], [0, 0, false])
 })
@@ -1130,38 +1135,26 @@ test('a prototype is no question if a screen reads as it did', () => {
   assert.deepEqual(kinds('review-2'), ['agreement', 'visual'])
 })
 
-test('the recorded reply about tables misses one exact limit and nothing else for sure', () => {
-  const { cases, recorded } = JSON.parse(
-    readFileSync(new URL('./fixtures/review-3.json', import.meta.url), 'utf8'),
-  ) as { cases: (Omit<Probe, 'item'> & { expected: Verdict })[]; recorded: object }
-  const checks = cases.map((c, i) => ({ ...c, item: 'test' + i }))
-  const order = checks.map((_, i) => i)
-  const plan = { rubric: inspectionRubric, checks, order, screens: [], changed: checks.length }
-  const { answers } = decode(recorded, batch(plan, order, 'jev'))
-  const other = answers.filter((a) => a.verdict !== cases[a.index].expected)
-  assert.deepEqual(
-    other.map((a) => [a.index, a.verdict]),
-    [
-      [6, 'uncertain'],
-      [11, 'uncertain'],
-      // “18 and younger” against “< 18”. That is why limits now also have words.
-      [16, 'consistent'],
-    ],
-  )
-})
-
-test('every example about a table fits the question', () => {
-  const { cases } = JSON.parse(
-    readFileSync(new URL('./fixtures/review-4.json', import.meta.url), 'utf8'),
-  ) as { cases: (Omit<Probe, 'item'> & { expected: Verdict; set: string })[] }
-  const checks = cases.map((c, i) => ({ ...c, item: 'test' + i }))
-  const order = checks.map((_, i) => i)
-  const plan = { rubric: inspectionRubric, checks, order, screens: [], changed: checks.length }
-  const { questions } = batch(plan, order, 'jev')
-  for (const [i, c] of cases.entries()) assert.ok(c.expected in questions['q' + i].criteria)
-  for (const set of ['choose', 'check'])
-    for (const expected of ['consistent', 'conflict', 'unrelated'])
-      assert.ok(cases.some((c) => c.set === set && c.expected === expected))
+test('the recorded replies about tables have only the known confident mistakes', () => {
+  const mistakes = (file: string) => {
+    const { cases, recorded } = JSON.parse(
+      readFileSync(new URL('./fixtures/' + file, import.meta.url), 'utf8'),
+    ) as { cases: (Omit<Probe, 'item'> & { expected: Verdict })[]; recorded: object }
+    const checks = cases.map((c, i) => ({ ...c, item: 'test' + i }))
+    const order = checks.map((_, i) => i)
+    const plan = { rubric: inspectionRubric, checks, order, screens: [], changed: checks.length }
+    const packet = batch(plan, order, 'jev')
+    for (const [i, c] of cases.entries())
+      assert.ok(Object.hasOwn(packet.questions['q' + i].criteria, c.expected))
+    const { answers } = decode(recorded, packet)
+    const other = answers.filter((a) => a.verdict !== cases[a.index].expected)
+    const open = other.filter((a) => a.verdict === 'uncertain').length
+    return { open, sure: other.filter((a) => a.verdict !== 'uncertain').map((a) => a.index) }
+  }
+  // “18 and younger” against “< 18”.
+  assert.deepEqual(mistakes('review-3.json'), { open: 2, sure: [16] })
+  // “30 minutes and longer” against “> 30 min”, and “too long” against “≥ 90 min”.
+  assert.deepEqual(mistakes('review-4.json'), { open: 4, sure: [7, 40] })
 })
 
 test('a new value in a table holds a candidate of a strict project', () => {

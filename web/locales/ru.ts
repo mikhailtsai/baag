@@ -166,8 +166,10 @@ export default {
   'The questions have changed. Run the checks again.': 'Вопросы изменились. Повторите проверку.',
   'BAAG now asks these questions more precisely, so the answers of earlier rounds no longer count. Run the checks again.':
     'BAAG теперь задаёт эти вопросы точнее, поэтому прежние ответы не засчитываются. Повторите проверку.',
-  'Contradictions found in them. Compare these descriptions yourself:':
-    'В них были противоречия. Сверьте эти описания сами:',
+  'Contradictions found in them:':
+    'В них были противоречия:',
+  'They hold the candidate. BAAG has no question about some of them any more. Compare the texts and record a manual review.':
+    'Они держат кандидата. Не обо всех BAAG спросит снова, поэтому сверьте тексты и запишите личное решение.',
   'They hold the candidate until they are asked again or you record a manual review.':
     'Они держат кандидата, пока эти вопросы не заданы заново или вы не записали личное решение.',
   'Contradictions in answers that no longer count': 'Противоречий в ответах, которые не засчитываются',

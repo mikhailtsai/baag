@@ -462,7 +462,7 @@ export function Inspection({
       )}
       {!!s.outdated && (
         <p role="status" className="notice">
-          {s.remaining > 0
+          {s.remaining > 0 && active
             ? msg(
                 'BAAG now asks these questions more precisely, so the answers of earlier rounds no longer count. Run the checks again.',
               )
@@ -470,15 +470,26 @@ export function Inspection({
                 'Another version of BAAG also checked this. It asked other questions, so its answers do not count here.',
               )}{' '}
           {s.lost > 0 &&
-            msg('Contradictions found in them. Compare these descriptions yourself:') +
+            msg('Contradictions found in them:') +
               ' ' +
-              s.lost +
+              (s.lostAbout.length === s.lost && s.lost <= 5
+                ? s.lostAbout
+                    .map(
+                      ({ item, other }) =>
+                        '«' + [item, ...(other ? [other] : [])].map(title).join(' · ') + '»',
+                    )
+                    .join(', ')
+                : s.lost) +
               '.'}{' '}
           {s.lost > 0 &&
             strict &&
             active &&
             !c?.signoff &&
-            msg('They hold the candidate until they are asked again or you record a manual review.')}
+            (s.unasked > 0
+              ? msg(
+                  'They hold the candidate. BAAG has no question about some of them any more. Compare the texts and record a manual review.',
+                )
+              : msg('They hold the candidate until they are asked again or you record a manual review.'))}
         </p>
       )}
       {strict && active && !c?.signoff && (external ? s.undecided : s.unresolved) > 0 && (

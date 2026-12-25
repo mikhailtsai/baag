@@ -56,6 +56,8 @@ type Task = {
   version?: string
   // The release that a tester checks. An author always works on the current one.
   release?: number
+  // Begins from the product, whatever was done for this task before.
+  fresh?: boolean
 }
 // The event about finished work, as Baag sends it.
 // `commit` is what its version names in the repository of the product.
@@ -80,6 +82,9 @@ export type Run = {
   folder: string
   branch?: string
   version?: string
+  // Items that are not in the release any more, and those that are only planned in it.
+  left?: string[]
+  later?: string[]
   // The copy as it was in the beginning, and what an earlier attempt left as a commit.
   copy: Copy
   // What the copy was made from, in words.
@@ -87,6 +92,8 @@ export type Run = {
   kept?: string
   // What the link has saved of this task so far, the latest at the end.
   saved?: Saved[]
+  // What the branches of this task had when the copy was made.
+  seen?: string[]
   port: number
   task: string
   // Two halves that a tester joins in its answer. Its task has them apart, so a
@@ -407,7 +414,10 @@ export class Link {
     const attempts = this.s.attempts ?? 3
     if (attempt > attempts)
       throw Error(
-        number + ' was started ' + attempts + ' times. Ask the person before you go on, or split it.',
+        number +
+          ' was started ' +
+          attempts +
+          ' times. Split it, or ask the person. They can raise `attempts` in the settings.',
       )
     if (this.runs().filter((r) => r.state === 'working').length >= (this.s.parallel ?? 2))
       throw Error('Enough executors are working. Wait for one of them.')
@@ -416,8 +426,9 @@ export class Link {
     const current: number = (await this.call('backlog', { limit: 1 })).release
     const release = task.release ?? current
     if (release !== current) throw new Refused(newer(release, current))
-    const parts: string[] = []
-    for (const item of task.items) parts.push(await this.describe(item, release))
+    const items: Awaited<ReturnType<Link['describe']>>[] = []
+    for (const item of task.items) items.push(await this.describe(item, release))
+    const which = (about: 'left' | 'later') => task.items.filter((_, i) => items[i][about])
     const halves: Run['halves'] =
       role === 'tester' ? [randomBytes(4).toString('hex'), randomBytes(4).toString('hex')] : undefined
     // Two authors never share a copy, and no check meets the product of an earlier one.
@@ -428,25 +439,35 @@ export class Link {
     const branch = role === 'developer' ? 'baag/' + this.s.name + '/' + id : undefined
     let kept = role === 'developer' ? (before?.result?.commit ?? before?.kept) : undefined
     const saved = this.saved(before)
+    let seen = before?.seen ?? []
     let about = before?.from
     let copy = before?.copy
     // A tester always gets exactly the version, without traces of an earlier try.
     if (!branch) this.product.remove(folder)
-    if (!existsSync(folder)) {
-      const from = branch ? await this.base(branch, saved) : { commit: task.version!, name: '' }
+    const fresh = !existsSync(folder)
+    if (fresh) {
+      const from = !branch
+        ? { commit: task.version!, name: '' }
+        : task.fresh
+          ? await this.current()
+          : await this.base(branch, saved, seen)
       const { filters } = await this.product.unfit(from.commit)
       if (filters)
         throw new Unfit(`The repository uses ${filters}. A copy would not have the same files.`)
       copy = await this.product.copy(folder, from.commit, branch)
       about = from.name
+      if (branch) seen = await this.tips(branch, saved)
       // The new copy does not have the files of the earlier one. What was kept from
       // that one is in its history or nowhere, so nothing is taken for removed.
       kept = undefined
     } else if (branch) {
-      const tip = await this.product.tip(branch)
-      if (tip && !(await this.knows(tip, [...saved.map((s) => s.commit), copy?.commit])))
+      const why = task.fresh
+        ? 'A fresh start needs a new copy.'
+        : await this.outdated(branch, saved, seen, copy?.commit)
+      // Whoever leads the task decides what happens to a copy with work in it.
+      if (why)
         throw Error(
-          `${branch} has moved on, and ${folder} does not know it. Run clean ${number} first and start it again.`,
+          `${why} Run clean ${number}, or aside ${number} if clean refuses, and start it again.`,
         )
       copy ??= { folder, commit: '', tree: '' }
     }
@@ -456,7 +477,8 @@ export class Link {
       (before || this.lost(id)) && role === 'developer'
         ? '\n\n## Earlier attempt\n\nSomeone worked on this task here before and stopped (' +
           (before?.state ?? 'nobody knows how') +
-          '). Look at the state of the files first.'
+          '). ' +
+          (fresh ? 'This copy is a new one.' : 'Look at the state of the files first.')
         : ''
     const modules = branch && copy?.commit ? (await this.product.unfit(copy.commit)).modules : undefined
     const run: Run = {
@@ -471,10 +493,13 @@ export class Link {
       folder,
       branch,
       version: task.version,
+      left: which('left'),
+      later: which('later'),
       copy: copy!,
       from: about,
       kept,
       saved,
+      seen,
       port,
       task: number,
       halves,
@@ -487,6 +512,10 @@ export class Link {
           release,
           tasks: [{ number, title: task.title, items: task.items, state: 'working' }],
         },
+      }).catch((e: Error) => {
+        // Nobody knows yet what this copy was made from.
+        if (fresh) this.product.remove(folder)
+        throw e
       })
     writeAll(this.path(id), {
       'prompt.md':
@@ -511,7 +540,7 @@ export class Link {
         '\n\n# What was approved (release ' +
         release +
         ')\n\n' +
-        parts.join('\n\n') +
+        items.map((i) => i.text).join('\n\n') +
         '\n',
     })
     for (const old of ['stop', 'executor.json']) rmSync(this.path(id, old), { force: true })
@@ -546,11 +575,37 @@ export class Link {
     for (const one of all) if (one && (await this.product.holds(commit, one))) return true
     return false
   }
+  private async tips(branch: string, saved: Saved[]) {
+    const names = new Set([branch, ...saved.map((s) => s.branch)])
+    return (await Promise.all([...names].map((name) => this.product.tip(name)))).filter(Boolean)
+  }
+  // Why the copy of the last attempt must not go on, if somebody has decided something
+  // about its work since: went on in its branch, or merged it with squash or rebase.
+  private async outdated(branch: string, saved: Saved[], seen: string[], began?: string) {
+    const last = saved.at(-1)
+    const known = [...saved.map((s) => s.commit), ...seen, began]
+    for (const tip of await this.tips(branch, last ? [last] : []))
+      if (!(await this.knows(tip, known)))
+        return `Somebody has added ${tip} to a branch of this task, and its copy does not have that.`
+    if (!last) return
+    const merged = (at: string) => this.product.merged(last.commit, at).catch(() => '')
+    const now = await this.product.commit('HEAD')
+    if (await this.product.holds(last.commit, now)) return
+    const by = await merged(now)
+    // A copy that was made after that goes on.
+    if (by && !(began && (await merged(began))))
+      return `The last result was merged with squash or rebase, and the copy does not know that: ${by} has it.`
+  }
+  private async current() {
+    const commit = await this.product.commit('HEAD')
+    return { commit, name: `the current commit ${commit} of ${this.s.folder}` }
+  }
   // Where a new copy begins: from the last result of this task, with what a person has
   // added to it. If that was merged, the product has it already, and an earlier state
   // would undo the rest.
-  private async base(branch: string, saved: Saved[]) {
-    const now = await this.product.commit('HEAD')
+  private async base(branch: string, saved: Saved[], seen: string[]) {
+    const current = await this.current()
+    const now = current.commit
     const tip = await this.product.tip(branch)
     const last = saved.at(-1)
     // Whoever has changed its branch, also back, wants it that way.
@@ -562,16 +617,23 @@ export class Link {
     if (tip && (!from?.commit || (await this.product.holds(from.commit, tip))))
       from = { commit: tip, branch }
     // Results that the link has put next to each other are no surprise.
-    else if (tip && !(await this.knows(tip, [from?.commit, now, ...saved.map((s) => s.commit)])))
+    else if (tip && !(await this.knows(tip, [from?.commit, now, ...seen, ...saved.map((s) => s.commit)])))
       throw Error(
-        `${branch} and ${from!.branch} both have work that the other one does not have. Merge one into the other, and start it again.`,
+        `${branch} and ${from!.branch} both have work that the other one does not have. Merge one into the other, or give "fresh": true to begin from the product, and start it again.`,
       )
-    return from?.commit && !(await this.product.holds(from.commit, now))
+    if (!from?.commit || (await this.product.holds(from.commit, now))) return current
+    const work = `the earlier work ${from.commit} in ${from.branch}`
+    let unknown = ''
+    const merged = await this.product.merged(from.commit, now).catch((e: Error) => {
+      unknown = `. It could not find out whether that was merged with squash or rebase: ${e.message.slice(0, 200)}`
+      return false
+    })
+    return merged
       ? {
-          commit: from.commit,
-          name: `the earlier work ${from.commit} in ${from.branch}, which is not in the product yet`,
+          commit: now,
+          name: `${current.name}. The link takes ${work} for merged, because ${merged} has it`,
         }
-      : { commit: now, name: `the current commit ${now} of ${this.s.folder}` }
+      : { commit: from.commit, name: `${work}, which the link does not find in the product${unknown}` }
   }
   // The keeper of an earlier attempt may have been killed alone, and then its
   // executor still works. Only processes that surely belong to it are ended.
@@ -609,7 +671,7 @@ export class Link {
   private free(left: Left[], id: string, link: Link) {
     if (left.length)
       throw new Stuck(
-        `${named(left)} was left by ${id} of ${link.s.name} and still runs. It could answer in place of the version to check, so no check begins. Nobody ends it by itself, because it may be yours. End it, and the checks go on.`,
+        `${named(left)} was left by ${id} of ${link.s.name} and still runs. It could answer in place of the version to check, so no check begins. Nobody ends it by itself, because it may be yours. End it, and the checks go on. If it is a shell in a terminal, it is not enough to leave the folder: close the shell.`,
         id + ' of ' + link.s.name,
       )
   }
@@ -681,7 +743,7 @@ export class Link {
     const linked = (links as { type: string; to: string; label?: string }[])
       .map((l) => `${l.type} ${l.to}${l.label ? ' (' + l.label + ')' : ''}`)
       .join(', ')
-    return (
+    const whole =
       `## ${id} · ${kind} · ${title}${gone}\n\n${text}${context ? '\n\n' + context : ''}${more}` +
       (linked ? '\n\nLinks: ' + linked : '') +
       examples
@@ -690,13 +752,43 @@ export class Link {
           return '\n\nExample:\n\n```json\n' + JSON.stringify(about, null, 1) + '\n```'
         })
         .join('')
-    )
+    return { text: whole, left: release < current, later: !!exact.later }
   }
   stop(number: string) {
     const run = this.run(runId('developer', number))
     if (run.state !== 'working') return run.state
     writeFileSync(this.path(run.id, 'stop'), '')
     return 'stopping'
+  }
+  // For the team lead, who must not lose a copy to a start that goes on meanwhile.
+  private async between<T>(id: string, act: () => Promise<T>) {
+    const release = hold(join(this.dir, 'starting.lock'))
+    if (!release) throw Error('An executor is just being started. Try again.')
+    try {
+      if (this.find(id)?.state === 'working') throw Error('It is being worked on')
+      return await act()
+    } finally {
+      release()
+    }
+  }
+  tidy(id: string) {
+    return this.between(id, () => this.clean(id))
+  }
+  // Moves the copy of a task to a place that the link never looks at again.
+  aside(id: string) {
+    return this.between(id, async () => {
+      const folder = join(this.dir, 'trees', id)
+      if (!existsSync(folder)) throw Error('It has no copy')
+      await this.endLeft(id)
+      await this.remember(id)
+      // It could answer in place of another version, and nobody would look for it there.
+      const using = await leftovers(folder)
+      if (using.length) throw Error(`${named(using)} still uses ${folder}. End it first.`)
+      const place = join(this.dir, 'aside', id + '-' + new Date().toISOString().replace(/\D/g, ''))
+      mkdirSync(dirname(place), { recursive: true, mode: 0o700 })
+      renameSync(folder, place)
+      return place
+    })
   }
   // Removes the copy of a finished task, if the repository of the product has
   // everything that is in it. It saves nothing itself.
@@ -714,7 +806,9 @@ export class Link {
         run?.result?.commit ?? run?.kept,
       )
       if (found)
-        throw Error(`${folder} stays, because it has ${found}. Save what matters and remove it yourself.`)
+        throw Error(
+          `${folder} stays, because it has ${found}. Save what matters and remove it yourself, or move it away with aside.`,
+        )
     }
     this.product.remove(folder)
   }
@@ -810,19 +904,25 @@ export class Link {
     if (left.length) text += `\nIt has left something that still runs: ${named(left)}.`
     if (unknown) more.unknown = true
     if (unknown) text += '\nNobody can say whether everything that it started has ended: ' + unknown
-    if (run.role === 'developer')
+    if (run.role === 'developer') {
+      if (said.denied) text += `\nIts settings did not allow it: ${said.denied}.`
       try {
         // The work is kept whatever happened to its author.
         const message = run.title + '\n\nBaag task ' + run.task
         const { inside, ...work } = await this.product.keep(run.folder, run.branch!, message, run.kept)
         Object.assign(more, work)
+        if (work.commit === (run.kept ?? run.copy.commit)) {
+          text += '\nIt has changed nothing.'
+          // It had to write and was not allowed to.
+          if (said.denied && state === 'done') state = 'failed'
+        }
         if (inside.length)
           text += `\nIt worked in submodules, and nothing of that is in the branch: ${inside.join(', ')}. The files are only in ${run.folder}.`
       } catch (e) {
         state = 'failed'
         text += '\nThe work could not be committed: ' + (e as Error).message
       }
-    else {
+    } else {
       // Another program could have answered it.
       if (left.length || unknown) state = 'failed'
       more.changed = await this.product.changed(run.copy).catch((e: Error) => e.message)
@@ -1086,6 +1186,33 @@ export class Link {
     }
     return trouble
   }
+  // Which of these items, that left and may still be there, the backlog has in `remove`.
+  // If the tester called one gone earlier, it does not say so any more.
+  private async removals(run: Run, release: number, version: string, still: Statement[]) {
+    const kept: string[] = []
+    const refused = (e: Error) => {
+      if (!(e instanceof Refused)) throw e
+    }
+    const has = async (item: string) =>
+      (await this.call('backlog', { item }).catch(refused))?.state === 'remove'
+    for (const [n, { item }] of still.entries()) {
+      if (await has(item)) {
+        kept.push(item)
+        continue
+      }
+      await this.call(
+        'report',
+        {
+          intent: ['still', run.task, run.started, n].join('-').slice(-60),
+          report: { op: 'observe', at: { release }, version, items: [{ item, result: 'unknown' }] },
+        },
+        this.s.keys.check,
+        // Baag refuses it if nobody has said anything about the item.
+      ).catch(refused)
+      if (await has(item)) kept.push(item)
+    }
+    return kept
+  }
   // Anything that neither a person nor time changes is tried only a few times.
   private failed(state: State, file: string, check: Check, e: Error) {
     if (check.over) return
@@ -1122,7 +1249,15 @@ export class Link {
         return over(
           `nothing was decided, because after the check ${run!.result!.changed}. The tester said: ${told(found)}. To have it checked again, run check ${task}.`,
         )
-      const said = found.filter((f) => f.result !== 'unknown')
+      // Baag refuses the whole report for a word that does not fit one of the items.
+      const { left, later } = run!
+      const fits = ({ item, result }: Statement) =>
+        left?.includes(item) ? result === 'gone' : result !== 'gone' || !left || !!later?.includes(item)
+      const known = found.filter((f) => f.result !== 'unknown')
+      const said = known.filter(fits)
+      const other = known.filter((f) => !fits(f))
+      const still = other.filter((f) => left!.includes(f.item))
+      const missing = other.filter((f) => !left!.includes(f.item))
       try {
         if (said.length)
           await this.call(
@@ -1137,15 +1272,25 @@ export class Link {
       } catch (e) {
         if (!(e instanceof Refused)) throw e
         return over(
-          `Baag did not take the answer: ${e.message} The tester said: ${told(said)}. If it still matters, report the task done again for the current release.`,
+          `Baag did not take the answer: ${e.message} The tester said: ${told(found)}. If it still matters, report the task done again for the current release.`,
         )
       }
+      const kept = still.length ? await this.removals(run!, release, version, still) : []
+      const lost = still.filter((f) => !kept.includes(f.item))
       const open = found.filter((f) => f.result === 'unknown')
-      return over(
-        open.length
-          ? 'could not be decided for ' + open.map((f) => `${f.item} (${f.note ?? ''})`).join(', ')
-          : undefined,
-      )
+      const news = [
+        open.length &&
+          `could not be decided for ${open.map((f) => `${f.item} (${f.note ?? ''})`).join(', ')}.`,
+        still.length &&
+          `these items left the release, and the tester does not say that they are gone: ${told(still)}. Treat their removal as not done.` +
+            (kept.length ? ` The backlog keeps ${kept.join(', ')} in \`remove\`.` : '') +
+            (lost.length
+              ? ` The backlog does not name ${lost.map((f) => f.item).join(', ')}, because another connection has said that it is gone or nobody has reported it done. So only this message tells you.`
+              : ''),
+        missing.length &&
+          `the tester calls items gone that belong to the release: ${told(missing)}. Baag does not take that word for them, so nothing is recorded about them. Look yourself and run check ${task} again.`,
+      ].filter(Boolean)
+      return over(news.length ? news.join(' ') : undefined)
     }
     if ((run?.attempt ?? 0) >= (this.s.attempts ?? 3))
       return over(
@@ -1195,10 +1340,21 @@ function writeAll(dir: string, files: Record<string, string>) {
   for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text, { mode: 0o600 })
 }
 // Plain text, or the JSON of `claude -p --output-format json`.
-export function answerOf(out: string): { text: string; failed: boolean } {
+export function answerOf(out: string): { text: string; failed: boolean; denied?: string } {
   try {
     const last = JSON.parse(out)
-    if (typeof last?.result === 'string') return { text: last.result, failed: !!last.is_error }
+    if (typeof last?.result === 'string') {
+      const all: { tool_name: string; tool_input?: Record<string, unknown> }[] = Array.isArray(
+        last.permission_denials,
+      )
+        ? last.permission_denials
+        : []
+      const named = all.map(({ tool_name, tool_input: { file_path, command } = {} }) =>
+        `${tool_name} ${file_path ?? command ?? ''}`.trim().slice(0, 200),
+      )
+      const denied = [...new Set(named)].slice(0, 5).join(', ')
+      return { text: last.result, failed: !!last.is_error, ...(denied && { denied }) }
+    }
     if (last?.is_error) return { text: JSON.stringify(last).slice(0, 1500), failed: true }
   } catch {
     // It is text.

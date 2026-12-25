@@ -79,9 +79,16 @@ export class Family {
   }
 }
 
-// Linux says it when a folder was removed under a program.
-const inside = (path: string, folder: string) =>
-  path.replace(/ \(deleted\)$/, '') === folder || path.startsWith(folder + '/')
+// Linux says it when a folder was removed under a program, with the name that it had then.
+const inside = (path: string, folder: string) => {
+  const [at, home] = [path.replace(/ \(deleted\)$/, ''), folder].map((p) => p.normalize())
+  return at === home || at.startsWith(home + '/') || at.startsWith(home + '.old-')
+}
+// lsof writes the bytes of other letters as \xc3\xb6 if it does not know the language.
+const plain = (text: string) =>
+  text.replace(/(\\x[0-9a-f]{2})+/g, (all) =>
+    Buffer.from(all.replaceAll('\\x', ''), 'hex').toString('utf8'),
+  )
 const answers = (port: number) =>
   Promise.all(
     ['127.0.0.1', '::1'].map(
@@ -135,7 +142,7 @@ async function open(folder: string) {
   let pid = 0
   for (const line of stdout.split('\n'))
     if (line[0] === 'p') pid = Number(line.slice(1))
-    else if (line[0] === 'n' && inside(line.slice(1), folder)) found.add(pid)
+    else if (line[0] === 'n' && inside(plain(line.slice(1)), folder)) found.add(pid)
   if (!pid) throw Error('lsof does not list the programs of this computer')
   return found
 }
