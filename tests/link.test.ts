@@ -1919,24 +1919,39 @@ test('an executor gets no personal connections', { skip }, async (t) => {
       return (e as Error).message
     }
   }
-  const claude = ['claude', '-p', '--output-format', 'json']
-  const codex = ['codex', 'exec', '--sandbox', 'workspace-write']
-  assert.match(refused(claude)!, /executor other .* Add --strict-mcp-config to/)
-  assert.match(refused(['/usr/bin/claude', '-p'])!, /--strict-mcp-config/)
-  assert.match(refused(['npx', '-y', '@anthropic-ai/claude-code@latest', '-p'])!, /--strict-mcp-config/)
-  assert.match(refused(['env', 'A=1', 'C:/bin/codex.cmd', 'exec'])!, /--ignore-user-config/)
-  assert.match(refused(codex)!, /Add --ignore-user-config --disable apps --disable plugins to/)
+  const claude = ['--strict-mcp-config', '-p']
+  const codex = ['exec', '--ignore-user-config', '--disable', 'apps', '--disable', 'plugins', '-']
+  for (const command of [
+    ['claude', ...claude],
+    ['/usr/bin/claude', ...claude],
+    ['C:\\bin\\claude.exe', ...claude],
+    ['codex', ...codex],
+    // Any other program is the business of the person.
+    ['node', '/home/claude/mine.mjs', 'claude-like'],
+  ])
+    assert.equal(refused(command), undefined, command.join(' '))
   assert.match(
-    refused([...codex, '--ignore-user-config', '--disable', 'apps'])!,
-    /Add --disable plugins to/,
+    refused(['claude', '-p'])!,
+    /executor other .* has to begin with \["claude","--strict-mcp-config"\]$/,
   )
-  assert.equal(refused([...claude, '--strict-mcp-config']), undefined)
-  assert.equal(
-    refused([...codex, '--ignore-user-config', '--disable', 'apps', '--disable=plugins', '-']),
-    undefined,
-  )
-  // Any other program is the business of the person.
-  assert.equal(refused(['node', 'mine.mjs', 'codex']), undefined)
+  for (const command of [
+    // Another option or `--` takes the word for itself.
+    ['claude', '-p', '--append-system-prompt', '--strict-mcp-config'],
+    ['claude', '-p', '--', '--strict-mcp-config'],
+    ['codex', 'exec', '-'],
+    ['codex', ...codex.slice(0, 4), '-'],
+    ['codex', ...codex, '--enable', 'apps'],
+    ['codex', ...codex, '--enable=plugins'],
+    // Nobody here knows what these make of the words after them.
+    ['env', '-u', 'A', 'claude', ...claude],
+    ['timeout', '60', 'claude', ...claude],
+    ['nice', '/usr/bin/codex', ...codex],
+    ['npx', '-y', '@anthropic-ai/claude-code@latest', ...claude],
+    ['npx', '-y', '@openai/codex', ...codex],
+    ['npx', '-c', 'claude -p'],
+    ['sh', '-c', 'cd . && claude -p'],
+  ])
+    assert.match(refused(command) ?? 'taken', /personal connections/, command.join(' '))
   const { projects } = JSON.parse(readFileSync(join(home, 'link.example.json'), 'utf8'))
   for (const { command } of Object.values<{ command: string[] }>(projects[0].executors))
     assert.equal(refused(command), undefined)
@@ -1992,12 +2007,22 @@ test('a team lead whose turn broke off is woken again', { skip }, async (t) => {
     await assert.rejects(poll(), /stands still/)
     assert.equal(woken(), times, minutes + ' minutes')
   }
+  // The clock is set back by two days. It is no reason to wake it more often.
+  later -= 2 * 24 * 60
+  await assert.rejects(poll(), /stands still/)
+  assert.equal(woken(), 4)
+  for (let i = 0; i < 24 * 12; i++) {
+    later += 5
+    await assert.rejects(poll(), /stands still/)
+  }
+  assert.ok(woken() <= 4 + 6, String(woken()))
+  const before = woken()
   turn = 'fine'
   await poll()
   assert.equal(await command(['product', 'status']), 'No executor was started yet.')
   later += 24 * 60
   await poll()
-  assert.equal(woken(), 4)
+  assert.equal(woken(), before)
 })
 
 test('the team lead hears when everything is confirmed', { skip }, async (t) => {
@@ -2018,26 +2043,27 @@ console.log('\`\`\`json\\n' + JSON.stringify({ check, items }) + '\\n\`\`\`')`,
     keys,
     executors: { ...executors, each: { command: [process.execPath, each] } },
   })
-  const good = () => sent.filter((m) => /everything in release 1 is confirmed/.test(m.text)).length
-  const checked = async (number: string, items: string[]) => {
-    await report([{ ...ready()[0], number, items }])
-    for (
-      let i = 0;
-      i < 100 &&
+  const good = () => sent.filter((m) => /Every item of release 1 is confirmed/.test(m.text)).length
+  const checked = async (tasks: Record<string, string[]>) => {
+    const before = link().runs().length
+    const all = Object.entries(tasks).map(([number, items]) => ({ ...ready()[0], number, items }))
+    await report(all)
+    const ended = () =>
       link()
         .runs()
-        .filter((r) => r.state === 'done').length < Number(number);
-      i++
-    ) {
+        .filter((r) => r.state === 'done').length
+    for (let i = 0; i < 200 && ended() < before + all.length; i++) {
+      // Everything is confirmed before the last check has ended.
+      if (ended() < before + all.length - 1) assert.equal(good(), 0)
       await poll()
       await new Promise((r) => setTimeout(r, 100))
     }
-    await poll()
+    for (let i = 0; i < 3; i++) await poll()
   }
   await poll()
-  await checked('1', ['refund'])
+  await checked({ 1: ['refund'] })
   assert.equal(state(), 'confirmed')
   assert.equal(good(), 0)
-  await checked('2', ['step', 'balance', 'screen'])
+  await checked({ 2: ['step', 'balance', 'screen'], 3: ['refund'], 4: ['step'] })
   assert.equal(good(), 1)
 })

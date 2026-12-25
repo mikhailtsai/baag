@@ -20,7 +20,7 @@ import {
 } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir, uptime } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { Repository, type Copy } from './copies.ts'
 import { Family, leftovers, named, processes, still, type Left } from './processes.ts'
@@ -131,6 +131,8 @@ type State = {
   tested?: true
   // Since when the last turn of the team lead is one that broke off, and when it was last woken.
   broken?: { why: string; since: number; woken: number }
+  // A check found no difference, and nobody has looked yet whether it was the last one.
+  passed?: true
 }
 
 export const settingsFile = () => process.env.BAAG_LINK || join(homedir(), '.config/baag/link.json')
@@ -161,19 +163,26 @@ function record<T>(file: string): T | undefined {
   renameSync(file, file + damaged)
 }
 // Without these words the programs open the personal connections of the person. One of them
-// can be Baag itself, and a tester would then speak there as somebody else.
+// can be Baag itself, and a tester would then speak there as somebody else. They have to
+// stand at the beginning, where nothing else can take them for its own value.
 const closed: Record<string, string[]> = {
   claude: ['--strict-mcp-config'],
-  codex: ['--ignore-user-config', '--disable apps', '--disable plugins'],
+  codex: ['exec', '--ignore-user-config', '--disable', 'apps', '--disable', 'plugins'],
 }
-const before = /^(env|npx|-.*|\w+=.*)$/
-function personal(command: string[]) {
-  const program = basename(command.find((w) => !before.test(w)) ?? '').replace(
-    /(\.(exe|cmd)|@[^@]*)$/i,
-    '',
+const agent = (word: string) =>
+  word.match(/(?:^|[\\/\s@])(claude|codex)(?:-code)?(?:\.exe|\.cmd|@\S*)?(?=$|\s)/i)?.[1].toLowerCase()
+function personal([first, ...rest]: string[]) {
+  const program = [first, ...rest].map(agent).find(Boolean)
+  if (!program) return
+  const direct = /^(claude|codex)(\.exe|\.cmd)?$/i.test(first.split(/[\\/]/).at(-1)!)
+  const words = closed[program]
+  const opened = /--enable[= ](apps|plugins)\b/.test(rest.join(' '))
+  if (direct && !opened && words.every((w, i) => rest[i] === w)) return
+  return (
+    `would get your personal connections, and Baag can be one of them. Its command has to begin with ${JSON.stringify([program, ...words])}` +
+    (opened ? ' and may not turn them on again' : '') +
+    (direct ? '' : '. Another program that starts it belongs into a script of your own')
   )
-  const line = ' ' + command.join(' ').replaceAll('--disable=', '--disable ') + ' '
-  return (closed[program.replace(/-code$/, '')] ?? []).filter((w) => !line.includes(' ' + w + ' '))
 }
 export function settings(name?: string): Settings[] {
   const file = settingsFile()
@@ -197,11 +206,8 @@ export function settings(name?: string): Settings[] {
     for (const role of [p.developer, ...(p.tester ? [p.tester] : [])])
       if (!p.executors[role]?.command?.length) throw Error('No executor ' + role + ' in ' + file)
     for (const [executor, { command }] of Object.entries(p.executors)) {
-      const missing = personal(command ?? [])
-      if (missing.length)
-        throw Error(
-          `The executor ${executor} would get your personal connections, and Baag can be one of them. Add ${missing.join(' ')} to its command in ${file}`,
-        )
+      const wrong = command?.length && personal(command)
+      if (wrong) throw Error(`The executor ${executor} in ${file} ${wrong}`)
     }
     if (p.tester && !p.keys.check) throw Error('The tester needs a connection of its own: keys.check')
     if (p.keys.check === p.keys.work)
@@ -1007,10 +1013,14 @@ export class Link {
     const now = Date.now()
     const broken = (state.broken ??= { why: '', since: now, woken: now })
     broken.why = turn.broke
+    // The clock was set back.
+    const ahead = Math.max(0, broken.woken - now)
+    broken.since -= ahead
+    broken.woken -= ahead
     // Any other news wakes it too.
     const news = state.waiting.length || state.sending
     const pause = Math.min(day, Math.max(rest, broken.woken - broken.since))
-    if (!news && Math.abs(now - broken.woken) < pause) return
+    if (!news && now - broken.woken < pause) return
     broken.woken = now
     if (!news)
       state.waiting.push(
@@ -1210,6 +1220,7 @@ export class Link {
       }
       still ||= !!check.since && !check.over
     }
+    if (state.passed) await this.finished(state).catch((e: Error) => void (trouble ??= e))
     // One reason can hold up many checks and is said once for all of them.
     if (!still) this.goesOn(state, 'check')
     const reasons = new Map<string, typeof waiting>()
@@ -1235,6 +1246,18 @@ export class Link {
       )
     }
     return trouble
+  }
+  // Said once, after the last check. Work that goes on can still change the product.
+  private async finished(state: State) {
+    const dir = join(this.dir, 'checks')
+    const open = readdirSync(dir).some((n) => /^\d+\.json$/.test(n) && !record<Check>(join(dir, n))?.over)
+    if (open || this.runs().some((r) => r.state === 'working')) return
+    const { confirmed, release, attention, questions } = await this.call('backlog', { limit: 1 })
+    delete state.passed
+    if (confirmed && !attention.total && !(questions.total ?? questions.length))
+      state.waiting.push(
+        `Every item of release ${release} is confirmed, and no check is open. If none of your tasks is open either, tell the person so in one short message.`,
+      )
   }
   // Which of these items, that left and may still be there, the backlog has in `remove`.
   // If the tester called one gone earlier, it does not say so any more.
@@ -1340,15 +1363,7 @@ export class Link {
         missing.length &&
           `the tester calls items gone that belong to the release: ${told(missing)}. Baag does not take that word for them, so nothing is recorded about them. Look yourself and run check ${task} again.`,
       ].filter(Boolean)
-      if (
-        !news.length &&
-        said.every((f) => f.result !== 'differs') &&
-        !this.runs().some((r) => r.role === 'developer' && r.state === 'working') &&
-        (await this.call('backlog', { limit: 1 })).confirmed
-      )
-        news.push(
-          `it found no difference, and with that everything in release ${release} is confirmed. Tell the person so in one short message. There is nothing else to do.`,
-        )
+      if (!news.length && said.every((f) => f.result !== 'differs')) state.passed = true
       return over(news.length ? news.join(' ') : undefined)
     }
     if ((run?.attempt ?? 0) >= (this.s.attempts ?? 3))

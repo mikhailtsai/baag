@@ -9,12 +9,12 @@
         "claude": {
           "command": [
             "claude",
+            "--strict-mcp-config",
             "-p",
             "--output-format",
             "json",
             "--permission-mode",
-            "acceptEdits",
-            "--strict-mcp-config"
+            "acceptEdits"
           ],
           "minutes": 60
         },
@@ -22,13 +22,13 @@
           "command": [
             "codex",
             "exec",
-            "--sandbox",
-            "workspace-write",
             "--ignore-user-config",
             "--disable",
             "apps",
             "--disable",
             "plugins",
+            "--sandbox",
+            "workspace-write",
             "-"
           ],
           "minutes": 60
