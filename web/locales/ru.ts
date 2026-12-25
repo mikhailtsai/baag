@@ -166,6 +166,11 @@ export default {
   'The questions have changed. Run the checks again.': 'Вопросы изменились. Повторите проверку.',
   'BAAG now asks these questions more precisely, so the answers of earlier rounds no longer count. Run the checks again.':
     'BAAG теперь задаёт эти вопросы точнее, поэтому прежние ответы не засчитываются. Повторите проверку.',
+  'Contradictions found in them. Compare these descriptions yourself:':
+    'В них были противоречия. Сверьте эти описания сами:',
+  'Contradictions in answers that no longer count': 'Противоречий в ответах, которые не засчитываются',
+  'Another version of BAAG also checked this. It asked other questions, so its answers do not count here.':
+    'Это проверяла и другая версия BAAG. Она задавала другие вопросы, поэтому её ответы здесь не засчитываются.',
   'Strict review: what the model could not decide or read waits for the owner.':
     'Строгий режим: то, что модель не решила или не смогла прочитать, ждёт владельца.',
   'Does the text of the rule agree with its table?': 'Совпадает ли текст правила с его таблицей?',

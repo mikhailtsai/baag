@@ -70,7 +70,12 @@ function Summary({ s }: { s: Status }) {
           {msg('Too long to send')} <b>{s.oversized}</b>
         </span>
       )}
-      {!!s.outdated && (
+      {!!s.lost && (
+        <span className="missing">
+          {msg('Contradictions in answers that no longer count')} <b>{s.lost}</b>
+        </span>
+      )}
+      {!!s.outdated && s.remaining > 0 && (
         <span className="missing">{msg('The questions have changed. Run the checks again.')}</span>
       )}
       {s.prototype !== 'uncertain' && (
@@ -354,9 +359,15 @@ export function Inspection({
       )}
       {!!s.outdated && (
         <p role="status" className="notice">
-          {msg(
-            'BAAG now asks these questions more precisely, so the answers of earlier rounds no longer count. Run the checks again.',
-          )}
+          {s.remaining > 0
+            ? msg(
+                'BAAG now asks these questions more precisely, so the answers of earlier rounds no longer count. Run the checks again.',
+              )
+            : msg(
+                'Another version of BAAG also checked this. It asked other questions, so its answers do not count here.',
+              )}{' '}
+          {s.lost > 0 &&
+            msg('Contradictions found in them. Compare these descriptions yourself:') + ' ' + s.lost}
         </p>
       )}
       {strict && active && !c?.signoff && (external ? s.undecided : s.unresolved) > 0 && (
