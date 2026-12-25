@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
-import { command } from '../integrations/pi-roam/bin.ts'
+import { command, home } from '../integrations/pi-roam/bin.ts'
 import { Repository } from '../integrations/pi-roam/copies.ts'
-import { Link, verdict } from '../integrations/pi-roam/link.ts'
-import { skip, start, team } from './team.ts'
+import { answerOf, Link, modelOf, outline, Refused, verdict } from '../integrations/pi-roam/link.ts'
+import { uid } from '../src/graph.ts'
+import { backlog } from '../src/progress.ts'
+import { apply, head, publish, ref } from '../src/workflow.ts'
+import { owner, skip, start, team } from './team.ts'
 
 const run = (...args: string[]) => command(['product', ...args])
 // A team that has a test command and looks at what a tester gets.
@@ -530,6 +535,371 @@ test('a branch that is opened meanwhile changes nothing', { skip }, async (t) =>
   }
   git('checkout', '-q', 'main')
   assert.match(await news(), /Check of task 1: .*no harm was found/)
+})
+
+test('a merge that is repeated later speaks about the product as it is', { skip }, async (t) => {
+  const { commit, git, looks, news, poll, release, state, until } = await cycle(t)
+  await start('1')
+  await news()
+  const merged = await run('merge', '1')
+  // The turn broke off before the report, and somebody has undone the work since.
+  commit('limit.txt', '90\n')
+  const now = git('rev-parse', 'main')
+  const again = await run('merge', '1')
+  assert.match(again, new RegExp(`already, as \\w+\\. Since then the product is at ${now} now\\.`))
+  assert.doesNotMatch(again, /Merged into/)
+  assert.match(again, new RegExp(`"release":1,.*"version":"${now}"`))
+  await report(again)
+  await until(async () => {
+    await poll()
+    return state() !== 'done'
+  })
+  // The answer from before the merge would have confirmed it.
+  assert.equal(state(), 'differs')
+  assert.equal(looks(), 2)
+  assert.match(await run('merge', '1'), /nothing is left to report\. Run clean 1/)
+
+  release()
+  // Baag takes no report for the release before.
+  await assert.rejects(report(merged), /Release 2 is the current one/)
+  const late = await run('merge', '1')
+  assert.match(late, /Since then the product is at \w+ now and release 2 came/)
+  await report(late)
+  assert.equal(git('rev-parse', 'main'), now)
+})
+
+test('a merge says that a report is needed until one counts', { skip }, async (t) => {
+  const { f, id, looks, news, poll, release, state, until } = await cycle(t)
+  await start('1')
+  await news()
+  const merged = await run('merge', '1')
+  await report(merged)
+  assert.match(await run('merge', '1'), /nothing is left to report/)
+  // The team lead takes it back. The same word would do nothing in Baag.
+  const waiting = JSON.parse(merged.match(/^call report '(.+)'$/m)![1])
+  Object.assign(waiting.report.tasks[0], { state: 'waiting', reason: 'A question' })
+  await run('call', 'report', JSON.stringify({ ...waiting, intent: 'waits' }))
+  const again = await run('merge', '1')
+  assert.match(again, /^Merged into/)
+  await report(again)
+  assert.equal(f.store.read(id).tasks![0].reports.at(-1)!.state, 'done')
+  // A release comes before the answer of the tester gets there.
+  release()
+  await poll()
+  assert.equal(state(), 'done')
+  const late = await run('merge', '1')
+  assert.match(late, /Since then release 2 came\. .*"release":2/s)
+  await report(late)
+  await until(async () => {
+    await poll()
+    return state() === 'confirmed'
+  })
+  assert.equal(looks(), 2)
+  // What was confirmed and did not change needs no report for the next one.
+  release()
+  assert.match(await run('merge', '1'), /nothing is left to report/)
+})
+
+test('a finished removal is not checked again', { skip }, async (t) => {
+  const { answer, commit, f, id, looks, news, poll, release, until, work } = await cycle(t)
+  // A rule that is in one release only.
+  const publishWith = (items: any[], remove: string[]) => {
+    const p = f.store.read(id)
+    const base = p.releases.length
+    apply(p, { op: 'branch', name: 'Rule ' + base, base }, owner)
+    const b = p.branches.at(-1)!
+    apply(p, { op: 'save', branch: ref(b), items, remove, note: 'The rule' }, owner)
+    apply(p, { op: 'build', name: 'V', base, branches: [ref(b)] }, owner)
+    publish(p, p.candidates.at(-1)!, owner, uid(), Date.now())
+    f.store.save(p)
+  }
+  const { context } = head(f.store.read(id).branches.at(-1)!).graph.find((n) => n.id === 'refund')!
+  const about = { context, source: '' }
+  publishWith(
+    [
+      {
+        id: 'fee',
+        kind: 'rule',
+        title: 'Fee',
+        text: 'A fee.',
+        ...about,
+        links: [{ type: 'uses', to: 'refund' }],
+      },
+      {
+        id: 'fee-why',
+        kind: 'decision',
+        title: 'Why',
+        text: 'Costs.',
+        ...about,
+        links: [{ type: 'explains', to: 'fee' }],
+      },
+      {
+        id: 'fee-case',
+        kind: 'example',
+        title: 'Case',
+        text: 'A guest pays.',
+        ...about,
+        links: [{ type: 'tests', to: 'fee' }],
+      },
+    ],
+    [],
+  )
+  const left = () => backlog(f.store.read(id), Date.now()).obligations.find((o) => o.id === 'fee')?.state
+  const ends = (state?: string) =>
+    until(async () => {
+      await poll()
+      return left() === state
+    })
+  await poll()
+  answer({ items: [{ item: 'fee', result: 'matches' }] })
+  await start('1', { items: ['fee'], title: 'Build the fee' })
+  await news()
+  await report(await run('merge', '1'))
+  await ends('confirmed')
+  publishWith([], ['fee', 'fee-why', 'fee-case'])
+  await ends('remove')
+  answer({ items: [{ item: 'fee', result: 'gone' }] })
+  work({ 'limit.txt': '130\n' })
+  await start('2', { items: ['fee'], title: 'Remove the fee' })
+  await news()
+  await report(await run('merge', '2'))
+  await ends()
+  const before = looks()
+  assert.match(await run('merge', '2'), /nothing is left to report/)
+  commit('other.txt', 'new\n')
+  assert.match(await run('merge', '2'), /nothing is left to report/)
+  release()
+  await poll()
+  assert.match(await run('merge', '2'), /nothing is left to report/)
+  assert.equal(looks(), before)
+  // Only that answer counts, and no trouble with the network or the access.
+  const { call } = Link.prototype
+  t.after(() => (Link.prototype.call = call))
+  for (const trouble of [Error('Baag does not answer'), new Refused('Too many requests')]) {
+    Link.prototype.call = function (tool, args) {
+      return (args as { item?: string })?.item ? Promise.reject(trouble) : call.call(this, tool, args)
+    }
+    await assert.rejects(run('merge', '2'), trouble)
+  }
+})
+
+test('what is confirmed stays so when the product moves on', { skip }, async (t) => {
+  const { commit, looks, news, poll, state, until, work } = await cycle(t)
+  await start('1')
+  await news()
+  await run('merge', '1')
+  commit('other.txt', '1\n')
+  await report(await run('merge', '1'))
+  await until(async () => {
+    await poll()
+    return state() === 'confirmed'
+  })
+  const before = looks()
+  commit('other.txt', '2\n')
+  assert.match(await run('merge', '1'), /nothing is left to report/)
+  assert.equal(looks(), before)
+  // But new work of the same task was never reported.
+  work({ 'more.txt': 'x' })
+  await start('1')
+  await news()
+  await run('merge', '1')
+  assert.match(await run('merge', '1'), /^Merged into/)
+})
+
+test('a very long log does not lose the work', { skip }, async (t) => {
+  const { executors, link, news, set } = await cycle(t)
+  // Longer than any text can be. The file has a hole there and takes no space.
+  const code = `import { ftruncateSync, writeFileSync } from 'node:fs'
+console.error('model: gpt-6')
+ftruncateSync(2, 600 * 1024 * 1024)
+writeFileSync('limit.txt', '120\\n')
+console.log('Changed the limit')`
+  executors.claude = { command: [process.execPath, '--input-type=module', '-e', code] }
+  set({ developer: 'claude' })
+  await start('1')
+  assert.match(await news(), /it was accepted/)
+  const { result } = link().run('task-1')
+  assert.equal(result!.state, 'done')
+  assert.equal(result!.model, 'gpt-6')
+})
+
+test('a merge that breaks off is finished by the next one', { skip }, async (t) => {
+  const { folder, git, looks, news, poll, state } = await cycle(t)
+  await start('1')
+  await news()
+  const main = git('rev-parse', 'main')
+  // The link dies after Git has moved the branch and before it writes that down.
+  const hook = join(folder, '.git/hooks/post-merge')
+  mkdirSync(join(hook, '..'), { recursive: true })
+  writeFileSync(hook, '#!/bin/sh\nkill -9 $(ps -o ppid= -p $PPID)\n', { mode: 0o755 })
+  // Not spawnSync: the studio is in this process.
+  const [, signal] = await once(
+    spawn(process.execPath, [join(home, 'bin.ts'), 'product', 'merge', '1']),
+    'exit',
+  )
+  assert.equal(signal, 'SIGKILL')
+  rmSync(hook)
+  assert.notEqual(git('rev-parse', 'main'), main)
+  assert.match(await run('status'), /accepted, run merge/)
+
+  // It breaks off once more, after that was written and before anybody has read the answer.
+  const drop = Repository.prototype.drop
+  Repository.prototype.drop = () => Promise.reject(Error('Broken off'))
+  try {
+    await assert.rejects(run('merge', '1'), /Broken off/)
+  } finally {
+    Repository.prototype.drop = drop
+  }
+  const merged = await run('merge', '1')
+  assert.match(merged, /^Merged into the branch main/)
+  assert.equal(git('rev-list', '--count', main + '..main', '--', 'limit.txt'), '1')
+  assert.equal(git('for-each-ref', 'refs/baag'), '')
+  await report(merged)
+  // Whoever does not know whether the report was sent can send it again.
+  await report(merged)
+  assert.match(await run('merge', '1'), /nothing is left to report/)
+  await poll()
+  assert.equal(state(), 'confirmed')
+  assert.equal(looks(), 1)
+  assert.match(await run('history'), /merged 1$/m)
+})
+
+test('a plan or a start that breaks off makes no task twice', { skip }, async (t) => {
+  const { f, id, link, news } = await cycle(t)
+  const tasks = () => f.store.read(id).tasks!.map((t) => t.number + ' ' + t.reports.at(-1)!.state)
+  const plan = (intent: string) =>
+    run(
+      'call',
+      'report',
+      JSON.stringify({
+        intent,
+        report: {
+          op: 'tasks',
+          release: 1,
+          tasks: [{ number: '1', title: 'Refund limit', items: ['refund'], state: 'planned' }],
+        },
+      }),
+    )
+  // Baag has it, and the answer never arrives.
+  const real = Link.prototype.call
+  const lost = async (act: () => Promise<unknown>) => {
+    Link.prototype.call = async function (...args) {
+      const answer = await real.apply(this, args)
+      if (args[0] === 'report') throw Error('Broken off')
+      return answer
+    }
+    try {
+      await assert.rejects(act(), /Broken off/)
+    } finally {
+      Link.prototype.call = real
+    }
+  }
+  await lost(() => plan('plan-1'))
+  assert.deepEqual(tasks(), ['1 planned'])
+  // The same report again, and the same plan from a new turn.
+  await plan('plan-1')
+  await plan('plan-2')
+  assert.deepEqual(tasks(), ['1 planned'])
+  // The backlog tells that turn which task has the item.
+  const { items } = JSON.parse(await run('call', 'backlog'))
+  const { tasks: known } = items.find((i: { id: string }) => i.id === 'refund')
+  assert.match(JSON.stringify(known), /"1"/)
+
+  await lost(() => start('1'))
+  assert.equal(link().runs().length, 0)
+  await start('1')
+  await assert.rejects(start('1'), /working|already/)
+  assert.match(await news(), /attempt 1/)
+  assert.deepEqual(tasks(), ['1 working'])
+})
+
+test('the history keeps what did the work, without secrets', { skip }, async (t) => {
+  const { executors, news, set } = await cycle(t)
+  const { command } = executors.claude
+  executors.claude = { command: ['env', 'SOME_KEY=sk-secret', ...command, '--model', 'mine'] }
+  set({ developer: 'claude' })
+  await start('1')
+  await news()
+  const [work, check] = readFileSync(join(process.env.BAAG_LINK_STATE!, 'product/history.jsonl'), 'utf8')
+    .trim()
+    .split('\n')
+    .map((l) => JSON.parse(l))
+  assert.equal(work.by.executor, 'claude')
+  assert.equal(work.by.command, 'env --model')
+  assert.equal(work.by.model, 'mine')
+  assert.match(work.by.rules, /^[0-9a-f]{12}$/)
+  assert.equal(check.by.executor, 'judge')
+  assert.notEqual(check.by.rules, work.by.rules)
+  assert.match(await run('history', '1'), /work · .* by claude · model mine · rules \w{12}/)
+
+  const secret = 'S3cret'
+  const said = [
+    ['claude', '--mcp-config', `{"mcpServers":{"x":{"headers":{"Authorization":"Bearer ${secret}"}}}}`],
+    ['sh', '-c', `ANTHROPIC_API_KEY="${secret}" claude -p`],
+    ['codex', '-c', `mcp_servers.x.bearer_token="${secret}"`, `https://user:${secret}@host`],
+    ['docker', 'run', `-eKEY=${secret}`, `--env=KEY=${secret}`, '-u', `user:${secret}`, '--pat', secret],
+  ].map(outline)
+  assert.deepEqual(said, ['claude --mcp-config', 'sh -c', 'codex -c', 'docker -e --env -u --pat'])
+  assert.equal(modelOf(['sh', '-c', 'codex exec -m gpt-6 -']), 'gpt-6')
+  assert.equal(modelOf(['codex', '--model=gpt-6', '-']), 'gpt-6')
+  assert.equal(modelOf(['python', '-m', 'mine']), undefined)
+  const answer = { type: 'result', result: 'ok', modelUsage: { 'claude-one': {}, 'claude-two': {} } }
+  assert.equal(answerOf(JSON.stringify(answer)).model, 'claude-one, claude-two')
+})
+
+test('both roles read why something is as it is', { skip }, async (t) => {
+  const { f, id, answer, link, news, poll, prompt } = await cycle(t)
+  const p = f.store.read(id)
+  apply(p, { op: 'branch', name: 'Why', base: 1 }, owner)
+  const b = p.branches.at(-1)!
+  const { context } = head(b).graph.find((n) => n.id === 'refund')!
+  const item = (id: string, text: string, to: string, kind: 'decision' | 'rule' = 'decision') => ({
+    id,
+    kind,
+    title: 'About ' + id,
+    text,
+    context,
+    source: '',
+    links: [{ type: kind === 'rule' ? ('uses' as const) : ('explains' as const), to }],
+  })
+  const items = [
+    item('why', '**Reason.** Trainers plan two hours ahead.', 'refund'),
+    item('long', 'Long. '.repeat(2500), 'refund'),
+    item('far', 'Not linked with it.', 'step'),
+    item('twin', 'A trainer gets the same time.', 'refund', 'rule'),
+    {
+      ...item('sample', 'A trainer cancels.', 'twin'),
+      kind: 'example' as const,
+      links: [{ type: 'tests' as const, to: 'twin' }],
+    },
+    item('deep', '**Reason.** Both plan alike.', 'twin'),
+  ]
+  apply(p, { op: 'save', branch: ref(b), items, remove: [], note: 'Why' }, owner)
+  apply(p, { op: 'build', name: 'V', base: 1, branches: [ref(b)] }, owner)
+  publish(p, p.candidates.at(-1)!, owner, uid(), Date.now())
+  f.store.save(p)
+  answer({})
+  await poll()
+  await start('1')
+  assert.match(await news(), /it was accepted/)
+  for (const text of [prompt(), readFileSync(link().path('check-before-1', 'prompt.md'), 'utf8')]) {
+    const [, related] = text.split('# Related rules and decisions (release 2)')
+    assert.match(related, /no part of this task/)
+    assert.match(related, /### why · decision · About why\n\nLinks: why explains refund\n\n\*\*Reason/)
+    // The reason of a related rule is one step further.
+    assert.match(related, /### twin · rule · About twin\n\nLinks: twin uses refund\n/)
+    assert.match(related, /### deep · decision · About deep\n\nLinks: deep explains twin\n/)
+    assert.match(
+      related,
+      /did not fit\. [^\n]*\n\n- long · decision · About long\. Links: long explains refund\n$/,
+    )
+    assert.doesNotMatch(text, /Not linked|Long\. Long|### refund/)
+  }
+  const { all, related, left } = link().run('task-1').given!
+  assert.equal(all, prompt().length)
+  assert.ok(related > 0 && related < all)
+  assert.equal(left, 1)
+  assert.match(await run('history', '1'), /given \d+ characters, \d+ of them related texts, 1 left out/)
 })
 
 test('a copy with files of its own does not hold up what has to be carried over', { skip }, async (t) => {

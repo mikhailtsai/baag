@@ -889,9 +889,9 @@ test('a damaged file of the link stops nothing and is told once', { skip }, asyn
   writeFileSync(join(root, 'checks/5.json'), '')
   await poll()
   assert.match(sent.at(-1)!.text, /record of check 5 cannot be read/)
-  const count = sent.length
   await poll()
-  assert.equal(sent.length, count)
+  // The work of task 1 is checked meanwhile, and that can be told too.
+  assert.equal(sent.filter((m) => /check 5 cannot be read/.test(m.text)).length, 1)
 })
 
 test('a check that cannot begin and a key that ended are told once', { skip }, async (t) => {
@@ -1805,6 +1805,20 @@ test('an executor gets no personal connections', { skip }, async (t) => {
     ['sh', '-c', 'aider --model claude'],
     ['gemini', '-p', 'Work like Claude would'],
     ['npm', 'run', 'claude'],
+    ['bwrap', '--ro-bind', '/', '/', '--bind', '/home/claude', '/home/claude', 'claude', ...claude],
+    ['podman', 'run', '--rm', '-i', '--name', 'claude', 'agents', 'codex', ...codex],
+    ['podman', 'run', 'agents', 'aider', '--model', 'claude'],
+    // The name of a user, a container, a folder or a computer is no program.
+    ['docker', 'run', '-i', '-u', 'claude', 'img', 'codex', ...codex],
+    ['docker', 'run', '--user', 'claude', '-i', 'img', 'codex', ...codex],
+    ['docker', 'exec', '-i', 'claude', 'codex', ...codex],
+    ['docker', 'exec', '-i', 'claude', '/work/agent.sh'],
+    ['bwrap', '--bind', '/home/u/codex', '/home/u/codex', 'claude', ...claude],
+    ['bwrap', '--chdir', '/home/u/codex', '--dev', '/dev', 'claude', ...claude],
+    ['ssh', 'claude@box', './agent.sh'],
+    ['ssh', '-l', 'claude', '-p', '22', 'box', './agent.sh'],
+    ['nix', 'run', 'nixpkgs#claude-code', '--', ...claude],
+    ['nix-shell', '-p', 'claude-code', '--run', 'claude --strict-mcp-config -p'],
   ])
     assert.equal(refused(command), undefined, command.join(' '))
   for (const command of [
@@ -1827,6 +1841,18 @@ test('an executor gets no personal connections', { skip }, async (t) => {
     ['cmd', '/c', 'claude', '-p'],
     ['sh', '-c', 'nohup timeout 60 codex exec'],
     ['sh', '-c', 'A=1 claude -p'],
+    ['bwrap', '--ro-bind', '/', '/', 'claude', '-p'],
+    ['bwrap', '--dev', '/dev', '--', '/usr/bin/codex', 'exec', '-'],
+    ['podman', 'run', '-i', 'agents', 'sh', '-c', 'cd /work && claude -p'],
+    ['docker', 'run', '-i', 'example.org/claude-code:2', '-p'],
+    ['docker', 'exec', '-i', 'claude', 'claude', '-p'],
+    ['docker', 'run', '-u', 'codex', 'img', 'claude'],
+    ['docker', 'run', '--entrypoint', 'claude', 'img', '-p'],
+    ['flatpak', 'run', '--command=claude', '-p'],
+    ['bwrap', '--bind', '/home/u/codex', '/home/u/codex', 'claude', '-p'],
+    ['ssh', 'claude@box', 'codex', 'exec', '-'],
+    ['sudo', 'podman', 'exec', '-i', 'box', 'codex', 'exec', '-'],
+    ['nix', 'run', 'nixpkgs#claude-code', '--', '-p'],
   ])
     assert.match(refused(command) ?? 'taken', /executor other .* personal connections/, command.join(' '))
   assert.match(refused(['timeout', 60, 'mine'] as string[])!, /executor other .* a list of texts/)
