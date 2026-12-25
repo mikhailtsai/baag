@@ -160,7 +160,12 @@ export async function semanticReview(browser: Browser) {
     assert.equal(current.semantic.needsContext, 1)
     assert.equal(current.semantic.rounds, 2)
     assert.deepEqual(current.semantic.screenEvidence.items, ['screen'])
+    // What stayed open is counted next to what was checked.
+    await page.goto(rc.url)
+    await page.locator('.reviewScan').getByText('Модель не смогла решить 2').waitFor()
+    await page.goto('about:blank')
     await page.goto(current.semantic.ownerUrl)
+    assert.equal(await page.getByText('Модель не нашла ни', { exact: false }).count(), 0)
     await page.locator('.probe.conflict summary').first().click()
     assert.ok(await button('Утвердить релиз').isDisabled())
     await shot('semantics')

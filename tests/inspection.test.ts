@@ -107,7 +107,7 @@ test('review uses typed boundaries and only discloses scoped pairs, rejects bad 
   assert.ok(status.needsReview && status.uncertain === 1)
   assert.equal(inspectionStatus(plan, { rounds: [{ ...round, rubric: 'obsolete' }] }).checked, 0)
   const big = inspectionStatus(
-    { ...plan, checks: [{ kind: 'table', item: 'x', a: 'A', b: 'x'.repeat(24000) }] },
+    { ...plan, checks: [{ kind: 'table', item: 'x', a: 'A', b: 'x'.repeat(24000), size: 24001 }] },
     {},
   )
   assert.equal(big.oversized, 1)
@@ -347,7 +347,7 @@ test('a clean pass unblocks strict review, while new questions take priority ove
   rc.rounds = [{ ...meta, answers }]
   ready(p, rc)
   assert.equal(p.releases.length, 0)
-  const question = { kind: 'agreement' as const, item: 'a', a: 'A', b: 'B' }
+  const question = { kind: 'agreement' as const, item: 'a', a: 'A', b: 'B', size: 2 }
   const long = { ...plan, checks: Array.from({ length: 36 }, () => question) }
   const uncertain = Array.from({ length: 18 }, (_, index) => ({
     index,
@@ -437,7 +437,13 @@ test('every question has its own inputs, and all its possible answers are distin
 test('nothing to compare closes a question, and a model that could not decide leaves it open', () => {
   const plan = {
     ...inspectionPlan([], studio()),
-    checks: ['A', 'B', 'C'].map((item) => ({ kind: 'agreement' as const, item, a: 'A', b: 'B' })),
+    checks: ['A', 'B', 'C'].map((item) => ({
+      kind: 'agreement' as const,
+      item,
+      a: 'A',
+      b: 'B',
+      size: 2,
+    })),
     order: [0, 1, 2],
   }
   const reply = (choice: Verdict, score: number, other: Verdict) => ({
@@ -469,9 +475,14 @@ test('nothing to compare closes a question, and a model that could not decide le
   const meta = { model: 'test', provider: 'jev', author: 'A', time: 1, rubric: inspectionRubric }
   const status = (answers: typeof decoded.answers) =>
     inspectionStatus(plan, { rounds: [{ ...meta, answers }] })
-  assert.equal(status(decoded.answers).needsReview, true)
+  const doubtful = status(decoded.answers)
+  assert.deepEqual([doubtful.needsReview, doubtful.clear], [true, false])
+  // One good answer of three says nothing about the other two.
+  assert.equal(status(decoded.answers.slice(0, 1)).clear, false)
+  assert.equal(inspectionStatus({ ...plan, checks: [], order: [] }, {}).clear, false)
   const closed = status(decoded.answers.map((a, i) => (i === 2 ? { ...a, verdict: 'unrelated' } : a)))
   assert.deepEqual([closed.unrelated, closed.uncertain, closed.needsReview], [2, 0, false])
+  assert.equal(closed.clear, true)
 })
 
 test('questions leave out pairs that cannot disagree and changes that nobody sees', () => {
@@ -506,6 +517,77 @@ test('questions leave out pairs that cannot disagree and changes that nobody see
   assert.ok(
     !inspectionPlan(graph, renamed).checks.some((c) => c.kind === 'visual' && c.item === 'screen'),
   )
+})
+
+test('the text before a change names a linked item as it was called then', () => {
+  const item = { context: '', source: '', text: 'T' }
+  const before: Item[] = [
+    {
+      ...{ ...item, id: 'screen', kind: 'screen', title: 'Pay' },
+      links: [{ type: 'shows', to: 'card', label: 'Button' }],
+    },
+    { ...item, id: 'card', kind: 'object', title: 'Old name', links: [] },
+  ]
+  const after = structuredClone(before)
+  after[0].text = 'Another text'
+  after[1].title = 'New name'
+  const change = inspectionPlan(before, after).checks.find((c) => c.kind === 'visual')!
+  assert.match(change.a, /Button → Old name/)
+  assert.match(change.b!, /Button → New name/)
+})
+
+test('changes that raise no question hold no candidate in a strict project', () => {
+  const graph = JSON.parse(
+    readFileSync(new URL('../spec/proposals/r11.json', import.meta.url), 'utf8'),
+  ).items
+  for (const kind of ['goal', 'actor', 'process', 'object', 'example']) {
+    const p = initialize('Demo', structuredClone(graph), owner)
+    publish(p, build(p), owner, uid(), 1)
+    apply(p, { op: 'strict', previous: false, enabled: true }, owner)
+    apply(p, { op: 'branch', name: 'B', base: 1 }, owner)
+    const b = p.branches.at(-1)!
+    // An item of this kind whose text no question is about.
+    const quiet = graph.find((i: Item) => {
+      const next = graph.map((n: Item) => (n === i ? { ...n, text: n.text + ' Clarified.' } : n))
+      return i.kind === kind && !inspectionPlan(graph, next).checks.length
+    })
+    assert.ok(quiet, kind)
+    const items = [{ ...quiet, text: quiet.text + ' Clarified.' }]
+    apply(p, { op: 'save', branch: ref(b), items, remove: [], note: 'Words' }, owner)
+    apply(p, { op: 'build', base: 1, name: 'Next', branches: [ref(b)] }, owner)
+    const c = p.candidates.at(-1)!
+    // Answers to earlier questions do not ask for a repeat of nothing either.
+    c.rounds = [{ model: 'm', provider: 'jev', author: 'A', time: 1, rubric: earlierRubric, answers: [] }]
+    const status = inspectionStatus(semanticPlan(p, c, true), c)
+    assert.deepEqual([status.total, status.outdated, status.needsReview], [0, 0, false])
+    assert.equal(blocked(p, c), false)
+    ready(p, c)
+  }
+})
+
+test('a long table that many steps share is put together only when somebody reads it', () => {
+  const item = { context: '', source: '', text: 'T' }
+  const names = Array.from({ length: 20 }, (_, i) => ('value ' + i).padEnd(160, ' x'))
+  const facts = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, name: id, values: names }))
+  const when = Object.fromEntries(facts.map((f) => [f.id, names]))
+  const rows = Array.from({ length: 50 }, (_, i) => ({ id: 'r' + i, when, result: 'x' }))
+  const rule: Item = {
+    ...{ ...item, id: 'rule', kind: 'rule', title: 'Rule', links: [] },
+    conditions: { facts, rows },
+  }
+  const steps = Array.from({ length: 3000 }, (_, i): Item => {
+    return { ...item, id: 's' + i, kind: 'step', title: 'S', links: [{ type: 'applies', to: 'rule' }] }
+  })
+  const used = process.memoryUsage().heapUsed
+  const plan = inspectionPlan([], [rule, ...steps])
+  const status = inspectionStatus(plan, {})
+  // One such table takes 0.8 MB, and 9,001 questions carry it.
+  assert.ok(process.memoryUsage().heapUsed - used < 200 * 2 ** 20)
+  assert.equal(status.oversized, 9001)
+  assert.equal(status.next.length, 18)
+  const shared = plan.checks.find((c) => c.kind === 'failure')!
+  assert.equal(shared.size, shared.a.length + shared.b!.length)
+  assert.match(shared.b!, /value 19/)
 })
 
 test('answers to earlier questions stay with a closed candidate and do not count for an open one', () => {

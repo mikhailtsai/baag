@@ -941,6 +941,10 @@
     },
     {
      "type": "contains",
+     "to": "SR3-3"
+    },
+    {
+     "type": "contains",
      "to": "M4"
     }
    ],
@@ -2739,6 +2743,10 @@
     {
      "type": "observes",
      "to": "SR3-2"
+    },
+    {
+     "type": "observes",
+     "to": "SR3-3"
     },
     {
      "type": "observes",
@@ -9375,7 +9383,7 @@
    "id": "SR1",
    "kind": "rule",
    "title": "Which contradictions to look for",
-   "text": "BAAG compares a branch or a candidate with the base release. For a first version it looks at everything. It pairs descriptions along Tests, Applies and Shows links when a text or a table changed or a link was added. A new link does not send every old pair back for checking. A table is a part of its rule, so it goes along with it.\n\nBAAG calculates every example of a table itself and asks no model about it. For each rule with a table it asks one question: does the text of the rule say anything else than the table? The whole table is sent, in the language of the project. Boundaries are never guessed from words.\n\nA screen that shows data is not compared with this data, because neither states an outcome. When a step changes, its refusal and repeat outcomes are checked. Whether a prototype would help is asked only about screens and steps.\n\nA large version can have hundreds of questions, so the list says where to start: tables, then refusals and repeats, then agreement of descriptions, then prototypes. Within each group the items with the most links come first. The next batch follows the same order.\n\nContradictions and missing outcomes come first. Everything else takes one line for each kind of answer: could not decide, too long to send, nothing to compare, no remarks, not checked. Each line opens, so the owner can look at every pair, its texts and links to the items. No percentages are shown, because they are no measure of how likely a mistake is.",
+   "text": "BAAG compares a branch or a candidate with the base release. For a first version it looks at everything. It pairs descriptions along Tests, Applies and Shows links when a text or a table changed or a link was added. A new link does not send every old pair back for checking. A table is a part of its rule, so it goes along with it.\n\nBAAG calculates every example of a table itself and asks no model about it. For each rule with a table it asks one question: does the text of the rule say anything else than the table? The whole table is sent, in the language of the project. Boundaries are never guessed from words.\n\nA screen that shows data is not compared with this data, because neither states an outcome. When a step changes, its refusal and repeat outcomes are checked. Whether a prototype would help is asked only about screens and steps.\n\nA large version can have hundreds of questions, so the list says where to start: tables, then refusals and repeats, then agreement of descriptions, then prototypes. Within each group the items with the most links come first. The next batch follows the same order.\n\nContradictions and missing outcomes come first. Everything else takes one line for each kind of answer: could not decide, too long to send, nothing to compare, no remarks, not checked. Each line opens, so the owner can look at every pair, its texts and links to the items. Next to the number of checked questions BAAG shows how many the model could not decide or were too long. It says that the model found nothing only if every question has a clear answer. No percentages are shown, because they are no measure of how likely a mistake is.",
    "links": [
     {
      "type": "ref",
@@ -9397,7 +9405,7 @@
    "id": "SR2",
    "kind": "rule",
    "title": "What an outside model may receive",
-   "text": "The list of questions is built locally. Only the owner, in the browser, can open the exact contents of a batch, check the recipient and send one batch. A batch holds up to 18 questions and up to 24,000 characters of source text. A question that is too long, for example because of its table, stays for a person. It is never shortened, and the list names it. The request contains the changed texts, the related requirements, the possible answers, example results and criteria. Files, members and chat history are not added. The text itself may be confidential. MCP can read the report and give the owner a link. It cannot send a batch, accept a finding or approve a release.",
+   "text": "The list of questions is built locally. Only the owner, in the browser, can open the exact contents of a batch, check the recipient and send one batch. A batch holds up to 18 questions and up to 24,000 characters of source text. A question that is too long, for example because of its table, stays for a person. It is never shortened, and the list names it. The request contains the changed texts, the related requirements, the tables of their rules, the possible answers and criteria. Files, members and chat history are not added. The text itself may be confidential. MCP can read the report and give the owner a link. It cannot send a batch, accept a finding or approve a release.",
    "links": [
     {
      "type": "ref",
@@ -9419,7 +9427,7 @@
    "id": "SR3",
    "kind": "rule",
    "title": "When a finding holds a candidate",
-   "text": "By default these findings are advice, and nobody has to finish the list. The owner can switch on strict mode for a project. A contradiction, an unchecked question or one about requirements that the model could not decide then holds the candidate. The answer that two texts have nothing to compare closes the question. A missing outcome or a doubt about a prototype stays a warning. The owner corrects the requirements and checks again, or records a personal reason for this candidate. Every finding stays visible. Changing the mode or getting new results cancels an earlier reason. Structural errors and open questions are resolved separately. A release always needs its own personal approval.\n\nAn answer belongs to the question as it was asked. If a new version of BAAG asks the questions differently, earlier answers no longer count for open drafts and candidates. BAAG says so and offers to check again. A closed candidate and its release keep their answers and show them with the questions of that time.",
+   "text": "By default these findings are advice, and nobody has to finish the list. The owner can switch on strict mode for a project. A contradiction, an unchecked question or one about requirements that the model could not decide then holds the candidate. The answer that two texts have nothing to compare closes the question. Changes that raise no question, for example in a goal, hold nothing. A missing outcome or a doubt about a prototype stays a warning. The owner corrects the requirements and checks again, or records a personal reason for this candidate. Every finding stays visible. Changing the mode or getting new results cancels an earlier reason. Structural errors and open questions are resolved separately. A release always needs its own personal approval.\n\nAn answer belongs to the question as it was asked. If a new version of BAAG asks the questions differently, earlier answers no longer count for open drafts and candidates. BAAG says so and offers to check again. A closed candidate and its release keep their answers and show them with the questions of that time.",
    "links": [
     {
      "type": "ref",
@@ -11731,6 +11739,20 @@
    "kind": "example",
    "title": "The questions have changed",
    "text": "**Given** a draft checked before an upgrade that changed the questions. **When** the owner opens it, **then** BAAG says that the earlier answers no longer count and offers to check again. The last release still shows its answers.",
+   "links": [
+    {
+     "type": "tests",
+     "to": "SR3"
+    }
+   ],
+   "context": "Review",
+   "source": ""
+  },
+  {
+   "id": "SR3-3",
+   "kind": "example",
+   "title": "Changes without a question",
+   "text": "**Given** strict mode. **When** a candidate changes only the wording of a goal, **then** there is nothing to ask a model, BAAG says so, and the candidate does not wait for a check.",
    "links": [
     {
      "type": "tests",

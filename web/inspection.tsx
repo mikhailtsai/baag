@@ -40,12 +40,16 @@ type Status = ReturnType<typeof inspectionStatus>
 function Summary({ s }: { s: Status }) {
   return (
     <div role="status" className="inspectionCounts">
-      <span>
-        {msg('Questions checked')}{' '}
-        <b>
-          {s.checked} / {s.total}
-        </b>
-      </span>
+      {s.total ? (
+        <span>
+          {msg('Questions checked')}{' '}
+          <b>
+            {s.checked} / {s.total}
+          </b>
+        </span>
+      ) : (
+        <span>{msg('These changes raise no question for a model.')}</span>
+      )}
       {!!s.conflicts && (
         <span className="conflict">
           {msg('Possible conflicts')} <b>{s.conflicts}</b>
@@ -54,6 +58,16 @@ function Summary({ s }: { s: Status }) {
       {!!s.warnings && (
         <span className="missing">
           {msg('Missing outcomes')} <b>{s.warnings}</b>
+        </span>
+      )}
+      {!!s.uncertain && (
+        <span>
+          {msg('The model could not decide')} <b>{s.uncertain}</b>
+        </span>
+      )}
+      {!!s.oversized && (
+        <span>
+          {msg('Too long to send')} <b>{s.oversized}</b>
         </span>
       )}
       {!!s.outdated && (
@@ -83,6 +97,24 @@ export function InspectionNotice({ p, c, open }: { p: Project; c: Candidate; ope
       </div>
       <ArrowRight />
     </button>
+  )
+}
+// The texts of a question are put together when it is opened.
+function Probe({
+  name,
+  summary,
+  children,
+}: {
+  name: string
+  summary: ReactNode
+  children: () => ReactNode
+}) {
+  const [shown, show] = useState(false)
+  return (
+    <details className={name} open={shown} onToggle={(e) => show(e.currentTarget.open)}>
+      <summary>{summary}</summary>
+      {shown && <div className="stack">{children()}</div>}
+    </details>
   )
 }
 async function fingerprint(value: unknown) {
@@ -201,7 +233,7 @@ export function Inspection({
     },
     {
       title: msg('Too long to send'),
-      hint: msg('BAAG never shortens a text or a table without saying so. Read these yourself.'),
+      hint: msg('BAAG never shortens a text or a table. Read these yourself.'),
       rows: rows.filter((r) => r.oversized && !r.verdict),
     },
     { title: outcome.prototype, rows: of('prototype') },
@@ -220,46 +252,53 @@ export function Inspection({
   const probe = ({ index, kind, item, other, verdict, reason, oversized }: Status['results'][number]) => {
     const check = plan.checks[index]
     return (
-      <details key={index} className={'probe ' + (verdict ?? '')}>
-        <summary>
-          <span>
-            {purpose[kind]}
-            <small>
-              {title(item)}
-              {other ? ' · ' + title(other) : ''}
-            </small>
-          </span>
-          <b>
-            {reason === 'insufficient_evidence'
-              ? msg('More context needed')
-              : verdict
-                ? outcome[verdict]
-                : oversized
-                  ? msg('Too long to send')
-                  : msg('Not checked')}
-          </b>
-        </summary>
-        <div className="stack">
-          {kind === 'visual' && <small>{msg('Before')}</small>}
-          <p>{check.a || '—'}</p>
-          {check.b !== undefined && (
-            <>
-              {kind === 'visual' && <small>{msg('After')}</small>}
-              {kind === 'table' && <small>{msg('Table')}</small>}
-              <p>{check.b || '—'}</p>
-            </>
-          )}
-          <div className="flow wrap">
-            {[item, other].map((id) =>
-              id && subject.graph.some((n) => n.id === id) ? (
-                <button key={id} className="textBtn" onClick={() => pick(id)}>
-                  {msg('Open source item')} · {id}
-                </button>
-              ) : null,
+      <Probe
+        key={index}
+        name={'probe ' + (verdict ?? '')}
+        summary={
+          <>
+            <span>
+              {purpose[kind]}
+              <small>
+                {title(item)}
+                {other ? ' · ' + title(other) : ''}
+              </small>
+            </span>
+            <b>
+              {reason === 'insufficient_evidence'
+                ? msg('More context needed')
+                : verdict
+                  ? outcome[verdict]
+                  : oversized
+                    ? msg('Too long to send')
+                    : msg('Not checked')}
+            </b>
+          </>
+        }
+      >
+        {() => (
+          <>
+            {kind === 'visual' && <small>{msg('Before')}</small>}
+            <p>{check.a || '—'}</p>
+            {check.b !== undefined && (
+              <>
+                {kind === 'visual' && <small>{msg('After')}</small>}
+                {kind === 'table' && <small>{msg('Table')}</small>}
+                <p>{check.b || '—'}</p>
+              </>
             )}
-          </div>
-        </div>
-      </details>
+            <div className="flow wrap">
+              {[item, other].map((id) =>
+                id && subject.graph.some((n) => n.id === id) ? (
+                  <button key={id} className="textBtn" onClick={() => pick(id)}>
+                    {msg('Open source item')} · {id}
+                  </button>
+                ) : null,
+              )}
+            </div>
+          </>
+        )}
+      </Probe>
     )
   }
   return (
@@ -398,9 +437,7 @@ export function Inspection({
           <Rows items={findings}>{probe}</Rows>
         </div>
       )}
-      {!!s.checked && !findings.length && (
-        <p>{msg('The model found no contradiction and no missing outcome.')}</p>
-      )}
+      {s.clear && <p>{msg('The model found no contradiction and no missing outcome.')}</p>}
       {groups.map((g) => (
         <Group key={g.title} {...g}>
           <Rows items={g.rows}>{probe}</Rows>

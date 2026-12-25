@@ -15,8 +15,11 @@ export type Probe = {
   kind: CheckKind | 'sample'
   item: string
   other?: string
-  a: string
-  b?: string
+  // Both texts are put together only when somebody reads them. A long table can
+  // belong to thousands of questions.
+  readonly a: string
+  readonly b?: string
+  size: number
   subject?: Item['kind']
 }
 export type Verdict =
@@ -49,6 +52,27 @@ export type Reviewable = {
   rounds?: Round[]
   strict?: boolean
   signoff?: { author: string; time: number; reason: string }
+}
+
+// The most characters that one request may carry.
+const maxText = 24000
+type Text = { size: number; read: () => string }
+const textOf = (value: string): Text => ({ size: value.length, read: () => value })
+const joined = (parts: Text[]): Text => ({
+  size: parts.reduce((n, t) => n + t.size, 2 * Math.max(0, parts.length - 1)),
+  read: () => parts.map((t) => t.read()).join('\n\n'),
+})
+function probe(about: Pick<Probe, 'kind' | 'item' | 'other' | 'subject'>, a: Text, b: Text): Probe {
+  return {
+    ...about,
+    size: a.size + b.size,
+    get a() {
+      return a.read()
+    },
+    get b() {
+      return b.read()
+    },
+  }
 }
 
 // An open review asks the current questions. A closed one keeps those it answered.
@@ -124,10 +148,26 @@ export function inspectionPlan(
   const changed = diff(before, after)
   const previous = new Map(before.map((i) => [i.id, i]))
   const current = new Map(after.map((i) => [i.id, i]))
+  // An item is described once, however many questions it belongs to. A text that is
+  // too long to send is not kept, only its length.
+  const once = (compose: (item: Item) => string) => {
+    const known = new Map<Item, Text>()
+    return (item: Item) => {
+      let text = known.get(item)
+      if (!text) {
+        const value = compose(item)
+        text = value.length > maxText ? { size: value.length, read: () => compose(item) } : textOf(value)
+        known.set(item, text)
+      }
+      return text
+    }
+  }
+  const describe = once((item) => write(item, current, previous))
+  const describeBefore = once((item) => write(item, previous, current))
   // What a model reads about an item. A table is a part of its rule.
-  function describe(item: Item) {
+  function write(item: Item, version: Map<string, Item>, other: Map<string, Item>) {
     if (earlier) return earlierText(item)
-    const title = (id: string) => (current.get(id) ?? previous.get(id))?.title ?? id
+    const title = (id: string) => (version.get(id) ?? other.get(id))?.title ?? id
     return [
       prose(item),
       item.module?.summary,
@@ -141,9 +181,16 @@ export function inspectionPlan(
   // A new edge does not change the text of every existing neighbor, and neither
   // does a new title of an item that it links to. Revisit a pair only if one of its
   // inputs or the link itself is new.
-  const own = (item: Item) => earlierText(item) + (earlier ? '' : '\n' + tableText(item, language))
+  const sameTable = (a: Item, b: Item) =>
+    (equal(a.table, b.table) && equal(a.conditions, b.conditions)) ||
+    tableText(a, language) === tableText(b, language)
   const wording = new Set(
-    changed.filter(({ from, to }) => !from || !to || own(from) !== own(to)).map((c) => c.id),
+    changed
+      .filter(
+        ({ from, to }) =>
+          !from || !to || earlierText(from) !== earlierText(to) || (!earlier && !sameTable(from, to)),
+      )
+      .map((c) => c.id),
   )
   const numbers = new Set(
     changed
@@ -162,12 +209,13 @@ export function inspectionPlan(
     if (!neighbors.has(a.id)) neighbors.set(a.id, new Set())
     neighbors.get(a.id)!.add(b)
   }
+  const wholeTable = once((item) => tableText(item, language))
   // BAAG calculates every example itself. Only the words of a rule can still say
   // something else than its table.
   if (!earlier)
     for (const item of after)
       if (wording.has(item.id) && (item.table || item.conditions))
-        exact.push({ kind: 'table', item: item.id, a: prose(item), b: tableText(item, language) })
+        exact.push(probe({ kind: 'table', item: item.id }, textOf(prose(item)), wholeTable(item)))
   for (const item of after)
     for (const l of item.links) {
       const target = current.get(l.to)
@@ -188,26 +236,22 @@ export function inspectionPlan(
           ? 'At exactly ' + input(item.sample!.input, table.unit)
           : 'For ' + describeValues(conditions!, item.facts!.values)
         if (rows.length === 1)
-          exact.push({
-            kind: 'sample',
-            item: target.id,
-            other: item.id,
-            a: target.text,
-            b: at + ', the actual result is: ' + rows[0].result,
-          })
+          exact.push(
+            probe(
+              { kind: 'sample', item: target.id, other: item.id },
+              textOf(target.text),
+              textOf(at + ', the actual result is: ' + rows[0].result),
+            ),
+          )
       } else if (
         compare &&
         ['applies', 'tests', 'shows'].includes(l.type) &&
         // A screen that shows an object states no outcome that could differ.
         (earlier || l.type !== 'shows' || target.kind !== 'object')
       ) {
-        linked.push({
-          kind: 'agreement',
-          item: target.id,
-          other: item.id,
-          a: describe(target),
-          b: describe(item),
-        })
+        linked.push(
+          probe({ kind: 'agreement', item: target.id, other: item.id }, describe(target), describe(item)),
+        )
       }
     }
   for (const { id, from, to } of changed) {
@@ -217,28 +261,32 @@ export function inspectionPlan(
     for (const n of adjacent) if (n.kind === 'screen') screens.add(n.id)
     if (!wording.has(id)) continue
     if (to?.kind === 'step') {
-      const b = adjacent
-        .filter((n) => ['rule', 'constraint', 'example', 'process'].includes(n.kind))
-        .map(describe)
-        .join('\n\n')
-      for (const kind of ['failure', 'repeat'] as const) gaps.push({ kind, item: id, a: describe(to), b })
+      const context = joined(
+        adjacent
+          .filter((n) => ['rule', 'constraint', 'example', 'process'].includes(n.kind))
+          .map(describe),
+      )
+      for (const kind of ['failure', 'repeat'] as const)
+        gaps.push(probe({ kind, item: id }, describe(to), context))
     }
+    const none = textOf('')
     if (earlier)
-      visual.push({
-        kind: 'visual',
-        item: id,
-        a: from ? from.kind + ': ' + describe(from) : '',
-        b: to ? to.kind + ': ' + describe(to) : '',
-      })
+      visual.push(
+        probe(
+          { kind: 'visual', item: id },
+          from ? textOf(from.kind + ': ' + earlierText(from)) : none,
+          to ? textOf(to.kind + ': ' + earlierText(to)) : none,
+        ),
+      )
     // People meet a change on a screen or in a step.
     else if (item.kind === 'screen' || item.kind === 'step')
-      visual.push({
-        kind: 'visual',
-        item: id,
-        subject: item.kind,
-        a: from ? describe(from) : '',
-        b: to ? describe(to) : '',
-      })
+      visual.push(
+        probe(
+          { kind: 'visual', item: id, subject: item.kind },
+          from ? describeBefore(from) : none,
+          to ? describe(to) : none,
+        ),
+      )
   }
   const checks = [...exact, ...linked, ...gaps, ...visual]
   // Where a mistake costs most: exact values, then missing outcomes of steps,
@@ -389,10 +437,9 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
     oversized = 0
   const pending: number[] = [],
     retry: number[] = []
-  const results = plan.checks.map(({ kind, item, other, a, b }, index) => {
+  const results = plan.checks.map(({ kind, item, other, size }, index) => {
     const answer = answers.get(index)
-    const cost = a.length + (b?.length ?? 0)
-    const long = cost > 24000
+    const long = size > maxText
     if (long) oversized++
     else if (!answer) pending.push(index)
     else if (
@@ -425,17 +472,16 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
   }
   const next: number[] = []
   for (const index of pending.length ? pending : retry) {
-    const { a, b } = plan.checks[index]
-    size += a.length + (b?.length ?? 0)
-    if (next.length >= 18 || size > 24000) break
+    size += plan.checks[index].size
+    if (next.length >= 18 || size > maxText) break
     next.push(index)
   }
   const conflicts = results.filter((r) => r.verdict === 'conflict').length
   const warnings = results.filter((r) => r.verdict === 'missing').length
   const uncertain = results.filter((r) => r.verdict === 'uncertain').length
   const unrelated = results.filter((r) => r.verdict === 'unrelated').length
-  // Answers to earlier questions, if nobody has asked the current ones yet.
-  const outdated = rounds.some((r) => r.rubric === rubric) ? 0 : rounds.length
+  // Answers to earlier questions, if there are current ones that nobody has asked yet.
+  const outdated = !results.length || rounds.some((r) => r.rubric === rubric) ? 0 : rounds.length
   const visual = results.filter((r) => r.kind === 'visual')
   const prototype = visual.some((r) => r.verdict === 'prototype')
     ? 'prototype'
@@ -459,10 +505,12 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
     next,
     checked: answers.size,
     total: results.length,
+    // Every question has a clear answer, and none is a finding.
+    clear: !!results.length && !remaining && !uncertain && !conflicts && !warnings,
+    // Changes that raise no question leave nothing to wait for.
     needsReview: !!(
       conflicts ||
       remaining ||
-      !results.length ||
       results.some((r) => r.kind !== 'visual' && r.verdict === 'uncertain')
     ),
   }

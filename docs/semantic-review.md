@@ -29,7 +29,7 @@ When a base release exists, **Scenarios → In this version** starts with the ne
 
 ## Data, limits and history
 
-BAAG builds a plan from the difference against the base release. On the first version it covers the proposed graph. Questions use changed items and selected linked requirements. BAAG calculates the examples of a table itself and asks one question for each rule with a table: does its text say anything else? The table goes along with its rule in every question. Screens are not compared with the data they show, and prototypes are considered only for screens and steps.
+BAAG builds a plan from the difference against the base release. On the first version it covers the proposed graph. Questions use changed items and selected linked requirements. BAAG calculates the examples of a table itself and asks one question for each rule with a table: does its text say anything else? The table goes along with its rule in every question. Screens are not compared with the data they show, and prototypes are considered only for screens and steps. A change of a goal can therefore raise no question. BAAG then says so, and strict review holds nothing.
 
 Answers count only for the questions they were given to. If an upgrade changes the questions, open drafts and candidates have to be checked again, and the page says so. Closed candidates and releases keep their answers.
 

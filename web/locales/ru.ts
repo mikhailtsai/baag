@@ -150,11 +150,12 @@ export default {
   'A second wording still left open questions. Review the sources or refine the draft.':
     'После уточнения остались сомнения. Проверьте исходные условия или дополните черновик.',
   'Review rephrased questions': 'Посмотреть уточнённые вопросы',
+  'These changes raise no question for a model.': 'Эти правки не дают вопросов для модели.',
   'The model could not decide': 'Модель не смогла решить',
   'If the place matters, read both texts yourself.': 'Если место важное, прочитайте оба текста сами.',
   Table: 'Таблица',
   'Too long to send': 'Слишком длинно, чтобы отправить',
-  'BAAG never shortens a text or a table without saying so. Read these yourself.':
+  'BAAG never shortens a text or a table. Read these yourself.':
     'BAAG ничего не отправляет обрезанным. Прочитайте эти тексты и таблицы сами.',
   'Nothing to compare': 'Сравнивать нечего',
   'The model says that the two texts speak about different things. It can be wrong.':
