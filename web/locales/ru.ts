@@ -251,6 +251,9 @@ export default {
   'The answers of the checks are saved, but the page could not load them. It tries again.':
     'Ответы проверок сохранены, но страница не смогла их загрузить. Она попробует ещё раз.',
   'Show the answers, the text may be lost': 'Показать ответы, текст может пропасть',
+  'The answers of the checks are saved, but this page has no access any more.':
+    'Ответы проверок сохранены, но у этой страницы больше нет доступа.',
+  'Open the start page': 'Открыть начальную страницу',
   'Load now': 'Загрузить сейчас',
   'The call limit no longer covers this list. Close it and open it again.':
     'Лимита вызовов уже не хватит на этот список. Закройте его и откройте снова.',

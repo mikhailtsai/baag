@@ -76,8 +76,9 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
     'inspection',
   )
   inFlight.add(key)
+  let sent = false
   try {
-    const result = await decide(store, task, packet)
+    const result = await decide(store, task, packet, () => (sent = true))
     // Where the next call of the same run goes on.
     const next = store.tx(() => {
       const user = access()
@@ -124,7 +125,7 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
       error instanceof Problem
         ? error
         : new Problem('No reliable answer. Check model settings or proceed manually.', 502)
-    problem.sent = true
+    problem.sent = sent
     throw problem
   } finally {
     inFlight.delete(key)

@@ -204,6 +204,11 @@ test('all remaining questions go in known calls, and a failed call loses only it
   await assert.rejects(review(), (e: Problem) => /rejected the request/.test(e.message) && !!e.sent)
   assert.equal(status().checked, batches[0].length)
   broken = false
+  // A key that cannot be read stops the call before anything goes out.
+  const { memoryKey } = store
+  store.memoryKey = Buffer.alloc(32)
+  await assert.rejects(review(), (e: Problem) => /provider key/.test(e.message) && !e.sent)
+  store.memoryKey = memoryKey
   while (status().remaining) await review()
   const keys = batches.map((b) => b.map((i) => 'q' + i))
   assert.deepEqual(sent, [keys[0], keys[1], ...keys.slice(1)])

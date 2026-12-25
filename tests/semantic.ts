@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import type { Browser } from 'playwright-core'
+import type { Browser, Route } from 'playwright-core'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { fixture } from './fixture.ts'
@@ -447,6 +447,27 @@ export async function checkAll(browser: Browser) {
       assert.equal(await field.inputValue(), 'Мой текст')
       await checks.click()
       await text('78 / 78').waitFor()
+      // A search is no draft, so the page still learns that the candidate came back.
+      await page.keyboard.press('Escape')
+      await click('Вернуться к спецификации')
+      await page.getByText('Весь состав первой версии').click()
+      await page.getByLabel('Найти изменение').last().fill('Шаг 1')
+      {
+        const p = f.store.read(id)
+        const candidate = p.candidates.at(-1)!.id
+        apply(p, { op: 'return', candidate, reason: 'Не тот шаг' }, owner)
+        f.store.save(p)
+      }
+      await refocus()
+      await page.getByText('Не тот шаг').first().waitFor()
+      // Neither is the name of a connection that exists already.
+      await page.goto(f.origin + '/?project=' + id + '&setup=mcp')
+      await page.getByLabel('Название подключения').fill('Робот')
+      await click('Создать токен')
+      await page.getByText('Ожидаем первый вызов инструмента').waitFor()
+      f.store.run('UPDATE keys SET lastUsed=?', Date.now())
+      await refocus()
+      await page.getByText('Клиент обращался к проекту').waitFor()
       // The page tries again if it could not load the answers.
       edit(6)
       await reopen()
@@ -459,7 +480,20 @@ export async function checkAll(browser: Browser) {
       await text(/страница не смогла их загрузить/).waitFor()
       assert.equal(await page.getByRole('button', { name: 'Проверить все оставшиеся' }).count(), 0)
       await text('78 / 78').waitFor()
+      // Without access it does not try for ever.
       edit(7)
+      await reopen()
+      await startRun()
+      let denied = 0
+      const api = '**/api/projects/' + id + '?compact=1'
+      const deny = (route: Route) => (denied++, route.fulfill({ status: 403, json: { error: 'No' } }))
+      await page.route(api, deny)
+      release()
+      await text(/больше нет доступа/).waitFor()
+      await page.waitForTimeout(1500)
+      assert.equal(denied, 1)
+      await page.unroute(api, deny)
+      edit(8)
       // Nothing goes out in the name of another person of the same browser.
       const before = sent.length
       await reopen()

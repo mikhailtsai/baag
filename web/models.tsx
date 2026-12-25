@@ -128,7 +128,7 @@ function Connection({
   }
   return (
     <Dialog title={p?.name ?? msg('Local provider')} close={close}>
-      <form autoComplete="off" onSubmit={submit}>
+      <form data-draft autoComplete="off" onSubmit={submit}>
         {p ? (
           <>
             <div className="flow">
@@ -754,6 +754,7 @@ export function Models({ work, run, busy, reload }: Common) {
         )}
         {config && daily && (
           <form
+            data-draft
             className="stack quotas"
             onSubmit={(e) => {
               e.preventDefault()
@@ -797,6 +798,7 @@ export function Models({ work, run, busy, reload }: Common) {
         )}
         {config && !daily && (
           <form
+            data-draft
             onSubmit={(e) => {
               e.preventDefault()
               void save({ op: 'budget', limit: Number(cap) }).catch((e) => fail(e.message))
@@ -830,6 +832,7 @@ export function Models({ work, run, busy, reload }: Common) {
           {work.p.name}»
         </h3>
         <form
+          data-draft
           onSubmit={(e) => {
             e.preventDefault()
             project({ limit: limit === '' ? null : Number(limit) })
