@@ -707,6 +707,110 @@ test('a step is asked about again if other rules belong to it than before', () =
   assert.deepEqual(kinds([asRule], [step('')]), ['failure', 'repeat'])
 })
 
+// Small random graphs, the same in every run.
+function randomGraphs(seed: number) {
+  const random = () => {
+    seed = (seed + 0x6d2b79f5) | 0
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+  const pick = <T>(list: readonly T[]) => list[Math.floor(random() * list.length)]
+  const ids = ['i0', 'i1', 'i2', 'i3', 'i4']
+  const word = () => pick(['A', 'B', 'C\nD', 'pay / cash', 'x'])
+  const types = ['applies', 'tests', 'shows', 'ref', 'uses', 'next', 'contains', 'explains'] as const
+  const link = (): Item['links'][number] => ({
+    ...{ type: pick(types), to: pick(ids) },
+    ...(random() < 0.5 && { label: pick(['L', 'M']) }),
+  })
+  const conditions = (): Item['conditions'] => ({
+    facts: [
+      { id: 'f', name: word(), values: ['a', 'b'] },
+      { id: 'g', name: 'G', unit: pick(['h', 'x']) },
+    ],
+    ...(random() < 0.5 && { first: true as const }),
+    rows: ['r1', 'r2'].map((id) => {
+      const g = {
+        min: pick([null, 1]),
+        lower: random() < 0.5,
+        max: pick([null, 3]),
+        upper: random() < 0.5,
+      }
+      return {
+        id,
+        when: { ...(random() < 0.6 && { f: [pick(['a', 'b'])] }), ...(random() < 0.6 && { g }) },
+        result: word(),
+      }
+    }),
+  })
+  const item = (id: string): Item => {
+    const kind = pick(['rule', 'step', 'step', 'screen', 'example', 'process', 'object', 'goal'] as const)
+    return {
+      ...{ id, kind, title: pick(['T1', 'T2', 'T3']), text: word(), context: '', source: '' },
+      links: Array.from({ length: Math.floor(random() * 3) }, link),
+      ...(kind === 'rule' && random() < 0.6 && { conditions: conditions() }),
+    }
+  }
+  const edits: ((i: Item) => unknown)[] = [
+    (i) => (i.title = pick(['T1', 'T2', 'T3'])),
+    (i) => (i.text = word()),
+    (i) => (i.links = Array.from({ length: Math.floor(random() * 3) }, link)),
+    (i) => i.links.length && (pick(i.links).type = pick(types)),
+    (i) => i.links.length && (pick(i.links).to = pick(ids)),
+    (i) => i.links.length && (pick(i.links).label = pick(['L', 'M'])),
+    (i) => i.conditions && (i.conditions = conditions()),
+    (i) => i.conditions?.rows.forEach((r) => (r.id += '-new')),
+    (i) => i.conditions?.rows.reverse(),
+    (i) => i.conditions || (i.kind = pick(['step', 'screen', 'example', 'goal'] as const)),
+  ]
+  return () => {
+    const before = ids.map(item)
+    const after = structuredClone(before)
+    for (let n = Math.ceil(random() * 3); n; n--) pick(edits)(pick(after))
+    return { before, after }
+  }
+}
+
+test('a question that BAAG asked before is left out only if the model would read the same as before', () => {
+  const next = randomGraphs(7)
+  const key = (c: Probe) => [c.kind, c.item, c.other].join()
+  const read = (graph: Item[]) => {
+    const texts = new Map<string, string[]>()
+    for (const c of inspectionPlan([], graph).checks)
+      texts.set(key(c), [...(texts.get(key(c)) ?? []), c.a + '\0' + c.b])
+    return texts
+  }
+  const contents = (texts: Map<string, string[]>, c: Probe) =>
+    new Set(
+      (texts.get(key(c)) ?? []).map((text) =>
+        text
+          .split(/\0|\n\n/)
+          .sort()
+          .join('\0'),
+      ),
+    )
+  let left = 0
+  for (let n = 0; n < 4000; n++) {
+    const { before, after } = next()
+    const asked = new Set(inspectionPlan(before, after).checks.map(key))
+    // “review-2” asks exactly what version 27da15d of BAAG did.
+    const missing = inspectionPlan(before, after, { rubric: 'review-2' }).checks.filter(
+      (c) => !asked.has(key(c)),
+    )
+    if (!missing.length) continue
+    const then = read(before)
+    const now = read(after)
+    for (const c of missing) {
+      left++
+      const where = JSON.stringify({ missing: key(c), before, after })
+      if (c.kind === 'visual') assert.equal(c.a, c.b, where)
+      // The same pair can be linked twice, and the rules of a step can change places.
+      else assert.deepEqual(contents(now, c), contents(then, c), where)
+    }
+  }
+  assert.ok(left > 100, 'Too few questions were left out to show anything')
+})
+
 test('an example that BAAG no longer calculates is compared in words', () => {
   const calculated: Item = {
     ...{ id: 'x', kind: 'example', title: 'By card', text: 'T', context: '', source: '' },
@@ -735,6 +839,13 @@ test('a contradiction that an earlier BAAG found after a rollback is named after
   const other = round('review-2', 'conflict')
   const { conflicts, outdated, lost } = inspectionStatus(plan, { rounds: [ours, other] })
   assert.deepEqual([conflicts, outdated, lost], [0, 1, 1])
+  assert.equal(inspectionStatus(plan, { rounds: [ours, other] }).needsReview, true)
+  // Also if no question is left at all, for example after a change of row IDs.
+  const nothing = inspectionPlan(studio(), studio())
+  const left = inspectionStatus(nothing, { rounds: [other] })
+  assert.deepEqual([left.total, left.outdated, left.lost, left.needsReview], [0, 1, 1, true])
+  const clean = inspectionStatus(nothing, { rounds: [round('review-2', 'consistent')] })
+  assert.deepEqual([clean.outdated, clean.lost, clean.needsReview], [0, 0, false])
   // Asked again after the upgrade, the current answer counts.
   const again = inspectionStatus(plan, { rounds: [other, ours] })
   assert.deepEqual([again.outdated, again.lost], [0, 0])

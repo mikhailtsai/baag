@@ -278,10 +278,32 @@ export function inspectionPlan(
   const same = (a: Item, b: Item) =>
     earlier || exactly
       ? earlierText(a) === earlierText(b) && (earlier || sameTable(a, b))
-      : wordsOf(a) === wordsOf(b) && equal(tableOf(a), tableOf(b))
+      : wordsOf(a) === wordsOf(b) &&
+        equal(tableOf(a), tableOf(b)) &&
+        // Whatever else a model reads about an edited item, such as the new title of an
+        // item that it links to.
+        describeBefore(a).read() === describe(b).read()
   const wording = new Set(
     changed.filter(({ from, to }) => !from || !to || !same(from, to)).map((c) => c.id),
   )
+  // An item can also read differently because an item that it links to has a new title.
+  // That alone raises no question. But if one item of a question was edited in any way,
+  // the question is asked again as soon as one of its texts is different.
+  const edited = new Set(changed.map((c) => c.id))
+  const texts = new Map<string, boolean>()
+  function differs(id: string) {
+    let result = texts.get(id)
+    if (result === undefined) {
+      const from = previous.get(id)
+      const to = current.get(id)
+      result = wording.has(id) || !from || !to || describeBefore(from).read() !== describe(to).read()
+      texts.set(id, result)
+    }
+    return result
+  }
+  const revisit = (ids: string[]) =>
+    ids.some((id) => wording.has(id)) ||
+    (!earlier && !exactly && ids.some((id) => edited.has(id)) && ids.some(differs))
   const numbers = new Set(
     changed
       .filter(({ from, to }) =>
@@ -315,7 +337,7 @@ export function inspectionPlan(
       connect(item, target)
       connect(target, item)
       const newLink = !previous.get(item.id)?.links.some((old) => old.type === l.type && old.to === l.to)
-      const compare = newLink || wording.has(item.id) || wording.has(target.id)
+      const compare = newLink || revisit([item.id, target.id])
       const table = item.sample?.rule === target.id && l.type === 'tests' ? target.table : undefined
       const conditions =
         item.facts?.rule === target.id && l.type === 'tests' ? target.conditions : undefined
@@ -371,7 +393,13 @@ export function inspectionPlan(
       if (item.kind !== 'step') continue
       const a = then.get(item.id) ?? none
       const b = now.get(item.id) ?? none
-      if (wording.has(item.id) || a.size !== b.size || [...a].some((id) => !b.has(id))) outcomes(item)
+      if (
+        wording.has(item.id) ||
+        a.size !== b.size ||
+        [...a].some((id) => !b.has(id)) ||
+        (edited.has(item.id) && [item.id, ...b].some(differs))
+      )
+        outcomes(item)
     }
   }
   for (const { id, from, to } of changed) {
@@ -616,11 +644,12 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
   // Rounds with other questions since the last one that counts. They are from before an
   // upgrade or, if BAAG was an earlier version for a while, from that time.
   const since = rounds.slice(rounds.findLastIndex((r) => r.rubric === rubric) + 1)
-  const outdated = results.length ? since.length : 0
-  const lost = outdated
-    ? new Set(since.flatMap((r) => r.answers.filter((a) => a.verdict === 'conflict').map((a) => a.index)))
-        .size
-    : 0
+  const lost = new Set(
+    since.flatMap((r) =>
+      r.answers.filter((a) => a.verdict === 'conflict').map((a) => r.rubric + ':' + a.index),
+    ),
+  ).size
+  const outdated = results.length || lost ? since.length : 0
   const visual = results.filter((r) => r.kind === 'visual')
   const prototype = visual.some((r) => r.verdict === 'prototype')
     ? 'prototype'
@@ -640,6 +669,7 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
     unrelated,
     outdated,
     // Contradictions in them. BAAG cannot show them, because their questions are gone.
+    // Until these are asked again, the owner has to look.
     lost,
     prototype,
     remaining,
@@ -655,10 +685,11 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
     // and here if nobody can be asked.
     unresolved: open.length,
     // Every question has a clear answer, and none is a finding.
-    clear: !!results.length && !remaining && !uncertain && !conflicts && !warnings,
+    clear: !!results.length && !remaining && !uncertain && !conflicts && !warnings && !lost,
     // Changes that raise no question leave nothing to wait for.
     needsReview: !!(
       conflicts ||
+      lost ||
       remaining ||
       results.some((r) => r.kind !== 'visual' && r.verdict === 'uncertain')
     ),
