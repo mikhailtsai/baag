@@ -671,7 +671,7 @@ export class Link {
   private free(left: Left[], id: string, link: Link) {
     if (left.length)
       throw new Stuck(
-        `${named(left)} was left by ${id} of ${link.s.name} and still runs. It could answer in place of the version to check, so no check begins. Nobody ends it by itself, because it may be yours. End it, and the checks go on.`,
+        `${named(left)} was left by ${id} of ${link.s.name} and still runs. It could answer in place of the version to check, so no check begins. Nobody ends it by itself, because it may be yours. End it, and the checks go on. If it is a shell in a terminal, it is not enough to leave the folder: close the shell.`,
         id + ' of ' + link.s.name,
       )
   }
