@@ -204,6 +204,10 @@ export default {
   'This sends the inputs and questions below to': 'Вопросы и материалы ниже получит',
   'They may contain private text. One attempt is charged even if the request fails.':
     'Текст может содержать закрытые данные. Попытка учитывается даже при ошибке.',
+  'The tables of the rules were too long to go along. The outcome may be in them, so read them yourself.':
+    'Таблицы правил слишком длинные и в вопрос не вошли. Исход может быть в них, прочитайте их сами.',
+  'Questions that go without the tables of their rules, because they are too long':
+    'Вопросы без таблиц правил, потому что таблицы слишком длинные',
   'Exact inputs and questions': 'Что будет отправлено',
   'Send one batch': 'Отправить один пакет',
   'For batch review assign Jev or Gemini Decision in Connections. You can review these questions manually.':

@@ -583,11 +583,49 @@ test('a long table that many steps share is put together only when somebody read
   const status = inspectionStatus(plan, {})
   // One such table takes 0.8 MB, and 9,001 questions carry it.
   assert.ok(process.memoryUsage().heapUsed - used < 200 * 2 ** 20)
-  assert.equal(status.oversized, 9001)
+  assert.equal(status.oversized, 3001)
   assert.equal(status.next.length, 18)
-  const shared = plan.checks.find((c) => c.kind === 'failure')!
+  const shared = plan.checks.find((c) => c.kind === 'agreement')!
   assert.equal(shared.size, shared.a.length + shared.b!.length)
-  assert.match(shared.b!, /value 19/)
+  assert.match(shared.a, /value 19/)
+})
+
+test('a refusal question that is too long with the tables goes without them and says so', () => {
+  const item = { context: '', source: '' }
+  const row = (i: number) => ({ id: 'r' + i, when: {}, result: 'Refuse with reason ' + i })
+  const rules = (rows: number) =>
+    Array.from({ length: 7 }, (_, i): Item => {
+      const facts = [{ id: 'f', name: 'Kind of client'.padEnd(120, '.'), values: ['A', 'B'] }]
+      return {
+        ...{ ...item, id: 'rule' + i, kind: 'rule', title: 'Rule ' + i, text: 'Words ' + i, links: [] },
+        conditions: { first: true, facts, rows: Array.from({ length: rows }, (_, n) => row(n)) },
+      }
+    })
+  const step = (list: Item[]): Item => ({
+    ...{ ...item, id: 'pay', kind: 'step', title: 'Pay', text: 'The client pays.' },
+    links: list.map((r) => ({ type: 'applies', to: r.id })),
+  })
+  const questions = (rows: number, language: 'en' | 'ru' = 'en') => {
+    const list = rules(rows)
+    const plan = inspectionPlan([], [...list, step(list)], { language })
+    const at = plan.checks.findIndex((c) => c.kind === 'failure')
+    return { check: plan.checks[at], at, plan, result: inspectionStatus(plan, {}).results[at] }
+  }
+  const short = questions(3)
+  assert.equal(short.check.noTables, undefined)
+  assert.match(short.check.b!, /Refuse with reason 2/)
+  const long = questions(30)
+  assert.equal(long.result.noTables, true)
+  assert.equal(long.result.oversized, undefined)
+  assert.equal(long.check.size, long.check.a.length + long.check.b!.length)
+  // All words stay, no table stays, and each rule says what is missing.
+  const sent = JSON.stringify(batch(long.plan, [long.at]))
+  for (let i = 0; i < 7; i++) assert.ok(sent.includes('Words ' + i))
+  assert.doesNotMatch(sent, /Refuse with reason/)
+  assert.equal(sent.match(/This rule also has a table/g)?.length, 7)
+  assert.match(questions(30, 'ru').check.b!, /У этого правила есть ещё таблица/)
+  // The table itself is still asked about whole.
+  assert.match(long.plan.checks[0].b!, /Refuse with reason 29/)
 })
 
 test('answers to earlier questions stay with a closed candidate and do not count for an open one', () => {
