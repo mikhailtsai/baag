@@ -14,7 +14,8 @@ const usage = `bin.ts <project> <command>
   result <number>        the whole answer of a finished task
   stop <number>          stops the executor of a task
   check <number>         has a task that is reported done checked again
-  clean <number>         removes the copy of a task if its branch has everything
+  clean <number>         removes the copy of a task if your repository has everything in it
+  aside <number>         moves the copy of a task away, with everything that is only there
 
 The JSON can also come on standard input: use - for it.`
 export async function command([name, op, ...args]: string[]): Promise<string> {
@@ -37,7 +38,7 @@ export async function command([name, op, ...args]: string[]): Promise<string> {
   }
   if (op === 'start') {
     const run = await link.start('developer', args[0], json(args[1]))
-    return `Started ${run.executor} for ${run.task}, attempt ${run.attempt}, ${run.again ? 'in its earlier copy, which' : 'in a copy that'} began from ${run.from ?? 'an earlier attempt'}.${link.others(run)} You get a message when it ends.`
+    return `Started ${run.executor} for ${run.task}, attempt ${run.attempt}, in a copy that began from ${run.from ?? 'an earlier attempt'}. You get a message when it ends.`
   }
   if (op === 'status')
     return (
@@ -56,6 +57,8 @@ export async function command([name, op, ...args]: string[]): Promise<string> {
     await link.tidy(id)
     return 'Removed'
   }
+  if (op === 'aside')
+    return `Its copy is now ${await link.aside(id)}. The next start makes a new one. Nobody removes this one but you.`
   return usage
 }
 // The path in the command can be a link to this file, or go through one.

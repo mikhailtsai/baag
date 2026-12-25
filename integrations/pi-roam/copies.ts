@@ -201,10 +201,7 @@ export class Repository {
     const trees = dirname(folder)
     mkdirSync(trees, { recursive: true, mode: 0o700 })
     for (const name of readdirSync(trees))
-      if (
-        /\.(new|old|index)-[0-9a-f]+$/.test(name) &&
-        name.split('.')[0] === basename(folder).split('.')[0]
-      )
+      if (['.new-', '.old-', '.index-'].some((end) => name.startsWith(basename(folder) + end)))
         wipe(join(trees, name))
     const making = folder + '.new-' + randomBytes(4).toString('hex')
     const at = { at: making }

@@ -48,8 +48,6 @@ export type Settings = {
   lead?: { model?: { provider: string; model: string; thinking: string } }
 }
 type Role = 'developer' | 'tester'
-// The results that a new attempt goes on from, and those that a fresh start has left.
-type Past = { saved: Saved[]; dropped: Saved[] }
 type Task = {
   title: string
   items: string[]
@@ -94,11 +92,8 @@ export type Run = {
   kept?: string
   // What the link has saved of this task so far, the latest at the end.
   saved?: Saved[]
-  dropped?: Saved[]
-  // Copies of earlier attempts that a new one has replaced, and whether this one goes on
-  // in the copy of the last attempt.
-  copies?: { folder: string; commit?: string; kept?: string }[]
-  again?: boolean
+  // What the branches of this task had when the copy was made.
+  seen?: string[]
   port: number
   task: string
   // Two halves that a tester joins in its answer. Its task has them apart, so a
@@ -440,47 +435,42 @@ export class Link {
     await this.endLeft(id)
     await this.remember(id)
     if (role === 'tester') await this.quiet()
+    const folder = join(this.dir, 'trees', id)
     const branch = role === 'developer' ? 'baag/' + this.s.name + '/' + id : undefined
     let kept = role === 'developer' ? (before?.result?.commit ?? before?.kept) : undefined
-    let past: Past = { saved: this.saved(before), dropped: before?.dropped ?? [] }
-    // Whoever begins from the product has decided about everything that these branches have.
-    if (branch && task.fresh)
-      past = {
-        saved: [],
-        dropped: [...past.dropped, ...past.saved, ...(await this.tips(branch, past.saved))],
-      }
+    const saved = this.saved(before)
+    let seen = before?.seen ?? []
     let about = before?.from
     let copy = before?.copy
-    const last = this.folderOf(id, before)
     // A tester always gets exactly the version, without traces of an earlier try.
-    if (!branch) this.product.remove(last)
-    const there = existsSync(last)
-    const fresh =
-      !there || !!task.fresh || (!!branch && (await this.outdated(branch, past, copy?.commit)))
-    // A copy that somebody has worked in is never touched here, only left where it is.
-    const folder = fresh && branch ? this.nextFolder(id) : last
-    const copies = before?.copies ?? []
-    if (there && folder !== last)
-      copies.push({
-        folder: last,
-        commit: before?.copy?.commit,
-        kept: before?.result?.commit ?? before?.kept,
-      })
+    if (!branch) this.product.remove(folder)
+    const fresh = !existsSync(folder)
     if (fresh) {
-      const from = branch
-        ? task.fresh
+      const from = !branch
+        ? { commit: task.version!, name: '' }
+        : task.fresh
           ? await this.current()
-          : await this.base(branch, past)
-        : { commit: task.version!, name: '' }
+          : await this.base(branch, saved, seen)
       const { filters } = await this.product.unfit(from.commit)
       if (filters)
         throw new Unfit(`The repository uses ${filters}. A copy would not have the same files.`)
       copy = await this.product.copy(folder, from.commit, branch)
       about = from.name
+      if (branch) seen = await this.tips(branch, saved)
       // The new copy does not have the files of the earlier one. What was kept from
       // that one is in its history or nowhere, so nothing is taken for removed.
       kept = undefined
-    } else if (branch) copy ??= { folder, commit: '', tree: '' }
+    } else if (branch) {
+      const why = task.fresh
+        ? 'A fresh start needs a new copy.'
+        : await this.outdated(branch, saved, seen, copy?.commit)
+      // Whoever leads the task decides what happens to a copy with work in it.
+      if (why)
+        throw Error(
+          `${why} Run clean ${number}, or aside ${number} if clean refuses, and start it again.`,
+        )
+      copy ??= { folder, commit: '', tree: '' }
+    }
     const port = await freePort()
     const notes = task.notes ? '\n\n## Notes of the team lead\n\n' + task.notes : ''
     const again =
@@ -488,9 +478,7 @@ export class Link {
         ? '\n\n## Earlier attempt\n\nSomeone worked on this task here before and stopped (' +
           (before?.state ?? 'nobody knows how') +
           '). ' +
-          (there && fresh
-            ? `Its copy is still in ${last}. Take from there what helps and change nothing in it.`
-            : 'Look at the state of the files first.')
+          (fresh ? 'This copy is a new one.' : 'Look at the state of the files first.')
         : ''
     const modules = branch && copy?.commit ? (await this.product.unfit(copy.commit)).modules : undefined
     const run: Run = {
@@ -510,9 +498,8 @@ export class Link {
       copy: copy!,
       from: about,
       kept,
-      ...past,
-      copies: copies.filter((c) => c.folder !== folder && existsSync(c.folder)),
-      again: !fresh,
+      saved,
+      seen,
       port,
       task: number,
       halves,
@@ -588,30 +575,26 @@ export class Link {
     for (const one of all) if (one && (await this.product.holds(commit, one))) return true
     return false
   }
-  private async tips(branch: string, saved: Saved[]): Promise<Saved[]> {
-    const all: Saved[] = []
-    for (const name of new Set([branch, ...saved.map((s) => s.branch)])) {
-      const commit = await this.product.tip(name)
-      if (commit) all.push({ commit, branch: name })
-    }
-    return all
+  private async tips(branch: string, saved: Saved[]) {
+    const names = new Set([branch, ...saved.map((s) => s.branch)])
+    return (await Promise.all([...names].map((name) => this.product.tip(name)))).filter(Boolean)
   }
-  // Whether the copy of the last attempt lacks what happened to its work since: somebody
-  // went on in the branch, or the product has the work by squash or rebase.
-  private async outdated(branch: string, past: Past, began?: string) {
-    const last = past.saved.at(-1)
-    const known = [...past.dropped, ...past.saved].map((s) => s.commit).concat(began ?? [])
-    let more = false
-    for (const { commit } of await this.tips(branch, last ? [last] : []))
-      more ||= !(await this.knows(commit, known))
-    // A new copy helps only if it would begin with something else.
-    if (more && !(await this.knows((await this.base(branch, past)).commit, known))) return true
-    if (!last) return false
-    const merged = (at: string) => this.product.merged(last.commit, at).catch(() => false)
+  // Why the copy of the last attempt must not go on, if somebody has decided something
+  // about its work since: went on in its branch, or merged it with squash or rebase.
+  private async outdated(branch: string, saved: Saved[], seen: string[], began?: string) {
+    const last = saved.at(-1)
+    const known = [...saved.map((s) => s.commit), ...seen, began]
+    for (const tip of await this.tips(branch, last ? [last] : []))
+      if (!(await this.knows(tip, known)))
+        return `Somebody has added ${tip} to a branch of this task, and its copy does not have that.`
+    if (!last) return
+    const merged = (at: string) => this.product.merged(last.commit, at).catch(() => '')
     const now = await this.product.commit('HEAD')
-    if ((await this.product.holds(last.commit, now)) || !(await merged(now))) return false
+    if (await this.product.holds(last.commit, now)) return
+    const by = await merged(now)
     // A copy that was made after that goes on.
-    return !began || !(await merged(began))
+    if (by && !(began && (await merged(began))))
+      return `The last result was merged with squash or rebase, and the copy does not know that: ${by} has it.`
   }
   private async current() {
     const commit = await this.product.commit('HEAD')
@@ -620,12 +603,10 @@ export class Link {
   // Where a new copy begins: from the last result of this task, with what a person has
   // added to it. If that was merged, the product has it already, and an earlier state
   // would undo the rest.
-  private async base(branch: string, { saved, dropped }: Past) {
+  private async base(branch: string, saved: Saved[], seen: string[]) {
     const current = await this.current()
     const now = current.commit
-    const old = dropped.map((s) => s.commit)
-    let tip = await this.product.tip(branch)
-    if (tip && (await this.knows(tip, old))) tip = ''
+    const tip = await this.product.tip(branch)
     const last = saved.at(-1)
     // Whoever has changed its branch, also back, wants it that way.
     let from = last && {
@@ -636,9 +617,9 @@ export class Link {
     if (tip && (!from?.commit || (await this.product.holds(from.commit, tip))))
       from = { commit: tip, branch }
     // Results that the link has put next to each other are no surprise.
-    else if (tip && !(await this.knows(tip, [from?.commit, now, ...saved.map((s) => s.commit)])))
+    else if (tip && !(await this.knows(tip, [from?.commit, now, ...seen, ...saved.map((s) => s.commit)])))
       throw Error(
-        `${branch} and ${from!.branch} both have work that the other one does not have. Merge one into the other, and start it again.`,
+        `${branch} and ${from!.branch} both have work that the other one does not have. Merge one into the other, or give "fresh": true to begin from the product, and start it again.`,
       )
     if (!from?.commit || (await this.product.holds(from.commit, now))) return current
     const work = `the earlier work ${from.commit} in ${from.branch}`
@@ -713,7 +694,7 @@ export class Link {
   // A run is about to be forgotten or to begin anew. What it has left is not, until it
   // has really ended.
   private async remember(id: string) {
-    const run = this.find(id) ?? { folder: this.folderOf(id) }
+    const run = this.find(id) ?? { folder: join(this.dir, 'trees', id) }
     const before = await still(record<Left[]>(this.leftFile(id)) ?? [])
     const more = (await this.leftBy(run)).filter(
       (l) =>
@@ -779,71 +760,57 @@ export class Link {
     writeFileSync(this.path(run.id, 'stop'), '')
     return 'stopping'
   }
-  // Every copy of a task, the latest one at the end. A new one never takes the place of
-  // another, so their numbers only grow.
-  copies(id: string) {
-    const trees = join(this.dir, 'trees')
-    const number = (name: string) => Number(name.slice(id.length + 1) || 1)
-    return (existsSync(trees) ? readdirSync(trees) : [])
-      .filter(
-        (name) => name === id || (name.startsWith(id + '.') && /^\d+$/.test(name.slice(id.length + 1))),
-      )
-      .sort((a, b) => number(a) - number(b))
-      .map((name) => ({ folder: join(trees, name), number: number(name) }))
-  }
-  private folderOf(id: string, run?: { folder: string }) {
-    return run?.folder ?? this.copies(id).at(-1)?.folder ?? join(this.dir, 'trees', id)
-  }
-  private nextFolder(id: string) {
-    const last = this.copies(id).at(-1)?.number ?? 0
-    return join(this.dir, 'trees', id + (last ? '.' + (last + 1) : ''))
-  }
-  // Says which copies of a task are there besides the one that it works in.
-  others({ id, task, folder }: { id: string; task?: string; folder: string }) {
-    const all = this.copies(id).filter((c) => c.folder !== folder)
-    return all.length
-      ? ` Earlier copies are still there: ${all.map((c) => c.folder).join(', ')}. \`clean ${task}\` removes those that have nothing of their own.`
-      : ''
-  }
-  // For the team lead. A start must not lose its copy meanwhile.
-  async tidy(id: string) {
+  // For the team lead, who must not lose a copy to a start that goes on meanwhile.
+  private async between<T>(id: string, act: () => Promise<T>) {
     const release = hold(join(this.dir, 'starting.lock'))
     if (!release) throw Error('An executor is just being started. Try again.')
     try {
       if (this.find(id)?.state === 'working') throw Error('It is being worked on')
-      await this.clean(id)
+      return await act()
     } finally {
       release()
     }
   }
-  // Removes the copies of a finished task, if the repository of the product has
-  // everything that is in them. It saves nothing itself.
+  tidy(id: string) {
+    return this.between(id, () => this.clean(id))
+  }
+  // Moves the copy of a task to a place that the link never looks at again.
+  aside(id: string) {
+    return this.between(id, async () => {
+      const folder = join(this.dir, 'trees', id)
+      if (!existsSync(folder)) throw Error('It has no copy')
+      await this.endLeft(id)
+      await this.remember(id)
+      // It could answer in place of another version, and nobody would look for it there.
+      const using = await leftovers(folder)
+      if (using.length) throw Error(`${named(using)} still uses ${folder}. End it first.`)
+      const place = join(this.dir, 'aside', id + '-' + new Date().toISOString().replace(/\D/g, ''))
+      mkdirSync(dirname(place), { recursive: true, mode: 0o700 })
+      renameSync(folder, place)
+      return place
+    })
+  }
+  // Removes the copy of a finished task, if the repository of the product has
+  // everything that is in it. It saves nothing itself.
   async clean(id: string) {
-    const all = this.copies(id).map((c) => c.folder)
-    if (!all.length) return
+    const folder = join(this.dir, 'trees', id)
+    if (!existsSync(folder)) return
     await this.endLeft(id)
     await this.remember(id)
-    const run = this.find(id)
-    const stay: string[] = []
-    for (const folder of all) {
-      // Nobody works in a copy for a check.
-      if (!id.startsWith('check-')) {
-        const now = folder === run?.folder
-        const about = now
-          ? { commit: run.copy?.commit, kept: run.result?.commit ?? run.kept }
-          : run?.copies?.find((c) => c.folder === folder)
-        const using = now ? [] : await leftovers(folder)
-        const found = using.length
-          ? 'programs that use it: ' + named(using)
-          : await this.product.only(folder, about?.commit || undefined, about?.kept)
-        if (found) {
-          stay.push(`${folder} stays, because it has ${found}.`)
-          continue
-        }
-      }
-      this.product.remove(folder)
+    // Nobody works in a copy for a check.
+    if (!id.startsWith('check-')) {
+      const run = this.find(id)
+      const found = await this.product.only(
+        folder,
+        run?.copy?.commit || undefined,
+        run?.result?.commit ?? run?.kept,
+      )
+      if (found)
+        throw Error(
+          `${folder} stays, because it has ${found}. Save what matters and remove it yourself, or move it away with aside.`,
+        )
     }
-    if (stay.length) throw Error(stay.join('\n') + '\nSave what matters and remove it yourself.')
+    this.product.remove(folder)
   }
   // What the team lead sends with `call report`.
   async exact(args: { report?: { tasks?: { state?: string; version?: string }[] } }) {
@@ -1094,11 +1061,7 @@ export class Link {
       if (id.startsWith('task-') && this.lost(id) && !state.told['damaged ' + id]) {
         state.told['damaged ' + id] = Date.now()
         state.waiting.push(
-          `The record of ${id} cannot be read, so nobody knows what it was about and how it ended. Look at the branch baag/${this.s.name}/${id} and at ${
-            this.copies(id)
-              .map((c) => c.folder)
-              .join(', ') || 'its copy, which is not there any more'
-          }. The file is ${this.path(id, 'run.json' + damaged)}.`,
+          `The record of ${id} cannot be read, so nobody knows what it was about and how it ended. Look at the branch baag/${this.s.name}/${id} and at ${join(this.dir, 'trees', id)}. The file is ${this.path(id, 'run.json' + damaged)}.`,
         )
       }
   }
@@ -1106,7 +1069,6 @@ export class Link {
     return (
       `Task ${run.task} "${run.title}" by ${run.executor}: ${run.state}, attempt ${run.attempt}.` +
       (run.from ? ` Its copy began from ${run.from}.` : '') +
-      this.others(run) +
       (run.result?.commit
         ? ` Branch ${run.result.branch}, commit ${run.result.commit}, folder ${run.folder}.`
         : ` Its files are only in ${run.folder}.`) +

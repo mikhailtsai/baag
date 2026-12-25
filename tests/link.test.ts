@@ -1098,18 +1098,16 @@ test(
     git('update-ref', 'refs/heads/baag/product/task-1', first.commit!)
     const fix = git('commit-tree', first.commit + '^{tree}', '-p', first.commit!, '-m', 'Correction')
     git('update-ref', 'refs/heads/baag/product/task-1', fix)
-    // The next attempt begins there. The earlier copy still has the second result.
+    await assert.rejects(start('1'), /has added[\s\S]*Run clean 1, or aside 1 if clean refuses/)
+    assert.equal(git('rev-parse', 'baag/product/task-1'), fix)
+    // Only the copy still has the second result.
+    await assert.rejects(command(['product', 'clean', '1']), /commits that are in no branch/)
+    const [, away] = (await command(['product', 'aside', '1'])).match(/is now (\S+)\./)!
+    assert.equal(readFileSync(join(away, 'work.txt'), 'utf8'), 'more\nmore\n')
     const last = await work()
     assert.equal(git('rev-parse', last.commit + '~1'), fix)
-    const { folder } = link().run('task-1')
-    assert.match(folder, /task-1\.2$/)
-    const earlier = folder.slice(0, -2)
-    assert.equal(readFileSync(join(earlier, 'work.txt'), 'utf8'), 'more\nmore\n')
-    // A new copy is made once and not at every start.
-    await work()
-    assert.equal(link().run('task-1').folder, folder)
-    await assert.rejects(command(['product', 'clean', '1']), /task-1 stays, because it has commits/)
-    assert.ok(existsSync(earlier) && !existsSync(folder))
+    // Now the copy knows it.
+    assert.equal(git('rev-parse', (await work()).commit + '~2'), fix)
   },
 )
 
@@ -1222,8 +1220,10 @@ test('a new attempt takes nothing back that a person or a merge has added', { sk
   const mine = git('rev-parse', 'HEAD')
   git('checkout', '-q', 'main')
   git('worktree', 'add', '-q', join(folder, '../open'), one.branch!)
+  // Its copy does not know that yet.
+  await assert.rejects(start('1'), RegExp(`has added ${mine} to a branch`))
   git('update-ref', 'refs/heads/' + two.branch, two.commit!)
-  // The person does it while the executor works.
+  // This time the person does it while the executor works.
   const moves = `require('child_process').execFileSync('git', ['-C', '${folder}', 'update-ref', 'refs/heads/${two.branch}', '${mine}'])`
   write({ attempts: 9, executors: { claude: { command: [process.execPath, '-e', moves] } } })
   const same = await go()
@@ -1554,7 +1554,6 @@ test('the command works through a link to its folder', { skip }, async (t) => {
 test('work that was merged with squash or rebase is not brought back', { skip }, async (t) => {
   const { git, poll, until, link, write } = await team(t)
   const clean = () => command(['product', 'clean', '1'])
-  const copies = () => readdirSync(join(link().run('task-1').folder, '..'))
   const go = async (code: string, more?: object) => {
     write({ attempts: 9, executors: { claude: { command: ['sh', '-c', code] } } })
     await start('1', more)
@@ -1567,15 +1566,15 @@ test('work that was merged with squash or rebase is not brought back', { skip },
   const one = await go('echo 1 > one; echo x > extra')
   git('merge', '-q', '--squash', one.branch!)
   git('commit', '-qm', 'Squashed')
+  await assert.rejects(start('1'), /merged with squash or rebase[\s\S]*Run clean 1/)
+  await clean()
   git('rm', '-q', 'extra')
   git('commit', '-qm', 'Without extra')
   const two = await go('echo 2 > two; echo y > other')
   assert.match(two.from!, /^the current commit [0-9a-f]{40} of \S+\. The link takes the earlier work/)
-  assert.deepEqual(copies(), ['task-1', 'task-1.2'])
   assert.deepEqual(two.files, ['limit.txt', 'one', 'other', 'two'])
   // The person rebases it and removes the branch.
   await clean()
-  assert.deepEqual(copies(), [])
   git('commit', '-q', '--allow-empty', '-m', 'In between')
   git('checkout', '-qb', 'mine', two.branch!)
   git('rebase', '-q', 'main')
@@ -1587,6 +1586,8 @@ test('work that was merged with squash or rebase is not brought back', { skip },
   const three = await go('echo 3 > three')
   assert.deepEqual(three.files, ['limit.txt', 'one', 'three', 'two'])
   // Whoever merged it in another way says so.
+  await assert.rejects(start('1', { fresh: true }), /new copy\. Run clean 1/)
+  await clean()
   assert.deepEqual((await go('echo 4 > four', { fresh: true })).files, [
     'four',
     'limit.txt',
@@ -1599,10 +1600,12 @@ test('work that was merged with squash or rebase is not brought back', { skip },
   git('checkout', '-q', branch!)
   git('commit', '-q', '--allow-empty', '-m', 'Of the person')
   git('checkout', '-q', 'main')
+  await clean()
   const six = await go('echo 6 > six', { fresh: true })
   assert.deepEqual(six.files, ['limit.txt', 'one', 'six', 'two'])
+  assert.deepEqual((await go('echo 7 > seven')).files, ['limit.txt', 'one', 'seven', 'six', 'two'])
   await clean()
-  assert.match((await go('true')).from!, RegExp('^the earlier work ' + six.commit))
+  assert.match((await go('true')).from!, /^the earlier work [0-9a-f]{40} in baag\/product\/task-1-/)
   // A start that Baag did not hear of leaves no copy behind.
   await clean()
   const real = globalThis.fetch
@@ -1615,20 +1618,19 @@ test('work that was merged with squash or rebase is not brought back', { skip },
   assert.ok(!existsSync(link().run('task-1').folder))
 })
 
-test('a start leaves every earlier copy as it is', { skip }, async (t) => {
-  const { git, folder, poll, until, link, write, sent } = await team(t)
-  const begin = async (code: string, more?: object) => {
+test('a start changes no copy that has work in it, and there is always a way on', { skip }, async (t) => {
+  const { git, folder, poll, until, link, write } = await team(t)
+  const begin = async (code: string) => {
     write({ attempts: 19, executors: { claude: { command: ['sh', '-c', code] } } })
-    return start('1', more)
+    return start('1')
   }
-  const ended = () => until(() => link().run('task-1').state !== 'working')
-  const go = async (code: string, more?: object) => {
-    const message = await begin(code, more)
-    await ended()
+  const go = async (code: string) => {
+    await begin(code)
+    await until(() => link().run('task-1').state !== 'working')
     const { result, from, folder } = link().run('task-1')
     assert.equal(result!.state, 'done', result!.text)
     const files = git('ls-tree', '--name-only', result!.commit!).split('\n')
-    return { files, from, folder, message, ...result! }
+    return { files, from, folder, ...result! }
   }
   const squash = (branch: string) => {
     git('merge', '-q', '--squash', branch)
@@ -1643,86 +1645,69 @@ test('a start leaves every earlier copy as it is', { skip }, async (t) => {
     await until(() => link().run('task-1').state === 'interrupted')
   }
   const clean = () => command(['product', 'clean', '1'])
+  const aside = async () => (await command(['product', 'aside', '1'])).match(/is now (\S+)\. /)![1]
   writeFileSync(join(folder, '.gitignore'), 'packages\n')
   git('add', '.')
   git('commit', '-qm', 'Ignore')
   await poll()
   // Something that Git ignores is only in the copy.
   const one = await go('echo 1 > one; mkdir packages; echo x > packages/x')
+  // The person adds something to its branch before the merge.
+  git('checkout', '-q', one.branch!)
+  writeFileSync(join(folder, 'mine'), 'x')
+  git('add', '.')
+  git('commit', '-qm', 'Of the person')
+  git('checkout', '-q', 'main')
   squash(one.branch!)
-  const trees = join(one.folder, '..')
-  // Somebody writes into the copy while Baag is told about the start, and Baag does not
-  // hear of it.
-  const real = globalThis.fetch
-  const deaf = t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
-    if (!String(init.body).includes('"op":"tasks"')) return real(url, init)
-    writeFileSync(join(one.folder, 'note'), 'Mine')
-    return new Response('no', { status: 502 })
-  })
-  await assert.rejects(start('1'), /502/)
-  deaf.mock.restore()
-  assert.deepEqual(readdirSync(trees), ['task-1'])
-  // A start that was cut off leaves a copy that nobody has worked in.
-  await link().product.copy(join(trees, 'task-1.2'), git('rev-parse', 'HEAD'))
-  const two = await go('echo 2 > two')
-  assert.equal(two.folder, join(trees, 'task-1.3'))
-  assert.deepEqual(two.files, ['.gitignore', 'limit.txt', 'one', 'two'])
-  assert.equal(readFileSync(join(one.folder, 'note'), 'utf8'), 'Mine')
+  await assert.rejects(start('1'), /Somebody has added[\s\S]*aside 1 if clean refuses/)
+  await assert.rejects(clean(), /files that are in no commit: packages\/x/)
   assert.ok(existsSync(join(one.folder, 'packages/x')))
-  const named = `still there: ${one.folder}, ${join(trees, 'task-1.2')}. \`clean 1\``
-  assert.ok(two.message.includes(named), two.message)
-  await poll()
-  assert.ok(sent.at(-1)!.text.includes(named))
-  assert.ok(readFileSync(link().path('task-1', 'prompt.md'), 'utf8').includes('still in ' + one.folder))
-  // The person removes the branch with the merge.
-  squash(two.branch!)
-  git('branch', '-qD', two.branch!)
-  // Attempts that are cut off go on in the copy that was made after the merge.
-  await interrupted('half')
-  const three = link().run('task-1').folder
-  assert.equal(three, join(trees, 'task-1.4'))
-  await interrupted('more')
-  const four = await go('echo 4 > four')
-  assert.equal(four.folder, three)
-  assert.match(four.message, /in its earlier copy/)
-  assert.deepEqual(four.files, ['.gitignore', 'four', 'half', 'limit.txt', 'more', 'one', 'two'])
-  // What the repository has goes, also in earlier copies, and the rest is named.
-  const refused = await clean().catch((e: Error) => e.message)
-  assert.match(refused, /task-1 stays, because it has files that are in no commit: note, packages\/x/)
-  assert.match(refused, /task-1\.3 stays, because it has commits that are in no branch/)
-  assert.deepEqual(readdirSync(trees), ['task-1', 'task-1.3'])
-  // A fresh start counts from then on, also if it is cut off and its copy removed.
-  await begin('sleep 60', { fresh: true })
-  await until(() => existsSync(link().path('task-1', 'executor.json')))
-  await command(['product', 'stop', '1'])
-  await ended()
-  rmSync(link().run('task-1').folder, { recursive: true })
-  assert.match((await go('true')).from!, /^the current commit [0-9a-f]{40} of \S+$/)
-})
-
-test('a copy stays while another working folder or a program needs it', { skip }, async (t) => {
-  const { git, poll, until, link, write, folder } = await team(t)
-  const go = async (code: string) => {
-    write({ attempts: 9, executors: { claude: { command: ['sh', '-c', code] } } })
-    await start('1')
-    await until(() => link().run('task-1').state !== 'working')
-    return link().run('task-1')
-  }
-  await poll()
-  const { folder: copy, result } = await go(
-    'echo 1 > one; git worktree add -q --detach ../../linked; cd ../../linked; git commit -q --allow-empty -m Linked',
-  )
-  assert.equal(result!.state, 'done', result!.text)
-  await assert.rejects(command(['product', 'clean', '1']), /history of another working folder, linked/)
-  rmSync(join(copy, '.git/worktrees'), { recursive: true })
-  git('merge', '-q', '--squash', result!.branch!)
-  git('commit', '-qm', 'Squashed')
-  const server = spawn('sleep', ['60'], { cwd: copy })
+  // Nobody would look there for a program that answers in place of another version.
+  const server = spawn('sleep', ['60'], { cwd: one.folder })
   t.after(() => server.kill())
   await once(server, 'spawn')
-  assert.equal((await go('true')).folder, copy + '.2')
-  await assert.rejects(command(['product', 'clean', '1']), /programs that use it: process \d+ \(sleep/)
-  assert.ok(existsSync(copy) && !existsSync(copy + '.2') && existsSync(folder))
+  await assert.rejects(aside(), /process \d+ \(sleep 60\) still uses/)
+  server.kill()
+  await once(server, 'exit')
+  assert.ok(existsSync(join(await aside(), 'packages/x')))
+  assert.ok(!existsSync(one.folder))
+  const two = await go('echo 2 > two')
+  assert.equal(two.folder, one.folder)
+  assert.deepEqual(two.files, ['.gitignore', 'limit.txt', 'mine', 'one', 'two'])
+  // It goes on, although this result and the branch of the person do not have each other.
+  const more = await go('echo more >> two')
+  assert.ok(more.files.includes('mine'))
+  squash(more.branch!)
+  await assert.rejects(start('1'), /merged with squash or rebase/)
+  await clean()
+  const three = await go('echo 3 > three')
+  assert.deepEqual(three.files, ['.gitignore', 'limit.txt', 'mine', 'one', 'three', 'two'])
+  assert.notEqual(three.branch, more.branch)
+  assert.ok((await go('echo 4 > four')).files.includes('three'))
+  await clean()
+  const five = await go('echo 5 > five')
+  assert.ok(five.files.includes('four'))
+  squash(five.branch!)
+  git('branch', '-qD', five.branch!)
+  await assert.rejects(clean(), /commits that are in no branch/)
+  assert.equal(readFileSync(join(await aside(), 'five'), 'utf8'), '5\n')
+  // Attempts that are cut off go on in the copy that was made after the merge.
+  await interrupted('half')
+  await interrupted('more')
+  const six = await go('echo 6 > six')
+  assert.ok(['half', 'more', 'six'].every((name) => six.files.includes(name)))
+  await assert.rejects(command(['product', 'aside', '2']), /It has no copy/)
+})
+
+test('the history of another working folder keeps a copy', { skip }, async (t) => {
+  const { poll, until, link, write } = await team(t)
+  const code =
+    'git worktree add -q --detach ../../linked; cd ../../linked; git commit -q --allow-empty -m Linked'
+  write({ executors: { claude: { command: ['sh', '-c', code] } } })
+  await poll()
+  await start('1')
+  await until(() => link().run('task-1').state === 'done')
+  await assert.rejects(command(['product', 'clean', '1']), /history of another working folder, linked/)
 })
 
 test('only a commit that has all of the work counts as its merge', { skip }, async (t) => {
