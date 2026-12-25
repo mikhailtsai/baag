@@ -94,6 +94,10 @@ export default defineFacet((host) =>
         for (const s of all) {
           const link = new Link(s, home)
           try {
+            if (s.wrong) {
+              await link.stopped(Error(s.wrong), send(link))
+              throw Error(s.wrong)
+            }
             await link.poll(send(link), lead)
             note(s.name, '')
           } catch (e) {

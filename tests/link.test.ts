@@ -31,7 +31,7 @@ import { leftovers } from '../integrations/pi-roam/processes.ts'
 import { uid } from '../src/graph.ts'
 import { backlog } from '../src/progress.ts'
 import { studio } from '../src/studio.ts'
-import { action, apply, publish, ref, type Agent } from '../src/workflow.ts'
+import { action, apply, head, publish, ref, type Agent } from '../src/workflow.ts'
 import { fixture } from './fixture.ts'
 
 const owner: Agent = { user: 'u', name: 'Owner', role: 'owner', channel: 'web' }
@@ -548,7 +548,7 @@ test('a tester whose key ended holds up no message', { skip }, async (t) => {
   const { sent, poll, link, write, keys } = await team(t)
   assert.throws(() => {
     write({ tester: 'tester', keys: { work: keys.work, check: keys.work } })
-    settings()
+    settings('product')
   }, /are the same/)
   write({ tester: 'tester', keys: { ...keys, check: 'ended' } })
   await poll()
@@ -711,7 +711,7 @@ test('no message about the settings shows a key', { skip }, async (t) => {
   const whole = readFileSync(file, 'utf8')
   const message = () => {
     try {
-      settings()
+      settings('product')
     } catch (e) {
       return (e as Error).message
     }
@@ -1913,45 +1913,68 @@ test('an executor gets no personal connections', { skip }, async (t) => {
   const { write, link, executors, poll, until } = await team(t)
   const refused = (command: string[]) => {
     write({ executors: { ...executors, other: { command } } })
-    try {
-      settings()
-    } catch (e) {
-      return (e as Error).message
-    }
+    return settings()[0].wrong
   }
   const claude = ['--strict-mcp-config', '-p']
   const codex = ['exec', '--ignore-user-config', '--disable', 'apps', '--disable', 'plugins', '-']
+  const [exec, ...words] = codex.slice(0, -1)
   for (const command of [
     ['claude', ...claude],
     ['/usr/bin/claude', ...claude],
     ['C:\\bin\\claude.exe', ...claude],
     ['codex', ...codex],
-    // Any other program is the business of the person.
+    // The order is free.
+    ['claude', '-p', '--output-format', 'json', '--strict-mcp-config'],
+    ['codex', exec, '--sandbox', 'workspace-write', ...words, '-'],
+    ['codex', exec, '--ignore-user-config', '--disable=apps', '--disable=plugins', '-'],
+    ['env', 'A=1', '-u', 'B', 'claude', ...claude],
+    ['timeout', '-k', '5', '60', 'claude', ...claude],
+    ['npx', '-y', '@anthropic-ai/claude-code@latest', ...claude],
+    ['sh', '-c', 'cd . && claude --strict-mcp-config -p "a; claude b"'],
+    // Any other program is the business of the person, whatever its words name.
     ['node', '/home/claude/mine.mjs', 'claude-like'],
+    ['/home/me/run.sh', '--cwd', '/home/claude'],
+    ['bash', '/home/claude/run.sh', '-c', 'claude'],
+    ['aider', '--model', 'claude'],
+    ['timeout', '60', 'aider', '--model', 'claude'],
+    ['sh', '-c', 'aider --model claude'],
+    ['gemini', '-p', 'Work like Claude would'],
+    ['npm', 'run', 'claude'],
   ])
     assert.equal(refused(command), undefined, command.join(' '))
-  assert.match(
-    refused(['claude', '-p'])!,
-    /executor other .* has to begin with \["claude","--strict-mcp-config"\]$/,
-  )
   for (const command of [
-    // Another option or `--` takes the word for itself.
-    ['claude', '-p', '--append-system-prompt', '--strict-mcp-config'],
+    ['claude', '-p'],
+    ['CLAUDE.cmd', '-p'],
     ['claude', '-p', '--', '--strict-mcp-config'],
     ['codex', 'exec', '-'],
     ['codex', ...codex.slice(0, 4), '-'],
-    ['codex', ...codex, '--enable', 'apps'],
-    ['codex', ...codex, '--enable=plugins'],
-    // Nobody here knows what these make of the words after them.
-    ['env', '-u', 'A', 'claude', ...claude],
-    ['timeout', '60', 'claude', ...claude],
-    ['nice', '/usr/bin/codex', ...codex],
-    ['npx', '-y', '@anthropic-ai/claude-code@latest', ...claude],
-    ['npx', '-y', '@openai/codex', ...codex],
+    ['env', '-u', 'A', 'claude', '-p'],
+    ['env', '-S', 'claude -p'],
+    ['timeout', '60', 'claude', '-p'],
+    ['nice', '-n', '5', '/usr/bin/codex', 'exec'],
+    ['npx', '-y', '@anthropic-ai/claude-code@latest', '-p'],
+    ['npx', '-p', '@openai/codex', 'codex', 'exec'],
     ['npx', '-c', 'claude -p'],
-    ['sh', '-c', 'cd . && claude -p'],
+    ['pnpm', 'dlx', '@openai/codex', 'exec'],
+    ['npm', 'exec', '--', 'claude', '-p'],
+    ['sh', '-c', 'cd . && "claude" -p'],
+    ['bash', '-o', 'pipefail', '-lc', '(exec claude -p)'],
+    ['cmd', '/c', 'claude', '-p'],
+    ['sh', '-c', 'nohup timeout 60 codex exec'],
+    ['sh', '-c', 'A=1 claude -p'],
   ])
-    assert.match(refused(command) ?? 'taken', /personal connections/, command.join(' '))
+    assert.match(refused(command) ?? 'taken', /executor other .* personal connections/, command.join(' '))
+  assert.match(refused(['timeout', 60, 'mine'] as string[])!, /executor other .* a list of texts/)
+  // One project that cannot be used stops no other.
+  assert.throws(() => settings('product'), /a list of texts/)
+  const all = JSON.parse(readFileSync(process.env.BAAG_LINK!, 'utf8'))
+  all.projects.push({ ...all.projects[0], name: 'good', executors }, { name: 'empty' })
+  writeFileSync(process.env.BAAG_LINK!, JSON.stringify(all))
+  assert.equal(settings('good')[0].wrong, undefined)
+  assert.deepEqual(
+    settings().map((s) => !!s.wrong),
+    [true, false, true],
+  )
   const { projects } = JSON.parse(readFileSync(join(home, 'link.example.json'), 'utf8'))
   for (const { command } of Object.values<{ command: string[] }>(projects[0].executors))
     assert.equal(refused(command), undefined)
@@ -2026,7 +2049,7 @@ test('a team lead whose turn broke off is woken again', { skip }, async (t) => {
 })
 
 test('the team lead hears when everything is confirmed', { skip }, async (t) => {
-  const { sent, poll, state, link, write, keys, executors } = await team(t)
+  const { f, id, git, sent, poll, state, link, write, keys, executors } = await team(t)
   // It finds the same for everything that it is asked about.
   const each = join(link().dir, 'each.mjs')
   mkdirSync(link().dir, { recursive: true })
@@ -2066,4 +2089,46 @@ console.log('\`\`\`json\\n' + JSON.stringify({ check, items }) + '\\n\`\`\`')`,
   assert.equal(good(), 0)
   await checked({ 2: ['step', 'balance', 'screen'], 3: ['refund'], 4: ['step'] })
   assert.equal(good(), 1)
+
+  // An open question holds it back, and the answer lets it go although its branch is open.
+  await link().call('report', {
+    intent: uid(),
+    report: { op: 'ask', release: 1, item: 'refund', question: 'Which?' },
+  })
+  await checked({ 5: ['refund'] })
+  assert.equal(good(), 1)
+  const p = f.store.read(id)
+  const asked = p.branches.find((b) => head(b).questions.length)!
+  const question = head(asked).questions[0].id
+  apply(p, { op: 'answer', branch: ref(asked), question, answer: 'This' }, owner)
+  f.store.save(p)
+  // Baag is not asked every time.
+  await poll()
+  assert.equal(good(), 1)
+  link().save({ ...link().state(), asked: 1 })
+  await poll()
+  assert.equal(good(), 2)
+  await poll()
+  assert.equal(good(), 2)
+
+  // A new text has a task of its own, and the earlier one stays done.
+  const q = f.store.read(id)
+  apply(q, { op: 'branch', name: 'Text', base: 1 }, owner)
+  const text = () => ref(q.branches.at(-1)!)
+  const fields = { text: 'Up to 250 is returned at once.' }
+  apply(q, { op: 'patch', branch: text(), item: 'refund', fields, note: 'More' }, owner)
+  apply(q, { op: 'build', name: 'V', base: 1, branches: [text()] }, owner)
+  publish(q, q.candidates.at(-1)!, owner, uid(), Date.now())
+  f.store.save(q)
+  await poll()
+  const task = { ...ready()[0], number: '6', items: ['refund'], version: git('rev-parse', 'main') }
+  await link().call('report', { intent: uid(), report: { op: 'tasks', release: 2, tasks: [task] } })
+  const all = () => sent.filter((m) => /Every item of release 2 is confirmed/.test(m.text)).length
+  for (let i = 0; i < 100 && !all(); i++) {
+    await poll()
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  const { attention } = await link().call('backlog', { limit: 1 })
+  assert.ok(attention.total)
+  assert.equal(all(), 1)
 })
