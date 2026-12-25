@@ -37,7 +37,7 @@ export async function command([name, op, ...args]: string[]): Promise<string> {
   }
   if (op === 'start') {
     const run = await link.start('developer', args[0], json(args[1]))
-    return `Started ${run.executor} for ${run.task}, attempt ${run.attempt}, in a copy that began from ${run.from ?? 'an earlier attempt'}. You get a message when it ends.`
+    return `Started ${run.executor} for ${run.task}, attempt ${run.attempt}, ${run.again ? 'in its earlier copy, which' : 'in a copy that'} began from ${run.from ?? 'an earlier attempt'}.${link.others(run)} You get a message when it ends.`
   }
   if (op === 'status')
     return (
@@ -53,8 +53,7 @@ export async function command([name, op, ...args]: string[]): Promise<string> {
     return 'The check begins within a few seconds, or as soon as nothing is in its way.'
   }
   if (op === 'clean') {
-    if (link.find(id)?.state === 'working') throw Error('It is being worked on')
-    await link.clean(id)
+    await link.tidy(id)
     return 'Removed'
   }
   return usage

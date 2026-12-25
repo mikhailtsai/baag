@@ -109,7 +109,7 @@ export class Repository {
 
   // Whether the product has once taken over this work with squash or rebase, which leaves
   // it out of the history: then putting it on top of a commit changed nothing there.
-  // It throws if this cannot be found out.
+  // It names that commit, and throws if this cannot be found out.
   async merged(work: string, now: string) {
     const base = await this.says('merge-base', work, now)
     if (!base) return false
@@ -152,6 +152,7 @@ export class Repository {
     try {
       const format = await this.git('rev-parse', '--show-object-format')
       await this.git('init', '-q', '--bare', '--template=', '--object-format=' + format, '--', trial)
+      await this.exactly(['config', 'core.attributesFile', '/dev/null'], { at: trial })
       mkdirSync(join(trial, 'objects/info'), { recursive: true })
       const objects = resolve(this.folder, await this.git('rev-parse', '--git-path', 'objects'))
       writeFileSync(join(trial, 'objects/info/alternates'), JSON.stringify(realpathSync(objects)) + '\n')
@@ -160,16 +161,14 @@ export class Repository {
           throw Error(`the history since then is too long for ${limit.merged} seconds`)
         const some = possible.slice(n, n + 100)
         const out = await this.exactly(
-          [
-            ...['-c', 'core.attributesFile=/dev/null'],
-            ...['merge-tree', '--write-tree', '--no-messages', '--name-only', '--stdin'],
-          ],
+          ['merge-tree', '--write-tree', '--no-messages', '--name-only', '--stdin'],
           { at: trial, input: some.map(({ commit }) => `${base} -- ${commit} ${work}\n`).join('') },
         )
         // For each one: 1 if they do not contradict each other, the tree, the files that do.
         const all = out.split('\0\0').filter(Boolean)
         if (all.length !== some.length) throw Error('Git did not answer about every commit')
-        if (all.some((one, n) => one === '1\0' + some[n].tree)) return true
+        const found = some.find((one, n) => all[n] === '1\0' + one.tree)
+        if (found) return found.commit
       }
       return false
     } finally {
@@ -202,7 +201,10 @@ export class Repository {
     const trees = dirname(folder)
     mkdirSync(trees, { recursive: true, mode: 0o700 })
     for (const name of readdirSync(trees))
-      if (['.new-', '.old-', '.index-'].some((end) => name.startsWith(basename(folder) + end)))
+      if (
+        /\.(new|old|index)-[0-9a-f]+$/.test(name) &&
+        name.split('.')[0] === basename(folder).split('.')[0]
+      )
         wipe(join(trees, name))
     const making = folder + '.new-' + randomBytes(4).toString('hex')
     const at = { at: making }
@@ -237,18 +239,6 @@ export class Repository {
     if (!lstatSync(folder, { throwIfNoEntry: false })) return
     renameSync(folder, old)
     wipe(old)
-  }
-  // Gives a copy another name, and says how to take that back.
-  aside(folder: string) {
-    const old = folder + '.before-' + randomBytes(4).toString('hex')
-    renameSync(folder, old)
-    return {
-      folder: old,
-      back: () => {
-        this.remove(folder)
-        renameSync(old, folder)
-      },
-    }
   }
   // An executor can remove or replace its copy.
   own(folder: string) {
@@ -388,6 +378,10 @@ export class Repository {
     if (inner.length) return 'another repository in ' + some(inner)
     const { HEAD, ...refs } = await this.refs(folder)
     if (!HEAD) return 'no commit'
+    // A folder that `git worktree` has made somewhere else has its commits only here.
+    const linked = join(folder, '.git/worktrees')
+    const more = existsSync(linked) ? readdirSync(linked) : []
+    if (more.length) return 'the history of another working folder, ' + some(more)
     // Also what was replaced, or made apart from a branch.
     const seen = new Set([
       HEAD,
