@@ -103,6 +103,34 @@ export class Repository {
     return !!(await this.says('merge-base', earlier, later).then((base) => base === earlier))
   }
 
+  // Whether the product has once taken over this work with squash or rebase, which leaves
+  // it out of the history: then putting it on top of a commit changed nothing there.
+  async merged(work: string, now: string) {
+    const base = await this.says('merge-base', work, now)
+    if (!base) return false
+    const paths = parts(
+      await this.exactly(['diff-tree', '-r', '-z', '--no-renames', '--name-only', base, work]),
+    )
+    if (!paths.length) return false
+    const since = await this.exactly(
+      [
+        '--literal-pathspecs',
+        'rev-list',
+        '--full-history',
+        '--stdin',
+        '--',
+        ...(paths.length > 1000 ? [] : paths),
+      ],
+      { input: `${now}\n^${base}\n` },
+    )
+    for (const commit of lines(since)) {
+      // It fails if the two contradict each other.
+      const both = await this.says('merge-tree', '--write-tree', '--no-messages', commit, work)
+      if (both && both === (await this.git('rev-parse', commit + '^{tree}'))) return true
+    }
+    return false
+  }
+
   // Why a copy would not have the files of this version as the product has them.
   async unfit(commit: string) {
     const all = parts(await this.exactly(['ls-tree', '-r', '-z', commit])).map((l) => {

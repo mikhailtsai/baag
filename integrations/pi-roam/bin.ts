@@ -9,7 +9,7 @@ export const home = dirname(fileURLToPath(import.meta.url))
 const usage = `bin.ts <project> <command>
 
   call <tool> [json]     a tool of Baag: backlog, read_spec, report, product, events, requirements
-  start <number> [json]  starts an executor: {"title", "items", "notes"?, "executor"?}
+  start <number> [json]  starts an executor: {"title", "items", "notes"?, "executor"?, "fresh"?}
   status                 what the executors do
   result <number>        the whole answer of a finished task
   stop <number>          stops the executor of a task
@@ -50,7 +50,7 @@ export async function command([name, op, ...args]: string[]): Promise<string> {
   if (op === 'stop') return link.stop(args[0])
   if (op === 'check') {
     await link.recheck(args[0] ?? '')
-    return 'The check begins within a few seconds.'
+    return 'The check begins within a few seconds, or as soon as nothing is in its way.'
   }
   if (op === 'clean') {
     if (link.find(id)?.state === 'working') throw Error('It is being worked on')

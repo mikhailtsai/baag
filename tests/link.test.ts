@@ -22,7 +22,7 @@ import { leftovers } from '../integrations/pi-roam/processes.ts'
 import { uid } from '../src/graph.ts'
 import { backlog } from '../src/progress.ts'
 import { studio } from '../src/studio.ts'
-import { apply, publish, ref, type Agent } from '../src/workflow.ts'
+import { action, apply, publish, ref, type Agent } from '../src/workflow.ts'
 import { fixture } from './fixture.ts'
 
 const owner: Agent = { user: 'u', name: 'Owner', role: 'owner', channel: 'web' }
@@ -147,7 +147,7 @@ ${say(`{item:'refund',result:right?'matches':'differs',note:right?undefined:'The
     const p = f.store.read(id)
     return backlog(p, Date.now()).obligations.find((o) => o.id === 'refund')!.state
   }
-  return { git, folder, release, sent, poll, until, link, state, write, keys, executors }
+  return { f, id, git, folder, release, sent, poll, until, link, state, write, keys, executors }
 }
 const running = (pid: number) => {
   try {
@@ -292,7 +292,7 @@ test('an executor can be stopped, fail and be cut off, and its work is kept', { 
 
   write({ attempts: 1 })
   await until(() => link().run('task-3').state !== 'working')
-  await assert.rejects(start('3'), /Ask the person/)
+  await assert.rejects(start('3'), /ask the person/)
 })
 
 test('of several starts at the same moment only one begins', { skip }, async (t) => {
@@ -1212,7 +1212,12 @@ test('a new attempt takes nothing back that a person or a merge has added', { sk
   const mine = git('rev-parse', 'HEAD')
   git('checkout', '-q', 'main')
   git('worktree', 'add', '-q', join(folder, '../open'), one.branch!)
-  write({ attempts: 9, executors: { claude: { command: [process.execPath, '-e', ''] } } })
+  // Its copy does not know that yet.
+  await assert.rejects(start('1'), RegExp(two.branch + ' has moved on'))
+  git('update-ref', 'refs/heads/' + two.branch, two.commit!)
+  // This time the person does it while the executor works.
+  const moves = `require('child_process').execFileSync('git', ['-C', '${folder}', 'update-ref', 'refs/heads/${two.branch}', '${mine}'])`
+  write({ attempts: 9, executors: { claude: { command: [process.execPath, '-e', moves] } } })
   const same = await go()
   assert.equal(same.commit, two.commit)
   assert.equal(same.branch, two.branch + '-2')
@@ -1511,3 +1516,168 @@ test('the command works through a link to its folder', { skip }, async (t) => {
   })
   assert.match(out, /No executor was started yet/)
 })
+
+test('work that was merged with squash or rebase is not brought back', { skip }, async (t) => {
+  const { git, poll, until, link, write } = await team(t)
+  const clean = () => command(['product', 'clean', '1'])
+  const go = async (code: string, more?: object) => {
+    write({ attempts: 9, executors: { claude: { command: ['sh', '-c', code] } } })
+    await start('1', more)
+    await until(() => link().run('task-1').state !== 'working')
+    const { result, from } = link().run('task-1')
+    assert.equal(result!.state, 'done', result!.text)
+    return { files: git('ls-tree', '--name-only', result!.commit!).split('\n'), from, ...result! }
+  }
+  await poll()
+  const one = await go('echo 1 > one; echo x > extra')
+  git('merge', '-q', '--squash', one.branch!)
+  git('commit', '-qm', 'Squashed')
+  await assert.rejects(start('1'), /merged with squash or rebase[\s\S]*clean 1/)
+  await clean()
+  git('rm', '-q', 'extra')
+  git('commit', '-qm', 'Without extra')
+  const two = await go('echo 2 > two; echo y > other')
+  assert.match(two.from!, /^the current commit/)
+  assert.deepEqual(two.files, ['limit.txt', 'one', 'other', 'two'])
+  // The person rebases it and removes the branch.
+  await clean()
+  git('commit', '-q', '--allow-empty', '-m', 'In between')
+  git('checkout', '-qb', 'mine', two.branch!)
+  git('rebase', '-q', 'main')
+  git('checkout', '-q', 'main')
+  git('merge', '-q', '--ff-only', 'mine')
+  for (const branch of new Set(['mine', one.branch!, two.branch!])) git('branch', '-qD', branch)
+  git('rm', '-q', 'other')
+  git('commit', '-qm', 'Without other')
+  const three = await go('echo 3 > three')
+  assert.deepEqual(three.files, ['limit.txt', 'one', 'three', 'two'])
+  // Whoever merged it in another way says so.
+  await assert.rejects(start('1', { fresh: true }), /Run clean 1 first/)
+  await clean()
+  assert.deepEqual((await go('echo 4 > four', { fresh: true })).files, [
+    'four',
+    'limit.txt',
+    'one',
+    'two',
+  ])
+  // A start that Baag did not hear of leaves no copy behind.
+  await clean()
+  const real = globalThis.fetch
+  t.mock.method(globalThis, 'fetch', (url: URL, init: RequestInit) =>
+    String(init.body).includes('"op":"tasks"')
+      ? Promise.resolve(new Response('no', { status: 502 }))
+      : real(url, init),
+  )
+  await assert.rejects(start('1'), /502/)
+  assert.ok(!existsSync(link().run('task-1').folder))
+})
+
+test('an item that left and is still there hides no other result', { skip }, async (t) => {
+  const { f, id, git, poll, until, link, write, sent, state, executors } = await team(t)
+  write({ executors })
+  await poll()
+  const all = (version: string, release: number) =>
+    command([
+      'product',
+      'call',
+      'report',
+      JSON.stringify({
+        intent: uid(),
+        report: {
+          op: 'tasks',
+          release,
+          tasks: [{ number: '1', title: 'x', items: ['refund', 'balance'], state: 'done', version }],
+        },
+      }),
+    ])
+  await all('main', 1)
+  const p = f.store.read(id)
+  apply(p, { op: 'branch', name: 'Next', base: 1 }, owner)
+  const b = p.branches.at(-1)!
+  const without = b.versions
+    .at(-1)!
+    .graph.filter((n) => n.links.some((l) => l.to === 'balance'))
+    .map((n) => ({ ...n, links: n.links.filter((l) => l.to !== 'balance') }))
+  apply(
+    p,
+    action.parse({
+      op: 'save',
+      branch: ref(b),
+      items: without,
+      replace: without.map((n) => n.id),
+      remove: ['balance'],
+      note: 'n',
+    }),
+    owner,
+  )
+  apply(p, { op: 'build', name: 'V', base: 1, branches: [ref(b)] }, owner)
+  publish(p, p.candidates.at(-1)!, owner, uid(), Date.now())
+  f.store.save(p)
+  const about = (item: string) =>
+    backlog(f.store.read(id), Date.now()).obligations.find((o) => o.id === item)?.state
+  assert.equal(about('balance'), 'remove')
+  const tester = (balance: string, refund: string) => ({
+    command: [
+      process.execPath,
+      '-e',
+      `const check = require('fs').readFileSync(0, 'utf8').match(/is ([0-9a-f]{8}) and ([0-9a-f]{8}) written/).slice(1).join('')
+console.log(JSON.stringify({ check, items: [{ item: 'refund', result: '${refund}', note: 'N' }, { item: 'balance', result: '${balance}', note: 'Still there' }] }))`,
+    ],
+  })
+  const check = async (balance: string, refund: string) => {
+    write({ tester: 't', executors: { ...executors, t: tester(balance, refund) } })
+    git('commit', '-q', '--allow-empty', '-m', 'Next')
+    await all('main', 2)
+    const before = link().runs().length
+    await poll()
+    await until(
+      () =>
+        link().runs().length > before &&
+        link()
+          .runs()
+          .every((r) => r.state !== 'working'),
+    )
+    await poll()
+  }
+  write({ tester: 'tester' })
+  await check('differs', 'differs')
+  assert.equal(state(), 'differs')
+  assert.equal(about('balance'), 'remove')
+  assert.match(sent.map((m) => m.text).join(), /still in the product: balance differs \(Still there\)/)
+  // An item of the release that is missing is no reason to lose the other one either.
+  await check('gone', 'gone')
+  assert.notEqual(about('balance'), 'remove')
+  assert.match(sent.map((m) => m.text).join(), /gone that belong to the release: refund gone/)
+})
+
+const script = process.platform === 'linux' && !spawnSync('script', ['--version']).error
+test(
+  'the terminal of a person counts only while it is in a copy',
+  { skip: skip || (script ? false : 'Needs script') },
+  async (t) => {
+    const { poll, until, link } = await team(t)
+    await poll()
+    await start('1', { executor: 'slow' })
+    const about = JSON.parse(readFileSync(link().path('task-1', 'executor.json'), 'utf8'))
+    process.kill(about.keeper, 'SIGKILL')
+    process.kill(-about.pid, 'SIGKILL')
+    await until(() => link().run('task-1').state === 'interrupted')
+    const shell = spawn('script', ['-qc', 'sh', '/dev/null'], {
+      cwd: '/',
+      stdio: ['pipe', 'pipe', 'ignore'],
+    })
+    t.after(() => shell.kill('SIGKILL'))
+    let out = ''
+    shell.stdout.on('data', (d) => (out += d))
+    shell.stdin.write(`cd '${link().run('task-1').folder}'\n`)
+    shell.stdin.write('echo in-$((1 + 1))\n')
+    await until(() => out.includes('in-2'))
+    await start('1', { executor: 'broken' })
+    await until(() => link().run('task-1').state !== 'working')
+    await report(ready())
+    await assert.rejects(poll(), /was left by task-1/)
+    shell.stdin.write('cd / && echo out-$((1 + 1))\n')
+    await until(() => out.includes('out-2'))
+    await poll()
+  },
+)

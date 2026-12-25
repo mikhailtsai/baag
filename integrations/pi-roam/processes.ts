@@ -8,24 +8,40 @@ import { promisify } from 'node:util'
 const command = promisify(execFile)
 const options = { encoding: 'utf8', maxBuffer: 64 * 2 ** 20, timeout: 20000 } as const
 
-export type Process = { pid: number; parent: number; group: number; born: string; name: string }
+export type Process = {
+  pid: number
+  parent: number
+  group: number
+  born: string
+  name: string
+  // It runs in a terminal. Executors get none.
+  terminal: boolean
+}
 // A program that goes on, or a port that somebody still answers on.
-export type Left = { pid: number; born: string; name: string } | { port: number }
+// The terminal of a person counts only as long as it is in the folder `in`.
+export type Left = { pid: number; born: string; name: string; in?: string } | { port: number }
 
 // Without this list nobody can say what has ended, so trouble with it is never hidden.
 export async function processes() {
   // Without -ww it cuts long lines off, and with them the folder.
-  const { stdout } = await command('ps', ['-ww', '-axo', 'pid=,ppid=,pgid=,stat=,lstart=,command='], {
-    ...options,
-    env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' },
-  })
+  const { stdout } = await command(
+    'ps',
+    ['-ww', '-axo', 'pid=,ppid=,pgid=,stat=,tty=,lstart=,command='],
+    {
+      ...options,
+      env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' },
+    },
+  )
   const all = new Map<number, Process>()
   for (const line of stdout.split('\n')) {
-    const found = line.match(/^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\S+\s+\S+\s+\d+\s+\S+\s+\d+)\s+(.*)$/)
+    const found = line.match(
+      /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(\S+\s+\S+\s+\d+\s+\S+\s+\d+)\s+(.*)$/,
+    )
     // One that has ended stays in the list until its parent looks at it.
     if (!found || /^[ZX]/.test(found[4])) continue
     const [pid, parent, group] = found.slice(1, 4).map(Number)
-    all.set(pid, { pid, parent, group, born: found[5].replace(/\s+/g, ' '), name: found[6] })
+    const born = found[6].replace(/\s+/g, ' ')
+    all.set(pid, { pid, parent, group, born, name: found[7], terminal: !/^[?-]+$/.test(found[5]) })
   }
   if (!all.has(process.pid)) throw Error('ps does not list the programs of this computer')
   return all
@@ -79,9 +95,16 @@ export class Family {
   }
 }
 
-// Linux says it when a folder was removed under a program.
-const inside = (path: string, folder: string) =>
-  path.replace(/ \(deleted\)$/, '') === folder || path.startsWith(folder + '/')
+// Linux says it when a folder was removed under a program, with the name that it had then.
+const inside = (path: string, folder: string) => {
+  const [at, home] = [path.replace(/ \(deleted\)$/, ''), folder].map((p) => p.normalize())
+  return at === home || at.startsWith(home + '/') || at.startsWith(home + '.old-')
+}
+// lsof writes the bytes of other letters as \xc3\xb6 if it does not know the language.
+const plain = (text: string) =>
+  text.replace(/(\\x[0-9a-f]{2})+/g, (all) =>
+    Buffer.from(all.replaceAll('\\x', ''), 'hex').toString('utf8'),
+  )
 const answers = (port: number) =>
   Promise.all(
     ['127.0.0.1', '::1'].map(
@@ -135,7 +158,7 @@ async function open(folder: string) {
   let pid = 0
   for (const line of stdout.split('\n'))
     if (line[0] === 'p') pid = Number(line.slice(1))
-    else if (line[0] === 'n' && inside(line.slice(1), folder)) found.add(pid)
+    else if (line[0] === 'n' && inside(plain(line.slice(1)), folder)) found.add(pid)
   if (!pid) throw Error('lsof does not list the programs of this computer')
   return found
 }
@@ -155,14 +178,25 @@ export async function leftovers(folder: string, port?: number): Promise<Left[]> 
         p.pid !== process.pid &&
         (using.has(p.pid) || [folder, real].some((f) => p.name.includes(f + '/'))),
     )
-    .map(({ pid, born, name }) => ({ pid, born, name: name.slice(0, 120) }))
+    .map(({ pid, born, name, terminal }) => ({
+      pid,
+      born,
+      name: name.slice(0, 120),
+      ...(terminal && using.has(pid) ? { in: real } : {}),
+    }))
   return port && (await answers(port)) ? [...left, { port }] : left
 }
 export async function still(left: Left[]) {
   if (!left.length) return []
   const all = await processes()
+  const folders = new Map<string, Set<number>>()
+  for (const l of left) if ('in' in l && l.in) folders.set(l.in, await open(l.in))
   const now = await Promise.all(
-    left.map((l) => ('port' in l ? answers(l.port) : all.get(l.pid)?.born === l.born)),
+    left.map((l) =>
+      'port' in l
+        ? answers(l.port)
+        : all.get(l.pid)?.born === l.born && (!l.in || folders.get(l.in)!.has(l.pid)),
+    ),
   )
   return left.filter((_, i) => now[i])
 }
