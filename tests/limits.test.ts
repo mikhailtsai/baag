@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { once } from 'node:events'
+import { EventEmitter, once } from 'node:events'
 import { createServer, request } from 'node:http'
 import { connect, type Socket } from 'node:net'
 import test, { type TestContext } from 'node:test'
@@ -39,7 +39,11 @@ function fill(store: Store, keys: Keys, more: object[] = []) {
   return p
 }
 const until = async (holds: () => unknown) => {
-  while (!(await holds())) await new Promise((done) => setTimeout(done, 5))
+  const end = Date.now() + 60000
+  while (!(await holds())) {
+    assert.ok(Date.now() < end, 'It never came to: ' + holds)
+    await new Promise((done) => setTimeout(done, 5))
+  }
 }
 // A studio whose line stands still until the test lets it go on. So nothing here
 // depends on how fast the machine is.
@@ -199,6 +203,27 @@ test('large requests do not pile up in memory', async (t) => {
       { 200: 1, 429: 0 },
     ],
   )
+})
+
+test('a request that is refused takes no room from one that fits', async () => {
+  const line = turns()
+  const enter = (connection: string) => {
+    const socket = Object.assign(new EventEmitter(), { destroyed: false })
+    const res = Object.assign(new EventEmitter(), { destroyed: false, req: { socket } })
+    return { res, ...line.enter({ person: 'p', connection }, res as never) }
+  }
+  const mb = 2 ** 20
+  const [first, second] = [enter('c'), enter('c')]
+  // Both arrive in turns, and only one of them has room.
+  first.count(1.5 * mb)
+  second.count(1.5 * mb)
+  first.count(mb)
+  assert.throws(() => second.count(mb), /Too many requests/)
+  first.count(mb)
+  assert.equal(line.held.get('person p')!.bytes, 3.5 * mb)
+  second.res.emit('close')
+  first.res.emit('close')
+  assert.equal(line.held.size, 0)
 })
 
 test('a request that never arrives holds up nobody and ends', async (t) => {
