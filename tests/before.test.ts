@@ -490,6 +490,48 @@ test('a branch that is opened during a merge does not move', { skip }, async (t)
   assert.equal(git('rev-parse', 'main'), main)
 })
 
+test('a branch that is opened meanwhile changes nothing', { skip }, async (t) => {
+  const { answer, git, link, news, poll, until, work } = await cycle(t)
+  answer({ harm: [{ what: 'Leaks', steps: 'cat it' }] })
+  work({ 'limit.txt': '120\n', 'twelve.txt': 'x' })
+  await start('12')
+  assert.match(await news(), /Check of task 12: it was not accepted/)
+  answer({})
+  work({ 'limit.txt': '120\n' })
+  const main = git('rev-parse', 'main')
+
+  // Right after the link has seen that the product is open.
+  const real = Link.prototype.call
+  Link.prototype.call = async function (...args) {
+    git('checkout', '-q', 'baag/product/task-12')
+    return real.apply(this, args)
+  }
+  try {
+    await start('1')
+  } finally {
+    Link.prototype.call = real
+  }
+  assert.match(link().run('task-1').from!, new RegExp('current commit ' + main))
+  await until(() => link().run('task-1').state === 'done')
+  assert.equal(git('ls-tree', '--name-only', 'baag/product/task-1', 'twelve.txt'), '')
+
+  // The same when the work comes in: its branch has it, but the product does not.
+  git('checkout', '-q', 'main')
+  const branch = Repository.prototype.branch
+  Repository.prototype.branch = async function () {
+    const open = await branch.call(this)
+    if (open === 'main') git('checkout', '-q', 'baag/product/task-1')
+    return open
+  }
+  try {
+    await poll()
+  } finally {
+    Repository.prototype.branch = branch
+  }
+  git('checkout', '-q', 'main')
+  assert.match(await news(), /Check of task 1: .*no harm was found/)
+})
+
 test('a copy with files of its own does not hold up what has to be carried over', { skip }, async (t) => {
   const { commit, git, news, until, link } = await cycle(t)
   commit('.gitignore', 'dep\n')

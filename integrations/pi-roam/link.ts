@@ -588,8 +588,9 @@ export class Link {
     const mine = 'baag/' + this.s.name + '/' + id
     const own = [mine, ...this.saved(before).map((s) => s.branch)]
     // But a new copy that begins from the product needs the product.
-    if (role === 'developer' && (task.fresh || !own.includes(await this.product.branch())))
-      await this.branch()
+    // Later the person can open something else, so the name is kept and not looked up again.
+    let open = role === 'developer' ? await this.product.branch() : ''
+    if (role === 'developer' && (task.fresh || !own.includes(open))) open = await this.branch()
     const current: number = (await this.call('backlog', { limit: 1 })).release
     const release = task.release ?? current
     if (release !== current) throw new Refused(newer(release, current))
@@ -621,8 +622,8 @@ export class Link {
       const from = !branch
         ? { commit: task.version!, name: '' }
         : task.fresh
-          ? await this.current()
-          : await this.base(branch, saved, seen)
+          ? await this.current(open)
+          : await this.base(open, branch, saved, seen)
       const { filters } = await this.product.unfit(from.commit)
       if (filters)
         throw new Unfit(`The repository uses ${filters}. A copy would not have the same files.`)
@@ -635,7 +636,7 @@ export class Link {
     } else if (branch) {
       const why = task.fresh
         ? 'A fresh start needs a new copy.'
-        : await this.outdated(branch, saved, seen, copy?.commit)
+        : await this.outdated(open, branch, saved, seen, copy?.commit)
       // Whoever leads the task decides what happens to a copy with work in it.
       if (why)
         throw Error(
@@ -770,7 +771,7 @@ export class Link {
   }
   // Why the copy of the last attempt must not go on, if somebody has decided something
   // about its work since: went on in its branch, or merged it with squash or rebase.
-  private async outdated(branch: string, saved: Saved[], seen: string[], began?: string) {
+  private async outdated(open: string, branch: string, saved: Saved[], seen: string[], began?: string) {
     const last = saved.at(-1)
     const known = [...saved.map((s) => s.commit), ...seen, began]
     for (const tip of await this.tips(branch, last ? [last] : []))
@@ -778,22 +779,22 @@ export class Link {
         return `Somebody has added ${tip} to a branch of this task, and its copy does not have that.`
     if (!last) return
     const merged = (at: string) => this.product.merged(last.commit, at).catch(() => '')
-    const now = await this.product.commit('HEAD')
+    const now = await this.product.commit('refs/heads/' + open)
     if (await this.product.holds(last.commit, now)) return
     const by = await merged(now)
     // A copy that was made after that goes on.
     if (by && !(began && (await merged(began))))
       return `The last result was merged with squash or rebase, and the copy does not know that: ${by} has it.`
   }
-  private async current() {
-    const commit = await this.product.commit('HEAD')
+  private async current(open: string) {
+    const commit = await this.product.commit('refs/heads/' + open)
     return { commit, name: `the current commit ${commit} of ${this.s.folder}` }
   }
   // Where a new copy begins: from the last result of this task, with what a person has
   // added to it. If that was merged, the product has it already, and an earlier state
   // would undo the rest.
-  private async base(branch: string, saved: Saved[], seen: string[]) {
-    const current = await this.current()
+  private async base(open: string, branch: string, saved: Saved[], seen: string[]) {
+    const current = await this.current(open)
     const now = current.commit
     const tip = await this.product.tip(branch)
     const last = saved.at(-1)
@@ -1554,8 +1555,7 @@ export class Link {
   private async unmerged(run: { result?: Result }) {
     const work = run.result?.commit
     if (!work) return false
-    await this.branch()
-    const now = await this.product.commit('HEAD')
+    const now = await this.product.commit('refs/heads/' + (await this.branch()))
     return !(await this.product.holds(work, now)) && !(await this.product.merged(work, now))
   }
   // Has the work of a developer checked before anybody merges it. Says whether it will be.
@@ -1618,7 +1618,7 @@ export class Link {
     const { red, touched, changed } = run?.result ?? {}
     // An answer about a product that has moved on is about something else.
     const branch = await this.branch()
-    const now = await this.product.commit('HEAD')
+    const now = await this.product.commit('refs/heads/' + branch)
     const release: number = (await this.call('backlog', { limit: 1 })).release
     const moved = !!b.commit && (b.base !== now || b.release !== release)
     if (!moved) {
