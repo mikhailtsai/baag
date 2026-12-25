@@ -123,6 +123,43 @@ export async function releaseProgress(browser: Browser) {
         await fits()
         await shot(lang + '-' + width)
       }
+    // The product says which commit runs, and the executor what is in it.
+    const [done, build] = ['3f9c2ab1', 'c04d5e6f'].map((x) => x.repeat(5))
+    const running = (commit?: string) =>
+      f.store.run(
+        'INSERT OR REPLACE INTO version_sources VALUES(?,?)',
+        id,
+        JSON.stringify({
+          revision: 1,
+          owner: user,
+          url: 'https://shop.example.com/version.json',
+          tried: Date.now(),
+          seen: { version: '1.4.0', release: 1, commit, time: Date.now() },
+        }),
+      )
+    running()
+    await show()
+    await page.getByText('the version address does not name the full commit', { exact: false }).waitFor()
+    running(build)
+    await show()
+    await page.getByText('no executor said what this commit contains', { exact: false }).waitFor()
+    say(roam, { op: 'tasks', release: 1, tasks: [{ ...tasks[0], version: done }] })
+    say(roam, { op: 'contents', commit: build, contains: [done] })
+    f.store.save(p)
+    for (const lang of ['en', 'ru'])
+      for (const width of [1350, 390]) {
+        await page.setViewportSize({ width, height: 2300 })
+        await show(lang)
+        const closed = page.locator('details.workGroup:not([open]) > summary')
+        await closed.first().waitFor()
+        while (await closed.count()) await closed.first().click()
+        const marks = page.locator('.workItem .pill.ready')
+        await marks.first().waitFor()
+        assert.equal(await marks.count(), 2)
+        await fits()
+        await shot('production-' + lang + '-' + width)
+      }
+    f.store.run('DELETE FROM version_sources WHERE project=?', id)
     // The work went on, so the earlier check no longer counts. Then the owner
     // finds out that the connection of the tester was stolen.
     const next = f.store.read(id)

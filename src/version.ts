@@ -3,6 +3,7 @@ import { request as http, type RequestOptions } from 'node:http'
 import { request as https } from 'node:https'
 import { BlockList, isIP, type LookupFunction } from 'node:net'
 import { z } from 'zod'
+import { fullCommit } from './contents.ts'
 import { ensure } from './graph.ts'
 import type { Store } from './store.ts'
 import type { Project } from './workflow.ts'
@@ -34,8 +35,10 @@ export const versionManifest = z
       .regex(/^[^\p{C}]+$/u)
       .optional(),
     release: z.number().int().positive().safe().optional(),
+    // A short or another value says too little. The rest of the answer still counts.
+    commit: fullCommit.optional().catch(undefined),
   })
-  .refine((v) => v.version !== undefined || v.release !== undefined)
+  .refine((v) => v.version !== undefined || v.release !== undefined || v.commit !== undefined)
 export type VersionManifest = z.infer<typeof versionManifest>
 type Source = {
   revision: number

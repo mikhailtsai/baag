@@ -1,0 +1,57 @@
+import { z } from 'zod'
+import type { Obligation, TaskView } from './progress.ts'
+
+// Which reported work a build contains. The project says at its version address which
+// commit runs, and an executor says what is in it. Both are compared by the full commit
+// only: two deployments can share a version number.
+export const fullCommit = z
+  .string()
+  .regex(/^([0-9a-f]{40}|[0-9a-f]{64})$/i)
+  .toLowerCase()
+export const contents = z
+  .object({
+    op: z.literal('contents'),
+    commit: fullCommit,
+    contains: z.array(fullCommit).max(2000),
+  })
+  .strict()
+export type Contents = { commit: string; contains: string[]; by: string; author: string; time: number }
+export const keptContents = 50
+
+// What a commit contains never changes, so a repeated record only replaces itself. The
+// oldest of a connection leave, and an old build that runs again is then unknown.
+export function withContents(all: Contents[] = [], next: Contents) {
+  const mine = all.filter((c) => c.by === next.by && c.commit !== next.commit)
+  return [
+    ...all.filter((c) => c.by !== next.by),
+    ...mine.slice(-(keptContents - 1)),
+    { ...next, contains: [...new Set(next.contains)] },
+  ]
+}
+
+type Reading = { state: string; seen?: { commit?: string } }
+type List = { obligations: Obligation[]; tasks: TaskView[] }
+export type Production =
+  // Nobody has to guess why.
+  | { state: 'unknown'; missing: 'reading' | 'commit' | 'contents' }
+  | { state: 'known'; commit: string; author: string; time: number; live: string[]; ready: string[] }
+// Rule PD1. live: all work reported about the item is in the running commit. ready: the
+// work is done, and nobody said that it is there.
+export function production(known: Contents[], { state, seen }: Reading, list: List): Production {
+  if (state !== 'running') return { state: 'unknown', missing: 'reading' }
+  if (!seen?.commit) return { state: 'unknown', missing: 'commit' }
+  const said = known.findLast((c) => c.commit === seen.commit)
+  if (!said) return { state: 'unknown', missing: 'contents' }
+  const { commit, author, time } = said
+  const inside = new Set([commit, ...said.contains])
+  const tasks = new Map(list.tasks.map((t) => [t.number, t]))
+  const live: string[] = []
+  const ready: string[] = []
+  for (const o of list.obligations) {
+    const work = o.tasks.map((t) => tasks.get(t.number)!)
+    if (o.state === 'remove' || !work.length || work.some((t) => t.state !== 'done')) continue
+    const there = work.every((t) => inside.has(t.version!.toLowerCase()))
+    ;(there ? live : ready).push(o.id)
+  }
+  return { state: 'known', commit, author, time, live, ready }
+}

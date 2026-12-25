@@ -2,6 +2,16 @@
 
 A proposal is not approved. It becomes a release only when the owner approves it, in BAAG or in their own words that the [release record](../approved/README.md) quotes.
 
+## R9 · What works in production
+
+[`r9.json`](r9.json) follows R8 and adds 10 items. The owner asked for it on 25 December 2026: BAAG has to know what really works in production, but an unreliable link would be worse than none. The owner has not approved this text.
+
+- **Two sources** (PD1). The project names the running commit at its version address (RV1, X10). An executor says once what a build contains (S75, O36).
+- **No report about a deployment** (J16). It would become wrong in silence after a rollback by hand. The address follows the rollback by itself.
+- **Only full commits are compared** (PD1-6), because two builds can have the same version number.
+- **Unknown stays unknown** (PD1-3 to PD1-5). Finished work that nobody named as part of the running commit is not called missing.
+- **A difference holds everywhere** (PC1). The comparison with the product shows the same as the progress if two testers disagree.
+
 ## R8 · The specification and an honest view of the work
 
 [`r8.json`](r8.json) contains the whole specification: 435 items and 2,178 links. It is approved. The [release record](../approved/README.md#changes-in-r8) says how.

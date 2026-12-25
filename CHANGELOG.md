@@ -4,7 +4,7 @@ Software versions identify the code that runs a BAAG installation. Each project 
 
 ## Unreleased
 
-**BAAG keeps the specification and shows the progress of the work.** Agents and their machines are no longer its business. This version follows [R8](spec/approved/README.md#changes-in-r8).
+**BAAG keeps the specification and shows the progress of the work.** Agents and their machines are no longer its business. This version follows [R8](spec/approved/README.md#changes-in-r8) and [the proposal for R9](spec/proposals/README.md).
 
 - **Release progress.** Every step, rule, constraint, screen, data item and exchange of the release is free, in work, reported done, confirmed or different. Work is confirmed only by a connection that never reported a task about it, and only for the release and the version that were reported done last. A difference stays until the one who found it takes it back or a newer version is found to match.
 - **Connect any executor.** A connection with **Do the work** reads releases, reports tasks, asks about the specification and says what the product does. It cannot see drafts, or what was compared with them, or change anything. [How to connect the work](docs/work.md).
@@ -15,6 +15,8 @@ Software versions identify the code that runs a BAAG installation. Each project 
 - **Unsaved text stays.** New data never replaces text that you have typed and not saved, also when you come back to the window.
 - **All remaining semantic checks in one run.** One confirmation covers all calls. BAAG shows their number and contents first, counts them while they run and can stop. Answers are saved after each call, so nothing is paid for twice.
 - **Semantic checks say what they compared.** The model gets the whole table of a rule and may answer that there is nothing to compare. Contradictions and missing outcomes come first, everything else takes one line that opens, and no percentages are shown. The questions changed, so open drafts and candidates have to be checked again. In a strict project a candidate waits for that. Released versions keep their answers.
+- **See which work is in production.** The version address can name the full `commit` that runs, and an executor reports once what a build contains. **Release progress** and `backlog` then mark the items whose work runs, also after a rollback. Without one of the two it says that this is unknown. BAAG still deploys nothing. [How it works](docs/running-version.md#see-which-work-runs).
+- **A confirmed release can stop being confirmed after this upgrade.** If two testers disagreed about one version, the later match used to win. Now the difference holds, whoever reported first, so such an item is **Works differently** again. To end it, let the tester who found the difference check again, or report a new version done and have it checked. `product` and the studio now show the same as `backlog` in such a case, and `backlog` for one item always names the difference that holds.
 - **Questions from work** open a branch for the owner. The answer comes back as an event.
 
 **Removed.** Runners, agents, automatic work, plans, builds, their checks, the copy opened in the studio with its bookings, `BAAG_PLANNING` and the MCP tool `delivery`. A release may have any number of exact checks.

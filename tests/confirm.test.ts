@@ -11,8 +11,18 @@ import {
   distrust,
   report,
 } from '../src/progress.ts'
+import { productStates } from '../src/product.ts'
 import { studio } from '../src/studio.ts'
-import { action, apply, initialize, publish, ref, type Agent, type Project } from '../src/workflow.ts'
+import {
+  action,
+  apply,
+  initialize,
+  publish,
+  ref,
+  releaseGraph,
+  type Agent,
+  type Project,
+} from '../src/workflow.ts'
 
 // Rule BK1 against its own table and a plain list of everything that ever happened.
 const owner: Agent = { user: 'u', name: 'Owner', role: 'owner', channel: 'web' }
@@ -320,6 +330,7 @@ function play(
         connectionLimits.bytes = bytes
       }
       const list = backlog(p, Date.now()).obligations
+      const graph = releaseGraph(p)
       for (const id of items) {
         const at = `seed ${seed}, step ${i}, ${id}`
         const state = list.find((o) => o.id === id)?.state
@@ -329,6 +340,10 @@ function play(
         }
         const wanted = expected(h, id, (by, n) => restored < 0 || n > (allowed.get(by) ?? Infinity))
         check(state, called[wanted], at)
+        // Whoever asks about the product gets the same answer.
+        const shown = productStates(p, graph).get(id)?.state
+        assert.equal(shown === 'differs', state === 'differs', at + ' ' + shown)
+        if (state === 'confirmed') assert.equal(shown, 'matches', at)
       }
     }
   }

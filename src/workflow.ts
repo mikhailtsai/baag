@@ -4,6 +4,7 @@ import type { ModelSettings } from './integrations.ts'
 import { semanticReview } from './carry.ts'
 import { inspectionPlan, rubricOf, type Reviewable } from './inspection.ts'
 import { comment, observation, type Observation } from './observation.ts'
+import type { Contents } from './contents.ts'
 import { announce, changedIn, type News, type Task } from './progress.ts'
 import { observedItems, sameMeaning } from './product.ts'
 import { readingPlan } from './reading.ts'
@@ -114,6 +115,8 @@ export type Project = {
   discussions?: Discussion[]
   observations?: Observation[]
   tasks?: Task[]
+  // Which commits the builds contain, as the executors reported it.
+  contents?: Contents[]
   news?: News[]
   // Connections reported as compromised, with the time. What they stated until
   // then stays readable and no longer confirms anything.

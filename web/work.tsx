@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { ArrowRight, CheckCircle2, CircleDashed, Clock3, TriangleAlert } from 'lucide-react'
+import type { Production } from '../src/contents.ts'
 import type { EarlierResult } from '../src/earlier.ts'
 import type { Backlog, Obligation, Progress, TaskView } from '../src/progress.ts'
 import type { workConnections } from '../src/store.ts'
@@ -14,6 +15,7 @@ import './work.css'
 type State = Backlog & {
   now: number
   running: ReturnType<typeof runningVersion>
+  production: Production
   connections: ReturnType<typeof workConnections>
   earlier: number[]
   suspended: ReturnType<typeof workConnections>
@@ -153,11 +155,13 @@ function Compromised({ close }: { close: () => void }) {
 }
 function Part({
   item,
+  live,
   tasks,
   read,
   revoke,
 }: {
   item: Obligation
+  live: boolean
   tasks: TaskView[]
   read: (id: string) => void
   revoke?: (connection: string) => void
@@ -167,6 +171,7 @@ function Part({
       <summary>
         <Tag kind={item.kind} iconOnly />
         <span>{item.title}</span>
+        {live && <span className="pill ready">{msg('In the running version')}</span>}
         <small>{item.tasks.map((t) => t.number).join(', ')}</small>
       </summary>
       <div className="stack">
@@ -240,7 +245,8 @@ export default function Work({
     ) : (
       <p>{msg('Please wait…')}</p>
     )
-  const { totals, obligations, tasks, release } = state
+  const { totals, obligations, tasks, release, production } = state
+  const live = new Set(production.state === 'known' ? production.live : [])
   const open = state.questions.filter((q) => !q.answer)
   const attention = tasks.filter(
     (t) =>
@@ -396,6 +402,7 @@ export default function Work({
                       <Part
                         key={o.id}
                         item={o}
+                        live={live.has(o.id)}
                         tasks={tasks.filter((t) => o.tasks.some((x) => x.number === t.number))}
                         read={read}
                         revoke={owner ? (compromised) => void change({ compromised }) : undefined}
@@ -418,7 +425,7 @@ export default function Work({
                 </button>
               </section>
             ))}
-          <Running running={state.running} owner={owner} ask={ask} />
+          <Running running={state.running} production={production} owner={owner} ask={ask} />
         </>
       )}
       {!!state.earlier.length && (

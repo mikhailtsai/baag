@@ -44,7 +44,16 @@ import {
   connectionId,
   workConnections,
 } from './store.ts'
-import { allow, distrust, dropTasks, newsAfter, preparedBacklog, reported, waits } from './progress.ts'
+import {
+  allow,
+  distrust,
+  dropTasks,
+  newsAfter,
+  preparedBacklog,
+  reliableContents,
+  reported,
+  waits,
+} from './progress.ts'
 import { configured } from './models.ts'
 import {
   evaluation,
@@ -56,6 +65,7 @@ import {
   policy,
 } from './integrations.ts'
 import { manage, ownerCommand } from './manage.ts'
+import { production } from './contents.ts'
 import { runningVersion } from './version.ts'
 import { mcp, specFile } from './mcp.ts'
 import { receive, turns, type Place } from './turns.ts'
@@ -428,10 +438,13 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     const { pid, a } = access(req)
     const p = store.view(pid)
     const now = Date.now()
+    const list = preparedBacklog(p, now)
+    const running = runningVersion(store, p, a.role === 'owner', now)
     res.json({
       now,
-      ...preparedBacklog(p, now),
-      running: runningVersion(store, p, a.role === 'owner', now),
+      ...list,
+      running,
+      production: production(reliableContents(p), running, list),
       connections: workConnections(store, pid, now),
       // After a restore, the connections that the owner has not allowed again.
       suspended: ['work', 'write'].flatMap((scope) =>

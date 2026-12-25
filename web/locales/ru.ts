@@ -1412,8 +1412,17 @@ export default {
     'В релизе есть возможности на будущее. В подтверждении видно, кто узнает о релизе.',
   'The running version will be unknown. The progress of the release stays unchanged.':
     'Запущенная версия станет неизвестной. Ход релиза не изменится.',
-  'Your project publishes its releases in its own way and can report here which version runs. The answer is a small JSON object with a version, a release number or both.':
-    'Проект публикует релизы по-своему и может сообщать здесь, какая версия работает. Ответ — небольшой объект JSON с версией, номером релиза или и тем и другим.',
+  'Your project publishes its releases in its own way and can report here which version runs. The answer is a small JSON object with a version, a release number, the full commit or all of them.':
+    'Проект публикует релизы по-своему и может сообщать здесь, какая версия работает. Ответ — небольшой объект JSON с версией, номером релиза, полным хешем коммита или всем сразу.',
+  'In the running version': 'В работающей версии',
+  'Done, not known to be in it': 'Готово, но неизвестно, вошло ли в неё',
+  'What this commit contains was reported by': 'Состав этого коммита сообщает',
+  'It is unknown which work is running, because the running version is unknown.':
+    'Неизвестно, какая работа уже действует: работающая версия неизвестна.',
+  'It is unknown which work is running, because the version address does not name the full commit.':
+    'Неизвестно, какая работа уже действует: адрес версии не называет полный хеш коммита.',
+  'It is unknown which work is running, because no executor said what this commit contains.':
+    'Неизвестно, какая работа уже действует: исполнитель не сообщил, что входит в этот коммит.',
   'Works differently': 'Работает иначе',
   'Not planned by anyone': 'Никем не запланировано',
   'To be removed from the product': 'Нужно убрать из продукта',

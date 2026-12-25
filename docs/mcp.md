@@ -40,9 +40,9 @@ bearer_token_env_var = "BAAG_MCP_TOKEN"
 | `preview` | A prototype of selected branch revisions before a candidate is built. To try one part of a large product, pass `scope` with an area or a process from `scopes` |
 | `try_change` | What a `save` or `patch` would do, without saving. Needs the right to prepare |
 | `prepare` | Changes a branch, asks a question, builds or rechecks a candidate. Needs the right to prepare |
-| `backlog` | What is still to be done in the current release, tasks that need a look and questions from work. `state` and `item` narrow it |
+| `backlog` | What is still to be done in the current release, tasks that need a look, questions from work and which finished work is in the running version. `state` and `item` narrow it |
 | `events` | What happened after an event number |
-| `report` | Reports tasks, asks a question or says what the product does. Only with a [connection for work](work.md#report) |
+| `report` | Reports tasks, asks a question, says what the product does or what a build contains. Only with a [connection for work](work.md#report) |
 | `requirements` | What blocks a release and what is advised for each kind of item, and which links it can have. Read it before the first save |
 | `product` | Where the product works differently, what was never compared, and what to compare again after its code changed. Reads the current release, or the branch you name |
 | `compare_local` | Compares two items with a local model, if the owner allowed it |
