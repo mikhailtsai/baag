@@ -127,6 +127,8 @@ export function specFile(req: Request, res: Response, store: Store, limit: (key:
     graph: version.graph,
   })
 }
+const tooLarge =
+  'The answer would be too large. Ask for less at once, such as fewer items or a smaller limit.'
 export async function mcp(req: Request, res: Response, body: unknown, store: Store, origin: string) {
   const token = req.get('Authorization') ?? ''
   const access = () => store.client(token)
@@ -141,15 +143,21 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
   const link = (pid: string, field: 'branch' | 'candidate', id: string) =>
     origin + '/?project=' + pid + '&' + field + '=' + id
   const srv = new McpServer({ name: 'baag-local', version: manifest.version })
-  function reply(value: unknown) {
+  // `saved` says what was written, for the case that the whole answer is too large. An
+  // error would tell the agent to write it again.
+  function reply(value: unknown, saved?: object) {
     access()
     store.used(token)
-    const text = JSON.stringify(value)
-    ensure(
-      Buffer.byteLength(text) <= maxAnswerBytes,
-      'The answer would be too large. Ask for less at once, such as fewer items or a smaller limit.',
-      413,
-    )
+    let text = JSON.stringify(value)
+    // It is sent as text inside of JSON, which makes it larger once more.
+    if (Buffer.byteLength(JSON.stringify(text)) > maxAnswerBytes) {
+      ensure(saved, tooLarge, 413)
+      text = JSON.stringify({
+        saved: true,
+        ...saved,
+        guidance: 'It is saved. The full answer about it is too large to send. Do not send it again.',
+      })
+    }
     return { content: [{ type: 'text' as const, text }] }
   }
   const works = !!registered.a.works
@@ -252,7 +260,7 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
       },
       ({ intent, report }) => {
         const { project, a } = access()
-        return reply(store.report(project, a, intent, report))
+        return reply(store.report(project, a, intent, report), {})
       },
     )
   authoring(
@@ -842,7 +850,7 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
         const { project, a } = access()
         const result = store.act(project, a, intent, change)
         const p = store.view(project)
-        if (change.op === 'observe') return reply({ ...change.at, product: result.product })
+        if (change.op === 'observe') return reply({ ...change.at, product: result.product }, change.at)
         // Found again, so a repeated request gets the answer about its own
         // revision, also if an earlier version of BAAG made it. A save that
         // changes nothing makes no revision, and the next one is not its own.
@@ -864,10 +872,11 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
           return change.branch.rev + (same ? 0 : 1)
         }
         const made = branch && { id: branch.id, rev: revision() }
-        return reply({
+        const url = link(project, candidate ? 'candidate' : 'branch', result.id)
+        const answer = {
           id: result.id,
           ...(items ? { items } : {}),
-          url: link(project, candidate ? 'candidate' : 'branch', result.id),
+          url,
           ...(current
             ? {
                 // As it was then.
@@ -883,7 +892,8 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
           // The author learns that somebody is reading an earlier revision.
           ...(edit && made && made.rev > edit.branch.rev && unread(p, edit.branch)),
           ...(before && after ? { remarks: feedback(before, after) } : {}),
-        })
+        }
+        return reply(answer, { id: result.id, url, ...(made && { head: made }) })
       },
     )
   }
@@ -901,7 +911,14 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
     }),
     { parsedBody: body },
   )
-  const whole = Buffer.from(await answer.arrayBuffer())
+  let whole = Buffer.from(await answer.arrayBuffer())
+  // Only a message about thousands of mistakes in a request gets here so large. Nothing
+  // of such a request was done.
+  if (whole.length > maxAnswerBytes + 1024) {
+    const { id = null } = body as { id?: unknown }
+    const content = [{ type: 'text', text: 'The request has too many mistakes to name them all.' }]
+    whole = Buffer.from(JSON.stringify({ jsonrpc: '2.0', id, result: { isError: true, content } }))
+  }
   // From here on only the answer itself stays in memory until it was read.
   res.off('close', stop)
   stop()

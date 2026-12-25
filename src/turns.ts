@@ -78,6 +78,8 @@ export function turns(pause: (ms: number) => Promise<unknown> = rest) {
     // Before anything else of the request is read. The place is free again when it was
     // answered or whoever sent it has left. What comes with it is counted as it comes.
     enter({ person, connection }: Sender, res: Response, file = false) {
+      // Nobody would give the place back.
+      ensure(!res.destroyed && !res.req.socket.destroyed, 'The connection is closed')
       const levels = [
         ['connection ' + connection, places.connection],
         ['person ' + person, places.person],
