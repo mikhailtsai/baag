@@ -3,7 +3,7 @@ import { ensure } from './graph.ts'
 import { post } from './models.ts'
 import { credentials, type Route } from './providers.ts'
 import type { Store } from './store.ts'
-import { type Verdict, type Answer, type batch } from './inspection.ts'
+import { sure, type Verdict, type Answer, type batch } from './inspection.ts'
 
 const prob = z.number().min(0).max(1)
 const reply = z.object({
@@ -36,7 +36,7 @@ export function decode(raw: unknown, packet: Batch) {
     // JEV derives its confidence from the same probability, so it adds nothing.
     const score = scores[0][1]
     valid(Object.hasOwn(q.criteria, a.choice) && a.probabilities[a.choice] === score)
-    const confident = score >= 0.8 && score - scores[1][1] >= 0.25
+    const confident = score >= sure.score && score - scores[1][1] >= sure.lead
     const verdict: Verdict = confident ? (a.choice as Verdict) : 'uncertain'
     const answer: Answer = { index: Number(key.slice(1)), verdict, score }
     // A confident abstention describes a gap in the evidence, not a weak vote.

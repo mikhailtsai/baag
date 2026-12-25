@@ -3,8 +3,9 @@ import { id, ensure, Problem } from './graph.ts'
 import { hash, type Store } from './store.ts'
 import { routing } from './providers.ts'
 import { policy, reserveCall } from './integrations.ts'
-import { find, fresh, head, personal, logEvent, semanticPlan, type Agent } from './workflow.ts'
-import { inspectionStatus, inspectionRubric, batch, type Reviewable } from './inspection.ts'
+import { find, fresh, head, personal, logEvent, type Agent } from './workflow.ts'
+import { semanticReview } from './carry.ts'
+import { inspectionRubric, questionMark, batch, type Reviewable } from './inspection.ts'
 import { decide } from './decision.ts'
 
 export const requestSchema = z
@@ -50,12 +51,12 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
       'Run checks again',
       409,
     )
-    const plan = semanticPlan(p, target, true)
-    const { next, followUp } = inspectionStatus(plan, target, task)
+    const { plan, status } = semanticReview(p, target, true, task)
+    const { next, followUp } = status
     ensure(next.length > 0, 'There are no pending questions.')
     const packet = batch(plan, next, task.provider, followUp)
     ensure(hash(JSON.stringify(packet)) === body.disclosure, 'Run checks again', 409)
-    return { p, task, c, target: target as Reviewable, packet, followUp }
+    return { p, task, c, target: target as Reviewable, plan, packet, followUp }
   }
   const { p, task, packet, followUp } = pinned()
   const key = pid + ':' + body.type + ':' + body.id
@@ -78,7 +79,7 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
       const user = access()
       personal(user)
       ensure(user.user === a.user, 'Session changed', 403)
-      const { p, target, c } = pinned()
+      const { p, target, c, plan } = pinned()
       target.rounds ??= []
       target.rounds.push({
         provider: task.provider,
@@ -88,7 +89,10 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
         wording: followUp ? 'clarify-1' : 'focused-1',
         author: a.name,
         time: Date.now(),
-        answers: result.answers,
+        answers: result.answers.map((a) => ({
+          ...a,
+          asked: questionMark(plan, a.index, task.provider),
+        })),
       })
       // A release challenge issued before these results is no longer valid.
       if (c) {

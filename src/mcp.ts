@@ -7,7 +7,7 @@ import { z } from 'zod'
 import { Store, hash } from './store.ts'
 import { routing } from './providers.ts'
 import { evaluateModel, routes, policy } from './integrations.ts'
-import { inspectionStatus } from './inspection.ts'
+import { semanticReview } from './carry.ts'
 import { summary, reviewBase, returnComparison } from './review.ts'
 import {
   preparation,
@@ -19,7 +19,6 @@ import {
   find,
   stateOf,
   blocked,
-  semanticPlan,
   fresh,
   laterWork,
   blockers,
@@ -605,8 +604,12 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
       const report = summary(initial.graph, graph)
       const comparison = c && returnComparison(p, c)
       const subject = c ?? revisions[0].v
-      const plan = semanticPlan(p, subject, c ? fresh(c) : revisions[0].active)
-      const review = inspectionStatus(plan, subject, routing(store).tasks.decision)
+      const { plan, status: review } = semanticReview(
+        p,
+        subject,
+        c ? fresh(c) : revisions[0].active,
+        routing(store).tasks.decision,
+      )
       const rank = new Map(plan.order.map((index, i) => [index, i]))
       const checks = review.results.toSorted(
         (a, b) => priority(a.verdict) - priority(b.verdict) || rank.get(a.index)! - rank.get(b.index)!,
@@ -683,6 +686,7 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
           warnings: review.warnings,
           uncertain: review.uncertain,
           nothingToCompare: review.unrelated,
+          answeredBefore: review.carried,
           ...(review.outdated && { outdatedRounds: review.outdated }),
           needsContext: review.needsContext,
           canClarify: review.canClarify,
@@ -692,7 +696,7 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
           screenEvidence: slice(plan.screens),
           checks: slice(checks),
           guidance:
-            'checks start with findings, then with the open questions that matter most. Unless strict is true they are advice, and nobody has to finish them. Use item and other with read_spec. For insufficient_evidence ask the owner for missing context. For low_score the owner can try a different wording if canClarify is positive. Review conflicts, failure and repeat cases with the owner. Prototype means try a mock, skip means no mock suggested. Unrelated means that the two texts have nothing to compare. A check with oversized is too long to send, so read both texts. A check with noTables was asked without the tables of its rules, because they are too long, so look for the outcome there too. If outdatedRounds is there, the questions have changed since and their answers no longer count. Unchecked or uncertain is not approval. No external call is made by review.',
+            'checks start with findings, then with the open questions that matter most. Unless strict is true they are advice, and nobody has to finish them. Use item and other with read_spec. For insufficient_evidence ask the owner for missing context. For low_score the owner can try a different wording if canClarify is positive. Review conflicts, failure and repeat cases with the owner. Prototype means try a mock, skip means no mock suggested. Unrelated means that the two texts have nothing to compare. A check with oversized is too long to send, so read both texts. A check with noTables was asked without the tables of its rules, because they are too long, so look for the outcome there too. answeredBefore counts answers that an earlier check gave to exactly the same question. Such a check names it in earlier. If outdatedRounds is there, the questions have changed since and their answers no longer count. Unchecked or uncertain is not approval. No external call is made by review.',
           ownerUrl: link(p.id, c ? 'candidate' : 'branch', c?.id ?? branch!) + '#view=checks',
         },
         comparisons: c?.advice,
