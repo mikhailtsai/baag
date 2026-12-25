@@ -3,7 +3,7 @@ import { ArrowRight, CheckCircle2, Circle, ChevronDown } from 'lucide-react'
 import { areaOutline, type RuleView } from '../src/outline.ts'
 import { readingPlan, type ReadArea } from '../src/reading.ts'
 import type { Graph, Item } from '../src/graph.ts'
-import type { Candidate, Project } from '../src/workflow.ts'
+import { releaseGraph, type Candidate, type Project } from '../src/workflow.ts'
 import { when, words } from './api.ts'
 import { msg } from './i18n.ts'
 import { Changes } from './review.tsx'
@@ -136,6 +136,7 @@ export function Reading({
 }) {
   const areas = useReading(p, c)
   const [active, show] = useState<string>()
+  const before = useMemo(() => releaseGraph(p, c.base), [p, c.base])
   if (areas.length < 2) return null
   const done = areas.filter((a) => a.read).length
   return (
@@ -173,7 +174,7 @@ export function Reading({
             {opened && (
               <div className="stack">
                 {c.base ? (
-                  <Changes before={[]} after={[]} focused={a.changes} />
+                  <Changes before={before} after={c.graph} focused={a.changes} />
                 ) : (
                   <AreaText area={a} graph={c.graph} open={open} />
                 )}

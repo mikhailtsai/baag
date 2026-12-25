@@ -216,6 +216,10 @@ const messages: [en: string, ru: string][] = [
 ]
 const openings: [en: string, ru: string][] = [
   ['Question for owner · ', 'Вопрос владельцу: '],
+  [
+    'No draft has this item as it is here, so its question has no answer yet. Make all its edits in one draft and answer there · ',
+    'Ни в одной ветке элемент не выглядит так, как здесь, поэтому ответа на вопрос ещё нет. Внесите все его правки в одну ветку и ответьте там: ',
+  ],
   ['Link to missing item ', 'Связь ведёт к удалённому элементу '],
   ['Missing numeric example for «', 'Нет числового примера для «'],
   ['Containment cycle through «', 'Цикл вложенности через «'],

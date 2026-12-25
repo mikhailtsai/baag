@@ -11,7 +11,7 @@ const question = z
   .object({
     item: id,
     body: z.string().trim().min(1).max(1600),
-    answer: z.string().max(4000).optional(),
+    answer: z.string().trim().min(1).max(4000).optional(),
     shared,
   })
   .strict()

@@ -570,6 +570,17 @@ test('a review over MCP names the branch whose answer counts, and every other an
   for (const b of [old, now])
     send({ op: 'answer', branch: ref(b), question: head(b).questions[0].id, answer: b.name })
   build(ref(old), ref(now))
+  const second = p.candidates.at(-1)!.id
+  publish(p, p.candidates.at(-1)!, by, uid(), Date.now())
+  // One question comes before the build and one after it, both answers later.
+  send({ op: 'branch', base: 2, name: 'Last' })
+  const last = p.branches.at(-1)!
+  send({ op: 'patch', branch: ref(last), item: 'goal', fields: { title: 'Last' }, note: 'Goal' })
+  send({ op: 'question', branch: ref(last), item: 'x', body: 'Early?' })
+  build(ref(last))
+  send({ op: 'question', branch: ref(last), item: 'x', body: 'Late?' })
+  for (const q of head(last).questions.filter((q) => !q.answer))
+    send({ op: 'answer', branch: ref(last), question: q.id, answer: 'To ' + q.body })
   f.store.save(p)
   const { token } = await owner(url + 'connect', { op: 'key', scope: 'write', label: 'Agent' })
   const c = new Client({ name: 'MCP-test', version: '1' })
@@ -579,9 +590,23 @@ test('a review over MCP names the branch whose answer counts, and every other an
       requestInit: { headers: { authorization: 'Bearer ' + token } },
     }),
   )
-  const result = await c.callTool({ name: 'review', arguments: { candidate: p.candidates.at(-1)!.id } })
-  const { questions } = JSON.parse((result.content as { text: string }[])[0].text)
-  const [q] = questions.items ?? questions
+  const review = async (candidate: string) => {
+    const result = await c.callTool({ name: 'review', arguments: { candidate } })
+    const { questions } = JSON.parse((result.content as { text: string }[])[0].text)
+    return questions.items ?? questions
+  }
+  const late = async () =>
+    (await review(p.candidates.at(-1)!.id)).map((q: Record<string, string>) => [
+      q.body,
+      q.answer,
+      q.branch,
+    ])
+  const expected = ['Early?', 'Late?'].map((body) => [body, 'To ' + body, last.id])
+  assert.deepEqual(await late(), expected)
+  publish(p, p.candidates.at(-1)!, by, uid(), Date.now())
+  f.store.save(p)
+  assert.deepEqual(await late(), expected)
+  const [q] = await review(second)
   assert.equal(q.answer, 'New')
   assert.equal(q.branch, now.id)
   assert.deepEqual(

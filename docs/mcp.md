@@ -162,7 +162,7 @@ An open question about an item of the candidate does make it out of date, unless
 
 If another branch of the same release changed the same field, your edit stays in the draft with a question to the owner about it.
 
-An open question about a planned item does not hold a release. `review` marks it with `planned`. It is in every branch made from the release and blocks again once the item is no longer planned. A question about a removed item waits in the same way, marked with `removed`, and comes back with the item. `answers` lists the different answers of several branches to one question.
+An open question about a planned item does not hold a release. `review` marks it with `planned`. It is in every branch made from the release and blocks again once the item is no longer planned. A question about a removed item waits in the same way, marked with `removed`, and comes back with the item. An answer closes a question only for the item exactly as it is in the candidate. If branches change the item together, make all its edits in one of them and let the owner answer there, or release the branches one after another. `answers` lists the answers that were given.
 
 ## Compare with the product
 

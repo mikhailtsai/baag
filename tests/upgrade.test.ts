@@ -293,6 +293,10 @@ test('a release that a newer check would refuse stays whole, and new work follow
   assert.throws(() => readRelease(shared), /integrity/)
   goalText.text = goalText.text.replace(' [Gone](#item=gone)', '')
   readRelease(shared)
+  // A link inside code holds no release, so its file can be read too.
+  goalText.text += ' `[Gone](#item=gone)`'
+  assert.equal(validate(shared.graph).length, 1)
+  readRelease(shared)
   // Checks of texts and notes that came later do not refuse it.
   goalText.text += ' XXX'
   goalText.notes = [{ title: 'Note', text: '[Gone](#item=gone)', source: '' }]

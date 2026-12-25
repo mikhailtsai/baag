@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { consistent, graphSchema, title, ensure } from './graph.ts'
+import { mentioned } from './gaps.ts'
 import { releaseGraph, type Project } from './workflow.ts'
 import { languageSchema } from './languages.ts'
 
@@ -23,7 +24,10 @@ export function readRelease(data: unknown): Artifact {
   const ids = new Set(release.graph.map((n) => n.id))
   // As every version checked it. Later checks look at more links than this.
   const lost = release.graph.some((n) =>
-    [...n.text.matchAll(/\]\(#item=([^)\s]+)\)/g)].some(([, to]) => !ids.has(to)),
+    [...n.text.matchAll(/\]\(#item=([^)\s]+)\)/g)].some(
+      // Inside code it is no link, so a release can have it.
+      ([, to]) => !ids.has(to) && mentioned(n.text).includes(to),
+    ),
   )
   ensure(!lost && !consistent(release.graph).length, 'File integrity check failed')
   return release

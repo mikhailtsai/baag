@@ -430,6 +430,11 @@ test('a key for work reads releases, reports and cannot touch a draft', async (t
   apply(p, { op: 'build', name: 'V', base: 0, branches: [ref(b)] }, owner)
   publish(p, p.candidates[0], owner, uid(), Date.now())
   apply(p, { op: 'branch', name: 'Draft', base: 1 }, owner)
+  // The owner's own questions, which the release left open or closed.
+  p.releases[0].questions = [
+    { id: uid(), item: 'refund', author: 'Owner', body: 'hidden-question' },
+    { id: uid(), item: 'refund', author: 'Owner', body: 'hidden-closed', answer: 'hidden-answer' },
+  ]
   f.store.save(p)
   const connect = async (scope: string, label: string) => {
     const { token } = await web('projects/' + id + '/connect', { op: 'key', scope, label })
@@ -464,7 +469,8 @@ test('a key for work reads releases, reports and cannot touch a draft', async (t
     ['read_spec', { candidate: p.candidates[0].id }],
   ] as const)
     assert.match((await work.raw(name, args)).text, /releases only/)
-  // What was compared with a draft leaves no trace in any answer.
+  // What was compared with a draft, and what the owner was asked, leave no trace in
+  // any answer.
   await author.call('prepare', {
     intent: 'draft',
     change: {
@@ -489,7 +495,9 @@ test('a key for work reads releases, reports and cannot touch a draft', async (t
     assert.ok(!(await work.raw(name, args)).text.includes('hidden'), name)
   const file = (query: string) =>
     fetch(f.origin + '/mcp?' + query, { headers: { Authorization: 'Bearer ' + work.token } })
-  assert.equal((await (await file('release=1')).json()).graph.length, studio().length)
+  const whole = await (await file('release=1')).text()
+  assert.equal(JSON.parse(whole).graph.length, studio().length)
+  assert.ok(!whole.includes('hidden'))
   assert.equal((await file('branch=' + draft + '&revision=1')).status, 403)
   const all = await work.call('backlog', { limit: 1 })
   assert.equal(all.totals.confirmed, 0)
@@ -525,6 +533,7 @@ test('a key for work reads releases, reports and cannot touch a draft', async (t
   const events = (after: number, token = work.token) =>
     fetch(f.origin + '/api/events?after=' + after, { headers: { Authorization: 'Bearer ' + token } })
   const seen = await (await events(0)).json()
+  assert.ok(!JSON.stringify(seen).includes('hidden'))
   assert.deepEqual(
     [seen.release, seen.events.map((e: { kind: string }) => e.kind)],
     [1, ['release', 'done']],
