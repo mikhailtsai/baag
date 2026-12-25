@@ -437,10 +437,18 @@ export function Inspection({
                 'Another version of BAAG also checked this. It asked other questions, so its answers do not count here.',
               )}{' '}
           {s.lost > 0 &&
-            msg('Contradictions found in them. Compare these descriptions yourself:') + ' ' + s.lost}
+            msg('Contradictions found in them. Compare these descriptions yourself:') +
+              ' ' +
+              s.lost +
+              '.'}{' '}
+          {s.lost > 0 &&
+            strict &&
+            active &&
+            !c?.signoff &&
+            msg('They hold the candidate until they are asked again or you record a manual review.')}
         </p>
       )}
-      {strict && active && !c?.signoff && (external ? s.undecided : s.unresolved) + s.lost > 0 && (
+      {strict && active && !c?.signoff && (external ? s.undecided : s.unresolved) > 0 && (
         <small>
           {msg('Strict review: what the model could not decide or read waits for the owner.')}
         </small>

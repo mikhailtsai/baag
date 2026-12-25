@@ -885,30 +885,63 @@ test('an example that BAAG no longer calculates is compared in words', () => {
   assert.deepEqual(kinds(calculated), [])
 })
 
-test('a contradiction that an earlier BAAG found after a rollback is named after the next upgrade', () => {
+test('a contradiction from earlier questions stays until that very question is asked again', () => {
   const plan = inspectionPlan([], studio())
-  const round = (rubric: string, verdict: Verdict) => ({
+  const old = inspectionPlan([], studio(), { rubric: 'review-2' })
+  const name = (c: Probe) => [c.kind, c.item, c.other].join()
+  // The same question can have another place in the list of another version.
+  const at = plan.checks.findIndex((c) => c.kind === 'table')
+  const was = old.checks.findIndex((c) => name(c) === name(plan.checks[at]))
+  const round = (rubric: string, verdict: Verdict, index: number) => ({
     ...{ rubric, model: 'm', provider: 'jev', author: 'A', time: 1 },
-    answers: plan.checks.map((_, index) => ({
-      index,
-      score: 1,
-      verdict: index ? 'consistent' : verdict,
+    answers: (rubric === 'review-2' ? old : plan).checks.map((c, i) => ({
+      ...{ index: i, score: 1 },
+      verdict: i === index ? verdict : c.kind === 'visual' ? ('skip' as const) : ('consistent' as const),
     })),
   })
-  const ours = round(inspectionRubric, 'consistent')
-  const other = round('review-2', 'conflict')
-  const { conflicts, outdated, lost } = inspectionStatus(plan, { rounds: [ours, other] })
-  assert.deepEqual([conflicts, outdated, lost], [0, 1, 1])
-  assert.equal(inspectionStatus(plan, { rounds: [ours, other] }).needsReview, true)
+  const status = (...rounds: ReturnType<typeof round>[]) => {
+    const { conflicts, remaining, next, lost, outdated, needsReview, clear } = inspectionStatus(plan, {
+      rounds,
+    })
+    return { conflicts, remaining, next, lost, outdated, needsReview, clear }
+  }
+  const ours = round(inspectionRubric, 'consistent', at)
+  const other = round('review-2', 'conflict', was)
+  // BAAG was an earlier version for a while. Its finding opens the question again.
+  const held = status(ours, other)
+  assert.deepEqual([held.remaining, held.next, held.lost, held.outdated], [1, [at], 1, 1])
+  assert.deepEqual([held.needsReview, held.clear], [true, false])
+  // A round about other questions changes nothing.
+  const elsewhere = { ...ours, answers: ours.answers.filter((a) => a.index !== at) }
+  assert.deepEqual([status(other, elsewhere).lost, status(other, elsewhere).needsReview], [1, true])
+  const again = { ...ours, answers: ours.answers.filter((a) => a.index === at) }
+  const settled = status(other, elsewhere, again)
+  assert.deepEqual(
+    [settled.lost, settled.outdated, settled.needsReview, settled.clear],
+    [0, 0, false, true],
+  )
+  // The same finding in two earlier rounds is one.
+  assert.equal(status(other, other, elsewhere).lost, 1)
+  // A contradiction in an example of a table belongs to the question about the table.
+  const first = inspectionPlan([], studio(), { rubric: 'review-1' })
+  const sample = first.checks.findIndex((c) => c.kind === 'sample' && c.item === plan.checks[at].item)
+  assert.ok(sample >= 0)
+  const oldest = {
+    ...{ ...other, rubric: 'review-1' },
+    answers: [{ index: sample, score: 1, verdict: 'conflict' as const }],
+  }
+  assert.deepEqual([status(oldest, elsewhere).lost, status(oldest, ours).lost], [1, 0])
+  // A version that this one does not know can only be read by a person.
+  assert.equal(status({ ...oldest, rubric: 'later' }, ours).needsReview, true)
   // Also if no question is left at all, for example after a change of row IDs.
-  const nothing = inspectionPlan(studio(), studio())
-  const left = inspectionStatus(nothing, { rounds: [other] })
+  const after = studio()
+  for (const i of after) for (const row of i.table?.rows ?? []) row.id += '-new'
+  const nothing = inspectionPlan(studio(), after)
+  const found = { ...other, answers: [{ index: 0, score: 1, verdict: 'conflict' as const }] }
+  const left = inspectionStatus(nothing, { rounds: [found] })
   assert.deepEqual([left.total, left.outdated, left.lost, left.needsReview], [0, 1, 1, true])
-  const clean = inspectionStatus(nothing, { rounds: [round('review-2', 'consistent')] })
+  const clean = inspectionStatus(nothing, { rounds: [round('review-2', 'consistent', 0)] })
   assert.deepEqual([clean.outdated, clean.lost, clean.needsReview], [0, 0, false])
-  // Asked again after the upgrade, the current answer counts.
-  const again = inspectionStatus(plan, { rounds: [other, ours] })
-  assert.deepEqual([again.outdated, again.lost], [0, 0])
 })
 
 test('a prototype is no question if a screen reads as it did', () => {
