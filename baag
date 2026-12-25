@@ -21,8 +21,19 @@ status() {
   docker compose exec -T studio node scripts/maintenance.ts doctor /app/.data/baag.sqlite
   docker compose exec -T studio node -e "console.log('Open '+process.env.BAAG_ORIGIN+'/?setup=mcp')"
 }
+# BAAG no longer executes work. The first start after an upgrade ends what was
+# still running, so say it before and let the operator decide.
+ending() {
+  [ "${BAAG_END_EXECUTION:-0}" != 1 ] || return 0
+  docker compose run --rm -T --no-deps studio node scripts/maintenance.ts ending /app/.data/baag.sqlite || {
+    echo 'Nothing was changed. Back up first, then run BAAG_END_EXECUTION=1 ./baag up' >&2
+    exit 1
+  }
+}
 case "$1" in
-  up) docker compose up -d --build --wait studio
+  up) docker compose build studio
+      ending
+      docker compose up -d --wait studio
       status ;;
   status) status ;;
   stop) docker compose stop studio ;;

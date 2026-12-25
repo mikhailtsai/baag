@@ -1,5 +1,4 @@
 import manifest from '../package.json' with { type: 'json' }
-import { automationStatus, queueRelease, revokeAutomation } from './delivery/automation.ts'
 import { studioHeader, studioOrigin } from './origin.ts'
 import { languageSchema } from './languages.ts'
 import { inspect } from './inspect-api.ts'
@@ -7,8 +6,7 @@ import { availableModels } from './catalog.ts'
 import { isAdmin, routing, updatePlatform } from './providers.ts'
 import { historyBundle, importHistory } from './transfer.ts'
 import { prototype, draftReport, selection } from './prototype.ts'
-import { recordCommand, recordAction, records } from './delivery/records.ts'
-import { live } from './delivery/installation.ts'
+import { earlierFile, earlierImage, earlierResult, earlierResults } from './earlier.ts'
 import { released } from './artifact.ts'
 import { pack } from './snapshots.ts'
 import express, { type Request, type Response, type NextFunction } from 'express'
@@ -42,8 +40,9 @@ import {
   verifyPassword,
   type User,
   connectionId,
+  workConnections,
 } from './store.ts'
-import { dropTasks, newsAfter } from './progress.ts'
+import { backlog, dropTasks, newsAfter } from './progress.ts'
 import { configured } from './models.ts'
 import {
   evaluation,
@@ -54,17 +53,8 @@ import {
   setPolicy,
   policy,
 } from './integrations.ts'
-import {
-  control,
-  fleet,
-  progress,
-  readRun,
-  reconcile,
-  status as deliveryStatus,
-} from './delivery/control.ts'
-import { ownerCommand } from './delivery/protocol.ts'
-import { artifact, frame, receive } from './delivery/worker-api.ts'
-import { proof } from './delivery/results.ts'
+import { manage, ownerCommand } from './manage.ts'
+import { runningVersion } from './version.ts'
 import { mcp } from './mcp.ts'
 import { maxProjectBytes } from './limits.ts'
 
@@ -149,7 +139,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
         (req.method === 'GET' &&
           (route === base || (life.state === 'archived' && route === base + '/history'))) ||
         (req.method === 'POST' &&
-          [base + '/delivery', base + '/delivery/confirm'].includes(route) &&
+          [base + '/manage', base + '/manage/confirm'].includes(route) &&
           ['restoreProject', 'closeProject'].includes(req.body?.cmd?.op))
       ensure(allowed && a.role === 'owner', 'Project closed', 409)
     }
@@ -364,17 +354,37 @@ export function createApp(store: Store, origin: string, localPassword = false) {
         : {},
     })
   })
-  app.post('/api/runner', (req, res) => {
-    if (req.body?.message?.op === 'join') limit('pair')
-    res.json(receive(store, origin, req.body))
+  // A sign-in proxy leaves exactly these paths open and can limit them. Another
+  // case or a trailing slash must not reach the same code around that limit.
+  const open = express.Router({ strict: true, caseSensitive: true })
+  app.use(open)
+  open.post('/mcp', (req, res) => mcp(req, res, store, origin))
+  // For a small program that wakes an agent only when something is new.
+  open.get('/api/events', (req, res) => {
+    const token = req.get('Authorization') ?? ''
+    const { project } = store.client(token)
+    store.used(token)
+    const after = z.coerce.number().int().min(0).default(0).parse(req.query.after)
+    res.json(newsAfter(store.read(project), after))
   })
-  app.get('/api/projects/:project/delivery/progress', (req, res) => {
-    const { pid } = access(req)
-    res.json(progress(store, store.read(pid), Date.now()) ?? null)
+  // A machine of an earlier version may still ask for work. It gets a plain answer.
+  open.post('/api/runner', () => {
+    throw new Problem(
+      'BAAG no longer gives out work. Connect an executor with a connection for work.',
+      410,
+    )
   })
-  app.get('/api/projects/:project/delivery', (req, res) => {
+  app.get('/api/projects/:project/progress', (req, res) => {
     const { pid, a } = access(req)
-    res.json(store.tx(() => deliveryStatus(store, store.read(pid), a.role === 'owner', Date.now())))
+    const p = store.read(pid)
+    const now = Date.now()
+    res.json({
+      now,
+      ...backlog(p, now),
+      running: runningVersion(store, p, a.role === 'owner', now),
+      connections: workConnections(store, pid, now),
+      earlier: earlierResults(store, pid),
+    })
   })
   type UserSession = ReturnType<typeof requireUser>
   async function confirmationOptions(u: UserSession) {
@@ -430,16 +440,16 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       store.run('DELETE FROM challenges WHERE id=?', code)
     }
   }
-  const deliveryAction = z.object({ intent: id, cmd: ownerCommand })
-  app.post('/api/projects/:project/delivery/confirm', async (req, res) => {
+  const ownerAction = z.object({ intent: id, cmd: ownerCommand })
+  app.post('/api/projects/:project/manage/confirm', async (req, res) => {
     const { pid, a, u } = access(req)
     personal(a)
-    limit('delivery:' + u.id)
-    const { intent, cmd } = deliveryAction.parse(req.body)
+    limit('manage:' + u.id)
+    const { intent, cmd } = ownerAction.parse(req.body)
     const options = await confirmationOptions(u)
     res.json({
       ...store.challenge(u.sid, {
-        op: 'delivery',
+        op: 'manage',
         pid,
         intent,
         digest: hash(JSON.stringify(cmd)),
@@ -448,13 +458,13 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       options,
     })
   })
-  app.post('/api/projects/:project/delivery', async (req, res) => {
+  app.post('/api/projects/:project/manage', async (req, res) => {
     const { pid, a, u } = access(req)
     personal(a)
     ensure(!req.get('authorization'), 'Personal session required', 403)
-    const { intent, cmd } = deliveryAction.parse(req.body)
+    const { intent, cmd } = ownerAction.parse(req.body)
     const digest = hash(JSON.stringify(cmd))
-    const request = { delivery: digest }
+    const request = { manage: digest }
     const prior = store.get<{ request: string; result: string }>(
       'SELECT request,result FROM receipts WHERE project=? AND user=? AND intent=?',
       pid,
@@ -462,32 +472,26 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       intent,
     )
     if (prior) {
-      ensure(JSON.parse(prior.request).delivery === digest, 'This request ID is already in use', 409)
+      ensure(JSON.parse(prior.request).manage === digest, 'This request ID is already in use', 409)
       return res.json(JSON.parse(prior.result))
     }
-    let commitProof: (() => void) | undefined
-    if (!['pause', 'cancel', 'revoke', 'drain'].includes(cmd.op)) {
-      limit('delivery-verify:' + u.id)
-      const code = id.parse(req.body.code)
-      const proof = store.proof(u.sid, code)
-      ensure(
-        proof.op === 'delivery' &&
-          proof.pid === pid &&
-          proof.intent === intent &&
-          proof.digest === digest,
-        'Conditions do not match',
-        403,
-      )
-      commitProof = await authenticate(req, u, proof.challenge, code)
-    }
+    limit('manage-verify:' + u.id)
+    const code = id.parse(req.body.code)
+    const proof = store.proof(u.sid, code)
+    ensure(
+      proof.op === 'manage' && proof.pid === pid && proof.intent === intent && proof.digest === digest,
+      'Conditions do not match',
+      403,
+    )
+    const commitProof = await authenticate(req, u, proof.challenge, code)
     res.json(
       store.tx(() => {
         const current = access(req)
         personal(current.a)
         ensure(current.u.sid === u.sid, 'Session changed', 403)
         return store.once(pid, a, intent, request, () => {
-          commitProof?.()
-          return control(store, store.read(pid), a, cmd, Date.now())
+          commitProof()
+          return manage(store, store.read(pid), a, cmd, Date.now())
         })
       }),
     )
@@ -512,71 +516,25 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     )
     res.type('html').send(html)
   })
-  app.get('/api/projects/:project/live/records', (req, res) => {
-    const { pid, a } = access(req)
-    res.json(store.tx(() => records(store, store.read(pid), a, Date.now())))
+  const release = (req: Request) => z.coerce.number().int().positive().parse(req.params.release)
+  app.get('/api/projects/:project/earlier/:release', (req, res) => {
+    res.json(earlierResult(store, access(req).pid, release(req)))
   })
-  app.post('/api/projects/:project/live/records', (req, res) => {
-    const { pid, a } = access(req)
-    ensure(a.role !== 'viewer' && !req.get('authorization'), 'Read only', 403)
-    const { intent, cmd } = z.object({ intent: id, cmd: recordCommand }).strict().parse(req.body)
-    res.json(
-      store.tx(() =>
-        store.once(pid, a, intent, { records: cmd }, () =>
-          recordAction(store, store.read(pid), a, cmd, Date.now()),
-        ),
-      ),
-    )
-  })
-  app.get('/api/projects/:project/live', (req, res) => {
-    const { pid, a } = access(req)
-    const { ref, html, revision } = store.tx(() => live(store, store.read(pid), Date.now()))
-    res.set('X-BAAG-Revision', String(revision))
-    res.set('X-BAAG-Package', ref.digest)
-    if (!ref.interactive) {
-      personal(a)
-      res.set(
-        'Content-Disposition',
-        'attachment; filename="package-r' + ref.release + (ref.repository ? '.baag.json"' : '.html.txt"'),
-      )
-      return res.type('text/plain').send(html)
-    }
-    res.set(
-      'Content-Security-Policy',
-      "sandbox allow-scripts; default-src 'none'; base-uri 'none'; script-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'; style-src 'unsafe-inline'",
-    )
-    return res.type('html').send(html)
-  })
-  app.get('/api/projects/:project/delivery/:release/frame/:width', (req, res) => {
+  app.get('/api/projects/:project/earlier/:release/image/:width', (req, res) => {
     const { pid } = access(req)
-    const release = z.coerce.number().int().positive().parse(req.params.release)
     const width = z.enum(['390', '1280']).parse(req.params.width)
-    const run = readRun(store, pid, release)
-    ensure(run, 'Build not found', 404)
+    const image = earlierImage(store, pid, release(req), width === '390')
     res.set('Content-Security-Policy', "sandbox; default-src 'none'")
-    res.type('image/jpeg').send(frame(store, run, width === '390' ? 390 : 1280))
+    res.type('image/jpeg').send(image)
   })
-  app.get('/api/projects/:project/delivery/:release/proof', (req, res) => {
-    const { pid } = access(req)
-    const run = readRun(store, pid, z.coerce.number().int().positive().parse(req.params.release))
-    ensure(run, 'Build not found', 404)
-    res.json(proof(store, run))
-  })
-  app.get('/api/projects/:project/delivery/:release/output', (req, res) => {
+  app.get('/api/projects/:project/earlier/:release/file', (req, res) => {
     const { pid, a } = access(req)
     personal(a)
-    const release = z.coerce.number().int().positive().parse(req.params.release)
-    const run = readRun(store, pid, release)
-    ensure(run, 'Build not found', 404)
+    const { body, name } = earlierFile(store, pid, release(req))
     // Never serve generated code as a page under the studio origin.
-    res.set(
-      'Content-Disposition',
-      'attachment; filename="BAAG-R' +
-        release +
-        (run.repository || run.service || run.engine === 'agent' ? '.baag.json"' : '.html.txt"'),
-    )
+    res.set('Content-Disposition', 'attachment; filename="' + name + '"')
     res.set('Content-Security-Policy', "sandbox; default-src 'none'")
-    res.type('text/plain').send(artifact(store, run))
+    res.type('text/plain').send(body)
   })
   app.get('/api/projects/:project/releases/:number/export', (req, res) => {
     const { pid, a } = access(req)
@@ -628,7 +586,6 @@ export function createApp(store: Store, origin: string, localPassword = false) {
             'A project always keeps at least one owner',
             409,
           )
-          revokeAutomation(store, body.user, Date.now(), pid)
         }
         if (body.role === 'remove')
           store.run('DELETE FROM members WHERE user=? AND project=?', body.user, pid)
@@ -743,27 +700,15 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     ready(p, c)
     ensure(body.review === c.review, 'The review has changed', 409)
     const options = await confirmationOptions(u)
-    const { settings, replacements: _, ...automation } = automationStatus(store, pid, true, Date.now())
-    const recipients = settings ? [...settings.builders, ...settings.browsers] : []
     res.json({
       ...store.challenge(u.sid, {
         op: 'publish',
         ...body,
         pid,
-        policyRevision: automation.revision,
         challenge: options?.challenge ?? null,
       }),
-      automation: {
-        ...automation,
-        agents: settings?.agents,
-        recipients: recipients.length
-          ? fleet(store, pid)
-              .filter((r) => recipients.includes(r.id))
-              .map((r) =>
-                [r.name, r.harness, r.model, r.account, r.id.slice(0, 12)].filter(Boolean).join(' · '),
-              )
-          : [],
-      },
+      // An executor may be set up to begin as soon as a release appears.
+      connections: workConnections(store, pid, Date.now()),
       // The page can be older than the draft, so the owner sees what is true now.
       laterWork: laterWork(store.read(pid), c),
       options,
@@ -836,8 +781,6 @@ export function createApp(store: Store, origin: string, localPassword = false) {
           c = find(p.candidates, body.candidate)
         ensure(c.review === body.review, 'Conditions changed', 409)
         const result = publish(p, c, a, body.intent, Date.now())
-        reconcile(store, p, result.time)
-        queueRelease(store, p, a, Number(proof.policyRevision ?? 0), result.time)
         commitProof()
         store.save(p)
         return result
@@ -869,14 +812,6 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     access(req)
     res.json(result)
   })
-  // For a small program that wakes an agent only when something is new.
-  app.get('/api/events', (req, res) => {
-    const token = req.get('Authorization') ?? ''
-    const { project } = store.client(token)
-    store.used(token)
-    const after = z.coerce.number().int().min(0).default(0).parse(req.query.after)
-    res.json(newsAfter(store.read(project), after))
-  })
   app.post('/api/projects/:project/tasks', (req, res) => {
     const { pid, a } = access(req)
     const { drop } = z.object({ drop: id }).strict().parse(req.body)
@@ -898,7 +833,6 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     })
     res.json({})
   })
-  app.post('/mcp', (req, res) => mcp(req, res, store, origin))
   app.use('/mcp', (_, res) => res.sendStatus(405))
   app.use(express.static('dist', { index: 'index.html' }))
   app.use((err: unknown, _: Request, res: Response, _next: NextFunction) => {

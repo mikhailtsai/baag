@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { claimServer } from './process-lock.ts'
-import { readableSchema, studioId } from './store.ts'
+import { readableSchema, schemaVersion, studioId } from './store.ts'
 import { verify } from './recovery.ts'
 import { verifyModelVault } from './providers.ts'
 import { ensure } from './graph.ts'
@@ -36,6 +36,7 @@ export function checkInstallation(file: string) {
       owner || (!projects && !db.prepare('SELECT 1 FROM users LIMIT 1').get()),
       'Missing installation owner',
     )
+    const stops = schema < schemaVersion ? unfinished(db) : undefined
     const modelKeys = verifyModelVault(file, owner?.body ? String(owner.body) : null)
     return {
       version: manifest.version,
@@ -44,9 +45,27 @@ export function checkInstallation(file: string) {
       projects,
       releases,
       modelKeys,
+      ...(stops ? { stops } : {}),
     }
   } finally {
     db.close()
+  }
+}
+
+// What the first start of this version ends. BAAG no longer executes work.
+function unfinished(db: DatabaseSync) {
+  const present = new Set(
+    db
+      .prepare("SELECT name FROM sqlite_schema WHERE type='table'")
+      .all()
+      .map((t) => t.name),
+  )
+  const count = (table: string, where: string) =>
+    present.has(table) ? Number(db.prepare(`SELECT count(*) n FROM ${table} WHERE ${where}`).get()!.n) : 0
+  return {
+    work: count('delivery_runs', "json_extract(body,'$.state') IN ('running','paused')"),
+    machines: count('runner_keys', "json_extract(body,'$.phase')<>'revoked'"),
+    copies: count('installations', "json_extract(body,'$.current') IS NOT NULL"),
   }
 }
 

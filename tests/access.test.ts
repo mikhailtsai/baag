@@ -122,10 +122,10 @@ test('OW-1 an owner shares ownership in person, only with a key holder, and the 
   const cmd = { op: 'grantOwner', user, member: 'colleague' }
   const grant = async (who: typeof owner, status: number) => {
     const intent = uid()
-    const { code } = await who(url + '/delivery/confirm', { intent, cmd }, status === 403 ? 403 : 200)
+    const { code } = await who(url + '/manage/confirm', { intent, cmd }, status === 403 ? 403 : 200)
     if (status === 403) return
-    await who(url + '/delivery', { intent, cmd, code: uid(), password }, 409)
-    return who(url + '/delivery', { intent, cmd, code, password }, status)
+    await who(url + '/manage', { intent, cmd, code: uid(), password }, 409)
+    return who(url + '/manage', { intent, cmd, code, password }, status)
   }
   await grant(colleague, 403)
   await grant(owner, 409)

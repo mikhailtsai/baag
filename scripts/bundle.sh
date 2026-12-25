@@ -59,13 +59,6 @@ JS
 !dist/
 !node_modules/
 END
-  # Use exactly the packaged dependencies for the example worker as well.
-  { sed -n '1,/^WORKDIR /p' Dockerfile
-    sed -n '/^FROM base AS runner$/,/^ENTRYPOINT /p' Dockerfile |
-      sed 's|COPY --from=dependencies /app/node_modules|COPY node_modules|'
-  } > Dockerfile.runner
-  grep -q '^ENTRYPOINT ' Dockerfile.runner
-  cp Dockerfile.release.dockerignore Dockerfile.runner.dockerignore
   cat > compose.override.yaml <<'END'
 # The packaged distribution includes the tested UI and production dependencies.
 services:

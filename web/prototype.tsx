@@ -105,7 +105,7 @@ export function DraftPrototype({
             />
           ) : (
             <p>
-              {msg('No interactive cases for this selection. Use 1–500 examples with explicit outcomes.')}
+              {msg('No interactive cases for this selection. Add an example with an explicit outcome.')}
             </p>
           )}
         </>

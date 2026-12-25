@@ -1,4 +1,4 @@
-import { endAtVerifiedResult } from './migrate.ts'
+import { endExecution } from './migrate.ts'
 import { pack, unpack } from './snapshots.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { randomBytes, createHash, scrypt, timingSafeEqual } from 'node:crypto'
@@ -55,9 +55,8 @@ export type Session = { id: string; sid: string; name: string }
 export const studioId = 0x42414147 // BAAG
 // An earlier dispatcher must never open a volume with agent-scoped permissions or
 // with work that ends at a verified result.
-export const schemaVersion = 3
-export const readableSchema = (version: unknown) =>
-  version === 1 || version === 2 || version === schemaVersion
+export const schemaVersion = 4
+export const readableSchema = (version: unknown) => [1, 2, 3, schemaVersion].includes(Number(version))
 
 // The operator can name one text that must never reach the studio.
 function refuseSecret(sent: unknown) {
@@ -123,29 +122,13 @@ export class Store {
  CREATE TABLE IF NOT EXISTS challenges(id TEXT PRIMARY KEY,sid TEXT,data TEXT,expires INTEGER);
  CREATE TABLE IF NOT EXISTS runner_keys(id TEXT PRIMARY KEY,project TEXT NOT NULL REFERENCES projects,body TEXT NOT NULL);
  CREATE INDEX IF NOT EXISTS runner_scope ON runner_keys(project);
- CREATE TABLE IF NOT EXISTS runner_nonces(id TEXT PRIMARY KEY,expires INTEGER NOT NULL);
- CREATE TABLE IF NOT EXISTS runner_slots(machine TEXT PRIMARY KEY,project TEXT NOT NULL REFERENCES projects,runner TEXT NOT NULL,lease TEXT UNIQUE NOT NULL,expires INTEGER NOT NULL,started INTEGER NOT NULL);
- CREATE TABLE IF NOT EXISTS resource_slots(project TEXT NOT NULL REFERENCES projects,name TEXT NOT NULL,lease TEXT NOT NULL REFERENCES runner_slots(lease) ON DELETE CASCADE,PRIMARY KEY(project,name));
  CREATE TABLE IF NOT EXISTS delivery_runs(id TEXT PRIMARY KEY,project TEXT NOT NULL REFERENCES projects,release INTEGER NOT NULL,body TEXT NOT NULL,UNIQUE(project,release));
  CREATE TABLE IF NOT EXISTS delivery_results(lease TEXT PRIMARY KEY,runner TEXT NOT NULL,run TEXT NOT NULL REFERENCES delivery_runs,job TEXT NOT NULL,request TEXT NOT NULL,receipt TEXT NOT NULL,output TEXT);
  CREATE INDEX IF NOT EXISTS delivery_outputs ON delivery_results(run,job);
- CREATE TABLE IF NOT EXISTS allocations(project TEXT NOT NULL REFERENCES projects,sequence INTEGER NOT NULL,event TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(project,sequence),UNIQUE(project,event));
- CREATE TABLE IF NOT EXISTS start_ledger(project TEXT NOT NULL REFERENCES projects,operation TEXT PRIMARY KEY,time INTEGER NOT NULL,expires INTEGER NOT NULL,held INTEGER NOT NULL,used INTEGER NOT NULL);
- CREATE INDEX IF NOT EXISTS starts_by_period ON start_ledger(project,time);
- CREATE TABLE IF NOT EXISTS reservations(id TEXT PRIMARY KEY, project TEXT NOT NULL REFERENCES projects, user TEXT NOT NULL REFERENCES users, rule TEXT NOT NULL, starts INTEGER NOT NULL, result TEXT, created INTEGER NOT NULL);
- CREATE INDEX IF NOT EXISTS bookings_by_user ON reservations(project,user,created);
- CREATE TABLE IF NOT EXISTS quotes(id TEXT PRIMARY KEY,project TEXT NOT NULL REFERENCES projects,user TEXT NOT NULL REFERENCES users,booking TEXT NOT NULL REFERENCES reservations,expires INTEGER NOT NULL,body TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS lifecycle(project TEXT PRIMARY KEY REFERENCES projects, state TEXT NOT NULL, revision INTEGER NOT NULL, deadline INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS tombstones(project TEXT PRIMARY KEY, purged INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS imports(user TEXT NOT NULL REFERENCES users,digest TEXT NOT NULL,project TEXT NOT NULL REFERENCES projects,PRIMARY KEY(user,digest));
- CREATE TABLE IF NOT EXISTS installations(project TEXT PRIMARY KEY REFERENCES projects, body TEXT NOT NULL);
- CREATE TABLE IF NOT EXISTS installed_packages(project TEXT NOT NULL REFERENCES projects,run TEXT NOT NULL REFERENCES delivery_runs,body TEXT NOT NULL,PRIMARY KEY(project,run));
- CREATE TABLE IF NOT EXISTS delivery_policy(project TEXT PRIMARY KEY REFERENCES projects, body TEXT NOT NULL);
- CREATE TABLE IF NOT EXISTS backlogs(project TEXT NOT NULL REFERENCES projects,release INTEGER NOT NULL,revision INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(project,release,revision));
- CREATE TABLE IF NOT EXISTS agent_profiles(project TEXT NOT NULL REFERENCES projects,agent TEXT NOT NULL,revision INTEGER NOT NULL,body TEXT NOT NULL,revoked INTEGER,PRIMARY KEY(project,agent,revision));
- CREATE TABLE IF NOT EXISTS runner_invitations(project TEXT NOT NULL REFERENCES projects,slug TEXT NOT NULL,digest TEXT UNIQUE NOT NULL,body TEXT NOT NULL,expires INTEGER NOT NULL,runner TEXT,PRIMARY KEY(project,slug));
  CREATE TABLE IF NOT EXISTS version_sources(project TEXT PRIMARY KEY REFERENCES projects,body TEXT NOT NULL);
- CREATE TABLE IF NOT EXISTS installation_events(project TEXT NOT NULL REFERENCES projects,time INTEGER NOT NULL,operation TEXT NOT NULL,state TEXT NOT NULL,body TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS delivery_log(project TEXT NOT NULL REFERENCES projects,time INTEGER NOT NULL,actor TEXT NOT NULL,action TEXT NOT NULL,subject TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS evaluations(id TEXT PRIMARY KEY,project TEXT,author TEXT,branch TEXT,revision INTEGER,source TEXT,target TEXT,provider TEXT,status TEXT,result TEXT,time INTEGER);
  `)
@@ -159,7 +142,7 @@ export class Store {
       if (!columns.some((c) => c.name === 'lastUsed'))
         this.db.exec('ALTER TABLE keys ADD COLUMN lastUsed INTEGER')
       if (id === 0) this.db.exec('PRAGMA application_id=' + studioId)
-      if (legacy && Number(version) < 3) endAtVerifiedResult(this.db, Date.now())
+      if (legacy && Number(version) < 4) endExecution(this.db, Date.now())
       if (version !== schemaVersion) this.db.exec('PRAGMA user_version=' + schemaVersion)
       this.db.exec('COMMIT')
     } catch (error) {
@@ -418,3 +401,17 @@ export class Store {
     )
   }
 }
+// The connections for work that would learn about the next release.
+export const workConnections = (store: Store, pid: string, now: number) =>
+  store
+    .all<{ user: string; name: string; scope: string; label: string; lastUsed: number | null }>(
+      "SELECT user,name,scope,label,max(lastUsed) AS lastUsed FROM keys JOIN users ON id=user WHERE project=? AND scope='work' AND expires>? GROUP BY user,scope,label",
+      pid,
+      now,
+    )
+    .map(({ user, name, scope, label, lastUsed }) => ({
+      id: connectionId(user, scope, label),
+      label,
+      person: name,
+      lastUsed,
+    }))

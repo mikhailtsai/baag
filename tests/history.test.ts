@@ -2,9 +2,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { approved, readArtifact, releaseDocument } from '../scripts/artifact.ts'
-import { openBacklog } from '../src/delivery/backlog.ts'
-import { acceptance, releasePlan } from '../src/delivery/plan.ts'
-import { reviewPlan } from '../src/delivery/review.ts'
+import { acceptance } from '../src/acceptance.ts'
+import { newsAfter } from '../src/progress.ts'
 import { uid } from '../src/graph.ts'
 import { Store } from '../src/store.ts'
 import { historyBundle, importHistory, packHistory, verifyHistory } from '../src/transfer.ts'
@@ -45,7 +44,7 @@ test('the published snapshot has its own language, all R5 examples and an exact 
   assert.equal(releaseDocument(archive), readFileSync('spec/approved/R5.md', 'utf8'))
 })
 
-test('import preserves R5, creates no jobs and permits a single first local approval without a fake edit', (t) => {
+test('import preserves R5, creates no events and permits a single first local approval without a fake edit', (t) => {
   const db = database()
   t.after(() => db.db.close())
   const initial = packHistory({ ...history.contents, releases: history.contents.releases.slice(0, 5) })
@@ -55,7 +54,8 @@ test('import preserves R5, creates no jobs and permits a single first local appr
   assert.ok(p.branches.every((b) => b.state === 'released'))
   assert.ok(p.releases.every((r) => r.imported))
   assert.deepEqual(historyBundle(p), initial)
-  assert.throws(() => openBacklog(db, p, 'automatic', Date.now()))
+  // Imported releases are history. They are no news for an executor.
+  assert.deepEqual(newsAfter(p, 0).events, [])
   const imported = releaseGraph(p)
   assert.deepEqual(imported, history.contents.releases[4].graph)
   const build = () =>
@@ -89,9 +89,11 @@ test('import preserves R5, creates no jobs and permits a single first local appr
   assert.equal(c.published, 6)
   assert.equal(p.importedThrough, 5)
   assert.deepEqual(releaseGraph(p), imported)
-  const plan = releasePlan(p)
-  assert.equal(plan.tasks.length, 13)
-  assert.equal(reviewPlan(p, plan).state, 'checked')
+  // The first approval of this installation is news.
+  assert.deepEqual(
+    newsAfter(p, 0).events.map((e) => e.kind),
+    ['release'],
+  )
   apply(p, { op: 'branch', name: 'Another unchanged branch', base: 6 }, owner)
   assert.throws(build, /No changes/)
   const extended = historyBundle(p)

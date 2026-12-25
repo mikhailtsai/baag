@@ -36,7 +36,6 @@ import {
 import { api, when, words, type Me } from './api.ts'
 import { Dialog, Message, Rows, Tag } from './ui.tsx'
 import { acceptance } from '../src/acceptance.ts'
-import { buildable, maxChecks } from '../src/limits.ts'
 import type { Todo } from '../src/fixes.ts'
 import { useMissing } from './missing.tsx'
 import { Details, Planned } from './table.tsx'
@@ -70,27 +69,13 @@ function Readiness({ graph }: { graph: Graph }) {
     )
   return (
     <div className="stack readiness">
-      {!buildable(checks) && (
-        <p className="notice warning">
-          <AlertTriangle />
-          <span>
-            {checks
-              ? msg('This release cannot be built automatically. It has too many exact checks.')
-              : msg('This release cannot be built automatically. It has no exact checks.')}{' '}
-            {checks} / {maxChecks}.{' '}
-            {checks
-              ? msg(
-                  'Mark later parts as planned, or keep fewer exact examples. You can still approve it.',
-                )
-              : msg('Add an example with options or an exact value. You can still approve it.')}
-          </span>
-        </p>
-      )}
-      {buildable(checks) && (
-        <small>
-          {msg('Exact checks for the build')} · {checks} / {maxChecks}
-        </small>
-      )}
+      <small>
+        {checks
+          ? msg('Exact examples to check the product against') + ' · ' + checks
+          : msg(
+              'No exact examples yet. Without them nobody can check the product against this release exactly.',
+            )}
+      </small>
       {list(msg('Open remarks'), open)}
       {list(msg('Explained by the author'), settled)}
       {planned.length > 0 && (
@@ -381,54 +366,24 @@ export function ReleaseDialog({
               {msg('» · version')} {r.rev}
             </small>
           ))}
-          {proof?.automation?.enabled ? (
-            <div className="notice warning deliveryNotice">
-              <strong>
-                {msg('Automatic work')} ·{' '}
-                {proof.automation.engine === 'local'
-                  ? msg('Local rules and examples')
-                  : proof.automation.engine}
-              </strong>
+          <small>
+            {msg(
+              'BAAG will save a new version and close the included branches without later edits. BAAG starts no work and makes no charges.',
+            )}
+          </small>
+          {!!proof?.connections?.length && (
+            <div className="notice warning">
               <p>
                 {msg(
-                  'Approval starts work and ends with a verified result. Publishing stays with your project. Coding providers may charge your account.',
+                  'These connections will learn about the release. They may be set up to start work at once.',
                 )}
               </p>
-              {proof.automation.agents && (
-                <small>
-                  {msg('Agent versions')} ·{' '}
-                  {proof.automation.agents
-                    .map((x: { key: string; revision: number }) => x.key + ' v' + x.revision)
-                    .join(', ')}
+              {proof.connections.map((c: { id: string; label: string; person: string }) => (
+                <small key={c.id}>
+                  {c.label} · {c.person}
                 </small>
-              )}
-              {proof.automation.recipients?.map((label: string) => (
-                <small key={label}>{label}</small>
               ))}
-              <small>{msg('Allow up to three starts per task')}</small>
-              {!!proof.automation.unavailable?.length && (
-                <p>{msg('An agent version has been revoked. Choose a replacement before resuming.')}</p>
-              )}
-              {Object.values(proof.automation.roles).some(
-                (s) => s === 'offline' || s === 'missing' || s === 'noAgent',
-              ) && <p>{msg('One or more runners are unavailable. The affected step will wait.')}</p>}
             </div>
-          ) : (
-            <small>
-              {proof?.automation?.preparation
-                ? proof.automation.preparation === 'automatic'
-                  ? msg(
-                      'BAAG will prepare tasks and automatically mark them ready after a separate check. No runners will start.',
-                    )
-                  : msg(
-                      'The owner will review the backlog after a separate check. No runners will start.',
-                    )
-                : proof
-                  ? msg(
-                      'BAAG will save a new version and close the included branches without later edits. No tasks, external delivery, or charges.',
-                    )
-                  : msg('Check the delivery settings before signing.')}
-            </small>
           )}
         </div>
         {uncertain ? (
@@ -626,7 +581,7 @@ export function Report({
             )}
             {!release &&
               msg(
-                'The release includes future features. The confirmation shows whether approval starts automatic delivery.',
+                'The release includes future features. The confirmation shows who will learn about the release.',
               )}{' '}
           </p>
         </div>

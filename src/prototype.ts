@@ -1,11 +1,10 @@
 import { z } from 'zod'
 import { reference, releaseGraph, assemble, type Project, type Reference } from './workflow.ts'
-import { acceptance } from './delivery/plan.ts'
-import { example, executableRules } from './runner/site.ts'
+import { acceptance } from './acceptance.ts'
+import { executableRules, page } from './page.ts'
 import { ensure } from './graph.ts'
 import { gaps } from './gaps.ts'
 import { todos } from './fixes.ts'
-import { buildable, maxChecks } from './limits.ts'
 
 export const selection = z
   .object({ base: z.number().int().min(0), branches: z.array(reference).min(1).max(32) })
@@ -36,8 +35,8 @@ export function draftReport(p: Project, base: number, branches: Reference[]) {
     affected,
     checks: checks.length,
     before: before.length,
-    afterUrl: buildable(checks.length) ? path : null,
-    beforeUrl: buildable(before.length) ? path + '&previous=1' : null,
+    afterUrl: checks.length ? path : null,
+    beforeUrl: before.length ? path + '&previous=1' : null,
   }
 }
 export function prototype(p: Project, query: unknown) {
@@ -57,16 +56,13 @@ export function prototype(p: Project, query: unknown) {
   const draft = assemble(p, args.base, refs)
   const graph = args.previous ? releaseGraph(p, args.base) : draft.graph
   const checks = acceptance(graph)
-  ensure(buildable(checks.length), 'Include 1 to ' + maxChecks + ' test cases')
+  ensure(checks.length, 'Include at least one test case')
   const ru = p.language === 'ru'
   const prefix = args.previous ? 'R' + args.base : ru ? 'Прототип' : 'Prototype'
-  return example({
-    phase: 'build',
+  return page({
     name: prefix + ' · ' + p.name,
     checks,
     lang: p.language ?? 'en',
     rules: executableRules(graph, checks),
-    briefs: [],
-    removed: [],
   })
 }

@@ -60,7 +60,7 @@ import { withIncoming, type Incoming } from '../src/fixes.ts'
 import { Process } from './process.tsx'
 import { Editor } from './editor.tsx'
 import { lookup } from '../src/search.ts'
-import { ReleaseProgress } from './progress.tsx'
+import { ProgressLine } from './work.tsx'
 import { productStates } from '../src/product.ts'
 import { Differences, ProductNote } from './product.tsx'
 import { Library, largeGraph } from './library.tsx'
@@ -127,14 +127,14 @@ const blank = (): Me => ({
 })
 const invite = new URLSearchParams(location.hash.slice(1)).get('invite') ?? undefined
 const ProjectMaintenance = lazy(() =>
-  import('./delivery.tsx').then((m) => ({ default: m.ProjectMaintenance })),
+  import('./confirm.tsx').then((m) => ({ default: m.ProjectMaintenance })),
 )
-const Delivery = lazy(() => import('./delivery.tsx'))
+const Work = lazy(() => import('./work.tsx'))
 const nav = {
   graph: [msg('Specification'), Waypoints],
   branches: [msg('Branches'), GitBranch],
   releases: [msg('Releases'), GitPullRequest],
-  delivery: [msg('Implementation'), Workflow],
+  work: [msg('Release progress'), Workflow],
   history: [msg('Activity'), History],
   connect: [msg('Connections'), Cable],
   settings: [msg('Settings'), Settings2],
@@ -393,12 +393,16 @@ function App() {
         '/?project=' + pj.id + '&' + (cand ? 'candidate' : 'branch') + '=' + id,
       )
   }
+  function readReleased(id: string) {
+    view(p.releases.at(-1)!.candidate, p, 'read')
+    select(id)
+  }
   function go(next: Page, setup?: string | null) {
     setSide(false)
     info(false)
     show(next)
     const url = new URL(location.href)
-    if (next === 'delivery') url.searchParams.set('view', 'delivery')
+    if (next === 'work') url.searchParams.set('view', 'work')
     else url.searchParams.delete('view')
     if (next === 'connect') url.searchParams.set('setup', setup ?? url.searchParams.get('setup') ?? 'mcp')
     else url.searchParams.delete('setup')
@@ -485,7 +489,7 @@ function App() {
       else if (pid) throw new Error(msg('No access to project'))
       else open('project', msg('My project'))
       if (pid && params.has('setup')) go('connect', params.get('setup'))
-      else if (pid && params.get('view') === 'delivery') go('delivery')
+      else if (pid && ['work', 'delivery'].includes(params.get('view') ?? '')) go('work')
       else if (pid && checkRequested) open('checks')
     } catch (err: any) {
       setError(err.message)
@@ -979,11 +983,7 @@ function App() {
           work &&
           p.releases.length > 0 &&
           (!candidate || candidate.published === p.releases.length) && (
-            <ReleaseProgress
-              key={p.id + '-' + p.releases.length}
-              project={p.id}
-              open={() => go('delivery')}
-            />
+            <ProgressLine key={p.id + '-' + p.releases.length} project={p.id} open={() => go('work')} />
           )}
         {page === 'graph' && (
           <>
@@ -1525,14 +1525,20 @@ function App() {
                   ))}
                 </>
               )}
-              {page === 'delivery' && work && (
+              {page === 'work' && work && (
                 <Suspense fallback={<p>{msg('Please wait…')}</p>}>
-                  <Delivery
+                  <Work
                     key={p.id}
                     work={work}
                     me={me}
                     settings={() => go('settings')}
-                    onSnapshot={setWork}
+                    connect={() => go('connect', 'mcp')}
+                    read={readReleased}
+                    answer={(branch, question) => {
+                      view(branch)
+                      ask(question)
+                      open('answer')
+                    }}
                   />
                 </Suspense>
               )}
@@ -1612,11 +1618,6 @@ function App() {
                     {...{ work, me, run, busy }}
                     reload={() => load(p.id)}
                     settings={() => go('settings')}
-                    runners={
-                      <Suspense fallback={<small>{msg('Please wait…')}</small>}>
-                        <Delivery work={work} me={me} settings={() => go('settings')} onlyRunners />
-                      </Suspense>
-                    }
                   />
                 ) : (
                   <SetupIntro first={!!me.first} logged={!!me.user} start={connectFirst} />
@@ -1666,7 +1667,7 @@ function App() {
           />
           <h4>{msg('Project')}</h4>
           {(Object.keys(nav) as Page[]).map((k) => {
-            if (k === 'delivery' && !work) return null
+            if (k === 'work' && !work) return null
             const [title, Icon] = nav[k]
             return (
               <button key={k} className={'nav ' + (k === page ? 'on' : '')} onClick={() => go(k)}>

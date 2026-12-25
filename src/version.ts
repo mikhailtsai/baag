@@ -3,10 +3,9 @@ import { request as http, type RequestOptions } from 'node:http'
 import { request as https } from 'node:https'
 import { BlockList, isIP, type LookupFunction } from 'node:net'
 import { z } from 'zod'
-import { ensure } from '../graph.ts'
-import type { Store } from '../store.ts'
-import type { Project } from '../workflow.ts'
-import { sourceUrl } from './protocol.ts'
+import { ensure } from './graph.ts'
+import type { Store } from './store.ts'
+import type { Project } from './workflow.ts'
 
 // The project says which version runs. BAAG reads one address without a key,
 // shows the answer as a statement of the project and never writes there.
@@ -14,6 +13,17 @@ export const readEvery = 60_000
 export const currentFor = 5 * 60_000
 const bodyLimit = 16 * 1024
 
+export const sourceUrl = z
+  .string()
+  .max(500)
+  .refine((value) => {
+    try {
+      const u = new URL(value)
+      return ['https:', 'http:'].includes(u.protocol) && !u.username && !u.password && !u.hash
+    } catch {
+      return false
+    }
+  }, 'Use an HTTP or HTTPS address without a name or password')
 export const versionManifest = z
   .object({
     version: z

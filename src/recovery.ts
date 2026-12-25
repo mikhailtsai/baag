@@ -1,4 +1,3 @@
-import { revokeAutomation } from './delivery/automation.ts'
 import { backup, DatabaseSync } from 'node:sqlite'
 import { statSync, chmodSync, linkSync, mkdtempSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -166,7 +165,6 @@ export async function resetAccount(store: Store, login: string, password: string
     store.run('DELETE FROM challenges WHERE sid IN (SELECT sid FROM sessions WHERE user=?)', u.id)
     store.run('DELETE FROM sessions WHERE user=?', u.id)
     store.run('DELETE FROM devices WHERE user=?', u.id)
-    revokeAutomation(store, u.id, Date.now())
     store.run('DELETE FROM keys WHERE user=?', u.id)
     store.run('DELETE FROM invites WHERE name=? COLLATE NOCASE', login)
     store.run('UPDATE users SET password=?,credential=NULL WHERE id=?', hashed, u.id)

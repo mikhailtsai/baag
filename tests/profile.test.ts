@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { releaseDocument, readArtifact } from '../scripts/artifact.ts'
 import { graphSchema, uid, validate } from '../src/graph.ts'
 import { presentationSchema, checkSources } from '../src/presentation.ts'
-import { acceptance } from '../src/delivery/plan.ts'
+import { acceptance } from '../src/acceptance.ts'
 import { apply, initialize, publish, ref } from '../src/workflow.ts'
 import { draftReport, prototype } from '../src/prototype.ts'
 
@@ -78,8 +78,20 @@ test('the implementation index names every R3 workflow and acceptance condition 
   const requirements = new Set(base.graph.map((n) => n.id).filter((id) => /^(?:W|AC)\d+$/.test(id)))
   assert.equal(requirements.size, 83)
   assert.deepEqual(refs, requirements)
-  // The archived index also names a suite that left together with publishing.
-  const retired = ['product-loop.ts']
+  // The archived index also names suites that left together with publishing and execution.
+  const retired = [
+    'product-loop.ts',
+    'delivery.test.ts',
+    'delivery-browser.ts',
+    'automation.test.ts',
+    'automation-browser.ts',
+    'runner-loop.ts',
+    'cli.ts',
+    'runner-install.ts',
+    'hosts.ts',
+    'repository.test.ts',
+    'team.test.ts',
+  ]
   for (const row of index.split('\n').filter((line) => line.startsWith('| W'))) {
     const files = [...row.matchAll(/`([a-z.-]+\.ts)`/g)]
     assert.ok(files.length)

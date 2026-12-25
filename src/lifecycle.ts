@@ -1,15 +1,22 @@
 import { ensure } from './graph.ts'
+import { executionTables } from './migrate.ts'
 import { type Store } from './store.ts'
 import type { Project } from './workflow.ts'
-import type { Control } from './delivery/protocol.ts'
-import { settleSite } from './delivery/installation.ts'
+import { z } from 'zod'
 
 export const recoveryWindow = 30 * 86400000
+export const lifecycleCommand = z
+  .object({
+    op: z.enum(['closeProject', 'archiveProject', 'restoreProject']),
+    revision: z.number().int().min(0),
+    name: z.string().min(1).max(160),
+  })
+  .strict()
 export function transition(
   store: Store,
   p: Project,
   owner: string,
-  c: Extract<Control, { name: string }>,
+  c: z.infer<typeof lifecycleCommand>,
   now: number,
 ) {
   const pid = p.id
@@ -28,30 +35,13 @@ export function transition(
   )
   ensure(!current.deadline || now < current.deadline, 'The recovery window has ended', 410)
   ensure(
-    !settleSite(store, pid, now)?.check &&
-      !store.get('SELECT lease FROM runner_slots WHERE project=?', pid) &&
-      !store.get("SELECT id FROM evaluations WHERE project=? AND status='pending'", pid) &&
-      !store.get(
-        "SELECT id FROM delivery_runs WHERE project=? AND json_extract(body,'$.state')='running'",
-        pid,
-      ),
-    'Stop work first and wait for cleanup and reconciliation',
+    !store.get("SELECT id FROM evaluations WHERE project=? AND status='pending'", pid),
+    'Wait until the running model call ends',
     409,
   )
   if (!restore) {
-    store.run('DELETE FROM delivery_policy WHERE project=?', pid)
-    store.run('DELETE FROM runner_invitations WHERE project=?', pid)
-    store.run('UPDATE agent_profiles SET revoked=? WHERE project=? AND revoked IS NULL', now, pid)
     store.run('DELETE FROM keys WHERE project=?', pid)
     store.run('DELETE FROM invites WHERE project=?', pid)
-    store.run('DELETE FROM quotes WHERE project=?', pid)
-    store.run("UPDATE runner_keys SET body=json_set(body,'$.phase','revoked') WHERE project=?", pid)
-    store.run(
-      "UPDATE delivery_runs SET body=json_set(body,'$.state','cancelled','$.changed',?) WHERE project=? AND json_extract(body,'$.state')='paused'",
-      now,
-      pid,
-    )
-    store.run('DELETE FROM installations WHERE project=?', pid)
     // Invalidate any saved challenges for this project, including approval in another tab.
     store.run(
       "DELETE FROM challenges WHERE json_extract(data,'$.pid')=? OR json_extract(data,'$.project')=?",
@@ -88,30 +78,21 @@ export function purge(store: Store, now: number) {
   for (const { project: id } of expired)
     store.tx(() => {
       const life = store.lifecycle(id)
-      if (
-        life.state !== 'closing' ||
-        now < life.deadline ||
-        store.get('SELECT lease FROM runner_slots WHERE project=?', id)
-      )
-        return
+      if (life.state !== 'closing' || now < life.deadline) return
       store.run('INSERT OR IGNORE INTO tombstones VALUES(?,?)', id, now)
       store.run(
         'DELETE FROM delivery_results WHERE run IN (SELECT id FROM delivery_runs WHERE project=?)',
         id,
       )
+      // An installation that once executed work still has the tables of that time.
+      const present = new Set(
+        store
+          .all<{ name: string }>("SELECT name FROM sqlite_schema WHERE type='table'")
+          .map((t) => t.name),
+      )
       for (const table of [
-        'allocations',
-        'start_ledger',
-        'quotes',
-        'reservations',
-        'installed_packages',
-        'installation_events',
-        'installations',
+        ...executionTables,
         'version_sources',
-        'delivery_policy',
-        'runner_invitations',
-        'agent_profiles',
-        'backlogs',
         'imports',
         'runner_keys',
         'delivery_runs',
@@ -122,9 +103,8 @@ export function purge(store: Store, now: number) {
         'keys',
         'members',
         'lifecycle',
-      ]) {
-        store.run('DELETE FROM ' + table + ' WHERE project=?', id)
-      }
+      ])
+        if (present.has(table)) store.run('DELETE FROM ' + table + ' WHERE project=?', id)
       store.run('DELETE FROM projects WHERE id=?', id)
     })
 }
