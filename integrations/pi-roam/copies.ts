@@ -9,16 +9,20 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
   rmSync,
+  writeFileSync,
 } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 
 export type Copy = { folder: string; commit: string; tree: string }
-const limit = { minutes: 10 }
+// `merged` is in seconds, because a start waits for it.
+const limit = { minutes: 10, merged: 20 }
 const safe = Object.entries({
   'core.hooksPath': '/dev/null',
   'core.fsmonitor': 'false',
@@ -101,6 +105,75 @@ export class Repository {
   }
   async holds(earlier: string, later: string) {
     return !!(await this.says('merge-base', earlier, later).then((base) => base === earlier))
+  }
+
+  // Whether the product has once taken over this work with squash or rebase, which leaves
+  // it out of the history: then putting it on top of a commit changed nothing there.
+  // It names that commit, and throws if this cannot be found out.
+  async merged(work: string, now: string) {
+    const base = await this.says('merge-base', work, now)
+    if (!base) return false
+    const paths = parts(
+      await this.exactly(['diff-tree', '-r', '-z', '--no-renames', '--name-only', base, work]),
+    )
+    if (!paths.length) return false
+    // A commit that does not come from the base lacks more than this work. A removal, for
+    // example, would look done where the thing to remove was never there.
+    const since = lines(await this.git('rev-list', '--ancestry-path', now, '^' + base))
+    if (!since.length) return false
+    const some = paths.filter((path) => !path.includes('\n')).slice(0, 20)
+    // The tree of each commit and what it has of these files.
+    const states = async (commits: string[]) => {
+      const names = commits.flatMap((c) => [c + '^{tree}', ...some.map((path) => c + ':' + path)])
+      const found = lines(
+        await this.exactly(['cat-file', '--batch-check=%(objectname)'], {
+          input: names.join('\n') + '\n',
+        }),
+      ).map((l) => (/^[0-9a-f]+$/.test(l) ? l : ''))
+      return commits.map((commit, n) => {
+        const [tree, ...files] = found.slice(n * (some.length + 1), (n + 1) * (some.length + 1))
+        return { commit, tree, files }
+      })
+    }
+    const [before, after] = await states([base, work])
+    const seen = new Set<string>()
+    const possible = (await states(since)).filter(({ tree, files }) => {
+      // A file as it was before the work does not have the work.
+      if (files.some((id, n) => id && id === before.files[n] && id !== after.files[n])) return false
+      // Other files matter only if one of these may have been renamed.
+      const whole = some.length === paths.length && files.every((id, n) => id || !after.files[n])
+      const state = whole ? files.join() : tree
+      return !seen.has(state) && seen.add(state)
+    })
+    // The trial merges go into a repository of their own. It has no attributes, which could
+    // name a program that decides a merge, and it takes the new objects away with it.
+    const trial = mkdtempSync(join(tmpdir(), 'baag-merge-'))
+    const until = Date.now() + limit.merged * 1000
+    try {
+      const format = await this.git('rev-parse', '--show-object-format')
+      await this.git('init', '-q', '--bare', '--template=', '--object-format=' + format, '--', trial)
+      await this.exactly(['config', 'core.attributesFile', '/dev/null'], { at: trial })
+      mkdirSync(join(trial, 'objects/info'), { recursive: true })
+      const objects = resolve(this.folder, await this.git('rev-parse', '--git-path', 'objects'))
+      writeFileSync(join(trial, 'objects/info/alternates'), JSON.stringify(realpathSync(objects)) + '\n')
+      for (let n = 0; n < possible.length; n += 100) {
+        if (Date.now() > until)
+          throw Error(`the history since then is too long for ${limit.merged} seconds`)
+        const some = possible.slice(n, n + 100)
+        const out = await this.exactly(
+          ['merge-tree', '--write-tree', '--no-messages', '--name-only', '--stdin'],
+          { at: trial, input: some.map(({ commit }) => `${base} -- ${commit} ${work}\n`).join('') },
+        )
+        // For each one: 1 if they do not contradict each other, the tree, the files that do.
+        const all = out.split('\0\0').filter(Boolean)
+        if (all.length !== some.length) throw Error('Git did not answer about every commit')
+        const found = some.find((one, n) => all[n] === '1\0' + one.tree)
+        if (found) return found.commit
+      }
+      return false
+    } finally {
+      wipe(trial)
+    }
   }
 
   // Why a copy would not have the files of this version as the product has them.
@@ -302,6 +375,10 @@ export class Repository {
     if (inner.length) return 'another repository in ' + some(inner)
     const { HEAD, ...refs } = await this.refs(folder)
     if (!HEAD) return 'no commit'
+    // A folder that `git worktree` has made somewhere else has its commits only here.
+    const linked = join(folder, '.git/worktrees')
+    const more = existsSync(linked) ? readdirSync(linked) : []
+    if (more.length) return 'the history of another working folder, ' + some(more)
     // Also what was replaced, or made apart from a branch.
     const seen = new Set([
       HEAD,
