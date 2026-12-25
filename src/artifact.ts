@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { graphSchema, title, ensure } from './graph.ts'
+import { consistent, graphSchema, title, ensure } from './graph.ts'
 import { releaseGraph, type Project } from './workflow.ts'
 import { languageSchema } from './languages.ts'
 
@@ -15,6 +15,13 @@ export const artifactSchema = z
   })
   .strict()
 export type Artifact = z.infer<typeof artifactSchema>
+// A file from any installation. Its release passed the checks of its time, so a
+// newer check shows its remark in the draft and does not refuse the file.
+export function readRelease(data: unknown): Artifact {
+  const release = artifactSchema.parse(data)
+  ensure(!consistent(release.graph).length, 'File integrity check failed')
+  return release
+}
 export function released(p: Project, number: number): Artifact {
   ensure(Number.isSafeInteger(number) && number > 0, 'A release number is required')
   return {

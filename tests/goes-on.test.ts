@@ -580,12 +580,12 @@ test('random links, removals, questions and answers: no edit goes away without a
       continue
     }
     const c = p.candidates.at(-1)!
-    for (let i = pick(6); i > 0; i--) act(branches[pick(2)])
-    const before = branches.map((b, i) => ({ b, pinned: b.versions[c.refs[i].rev - 1], prev: head(b) }))
+    const now = () =>
+      branches.map((b, i) => ({ b, pinned: b.versions[c.refs[i].rev - 1], prev: head(b) }))
+    type Side = ReturnType<typeof now>[number]
     const content = atoms(c.graph)
-    const named = new Map(laterWork(p, c).map((w) => [w.branch, w.changed]))
     // The common links of the draft, its start and the candidate, in the order of each.
-    const orders = (x: (typeof before)[number], id: string) => {
+    const orders = (x: Side, id: string) => {
       const graphs = [x.pinned.graph, x.prev.graph, c.graph]
       const common = targets.filter((to) => graphs.every((g) => order(g, id).includes(to)))
       return [...graphs.map((g) => order(g, id, common).join()), common] as [
@@ -596,7 +596,7 @@ test('random links, removals, questions and answers: no edit goes away without a
       ]
     }
     // Whether the branch has anything about the item that the candidate lacks.
-    const adds = (x: (typeof before)[number], id: string) => {
+    const adds = (x: Side, id: string) => {
       const [was, now] = [atoms(x.pinned.graph), atoms(x.prev.graph)]
       const keys = new Set([...was.keys(), ...now.keys()].filter((k) => k.startsWith(id + ' ')))
       const [first, own, other] = orders(x, id)
@@ -605,22 +605,33 @@ test('random links, removals, questions and answers: no edit goes away without a
         (own !== first && own !== other)
       )
     }
-    const doubt = before.some((x) =>
-      x.prev.questions.some(
-        (q) =>
-          !q.answer &&
-          !x.pinned.questions.some((k) => k.id === q.id && k.answer) &&
-          c.graph.some((n) => n.id === q.item) &&
-          !adds(x, q.item),
-      ),
-    )
+    const doubt = () =>
+      now().some((x) =>
+        x.prev.questions.some(
+          (q) =>
+            !q.answer &&
+            // An answer that the candidate contains holds for it.
+            !x.pinned.questions.some((k) => k.id === q.id && k.answer) &&
+            c.graph.some((n) => n.id === q.item) &&
+            !adds(x, q.item),
+        ),
+      )
+    let held = false
+    for (let i = pick(6); i > 0; i--) {
+      act(branches[pick(2)])
+      held ||= doubt()
+      // Not only no release with an open question, but also no needless stop.
+      if (!c.issues.length) assert.equal(c.stale, held, at)
+    }
+    const before = now()
+    const named = new Map(laterWork(p, c).map((w) => [w.branch, w.changed]))
     try {
       publish(p, c, owner, uid(), Date.now())
     } catch {
       seen.held++
       continue
     }
-    assert.ok(!doubt, at + ': released with an open question')
+    assert.ok(!held, at + ': released with an open question')
     seen.released++
     for (const x of before) {
       const { b, pinned, prev } = x
@@ -671,4 +682,54 @@ test('random links, removals, questions and answers: no edit goes away without a
     Object.values(seen).every((n) => n > 20),
     JSON.stringify(seen),
   )
+})
+
+test('Update base keeps the answers about items that stay the same', () => {
+  const { p, a, b, send, edit, build, release } = pair()
+  for (const item of ['goal', 'client']) {
+    send({ op: 'question', branch: ref(b), item, body: 'Sure?' })
+    send({ op: 'answer', branch: ref(b), question: head(b).questions.at(-1)!.id, answer: 'Yes' })
+  }
+  edit('goal', { title: 'From A' }, a)
+  build([a])
+  release()
+  send({ op: 'rebase', branch: ref(b), base: p.releases.length })
+  assert.deepEqual(
+    head(b).questions.map((q) => q.answer),
+    [undefined, 'Yes'],
+  )
+})
+
+test('the answer in a candidate holds for it, and the draft asks again', () => {
+  const { p, b, send, edit, build, release, title } = start()
+  const old = title(head(b).graph, 'refund')!
+  send({ op: 'question', branch: ref(b), item: 'refund', body: 'Sure?' })
+  send({ op: 'answer', branch: ref(b), question: head(b).questions[0].id, answer: 'Yes' })
+  const c = build()
+  edit('refund', { title: 'Later' })
+  edit('refund', { title: old })
+  assert.equal(head(b).questions[0].answer, undefined)
+  assert.equal(c.stale, false)
+  const twin = structuredClone(p)
+  release()
+  assert.equal(p.releases.length, 1)
+  // The question that was opened again is not lost.
+  assert.deepEqual([b.state, head(b).questions.map((q) => q.answer)], ['open', [undefined]])
+  // Answered again, it does not stop the candidate that has an answer already.
+  const [draft] = twin.branches
+  const question = head(draft).questions[0].id
+  apply(twin, { op: 'answer', branch: ref(draft), question, answer: 'Still yes' }, owner)
+  assert.equal(twin.candidates[0].stale, false)
+})
+test('a question about an own edit of a disputed item holds nothing, also after its removal', () => {
+  const { a, b, send, edit, build, ask, release, open } = pair()
+  edit('client', { title: 'From A' }, a)
+  edit('goal', { title: 'From B' }, b)
+  const c = build([a, b])
+  edit('client', { title: 'Later B' }, b)
+  ask('client')
+  send({ op: 'save', branch: ref(b), items: [], remove: ['client'], note: 'Remove' })
+  assert.equal(c.stale, false)
+  release()
+  assert.ok(open(b).some((q) => q.item === 'client'))
 })

@@ -14,6 +14,7 @@ import {
   type Project,
   type Agent,
   apply,
+  candidateReport,
   find,
   head,
   snapshot,
@@ -394,6 +395,8 @@ export class Store {
           const graph = snapshot(p, cmd.at)
           return { id, product: productTotals(graph, productStates(p, graph)) }
         }
+        const c = p.candidates.find((c) => c.id === id)
+        if (c) return { id, report: candidateReport(p, c) }
         // A repeated request names the revision that it made, not the latest one.
         const b = p.branches.find((b) => b.id === id)
         return b ? { id, rev: b.versions.length } : { id }

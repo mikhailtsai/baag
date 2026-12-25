@@ -5,10 +5,11 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test, { type TestContext } from 'node:test'
 import { brotliDecompressSync, gunzipSync } from 'node:zlib'
+import { readRelease, released as exported } from '../src/artifact.ts'
 import { describeRow } from '../src/conditions.ts'
 import { earlierFile, earlierImage, earlierResult, earlierResults } from '../src/earlier.ts'
 import { gaps } from '../src/gaps.ts'
-import { uid, validate } from '../src/graph.ts'
+import { uid, validate, type Item } from '../src/graph.ts'
 import { checkInstallation } from '../src/installation.ts'
 import { purge } from '../src/lifecycle.ts'
 import { manage } from '../src/manage.ts'
@@ -16,7 +17,19 @@ import { backlog, newsAfter } from '../src/progress.ts'
 import { recover, snapshot } from '../src/recovery.ts'
 import { schemaVersion, Store } from '../src/store.ts'
 import { historyBundle, importHistory, verifyHistory } from '../src/transfer.ts'
-import { apply, publish, ready, ref, releaseGraph, type Agent } from '../src/workflow.ts'
+import {
+  apply,
+  blockers,
+  head,
+  initialize,
+  issuesOf,
+  publish,
+  ready,
+  ref,
+  releaseGraph,
+  stateOf,
+  type Agent,
+} from '../src/workflow.ts'
 
 function place(t: TestContext, data: Uint8Array) {
   const dir = mkdtempSync(join(tmpdir(), 'baag-upgrade-'))
@@ -206,4 +219,86 @@ test('a table whose facts are named like parts of every object stays valid after
   const owner: Agent = { user: 'owner', name: 'Owner', role: 'owner', channel: 'web' }
   ready(open, open.candidates[0])
   assert.equal(publish(open, open.candidates[0], owner, 'intent', Date.now()).num, 1)
+})
+
+// The database was written by the released 0.4.0 code. In both projects the goal
+// has only a related link, which that version accepted: one is released, the
+// other has a candidate that waits for the owner.
+test('a release that a newer check would refuse stays whole, and new work follows the check', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'baag-goal-'))
+  const file = join(dir, 'studio.sqlite')
+  writeFileSync(file, gunzipSync(readFileSync('tests/fixtures/goal-0.4.0.db.gz')), { mode: 0o600 })
+  const store = new Store(file)
+  t.after(() => {
+    store.db.close()
+    rmSync(dir, { recursive: true })
+  })
+  const owner: Agent = { user: 'owner', name: 'Owner', role: 'owner', channel: 'web' }
+  const projects = store.all<{ id: string }>('SELECT id FROM projects').map(({ id }) => store.read(id))
+  const released = projects.find((p) => p.name === 'Released')!
+  const open = projects.find((p) => p.name === 'Open')!
+  const message = 'Link the goal to a process or constraint'
+
+  // Backup, recovery and history transfer accept the old release.
+  const copy = join(dir, 'copy.sqlite')
+  assert.deepEqual(await snapshot(file, copy), { releases: 1 })
+  const output = join(dir, 'recovered.sqlite')
+  const report = (await recover(copy, file, output)) as Record<string, number>
+  assert.deepEqual([report.restored, report.releases], [2, 1])
+  const imported = importHistory(store, 'owner', {
+    name: 'Copy',
+    history: historyBundle(released),
+  })
+  assert.ok(store.read(imported.id))
+
+  // New work on top of it has to follow the check.
+  const graph = releaseGraph(released, 1)
+  assert.deepEqual(
+    validate(graph).map((i) => i.message),
+    [message],
+  )
+  const [old] = released.candidates
+  assert.deepEqual(issuesOf(old, released), [])
+  // The list of what is missing agrees with the report, also on its branch.
+  const branch = released.branches.find((b) => b.state === 'released')
+  assert.deepEqual([blockers(graph, old), blockers(graph, undefined, branch)], [[], []])
+  // A file with this release can start a project, and its draft shows the remark.
+  const shared = JSON.parse(JSON.stringify(exported(released, 1)))
+  const next = initialize('From a file', readRelease(shared).graph, owner)
+  assert.deepEqual(
+    blockers(head(next.branches[0]).graph, undefined, next.branches[0]).map((i) => i.message),
+    [message],
+  )
+  shared.graph.find((n: Item) => n.kind === 'goal').links[0].to = 'nowhere'
+  assert.throws(() => readRelease(shared), /integrity/)
+
+  // The open candidate shows the reason and is no longer ready.
+  const [candidate] = open.candidates
+  assert.deepEqual(candidate.issues, [])
+  assert.deepEqual(
+    issuesOf(candidate, open).map((i) => i.message),
+    [message],
+  )
+  assert.equal(stateOf(candidate, open), 'Needs changes')
+  assert.equal(blockers(candidate.graph, candidate).length, 1)
+  // Returned or out of date, it keeps only its record.
+  for (const closed of [{ rejection: 'No' }, { stale: true }])
+    assert.deepEqual(blockers(candidate.graph, { ...candidate, ...closed }), [])
+  assert.throws(() => ready(open, candidate), /not ready/)
+
+  // One edit is enough to go on.
+  const goal = candidate.graph!.find((n) => n.kind === 'goal')!
+  apply(
+    open,
+    {
+      op: 'save',
+      branch: ref(open.branches[0]),
+      note: 'Serve the goal',
+      remove: [],
+      items: [{ ...goal, links: goal.links.map((l) => ({ ...l, type: 'uses' as const })) }],
+    },
+    owner,
+  )
+  apply(open, { op: 'build', base: 0, name: 'Second', branches: [ref(open.branches[0])] }, owner)
+  ready(open, open.candidates.at(-1)!)
 })

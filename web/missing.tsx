@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AlertTriangle, ArrowRight, CheckCircle2, ChevronRight, HelpCircle } from 'lucide-react'
 import { gaps } from '../src/gaps.ts'
 import { connected, exact, explained, missing, results, type Fix, type Todo } from '../src/fixes.ts'
-import { uid, validate, type Graph, type Item, type Kind } from '../src/graph.ts'
+import { uid, type Graph, type Issue, type Item, type Kind } from '../src/graph.ts'
 import { describeValues } from '../src/conditions.ts'
 import { msg, type Message } from './i18n.ts'
 import { systemText } from './locales/system.ts'
@@ -13,6 +13,7 @@ import { FactInputs, NumberInput } from './table.tsx'
 type Save = (items: Item[], note: string) => void
 type Props = {
   graph: Graph
+  blocks: Issue[]
   // Without these a reader sees the list and cannot change anything.
   edit?: { save: Save; open: (item: Item) => void; describe: () => void }
   questions?: { id: string; item: string; body: string }[]
@@ -371,12 +372,22 @@ function Explain({ item, gap, save, busy }: { item: Item; gap: Todo; save: Save;
 }
 
 const keyOf = (t: Todo) => [t.check, t.id, t.other, t.message].join('|')
-export function useMissing(graph: Graph) {
-  return useMemo(() => missing(graph, validate(graph), gaps(graph)), [graph])
+export function useMissing(graph: Graph, blocks: Issue[]) {
+  return useMemo(() => missing(graph, blocks, gaps(graph)), [graph, blocks])
 }
 
-export function Missing({ graph, edit, questions = [], answer, pick, build, busy, error }: Props) {
-  const all = useMissing(graph)
+export function Missing({
+  graph,
+  blocks,
+  edit,
+  questions = [],
+  answer,
+  pick,
+  build,
+  busy,
+  error,
+}: Props) {
+  const all = useMissing(graph, blocks)
   const open = all.filter((t) => !t.accepted)
   const settled = all.filter((t) => t.accepted)
   const blocking = open.filter((t) => t.blocks)

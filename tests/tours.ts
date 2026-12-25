@@ -110,7 +110,7 @@ export async function tours(browser: Browser) {
     // In a draft the form promises only what happens: other candidates stay ready.
     await page.goto(f.origin + '/?project=' + project + '&branch=' + branch.id + '#view=tour')
     await click('Request a change')
-    await page.getByText('Others stay ready.', { exact: false }).waitFor()
+    await page.getByText('from this draft stay ready.', { exact: false }).waitFor()
     const change = await call('prepare', {
       intent: uid(),
       change: {

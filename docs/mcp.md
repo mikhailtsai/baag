@@ -32,20 +32,20 @@ bearer_token_env_var = "BAAG_MCP_TOKEN"
 
 ## Tools
 
-| Tool            | What it does                                                                                                                                                                                                                                                              |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `versions`      | Project, access, releases, open branches, returned candidates, questions. Start here                                                                                                                                                                                      |
-| `read_spec`     | Without arguments, an outline of areas and processes. `area` returns its full items page by page, `query` and `kind` a paged index with sources and the comparison with the product, `item` one card with its incoming links. Pass `next` to continue in the same version |
-| `review`        | What is missing, with the fix for each gap. Also the exact checks, changes, impact and semantic questions of a branch revision or a candidate                                                                                                                             |
-| `preview`       | A prototype of selected branch revisions before a candidate is built                                                                                                                                                                                                      |
-| `try_change`    | What a `save` or `patch` would do, without saving. Needs the right to prepare                                                                                                                                                                                             |
-| `prepare`       | Changes a branch, asks a question, builds or rechecks a candidate. Needs the right to prepare                                                                                                                                                                             |
-| `backlog`       | What is still to be done in the current release, tasks that need a look and questions from work. `state` and `item` narrow it                                                                                                                                             |
-| `events`        | What happened after an event number                                                                                                                                                                                                                                       |
-| `report`        | Reports tasks, asks a question or says what the product does. Only with a [connection for work](work.md#report)                                                                                                                                                           |
-| `requirements`  | What blocks a release and what is advised for each kind of item, and which links it can have. Read it before the first save                                                                                                                                               |
-| `product`       | Where the product works differently, what was never compared, and what to compare again after its code changed                                                                                                                                                            |
-| `compare_local` | Compares two items with a local model, if the owner allowed it                                                                                                                                                                                                            |
+| Tool | What it does |
+| --- | --- |
+| `versions` | Project, access, releases, open branches, returned candidates, questions. Start here |
+| `read_spec` | Without arguments, an outline of areas and processes. `area` returns its full items page by page, `query` and `kind` a paged index with sources and the comparison with the product, `item` one card with its incoming links. Pass `next` to continue in the same version |
+| `review` | What is missing, with the fix for each gap. Also the exact checks, changes, impact and semantic questions of a branch revision or a candidate |
+| `preview` | A prototype of selected branch revisions before a candidate is built |
+| `try_change` | What a `save` or `patch` would do, without saving. Needs the right to prepare |
+| `prepare` | Changes a branch, asks a question, builds or rechecks a candidate. Needs the right to prepare |
+| `backlog` | What is still to be done in the current release, tasks that need a look and questions from work. `state` and `item` narrow it |
+| `events` | What happened after an event number |
+| `report` | Reports tasks, asks a question or says what the product does. Only with a [connection for work](work.md#report) |
+| `requirements` | What blocks a release and what is advised for each kind of item, and which links it can have. Read it before the first save |
+| `product` | Where the product works differently, what was never compared, and what to compare again after its code changed. Reads the current release, or the branch you name |
+| `compare_local` | Compares two items with a local model, if the owner allowed it |
 
 ## Change one field
 
@@ -90,7 +90,7 @@ bearer_token_env_var = "BAAG_MCP_TOKEN"
 }
 ```
 
-The answer to `save` and `patch` lists the IDs in `items` as `created`, `changed` and `removed`. Its `remarks` hold what this change added to the list of missing things, also on items it did not touch, and the owner’s questions that it opened again. The first 50 are in `new.items` with their fix. `new.more` lists the others by message with the IDs of their items. A repeated request gets the answer about the revision it made: `head` names it, and `latest` appears if the branch went on.
+The answer to `save` and `patch` lists the IDs in `items` as `created`, `changed` and `removed`. Its `remarks` hold what this change added to the list of missing things, also on items it did not touch, and the owner’s questions that it opened again. The first 50 are in `new.items`, with a `fix` if one exact step solves the remark. `new.more` lists the others by message with the IDs of their items. A repeated request gets the answer about the revision it made: `head` names it, and `latest` appears if the branch went on.
 
 To see the answer before saving, send the same `change` to `try_change`, without an `intent`. It refuses what `prepare` would refuse and stores nothing.
 
@@ -174,10 +174,10 @@ Call `versions` again. Tell the owner what `work.approval` says: a connected exe
 
 ## If something fails
 
-| What you see                            | What to check                                                                                                                 |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| No connection                           | The address must be reachable from the client's machine. `localhost` in another container is a different machine              |
-| 401, or a request to sign in with OAuth | The Bearer header, the variable, the token's end date and whether it was revoked                                              |
-| 403                                     | The host, the user and the role. After a change of role create a new token                                                    |
-| No `prepare`                            | The token is read only or for work                                                                                            |
-| 409                                     | Read the message. Either the branch changed, so read the latest version and compare, or an ID already belongs to another item |
+| What you see | What to check |
+| --- | --- |
+| No connection | The address must be reachable from the client's machine. `localhost` in another container is a different machine |
+| 401, or a request to sign in with OAuth | The Bearer header, the variable, the token's end date and whether it was revoked |
+| 403 | The host, the user and the role. After a change of role create a new token |
+| No `prepare` | The token is read only or for work |
+| 409 | Read the message. Either the branch changed, so read the latest version and compare, or an ID already belongs to another item |

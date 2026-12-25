@@ -170,7 +170,10 @@ test('recheck invalidates a proof, a later edit invalidates the candidate', asyn
   t.after(f.close)
   const { owner, url, password, branch, identity } = await setup(f)
   const before = await owner(url + 'confirm', identity)
-  await owner(url + 'change', { cmd: { op: 'recheck', candidate: identity.candidate }, intent: uid() })
+  const cmd = { op: 'recheck', candidate: identity.candidate }
+  const intent = uid()
+  const first = await owner(url + 'change', { cmd, intent })
+  assert.deepEqual(await owner(url + 'change', { cmd, intent }), first)
   await owner(url + 'publish', { ...identity, password, code: before.code }, 409)
   identity.review++
   const proof = await owner(url + 'confirm', identity)
@@ -179,6 +182,10 @@ test('recheck invalidates a proof, a later edit invalidates the candidate', asyn
     intent: uid(),
   })
   await owner(url + 'publish', { ...identity, password, code: proof.code }, 409)
+  // A repeated request answers as before and says what is true now.
+  const { latest, ...again } = await owner(url + 'change', { cmd, intent })
+  assert.deepEqual(again, first)
+  assert.equal(latest.status, 'Out of date')
 })
 test('one-time invitation, changes of role and immediate revocation', async (t) => {
   const f = await fixture()

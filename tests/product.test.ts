@@ -77,6 +77,13 @@ test('a refused edit stores nothing of its batch', () => {
     ],
   ] as const)
     assert.throws(() => send({ op: 'save', edits }), message)
+  const missing = ['one', 'two'].map((item) => ({ item, fields: { title: 'Other' } }))
+  assert.throws(() => send({ op: 'save', edits: missing }), /to edit: one, two/)
+  assert.throws(() => send({ op: 'save', remove: ['one', 'two'] }), /to delete: one, two/)
+  assert.throws(
+    () => send({ op: 'save', remove: ['three'], edits: missing }),
+    /to delete: three\. Cannot find the item to edit: one, two/,
+  )
   assert.throws(() => send({ op: 'save', remove: ['goal'], edits: [good] }), /Duplicate change/)
   assert.equal(b.versions.length, 1)
 })
@@ -308,6 +315,16 @@ test('a time from the table of a linked rule is not a gap', () => {
   assert.equal(odd([rule('refund', 24, text), courier])[0].detail, '2 hours')
   assert.deepEqual(odd([rule('refund', 24, text, [{ type: 'ref', to: 'courier' }]), courier]), [])
   assert.deepEqual(odd([rule('refund', 24, text + ' [Courier](#item=courier)'), courier]), [])
+  // Binary fractions make no difference.
+  const exact = {
+    ...rule('exact', 252, 'Exact'),
+    table: { ...rule('exact', 252, '').table!, unit: 'seconds' },
+  }
+  const small = rule('refund', 24, 'Refund 0.07 hours before.', [{ type: 'ref', to: 'exact' }])
+  assert.deepEqual(odd([small, exact]), [])
+  // A real difference is still seen, however small.
+  const close = rule('refund', 24, 'Refund 252.0004 seconds before.', small.links)
+  assert.equal(odd([close, exact]).length, 1)
   // A table of another unit says nothing about time.
   const weight = { ...rule('weight', 2, 'Weight'), table: { ...courier.table!, unit: 'kg' } }
   const zero = 'Refund 0 hours before.'
@@ -463,6 +480,42 @@ test('a large change names every remark that it added', () => {
   assert.ok(added.more!.every((m) => m.blocks && m.message === 'Description required'))
 })
 
+test('a related link does not serve a goal, and every unfinished mark is named', () => {
+  const goal = studio().find((n) => n.id === 'goal')!
+  const issues = (type: 'ref' | 'uses' | undefined, text = goal.text) =>
+    validate(
+      studio().map((n) =>
+        n.id === 'goal' ? { ...n, text, links: type ? goal.links.map((l) => ({ ...l, type })) : [] } : n,
+      ),
+    ).map((i) => i.message)
+  const message = 'Link the goal to a process or constraint'
+  assert.deepEqual([issues('uses'), issues('ref'), issues(undefined)], [[], [message], [message]])
+  const known = requirements('goal')
+  assert.match(known.kinds[0].blocks!.find((n) => n.message === message)!.rule, /ref only explains/)
+  const { rule } = known.everyItem.blocks.find((n) => n.message === 'Unfinished text «')!
+  const source = readFileSync('src/gaps.ts', 'utf8')
+  assert.equal(source.match(/TODO\|TBD\|FIXME\|XXX/g)?.length, 1)
+  for (const mark of [
+    'TODO',
+    'TBD',
+    'FIXME',
+    'XXX',
+    '???',
+    'to be decided',
+    'to be defined',
+    'to be confirmed',
+    'уточнить у заказчика',
+    'уточнить у клиента',
+    'уточнить у владельца',
+    'будет уточнено',
+    'нужно уточнить',
+    'надо уточнить',
+  ]) {
+    assert.ok(rule.includes(mark), mark)
+    assert.deepEqual(issues('uses', 'Text ' + mark), ['Unfinished text «' + mark + '»'])
+  }
+})
+
 test('an example in words needs a value, choices or assertions', () => {
   const change = (id: string, fields: Partial<Item>) =>
     studio().map((n) => (n.id === id ? { ...n, ...fields } : n))
@@ -581,18 +634,21 @@ test('an agent tries, saves, compares and finds what to compare again over MCP',
   })
   assert.equal(versions(), 3)
   const ids = async (args: object) =>
-    (await call('product', args as Record<string, unknown>)).items.map((n: { id: string }) => n.id).sort()
+    (await call('product', { branch, ...args })).items.map((n: { id: string }) => n.id).sort()
   assert.deepEqual(await ids({}), ['step'])
+  // Without a release nothing is read until the caller names the draft.
+  const nothing = await call('product', {})
+  assert.deepEqual([nothing.release, nothing.items], [null, undefined])
   assert.deepEqual(await ids({ since: 'abc', files: ['src/refund.ts'] }), ['goal', 'refund'])
   assert.deepEqual(await ids({ since: 'abc', files: ['web/form.tsx'] }), ['goal', 'step'])
-  assert.ok((await raw('product', { since: 'other', files: ['a'] })).failed)
+  assert.ok((await raw('product', { branch, since: 'other', files: ['a'] })).failed)
   const found = await call('read_spec', { ...at, query: 'refund', kind: 'rule' })
   const refund = found.items.find((n: { id: string }) => n.id === 'refund')
   assert.deepEqual(
     [refund.source, refund.product.state],
     [studio().find((n) => n.id === 'refund')!.source, 'matches'],
   )
-  assert.ok((await raw('product', { since: 'abc' })).failed)
+  assert.ok((await raw('product', { branch, since: 'abc' })).failed)
   assert.equal((await ids({ state: 'unchecked', limit: 60 })).length, studio().length - 2)
   assert.equal((await call('read_spec', { ...at, item: 'step' })).product.note, 'Asks twice')
   assert.equal((await call('read_spec', { ...at, item: 'client' })).product.state, 'unchecked')
@@ -636,7 +692,10 @@ test('an agent tries, saves, compares and finds what to compare again over MCP',
   const client = [{ item: 'client', result: 'matches', places: ['a'] }]
   await call('prepare', { intent: 'six', change: { ...elsewhere, items: client } })
   assert.deepEqual(await ids({ since: 'abc', files: ['other'] }), ['goal', 'refund'])
-  assert.equal((await call('product', { since: 'abc', files: ['other'] })).otherVersions, 1)
+  const others = async (since: string) =>
+    (await call('product', { branch, since, files: ['other'] })).otherVersions
+  // The rule was compared with abc, also if its description changed since.
+  assert.deepEqual([await others('abc'), await others('def')], [1, 3])
 
   // A planned item is called planned everywhere.
   const plan = {
@@ -702,10 +761,22 @@ test('an agent tries, saves, compares and finds what to compare again over MCP',
   const report = await call('review', { candidate })
   assert.equal(report.current, true)
   assert.deepEqual(report.laterWork[0].changed, { total: 1, items: ['people'] })
+
+  // A repeated build answers as the first time and shows the state now.
+  const checked = await call('prepare', { intent: 'twelve', change: { op: 'recheck', candidate } })
+  assert.equal(checked.review, 2)
+  const { latest, ...repeated } = await call('prepare', { intent: 'ten', change: build })
+  assert.deepEqual([repeated.review, latest.review], [1, 2])
+  assert.deepEqual(
+    await call('prepare', { intent: 'twelve', change: { op: 'recheck', candidate } }),
+    checked,
+  )
+  assert.equal(f.store.read(id).candidates.length, 1)
+
   // Once the branch adds nothing to the candidate, there is nothing to warn about.
   const { title } = (await call('read_spec', { branch, revision: 9, item: 'people' })).item
   const back = { ...on, branch: { id: branch, rev: 10 }, fields: { title } }
-  assert.equal((await call('prepare', { intent: 'twelve', change: back })).waiting, undefined)
+  assert.equal((await call('prepare', { intent: 'thirteen', change: back })).waiting, undefined)
   assert.ok(storage.used > 0 && storage.used + storage.left === storage.limit)
   assert.equal((await call('requirements', { kind: 'process' })).kinds.length, 1)
 })
