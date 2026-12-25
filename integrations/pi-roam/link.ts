@@ -20,7 +20,7 @@ import {
 } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir, uptime } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { Repository, type Copy } from './copies.ts'
 import { Family, leftovers, named, processes, still, type Left } from './processes.ts'
@@ -46,6 +46,8 @@ export type Settings = {
   attempts?: number
   // A model for the team lead. Left out, Pi Roam uses its own default.
   lead?: { model?: { provider: string; model: string; thinking: string } }
+  // Why it cannot be used. The link finds that out itself.
+  wrong?: string
 }
 type Role = 'developer' | 'tester'
 type Task = {
@@ -131,6 +133,10 @@ type State = {
   tested?: true
   // Since when the last turn of the team lead is one that broke off, and when it was last woken.
   broken?: { why: string; since: number; woken: number }
+  // A check found no difference, and the team lead has not heard yet that everything is
+  // confirmed. Then Baag is asked for that, but not every time.
+  passed?: true
+  asked?: number
 }
 
 export const settingsFile = () => process.env.BAAG_LINK || join(homedir(), '.config/baag/link.json')
@@ -161,20 +167,119 @@ function record<T>(file: string): T | undefined {
   renameSync(file, file + damaged)
 }
 // Without these words the programs open the personal connections of the person. One of them
-// can be Baag itself, and a tester would then speak there as somebody else.
+// can be Baag itself, and a tester would then speak there as somebody else. In Codex
+// `--disable` also wins over everything that turns a feature on.
 const closed: Record<string, string[]> = {
   claude: ['--strict-mcp-config'],
   codex: ['--ignore-user-config', '--disable apps', '--disable plugins'],
 }
-const before = /^(env|npx|-.*|\w+=.*)$/
-function personal(command: string[]) {
-  const program = basename(command.find((w) => !before.test(w)) ?? '').replace(
-    /(\.(exe|cmd)|@[^@]*)$/i,
-    '',
-  )
-  const line = ' ' + command.join(' ').replaceAll('--disable=', '--disable ') + ' '
-  return (closed[program.replace(/-code$/, '')] ?? []).filter((w) => !line.includes(' ' + w + ' '))
+// Programs that only start another one: their options that take a value, and how many
+// words come before that program.
+const starters: Record<string, { values?: string[]; words?: number }> = {
+  env: { values: ['-u', '--unset', '-C', '--chdir'] },
+  npx: { values: ['-p', '--package'] },
+  pnpx: { values: ['--package'] },
+  bunx: { values: ['-p', '--package'] },
+  timeout: { values: ['-s', '--signal', '-k', '--kill-after'], words: 1 },
+  gtimeout: { values: ['-s', '--signal', '-k', '--kill-after'], words: 1 },
+  nice: { values: ['-n', '--adjustment'] },
+  ionice: { values: ['-c', '--class', '-n', '--classdata'] },
+  stdbuf: { values: ['-i', '--input', '-o', '--output', '-e', '--error'] },
+  time: { values: ['-f', '--format', '-o', '--output'] },
+  sudo: { values: ['-u', '--user', '-g', '--group', '-C', '-D', '--chdir'] },
+  doas: { values: ['-u', '-C'] },
+  caffeinate: { values: ['-t', '-w'] },
+  ...Object.fromEntries(
+    ['nohup', 'setsid', 'exec', 'command', 'eval', '!', '{', 'if', 'then', 'else', 'do', 'while'].map(
+      (w) => [w, {}],
+    ),
+  ),
 }
+const programName = (word: string) =>
+  word
+    .split(/[\\/]/)
+    .at(-1)!
+    .toLowerCase()
+    .replace(/(.)@.*$/, '$1')
+    .replace(/\.(exe|cmd|bat|ps1)$/, '')
+// The commands in a line for a shell, each as its words.
+function commands(line: string) {
+  const all: string[][] = [[]]
+  for (const [part] of line.matchAll(
+    /[;&|()`\n]+|(?:"(?:\\[^]|[^"\\])*"|'[^']*'|\\[^]|[^\s;&|()`"'\\])+/g,
+  ))
+    if (/^[;&|()`\n]/.test(part)) all.push([])
+    else all.at(-1)!.push(part.replace(/"((?:\\[^]|[^"\\])*)"|'([^']*)'|\\([^])/g, '$1$2$3'))
+  return all.filter((c) => c.length)
+}
+// Which of the two programs a command starts without the words that it needs.
+function personal(command: string[]): string | undefined {
+  const [first, ...rest] = command
+  if (!first) return
+  const name = programName(first)
+  const program = name.replace(/^claude-code$/, 'claude')
+  if (Object.hasOwn(closed, program)) {
+    const end = rest.indexOf('--')
+    const line = ` ${rest.slice(0, end < 0 ? undefined : end).join(' ')} `.replaceAll(
+      '--disable=',
+      '--disable ',
+    )
+    return closed[program].every((w) => line.includes(` ${w} `)) ? undefined : program
+  }
+  // A shell takes `A=1` in front of a command as `env` does.
+  const inside = (line: string) =>
+    commands(line)
+      .map((c) => personal(['env', ...c]))
+      .find(Boolean)
+  if (/^(ba|z|da|k|fi)?sh$|^(pwsh|powershell|cmd)$/.test(name)) {
+    // Without this option it runs a script, and that is the business of the person.
+    const at = rest.findIndex(
+      (w, i) => !(name === 'cmd' ? /^\// : /^[-+]/).test(w) && !/^[-+]\w*o$/i.test(rest[i - 1] ?? ''),
+    )
+    const line = rest.findIndex((w) => /^(-\w*c|-command|\/[ck])$/i.test(w))
+    if (line < 0 || (at >= 0 && at < line)) return
+    return inside(
+      /^(pwsh|powershell|cmd)$/.test(name) ? rest.slice(line + 1).join(' ') : (rest[line + 1] ?? ''),
+    )
+  }
+  // `npm exec` and its like.
+  if (/^(npm|pnpm|yarn|bun)$/.test(name))
+    return /^(exec|x|dlx)$/.test(rest[0] ?? '') ? personal(['npx', ...rest.slice(1)]) : undefined
+  if (!Object.hasOwn(starters, name)) return
+  const { values = [], words = 0 } = starters[name]
+  let left = words
+  for (let i = 0; i < rest.length; i++) {
+    const word = rest[i]
+    const whole = name === 'env' ? /^(-S|--split-string)(=|$)/ : /^(-c|--call)(=|$)/
+    if ((name === 'env' || name === 'npx') && whole.test(word))
+      return inside(word.includes('=') ? word.slice(word.indexOf('=') + 1) : rest.slice(i + 1).join(' '))
+    if (values.includes(word)) i++
+    else if (/^-/.test(word) || /^\w+=/.test(word)) continue
+    else if (left) left--
+    else return personal(rest.slice(i))
+  }
+}
+// What is wrong with the settings of one project. The others go on.
+function wrong(p: Settings, file: string) {
+  for (const key of Object.values(p.keys ?? {}))
+    if (!/^[\w.~+/=-]+$/.test(key))
+      return 'A token in ' + file + ' has a character that no token has. Copy it again'
+  for (const role of [p.developer, ...(p.tester ? [p.tester] : [])])
+    if (!p.executors?.[role]?.command?.length) return 'No executor ' + role + ' in ' + file
+  for (const [executor, { command = [] }] of Object.entries(p.executors)) {
+    if (!Array.isArray(command) || command.some((w) => typeof w !== 'string'))
+      return `The command of the executor ${executor} in ${file} has to be a list of texts, also for numbers`
+    const program = personal(command)
+    if (program)
+      return `The executor ${executor} in ${file} would get your personal connections, and Baag can be one of them. ${program === 'claude' ? 'Claude Code' : 'Codex'} needs these words in its command, before any \`--\`: ${closed[program].join(' ')}`
+  }
+  if (!p.keys?.work) return 'keys.work is missing in ' + file
+  if (p.tester && !p.keys.check) return 'The tester needs a connection of its own: keys.check'
+  if (p.keys.check === p.keys.work)
+    return 'keys.work and keys.check are the same. Create a second connection for the tester'
+}
+// With a name it throws if that project cannot be used. Without one such a project says so
+// in `wrong`, because the others can.
 export function settings(name?: string): Settings[] {
   const file = settingsFile()
   if (!existsSync(file)) return []
@@ -190,22 +295,9 @@ export function settings(name?: string): Settings[] {
   const names = projects.map((p) => p.name.toLowerCase())
   if (new Set(names).size < names.length) throw Error('Two projects in ' + file + ' have the same name')
   for (const p of projects) {
-    for (const key of Object.values(p.keys))
-      if (!/^[\w.~+/=-]+$/.test(key))
-        throw Error('A token in ' + file + ' has a character that no token has. Copy it again')
     if (!/^[\w-]{1,60}$/.test(p.name)) throw Error('A project name has letters, digits, - and _ only')
-    for (const role of [p.developer, ...(p.tester ? [p.tester] : [])])
-      if (!p.executors[role]?.command?.length) throw Error('No executor ' + role + ' in ' + file)
-    for (const [executor, { command }] of Object.entries(p.executors)) {
-      const missing = personal(command ?? [])
-      if (missing.length)
-        throw Error(
-          `The executor ${executor} would get your personal connections, and Baag can be one of them. Add ${missing.join(' ')} to its command in ${file}`,
-        )
-    }
-    if (p.tester && !p.keys.check) throw Error('The tester needs a connection of its own: keys.check')
-    if (p.keys.check === p.keys.work)
-      throw Error('keys.work and keys.check are the same. Create a second connection for the tester')
+    p.wrong = wrong(p, file)
+    if (name === p.name && p.wrong) throw Error(p.wrong)
   }
   return name ? projects.filter((p) => p.name === name) : projects
 }
@@ -1007,10 +1099,14 @@ export class Link {
     const now = Date.now()
     const broken = (state.broken ??= { why: '', since: now, woken: now })
     broken.why = turn.broke
+    // The clock was set back.
+    const ahead = Math.max(0, broken.woken - now)
+    broken.since -= ahead
+    broken.woken -= ahead
     // Any other news wakes it too.
     const news = state.waiting.length || state.sending
     const pause = Math.min(day, Math.max(rest, broken.woken - broken.since))
-    if (!news && Math.abs(now - broken.woken) < pause) return
+    if (!news && now - broken.woken < pause) return
     broken.woken = now
     if (!news)
       state.waiting.push(
@@ -1210,6 +1306,7 @@ export class Link {
       }
       still ||= !!check.since && !check.over
     }
+    if (state.passed) await this.finished(state).catch((e: Error) => void (trouble ??= e))
     // One reason can hold up many checks and is said once for all of them.
     if (!still) this.goesOn(state, 'check')
     const reasons = new Map<string, typeof waiting>()
@@ -1235,6 +1332,26 @@ export class Link {
       )
     }
     return trouble
+  }
+  // Said once, after the last check. Work that goes on can still change the product.
+  private async finished(state: State) {
+    const dir = join(this.dir, 'checks')
+    const open = readdirSync(dir).some((n) => /^\d+\.json$/.test(n) && !record<Check>(join(dir, n))?.over)
+    if (open || this.runs().some((r) => r.state === 'working')) return
+    const now = Date.now()
+    if (state.asked && Math.abs(now - state.asked) < 60000) return
+    state.asked = now
+    const { confirmed, release, attention, questions } = await this.call('backlog', { limit: 1 })
+    // A task that is done stays there if a later one took over its items, and an answered
+    // question stays until its branch is closed.
+    const tasks: { state: string }[] = attention.tasks
+    const asked: { answer?: string }[] = questions.latest ?? questions
+    if (!confirmed || tasks.some((t) => t.state !== 'done') || asked.some((q) => !q.answer)) return
+    delete state.passed
+    delete state.asked
+    state.waiting.push(
+      `Every item of release ${release} is confirmed, and no check is open. If none of your tasks is open either, tell the person so in one short message.`,
+    )
   }
   // Which of these items, that left and may still be there, the backlog has in `remove`.
   // If the tester called one gone earlier, it does not say so any more.
@@ -1340,15 +1457,8 @@ export class Link {
         missing.length &&
           `the tester calls items gone that belong to the release: ${told(missing)}. Baag does not take that word for them, so nothing is recorded about them. Look yourself and run check ${task} again.`,
       ].filter(Boolean)
-      if (
-        !news.length &&
-        said.every((f) => f.result !== 'differs') &&
-        !this.runs().some((r) => r.role === 'developer' && r.state === 'working') &&
-        (await this.call('backlog', { limit: 1 })).confirmed
-      )
-        news.push(
-          `it found no difference, and with that everything in release ${release} is confirmed. Tell the person so in one short message. There is nothing else to do.`,
-        )
+      if (!news.length && said.every((f) => f.result !== 'differs'))
+        Object.assign(state, { passed: true, asked: undefined })
       return over(news.length ? news.join(' ') : undefined)
     }
     if ((run?.attempt ?? 0) >= (this.s.attempts ?? 3))
