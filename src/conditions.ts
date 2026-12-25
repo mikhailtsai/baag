@@ -11,6 +11,10 @@ const fits = (cell: string[] | Range, value: string | number) =>
     ? typeof value === 'string' && cell.includes(value)
     : typeof value === 'number' && inside(cell, value)
 
+// A fact can have the ID of something that every object has, like constructor.
+export const cellOf = ({ when }: Conditions['rows'][number], fact: string) =>
+  Object.hasOwn(when, fact) ? when[fact] : undefined
+
 // A missing cell means any value. Row order never decides the answer.
 export function answers(table: Conditions, values: Values) {
   return table.rows.filter((row) =>
@@ -23,7 +27,7 @@ export function answers(table: Conditions, values: Values) {
 export function boundaries(table: Conditions, fact: Fact) {
   const found = new Set<number>()
   for (const row of table.rows) {
-    const cell = row.when[fact.id]
+    const cell = cellOf(row, fact.id)
     if (!cell || Array.isArray(cell)) continue
     for (const edge of [cell.min, cell.max]) if (edge !== null) found.add(edge)
   }
@@ -75,8 +79,8 @@ export function findFault(table: Conditions): Fault | undefined {
   }
   const matching = axes.map((axis, i) =>
     axis.map((value) =>
-      setOf(({ when }) => {
-        const cell = last.get(facts[i].id) === i ? when[facts[i].id] : undefined
+      setOf((row) => {
+        const cell = last.get(facts[i].id) === i ? cellOf(row, facts[i].id) : undefined
         return !cell || fits(cell, value)
       }),
     ),
@@ -126,5 +130,5 @@ export function describeCell(cell: string[] | Range | undefined, any: string, un
   return parts.length ? parts.join(', ') + suffix : any
 }
 export function describeRow(table: Conditions, row: Conditions['rows'][number], any = 'any') {
-  return table.facts.map((f) => f.name + ': ' + describeCell(row.when[f.id], any, f.unit)).join(', ')
+  return table.facts.map((f) => f.name + ': ' + describeCell(cellOf(row, f.id), any, f.unit)).join(', ')
 }

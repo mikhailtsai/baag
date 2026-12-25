@@ -261,19 +261,21 @@ function Examples({ items, pick }: { items: Graph; pick: Pick }) {
       <summary>
         {msg('Examples')} <small>{items.length}</small>
       </summary>
-      {items.map((n) => (
-        <Entry key={n.id} n={n} pick={pick} />
-      ))}
+      <Rows items={items}>{(n) => <Entry key={n.id} n={n} pick={pick} />}</Rows>
     </details>
   )
 }
 function RuleEntries({ rules, pick }: { rules: RuleView[]; pick: Pick }) {
-  return rules.map(({ rule, examples }) => (
-    <div key={rule.id}>
-      <Entry n={rule} pick={pick} />
-      <Examples items={examples} pick={pick} />
-    </div>
-  ))
+  return (
+    <Rows items={rules}>
+      {({ rule, examples }) => (
+        <div key={rule.id}>
+          <Entry n={rule} pick={pick} />
+          <Examples items={examples} pick={pick} />
+        </div>
+      )}
+    </Rows>
+  )
 }
 // Processes, their steps and rules. Examples stay closed inside their rule.
 function AreaOutline({
@@ -286,33 +288,37 @@ function AreaOutline({
   return (
     <section className="areaOutline">
       <h2>{msg('How it works')}</h2>
-      {processes.map(({ process, steps, rules, examples }) => (
-        <details key={process.id} open={processes.length < 4}>
-          <summary>
-            {process.title}
-            <small>{words(steps.length, msg('step'), msg('steps'), msg('steps|many'))}</small>
-          </summary>
-          <Entry n={process} pick={pick} hint={msg('Description')} />
-          <RuleEntries rules={rules} pick={pick} />
-          <Examples items={examples} pick={pick} />
-          <ol>
-            {steps.map(({ step, actors, rules, examples }) => (
-              <li key={step.id}>
-                <Entry n={step} pick={pick} hint={actors.map((a) => a.title).join(', ')} />
-                {rules.length > 0 && (
-                  <details>
-                    <summary>
-                      {msg('Rules')} <small>{rules.length}</small>
-                    </summary>
-                    <RuleEntries rules={rules} pick={pick} />
-                  </details>
+      <Rows items={processes}>
+        {({ process, steps, rules, examples }) => (
+          <details key={process.id} open={processes.length < 4}>
+            <summary>
+              {process.title}
+              <small>{words(steps.length, msg('step'), msg('steps'), msg('steps|many'))}</small>
+            </summary>
+            <Entry n={process} pick={pick} hint={msg('Description')} />
+            <RuleEntries rules={rules} pick={pick} />
+            <Examples items={examples} pick={pick} />
+            <ol>
+              <Rows items={steps}>
+                {({ step, actors, rules, examples }) => (
+                  <li key={step.id}>
+                    <Entry n={step} pick={pick} hint={actors.map((a) => a.title).join(', ')} />
+                    {rules.length > 0 && (
+                      <details>
+                        <summary>
+                          {msg('Rules')} <small>{rules.length}</small>
+                        </summary>
+                        <RuleEntries rules={rules} pick={pick} />
+                      </details>
+                    )}
+                    <Examples items={examples} pick={pick} />
+                  </li>
                 )}
-                <Examples items={examples} pick={pick} />
-              </li>
-            ))}
-          </ol>
-        </details>
-      ))}
+              </Rows>
+            </ol>
+          </details>
+        )}
+      </Rows>
       {rules.length > 0 && (
         <details open={!processes.length}>
           <summary>
@@ -342,9 +348,10 @@ function Connections({
   )
   const outlined = !!view && view.processes.length + view.rules.length > 0
   // What the outline shows is not repeated in the lists below.
-  const placed = outlined
-    ? new Set(members!.filter((m) => !view.rest.includes(m)).map((m) => m.id))
-    : undefined
+  const placed = useMemo(() => {
+    const rest = new Set(view?.rest)
+    return outlined ? new Set(members!.flatMap((m) => (rest.has(m) ? [] : [m.id]))) : undefined
+  }, [view, members])
   const groups = new Map<string, Item[]>()
   const seen = new Set<string>()
   const get = (id: string) => graph.find((n) => n.id === id)

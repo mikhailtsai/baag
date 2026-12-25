@@ -1,4 +1,4 @@
-import { answers } from './conditions.ts'
+import { answers, cellOf } from './conditions.ts'
 import type { Gap } from './gaps.ts'
 import {
   groupItems,
@@ -46,7 +46,7 @@ const inside = (r: Range) => {
 export function rowValues(table: Conditions, row: Conditions['rows'][number]) {
   return Object.fromEntries(
     table.facts.map((f) => {
-      const cell = row.when[f.id]
+      const cell = cellOf(row, f.id)
       if (Array.isArray(cell)) return [f.id, cell[0]]
       return [f.id, cell ? inside(cell) : (f.values?.[0] ?? 0)]
     }),
@@ -111,7 +111,7 @@ function missedValue(rule: Item, { samples, factual }: Context) {
   if (!table) return {}
   for (const row of table.rows)
     for (const f of table.facts) {
-      const cell = row.when[f.id]
+      const cell = cellOf(row, f.id)
       if (!cell || Array.isArray(cell)) continue
       for (const edge of [cell.min, cell.max])
         if (edge !== null && !factual.get(rule.id)?.some((e) => e.facts!.values[f.id] === edge)) {

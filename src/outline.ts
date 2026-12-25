@@ -4,27 +4,87 @@ export type RuleView = { rule: Item; examples: Graph }
 export type StepView = { step: Item; actors: Graph; rules: RuleView[]; examples: Graph }
 export type ProcessView = { process: Item; steps: StepView[]; rules: RuleView[]; examples: Graph }
 
+// Goes through everything that the first steps lead to, each step once, and
+// returns them as they are left. visit gets the transitions that close no loop.
+// Without recursion, because a process can have thousands of steps in a row.
+function walk(first: number[], next: number[][], visit?: (from: number, to: number) => void) {
+  const state = new Uint8Array(next.length)
+  const done: number[] = []
+  for (const start of first) {
+    if (state[start]) continue
+    state[start] = 1
+    const path = [{ at: start, link: 0 }]
+    while (path.length) {
+      const step = path[path.length - 1]
+      const to = next[step.at][step.link++]
+      if (to === undefined) {
+        state[step.at] = 2
+        done.push(step.at)
+        path.pop()
+      } else {
+        // This step is on the way here, so the transition closes a loop.
+        if (state[to] !== 1) visit?.(step.at, to)
+        if (!state[to]) {
+          state[to] = 1
+          path.push({ at: to, link: 0 })
+        }
+      }
+    }
+  }
+  return done
+}
+// The smallest number first.
+function queue() {
+  const heap: number[] = []
+  const swap = (a: number, b: number) => ([heap[a], heap[b]] = [heap[b], heap[a]])
+  return {
+    add(value: number) {
+      let i = heap.push(value) - 1
+      for (let up = (i - 1) >> 1; i && heap[i] < heap[up]; up = (i - 1) >> 1) {
+        swap(i, up)
+        i = up
+      }
+    },
+    take() {
+      if (heap.length < 2) return heap.pop()
+      swap(0, heap.length - 1)
+      const value = heap.pop()
+      for (let i = 0; ;) {
+        let least = i
+        for (const child of [2 * i + 1, 2 * i + 2]) if (heap[child] < heap[least]) least = child
+        if (least === i) return value
+        swap(i, least)
+        i = least
+      }
+    },
+  }
+}
 // Steps as they happen. The order of the links only decides between branches
 // and where a loop starts.
 export function inOrder(steps: Graph) {
-  const own = new Set(steps.map((s) => s.id))
-  const waiting = new Map(steps.map((s) => [s.id, new Set<string>()]))
-  for (const s of steps)
-    for (const to of targetsOf(s, 'next')) if (own.has(to) && to !== s.id) waiting.get(to)!.add(s.id)
-  const reached = new Set<string>()
-  const left = new Set(steps)
+  const place = new Map(steps.map((s, i) => [s.id, i]))
+  const next = steps.map((s, i) =>
+    [...new Set(targetsOf(s, 'next'))].flatMap((id) => {
+      const to = place.get(id)
+      return to === undefined || to === i ? [] : [to]
+    }),
+  )
+  // Backwards, the steps that are done last start with one that nothing outside
+  // of its own loop leads to. From there a loop is entered where people enter it.
+  const starts = walk([...next.keys()], next).reverse()
+  // Without the transitions that go back in a loop, something is always next.
+  const waiting = new Uint32Array(steps.length)
+  const forward: number[][] = steps.map(() => [])
+  walk(starts, next, (from, to) => {
+    forward[from].push(to)
+    waiting[to]++
+  })
+  const ready = queue()
+  for (const [i, count] of waiting.entries()) if (!count) ready.add(i)
   const ordered: Graph = []
-  while (left.size) {
-    const open = [...left]
-    // Usually everything before a step is done. In a loop something never is.
-    const next =
-      open.find((s) => !waiting.get(s.id)!.size) ?? open.find((s) => reached.has(s.id)) ?? open[0]
-    left.delete(next)
-    ordered.push(next)
-    for (const to of targetsOf(next, 'next')) {
-      waiting.get(to)?.delete(next.id)
-      reached.add(to)
-    }
+  for (let i = ready.take(); i !== undefined; i = ready.take()) {
+    ordered.push(steps[i])
+    for (const to of forward[i]) if (!--waiting[to]) ready.add(to)
   }
   return ordered
 }

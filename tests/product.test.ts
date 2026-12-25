@@ -375,6 +375,11 @@ test('steps are listed as they happen, whatever the order of the links', () => {
   // A loop with an entry, a loop without one, and links that leave the process.
   assert.equal(flow({ d: [], c: ['d', 'b'], b: ['c'], a: ['b'] }), 'a b c d')
   assert.equal(flow({ a: ['b'], b: ['a', 'other'] }), 'a b')
+  // The exit of a loop never comes before the loop.
+  assert.equal(flow({ end: [], middle: ['step'], step: ['middle', 'end'] }), 'middle step end')
+  assert.equal(flow({ end: [], a: ['end', 'b'], c: ['b', 'end'], b: ['c'] }), 'a b c end')
+  // A loop is entered where the step before it leads.
+  assert.equal(flow({ p: ['q'], q: ['p'], start: ['q'] }), 'start q p')
   const g = studio().map((n) =>
     n.id === 'process'
       ? {
@@ -390,6 +395,33 @@ test('steps are listed as they happen, whatever the order of the links', () => {
     areaOutline(g, g).processes[0].steps.map((s) => s.step.id),
     ['step', 'middle', 'end'],
   )
+})
+
+test('an area with a very long process opens quickly', () => {
+  const count = 20000
+  const open = (next: (i: number) => number[]) => {
+    const steps = Array.from({ length: count }, (_, i) => ({
+      ...step('s' + i),
+      links: next(i)
+        .filter((to) => to >= 0 && to < count)
+        .map((to) => ({ type: 'next' as const, to: 's' + to })),
+    }))
+    const process: Item = {
+      ...step('long'),
+      kind: 'process',
+      links: steps.map((s) => ({ type: 'contains', to: s.id })),
+    }
+    const g = [process, ...steps]
+    return areaOutline(g, g).processes[0].steps.map((s) => s.step.id)
+  }
+  const started = performance.now()
+  // Listed from the last step to the first, then with a way back from each step,
+  // then in thousands of separate loops.
+  assert.deepEqual(open((i) => [i - 1]).slice(0, 2), ['s19999', 's19998'])
+  assert.deepEqual(open((i) => [i - 1, i + 1]).slice(0, 2), ['s0', 's1'])
+  assert.equal(new Set(open((i) => [i ^ 1])).size, count)
+  // Less than half a second. Searching all steps for each one takes four.
+  assert.ok(performance.now() - started < 2500)
 })
 
 test('a large change names every remark that it added', () => {

@@ -16,18 +16,27 @@ function meaning(n: Item) {
 }
 export const sameMeaning = (a?: Item, b?: Item) => !!a && !!b && equal(meaning(a), meaning(b))
 
-// Observations of one snapshot share its index.
+// The items as they were compared. Each snapshot is searched once and only for
+// what was compared with it, because a project can have many large revisions.
 export function observedItems(p: Project) {
-  const indexes = new Map<string, Map<string, Item>>()
-  return ({ at, item }: Pick<Observation, 'at' | 'item'>) => {
-    const key = 'release' in at ? 'R' + at.release : at.branch + '/' + at.revision
-    let index = indexes.get(key)
-    if (!index) {
-      index = new Map(snapshot(p, at).map((n) => [n.id, n]))
-      indexes.set(key, index)
-    }
-    return index.get(item)
+  const name = (at: Observation['at']) =>
+    'release' in at ? 'R' + at.release : at.branch + '/' + at.revision
+  const compared = new Map<string, { at: Observation['at']; ids: Set<string> }>()
+  for (const { at, item } of p.observations ?? []) {
+    const found = compared.get(name(at))
+    if (found) found.ids.add(item)
+    else compared.set(name(at), { at, ids: new Set([item]) })
   }
+  const items = new Map<string, Map<string, Item>>()
+  for (const [key, { at, ids }] of compared) {
+    const found = new Map<string, Item>()
+    for (const n of snapshot(p, at)) {
+      if (ids.has(n.id)) found.set(n.id, n)
+      if (found.size === ids.size) break
+    }
+    items.set(key, found)
+  }
+  return ({ at, item }: Observation) => items.get(name(at))?.get(item)
 }
 // The latest comparison with exactly this description wins. Without one, the
 // latest comparison with an earlier description is shown as out of date.

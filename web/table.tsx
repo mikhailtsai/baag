@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Clock3, Plus, Trash2 } from 'lucide-react'
-import { describeCell } from '../src/conditions.ts'
+import { cellOf, describeCell } from '../src/conditions.ts'
 import { uid, type Conditions, type Fact, type Graph, type Item, type Range } from '../src/graph.ts'
 import { Expectations } from './brief.tsx'
 import { msg } from './i18n.ts'
@@ -63,7 +63,7 @@ export function Details({ item, graph }: { item: Item; graph: Graph }) {
               {conditions.rows.map((r) => (
                 <tr key={r.id}>
                   {conditions.facts.map((f) => (
-                    <td key={f.id}>{describeCell(r.when[f.id], msg('any'))}</td>
+                    <td key={f.id}>{describeCell(cellOf(r, f.id), msg('any'))}</td>
                   ))}
                   <td>{r.result}</td>
                 </tr>
@@ -203,7 +203,7 @@ export function ConditionsEditor({
     change({
       facts: facts.map((f) => (f.id === id ? next : f)),
       rows: rows.map((r) => {
-        const cell = r.when[id]
+        const cell = cellOf(r, id)
         if (!cell || !next.values !== !old.values) return { ...r, when: without(r.when, id) }
         if (!Array.isArray(cell)) return r
         const kept = cell
@@ -301,7 +301,7 @@ export function ConditionsEditor({
             {msg('Case')} {i + 1}
           </legend>
           {facts.map((f) => {
-            const cell = r.when[f.id]
+            const cell = cellOf(r, f.id)
             const label = f.name || msg('Fact')
             const set = (next?: string[] | Range) =>
               row(r.id, { when: next ? { ...r.when, [f.id]: next } : without(r.when, f.id) })
