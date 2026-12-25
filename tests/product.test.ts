@@ -424,6 +424,32 @@ test('an area with a very long process opens quickly', () => {
   assert.ok(performance.now() - started < 2500)
 })
 
+test('a step that many processes share is read once', () => {
+  const count = 4000
+  const all = (name: string) => Array.from({ length: count }, (_, i) => name + i)
+  const links = (type: 'applies' | 'next' | 'contains' | 'tests', ids: string[]) =>
+    ids.map((to) => ({ type, to }))
+  const of = (id: string, kind: Item['kind'], links: Item['links'] = []) => ({ ...step(id), kind, links })
+  const g = [
+    ...all('process').map((id, i) => of(id, 'process', links('contains', ['shared', 'end' + i]))),
+    of('shared', 'step', [...links('applies', all('rule')), ...links('next', all('end'))]),
+    ...all('end').map((id) => of(id, 'step')),
+    ...all('rule').map((id) => of(id, 'rule')),
+    of('case', 'example', links('tests', all('rule'))),
+  ]
+  const started = performance.now()
+  const { processes, rest } = areaOutline(g, g)
+  const time = performance.now() - started
+  const [first] = processes[0].steps
+  assert.deepEqual([first.step.id, first.rules.length, rest.length], ['shared', count, 0])
+  for (const [i, { steps }] of processes.entries()) {
+    assert.equal(steps[0], first)
+    assert.equal(steps[1].step.id, 'end' + i)
+  }
+  // Less than a third of a second. Reading the step in each process takes four.
+  assert.ok(time < 1500, Math.round(time) + ' ms')
+})
+
 test('a large change names every remark that it added', () => {
   const terms = Array.from({ length: 60 }, (_, i) => ({
     ...step('t' + i),

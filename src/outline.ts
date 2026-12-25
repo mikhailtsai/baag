@@ -61,14 +61,23 @@ function queue() {
 }
 // Steps as they happen. The order of the links only decides between branches
 // and where a loop starts.
-export function inOrder(steps: Graph) {
+export function inOrder(steps: Graph, transitions = new Map<Item, Map<string, number>>()) {
   const place = new Map(steps.map((s, i) => [s.id, i]))
-  const next = steps.map((s, i) =>
-    [...new Set(targetsOf(s, 'next'))].flatMap((id) => {
-      const to = place.get(id)
-      return to === undefined || to === i ? [] : [to]
-    }),
-  )
+  // A step can lead to thousands of others and belong to many processes. Its
+  // links are read once, and then the shorter of the two lists is searched.
+  const next = steps.map((s, i) => {
+    let links = transitions.get(s)
+    if (!links) {
+      links = new Map([...new Set(targetsOf(s, 'next'))].map((id, n) => [id, n]))
+      transitions.set(s, links)
+    }
+    const known = links
+    const own =
+      known.size <= steps.length
+        ? [...known.keys()].filter((id) => place.has(id))
+        : [...place.keys()].filter((id) => known.has(id)).sort((a, b) => known.get(a)! - known.get(b)!)
+    return own.map((id) => place.get(id)!).filter((to) => to !== i)
+  })
   // Backwards, the steps that are done last start with one that nothing outside
   // of its own loop leads to. From there a loop is entered where people enter it.
   const starts = walk([...next.keys()], next).reverse()
@@ -117,18 +126,28 @@ export function areaOutline(graph: Graph, members: Graph) {
       return target && kinds.includes(target.kind) ? [target] : []
     })
   const applied = (n: Item) => linked(n, 'applies', ['rule', 'constraint']).map(view)
+  // Several processes can contain one step. Only its place differs there.
+  const stepViews = new Map<Item, StepView>()
+  const viewStep = (step: Item): StepView => {
+    const known = stepViews.get(step)
+    if (known) return known
+    const made = {
+      step,
+      actors: acting.get(step.id) ?? [],
+      rules: applied(step),
+      examples: examples(step.id),
+    }
+    stepViews.set(step, made)
+    return made
+  }
+  const transitions: Parameters<typeof inOrder>[1] = new Map()
   const processes = members
     .filter((n) => n.kind === 'process')
     .map((process): ProcessView => {
       show([process])
       return {
         process,
-        steps: show(inOrder(linked(process, 'contains', ['step']))).map((step) => ({
-          step,
-          actors: acting.get(step.id) ?? [],
-          rules: applied(step),
-          examples: examples(step.id),
-        })),
+        steps: show(inOrder(linked(process, 'contains', ['step']), transitions)).map(viewStep),
         rules: applied(process),
         examples: examples(process.id),
       }
