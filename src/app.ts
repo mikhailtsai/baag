@@ -342,6 +342,11 @@ export function createApp(store: Store, origin: string, localPassword = false, l
       lifecycle,
       models,
       tasks,
+      // Whose earlier answers count in a draft. Everybody sees the same state.
+      checkedBy: config.tasks.decision && {
+        provider: config.tasks.decision.provider,
+        model: config.tasks.decision.model,
+      },
       platform: admin ? config : undefined,
       available: owner ? { ...configured(), limit: config.limit } : undefined,
       policy: owner

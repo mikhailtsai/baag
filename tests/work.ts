@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import type { Browser } from 'playwright-core'
 import { studio } from '../src/studio.ts'
 import { connectionId } from '../src/store.ts'
+import { manage } from '../src/manage.ts'
 import { accept, backlog, carryOver, report } from '../src/progress.ts'
 import { uid } from '../src/graph.ts'
 import { apply, publish, ref, type Agent } from '../src/workflow.ts'
@@ -158,6 +159,17 @@ export async function releaseProgress(browser: Browser) {
         .nth(left - 1)
         .waitFor({ state: 'detached' })
     else await waiting.waitFor({ state: 'detached' })
+    // Another owner changes the address while this one types.
+    const address = page.getByLabel('Version address')
+    await page.getByText('Set the version address').click()
+    await address.fill('https://shop.example.com/half')
+    const url = 'https://shop.example.com/version.json'
+    const founder: Agent = { user, name: 'founder', role: 'owner', channel: 'web' }
+    const set = { op: 'versionSource' as const, revision: 0, url }
+    f.store.tx(() => manage(f.store, f.store.read(id), founder, set, Date.now()))
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await page.getByText('Change the address').waitFor()
+    assert.equal(await address.inputValue(), 'https://shop.example.com/half')
     assert.equal(Object.keys(f.store.read(id).allowed!).length, 1)
     assert.deepEqual(errors, [])
     console.log('OK: release progress with free, done, own, confirmed and different work, EN/RU, phone')

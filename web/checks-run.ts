@@ -24,8 +24,6 @@ export type Run = {
   refused?: boolean
   // The revision that is there instead of the one that the run was about.
   changed?: number
-  // Its text is another one too, so the answers of the run are about an earlier text.
-  edited?: boolean
   state: 'running' | 'stopping' | 'stopped' | 'failed' | 'done'
   calls: number
   // Calls whose answers are saved.
@@ -64,7 +62,7 @@ export const dismiss = () => {
 export function loaded(run: Run, found?: { revision: number; stale: boolean }) {
   if (current !== run) return
   const changed = !!run.refused && !!found && (found.revision !== run.revision || found.stale)
-  set({ ...run, loaded: true, ...(changed && { changed: found.revision, edited: found.stale }) })
+  set({ ...run, loaded: true, ...(changed && { changed: found.revision }) })
 }
 export const stop = () => {
   if (current?.state === 'running') set({ ...current, state: 'stopping' })

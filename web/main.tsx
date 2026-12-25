@@ -51,7 +51,6 @@ import {
   apply,
   blockers,
   issuesOf,
-  semanticPlan,
   fresh,
   waiting,
   releaseGraph,
@@ -65,9 +64,9 @@ import { studio, studioName } from '../src/studio.ts'
 import { workspace as fetchWorkspace, api, when, words, type Workspace, type Me } from './api.ts'
 import { Brand, Dialog, Tag, Empty, Row, Rows, roles, Message } from './ui.tsx'
 import { Inspection } from './inspection.tsx'
+import { semanticReview } from '../src/carry.ts'
 import { saved, unsaved } from './unsaved.ts'
 import { useRun, active as underWay, loaded } from './checks-run.ts'
-import { inspectionStatus } from '../src/inspection.ts'
 import { Changes, Report, ReleaseDialog } from './review.tsx'
 import { Missing, useMissing } from './missing.tsx'
 import { Details, Planned } from './table.tsx'
@@ -269,21 +268,23 @@ function App() {
       .map((i, n) => ({ id: String(n), item: i.id ?? '', body: systemText(i.message) })),
   ]
   const evidence = candidate ?? revision
+  const checked = useMemo(
+    () => [...p.branches.flatMap((b) => b.versions), ...p.candidates].some((v) => v.rounds?.length),
+    [p],
+  )
   const attention = useMemo(() => {
-    if (!evidence || (!evidence.rounds?.length && !p.strict)) return 0
-    const s = inspectionStatus(
-      semanticPlan(
-        p,
-        evidence,
-        candidate ? fresh(candidate) : branch?.state === 'open' && revision === last,
-      ),
+    if (!evidence || (!p.strict && !checked)) return 0
+    const { status: s } = semanticReview(
+      p,
       evidence,
+      candidate ? fresh(candidate) : branch?.state === 'open' && revision === last,
+      work?.checkedBy,
     )
     return (
       s.conflicts + s.lost + s.warnings + s.uncertain ||
       (p.strict && s.needsReview && !candidate?.signoff ? 1 : 0)
     )
-  }, [p, candidate, evidence])
+  }, [p, candidate, evidence, work?.checkedBy])
   const hasSemantic = !!(work && (candidate || branch) && !version && graph.length > 0)
   const states = useMemo(() => productStates(p, graph), [p, graph])
   const differences = useMemo(

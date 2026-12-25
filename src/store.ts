@@ -21,6 +21,8 @@ import {
   snapshot,
 } from './workflow.ts'
 import { productStates, productTotals } from './product.ts'
+import { carryInto, keepConflicts } from './carry.ts'
+import { routing } from './providers.ts'
 import { accept, contain, type WorkReport } from './progress.ts'
 import type { WebAuthnCredential } from '@simplewebauthn/server'
 
@@ -452,10 +454,13 @@ export class Store {
             )
           }
         }
+        if (cmd.op === 'language' && cmd.language !== p.language)
+          keepConflicts(p, routing(this).tasks.decision)
         const id = apply(p, cmd, a)
         if (cmd.op === 'build') {
           // Freeze the latest relevant pair comparisons with the candidate, including for MCP builds.
           const c = p.candidates.at(-1)!
+          carryInto(p, c, routing(this).tasks.decision)
           const relevant = c.refs.flatMap((r) =>
             this.all<Omit<Advice, 'model' | 'rubric' | 'label'> & { result: string }>(
               "SELECT branch,revision,source,target,author,time,result FROM evaluations WHERE project=? AND branch=? AND revision=? AND status='ok' AND target<>'' ORDER BY time DESC LIMIT 20",

@@ -244,8 +244,6 @@ export default {
   Stopped: 'Остановлено',
   'The run ended with an error': 'Запуск прервался из-за ошибки',
   'This version has changed, so the run ended.': 'Версия изменилась, поэтому запуск прервался.',
-  'The answers received so far belong to the text before the edit.':
-    'Полученные ответы относятся к тексту до правки.',
   'The checks have ended early. Open them to see why.':
     'Проверки прервались. Откройте их, чтобы увидеть причину.',
   'The answers of the checks are ready. This page has text that is not saved, so it waits.':
@@ -271,6 +269,13 @@ export default {
     'Для пакетной проверки назначьте Jev или Gemini Decision в подключениях. Можно проверить эти вопросы вручную.',
   'Only the owner can send this batch or record a decision.':
     'Отправить вопросы и зафиксировать решение может только владелец.',
+  'Answered by earlier checks': 'Ответы из прежних проверок',
+  'draft revision': 'правка',
+  'from an earlier check': 'из прежней проверки',
+  'This exact question was answered before:': 'На этот же вопрос модель уже ответила:',
+  'Nothing that the model saw has changed since.': 'С тех пор не изменилось ничего, что она видела.',
+  'If exactly the same question was answered before, BAAG uses that answer and does not pay for it again. Such answers are marked.':
+    'Если на точно такой же вопрос модель уже ответила, BAAG берёт тот ответ и не платит за него снова. Такие ответы помечены.',
   'Review rounds': 'История проверок',
   'Record a manual review': 'Зафиксировать ручную проверку',
   'Review all conflicts, uncertain answers and unchecked items. Record why the current requirements are acceptable. Formal errors still block release.':

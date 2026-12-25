@@ -877,6 +877,10 @@
     },
     {
      "type": "contains",
+     "to": "SR7"
+    },
+    {
+     "type": "contains",
      "to": "SR4"
     },
     {
@@ -938,6 +942,22 @@
     {
      "type": "contains",
      "to": "SR3-2"
+    },
+    {
+     "type": "contains",
+     "to": "SR7-1"
+    },
+    {
+     "type": "contains",
+     "to": "SR7-2"
+    },
+    {
+     "type": "contains",
+     "to": "SR7-3"
+    },
+    {
+     "type": "contains",
+     "to": "SR7-4"
     },
     {
      "type": "contains",
@@ -2763,6 +2783,22 @@
     {
      "type": "observes",
      "to": "SR3-2"
+    },
+    {
+     "type": "observes",
+     "to": "SR7-1"
+    },
+    {
+     "type": "observes",
+     "to": "SR7-2"
+    },
+    {
+     "type": "observes",
+     "to": "SR7-3"
+    },
+    {
+     "type": "observes",
+     "to": "SR7-4"
     },
     {
      "type": "observes",
@@ -4838,6 +4874,10 @@
     {
      "type": "applies",
      "to": "SR3"
+    },
+    {
+     "type": "applies",
+     "to": "SR7"
     }
    ],
    "context": "Owner decision",
@@ -9467,7 +9507,7 @@
    "id": "SR3",
    "kind": "rule",
    "title": "When a finding holds a candidate",
-   "text": "By default these findings are advice, and nobody has to finish the list. The owner can switch on strict mode for a project. A contradiction, an unchecked question or one about requirements that the model could not decide then holds the candidate. The answer that two texts have nothing to compare closes the question. Changes that raise no question, for example in a goal, hold nothing. A missing outcome or a doubt about a prototype stays a warning. The owner corrects the requirements and checks again, or records a personal reason for this candidate. Every finding stays visible. Changing the mode or getting new results cancels an earlier reason. Structural errors and open questions are resolved separately. A release always needs its own personal approval.\n\nAn answer belongs to the question as it was asked. If a new version of BAAG asks the questions differently, earlier answers no longer count for open drafts and candidates. BAAG says so and offers to check again. If there were contradictions among them, BAAG names the items or, if there are many, their number. In strict mode they hold the candidate until exactly these questions are asked again or the owner records a reason. A closed candidate and its release keep their answers and show them with the questions of that time.",
+   "text": "By default these findings are advice, and nobody has to finish the list. The owner can switch on strict mode for a project. A contradiction, an unchecked question or one about requirements that the model could not decide then holds the candidate. The answer that two texts have nothing to compare closes the question. Changes that raise no question, for example in a goal, hold nothing. A missing outcome or a doubt about a prototype stays a warning. The owner corrects the requirements and checks again, or records a personal reason for this candidate. Every finding stays visible. Changing the mode or getting new results cancels an earlier reason. Structural errors and open questions are resolved separately. A release always needs its own personal approval.\n\nAn answer belongs to the question as it was asked. A reason that the owner recorded for one candidate never passes to another. If a new version of BAAG asks the questions differently, earlier answers no longer count for open drafts and candidates. BAAG says so and offers to check again. If there were contradictions among them, BAAG names the items or, if there are many, their number. In strict mode they hold the candidate until exactly these questions are asked again or the owner records a reason. A closed candidate and its release keep their answers and show them with the questions of that time.",
    "links": [
     {
      "type": "ref",
@@ -9533,7 +9573,7 @@
    "id": "SR6",
    "kind": "rule",
    "title": "When a model’s answer counts",
-   "text": "An answer counts only if the version, the assigned model, the question and the owner’s rights are unchanged, and the answer is one of those allowed. The table says how sure the model must be. The score is the probability of the best answer. Below that the question goes to a person. The thresholds are starting values for hints and do not measure the error rate for any business. A damaged or incomplete answer never counts.\n\nA new batch, with its own consent, first covers unanswered questions and then doubtful ones. A run of all batches asks only unanswered questions. Repeating never hides a conflict that was found. Editing a branch or combining branches needs a new check. A candidate built from one branch with the same content and base keeps its results.",
+   "text": "An answer counts only if the version, the assigned model, the question and the owner’s rights are unchanged, and the answer is one of those allowed. What happens in other versions while the model answers changes nothing about it. The table says how sure the model must be. The score is the probability of the best answer. Below that the question goes to a person. The thresholds are starting values for hints and do not measure the error rate for any business. A damaged or incomplete answer never counts.\n\nA new batch, with its own consent, first covers unanswered questions and then doubtful ones. A run of all batches asks only unanswered questions. Repeating never hides a conflict that was found. After an edit, or in a candidate, an answer is used again only by [the rule for earlier answers](#item=SR7).",
    "links": [
     {
      "type": "ref",
@@ -9614,6 +9654,71 @@
      }
     ]
    }
+  },
+  {
+   "id": "SR7",
+   "kind": "rule",
+   "title": "When an earlier answer is used again",
+   "text": "After an edit only the questions that changed are asked again. An answer stays good while nothing that the model saw has changed. It is used for another version of the same project, a draft or a new candidate, only if all of this is the same:\n\n- the words of the question and the possible answers, in both wordings;\n- the whole text of both descriptions with their tables;\n- the assigned provider and model, and the actual model that last answered under this name;\n- how sure the model must be.\n\nIf anything differs or BAAG does not know it, the question is asked again. That includes a reply in which the model did not say its name. Answers from before this rule have no mark of their question, so they count only for the version that they were given to.\n\nEvery earlier answer is marked. It names the version, the time, the person and the model of its check, and the summary counts such answers. A contradiction passes on like any other answer and holds a strict candidate. A later answer to the same question does not hide it. If two questions of one version read the same and got different answers, the stricter one counts for both after an edit. If the project gets another language, the contradictions found so far stay with the open drafts and candidates. Other answers about texts that now read differently are asked for again. A new candidate takes the earlier answers along when it is built and keeps them, also if another model is assigned later.",
+   "links": [],
+   "context": "Review",
+   "source": ""
+  },
+  {
+   "id": "SR7-1",
+   "kind": "example",
+   "title": "One edited step",
+   "text": "**Given** a draft with an answer to each of its 60 questions. **When** one step is edited and four questions carry its text, **then** BAAG asks these four. The other 56 answers stay and name the revision whose check gave them.",
+   "links": [
+    {
+     "type": "tests",
+     "to": "SR7"
+    }
+   ],
+   "context": "Review",
+   "source": ""
+  },
+  {
+   "id": "SR7-2",
+   "kind": "example",
+   "title": "Another model",
+   "text": "**Given** a draft with an answer to each question. **When** the owner assigns another model and edits the draft, **then** every question of the edited draft is asked again.",
+   "links": [
+    {
+     "type": "tests",
+     "to": "SR7"
+    }
+   ],
+   "context": "Review",
+   "source": ""
+  },
+  {
+   "id": "SR7-3",
+   "kind": "example",
+   "title": "A contradiction in an earlier check",
+   "text": "**Given** strict mode and a candidate with a contradiction that the owner accepted with a reason. **When** another item is edited and a new candidate is built, **then** the contradiction is there again without the reason, and it holds the candidate.",
+   "links": [
+    {
+     "type": "tests",
+     "to": "SR7"
+    }
+   ],
+   "context": "Review",
+   "source": ""
+  },
+  {
+   "id": "SR7-4",
+   "kind": "example",
+   "title": "Two equal questions, two answers",
+   "text": "**Given** strict mode and two examples with the same words for one rule. The model found one consistent and the other a contradiction. **When** another item is edited and a new candidate is built, **then** both show the contradiction, nothing is asked again, and the candidate is held.",
+   "links": [
+    {
+     "type": "tests",
+     "to": "SR7"
+    }
+   ],
+   "context": "Review",
+   "source": ""
   },
   {
    "id": "SC1",

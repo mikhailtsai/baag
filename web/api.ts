@@ -20,6 +20,7 @@ export type Workspace = {
   available?: ReturnType<typeof configured>
   platform?: Overview
   tasks: Overview['tasks']
+  checkedBy: { provider: string; model: string } | null
   policy?: import('../src/integrations.ts').ModelSettings
   keys: {
     id: string

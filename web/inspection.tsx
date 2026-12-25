@@ -10,11 +10,12 @@ import {
   releaseGraph,
   fresh,
   blocked,
-  semanticPlan,
 } from '../src/workflow.ts'
 import { uid } from '../src/graph.ts'
-import { inspectionStatus, batch, type Verdict } from '../src/inspection.ts'
+import { batch, type Origin, type Verdict, type inspectionStatus } from '../src/inspection.ts'
+import { semanticReview } from '../src/carry.ts'
 import { Rows } from './ui.tsx'
+import { versionLabel } from './terms.ts'
 import {
   active as underWay,
   dismiss,
@@ -60,6 +61,11 @@ function Summary({ s }: { s: Status }) {
       ) : (
         <span>{msg('These changes raise no question for a model.')}</span>
       )}
+      {!!s.carried && (
+        <span>
+          {msg('Answered by earlier checks')} <b>{s.carried}</b>
+        </span>
+      )}
       {!!s.conflicts && (
         <span className="conflict">
           {msg('Possible conflicts')} <b>{s.conflicts}</b>
@@ -95,7 +101,7 @@ function Summary({ s }: { s: Status }) {
   )
 }
 export function InspectionNotice({ p, c, open }: { p: Project; c: Candidate; open: () => void }) {
-  const s = useMemo(() => inspectionStatus(semanticPlan(p, c, fresh(c)), c), [p, c])
+  const s = useMemo(() => semanticReview(p, c, fresh(c)).status, [p, c])
   const hold = blocked(p, c)
   return (
     <button className={'reviewScan' + (hold || s.conflicts ? ' attention' : '')} onClick={open}>
@@ -170,9 +176,7 @@ function Progress({ run }: { run: Run }) {
         run.state !== 'done' && (
           <small>
             {run.saved > 0 &&
-              (run.edited
-                ? msg('The answers received so far belong to the text before the edit.')
-                : msg('The answers received so far are saved. Going on asks only what is left.'))}{' '}
+              msg('The answers received so far are saved. Going on asks only what is left.')}{' '}
             {run.state === 'failed' && !run.unsent && msg('The failed call may be charged.')}
           </small>
         )
@@ -244,8 +248,10 @@ export function Inspection({
   const subject = c ?? head(b!)
   const current = c ? fresh(c) : b!.state === 'open'
   const active = subject.base === p.releases.length && current
-  const plan = useMemo(() => semanticPlan(p, subject, current), [p, subject, current])
-  const s = inspectionStatus(plan, subject, work.tasks.decision)
+  const { plan, status: s } = useMemo(
+    () => semanticReview(p, subject, current, work.checkedBy),
+    [p, subject, current, work.checkedBy],
+  )
   const [offer, show] = useState<Offer>()
   const [busy, setBusy] = useState(false)
   const [error, fail] = useState('')
@@ -289,6 +295,15 @@ export function Inspection({
     subject.graph.find((n) => n.id === id)?.title ??
     releaseGraph(p, subject.base).find((n) => n.id === id)?.title ??
     id
+  // The version whose check gave an answer.
+  const place = (from: Origin) => {
+    if (from.type === 'candidate') {
+      const found = p.candidates.find((x) => x.id === from.id)
+      return found ? versionLabel(found) : ''
+    }
+    const name = p.branches.find((x) => x.id === from.id)?.name ?? ''
+    return name + ' · ' + msg('draft revision') + ' ' + from.rev
+  }
   const strict = c?.strict ?? (!c && p.strict)
   function sendAll({ calls, round }: Offer) {
     show(undefined)
@@ -377,6 +392,7 @@ export function Inspection({
     verdict,
     reason,
     oversized,
+    earlier,
     noTables,
   }: Status['results'][number]) => {
     const check = plan.checks[index]
@@ -391,6 +407,7 @@ export function Inspection({
               <small>
                 {title(item)}
                 {other ? ' · ' + title(other) : ''}
+                {earlier ? ' · ' + msg('from an earlier check') : ''}
               </small>
             </span>
             <b>
@@ -415,6 +432,13 @@ export function Inspection({
                 {kind === 'table' && <small>{msg('Table')}</small>}
                 <p>{check.b || '—'}</p>
               </>
+            )}
+            {earlier && (
+              <small>
+                {msg('This exact question was answered before:')} {place(earlier.from!)} ·{' '}
+                {when(earlier.time)} · {earlier.author} · {earlier.model}.{' '}
+                {msg('Nothing that the model saw has changed since.')}
+              </small>
             )}
             {noTables && (
               <small>
@@ -470,6 +494,13 @@ export function Inspection({
           ))}
           {plan.screens.length > 4 && <small>+{plan.screens.length - 4}</small>}
         </div>
+      )}
+      {s.carried > 0 && (
+        <small>
+          {msg(
+            'If exactly the same question was answered before, BAAG uses that answer and does not pay for it again. Such answers are marked.',
+          )}
+        </small>
       )}
       {!!s.outdated && (
         <p role="status" className="notice">
@@ -700,6 +731,7 @@ export function Inspection({
             <small key={i}>
               {when(r.time)} · {r.author} · {r.model} · {r.answers.length} · {r.rubric}{' '}
               {r.wording === 'clarify-1' && msg('Rephrased')}
+              {r.from && ' · ' + msg('from an earlier check')}
             </small>
           ))}
         </details>

@@ -1,7 +1,8 @@
 import { languageSchema, type Language } from './languages.ts'
 import { presentationSchema, checkSources, type Presentation } from './presentation.ts'
 import type { ModelSettings } from './integrations.ts'
-import { inspectionPlan, inspectionStatus, rubricOf, type Reviewable } from './inspection.ts'
+import { semanticReview } from './carry.ts'
+import { inspectionPlan, rubricOf, type Reviewable } from './inspection.ts'
 import { comment, observation, type Observation } from './observation.ts'
 import { announce, changedIn, type News, type Task } from './progress.ts'
 import { observedItems, sameMeaning } from './product.ts'
@@ -1327,7 +1328,7 @@ export function semanticPlan(
 }
 export function blocked(p: Project, c: Candidate) {
   if (!(fresh(c) ? p.strict : c.strict) || c.signoff) return false
-  return inspectionStatus(semanticPlan(p, c, fresh(c)), c).needsReview
+  return semanticReview(p, c, fresh(c)).status.needsReview
 }
 export function ready(p: Project, c: Candidate) {
   ensure(

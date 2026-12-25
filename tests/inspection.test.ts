@@ -7,6 +7,7 @@ import { studio } from '../src/studio.ts'
 import { hash, Store } from '../src/store.ts'
 import {
   initialize,
+  action,
   apply,
   blocked,
   head,
@@ -20,8 +21,16 @@ import {
 import { routing } from '../src/providers.ts'
 import { allowance, evaluateModel, setPolicy } from '../src/integrations.ts'
 import { inspect } from '../src/inspect-api.ts'
-import { inspectionPlan, inspectionStatus, inspectionRubric, batch } from '../src/inspection.ts'
+import {
+  inspectionPlan,
+  inspectionStatus,
+  inspectionRubric,
+  questionMark,
+  batch,
+} from '../src/inspection.ts'
 import { decode } from '../src/decision.ts'
+import { semanticReview } from '../src/carry.ts'
+import { sha256 } from '../src/sha256.ts'
 import { owner, decision, draft, assign, simulated } from './decision-fixture.ts'
 
 function setup(t: TestContext, max = 2) {
@@ -217,6 +226,275 @@ test('all remaining questions go in known calls, and a failed call loses only it
   const { revision, round } = await review()
   assert.deepEqual([revision, round], [read().candidates[0].review, 1])
   assert.equal(revision, c.review + 1)
+})
+
+// A project whose first draft has an answer to every question.
+async function answeredDraft(t: TestContext) {
+  const all = setup(t, 50)
+  const { store, p, change } = all
+  const replies = {
+    model: 'jev-1' as string | undefined,
+    verdict: undefined as Verdict | undefined,
+    // The verdicts of single questions, by their key in the request.
+    of: {} as Record<string, Verdict>,
+    calls: 0,
+    wait: undefined as Promise<void> | undefined,
+  }
+  t.mock.method(globalThis, 'fetch', async (_url: URL, opts: RequestInit) => {
+    replies.calls++
+    await replies.wait
+    const reply = simulated(JSON.parse(String(opts.body)).questions)
+    for (const [key, a] of Object.entries(reply.answers)) {
+      const quiet = ['consistent', 'covered', 'skip'].find((v) => v in a.probabilities)!
+      const wanted = replies.of[key] ?? replies.verdict
+      const best = wanted && wanted in a.probabilities ? wanted : quiet
+      a.choice = best
+      for (const v of Object.keys(a.probabilities)) a.probabilities[v] = v === best ? 1 : 0
+    }
+    return Response.json({ ...reply, model: replies.model })
+  })
+  const route = () => routing(store).tasks.decision
+  const look = () => {
+    const p = all.read()
+    const c = p.candidates.at(-1)
+    return semanticReview(p, c && !c.stale ? c : head(p.branches[0]), true, route())
+  }
+  const ask = async () => {
+    const p = all.read()
+    const { plan, status } = look()
+    const b = p.branches[0]
+    const c = p.candidates.at(-1)
+    const open = c && !c.stale ? c : undefined
+    await inspect(store, p.id, () => owner, {
+      ...{ intent: uid(), user: owner.user, consent: true, routeKey: route()!.key },
+      disclosure: hash(JSON.stringify(batch(plan, status.next, 'jev', status.followUp))),
+      ...{ type: open ? 'candidate' : 'branch', id: open?.id ?? b.id },
+      ...{ revision: open?.review ?? ref(b).rev, round: (open ?? head(b)).rounds?.length ?? 0 },
+    })
+  }
+  const act = (cmd: object) => store.act(p.id, owner, uid(), action.parse(cmd))
+  const edit = (id: string, fields: object) => {
+    const b = all.read().branches[0]
+    const items = [{ ...head(b).graph.find((i) => i.id === id)!, ...fields }]
+    act({ op: 'save', branch: ref(b), items, remove: [], note: 'Edit', replace: [id] })
+  }
+  const assignModel = (model: string) =>
+    change({ op: 'assign', job: 'decision', choice: { ...decision, model, effort: 'auto' } })
+  while (look().status.remaining) await ask()
+  return { ...all, replies, look, ask, act, edit, assignModel }
+}
+
+test('after an edit only the questions that changed are asked again', async (t) => {
+  const { look, ask, edit, read, replies } = await answeredDraft(t)
+  const { total } = look().status
+  const before = head(read().branches[0]).graph
+  const step = before.find((i) => i.kind === 'step')!
+  edit(step.id, { text: step.text + ' And more.' })
+  const { plan, status } = look()
+  assert.equal(status.total, total)
+  assert.ok(status.carried > 0 && status.remaining > 0)
+  assert.equal(status.carried + status.remaining, total)
+  for (const r of status.results) {
+    const { a, b } = plan.checks[r.index]
+    const touched = (a + b).includes('And more.')
+    assert.equal(!r.verdict, touched, r.kind + ' ' + r.item)
+    // Each earlier answer names the check that gave it.
+    if (!touched) assert.deepEqual(r.earlier!.from, { type: 'branch', id: read().branches[0].id, rev: 1 })
+  }
+  // Only what is new is sent, and nothing was written for the rest.
+  const calls = replies.calls
+  await ask()
+  const { rounds } = head(read().branches[0])
+  assert.equal(replies.calls, calls + 1)
+  assert.equal(rounds!.length, 1)
+  assert.equal(rounds![0].answers.length, status.remaining)
+  assert.equal(look().status.remaining, 0)
+  // The first wording comes back, and so do its answers.
+  edit(step.id, { text: step.text })
+  assert.deepEqual([look().status.carried, look().status.remaining], [total, 0])
+})
+
+test('an earlier answer does not count if anything that the model saw is different', async (t) => {
+  const { look, edit, read, act, assignModel, ask, replies, store } = await answeredDraft(t)
+  const { total } = look().status
+  // A new row result changes the table and everything that carries it.
+  const { table } = head(read().branches[0]).graph.find((i) => i.id === 'refund')!
+  const rows = table!.rows.map((r, i) => (i ? r : { ...r, result: 'Half' }))
+  edit('refund', { table: { ...table!, rows } })
+  const changed = look()
+  for (const r of changed.status.results) {
+    const { a, b } = changed.plan.checks[r.index]
+    assert.equal(!r.verdict, (a + b).includes('Half'), r.kind + ' ' + r.item)
+  }
+  edit('refund', { table })
+  assert.equal(look().status.remaining, 0)
+  // Another assigned model has said nothing yet.
+  assignModel('jev-2')
+  assert.deepEqual([look().status.carried, look().status.remaining], [0, total])
+  assignModel(decision.model)
+  assert.equal(look().status.remaining, 0)
+  // The same name now means another model, as the latest reply shows.
+  edit('goal', { title: 'Another goal' })
+  const step = head(read().branches[0]).graph.find((i) => i.kind === 'step')!
+  edit(step.id, { text: step.text + ' New.' })
+  replies.model = 'jev-1.1'
+  await ask()
+  assert.equal(look().status.carried, 0)
+  // Without marks nobody knows what the model saw.
+  const p = read()
+  for (const v of p.branches[0].versions)
+    for (const r of v.rounds ?? []) for (const a of r.answers) delete a.asked
+  store.save(p)
+  act({ op: 'patch', branch: ref(p.branches[0]), item: 'goal', fields: { title: 'G' }, note: 'x' })
+  assert.deepEqual([look().status.carried, look().status.remaining], [0, total])
+})
+
+test('a new candidate takes earlier answers along, conflicts included, but no reason of the owner', async (t) => {
+  const { look, act, edit, read, assignModel, replies, ask } = await answeredDraft(t)
+  act({ op: 'strict', previous: false, enabled: true })
+  const build = () => {
+    const p = read()
+    act({ op: 'build', base: 0, name: 'V', branches: [ref(p.branches[0])] })
+    return read().candidates.at(-1)!
+  }
+  assert.equal(blocked(read(), build()), false)
+  // One conflict in the draft.
+  const step = head(read().branches[0]).graph.find((i) => i.kind === 'step')!
+  edit(step.id, { text: step.text + ' More.' })
+  replies.verdict = 'conflict'
+  const draft = () => semanticReview(read(), head(read().branches[0]), true, decision).status
+  assert.ok(draft().remaining)
+  const held = build()
+  assert.equal(blocked(read(), held), true)
+  await ask()
+  const seen = read().candidates.at(-1)!
+  assert.ok(look().status.conflicts > 0)
+  act({ op: 'signoff', candidate: seen.id, review: seen.review, reason: 'Looked at it.' })
+  assert.equal(blocked(read(), read().candidates.at(-1)!), false)
+  // An edit elsewhere: the conflict is still there, the reason is not.
+  edit('goal', { title: 'Another goal' })
+  assert.ok(draft().conflicts > 0)
+  const next = build()
+  assert.equal(next.signoff, undefined)
+  assert.equal(blocked(read(), next), true)
+  const { conflicts, remaining, results } = look().status
+  assert.ok(conflicts > 0)
+  assert.equal(remaining, 0)
+  assert.equal(results.find((r) => r.verdict === 'conflict')!.earlier!.from!.type, 'candidate')
+  // The state of a candidate does not depend on what is assigned later.
+  assignModel('jev-2')
+  assert.equal(look().status.remaining, 0)
+  assert.equal(blocked(read(), next), true)
+})
+
+test('an answer with the mark of another question does not count', async (t) => {
+  const { look, read, store } = await answeredDraft(t)
+  const { total } = look().status
+  const p = read()
+  const v = head(p.branches[0])
+  v.rounds![0].answers[0].asked = 'other'
+  store.save(p)
+  assert.equal(look().status.remaining, 1)
+  assert.equal(look().status.checked, total - 1)
+})
+
+// Two examples with the same words test one rule, so two questions are the same.
+function twins(graph: Item[]) {
+  const rule = graph.find((i) => i.kind === 'rule')!
+  return ['twin-1', 'twin-2'].map((id): Item => ({
+    ...{ id, kind: 'example', title: 'Same words', text: 'It happens twice.' },
+    ...{ context: rule.context, source: '', links: [{ type: 'tests', to: rule.id }] },
+  }))
+}
+for (const verdict of ['conflict', 'uncertain'] as const)
+  test('of two equal questions the stricter answer stays after an edit: ' + verdict, async (t) => {
+    const { look, act, ask, edit, read, replies } = await answeredDraft(t)
+    act({ op: 'strict', previous: false, enabled: true })
+    const { branches } = read()
+    const items = twins(head(branches[0]).graph)
+    act({ op: 'save', branch: ref(branches[0]), items, remove: [], note: 'Twins' })
+    const place = (id: string) => look().plan.checks.findIndex((c) => c.other === id)
+    for (const strict of ['twin-1', 'twin-2']) {
+      replies.of = { ['q' + place(strict)]: verdict }
+      edit(strict, { text: 'It happens twice, ' + strict })
+      edit(strict === 'twin-1' ? 'twin-2' : 'twin-1', { text: 'It happens twice, ' + strict })
+      while (look().status.remaining) await ask()
+      const of = (s: ReturnType<typeof look>['status']) => s.results.filter((r) => r.verdict === verdict)
+      assert.equal(of(look().status).length, 1)
+      edit('goal', { title: 'Another goal, ' + strict })
+      assert.deepEqual([of(look().status).length, look().status.remaining], [2, 0])
+    }
+    const p = read()
+    act({ op: 'build', base: 0, name: 'V', branches: [ref(p.branches[0])] })
+    assert.equal(blocked(read(), read().candidates.at(-1)!), true)
+  })
+
+test('a paid answer is saved although another draft got the same answers meanwhile', async (t) => {
+  const { look, act, ask, edit, read, replies, store } = await answeredDraft(t)
+  const step = head(read().branches[0]).graph.find((i) => i.kind === 'step')!
+  edit(step.id, { text: step.text + ' More.' })
+  let answer = () => {}
+  replies.wait = new Promise((done) => (answer = done))
+  const paid = ask()
+  // The other draft has the same new text and gets its answers first.
+  const p = read()
+  const { graph } = head(p.branches[0])
+  act({ op: 'branch', name: 'Other', base: 0 })
+  const other = read()
+  const at = other.branches.at(-1)!
+  const { plan, status } = look()
+  Object.assign(head(at), { graph, rounds: structuredClone(other.branches[0].versions[0].rounds) })
+  head(at).rounds!.push({
+    ...head(at).rounds![0],
+    time: Date.now(),
+    answers: status.next.map((index) => ({
+      ...{ index, verdict: 'consistent' as const, score: 1 },
+      asked: questionMark(plan, index, 'jev'),
+    })),
+  })
+  store.save(other)
+  assert.equal(look().status.remaining, 0)
+  answer()
+  await paid
+  assert.equal(head(read().branches[0]).rounds!.length, 1)
+})
+
+test('an answer of a model that did not say its name is not used again', async (t) => {
+  const { look, ask, edit, read, replies } = await answeredDraft(t)
+  const step = head(read().branches[0]).graph.find((i) => i.kind === 'step')!
+  replies.model = undefined
+  edit(step.id, { text: step.text + ' More.' })
+  while (look().status.remaining) await ask()
+  assert.equal(look().status.checked, look().status.total)
+  edit('goal', { title: 'Another goal' })
+  assert.equal(look().status.carried, 0)
+})
+
+test('another language of the project takes no conflict away', async (t) => {
+  const { look, act, ask, edit, read, replies } = await answeredDraft(t)
+  const { table } = head(read().branches[0]).graph.find((i) => i.id === 'refund')!
+  const rows = table!.rows.map((r, i) => (i ? r : { ...r, result: 'Half' }))
+  replies.verdict = 'conflict'
+  edit('refund', { table: { ...table!, rows } })
+  while (look().status.remaining) await ask()
+  const tables = () => look().status.results.filter((r) => r.kind === 'table' && r.verdict === 'conflict')
+  const { length } = tables()
+  assert.ok(length)
+  // Found in this version, and in an earlier one.
+  act({ op: 'language', language: read().language === 'en' ? 'ru' : 'en' })
+  assert.equal(tables().length, length)
+  act({ op: 'language', language: read().language === 'en' ? 'ru' : 'en' })
+  edit('goal', { title: 'Another goal' })
+  assert.equal(tables().length, length)
+  act({ op: 'language', language: read().language === 'en' ? 'ru' : 'en' })
+  assert.equal(tables().length, length)
+})
+
+test('the page and the server make the same marks', () => {
+  for (let i = 0; i < 200; i++) {
+    const text = 'aя€\u{1F600}'.repeat(i).slice(0, i * 2) + 'x'.repeat(i % 67)
+    assert.equal(sha256(text), hash(text))
+  }
 })
 
 test('strict mode needs evidence or a personal review, cannot override formal errors or publish', async (t) => {
@@ -1128,8 +1406,7 @@ test('an answer without the tables does not count for the question with them', a
   const look = () => {
     const p = read()
     const c = p.candidates.at(-1)!
-    const plan = semanticPlan(p, c, !c.published)
-    const status = inspectionStatus(plan, c, task)
+    const { plan, status } = semanticReview(p, c, !c.published, task)
     return {
       p,
       c,
@@ -1157,7 +1434,8 @@ test('an answer without the tables does not count for the question with them', a
   // With the shorter table the question fits, so it is another question now.
   language('en')
   assert.deepEqual([look().result.verdict, look().result.noTables], [undefined, undefined])
-  assert.equal(look().status.remaining, 2)
+  // So are the others that carry a table, because its words changed too.
+  assert.ok(look().status.remaining > 2)
   assert.equal(blocked(look().p, look().c), true)
   await ask()
   assert.equal(blocked(look().p, look().c), false)
