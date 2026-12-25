@@ -1,5 +1,5 @@
 {
-  "note": "Invented examples for the current questions. No reply of a real model is recorded for them yet.",
+  "note": "Invented examples for all questions. The one about a table has another wording since then. “recorded” is what JEV 1.14.0 answered on 25 December 2026, in two calls.",
   "cases": [
     {
       "kind": "visual",
@@ -104,7 +104,7 @@
     {
       "kind": "table",
       "a": "Уведомление об изменении\nКогда заявку меняет помощник, владелец узнаёт сразу. О своей правке он не получает сообщения.",
-      "b": "Кто изменил: Помощник → Сообщить владельцу\nКто изменил: Владелец → Ничего не отправлять",
+      "b": "Возможные значения: Кто изменил: Помощник / Владелец\nКто изменил: Помощник → Сообщить владельцу\nКто изменил: Владелец → Ничего не отправлять",
       "expected": "consistent"
     },
     {
@@ -143,5 +143,259 @@
       "b": "Refund of a damaged item\nA customer reports damage and gets a refund.",
       "expected": "uncertain"
     }
-  ]
+  ],
+  "recorded": {
+    "model": "jev-1.14.0",
+    "answers": {
+      "q0": {
+        "type": "choice",
+        "choice": "skip",
+        "confidence": 0.8,
+        "probabilities": {
+          "prototype": 0.13,
+          "skip": 0.87,
+          "uncertain": 0
+        }
+      },
+      "q1": {
+        "type": "choice",
+        "choice": "prototype",
+        "confidence": 1,
+        "probabilities": {
+          "prototype": 1,
+          "skip": 0,
+          "uncertain": 0
+        }
+      },
+      "q2": {
+        "type": "choice",
+        "choice": "skip",
+        "confidence": 1,
+        "probabilities": {
+          "prototype": 0,
+          "skip": 1,
+          "uncertain": 0
+        }
+      },
+      "q3": {
+        "type": "choice",
+        "choice": "prototype",
+        "confidence": 1,
+        "probabilities": {
+          "prototype": 1,
+          "skip": 0,
+          "uncertain": 0
+        }
+      },
+      "q4": {
+        "type": "choice",
+        "choice": "covered",
+        "confidence": 0.97,
+        "probabilities": {
+          "covered": 0.98,
+          "missing": 0.01,
+          "irrelevant": 0,
+          "uncertain": 0.01
+        }
+      },
+      "q5": {
+        "type": "choice",
+        "choice": "missing",
+        "confidence": 0.89,
+        "probabilities": {
+          "covered": 0.01,
+          "missing": 0.92,
+          "irrelevant": 0,
+          "uncertain": 0.07
+        }
+      },
+      "q6": {
+        "type": "choice",
+        "choice": "covered",
+        "confidence": 0.99,
+        "probabilities": {
+          "covered": 0.99,
+          "missing": 0.01,
+          "irrelevant": 0,
+          "uncertain": 0
+        }
+      },
+      "q7": {
+        "type": "choice",
+        "choice": "missing",
+        "confidence": 0.96,
+        "probabilities": {
+          "covered": 0.02,
+          "missing": 0.97,
+          "irrelevant": 0,
+          "uncertain": 0.01
+        }
+      },
+      "q8": {
+        "type": "choice",
+        "choice": "consistent",
+        "confidence": 0.99,
+        "probabilities": {
+          "conflict": 0,
+          "consistent": 0.99,
+          "unrelated": 0,
+          "uncertain": 0.01
+        }
+      },
+      "q9": {
+        "type": "choice",
+        "choice": "conflict",
+        "confidence": 1,
+        "probabilities": {
+          "conflict": 1,
+          "consistent": 0,
+          "unrelated": 0,
+          "uncertain": 0
+        }
+      },
+      "q10": {
+        "type": "choice",
+        "choice": "unrelated",
+        "confidence": 0.97,
+        "probabilities": {
+          "conflict": 0.01,
+          "consistent": 0,
+          "unrelated": 0.98,
+          "uncertain": 0.01
+        }
+      },
+      "q11": {
+        "type": "choice",
+        "choice": "conflict",
+        "confidence": 0.95,
+        "probabilities": {
+          "conflict": 0.96,
+          "consistent": 0,
+          "unrelated": 0.02,
+          "uncertain": 0.02
+        }
+      },
+      "q12": {
+        "type": "choice",
+        "choice": "conflict",
+        "confidence": 0.99,
+        "probabilities": {
+          "conflict": 0.99,
+          "consistent": 0,
+          "unrelated": 0,
+          "uncertain": 0.01
+        }
+      },
+      "q13": {
+        "type": "choice",
+        "choice": "consistent",
+        "confidence": 0.67,
+        "probabilities": {
+          "conflict": 0.23,
+          "consistent": 0.75,
+          "unrelated": 0,
+          "uncertain": 0.02
+        }
+      },
+      "q14": {
+        "type": "choice",
+        "choice": "conflict",
+        "confidence": 0.99,
+        "probabilities": {
+          "conflict": 0.99,
+          "consistent": 0.01,
+          "unrelated": 0,
+          "uncertain": 0
+        }
+      },
+      "q15": {
+        "type": "choice",
+        "choice": "unrelated",
+        "confidence": 0.71,
+        "probabilities": {
+          "conflict": 0.01,
+          "consistent": 0.18,
+          "unrelated": 0.78,
+          "uncertain": 0.03
+        }
+      },
+      "q16": {
+        "type": "choice",
+        "choice": "consistent",
+        "confidence": 0.91,
+        "probabilities": {
+          "conflict": 0.05,
+          "consistent": 0.93,
+          "unrelated": 0.01,
+          "uncertain": 0.01
+        }
+      },
+      "q17": {
+        "type": "choice",
+        "choice": "conflict",
+        "confidence": 0.99,
+        "probabilities": {
+          "conflict": 0.99,
+          "consistent": 0,
+          "unrelated": 0,
+          "uncertain": 0.01
+        }
+      },
+      "q18": {
+        "type": "choice",
+        "choice": "uncertain",
+        "confidence": 0.39,
+        "probabilities": {
+          "conflict": 0.17,
+          "consistent": 0.29,
+          "unrelated": 0,
+          "uncertain": 0.54
+        }
+      },
+      "q19": {
+        "type": "choice",
+        "choice": "unrelated",
+        "confidence": 0.99,
+        "probabilities": {
+          "conflict": 0,
+          "consistent": 0,
+          "unrelated": 0.99,
+          "uncertain": 0.01
+        }
+      },
+      "q20": {
+        "type": "choice",
+        "choice": "consistent",
+        "confidence": 0.97,
+        "probabilities": {
+          "conflict": 0.01,
+          "consistent": 0.98,
+          "unrelated": 0,
+          "uncertain": 0.01
+        }
+      },
+      "q21": {
+        "type": "choice",
+        "choice": "conflict",
+        "confidence": 0.91,
+        "probabilities": {
+          "conflict": 0.93,
+          "consistent": 0,
+          "unrelated": 0,
+          "uncertain": 0.07
+        }
+      },
+      "q22": {
+        "type": "choice",
+        "choice": "uncertain",
+        "confidence": 0.53,
+        "probabilities": {
+          "conflict": 0.01,
+          "consistent": 0.3,
+          "unrelated": 0.04,
+          "uncertain": 0.65
+        }
+      }
+    }
+  }
 }

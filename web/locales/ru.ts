@@ -166,6 +166,13 @@ export default {
   'The questions have changed. Run the checks again.': 'Вопросы изменились. Повторите проверку.',
   'BAAG now asks these questions more precisely, so the answers of earlier rounds no longer count. Run the checks again.':
     'BAAG теперь задаёт эти вопросы точнее, поэтому прежние ответы не засчитываются. Повторите проверку.',
+  'Contradictions found in them. Compare these descriptions yourself:':
+    'В них были противоречия. Сверьте эти описания сами:',
+  'They hold the candidate until they are asked again or you record a manual review.':
+    'Они держат кандидата, пока эти вопросы не заданы заново или вы не записали личное решение.',
+  'Contradictions in answers that no longer count': 'Противоречий в ответах, которые не засчитываются',
+  'Another version of BAAG also checked this. It asked other questions, so its answers do not count here.':
+    'Это проверяла и другая версия BAAG. Она задавала другие вопросы, поэтому её ответы здесь не засчитываются.',
   'Strict review: what the model could not decide or read waits for the owner.':
     'Строгий режим: то, что модель не решила или не смогла прочитать, ждёт владельца.',
   'Does the text of the rule agree with its table?': 'Совпадает ли текст правила с его таблицей?',
@@ -204,6 +211,10 @@ export default {
   'This sends the inputs and questions below to': 'Вопросы и материалы ниже получит',
   'They may contain private text. One attempt is charged even if the request fails.':
     'Текст может содержать закрытые данные. Попытка учитывается даже при ошибке.',
+  'The tables of the rules were too long to go along. The outcome may be in them, so read them yourself.':
+    'Таблицы правил слишком длинные и в вопрос не вошли. Исход может быть в них, прочитайте их сами.',
+  'Questions that go without the tables of their rules, because they are too long':
+    'Вопросы без таблиц правил, потому что таблицы слишком длинные',
   'Exact inputs and questions': 'Что будет отправлено',
   'Send one batch': 'Отправить один пакет',
   'For batch review assign Jev or Gemini Decision in Connections. You can review these questions manually.':

@@ -1,0 +1,138 @@
+{
+  "note": "Invented examples for the question about a rule and its table, most of them with matching limits. The wording was chosen before any reply. “choose” may decide between wordings, “check” only shows how the chosen one does. No reply of a real model is recorded yet.",
+  "cases": [
+    {
+      "set": "choose",
+      "kind": "table",
+      "a": "Возврат занятия\nЕсли клиент отменил запись не позднее чем за два часа, занятие возвращается. Позже занятие сгорает.",
+      "b": "≥ 120 мин (= 2 ч 0 мин) → Вернуть занятие\n< 120 мин (= 2 ч 0 мин) → Занятие сгорает",
+      "expected": "consistent"
+    },
+    {
+      "set": "choose",
+      "kind": "table",
+      "a": "Возврат занятия\nЕсли клиент отменил запись не позднее чем за три часа, занятие возвращается. Позже занятие сгорает.",
+      "b": "≥ 120 мин (= 2 ч 0 мин) → Вернуть занятие\n< 120 мин (= 2 ч 0 мин) → Занятие сгорает",
+      "expected": "conflict"
+    },
+    {
+      "set": "choose",
+      "kind": "table",
+      "a": "Возврат занятия\nРешение принимает система, а не администратор. Таблица показывает, что происходит.",
+      "b": "≥ 120 мин (= 2 ч 0 мин) → Вернуть занятие\n< 120 мин (= 2 ч 0 мин) → Занятие сгорает",
+      "expected": "unrelated"
+    },
+    {
+      "set": "choose",
+      "kind": "table",
+      "a": "Free cancellation\nA guest cancels free of charge up to and including 24 hours before arrival. After that the first night is charged.",
+      "b": "≥ 24 h (= 1440 min) → No charge\n< 24 h (= 1440 min) → Charge the first night",
+      "expected": "consistent"
+    },
+    {
+      "set": "choose",
+      "kind": "table",
+      "a": "Free cancellation\nA guest cancels free of charge only if more than 24 hours are left before arrival. Otherwise the first night is charged.",
+      "b": "≥ 24 h (= 1440 min) → No charge\n< 24 h (= 1440 min) → Charge the first night",
+      "expected": "conflict"
+    },
+    {
+      "set": "choose",
+      "kind": "table",
+      "a": "Скидка\nСкидка 10 % действует при заказе от 5 000 рублей включительно. Меньшие заказы идут без скидки.",
+      "b": "≥ 5000 ₽ → Скидка 10 %\n< 5000 ₽ → Без скидки",
+      "expected": "consistent"
+    },
+    {
+      "set": "choose",
+      "kind": "table",
+      "a": "Доступ к отчёту\nОтчёт видят владелец и бухгалтер. Остальным доступ закрыт.",
+      "b": "Возможные значения: Роль: Владелец / Бухгалтер / Сотрудник\nРешает первая подходящая строка сверху.\nРоль: Владелец / Бухгалтер → Показать отчёт\nРоль: любое → Отказать",
+      "expected": "consistent"
+    },
+    {
+      "set": "choose",
+      "kind": "table",
+      "a": "Доступ к отчёту\nОтчёт видит только владелец. Остальным доступ закрыт.",
+      "b": "Возможные значения: Роль: Владелец / Бухгалтер / Сотрудник\nРешает первая подходящая строка сверху.\nРоль: Владелец / Бухгалтер → Показать отчёт\nРоль: любое → Отказать",
+      "expected": "conflict"
+    },
+    {
+      "set": "choose",
+      "kind": "table",
+      "a": "Upload size\nFiles up to 20 MB are accepted, larger ones are refused.",
+      "b": "≤ 20 MB → Accept the file\n> 20 MB → Refuse the file",
+      "expected": "consistent"
+    },
+    {
+      "set": "choose",
+      "kind": "table",
+      "a": "Delivery price\nOrders of around 50 euros ship free.",
+      "b": "Order total: ≥ 50 EUR → Free delivery\nOrder total: < 50 EUR → 5 EUR",
+      "expected": "uncertain"
+    },
+    {
+      "set": "check",
+      "kind": "table",
+      "a": "Опоздание\nЕсли гость опоздал не больше чем на 15 минут, бронь сохраняется. При большем опоздании стол отдают другим.",
+      "b": "≤ 15 мин (= 0 ч 15 мин) → Сохранить бронь\n> 15 мин (= 0 ч 15 мин) → Отдать стол",
+      "expected": "consistent"
+    },
+    {
+      "set": "check",
+      "kind": "table",
+      "a": "Опоздание\nЕсли гость опоздал на 15 минут или больше, стол отдают другим.",
+      "b": "≤ 15 мин (= 0 ч 15 мин) → Сохранить бронь\n> 15 мин (= 0 ч 15 мин) → Отдать стол",
+      "expected": "conflict"
+    },
+    {
+      "set": "check",
+      "kind": "table",
+      "a": "Notice before a visit\nThe technician confirms at least one day before the visit. With less time left the visit moves to another date.",
+      "b": "≥ 24 h (= 1440 min) → Confirm the visit\n< 24 h (= 1440 min) → Move the visit",
+      "expected": "consistent"
+    },
+    {
+      "set": "check",
+      "kind": "table",
+      "a": "Подача заявки\nЗаявку принимают не позднее чем за три дня до начала. Поданную позже отклоняют.",
+      "b": "≥ 72 ч (= 4320 мин) → Принять заявку\n< 72 ч (= 4320 мин) → Отклонить заявку",
+      "expected": "consistent"
+    },
+    {
+      "set": "check",
+      "kind": "table",
+      "a": "Подача заявки\nЗаявку принимают не позднее чем за три дня до начала. Поданную позже отклоняют.",
+      "b": "≥ 48 ч (= 2880 мин) → Принять заявку\n< 48 ч (= 2880 мин) → Отклонить заявку",
+      "expected": "conflict"
+    },
+    {
+      "set": "check",
+      "kind": "table",
+      "a": "Age check\nPeople under 18 need the consent of a parent. Everyone else signs alone.",
+      "b": "Age: < 18 years → Ask for the consent of a parent\nAge: ≥ 18 years → The person signs alone",
+      "expected": "consistent"
+    },
+    {
+      "set": "check",
+      "kind": "table",
+      "a": "Age check\nPeople of 18 and younger need the consent of a parent. Everyone else signs alone.",
+      "b": "Age: < 18 years → Ask for the consent of a parent\nAge: ≥ 18 years → The person signs alone",
+      "expected": "conflict"
+    },
+    {
+      "set": "check",
+      "kind": "table",
+      "a": "Reminder\nWe wrote this table with the support team. It replaces the page in the old handbook.",
+      "b": "< 7 days → Do nothing\n≥ 7 days → Send a reminder",
+      "expected": "unrelated"
+    },
+    {
+      "set": "check",
+      "kind": "table",
+      "a": "Возврат денег\nДеньги возвращаем за неоткрытый товар в течение 14 дней. Открытый товар и поздние обращения не принимаем.",
+      "b": "Возможные значения: Товар: Не открыт / Открыт\nРешает первая подходящая строка сверху.\nТовар: Не открыт; Прошло: ≤ 14 дн. → Вернуть деньги\nТовар: любое; Прошло: любое → Отказать",
+      "expected": "consistent"
+    }
+  ]
+}

@@ -70,7 +70,12 @@ function Summary({ s }: { s: Status }) {
           {msg('Too long to send')} <b>{s.oversized}</b>
         </span>
       )}
-      {!!s.outdated && (
+      {!!s.lost && (
+        <span className="missing">
+          {msg('Contradictions in answers that no longer count')} <b>{s.lost}</b>
+        </span>
+      )}
+      {!!s.outdated && s.remaining > 0 && (
         <span className="missing">{msg('The questions have changed. Run the checks again.')}</span>
       )}
       {s.prototype !== 'uncertain' && (
@@ -182,6 +187,7 @@ export function Inspection({
     (route.provider === 'jev' || route.provider === 'gemini') &&
     !work.policy?.disabled.includes(route.provider)
   const left = work.quotas.decision?.remaining ?? 0
+  const withoutTables = s.next.filter((i) => plan.checks[i].noTables).length
   const packet = batch(plan, s.next, route?.provider, s.followUp)
   const path = 'projects/' + p.id + '/'
   const revision = c?.review ?? b!.versions.length
@@ -249,7 +255,16 @@ export function Inspection({
       open: !s.checked,
     },
   ].filter((g) => g.rows.length)
-  const probe = ({ index, kind, item, other, verdict, reason, oversized }: Status['results'][number]) => {
+  const probe = ({
+    index,
+    kind,
+    item,
+    other,
+    verdict,
+    reason,
+    oversized,
+    noTables,
+  }: Status['results'][number]) => {
     const check = plan.checks[index]
     return (
       <Probe
@@ -286,6 +301,13 @@ export function Inspection({
                 {kind === 'table' && <small>{msg('Table')}</small>}
                 <p>{check.b || '—'}</p>
               </>
+            )}
+            {noTables && (
+              <small>
+                {msg(
+                  'The tables of the rules were too long to go along. The outcome may be in them, so read them yourself.',
+                )}
+              </small>
             )}
             <div className="flow wrap">
               {[item, other].map((id) =>
@@ -337,12 +359,26 @@ export function Inspection({
       )}
       {!!s.outdated && (
         <p role="status" className="notice">
-          {msg(
-            'BAAG now asks these questions more precisely, so the answers of earlier rounds no longer count. Run the checks again.',
-          )}
+          {s.remaining > 0
+            ? msg(
+                'BAAG now asks these questions more precisely, so the answers of earlier rounds no longer count. Run the checks again.',
+              )
+            : msg(
+                'Another version of BAAG also checked this. It asked other questions, so its answers do not count here.',
+              )}{' '}
+          {s.lost > 0 &&
+            msg('Contradictions found in them. Compare these descriptions yourself:') +
+              ' ' +
+              s.lost +
+              '.'}{' '}
+          {s.lost > 0 &&
+            strict &&
+            active &&
+            !c?.signoff &&
+            msg('They hold the candidate until they are asked again or you record a manual review.')}
         </p>
       )}
-      {strict && active && !c?.signoff && s.undecided > 0 && (
+      {strict && active && !c?.signoff && (external ? s.undecided : s.unresolved) > 0 && (
         <small>
           {msg('Strict review: what the model could not decide or read waits for the owner.')}
         </small>
@@ -396,6 +432,14 @@ export function Inspection({
                     'They may contain private text. One attempt is charged even if the request fails.',
                   )}
                 </p>
+                {withoutTables > 0 && (
+                  <p>
+                    {msg(
+                      'Questions that go without the tables of their rules, because they are too long',
+                    )}{' '}
+                    · {withoutTables}
+                  </p>
+                )}
                 <details>
                   <summary>{msg('Exact inputs and questions')}</summary>
                   <pre>{JSON.stringify(packet, null, 2)}</pre>

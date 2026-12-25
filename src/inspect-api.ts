@@ -55,7 +55,7 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
     ensure(next.length > 0, 'There are no pending questions.')
     const packet = batch(plan, next, task.provider, followUp)
     ensure(hash(JSON.stringify(packet)) === body.disclosure, 'Run checks again', 409)
-    return { p, task, c, target: target as Reviewable, packet, followUp }
+    return { p, task, c, target: target as Reviewable, plan, packet, followUp }
   }
   const { p, task, packet, followUp } = pinned()
   const key = pid + ':' + body.type + ':' + body.id
@@ -77,7 +77,7 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
       const user = access()
       personal(user)
       ensure(user.user === a.user, 'Session changed', 403)
-      const { p, target, c } = pinned()
+      const { p, target, plan, c } = pinned()
       target.rounds ??= []
       target.rounds.push({
         provider: task.provider,
@@ -87,7 +87,9 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
         wording: followUp ? 'clarify-1' : 'focused-1',
         author: a.name,
         time: Date.now(),
-        answers: result.answers,
+        answers: result.answers.map((a) =>
+          plan.checks[a.index].noTables ? { ...a, noTables: true } : a,
+        ),
       })
       // A release challenge issued before these results is no longer valid.
       if (c) {
