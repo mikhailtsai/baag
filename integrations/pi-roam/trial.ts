@@ -20,6 +20,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   rmdirSync,
   rmSync,
   writeFileSync,
@@ -81,6 +82,11 @@ if (pid && existsSync(environ)) {
   if (elsewhere.some((k) => has.some((h) => h.startsWith(k + '=') && h !== k + '=')))
     throw other('Pi Roam')
 }
+// Its builder breaks there, and then no plugin can be installed.
+if (pid && there(`/proc/${pid}/cwd`) && readlinkSync(`/proc/${pid}/cwd`).endsWith(' (deleted)'))
+  throw Error(
+    'Pi Roam runs in a folder that was deleted. Run in your home folder: pi-roam restart. Nothing was changed.',
+  )
 const plugin = join(repo, 'integrations/pi-roam')
 const installed = () => {
   const all = [pi('plugin', 'list'), pi('plugin', 'sources')]
