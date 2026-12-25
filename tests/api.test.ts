@@ -212,6 +212,9 @@ test('recheck invalidates a proof, a later edit invalidates the candidate', asyn
   const { latest, ...again } = await owner(url + 'change', { cmd, intent })
   assert.deepEqual(again, first)
   assert.equal(latest.status, 'Out of date')
+  // A receipt of an earlier version kept only the ID.
+  f.store.run("UPDATE receipts SET result=json_object('id',?) WHERE intent=?", identity.candidate, intent)
+  assert.deepEqual(await owner(url + 'change', { cmd, intent }), { id: first.id, report: latest })
 })
 test('one-time invitation, changes of role and immediate revocation', async (t) => {
   const f = await fixture()
@@ -520,6 +523,16 @@ test('an agent cannot replace an item without naming it, and learns what a save 
   const { error } = await send(request({ items: [term('t3', 'Three'), term('t1', 'Another')] }))
   assert.match(error, /Nothing was saved.*t1 «Term t1»/)
   assert.doesNotMatch(error, /t3/)
+  // Everything else in the way is named in the same refusal.
+  const all = await send(
+    request({
+      items: [term('t1', 'Another')],
+      replace: ['t2'],
+      remove: ['r1', 'r2'],
+      edits: [{ item: 'e1', fields: { title: 'Other' } }],
+    }),
+  )
+  assert.match(all.error, /t1 «Term t1».*with these IDs: t2\..*to delete: r1, r2\. .*to edit: e1/)
   assert.deepEqual(latest(), before)
 
   // Only an existing item of the same save can be listed.

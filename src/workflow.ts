@@ -10,6 +10,7 @@ import {
   edge,
   graphSchema,
   nodeSchema,
+  noteSchema,
   ensure,
   uid,
   validate,
@@ -185,11 +186,17 @@ const editShape = {
     .array(edge.omit({ label: true }))
     .min(1)
     .optional(),
+  // Add, replace or remove single notes by their title, without sending the others.
+  setNotes: z.array(noteSchema).min(1).max(30).optional(),
+  dropNotes: z.array(title).min(1).max(30).optional(),
 }
 type Edit = z.infer<z.ZodObject<typeof editShape>>
-const edits = (v: Edit) => Object.keys(v.fields).length || v.clear?.length || v.link || v.unlink
-const whole = (v: Edit) => !(v.fields.links && (v.link || v.unlink))
-const wholeMessage = 'Send either all links or the links to add and remove'
+const edits = (v: Edit) =>
+  Object.keys(v.fields).length || v.clear?.length || v.link || v.unlink || v.setNotes || v.dropNotes
+const whole = (v: Edit) =>
+  !(v.fields.links && (v.link || v.unlink)) &&
+  !((v.fields.notes || v.clear?.includes('notes')) && (v.setNotes || v.dropNotes))
+const wholeMessage = 'Send either all links or notes, or only those to add and remove'
 export const preparation = z.union([
   z
     .object({
@@ -397,11 +404,16 @@ export function blockers(graph: Graph, candidate?: Candidate, branch?: Branch) {
   return found.filter((i) => known.has(i.id + '\n' + i.message))
 }
 // The answer to a repeated request about a candidate, with its state now if it
-// went on since.
-export function withLatest<T extends { id: string; report?: CandidateReport }>(p: Project, result: T) {
-  const c = result.report && p.candidates.find((c) => c.id === result.id)
-  const latest = c && candidateReport(p, c)
-  return latest && !equal(result.report, latest) ? { ...result, latest } : result
+// went on since. A receipt of an earlier version has no report, so it gets this one.
+export function withLatest<T extends { id: string; report?: CandidateReport }>(
+  p: Project,
+  result: T,
+): T & { latest?: CandidateReport } {
+  const c = p.candidates.find((c) => c.id === result.id)
+  if (!c) return result
+  const latest = candidateReport(p, c)
+  if (!result.report) return { ...result, report: latest }
+  return equal(result.report, latest) ? result : { ...result, latest }
 }
 // An answer belongs to the item it was given for. It holds until this changes.
 function whileSame({ graph, questions }: Revision, next: Graph) {
@@ -529,9 +541,36 @@ export function personal(a: Agent) {
     403,
   )
 }
-function edited(source: Item, { fields, clear, link, unlink }: Edit): Item {
+function editedNotes(source: Item, { setNotes = [], dropNotes = [] }: Edit) {
+  const notes = [...(source.notes ?? [])]
+  const titles = [...dropNotes, ...setNotes.map((n) => n.title)]
+  ensure(new Set(titles).size === titles.length, 'Duplicate change to one note')
+  const place = (title: string) => {
+    const at = notes.flatMap((n, i) => (n.title === title ? [i] : []))
+    ensure(at.length < 2, 'Several notes of ' + source.id + ' have the title «' + title + '»', 409)
+    return at[0]
+  }
+  for (const title of dropNotes) {
+    const at = place(title)
+    ensure(at !== undefined, 'No such note to remove: ' + source.id + ' «' + title + '»', 409)
+    notes.splice(at, 1)
+  }
+  for (const note of setNotes) {
+    const at = place(note.title)
+    if (at === undefined) notes.push(note)
+    else notes[at] = note
+  }
+  return notes
+}
+function edited(source: Item, edit: Edit): Item {
+  const { fields, clear, link, unlink } = edit
   const item = { ...source, ...fields }
   for (const field of clear ?? []) delete item[field]
+  if (edit.setNotes || edit.dropNotes) {
+    const notes = editedNotes(source, edit)
+    if (notes.length) item.notes = notes
+    else delete item.notes
+  }
   if (!link && !unlink) return item
   // By type and target, because one item can have thousands of links.
   const key = (l: { type: string; to: string }) => l.type + ' ' + l.to
@@ -573,21 +612,22 @@ const asSave = ({ op: _, branch, note, ...edit }: Extract<Action, { op: 'patch' 
 })
 // The items after a save. Without the history, so a repeated request can be
 // answered from the revision it started from.
+// Names all of them, so one correction is enough.
+function notFound(nodes: Map<string, Item>, remove: string[], edits: { item: string }[] = []) {
+  const gone = remove.filter((k) => !nodes.has(k))
+  const unknown = edits.map((e) => e.item).filter((k) => !nodes.has(k))
+  return [
+    ...(gone.length ? ['Cannot find the item to delete: ' + gone.join(', ')] : []),
+    ...(unknown.length ? ['Cannot find the item to edit: ' + unknown.join(', ')] : []),
+  ].join('. ')
+}
 export function saved(before: Graph, cmd: Extract<Action, { op: 'save' | 'patch' }>): Graph {
   const { items, remove, edits } = cmd.op === 'patch' ? asSave(cmd) : cmd
   const nodes = new Map(before.map((n) => [n.id, n]))
-  const gone = remove.filter((k) => !nodes.delete(k))
+  const unknown = notFound(nodes, remove, edits)
+  ensure(!unknown, unknown, 404)
+  for (const id of remove) nodes.delete(id)
   for (const item of items) nodes.set(item.id, item)
-  const unknown = (edits ?? []).map((e) => e.item).filter((k) => !nodes.has(k))
-  // One refusal names all of them, so one correction is enough.
-  ensure(
-    !gone.length && !unknown.length,
-    [
-      ...(gone.length ? ['Cannot find the item to delete: ' + gone.join(', ')] : []),
-      ...(unknown.length ? ['Cannot find the item to edit: ' + unknown.join(', ')] : []),
-    ].join('. '),
-    404,
-  )
   for (const edit of edits ?? []) nodes.set(edit.item, edited(nodes.get(edit.item)!, edit))
   return graphSchema.parse([...nodes.values()])
 }
@@ -902,6 +942,7 @@ export function apply(p: Project, x: Action, a: Agent): string {
             const old = nodes.get(n.id)
             return old && !replace.has(n.id) && !equal(old, n) ? [old] : []
           })
+    const unknown = notFound(nodes, x.remove, edits)
     // One refusal names everything in the way, so one correction is enough.
     ensure(
       !absent.length && !taken.length,
@@ -915,7 +956,8 @@ export function apply(p: Project, x: Action, a: Agent): string {
           ? ' Nothing to replace with these IDs: ' +
             absent.join(', ') +
             '. replace names items that exist in the branch and are sent whole in items.'
-          : ''),
+          : '') +
+        (unknown && ' ' + unknown),
       taken.length ? 409 : 400,
     )
     // An item keeps its type for the whole branch, also after it was removed.

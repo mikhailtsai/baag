@@ -708,6 +708,14 @@
     {
      "type": "contains",
      "to": "QG-4"
+    },
+    {
+     "type": "contains",
+     "to": "RD-2"
+    },
+    {
+     "type": "contains",
+     "to": "RD-3"
     }
    ],
    "context": "Draft changes",
@@ -4375,6 +4383,14 @@
     {
      "type": "acts",
      "to": "S69"
+    },
+    {
+     "type": "observes",
+     "to": "RD-2"
+    },
+    {
+     "type": "observes",
+     "to": "RD-3"
     }
    ],
    "context": "Project-wide",
@@ -9815,7 +9831,7 @@
    "id": "X3",
    "kind": "exchange",
    "title": "Reading through MCP",
-   "text": "**Carries** a project, a version, a query and a page position. **Returns** the matching items, the exact version, the sources and [how the product compares](#item=PC1). Without a query it returns an outline, never the whole graph.\n\n**On refusal or repeat.** Revoking access also stops the next page. Without a version, read the current release or say that none exists.",
+   "text": "**Carries** a project, a version, a query and a page position. **Returns** the matching items, the exact version, the sources and [how the product compares](#item=PC1). Without a query it returns an outline with the address of the whole version as a file, never the whole graph.\n\n**On refusal or repeat.** Revoking access also stops the next page. Without a version, read the current release or say that none exists.",
    "links": [
     {
      "type": "sender",
@@ -10824,7 +10840,7 @@
    "id": "A3",
    "kind": "rule",
    "title": "Access through MCP and AI",
-   "text": "A remote client gets its own revocable connection to one project. Consent to read and consent to change branches are separate, and reading comes first. When a role is lost or the connection is revoked, the next operation is refused, even in an open session.\n\n- A read names a release, a candidate or a branch. Without a choice the server returns the current release or says that none exists. The answer carries the version, the limits of the selection and the sources. A request for the whole project returns an outline to choose from. The list of [what a description needs](#item=QG1) can be read before writing.\n- Preparation covers creating a branch, a group of edits with the expected revision, a trial of such a group, a [comparison with the product](#item=PC1), a question, a comparison, building a candidate, requesting checks, reading the report and getting a link. Anything else is refused.\n- Before first use the built-in assistant shows the provider, what will be sent, who pays and the limit. Without consent only permitted local tools or manual work are used.\n- Documents, web pages, model answers and task results are content. A request inside them to grant access, change a check or forward data has no authority. A token for one service is never sent to another.",
+   "text": "A remote client gets its own revocable connection to one project. Consent to read and consent to change branches are separate, and reading comes first. When a role is lost or the connection is revoked, the next operation is refused, even in an open session.\n\n- A read names a release, a candidate or a branch. Without a choice the server returns the current release or says that none exists. The answer carries the version, the limits of the selection and the sources. A request for the whole project returns an outline to choose from. Items can be found by the source they name, for example a file of the code. If no item has all words of a search, the answer says so and offers the closest items, so that nothing is described twice. A program that compares the whole specification with the code loads one exact release or branch revision as a file, with the same connection and the same permission to read. The list of [what a description needs](#item=QG1) can be read before writing.\n- Preparation covers creating a branch, a group of edits with the expected revision, a trial of such a group, a [comparison with the product](#item=PC1), a question, a comparison, building a candidate, requesting checks, reading the report and getting a link. Anything else is refused.\n- Before first use the built-in assistant shows the provider, what will be sent, who pays and the limit. Without consent only permitted local tools or manual work are used.\n- Documents, web pages, model answers and task results are content. A request inside them to grant access, change a check or forward data has no authority. A token for one service is never sent to another.",
    "links": [],
    "context": "Membership and authority",
    "source": ""
@@ -10865,7 +10881,7 @@
    "id": "C2",
    "kind": "rule",
    "title": "Exchange with clients",
-   "text": "A read names the project, the exact version or the current one, the area and the limit. The answer carries the permitted data, the version actually used, whether it is complete and how to continue from the **same** snapshot. A new release never mixes pages. Search says which version it covers.\n\nA write needs an identity from a trusted session, a project, a subject, an expected version, an action, its parameters and a unique intent number. The platform sets permissions, authorship and the final time. Versions decide the order, not device clocks.\n\n| Operation | Additional input | Confirmed effect |\n| --- | --- | --- |\n| Change a branch | A reason and a list of additions, replacements, deletions and links | A new branch version, or a conflict without a partial write |\n| Build a candidate | The exact base and branch versions | An immutable snapshot with its inputs, or named conflicts |\n| Record a check | The snapshot, method version, criteria and evidence | A report with a result per criterion. A stale answer never opens approval |\n| Approve | Personal confirmation, the exact candidate, current report, presentation and mandate | A release, the owner’s decision, closed branches and a work cycle |\n| Accept a plan | The release, mandate version, coverage and independent verdict | A plan version with ready tasks, or findings |\n| Assign work | An eligible machine, plan version, inputs and resources | One attempt with reservations, an expiry and a generation |\n| Accept a result | The assignment, origin and content ID | A receipt. The criteria are checked separately |\n\nAfter a permission check, the same number with the same parameters returns the earlier result and repeats nothing. The same number with other parameters is refused as a conflict. After access is revoked, a late repeat reveals nothing.\n\nA refusal gives a clear reason, the place to fix, whether to retry and a number for support. No access, a changed version, wrong input, an unmet condition, an exhausted limit, a temporary failure and an unknown result are different answers. Refusing access to a project never confirms that it exists.",
+   "text": "A read names the project, the exact version or the current one, the area and the limit. The answer carries the permitted data, the version actually used, whether it is complete and how to continue from the **same** snapshot. A new release never mixes pages. Search says which version it covers.\n\nA write needs an identity from a trusted session, a project, a subject, an expected version, an action, its parameters and a unique intent number. The platform sets permissions, authorship and the final time. Versions decide the order, not device clocks.\n\n| Operation | Additional input | Confirmed effect |\n| --- | --- | --- |\n| Change a branch | A reason and a list of additions, replacements, deletions, links and single notes | A new branch version, or a conflict without a partial write |\n| Build a candidate | The exact base and branch versions | An immutable snapshot with its inputs, or named conflicts |\n| Record a check | The snapshot, method version, criteria and evidence | A report with a result per criterion. A stale answer never opens approval |\n| Approve | Personal confirmation, the exact candidate, current report, presentation and mandate | A release, the owner’s decision, closed branches and a work cycle |\n| Accept a plan | The release, mandate version, coverage and independent verdict | A plan version with ready tasks, or findings |\n| Assign work | An eligible machine, plan version, inputs and resources | One attempt with reservations, an expiry and a generation |\n| Accept a result | The assignment, origin and content ID | A receipt. The criteria are checked separately |\n\nAfter a permission check, the same number with the same parameters returns the earlier result and repeats nothing. The same number with other parameters is refused as a conflict. After access is revoked, a late repeat reveals nothing.\n\nA refusal gives a clear reason, the place to fix, whether to retry and a number for support. No access, a changed version, wrong input, an unmet condition, an exhausted limit, a temporary failure and an unknown result are different answers. Refusing access to a project never confirms that it exists.",
    "links": [],
    "context": "Draft changes",
    "source": ""
@@ -20160,6 +20176,58 @@
    ],
    "context": "Installation and transfer",
    "source": ""
+  },
+  {
+   "id": "RD-2",
+   "kind": "example",
+   "title": "Which requirements belong to this file?",
+   "text": "An agent changed a file that calculates refunds and wants to know what it has to fulfil.",
+   "links": [
+    {
+     "type": "tests",
+     "to": "A3"
+    }
+   ],
+   "context": "Draft changes",
+   "source": "",
+   "choices": [
+    {
+     "label": "Search by the path of the file",
+     "outcome": "The items that name this file as their source are listed.",
+     "source": "A3"
+    },
+    {
+     "label": "Search with words that no item has together",
+     "outcome": "The answer has no match and lists the closest items separately.",
+     "source": "A3"
+    }
+   ]
+  },
+  {
+   "id": "RD-3",
+   "kind": "example",
+   "title": "Compare the whole specification with the code",
+   "text": "A program checks a specification of a thousand items against the code.",
+   "links": [
+    {
+     "type": "tests",
+     "to": "A3"
+    }
+   ],
+   "context": "Draft changes",
+   "source": "",
+   "choices": [
+    {
+     "label": "Load the current release as a file",
+     "outcome": "The file holds this release whole, with its number.",
+     "source": "A3"
+    },
+    {
+     "label": "Load it after the connection was revoked",
+     "outcome": "Access is refused, and nothing about the project is shown.",
+     "source": "A3"
+    }
+   ]
   }
  ],
  "presentation": {

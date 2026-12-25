@@ -64,7 +64,7 @@ import {
 import { ownerCommand } from './delivery/protocol.ts'
 import { artifact, frame, receive } from './delivery/worker-api.ts'
 import { proof } from './delivery/results.ts'
-import { mcp } from './mcp.ts'
+import { mcp, specFile } from './mcp.ts'
 import { maxProjectBytes } from './limits.ts'
 
 const loginName = z
@@ -586,7 +586,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     const { pid, a } = access(req)
     const { intent, cmd } = z.object({ intent: id, cmd: action }).strict().parse(req.body)
     const result = store.act(pid, a, intent, cmd)
-    res.json(result.report ? withLatest(store.read(pid), result) : result)
+    res.json(cmd.op === 'build' || 'candidate' in cmd ? withLatest(store.read(pid), result) : result)
   })
   app.post('/api/projects/:project/connect', (req, res) => {
     const { pid, u, a } = access(req)
@@ -853,6 +853,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     res.json(result)
   })
   app.post('/mcp', (req, res) => mcp(req, res, store, origin))
+  app.get('/mcp', (req, res) => void specFile(req, res, store))
   app.use('/mcp', (_, res) => res.sendStatus(405))
   app.use(express.static('dist', { index: 'index.html' }))
   app.use((err: unknown, _: Request, res: Response, _next: NextFunction) => {
