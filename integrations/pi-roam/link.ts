@@ -116,6 +116,9 @@ export type Run = {
   carried?: number
   // Where the copy of the attempt before is now, if something was only in it.
   place?: string
+  // What the history keeps, so that later runs can be compared with this one.
+  command?: string
+  rules?: string
 }
 type Saved = { commit: string; branch: string }
 export type Result = {
@@ -130,6 +133,8 @@ export type Result = {
   // How the tests failed, and what they did to the files under Git.
   red?: string
   touched?: string
+  // The models that the program named itself.
+  model?: string
   // What it started and what goes on.
   left?: Left[]
   // This could not be found out.
@@ -213,6 +218,9 @@ const starters: Record<string, { values?: string[]; words?: number }> = {
     ),
   ),
 }
+// These have too many options to know where the inner command begins, so every word counts.
+const wrappers =
+  /^(bwrap|podman|docker|nerdctl|firejail|flatpak|toolbox|distrobox(-enter)?|nix(-shell)?|systemd-run|unshare|nsenter|chroot|proot|sandbox-exec|ssh|limactl|wsl)$/
 const programName = (word: string) =>
   word
     .split(/[\\/]/)
@@ -263,6 +271,21 @@ function personal(command: string[]): string | undefined {
   // `npm exec` and its like.
   if (/^(npm|pnpm|yarn|bun)$/.test(name))
     return /^(exec|x|dlx)$/.test(rest[0] ?? '') ? personal(['npx', ...rest.slice(1)]) : undefined
+  if (wrappers.test(name)) {
+    for (const [i, word] of rest.entries()) {
+      if (/\s/.test(word)) {
+        const found = inside(word)
+        if (found) return found
+        continue
+      }
+      if (/^(-m|--model|--name|-h|--hostname)$/.test(rest[i - 1] ?? '')) continue
+      // Such as nixpkgs#claude-code or an image with a tag.
+      const found = programName(word).replace(/^.*#|:.*$/g, '')
+      if (!/^(claude(-code)?|codex)$/.test(found)) continue
+      return personal([found, ...rest.slice(rest[i + 1] === '--' ? i + 2 : i + 1)])
+    }
+    return
+  }
   if (!Object.hasOwn(starters, name)) return
   const { values = [], words = 0 } = starters[name]
   let left = words
@@ -596,6 +619,11 @@ export class Link {
     if (release !== current) throw new Refused(newer(release, current))
     const items: Awaited<ReturnType<Link['describe']>>[] = []
     for (const item of task.items) items.push(await this.describe(item, release))
+    const related = await this.related(
+      items.flatMap((i) => i.near),
+      task.items,
+      release,
+    )
     const which = (about: 'left' | 'later') => task.items.filter((_, i) => items[i][about])
     const halves: Run['halves'] =
       role === 'tester' ? [randomBytes(4).toString('hex'), randomBytes(4).toString('hex')] : undefined
@@ -644,6 +672,7 @@ export class Link {
         )
       copy ??= { folder, commit: '', tree: '' }
     }
+    const rules = readFileSync(join(this.home, 'roles', role + '.md'), 'utf8').trim()
     const port = await freePort()
     const test = task.base ? this.s.test : undefined
     const change = task.base
@@ -689,6 +718,8 @@ export class Link {
       test,
       ...(carried ? { carried } : {}),
       ...(place ? { place } : {}),
+      command: plain(this.s.executors[executor].command),
+      rules: createHash('sha256').update(rules).digest('hex').slice(0, 12),
     }
     if (role === 'developer')
       await this.call('report', {
@@ -705,7 +736,7 @@ export class Link {
       })
     writeAll(this.path(id), {
       'prompt.md':
-        readFileSync(join(this.home, 'roles', role + '.md'), 'utf8').trim() +
+        rules +
         '\n\n# Task ' +
         number +
         ': ' +
@@ -729,6 +760,7 @@ export class Link {
         release +
         ')\n\n' +
         items.map((i) => i.text).join('\n\n') +
+        related +
         '\n',
     })
     for (const old of ['stop', 'executor.json']) rmSync(this.path(id, old), { force: true })
@@ -930,6 +962,12 @@ export class Link {
     const more = Object.keys(exact).length
       ? '\n\n```json\n' + JSON.stringify(exact, null, 1) + '\n```'
       : ''
+    const near = [
+      ...(links as { to: string }[]).map((l) => l.to),
+      ...(incoming as { from: string; type: string }[]).flatMap((l) =>
+        l.type === 'tests' ? [] : [l.from],
+      ),
+    ]
     const linked = (links as { type: string; to: string; label?: string }[])
       .map((l) => `${l.type} ${l.to}${l.label ? ' (' + l.label + ')' : ''}`)
       .join(', ')
@@ -942,7 +980,34 @@ export class Link {
           return '\n\nExample:\n\n```json\n' + JSON.stringify(about, null, 1) + '\n```'
         })
         .join('')
-    return { text: whole, left: release < current, later: !!exact.later }
+    return { text: whole, left: release < current, later: !!exact.later, near }
+  }
+  // The rules and decisions next to the items of a task, so that nobody has to guess why
+  // something is as it is, or breaks a rule that the task only touches.
+  private async related(ids: string[], own: string[], release: number) {
+    const wanted = [...new Set(ids)].filter((id) => !own.includes(id))
+    const parts: string[] = []
+    const short: string[] = []
+    let room = 12000
+    for (let i = 0; i < wanted.length; i += 60) {
+      const page = await this.call('read_spec', { items: wanted.slice(i, i + 60), release })
+      for (const { item } of page.items) {
+        const { id, kind, title, text, links: _l, source: _s, context: _c, ...exact } = item
+        if (!['rule', 'constraint', 'decision'].includes(kind)) continue
+        const more = Object.keys(exact).length ? '\n\n```json\n' + JSON.stringify(exact) + '\n```' : ''
+        const part = `### ${id} · ${kind} · ${title}\n\n${text}${more}`
+        if (part.length > room) short.push(`${id} (${title})`)
+        else parts.push(part)
+        room -= part.length > room ? 0 : part.length
+      }
+    }
+    if (!parts.length && !short.length) return ''
+    return [
+      '\n\n# Related rules and decisions',
+      'They only explain the items above and are approved too. They are no part of this task: do not build them, and give no result for them. If the task cannot be done without breaking one, say so.',
+      ...parts,
+      ...(short.length ? [`Left out, because it would be too long: ${short.join(', ')}.`] : []),
+    ].join('\n\n')
   }
   // Stops the executor of a task, or the check of its result.
   stop(number: string) {
@@ -1082,6 +1147,9 @@ export class Link {
     let state = ended ?? (how === 0 && !said.failed ? 'done' : 'failed')
     let text = said.text || (state === 'done' ? '' : 'Ended with ' + how + '. ' + log())
     const more: Partial<Result> = left.length ? { left } : {}
+    const start = readFileSync(this.path(id, 'log.txt'), 'utf8').slice(0, 4000)
+    const model = said.model ?? modelOf(run.command ?? '', start)
+    if (model) more.model = model
     if (left.length) text += `\nIt has left something that still runs: ${named(left)}.`
     if (unknown) more.unknown = true
     if (unknown) text += '\nNobody can say whether everything that it started has ended: ' + unknown
@@ -1226,8 +1294,7 @@ export class Link {
         const check = record<Check>(this.beforeFile(run.task))
         const known = check?.before?.run === run.started
         if (!known) {
-          const { ended = run.started } = run.result ?? {}
-          this.write(run.task, 'work', String(run.started), run.state, ended - run.started)
+          this.wrote(run)
           if (await this.submit(run).catch(() => false)) continue
           state.waiting.push(this.outcome(run))
         } else if (!check.over) continue
@@ -1505,9 +1572,21 @@ export class Link {
   private beforeFile(number: string) {
     return join(this.dir, 'checks', runId('tester', 'before-' + number).slice('check-'.length) + '.json')
   }
-  private write(task: string, what: Entry['what'], key: string, note?: string, took?: number) {
-    const minutes = took === undefined ? undefined : took / 60000
-    add(join(this.dir, 'history.jsonl'), { key: [what, task, key].join(' '), task, what, note, minutes })
+  private write(task: string, what: Entry['what'], key: string, note?: string) {
+    add(join(this.dir, 'history.jsonl'), { key: [what, task, key].join(' '), task, what, note })
+  }
+  // How it ended, how long it took and what exactly worked.
+  private wrote(run: ReturnType<Link['run']>) {
+    const { task, started, state, result, executor, command, rules } = run
+    const what = run.role === 'developer' ? 'work' : 'check'
+    add(join(this.dir, 'history.jsonl'), {
+      key: [what, task, started].join(' '),
+      task,
+      what,
+      note: state,
+      minutes: ((result?.ended ?? started) - started) / 60000,
+      by: { executor, command, rules, model: result?.model },
+    })
   }
   history(number?: string) {
     return history(join(this.dir, 'history.jsonl'), number)
@@ -1611,8 +1690,7 @@ export class Link {
         }`,
         { returned: { text, conflict } },
       )
-    if (run?.result)
-      this.write(task, 'check', String(run.started), run.state, run.result.ended - run.started)
+    if (run?.result) this.wrote({ ...run, task })
     if (run?.state === 'stopped')
       return end('open', `it was stopped. Run check ${task} to have it checked.`)
     const { red, touched, changed } = run?.result ?? {}
@@ -1766,7 +1844,8 @@ export class Link {
         )
       // Not HEAD: the person can open the branch of this task meanwhile, which has the work.
       const now = await this.product.commit('refs/heads/' + open)
-      if (!(await this.product.holds(b.commit!, now))) {
+      const before = await this.product.holds(b.commit!, now)
+      if (!before) {
         const { release } = await this.call('backlog', { limit: 1 })
         if (now !== b.base || release !== b.release) {
           this.write(number, 'moved', [b.run, b.answer!.started, b.base].join('-'))
@@ -1779,14 +1858,36 @@ export class Link {
       writeJson(file, check)
       this.write(number, 'merged', String(b.run))
       await this.product.drop(this.s.name + '/' + runId('developer', number))
-      const { title } = b
-      const { items } = check.event
-      const report = {
-        op: 'tasks',
-        release: b.release,
-        tasks: [{ number, title, items, state: 'done', version: b.commit }],
+      const report = (version: string, release: number) => {
+        const { items } = check.event
+        const tasks = [{ number, title: b.title, items, state: 'done', version }]
+        const all = {
+          intent: `done-${number}-${release}-${version.slice(0, 12)}`,
+          report: { op: 'tasks', release, tasks },
+        }
+        return `\ncall report '${JSON.stringify(all).replaceAll("'", "'\\''")}'\nThen run clean ${number}.`
       }
-      return `Merged into the branch ${b.branch}. The product is at ${b.commit}. Report it now, and the answer of the tester goes to Baag for this commit:\ncall report '${JSON.stringify({ intent: `done-${number}-${b.commit!.slice(0, 12)}`, report }).replaceAll("'", "'\\''")}'\nThen run clean ${number}.`
+      const merged = `Merged into the branch ${b.branch}. The product is at ${b.commit}. Report it now, and the answer of the tester goes to Baag for this commit:${report(b.commit!, b.release!)}`
+      if (!before) return merged
+      // It was merged earlier, and nobody knows whether it was reported.
+      const { release } = await this.call('backlog', { limit: 1 })
+      const moved = now !== b.commit
+      if (!moved && release === b.release) return merged
+      const since = [
+        moved && `the product is at ${now} now`,
+        release !== b.release && `release ${release} came`,
+      ]
+      const already = `The work is in the branch ${b.branch} already, as ${b.commit}. Since then ${since.filter(Boolean).join(' and ')}.`
+      const known = (await this.reported()).get(number)
+      if (
+        known &&
+        ((known.version === b.commit && known.release === b.release) ||
+          (known.version === now && known.release === release))
+      )
+        return `${already} It was reported done, so nothing is left to report. Run clean ${number}.`
+      // A late report would count as the newest word about its items, although later work
+      // or the person may have changed them, and Baag takes none for an earlier release.
+      return `${already} The answer of the tester was not about that. Report what the product is now, and it is checked there:${report(now, release)}`
     })
   }
   // The answer that a tester gave before the merge, if it is about exactly this report.
@@ -2015,7 +2116,26 @@ function writeAll(dir: string, files: Record<string, string>) {
   for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text, { mode: 0o600 })
 }
 // Plain text, or the JSON of `claude -p --output-format json`.
-export function answerOf(out: string): { text: string; failed: boolean; denied?: string } {
+// A command for the history, without what could be a secret.
+export const plain = (command: string[]) =>
+  command
+    .join(' ')
+    .replace(
+      /((?:key|token|secret|password|passwd|auth\w*)[\w-]*(?:=|:\s*|\s+)(?:(?:Bearer|Basic)\s+)?)[^\s"']+/gi,
+      '$1…',
+    )
+    .replace(/(^|[\s"'])([A-Za-z_]\w*=)[^\s"']+/g, '$1$2…')
+// Codex says it at the beginning of its log. Otherwise the command may name it.
+export const modelOf = (command: string, log: string) =>
+  log.match(/^model: +(\S+)/m)?.[1] ??
+  command.match(/\s--model[ =](\S+)/)?.[1] ??
+  command.match(/\bcodex\b.*?\s-m[ =]?(\S+)/)?.[1]
+export function answerOf(out: string): {
+  text: string
+  failed: boolean
+  denied?: string
+  model?: string
+} {
   try {
     const last = JSON.parse(out)
     if (typeof last?.result === 'string') {
@@ -2028,7 +2148,13 @@ export function answerOf(out: string): { text: string; failed: boolean; denied?:
         `${tool_name} ${file_path ?? command ?? ''}`.trim().slice(0, 200),
       )
       const denied = [...new Set(named)].slice(0, 5).join(', ')
-      return { text: last.result, failed: !!last.is_error, ...(denied && { denied }) }
+      const model = Object.keys(last.modelUsage ?? {}).join(', ')
+      return {
+        text: last.result,
+        failed: !!last.is_error,
+        ...(denied && { denied }),
+        ...(model && { model }),
+      }
     }
     if (last?.is_error) return { text: JSON.stringify(last).slice(0, 1500), failed: true }
   } catch {

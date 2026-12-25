@@ -10,6 +10,8 @@ export type Entry = {
   what: 'work' | 'check' | 'returned' | 'moved' | 'open' | 'merged' | 'false' | 'missed'
   minutes?: number
   note?: string
+  // What did it, so that runs can be compared. The rules are the text of the role.
+  by?: { executor: string; command?: string; rules?: string; model?: string }
 }
 export function add(file: string, entry: Omit<Entry, 'at'>) {
   appendFileSync(file, JSON.stringify({ at: Date.now(), ...entry }) + '\n', { mode: 0o600 })
@@ -38,6 +40,13 @@ export function history(file: string, task?: string) {
           e.what,
           ...(e.minutes === undefined ? [] : [e.minutes.toFixed(1) + ' min']),
           ...(e.note ? [e.note] : []),
+          ...(e.by
+            ? [
+                `by ${e.by.executor}`,
+                `model ${e.by.model ?? 'unknown'}`,
+                `rules ${e.by.rules ?? 'unknown'}`,
+              ]
+            : []),
         ].join(' · '),
       )
       .join('\n')

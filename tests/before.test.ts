@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
-import { command } from '../integrations/pi-roam/bin.ts'
+import { command, home } from '../integrations/pi-roam/bin.ts'
 import { Repository } from '../integrations/pi-roam/copies.ts'
-import { Link, verdict } from '../integrations/pi-roam/link.ts'
-import { skip, start, team } from './team.ts'
+import { answerOf, Link, modelOf, plain, verdict } from '../integrations/pi-roam/link.ts'
+import { uid } from '../src/graph.ts'
+import { apply, head, publish, ref } from '../src/workflow.ts'
+import { owner, skip, start, team } from './team.ts'
 
 const run = (...args: string[]) => command(['product', ...args])
 // A team that has a test command and looks at what a tester gets.
@@ -530,6 +534,188 @@ test('a branch that is opened meanwhile changes nothing', { skip }, async (t) =>
   }
   git('checkout', '-q', 'main')
   assert.match(await news(), /Check of task 1: .*no harm was found/)
+})
+
+test('a merge that is repeated later speaks about the product as it is', { skip }, async (t) => {
+  const { commit, git, looks, news, poll, release, state, until } = await cycle(t)
+  await start('1')
+  await news()
+  const merged = await run('merge', '1')
+  // The turn broke off before the report, and somebody has undone the work since.
+  commit('limit.txt', '90\n')
+  const now = git('rev-parse', 'main')
+  const again = await run('merge', '1')
+  assert.match(again, new RegExp(`already, as \\w+\\. Since then the product is at ${now} now\\.`))
+  assert.doesNotMatch(again, /Merged into/)
+  assert.match(again, new RegExp(`"release":1,.*"version":"${now}"`))
+  await report(again)
+  await until(async () => {
+    await poll()
+    return state() !== 'done'
+  })
+  // The answer from before the merge would have confirmed it.
+  assert.equal(state(), 'differs')
+  assert.equal(looks(), 2)
+  assert.match(await run('merge', '1'), /nothing is left to report\. Run clean 1/)
+
+  release()
+  // Baag takes no report for the release before.
+  await assert.rejects(report(merged), /Release 2 is the current one/)
+  const late = await run('merge', '1')
+  assert.match(late, /Since then the product is at \w+ now and release 2 came/)
+  await report(late)
+  assert.equal(git('rev-parse', 'main'), now)
+})
+
+test('a merge that breaks off is finished by the next one', { skip }, async (t) => {
+  const { folder, git, looks, news, poll, state } = await cycle(t)
+  await start('1')
+  await news()
+  const main = git('rev-parse', 'main')
+  // The link dies after Git has moved the branch and before it writes that down.
+  const hook = join(folder, '.git/hooks/post-merge')
+  mkdirSync(join(hook, '..'), { recursive: true })
+  writeFileSync(hook, '#!/bin/sh\nkill -9 $(ps -o ppid= -p $PPID)\n', { mode: 0o755 })
+  // Not spawnSync: the studio is in this process.
+  const [, signal] = await once(
+    spawn(process.execPath, [join(home, 'bin.ts'), 'product', 'merge', '1']),
+    'exit',
+  )
+  assert.equal(signal, 'SIGKILL')
+  rmSync(hook)
+  assert.notEqual(git('rev-parse', 'main'), main)
+  assert.match(await run('status'), /accepted, run merge/)
+
+  // It breaks off once more, after that was written and before anybody has read the answer.
+  const drop = Repository.prototype.drop
+  Repository.prototype.drop = () => Promise.reject(Error('Broken off'))
+  try {
+    await assert.rejects(run('merge', '1'), /Broken off/)
+  } finally {
+    Repository.prototype.drop = drop
+  }
+  const merged = await run('merge', '1')
+  assert.match(merged, /^Merged into the branch main/)
+  assert.equal(git('rev-list', '--count', main + '..main', '--', 'limit.txt'), '1')
+  assert.equal(git('for-each-ref', 'refs/baag'), '')
+  await report(merged)
+  // Whoever does not know whether the report was sent can send it again.
+  await report(await run('merge', '1'))
+  await poll()
+  assert.equal(state(), 'confirmed')
+  assert.equal(looks(), 1)
+  assert.match(await run('history'), /merged 1$/m)
+})
+
+test('a plan or a start that breaks off makes no task twice', { skip }, async (t) => {
+  const { f, id, link, news } = await cycle(t)
+  const tasks = () => f.store.read(id).tasks!.map((t) => t.number + ' ' + t.reports.at(-1)!.state)
+  const plan = (intent: string) =>
+    run(
+      'call',
+      'report',
+      JSON.stringify({
+        intent,
+        report: {
+          op: 'tasks',
+          release: 1,
+          tasks: [{ number: '1', title: 'Refund limit', items: ['refund'], state: 'planned' }],
+        },
+      }),
+    )
+  // Baag has it, and the answer never arrives.
+  const real = Link.prototype.call
+  const lost = async (act: () => Promise<unknown>) => {
+    Link.prototype.call = async function (...args) {
+      const answer = await real.apply(this, args)
+      if (args[0] === 'report') throw Error('Broken off')
+      return answer
+    }
+    try {
+      await assert.rejects(act(), /Broken off/)
+    } finally {
+      Link.prototype.call = real
+    }
+  }
+  await lost(() => plan('plan-1'))
+  assert.deepEqual(tasks(), ['1 planned'])
+  // The same report again, and the same plan from a new turn.
+  await plan('plan-1')
+  await plan('plan-2')
+  assert.deepEqual(tasks(), ['1 planned'])
+  // The backlog tells that turn which task has the item.
+  const { items } = JSON.parse(await run('call', 'backlog'))
+  const { tasks: known } = items.find((i: { id: string }) => i.id === 'refund')
+  assert.match(JSON.stringify(known), /"1"/)
+
+  await lost(() => start('1'))
+  assert.equal(link().runs().length, 0)
+  await start('1')
+  await assert.rejects(start('1'), /working|already/)
+  assert.match(await news(), /attempt 1/)
+  assert.deepEqual(tasks(), ['1 working'])
+})
+
+test('the history keeps what did the work, without secrets', { skip }, async (t) => {
+  const { executors, news, set } = await cycle(t)
+  const { command } = executors.claude
+  executors.claude = { command: ['env', 'SOME_KEY=sk-secret', ...command, '--model', 'mine'] }
+  set({ developer: 'claude' })
+  await start('1')
+  await news()
+  const [work, check] = readFileSync(join(process.env.BAAG_LINK_STATE!, 'product/history.jsonl'), 'utf8')
+    .trim()
+    .split('\n')
+    .map((l) => JSON.parse(l))
+  assert.equal(work.by.executor, 'claude')
+  assert.match(work.by.command, /^env SOME_KEY=… .* --model mine$/)
+  assert.equal(work.by.model, 'mine')
+  assert.match(work.by.rules, /^[0-9a-f]{12}$/)
+  assert.equal(check.by.executor, 'judge')
+  assert.notEqual(check.by.rules, work.by.rules)
+  assert.match(await run('history', '1'), /work · .* by claude · model mine · rules \w{12}/)
+
+  assert.equal(plain(['x', '-H', '"Authorization: Bearer abc"', '--api-key', 'k']).match(/abc|k$/), null)
+  assert.equal(modelOf('codex exec -', 'OpenAI Codex\n--------\nmodel: gpt-6\n'), 'gpt-6')
+  const answer = { type: 'result', result: 'ok', modelUsage: { 'claude-one': {}, 'claude-two': {} } }
+  assert.equal(answerOf(JSON.stringify(answer)).model, 'claude-one, claude-two')
+})
+
+test('both roles read why something is as it is', { skip }, async (t) => {
+  const { f, id, answer, link, news, poll, prompt } = await cycle(t)
+  const p = f.store.read(id)
+  apply(p, { op: 'branch', name: 'Why', base: 1 }, owner)
+  const b = p.branches.at(-1)!
+  const { context } = head(b).graph.find((n) => n.id === 'refund')!
+  const item = (id: string, text: string, to: string) => ({
+    id,
+    kind: 'decision' as const,
+    title: 'About ' + id,
+    text,
+    context,
+    source: '',
+    links: [{ type: 'explains' as const, to }],
+  })
+  const items = [
+    item('why', '**Reason.** Trainers plan two hours ahead.', 'refund'),
+    item('long', 'Long. '.repeat(2500), 'refund'),
+    item('far', 'Not linked with it.', 'step'),
+  ]
+  apply(p, { op: 'save', branch: ref(b), items, remove: [], note: 'Why' }, owner)
+  apply(p, { op: 'build', name: 'V', base: 1, branches: [ref(b)] }, owner)
+  publish(p, p.candidates.at(-1)!, owner, uid(), Date.now())
+  f.store.save(p)
+  answer({})
+  await poll()
+  await start('1')
+  assert.match(await news(), /it was accepted/)
+  for (const text of [prompt(), readFileSync(link().path('check-before-1', 'prompt.md'), 'utf8')]) {
+    const [, related] = text.split('# Related rules and decisions')
+    assert.match(related, /no part of this task/)
+    assert.match(related, /### why · decision · About why\n\n\*\*Reason\.\*\* Trainers plan/)
+    assert.match(related, /Left out, because it would be too long: long \(About long\)/)
+    assert.doesNotMatch(text, /Not linked|Long\. Long|### refund/)
+  }
 })
 
 test('a copy with files of its own does not hold up what has to be carried over', { skip }, async (t) => {
