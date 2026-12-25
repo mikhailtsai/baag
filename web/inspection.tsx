@@ -429,7 +429,7 @@ export function Inspection({
       )}
       {!!s.outdated && (
         <p role="status" className="notice">
-          {s.remaining > 0
+          {s.remaining > 0 && active
             ? msg(
                 'BAAG now asks these questions more precisely, so the answers of earlier rounds no longer count. Run the checks again.',
               )
@@ -445,7 +445,11 @@ export function Inspection({
             strict &&
             active &&
             !c?.signoff &&
-            msg('They hold the candidate until they are asked again or you record a manual review.')}
+            (s.unasked > 0
+              ? msg(
+                  'They hold the candidate. BAAG has no question about some of them any more, so only a manual review settles those.',
+                )
+              : msg('They hold the candidate until they are asked again or you record a manual review.'))}
         </p>
       )}
       {strict && active && !c?.signoff && (external ? s.undecided : s.unresolved) > 0 && (

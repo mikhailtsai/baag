@@ -911,6 +911,11 @@ test('a contradiction from earlier questions stays until that very question is a
   const held = status(ours, other)
   assert.deepEqual([held.remaining, held.next, held.lost, held.outdated], [1, [at], 1, 1])
   assert.deepEqual([held.needsReview, held.clear], [true, false])
+  // The question can be asked in the second wording again, too.
+  const weak = { index: at, score: 0.5, verdict: 'uncertain' as const, reason: 'low_score' as const }
+  const only = (extra = {}) => ({ ...ours, ...extra, answers: [weak] })
+  const clarified = [ours, only({ wording: 'clarify-1' as const }), other, only()]
+  assert.equal(inspectionStatus(plan, { rounds: clarified }).canClarify, 1)
   // A round about other questions changes nothing.
   const elsewhere = { ...ours, answers: ours.answers.filter((a) => a.index !== at) }
   assert.deepEqual([status(other, elsewhere).lost, status(other, elsewhere).needsReview], [1, true])
@@ -931,6 +936,13 @@ test('a contradiction from earlier questions stays until that very question is a
     answers: [{ index: sample, score: 1, verdict: 'conflict' as const }],
   }
   assert.deepEqual([status(oldest, elsewhere).lost, status(oldest, ours).lost], [1, 0])
+  // A closed review still names it and does not claim that nothing was found.
+  const closed = inspectionPlan([], studio(), { closed: true })
+  const shown = inspectionStatus(closed, { rounds: [other, elsewhere] })
+  assert.deepEqual([shown.lost, shown.clear], [1, false])
+  const kept = inspectionStatus(closed, { rounds: [ours, other, elsewhere] })
+  assert.deepEqual([kept.remaining, kept.lost], [0, 1])
+  assert.equal(inspectionStatus(closed, { rounds: [other, ours] }).clear, true)
   // A version that this one does not know can only be read by a person.
   assert.equal(status({ ...oldest, rubric: 'later' }, ours).needsReview, true)
   // Also if no question is left at all, for example after a change of row IDs.
@@ -940,6 +952,7 @@ test('a contradiction from earlier questions stays until that very question is a
   const found = { ...other, answers: [{ index: 0, score: 1, verdict: 'conflict' as const }] }
   const left = inspectionStatus(nothing, { rounds: [found] })
   assert.deepEqual([left.total, left.outdated, left.lost, left.needsReview], [0, 1, 1, true])
+  assert.deepEqual([left.unasked, inspectionStatus(plan, { rounds: [other] }).unasked], [1, 0])
   const clean = inspectionStatus(nothing, { rounds: [round('review-2', 'consistent', 0)] })
   assert.deepEqual([clean.outdated, clean.lost, clean.needsReview], [0, 0, false])
 })
