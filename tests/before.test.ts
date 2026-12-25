@@ -600,6 +600,31 @@ test('a merge says that a report is needed until one counts', { skip }, async (t
   assert.match(await run('merge', '1'), /nothing is left to report/)
 })
 
+test('a merge finds its task among many later ones, and a number can have a dot', { skip }, async (t) => {
+  const { commit, looks, news, poll, state, until } = await cycle(t)
+  await start('1.2')
+  await news()
+  await report(await run('merge', '1.2'))
+  await until(async () => {
+    await poll()
+    return state() === 'confirmed'
+  })
+  const tasks = Array.from({ length: 25 }, (_, i) => ({
+    number: 'later-' + i,
+    title: 'Later',
+    items: ['refund'],
+    state: 'planned',
+  }))
+  await run(
+    'call',
+    'report',
+    JSON.stringify({ intent: 'many', report: { op: 'tasks', release: 1, tasks } }),
+  )
+  commit('other.txt', 'new\n')
+  assert.match(await run('merge', '1.2'), /nothing is left to report/)
+  assert.equal(looks(), 1)
+})
+
 test('a finished removal is not checked again', { skip }, async (t) => {
   const { answer, commit, f, id, looks, news, poll, release, until, work } = await cycle(t)
   // A rule that is in one release only.
@@ -843,6 +868,8 @@ test('the history keeps what did the work, without secrets', { skip }, async (t)
   assert.equal(modelOf(['sh', '-c', 'codex exec -m gpt-6 -']), 'gpt-6')
   assert.equal(modelOf(['codex', '--model=gpt-6', '-']), 'gpt-6')
   assert.equal(modelOf(['python', '-m', 'mine']), undefined)
+  assert.equal(modelOf(['docker', 'run', '-m', '512m', 'img', 'codex', 'exec', '-m', 'gpt-6']), 'gpt-6')
+  assert.equal(modelOf(['claude', '--model', 'opus[1m]', '-p']), 'opus[1m]')
   const answer = { type: 'result', result: 'ok', modelUsage: { 'claude-one': {}, 'claude-two': {} } }
   assert.equal(answerOf(JSON.stringify(answer)).model, 'claude-one, claude-two')
 })

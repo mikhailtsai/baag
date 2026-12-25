@@ -224,11 +224,22 @@ const starters: Record<string, { values?: string[]; words?: number }> = {
 }
 // These have too many options to know where the inner command begins, so every word counts.
 const wrappers =
-  /^(bwrap|podman|docker|nerdctl|firejail|flatpak|toolbox|distrobox(-enter)?|nix(-shell)?|systemd-run|unshare|nsenter|chroot|proot|sandbox-exec|ssh|limactl|wsl)$/
+  /^(bwrap|podman(-remote)?|docker(-compose)?|nerdctl|apptainer|singularity|firejail|flatpak|toolbox|distrobox(-enter)?|nix(-shell)?|systemd-run|unshare|nsenter|chroot|proot|sandbox-exec|ssh|limactl|wsl|incus|lxc(-attach)?|su|runuser|script|xvfb-run|flock|chrt|taskset|tini|dumb-init|uvx)$/
 // What stands behind these is a name or a folder, never the program. The second take two.
 const valued =
-  /^(-m|--model|--name|--hostname|-u|--user|--userns|-w|--workdir|--cwd|--chdir|-v|--volume|--mount|--network|--net|--unit|--label|-l|-e|--env|--env-file|--setenv|--unsetenv|--bind|--ro-bind|--dev-bind|--bind-try|--ro-bind-try|--dev-bind-try|--symlink|--tmpfs|--dir|--proc|--dev)$/
+  /^--(model|name|hostname|userns|workdir|cwd|cd|chdir|working-directory|volume|env|env-file|label|pod|volumes-from|group-add|secret|context|connection|cidfile|profile|overlay-src|publish|memory|unit|uid|gid|slice|description|property|distribution|setuid|setgid|setenv|unsetenv|bind|ro-bind|dev-bind|bind-try|ro-bind-try|dev-bind-try|symlink|tmpfs|dir|proc|dev)$/
 const pairs = /^--(ro-bind|bind|dev-bind|ro-bind-try|bind-try|dev-bind-try|symlink|setenv)$/
+// The same letter or word is a switch for one of them and takes a value for another.
+const own: [RegExp, RegExp][] = [
+  [/^(podman|docker|nerdctl)/, /^(-[acehmpuvw]|--(user|net|network|mount))$/],
+  // For podman exec it is the latest container.
+  [/^(docker|nerdctl)/, /^-l$/],
+  [/^ssh$/, /^-[bcDEeFIiJLlmOopQRSWw]$/],
+  [/^systemd-run$/, /^-[EMpu]$/],
+  [/^(unshare|nsenter)$/, /^-[GSRt]$/],
+  [/^(distrobox|incus|lxc|wsl)/, /^-[dnu]$/],
+  [/^(runuser|bwrap|toolbox)$/, /^-[ucr]$/],
+]
 const programName = (word: string) =>
   word
     .split(/[\\/]/)
@@ -280,20 +291,48 @@ function personal(command: string[]): string | undefined {
   if (/^(npm|pnpm|yarn|bun)$/.test(name))
     return /^(exec|x|dlx)$/.test(rest[0] ?? '') ? personal(['npx', ...rest.slice(1)]) : undefined
   if (wrappers.test(name)) {
+    // It begins a container that has its command already.
+    if (/^(podman|docker|nerdctl)/.test(name) && /^(start|attach)$/.test(rest[0] ?? '')) return
+    // In front of this is the name of a system.
+    const begin = /^(distrobox|toolbox|wsl|limactl|incus|lxc)/.test(name)
+      ? rest.findIndex((w) => /^(--|-e|--exec)$/.test(w)) + 1
+      : 0
+    let host = ''
     for (const [i, word] of rest.entries()) {
       if (/\s/.test(word)) {
         const found = inside(word)
         if (found) return found
         continue
       }
-      if (valued.test(rest[i - 1] ?? '') || pairs.test(rest[i - 2] ?? '')) continue
-      if (name === 'ssh' && word.includes('@')) continue
-      // Such as nixpkgs#claude-code or an image with a tag.
-      const found = programName(word.replace(/^--(entrypoint|command)=/, '')).replace(/^.*#|:.*$/g, '')
+      // For su such a word is a user.
+      if (i < begin || name === 'su' || valued.test(rest[i - 1] ?? '') || pairs.test(rest[i - 2] ?? ''))
+        continue
+      if (own.some(([of, option]) => of.test(name) && option.test(rest[i - 1] ?? ''))) continue
+      if (name === 'ssh' && !/^-/.test(word) && !host) {
+        host = word
+        continue
+      }
+      // The packages of nix-shell stand behind this option until the next one.
+      if (
+        name === 'nix-shell' &&
+        /^(-p|--packages)$/.test(rest.slice(0, i).findLast((w) => /^-/.test(w)) ?? '')
+      )
+        continue
+      // Such as nixpkgs#claude-code, an image with a tag or com.anthropic.claude.
+      const found = programName(word.replace(/^--(entrypoint|command)=/, '')).replace(
+        name === 'flatpak' ? /^.*[#.]|:.*$/g : /^.*#|:.*$/g,
+        '',
+      )
       if (!/^(claude(-code)?|codex)$/.test(found)) continue
       // A name of a container or a computer has the command behind it, and not an option.
-      const next = /^--entrypoint/.test(rest[i - 1] ?? '') ? '-' : (rest[i + 1] ?? '-')
+      const replaces = /^--(entrypoint|command)(=|$)/
+      const next =
+        [word, rest[i - 1] ?? ''].some((w) => replaces.test(w)) && !/^nix/.test(name)
+          ? '-'
+          : (rest[i + 1] ?? '-')
       if (!/^-|\s/.test(next) && !(found === 'codex' && /^(exec|e|review|resume)$/.test(next))) continue
+      // nix shell nixpkgs#codex --command ./a.sh
+      if (name === 'nix' && /^(-c|--command)$/.test(next)) continue
       return personal([found, ...rest.slice(rest[i + 1] === '--' ? i + 2 : i + 1)])
     }
     return
@@ -1905,8 +1944,9 @@ export class Link {
         const tasks = [{ number, title: b.title, items, state: 'done', version }]
         // Baag knows a word that it has seen and does nothing then.
         const intent = [
+          // Baag takes only simple characters here.
           'done',
-          number,
+          runId('developer', number).slice('task-'.length),
           release,
           version.slice(0, 12),
           ...(after ? [after.num] : []),
@@ -1921,7 +1961,7 @@ export class Link {
       const { release } = await this.call('backlog', { limit: 1 })
       const moved = now !== b.commit
       const known = (await this.reported()).get(number)
-      if (known && (await this.settled(check.event, known.version, b.commit!, now, release)))
+      if (known && (await this.settled(check.event, known, b.commit!, now, release)))
         return `The work is in the branch ${b.branch} already, as ${b.commit}. It was reported done, so nothing is left to report. Run clean ${number}.`
       if (!moved && release === b.release) return merged(known)
       const since = [
@@ -1939,7 +1979,7 @@ export class Link {
   // must have been in the version that was reported, and not only the work of an earlier start.
   private async settled(
     { task, items }: Done,
-    reported: string,
+    reported: Done,
     work: string,
     now: string,
     release: number,
@@ -1953,10 +1993,13 @@ export class Link {
         throw e
       })
       if (!about) {
-        if (!(await had(reported))) return false
+        if (!(await had(reported.version))) return false
         continue
       }
-      const last = [about.tasks.latest ?? about.tasks].flat().find((t) => t.number === task)
+      const { latest = about.tasks } = about.tasks
+      // Many later tasks can hide this one, and then its last news has to do.
+      const hidden = latest !== about.tasks && { ...reported, state: 'done' }
+      const last = latest.find((t: { number: string }) => t.number === task) || hidden
       if (last?.state !== 'done') return false
       if (
         about.state === 'confirmed'
@@ -2204,11 +2247,18 @@ export const outline = ([program = '', ...rest]: string[]) =>
   ].join(' ')
 // Which model the command names, also inside of a line for a shell.
 export function modelOf(command: string[]) {
-  const line = command.join(' ')
-  const short = /\bcodex\b/.test(line) ? '|-m' : ''
-  return line.match(
-    new RegExp(`(?:^|\\s)(?:--model${short})[ =]["']?([\\w.:/-]{1,80})(?=["']?(?:\\s|$))`),
-  )?.[1]
+  const words = command.flatMap((w) => (/\s/.test(w) ? commands(w).flat() : [w]))
+  // For other programs this is something else, such as the memory of a container.
+  const codex = words.findIndex((w) => programName(w) === 'codex')
+  for (const [i, word] of words.entries()) {
+    const short = codex >= 0 && i > codex && word === '-m'
+    const value = word.startsWith('--model=')
+      ? word.slice(8)
+      : word === '--model' || short
+        ? words[i + 1]
+        : ''
+    if (/^[\w.:/[\]-]{1,80}$/.test(value ?? '') && !(short && /^\d+[bkmg]?$/i.test(value))) return value
+  }
 }
 // The beginning or the end of a file that can be too long for one text.
 function part(path: string, size: number, end = false) {
