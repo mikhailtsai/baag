@@ -472,8 +472,7 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
         if (previous?.verdict !== 'conflict') answers.set(answer.index, answer)
       }
     }
-  let size = 0,
-    oversized = 0
+  let oversized = 0
   const pending: number[] = [],
     retry: number[] = []
   const results = plan.checks.map(({ kind, item, other, size, noTables }, index) => {
@@ -510,12 +509,20 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
         for (const a of r.answers) attempts.set(a.index, (attempts.get(a.index) ?? 0) + 1)
     retry.sort((a, b) => attempts.get(a)! - attempts.get(b)!)
   }
-  const next: number[] = []
+  // The remaining questions in the calls that would ask them, one after another.
+  // Answers to one call leave the later ones as they are.
+  const batches: number[][] = []
+  let size = 0
   for (const index of pending.length ? pending : retry) {
-    size += plan.checks[index].size
-    if (next.length >= 18 || size > maxText) break
-    next.push(index)
+    const cost = plan.checks[index].size
+    if (!batches.length || batches.at(-1)!.length >= 18 || size + cost > maxText) {
+      batches.push([])
+      size = 0
+    }
+    batches.at(-1)!.push(index)
+    size += cost
   }
+  const next = batches[0] ?? []
   const conflicts = results.filter((r) => r.verdict === 'conflict').length
   const warnings = results.filter((r) => r.verdict === 'missing').length
   const uncertain = results.filter((r) => r.verdict === 'uncertain').length
@@ -543,6 +550,7 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
     needsContext: results.filter((r) => r.reason === 'insufficient_evidence').length,
     canClarify: retry.length,
     next,
+    batches,
     checked: answers.size,
     total: results.length,
     // What a strict review leaves to the owner in any case.

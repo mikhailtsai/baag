@@ -165,6 +165,52 @@ test('owner-only consent is pinned to the route, actual packet, revision and rou
   assert.equal(c.stale, false)
 })
 
+test('all remaining questions go in known calls, and a failed call loses only itself', async (t) => {
+  const { store, p, request, review, read } = setup(t, 9)
+  const base = { context: '', source: '', text: 'Text' }
+  const steps = Array.from({ length: 14 }, (_, i): Item => {
+    return { ...base, id: 'more' + i, kind: 'step', title: 'More ' + i, links: [] }
+  })
+  apply(p, { op: 'save', branch: ref(p.branches[0]), items: steps, remove: [], note: 'More' }, owner)
+  store.save(p)
+  const status = () => {
+    const branch = head(read().branches[0])
+    return inspectionStatus(semanticPlan(read(), branch, true), branch, decision)
+  }
+  const { batches, total } = status()
+  assert.ok(batches.length > 2)
+  assert.equal(new Set(batches.flat()).size, total)
+  const sent: string[][] = []
+  let broken = false
+  t.mock.method(globalThis, 'fetch', async (_url: URL, opts: RequestInit) => {
+    const { questions } = JSON.parse(String(opts.body))
+    sent.push(Object.keys(questions))
+    if (broken) return Response.json({}, { status: 529 })
+    const reply = simulated(questions)
+    return Response.json(reply)
+  })
+  const first = request()
+  const next = await review(first)
+  assert.deepEqual([next.revision, next.round], [first.revision, 1])
+  // What the owner saw before the run is what the later calls ask.
+  assert.deepEqual(status().batches[0], batches[1])
+  broken = true
+  await assert.rejects(review(), /rejected the request/)
+  assert.equal(status().checked, batches[0].length)
+  broken = false
+  while (status().remaining) await review()
+  const keys = batches.map((b) => b.map((i) => 'q' + i))
+  assert.deepEqual(sent, [keys[0], keys[1], ...keys.slice(1)])
+  // A candidate goes on from the number that the call before has left.
+  const saved = read()
+  const c = build(saved)
+  delete c.rounds
+  store.save(saved)
+  const { revision, round } = await review()
+  assert.deepEqual([revision, round], [read().candidates[0].review, 1])
+  assert.equal(revision, c.review + 1)
+})
+
 test('strict mode needs evidence or a personal review, cannot override formal errors or publish', async (t) => {
   const { store, p, read, review } = setup(t)
   t.mock.method(globalThis, 'fetch', fake)

@@ -945,6 +945,14 @@
     },
     {
      "type": "contains",
+     "to": "SR2-1"
+    },
+    {
+     "type": "contains",
+     "to": "SR2-2"
+    },
+    {
+     "type": "contains",
      "to": "M4"
     }
    ],
@@ -2747,6 +2755,14 @@
     {
      "type": "observes",
      "to": "SR3-3"
+    },
+    {
+     "type": "observes",
+     "to": "SR2-1"
+    },
+    {
+     "type": "observes",
+     "to": "SR2-2"
     },
     {
      "type": "observes",
@@ -9405,7 +9421,7 @@
    "id": "SR2",
    "kind": "rule",
    "title": "What an outside model may receive",
-   "text": "The list of questions is built locally. Only the owner, in the browser, can open the exact contents of a batch, check the recipient and send one batch. A batch holds up to 18 questions and up to 24,000 characters of source text. A question about a refusal or a repeat that is too long with the tables of its rules goes without all of them. The request itself, the owner before sending and the opened question all say so. Any other question that is too long stays for a person, and the list names it. A text or a table is never cut. The request contains the changed texts, the related requirements, the tables of their rules, the possible answers and criteria. Files, members and chat history are not added. The text itself may be confidential. MCP can read the report and give the owner a link. It cannot send a batch, accept a finding or approve a release.",
+   "text": "The list of questions is built locally. Only the owner, in the browser, can open the exact contents, check the recipient and send. A batch is one call to the model and holds up to 18 questions and up to 24,000 characters of source text. The owner sends one batch or, with one confirmation, all that are left.\n\nBefore a run of all batches BAAG shows the number of questions, calls and characters and the contents of every call. If the call limit is lower, the run covers what fits and BAAG says how many questions stay. The calls go one after another, exactly as shown, and the page shows how many are done. The owner can look at other parts of BAAG meanwhile and can stop the run. The call under way then still ends. The first error, an edit of the version or closing the page ends the run too. The answers of each call are saved at once, so going on asks only what is left. A failed call is not repeated by itself.\n\nA question about a refusal or a repeat that is too long with the tables of its rules goes without all of them. The request itself, the owner before sending and the opened question all say so. Any other question that is too long stays for a person, and the list names it. A text or a table is never cut. The request contains the changed texts, the related requirements, the tables of their rules, the possible answers and criteria. Files, members and chat history are not added. The text itself may be confidential. MCP can read the report and give the owner a link. It cannot send a batch, accept a finding or approve a release.",
    "links": [
     {
      "type": "ref",
@@ -9493,7 +9509,7 @@
    "id": "SR6",
    "kind": "rule",
    "title": "When a model’s answer counts",
-   "text": "An answer counts only if the version, the assigned model, the question and the owner’s rights are unchanged, and the answer is one of those allowed. The table says how sure the model must be. The score is the probability of the best answer. Below that the question goes to a person. The thresholds are starting values for hints and do not measure the error rate for any business. A damaged or incomplete answer never counts.\n\nA new batch, with its own consent, first covers unanswered questions and then doubtful ones. Repeating never hides a conflict that was found. Editing a branch or combining branches needs a new check. A candidate built from one branch with the same content and base keeps its results.",
+   "text": "An answer counts only if the version, the assigned model, the question and the owner’s rights are unchanged, and the answer is one of those allowed. The table says how sure the model must be. The score is the probability of the best answer. Below that the question goes to a person. The thresholds are starting values for hints and do not measure the error rate for any business. A damaged or incomplete answer never counts.\n\nA new batch, with its own consent, first covers unanswered questions and then doubtful ones. A run of all batches asks only unanswered questions. Repeating never hides a conflict that was found. Editing a branch or combining branches needs a new check. A candidate built from one branch with the same content and base keeps its results.",
    "links": [
     {
      "type": "ref",
@@ -11757,6 +11773,34 @@
     {
      "type": "tests",
      "to": "SR3"
+    }
+   ],
+   "context": "Review",
+   "source": ""
+  },
+  {
+   "id": "SR2-2",
+   "kind": "example",
+   "title": "A run that ends early",
+   "text": "**Given** a run of four calls. **When** the owner stops it after the first or the second call fails, **then** the 18 answers of the first call are saved. Going on asks the other questions and none of these 18 again.",
+   "links": [
+    {
+     "type": "tests",
+     "to": "SR2"
+    }
+   ],
+   "context": "Review",
+   "source": ""
+  },
+  {
+   "id": "SR2-1",
+   "kind": "example",
+   "title": "All that is left in one run",
+   "text": "**Given** 78 open questions in five calls and a limit of four calls today. **When** the owner confirms the run, **then** BAAG has already said that it asks 72 questions in four calls and that 6 stay for later. The page counts the calls that are done.",
+   "links": [
+    {
+     "type": "tests",
+     "to": "SR2"
     }
    ],
    "context": "Review",

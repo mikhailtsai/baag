@@ -1,5 +1,5 @@
 import { groupedAtlas } from './atlas.ts'
-import { semanticReview } from './semantic.ts'
+import { checkAll, semanticReview } from './semantic.ts'
 import { tours } from './tours.ts'
 import { onboarding } from './onboarding.ts'
 import { analyst, novice } from './novice.ts'
@@ -25,6 +25,7 @@ const shot = (name: string) => page.screenshot({ path: 'test-results/' + name + 
 try {
   await groupedAtlas(browser)
   await semanticReview(browser)
+  await checkAll(browser)
   await tours(browser)
   await onboarding(browser)
   await releaseProgress(browser)

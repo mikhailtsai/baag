@@ -73,7 +73,8 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
   inFlight.add(key)
   try {
     const result = await decide(store, task, packet)
-    store.tx(() => {
+    // Where the next call of the same run goes on.
+    const next = store.tx(() => {
       const user = access()
       personal(user)
       ensure(user.user === a.user, 'Session changed', 403)
@@ -105,8 +106,9 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
       )
       store.save(p)
       store.run("UPDATE evaluations SET status='ok' WHERE id=?", body.intent)
+      return { revision: c?.review ?? body.revision, round: target.rounds.length }
     })
-    return { run: body.intent }
+    return { run: body.intent, ...next }
   } catch (error) {
     store.run("UPDATE evaluations SET status='failed' WHERE id=? AND status='pending'", body.intent)
     if (error instanceof Problem) throw error
