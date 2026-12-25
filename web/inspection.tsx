@@ -440,7 +440,7 @@ export function Inspection({
             msg('Contradictions found in them. Compare these descriptions yourself:') + ' ' + s.lost}
         </p>
       )}
-      {strict && active && !c?.signoff && (external ? s.undecided : s.unresolved) > 0 && (
+      {strict && active && !c?.signoff && (external ? s.undecided : s.unresolved) + s.lost > 0 && (
         <small>
           {msg('Strict review: what the model could not decide or read waits for the owner.')}
         </small>

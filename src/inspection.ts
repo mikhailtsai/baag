@@ -202,37 +202,52 @@ function input(value: number, unit = '', { h, min } = phrases.en) {
         : ''
   return value + (unit && ' ' + oneLine(unit)) + (alt && value >= 0 ? ' (= ' + alt + ')' : '')
 }
-function cellText(cell: string[] | Range | undefined, unit: string | undefined, language: Language) {
+function cellText(
+  cell: string[] | Range | undefined,
+  unit: string | undefined,
+  language: Language,
+  rubric: string,
+) {
   const words = phrases[language]
   if (!cell) return words.any
   if (Array.isArray(cell)) return options(cell)
   if (cell.min !== null && cell.min === cell.max) return '= ' + input(cell.min, unit, words)
   // Models overlook a sign, so the limit itself is said in words as well.
   const edge = (sign: string, value: number, included: boolean) =>
-    sign + ' ' + input(value, unit, words) + ' (' + value + ' ' + (included ? words.in : words.out) + ')'
+    sign +
+    ' ' +
+    input(value, unit, words) +
+    (rubric === inspectionRubric ? ' (' + value + ' ' + (included ? words.in : words.out) + ')' : '')
   const parts = []
   if (cell.min !== null) parts.push(edge(cell.lower ? '≥' : '>', cell.min, cell.lower))
   if (cell.max !== null) parts.push(edge(cell.upper ? '≤' : '<', cell.max, cell.upper))
   return parts.join(', ') || words.any
 }
-// The whole table in words, in the language of the project. Every line is one row.
-export function tableText({ table, conditions }: Item, language: Language) {
+// The whole table in words, in the language of the project. Every line is one row. A
+// closed review shows the limits as they were written for its questions.
+export function tableText(
+  { table, conditions }: Item,
+  language: Language,
+  rubric: string = inspectionRubric,
+) {
+  // A name with a separator of the table inside never looks like two facts.
+  const name = (text: string) => (/[:;→]/.test(text) ? quoted(text) : oneLine(text))
   if (table)
     return table.rows
-      .map((row) => cellText(row, table.unit, language) + ' → ' + oneLine(row.result))
+      .map((row) => cellText(row, table.unit, language, rubric) + ' → ' + oneLine(row.result))
       .join('\n')
   if (!conditions) return ''
   const rows = conditions.rows.map(
     (row) =>
       conditions.facts
-        .map((f) => oneLine(f.name) + ': ' + cellText(cellOf(row, f.id), f.unit, language))
+        .map((f) => name(f.name) + ': ' + cellText(cellOf(row, f.id), f.unit, language, rubric))
         .join('; ') +
       ' → ' +
       oneLine(row.result),
   )
   // A row without a condition also decides for values that no row names.
   const known = conditions.facts.flatMap((f) =>
-    f.values ? [phrases[language].values + oneLine(f.name) + ': ' + options(f.values)] : [],
+    f.values ? [phrases[language].values + name(f.name) + ': ' + options(f.values)] : [],
   )
   return [...known, ...(conditions.first ? [phrases[language].first] : []), ...rows].join('\n')
 }
@@ -273,7 +288,7 @@ export function inspectionPlan(
       item.module?.summary,
       ...item.links.flatMap((l) => (l.label ? [l.label + ' → ' + title(l.to)] : [])),
       choicesOf(item),
-      item.table || item.conditions ? (instead ?? tableText(item, language)) : '',
+      item.table || item.conditions ? (instead ?? tableText(item, language, rubric)) : '',
     ]
       .filter(Boolean)
       .join('\n')
@@ -285,10 +300,32 @@ export function inspectionPlan(
   const same = (a: Item, b: Item) =>
     earlier || exactly
       ? earlierText(a) === earlierText(b) && (earlier || sameTable(a, b))
-      : wordsOf(a) === wordsOf(b) && equal(tableOf(a), tableOf(b))
+      : wordsOf(a) === wordsOf(b) &&
+        equal(tableOf(a), tableOf(b)) &&
+        // Whatever else a model reads about an edited item, such as the new title of an
+        // item that it links to.
+        describeBefore(a).read() === describe(b).read()
   const wording = new Set(
     changed.filter(({ from, to }) => !from || !to || !same(from, to)).map((c) => c.id),
   )
+  // An item can also read differently because an item that it links to has a new title.
+  // That alone raises no question. But if one item of a question was edited in any way,
+  // the question is asked again as soon as one of its texts is different.
+  const edited = new Set(changed.map((c) => c.id))
+  const texts = new Map<string, boolean>()
+  function differs(id: string) {
+    let result = texts.get(id)
+    if (result === undefined) {
+      const from = previous.get(id)
+      const to = current.get(id)
+      result = wording.has(id) || !from || !to || describeBefore(from).read() !== describe(to).read()
+      texts.set(id, result)
+    }
+    return result
+  }
+  const revisit = (ids: string[]) =>
+    ids.some((id) => wording.has(id)) ||
+    (!earlier && !exactly && ids.some((id) => edited.has(id)) && ids.some(differs))
   const numbers = new Set(
     changed
       .filter(({ from, to }) =>
@@ -308,7 +345,7 @@ export function inspectionPlan(
   }
   const calculated = (item: Item | undefined, rule: string) =>
     item?.sample?.rule === rule || item?.facts?.rule === rule
-  const wholeTable = once((item) => tableText(item, language))
+  const wholeTable = once((item) => tableText(item, language, rubric))
   // BAAG calculates every example itself. Only the words of a rule can still say
   // something else than its table.
   if (!earlier)
@@ -322,7 +359,7 @@ export function inspectionPlan(
       connect(item, target)
       connect(target, item)
       const newLink = !previous.get(item.id)?.links.some((old) => old.type === l.type && old.to === l.to)
-      const compare = newLink || wording.has(item.id) || wording.has(target.id)
+      const compare = newLink || revisit([item.id, target.id])
       const table = item.sample?.rule === target.id && l.type === 'tests' ? target.table : undefined
       const conditions =
         item.facts?.rule === target.id && l.type === 'tests' ? target.conditions : undefined
@@ -378,7 +415,13 @@ export function inspectionPlan(
       if (item.kind !== 'step') continue
       const a = then.get(item.id) ?? none
       const b = now.get(item.id) ?? none
-      if (wording.has(item.id) || a.size !== b.size || [...a].some((id) => !b.has(id))) outcomes(item)
+      if (
+        wording.has(item.id) ||
+        a.size !== b.size ||
+        [...a].some((id) => !b.has(id)) ||
+        (edited.has(item.id) && [item.id, ...b].some(differs))
+      )
+        outcomes(item)
     }
   }
   for (const { id, from, to } of changed) {
@@ -630,11 +673,12 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
   // Rounds with other questions since the last one that counts. They are from before an
   // upgrade or, if BAAG was an earlier version for a while, from that time.
   const since = rounds.slice(rounds.findLastIndex((r) => r.rubric === rubric) + 1)
-  const outdated = results.length ? since.length : 0
-  const lost = outdated
-    ? new Set(since.flatMap((r) => r.answers.filter((a) => a.verdict === 'conflict').map((a) => a.index)))
-        .size
-    : 0
+  const lost = new Set(
+    since.flatMap((r) =>
+      r.answers.filter((a) => a.verdict === 'conflict').map((a) => r.rubric + ':' + a.index),
+    ),
+  ).size
+  const outdated = results.length || lost ? since.length : 0
   const visual = results.filter((r) => r.kind === 'visual')
   const prototype = visual.some((r) => r.verdict === 'prototype')
     ? 'prototype'
@@ -654,6 +698,7 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
     unrelated,
     outdated,
     // Contradictions in them. BAAG cannot show them, because their questions are gone.
+    // Until these are asked again, the owner has to look.
     lost,
     prototype,
     remaining,
@@ -670,10 +715,11 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
     // and here if nobody can be asked.
     unresolved: open.length,
     // Every question has a clear answer, and none is a finding.
-    clear: !!results.length && !remaining && !uncertain && !conflicts && !warnings,
+    clear: !!results.length && !remaining && !uncertain && !conflicts && !warnings && !lost,
     // Changes that raise no question leave nothing to wait for.
     needsReview: !!(
       conflicts ||
+      lost ||
       remaining ||
       results.some((r) => r.kind !== 'visual' && r.verdict === 'uncertain')
     ),
