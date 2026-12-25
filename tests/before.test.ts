@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { command, home } from '../integrations/pi-roam/bin.ts'
 import { Repository } from '../integrations/pi-roam/copies.ts'
-import { answerOf, Link, modelOf, plain, verdict } from '../integrations/pi-roam/link.ts'
+import { answerOf, Link, modelOf, outline, verdict } from '../integrations/pi-roam/link.ts'
 import { uid } from '../src/graph.ts'
 import { apply, head, publish, ref } from '../src/workflow.ts'
 import { owner, skip, start, team } from './team.ts'
@@ -567,6 +567,55 @@ test('a merge that is repeated later speaks about the product as it is', { skip 
   assert.equal(git('rev-parse', 'main'), now)
 })
 
+test('a merge says that a report is needed until one counts', { skip }, async (t) => {
+  const { f, id, looks, news, poll, release, state, until } = await cycle(t)
+  await start('1')
+  await news()
+  const merged = await run('merge', '1')
+  await report(merged)
+  assert.match(await run('merge', '1'), /nothing is left to report/)
+  // The team lead takes it back. The same word would do nothing in Baag.
+  const waiting = JSON.parse(merged.match(/^call report '(.+)'$/m)![1])
+  Object.assign(waiting.report.tasks[0], { state: 'waiting', reason: 'A question' })
+  await run('call', 'report', JSON.stringify({ ...waiting, intent: 'waits' }))
+  const again = await run('merge', '1')
+  assert.match(again, /^Merged into/)
+  await report(again)
+  assert.equal(f.store.read(id).tasks![0].reports.at(-1)!.state, 'done')
+  // A release comes before the answer of the tester gets there.
+  release()
+  await poll()
+  assert.equal(state(), 'done')
+  const late = await run('merge', '1')
+  assert.match(late, /Since then release 2 came\. .*"release":2/s)
+  await report(late)
+  await until(async () => {
+    await poll()
+    return state() === 'confirmed'
+  })
+  assert.equal(looks(), 2)
+  // What was confirmed and did not change needs no report for the next one.
+  release()
+  assert.match(await run('merge', '1'), /nothing is left to report/)
+})
+
+test('a very long log does not lose the work', { skip }, async (t) => {
+  const { executors, link, news, set } = await cycle(t)
+  // Longer than any text can be. The file has a hole there and takes no space.
+  const code = `import { ftruncateSync, writeFileSync } from 'node:fs'
+console.error('model: gpt-6')
+ftruncateSync(2, 600 * 1024 * 1024)
+writeFileSync('limit.txt', '120\\n')
+console.log('Changed the limit')`
+  executors.claude = { command: [process.execPath, '--input-type=module', '-e', code] }
+  set({ developer: 'claude' })
+  await start('1')
+  assert.match(await news(), /it was accepted/)
+  const { result } = link().run('task-1')
+  assert.equal(result!.state, 'done')
+  assert.equal(result!.model, 'gpt-6')
+})
+
 test('a merge that breaks off is finished by the next one', { skip }, async (t) => {
   const { folder, git, looks, news, poll, state } = await cycle(t)
   await start('1')
@@ -600,7 +649,8 @@ test('a merge that breaks off is finished by the next one', { skip }, async (t) 
   assert.equal(git('for-each-ref', 'refs/baag'), '')
   await report(merged)
   // Whoever does not know whether the report was sent can send it again.
-  await report(await run('merge', '1'))
+  await report(merged)
+  assert.match(await run('merge', '1'), /nothing is left to report/)
   await poll()
   assert.equal(state(), 'confirmed')
   assert.equal(looks(), 1)
@@ -668,15 +718,24 @@ test('the history keeps what did the work, without secrets', { skip }, async (t)
     .split('\n')
     .map((l) => JSON.parse(l))
   assert.equal(work.by.executor, 'claude')
-  assert.match(work.by.command, /^env SOME_KEY=… .* --model mine$/)
+  assert.equal(work.by.command, 'env --model')
   assert.equal(work.by.model, 'mine')
   assert.match(work.by.rules, /^[0-9a-f]{12}$/)
   assert.equal(check.by.executor, 'judge')
   assert.notEqual(check.by.rules, work.by.rules)
   assert.match(await run('history', '1'), /work · .* by claude · model mine · rules \w{12}/)
 
-  assert.equal(plain(['x', '-H', '"Authorization: Bearer abc"', '--api-key', 'k']).match(/abc|k$/), null)
-  assert.equal(modelOf('codex exec -', 'OpenAI Codex\n--------\nmodel: gpt-6\n'), 'gpt-6')
+  const secret = 'S3cret'
+  const said = [
+    ['claude', '--mcp-config', `{"mcpServers":{"x":{"headers":{"Authorization":"Bearer ${secret}"}}}}`],
+    ['sh', '-c', `ANTHROPIC_API_KEY="${secret}" claude -p`],
+    ['codex', '-c', `mcp_servers.x.bearer_token="${secret}"`, `https://user:${secret}@host`],
+    ['docker', 'run', `-eKEY=${secret}`, `--env=KEY=${secret}`, '-u', `user:${secret}`, '--pat', secret],
+  ].map(outline)
+  assert.deepEqual(said, ['claude --mcp-config', 'sh -c', 'codex -c', 'docker -e --env -u --pat'])
+  assert.equal(modelOf(['sh', '-c', 'codex exec -m gpt-6 -']), 'gpt-6')
+  assert.equal(modelOf(['codex', '--model=gpt-6', '-']), 'gpt-6')
+  assert.equal(modelOf(['python', '-m', 'mine']), undefined)
   const answer = { type: 'result', result: 'ok', modelUsage: { 'claude-one': {}, 'claude-two': {} } }
   assert.equal(answerOf(JSON.stringify(answer)).model, 'claude-one, claude-two')
 })

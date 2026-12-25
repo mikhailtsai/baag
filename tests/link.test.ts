@@ -1808,6 +1808,15 @@ test('an executor gets no personal connections', { skip }, async (t) => {
     ['bwrap', '--ro-bind', '/', '/', '--bind', '/home/claude', '/home/claude', 'claude', ...claude],
     ['podman', 'run', '--rm', '-i', '--name', 'claude', 'agents', 'codex', ...codex],
     ['podman', 'run', 'agents', 'aider', '--model', 'claude'],
+    // The name of a user, a container, a folder or a computer is no program.
+    ['docker', 'run', '-i', '-u', 'claude', 'img', 'codex', ...codex],
+    ['docker', 'run', '--user', 'claude', '-i', 'img', 'codex', ...codex],
+    ['docker', 'exec', '-i', 'claude', 'codex', ...codex],
+    ['docker', 'exec', '-i', 'claude', '/work/agent.sh'],
+    ['bwrap', '--bind', '/home/u/codex', '/home/u/codex', 'claude', ...claude],
+    ['bwrap', '--chdir', '/home/u/codex', '--dev', '/dev', 'claude', ...claude],
+    ['ssh', 'claude@box', './agent.sh'],
+    ['ssh', '-l', 'claude', '-p', '22', 'box', './agent.sh'],
     ['nix', 'run', 'nixpkgs#claude-code', '--', ...claude],
     ['nix-shell', '-p', 'claude-code', '--run', 'claude --strict-mcp-config -p'],
   ])
@@ -1836,6 +1845,12 @@ test('an executor gets no personal connections', { skip }, async (t) => {
     ['bwrap', '--dev', '/dev', '--', '/usr/bin/codex', 'exec', '-'],
     ['podman', 'run', '-i', 'agents', 'sh', '-c', 'cd /work && claude -p'],
     ['docker', 'run', '-i', 'example.org/claude-code:2', '-p'],
+    ['docker', 'exec', '-i', 'claude', 'claude', '-p'],
+    ['docker', 'run', '-u', 'codex', 'img', 'claude'],
+    ['docker', 'run', '--entrypoint', 'claude', 'img', '-p'],
+    ['flatpak', 'run', '--command=claude', '-p'],
+    ['bwrap', '--bind', '/home/u/codex', '/home/u/codex', 'claude', '-p'],
+    ['ssh', 'claude@box', 'codex', 'exec', '-'],
     ['sudo', 'podman', 'exec', '-i', 'box', 'codex', 'exec', '-'],
     ['nix', 'run', 'nixpkgs#claude-code', '--', '-p'],
   ])

@@ -7,11 +7,13 @@ import { createHash, randomBytes } from 'node:crypto'
 import {
   closeSync,
   existsSync,
+  fstatSync,
   fsyncSync,
   mkdirSync,
   openSync,
   readdirSync,
   readFileSync,
+  readSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -223,6 +225,10 @@ const starters: Record<string, { values?: string[]; words?: number }> = {
 // These have too many options to know where the inner command begins, so every word counts.
 const wrappers =
   /^(bwrap|podman|docker|nerdctl|firejail|flatpak|toolbox|distrobox(-enter)?|nix(-shell)?|systemd-run|unshare|nsenter|chroot|proot|sandbox-exec|ssh|limactl|wsl)$/
+// What stands behind these is a name or a folder, never the program. The second take two.
+const valued =
+  /^(-m|--model|--name|--hostname|-u|--user|--userns|-w|--workdir|--cwd|--chdir|-v|--volume|--mount|--network|--net|--unit|--label|-l|-e|--env|--env-file|--setenv|--unsetenv|--bind|--ro-bind|--dev-bind|--bind-try|--ro-bind-try|--dev-bind-try|--symlink|--tmpfs|--dir|--proc|--dev)$/
+const pairs = /^--(ro-bind|bind|dev-bind|ro-bind-try|bind-try|dev-bind-try|symlink|setenv)$/
 const programName = (word: string) =>
   word
     .split(/[\\/]/)
@@ -280,10 +286,14 @@ function personal(command: string[]): string | undefined {
         if (found) return found
         continue
       }
-      if (/^(-m|--model|--name|-h|--hostname)$/.test(rest[i - 1] ?? '')) continue
+      if (valued.test(rest[i - 1] ?? '') || pairs.test(rest[i - 2] ?? '')) continue
+      if (name === 'ssh' && word.includes('@')) continue
       // Such as nixpkgs#claude-code or an image with a tag.
-      const found = programName(word).replace(/^.*#|:.*$/g, '')
+      const found = programName(word.replace(/^--(entrypoint|command)=/, '')).replace(/^.*#|:.*$/g, '')
       if (!/^(claude(-code)?|codex)$/.test(found)) continue
+      // A name of a container or a computer has the command behind it, and not an option.
+      const next = /^--entrypoint/.test(rest[i - 1] ?? '') ? '-' : (rest[i + 1] ?? '-')
+      if (!/^-|\s/.test(next) && !(found === 'codex' && /^(exec|e|review|resume)$/.test(next))) continue
       return personal([found, ...rest.slice(rest[i + 1] === '--' ? i + 2 : i + 1)])
     }
     return
@@ -720,7 +730,7 @@ export class Link {
       test,
       ...(carried ? { carried } : {}),
       ...(place ? { place } : {}),
-      command: plain(this.s.executors[executor].command),
+      command: outline(this.s.executors[executor].command),
       rules: createHash('sha256').update(rules).digest('hex').slice(0, 12),
     }
     if (role === 'developer')
@@ -1174,12 +1184,13 @@ export class Link {
       'prompt.md',
     )
     const said = answerOf(readFileSync(this.path(id, 'answer.txt'), 'utf8'))
-    const log = () => readFileSync(this.path(id, 'log.txt'), 'utf8').slice(-1500)
+    const log = () => part(this.path(id, 'log.txt'), 6000, true).slice(-1500)
     let state = ended ?? (how === 0 && !said.failed ? 'done' : 'failed')
     let text = said.text || (state === 'done' ? '' : 'Ended with ' + how + '. ' + log())
     const more: Partial<Result> = left.length ? { left } : {}
-    const start = readFileSync(this.path(id, 'log.txt'), 'utf8').slice(0, 4000)
-    const model = said.model ?? modelOf(run.command ?? '', start)
+    // Codex says it at the beginning of its log.
+    const logged = part(this.path(id, 'log.txt'), 16000).match(/^model: +([\w.:/-]{1,80})$/m)?.[1]
+    const model = said.model ?? logged ?? modelOf(this.s.executors[run.executor].command)
     if (model) more.model = model
     if (left.length) text += `\nIt has left something that still runs: ${named(left)}.`
     if (unknown) more.unknown = true
@@ -1889,37 +1900,57 @@ export class Link {
       writeJson(file, check)
       this.write(number, 'merged', String(b.run))
       await this.product.drop(this.s.name + '/' + runId('developer', number))
-      const report = (version: string, release: number) => {
+      const report = (version: string, release: number, after?: Done) => {
         const { items } = check.event
         const tasks = [{ number, title: b.title, items, state: 'done', version }]
-        const all = {
-          intent: `done-${number}-${release}-${version.slice(0, 12)}`,
-          report: { op: 'tasks', release, tasks },
-        }
+        // Baag knows a word that it has seen and does nothing then.
+        const intent = [
+          'done',
+          number,
+          release,
+          version.slice(0, 12),
+          ...(after ? [after.num] : []),
+        ].join('-')
+        const all = { intent, report: { op: 'tasks', release, tasks } }
         return `\ncall report '${JSON.stringify(all).replaceAll("'", "'\\''")}'\nThen run clean ${number}.`
       }
-      const merged = `Merged into the branch ${b.branch}. The product is at ${b.commit}. Report it now, and the answer of the tester goes to Baag for this commit:${report(b.commit!, b.release!)}`
-      if (!before) return merged
+      const merged = (after?: Done) =>
+        `Merged into the branch ${b.branch}. The product is at ${b.commit}. Report it now, and the answer of the tester goes to Baag for this commit:${report(b.commit!, b.release!, after)}`
+      if (!before) return merged()
       // It was merged earlier, and nobody knows whether it was reported.
       const { release } = await this.call('backlog', { limit: 1 })
       const moved = now !== b.commit
-      if (!moved && release === b.release) return merged
+      const known = (await this.reported()).get(number)
+      if (known && (await this.settled(check.event, [b.commit!, now], release)))
+        return `The work is in the branch ${b.branch} already, as ${b.commit}. It was reported done, so nothing is left to report. Run clean ${number}.`
+      if (!moved && release === b.release) return merged(known)
       const since = [
         moved && `the product is at ${now} now`,
         release !== b.release && `release ${release} came`,
       ]
       const already = `The work is in the branch ${b.branch} already, as ${b.commit}. Since then ${since.filter(Boolean).join(' and ')}.`
-      const known = (await this.reported()).get(number)
-      if (
-        known &&
-        ((known.version === b.commit && known.release === b.release) ||
-          (known.version === now && known.release === release))
-      )
-        return `${already} It was reported done, so nothing is left to report. Run clean ${number}.`
       // A late report would count as the newest word about its items, although later work
       // or the person may have changed them, and Baag takes none for an earlier release.
-      return `${already} The answer of the tester was not about that. Report what the product is now, and it is checked there:${report(now, release)}`
+      return `${already} The answer of the tester was not about that. Report what the product is now, and it is checked there:${report(now, release, known)}`
     })
+  }
+  // Whether the last report about a task says that it is done in one of these versions, and
+  // still counts. One for an earlier release does only for what was confirmed since.
+  private async settled({ task, items }: Done, versions: string[], release: number) {
+    let known = false
+    for (const item of items) {
+      const about = await this.call('backlog', { item }).catch((e: Error) => {
+        // Nothing has to be done for it any more.
+        if (e instanceof Refused) return
+        throw e
+      })
+      if (!about) continue
+      const last = [about.tasks.latest ?? about.tasks].flat().find((t) => t.number === task)
+      if (last?.state !== 'done' || !versions.includes(last.version)) return false
+      if (last.release !== release && about.state !== 'confirmed') return false
+      known = true
+    }
+    return known
   }
   // The answer that a tester gave before the merge, if it is about exactly this report.
   private ready(e: Done): Answer | undefined {
@@ -2147,20 +2178,34 @@ function writeAll(dir: string, files: Record<string, string>) {
   for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text, { mode: 0o600 })
 }
 // Plain text, or the JSON of `claude -p --output-format json`.
-// A command for the history, without what could be a secret.
-export const plain = (command: string[]) =>
-  command
-    .join(' ')
-    .replace(
-      /((?:key|token|secret|password|passwd|auth\w*)[\w-]*(?:=|:\s*|\s+)(?:(?:Bearer|Basic)\s+)?)[^\s"']+/gi,
-      '$1…',
-    )
-    .replace(/(^|[\s"'])([A-Za-z_]\w*=)[^\s"']+/g, '$1$2…')
-// Codex says it at the beginning of its log. Otherwise the command may name it.
-export const modelOf = (command: string, log: string) =>
-  log.match(/^model: +(\S+)/m)?.[1] ??
-  command.match(/\s--model[ =](\S+)/)?.[1] ??
-  command.match(/\bcodex\b.*?\s-m[ =]?(\S+)/)?.[1]
+// A command for the history: the program and the names of its options. Everything else can be
+// a secret, in more forms than anybody can list.
+export const outline = ([program = '', ...rest]: string[]) =>
+  [
+    programName(program),
+    ...rest.flatMap(
+      (w) => w.match(/^--[a-z][a-z-]*(?=$|=)/i)?.[0] ?? w.match(/^-[a-z](?=$|[^-])/i)?.[0] ?? [],
+    ),
+  ].join(' ')
+// Which model the command names, also inside of a line for a shell.
+export function modelOf(command: string[]) {
+  const line = command.join(' ')
+  const short = /\bcodex\b/.test(line) ? '|-m' : ''
+  return line.match(
+    new RegExp(`(?:^|\\s)(?:--model${short})[ =]["']?([\\w.:/-]{1,80})(?=["']?(?:\\s|$))`),
+  )?.[1]
+}
+// The beginning or the end of a file that can be too long for one text.
+function part(path: string, size: number, end = false) {
+  const file = openSync(path, 'r')
+  try {
+    const bytes = Buffer.alloc(size)
+    const from = end ? Math.max(0, fstatSync(file).size - size) : 0
+    return bytes.toString('utf8', 0, readSync(file, bytes, 0, size, from))
+  } finally {
+    closeSync(file)
+  }
+}
 type Linked = { type: string; to?: string; from?: string; label?: string }
 type Near = { id: string; how: string }
 // What an item is linked with in both directions, and how. Its examples come with it.
