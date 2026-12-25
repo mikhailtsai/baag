@@ -4,6 +4,8 @@
 
 BAAG knows what the owner approved. Someone else does the work: a coding agent, a team of agents, a person with a script. We call it the executor. It splits a release into tasks, does them in its own way and tells BAAG how far it is. BAAG shows what is still to be done and never gives orders.
 
+If you use [Pi Roam](https://github.com/earendil-works/pi), a [ready link](../integrations/pi-roam/README.md) gives you a team lead, a developer and a tester on your own computer. The rest of this page is for any other executor.
+
 ## Three kinds of connection
 
 | Access              | For whom                | What it can do                                                                                                   |
