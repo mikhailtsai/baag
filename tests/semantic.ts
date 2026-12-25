@@ -4,7 +4,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { fixture } from './fixture.ts'
 import { uid } from '../src/graph.ts'
-import { assign, simulated, decision, draft } from './decision-fixture.ts'
+import { apply } from '../src/workflow.ts'
+import { assign, owner, simulated, decision, draft } from './decision-fixture.ts'
 
 export async function semanticReview(browser: Browser) {
   const f = await fixture(false)
@@ -367,10 +368,34 @@ export async function checkAll(browser: Browser) {
     await click('Отправить все эти вызовы')
     await text('Все вызовы этого запуска выполнены.').waitFor()
     await text(/Модель не нашла ни/).waitFor()
-    await page.screenshot({ path: 'test-results/checks-run.png' })
+    await page.locator('.inspection').screenshot({ path: 'test-results/checks-run.png' })
     // Every question was asked once, as the owner had seen it.
     assert.deepEqual([sent.length, new Set(sent).size, saved()], [78, 78, 5])
     assert.deepEqual(sent.slice(18, 36), Object.keys(seen.questions))
+    // After an edit only the questions about that step are asked again.
+    const p = f.store.read(id)
+    const items = p.branches[0].versions.at(-1)!.graph
+    const save = {
+      ...{ op: 'save' as const, note: 'Правка', remove: [] },
+      branch: { id: p.branches[0].id, rev: p.branches[0].versions.length },
+      items: [{ ...items[0], text: 'Другой текст' }],
+    }
+    apply(p, save, owner)
+    f.store.save(p)
+    await page.goto('about:blank')
+    await page.goto(url)
+    await text(/Проверено вопросов 75 \/ 78/).waitFor()
+    await text(/Без замечаний · 75/).click()
+    await page.locator('.inspection summary', { hasText: 'из прежней проверки' }).first().click()
+    await text('из прежней проверки').waitFor()
+    await page.locator('.inspection').screenshot({ path: 'test-results/checks-earlier.png' })
+    await page.setViewportSize({ width: 390, height: 844 })
+    assert.ok(await page.locator('.inspection').evaluate((e) => e.scrollWidth <= e.clientWidth + 1))
+    await page.locator('.inspection').screenshot({ path: 'test-results/checks-earlier-phone.png' })
+    await click('Проверить изменения')
+    await click('Отправить один пакет')
+    await text(/Проверено вопросов 78 \/ 78/).waitFor()
+    assert.equal(sent.length, 81)
     assert.deepEqual(errors, [])
     console.log('OK: all remaining checks in one run, limit, stop, failure and going on')
   } catch (e) {
