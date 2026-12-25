@@ -6,9 +6,14 @@ import test from 'node:test'
 import { gunzipSync } from 'node:zlib'
 import { siteStatus } from '../src/delivery/installation.ts'
 import { recordAction, records } from '../src/delivery/records.ts'
+import { describeRow } from '../src/conditions.ts'
+import { gaps } from '../src/gaps.ts'
+import { validate } from '../src/graph.ts'
+import { recover, snapshot } from '../src/recovery.ts'
 import { example } from '../src/runner/site.ts'
 import { hash, Store } from '../src/store.ts'
-import type { Agent } from '../src/workflow.ts'
+import { historyBundle, importHistory, verifyHistory } from '../src/transfer.ts'
+import { publish, ready, releaseGraph, type Agent } from '../src/workflow.ts'
 import { input } from './fixtures/page-0.2.0.ts'
 
 // The studio compiles an installed page again and compares every byte. If a
@@ -207,4 +212,42 @@ test('an upgrade switches publishing off, ends its access and keeps verification
     assert.equal(db.get("SELECT name FROM sqlite_schema WHERE name='websites'"), undefined)
     db.db.close()
   }
+})
+
+// The database was written by the released 0.4.0 code. Its tables have facts
+// with IDs like constructor and toString, and rows that leave them out. One
+// project is released, the other has a candidate that waits for the owner.
+test('a table whose facts are named like parts of every object stays valid after the upgrade', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'baag-names-'))
+  const file = join(dir, 'studio.sqlite')
+  writeFileSync(file, gunzipSync(readFileSync('tests/fixtures/names-0.4.0.db.gz')), { mode: 0o600 })
+  const store = new Store(file)
+  t.after(() => {
+    store.db.close()
+    rmSync(dir, { recursive: true })
+  })
+  const projects = store.all<{ id: string }>('SELECT id FROM projects').map(({ id }) => store.read(id))
+  const released = projects.find((p) => p.name === 'Released')!
+  const open = projects.find((p) => p.name === 'Open')!
+
+  const graph = releaseGraph(released)
+  assert.deepEqual(validate(graph), [])
+  assert.deepEqual(
+    gaps(graph).filter((g) => g.id?.startsWith('rule') && g.check !== 'unused'),
+    [],
+  )
+  const table = graph.find((n) => n.id === 'rule0')!.conditions!
+  assert.equal(describeRow(table, table.rows[0]), 'Kind: any, Days: < 2 days, Hours: any')
+
+  const copy = join(dir, 'copy.sqlite')
+  assert.deepEqual(await snapshot(file, copy), { releases: 1 })
+  const report = await recover(copy, file, join(dir, 'recovered.sqlite'))
+  assert.equal((report as Record<string, number>).releases, 1)
+  const history = historyBundle(released)
+  verifyHistory(history)
+  assert.ok(store.read(importHistory(store, 'owner', { name: 'Copy', history }).id))
+
+  const owner: Agent = { user: 'owner', name: 'Owner', role: 'owner', channel: 'web' }
+  ready(open, open.candidates[0])
+  assert.equal(publish(open, open.candidates[0], owner, 'intent', Date.now()).num, 1)
 })

@@ -9,7 +9,18 @@ import { routing } from './providers.ts'
 import { evaluateModel, routes, policy } from './integrations.ts'
 import { inspectionPlan, inspectionStatus } from './inspection.ts'
 import { summary, reviewBase, returnComparison } from './review.ts'
-import { preparation, ref, releaseGraph, find, stateOf, blocked, fresh } from './workflow.ts'
+import {
+  preparation,
+  ref,
+  outcome,
+  saved,
+  snapshot,
+  releaseGraph,
+  find,
+  stateOf,
+  blocked,
+  fresh,
+} from './workflow.ts'
 import { automationStatus } from './delivery/automation.ts'
 import { progress, readRun, status as deliveryStatus } from './delivery/control.ts'
 import { proof } from './delivery/results.ts'
@@ -18,7 +29,10 @@ import { areasOf } from './atlas.ts'
 import { gaps } from './gaps.ts'
 import { todos } from './fixes.ts'
 import { acceptance } from './delivery/plan.ts'
-import { buildable, maxChecks } from './limits.ts'
+import { feedback } from './feedback.ts'
+import { productState, productStates, productTotals, touching } from './product.ts'
+import { requirements } from './requirements.ts'
+import { buildable, maxChecks, maxProjectBytes } from './limits.ts'
 import { id, ensure, kinds, validate, type Graph } from './graph.ts'
 
 // Small enough to read at once, however large the specification is.
@@ -320,6 +334,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
         pin: Record<string, unknown>,
         about: Record<string, unknown> = {},
       ) {
+        const states = productStates(p, graph)
         if (args.item) {
           const item = find(graph, args.item)
           const incoming = graph.flatMap((n) =>
@@ -327,7 +342,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
               .filter((l) => l.to === item.id)
               .map((l) => ({ from: n.id, title: n.title, type: l.type, label: l.label })),
           )
-          return reply({ ...at, item, incoming })
+          return reply({ ...at, item, incoming, product: productState(states, item) })
         }
         const offset = args.offset ?? 0
         const limit = args.limit ?? 20
@@ -336,23 +351,37 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
         if (args.area) {
           const area = areasOf(graph).areas.find((a) => a.root?.id === args.area)
           ensure(area, 'Area not found. Read the outline first.', 404)
+          const items = area.items.slice(offset, offset + limit)
           return reply({
             ...at,
             area: args.area,
             offset,
             total: area.items.length,
-            items: area.items.slice(offset, offset + limit),
+            items,
+            // Items without an entry were never compared with the product.
+            product: Object.fromEntries(
+              items.flatMap((n) => {
+                const found = productState(states, n)
+                return found.state === 'unchecked' ? [] : [[n.id, found]]
+              }),
+            ),
             ...follow(area.items.length),
           })
         }
         if (list) {
           const matches = lookup(graph, args.query ?? '', args.kind ?? '')
-          const items = matches
-            .slice(offset, offset + limit)
-            .map(({ id, kind, title, context, module }) => ({ id, kind, title, context, module }))
+          const items = matches.slice(offset, offset + limit).map((n) => ({
+            id: n.id,
+            kind: n.kind,
+            title: n.title,
+            context: n.context,
+            module: n.module,
+            source: n.source,
+            product: productState(states, n),
+          }))
           return reply({ ...at, offset, total: matches.length, items, ...follow(matches.length) })
         }
-        return reply({ ...at, ...about, ...outline(graph) })
+        return reply({ ...at, ...about, ...outline(graph), product: productTotals(graph, states) })
       }
       if (args.branch) {
         const b = find(p.branches, args.branch)
@@ -419,6 +448,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
       ]
       const missing = todos(gaps(graph), graph)
       const checksTotal = acceptance(graph).length
+      const stored = store.bytes(p.id)
       const initial = reviewBase(p, { base, refs })
       const report = summary(initial.graph, graph)
       const comparison = c && returnComparison(p, c)
@@ -468,6 +498,8 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
           limit: maxChecks,
           buildable: buildable(checksTotal),
         },
+        // The whole project with its history, in bytes.
+        storage: { used: stored, limit: maxProjectBytes, left: maxProjectBytes - stored },
         questions: slice(questions),
         discussions: slice((p.discussions ?? []).filter((t) => t.at.id === (candidate ?? branch))),
         coverage: report.coverage,
@@ -507,6 +539,93 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
       })
     },
   )
+  srv.registerTool(
+    'requirements',
+    {
+      description:
+        'What a complete description needs, before you write one. For each kind of item: what blocks a release, what is advised, and which links it can have. Pass kind for one kind.',
+      inputSchema: { kind: z.enum(kinds).optional() },
+    },
+    ({ kind }) => reply(requirements(kind)),
+  )
+  srv.registerTool(
+    'product',
+    {
+      description:
+        'How the running product compares with the specification, as agents and people stated it with observe in prepare. BAAG does not read the product. differs: the product behaves in another way. changed: the item was edited after the comparison. Without state you get differs and changed. To find what a change of the product made doubtful, take a version from versions, list the files changed since then and pass both as since and files. By default reads the current release, or the initial draft before the first one. planned items are not in the product yet. If there is a next, pass it for the following page, with the same files.',
+      inputSchema: z.strictObject({
+        release: z.number().int().positive().optional(),
+        branch: id.optional(),
+        revision: z.number().int().positive().optional(),
+        state: z.enum(['matches', 'differs', 'changed', 'unchecked', 'planned']).optional(),
+        since: z.string().trim().min(1).max(160).optional(),
+        files: z.array(z.string().max(400)).max(10000).optional(),
+        // The last item of the previous page. An offset would skip items if
+        // somebody records a comparison between two pages.
+        after: id.optional(),
+        limit: z.number().int().min(1).max(60).default(20),
+      }),
+    },
+    ({ release, branch, revision, state, since, files, after, limit }) => {
+      ensure(!(release && branch) && (!revision || branch), 'Choose one version')
+      ensure(!since === !files && !(since && state), 'Pass since together with files and without state')
+      const p = store.read(access().project)
+      const open = p.branches.filter((b) => b.state === 'open')
+      const draft = branch
+        ? find(p.branches, branch)
+        : !release && !p.releases.length && open.length === 1
+          ? open[0]
+          : undefined
+      ensure(draft || release || p.releases.length, 'No releases yet. Pass a branch.')
+      const at = draft
+        ? { branch: draft.id, revision: revision ?? draft.versions.length }
+        : { release: release ?? p.releases.length }
+      const graph = snapshot(p, at)
+      const states = productStates(p, graph)
+      const versions = new Map<string, number>()
+      for (const { version } of states.values()) versions.set(version, (versions.get(version) ?? 0) + 1)
+      // On a later page the comparisons with since may all be replaced already.
+      ensure(
+        !since || after || versions.has(since),
+        'Nothing was compared with this version. See versions.',
+        404,
+      )
+      const touched = since ? touching(files!) : undefined
+      const of = (n: Graph[number]) => productState(states, n)
+      const wanted = graph.filter((n) => {
+        const found = of(n)
+        if (touched)
+          return (
+            found.state === 'changed' || ('version' in found && found.version === since && touched(found))
+          )
+        return state ? found.state === state : found.state === 'differs' || found.state === 'changed'
+      })
+      // The order of the specification, which statements do not change.
+      const start = after ? graph.findIndex((n) => n.id === after) + 1 : 0
+      ensure(!after || start, 'Item not found in this version: ' + after, 404)
+      const following = new Set(graph.slice(start))
+      const rest = wanted.filter((n) => following.has(n))
+      const items = rest.slice(0, limit)
+      return reply({
+        ...at,
+        totals: productTotals(graph, states),
+        versions: [...versions].map(([version, items]) => ({ version, items })),
+        total: wanted.length,
+        items: items.map((n) => ({ id: n.id, kind: n.kind, title: n.title, ...of(n) })),
+        ...(rest.length > limit && {
+          next: { ...at, state, since, after: items.at(-1)!.id, limit },
+        }),
+        // Compared with another version, so these files say nothing about them.
+        ...(since && {
+          otherVersions: [...states.values()].filter((s) => s.version !== since && s.state !== 'changed')
+            .length,
+        }),
+        guidance: since
+          ? 'Compare these items with the product again and record the result with observe. Pass files again with next. Listed are items whose description changed after their comparison, and items compared with since that name a place among files or no place. Items compared with since that are not listed name only places outside of files. Nothing is said about otherVersions, ask for each of versions with its own files, or about items that were never compared.'
+          : 'A statement is only as current as its version. Read the item before you rely on it, and never change a requirement only because the product differs: the owner decides which of them is right.',
+      })
+    },
+  )
   if (canCompare(store.read(registered.project))) {
     srv.registerTool(
       'compare_local',
@@ -533,21 +652,65 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
     )
   }
   if (registered.a.role !== 'viewer') {
+    // A tool of its own: a server that does not know it refuses the call. An
+    // unknown argument of prepare would be dropped there, and the change saved.
+    srv.registerTool(
+      'try_change',
+      {
+        description:
+          'Try a save or a patch and store nothing. It takes the same change as prepare, checks all that saving checks and answers with the created, changed and removed items and the remarks that the change would add.',
+        inputSchema: z.strictObject({ change: preparation }),
+      },
+      ({ change }) => {
+        const { project, a } = access()
+        ensure(change.op === 'save' || change.op === 'patch', 'Only save and patch can be tried')
+        const { before, after } = store.rehearse(project, a, change)
+        return reply({
+          saved: false,
+          items: outcome(before.graph, after.graph),
+          remarks: feedback(before, after),
+        })
+      },
+    )
     srv.registerTool(
       'prepare',
       {
         description:
-          'Use versions first. Write project content in its language. Inspect changeRequests and returnedCandidates with review, then work on their latest branch heads. Check sinceReturn after rebuilding. Inspect pendingQuestions with review for the referenced snapshot and use reply for a team answer. A reply never resolves an owner decision. For architecture, use project context items with module {layer,summary}, contains to domain items and labeled uses to other modules. Attach choices to examples with tested sources. A rule that depends on one number uses table and examples with sample. A rule that depends on several facts uses conditions and examples with facts. Mark behavior that is described and not built yet with later: true. After every save read review.issues and review.gaps and fix what they name. An optional path lists step IDs in order, each linked by uses from the example and reachable via next from the previous step. Use patch with item, branch {id,rev}, fields and note to preserve other fields, and clear to remove optional ones. save replaces entire items. After checking every source, consolidate can archive your own addition-only drafts already incorporated in a pinned destination branch. It never merges content or approves a release. Check review before build. For build, include a concise presentation in the owner’s language with real examples and item references. Mark availability only if verified. Use a unique intent per operation and reuse it only for an identical retry. Give the candidate URL to the owner for manual approval.',
-        inputSchema: { intent: id, change: preparation },
+          'Use versions first. Write project content in its language. Inspect changeRequests and returnedCandidates with review, then work on their latest branch heads. Check sinceReturn after rebuilding. Inspect pendingQuestions with review for the referenced snapshot and use reply for a team answer. A reply never resolves an owner decision. For architecture, use project context items with module {layer,summary}, contains to domain items and labeled uses to other modules. Attach choices to examples with tested sources. A rule that depends on one number uses table and examples with sample. A rule that depends on several facts uses conditions and examples with facts. Mark behavior that is described and not built yet with later: true. After every save read review.issues and review.gaps and fix what they name. An optional path lists step IDs in order, each linked by uses from the example and reachable via next from the previous step. Read requirements before the first save. Use patch with item, branch {id,rev}, fields and note to preserve other fields, clear to remove optional ones, link and unlink to add or remove single links. For several edits in one revision use save with edits, a list of the same fields, next to new items. save and patch answer with the remarks that this change added. To see this answer without saving, send the same change to try_change. After you compared items with the product itself, record it with observe: at {release} or {branch, revision}, version for the commit or build, and for each item the result matches or differs, a note and the places in the code. save adds items. It refuses an ID that already belongs to another item, unless replace lists that ID. Then the whole item is replaced, so read it first. The answer to save and patch names the created, changed and removed items. After checking every source, consolidate can archive your own addition-only drafts already incorporated in a pinned destination branch. It never merges content or approves a release. Check review before build. For build, include a concise presentation in the owner’s language with real examples and item references. Mark availability only if verified. Use a unique intent per operation and reuse it only for an identical retry. Give the candidate URL to the owner for manual approval.',
+        // An unknown argument could mean “do not save”, so it is refused.
+        inputSchema: z.strictObject({
+          intent: id,
+          change: preparation,
+        }),
       },
       ({ intent, change }) => {
         const { project, a } = access()
         const result = store.act(project, a, intent, change)
         const p = store.read(project)
+        if (change.op === 'observe') return reply({ ...change.at, product: result.product })
+        // Found again, so a repeated request gets the answer about its own
+        // revision, also if an earlier version of BAAG made it. A save that
+        // changes nothing makes no revision, and the next one is not its own.
+        const edit = change.op === 'save' || change.op === 'patch' ? change : undefined
+        const versions = edit && find(p.branches, edit.branch.id).versions
+        const before = versions?.[edit!.branch.rev - 1]
+        const items = edit && outcome(before!.graph, saved(before!.graph, edit))
+        const after = items && Object.values(items).flat().length ? versions![edit!.branch.rev] : before
         const candidate = p.candidates.some((c) => c.id === result.id)
         const current = candidate ? find(p.candidates, result.id) : undefined
+        const branch = candidate ? undefined : find(p.branches, result.id)
+        const revision = () => {
+          if (result.rev) return result.rev
+          // A receipt of an earlier version has no revision.
+          if (change.op === 'branch') return 1
+          if (!('branch' in change)) return branch!.versions.length
+          const same = change.op === 'consolidate' || (items && !Object.values(items).flat().length)
+          return change.branch.rev + (same ? 0 : 1)
+        }
+        const made = branch && { id: branch.id, rev: revision() }
         return reply({
-          ...result,
+          id: result.id,
+          ...(items ? { items } : {}),
           url: link(project, candidate ? 'candidate' : 'branch', result.id),
           ...(current
             ? {
@@ -558,7 +721,12 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
                 issues: current.issues.length,
                 review: current.review,
               }
-            : { head: ref(find(p.branches, result.id)) }),
+            : {
+                head: made,
+                // Only after a repeated request: the branch went on since.
+                ...(branch!.versions.length > made!.rev ? { latest: ref(branch!) } : {}),
+              }),
+          ...(before && after ? { remarks: feedback(before, after) } : {}),
         })
       },
     )

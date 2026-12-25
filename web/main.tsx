@@ -61,6 +61,8 @@ import { Process } from './process.tsx'
 import { Editor } from './editor.tsx'
 import { lookup } from '../src/search.ts'
 import { ReleaseProgress } from './progress.tsx'
+import { productStates } from '../src/product.ts'
+import { Differences, ProductNote } from './product.tsx'
 import { Library, largeGraph } from './library.tsx'
 import { RichText } from './text.tsx'
 import { GraphMap } from './map.tsx'
@@ -254,7 +256,12 @@ function App() {
     )
   }, [p, candidate, evidence])
   const hasSemantic = !!(work && (candidate || branch) && !version && graph.length > 0)
-  const alerts = openTodos.length + questions.length + attention
+  const states = useMemo(() => productStates(p, graph), [p, graph])
+  const differences = useMemo(
+    () => [...states.values()].filter((s) => s.state === 'differs').length,
+    [states],
+  )
+  const alerts = openTodos.length + questions.length + attention + differences
   const active = p.branches.filter((b) => b.state === 'open')
   const owner = work?.role === 'owner',
     write = work && work.role !== 'viewer'
@@ -1156,6 +1163,7 @@ function App() {
                   onTour={tourView}
                   onMap={mapView}
                   discussion={discussion}
+                  states={states}
                 />
               ) : mode === 'report' && candidate ? (
                 <div className="scroll">
@@ -1386,6 +1394,7 @@ function App() {
                         <p className="bodyText">{current.text || msg('No description')}</p>
                       )}
                       <section className="stack">
+                        <ProductNote state={states.get(current.id)} />
                         <Details item={current} graph={graph} />
                       </section>
                       <section className="links">
@@ -1949,6 +1958,18 @@ function App() {
                   }
                 : undefined
             }
+            pick={(k) => {
+              close()
+              if (large) read(k)
+              else {
+                display('list')
+                pick(k)
+              }
+            }}
+          />
+          <Differences
+            graph={graph}
+            states={states}
             pick={(k) => {
               close()
               if (large) read(k)

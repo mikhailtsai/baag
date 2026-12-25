@@ -35,11 +35,14 @@ bearer_token_env_var = "BAAG_MCP_TOKEN"
 | Tool | What it does |
 | --- | --- |
 | `versions` | Project, access, releases, open branches, returned candidates, questions. Start here |
-| `read_spec` | Without arguments, an outline of areas and processes. `area` returns its full items page by page, `query` and `kind` a paged index, `item` one card with its incoming links. Pass `next` to continue in the same version |
+| `read_spec` | Without arguments, an outline of areas and processes. `area` returns its full items page by page, `query` and `kind` a paged index with sources and the comparison with the product, `item` one card with its incoming links. Pass `next` to continue in the same version |
 | `review` | What is missing, with the fix for each gap. Also the exact checks, changes, impact and semantic questions of a branch revision or a candidate |
 | `preview` | A prototype of selected branch revisions before a candidate is built |
+| `try_change` | What a `save` or `patch` would do, without saving. Needs the right to prepare |
 | `prepare` | Changes a branch, asks a question, builds or rechecks a candidate. Needs the right to prepare |
 | `delivery` | The plan, the runners and the version the project reports. Read only |
+| `requirements` | What blocks a release and what is advised for each kind of item, and which links it can have. Read it before the first save |
+| `product` | Where the product works differently, what was never compared, and what to compare again after its code changed |
 | `compare_local` | Compares two items with a local model, if the owner allowed it |
 
 ## Change one field
@@ -59,6 +62,79 @@ bearer_token_env_var = "BAAG_MCP_TOKEN"
 }
 ```
 
+## Add or replace whole items
+
+`save` adds items. If an ID already belongs to another item, BAAG saves nothing and names that item. To replace it on purpose, read it first and list its ID in `replace`. An item sent without a difference needs no permission.
+
+```json
+{
+  "intent": "example-save-001",
+  "change": {
+    "op": "save",
+    "branch": { "id": "branch_id", "rev": 2 },
+    "items": [
+      { "id": "W6", "kind": "process", "title": "Prepare a change", "text": "An agent prepares a branch.", "links": [{ "type": "contains", "to": "S6" }] }
+    ],
+    "replace": ["W6"],
+    "remove": [],
+    "note": "Rewrite the process"
+  }
+}
+```
+
+The answer to `save` and `patch` lists the IDs in `items` as `created`, `changed` and `removed`. Its `remarks` hold what this change added to the list of missing things, also on items it did not touch, and the owner’s questions that it opened again. The first 50 are in `new.items` with their fix. `new.more` lists the others by message with the IDs of their items. A repeated request gets the answer about the revision it made: `head` names it, and `latest` appears if the branch went on.
+
+To see the answer before saving, send the same `change` to `try_change`, without an `intent`. It refuses what `prepare` would refuse and stores nothing.
+
+## Many edits in one revision
+
+`edits` holds any number of partial edits. Each one takes `item` and what `patch` takes. `link` and `unlink` change single links and leave the others alone. This adds a step together with the person who performs it.
+
+```json
+{
+  "intent": "example-edits-001",
+  "change": {
+    "op": "save",
+    "branch": { "id": "branch_id", "rev": 3 },
+    "items": [
+      { "id": "S70", "kind": "step", "title": "Call the customer", "text": "The customer knows the new time.", "links": [] }
+    ],
+    "edits": [
+      { "item": "dispatcher", "link": [{ "type": "acts", "to": "S70" }] },
+      { "item": "W6", "link": [{ "type": "contains", "to": "S70" }], "fields": { "title": "Move a delivery" } }
+    ],
+    "note": "Call the customer after a move"
+  }
+}
+```
+
+## Compare with the product
+
+BAAG does not read your code. An agent that does can record what it found. It needs no branch and changes no candidate.
+
+```json
+{
+  "intent": "example-observe-001",
+  "change": {
+    "op": "observe",
+    "at": { "release": 4 },
+    "version": "3f9c2ab",
+    "items": [
+      { "item": "R12", "result": "matches", "places": ["src/orders/limits.ts"] },
+      { "item": "S14", "result": "differs", "note": "The form offers only checked addresses. The server accepts any.", "places": ["src/api/", "web/form.tsx:40"] }
+    ]
+  }
+}
+```
+
+`version` is any text, best the full commit. A place is a file, with or without a line, or a folder. `unknown` withdraws an earlier result. `read_spec` shows the result with each item.
+
+After the code changed, call `product` to see the `versions` that were compared. Take the files changed since one of them, for example with `git diff --name-only 3f9c2ab`, and pass both as `since` and `files`. You get the items to compare again. Items without a place and items whose description changed are always among them. `otherVersions` counts the items that were compared with another version: ask for each of `versions` with its own files. If the answer has `next`, pass it with the same `files` for the following page. You can record results between two pages.
+
+A difference stays visible to the owner until a new result replaces it. It does not block a release. The owner decides whether the description or the product is right.
+
+## Gaps that are right
+
 A gap that is right as it is gets `accepted` with the author's reason. An agent never invents a business answer to close a gap.
 
 ## Before the owner decides
@@ -73,4 +149,4 @@ Call `versions` again. If `delivery.automatic` is on, tell the owner that approv
 | 401, or a request to sign in with OAuth | The Bearer header, the variable, the token's end date and whether it was revoked |
 | 403 | The host, the user and the role. After a change of role create a new token |
 | No `prepare` | The token is read only |
-| 409 | The branch changed. Read the latest version and compare |
+| 409 | Read the message. Either the branch changed, so read the latest version and compare, or an ID already belongs to another item |

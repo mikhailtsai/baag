@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { acceptance } from '../src/acceptance.ts'
+import { feedback } from '../src/feedback.ts'
 import { missing } from '../src/fixes.ts'
 import { gaps } from '../src/gaps.ts'
 import { consistent, graphSchema, validate, type Graph, type Item } from '../src/graph.ts'
@@ -135,4 +136,36 @@ test('a signed-in person imports and edits a large specification, a stranger can
 test('a project above its byte limit is refused with a clear message', () => {
   assert.equal(serialize({ a: 'я' }, 10, 'Too large'), '{"a":"я"}')
   assert.throws(() => serialize({ a: 'яя' }, 10, 'Too large'), { status: 413, message: 'Too large' })
+})
+
+test('an edit is answered quickly although 180 full decision tables are checked with it', () => {
+  const values = [...'0123456789']
+  const facts = ['a', 'b', 'c', 'd'].map((id) => ({ id, name: 'Fact ' + id, values }))
+  const tables = Array.from({ length: 180 }, (_, t): Graph => {
+    // Fifty rows split 10 000 combinations, and the last fact decides too.
+    const rows = Array.from({ length: 50 }, (_, i) => ({
+      id: 'r' + i,
+      result: 'Answer ' + i,
+      when: { a: [values[i % 10]], d: values.slice(2 * Math.floor(i / 10), 2 * Math.floor(i / 10) + 2) },
+    }))
+    const rule: Item = { ...term('rule' + t), kind: 'rule', conditions: { facts, rows } }
+    const examples = rows.map((r): Item => ({
+      ...term(rule.id + '-' + r.id, [{ type: 'tests', to: rule.id }]),
+      kind: 'example',
+      facts: {
+        rule: rule.id,
+        values: { a: r.when.a[0], b: '0', c: '0', d: r.when.d[0] },
+        expected: r.result,
+      },
+    }))
+    return [rule, ...examples]
+  }).flat()
+  const before = [...studio(), ...tables]
+  const after = before.map((n) => (n.id === 'goal' ? { ...n, text: n.text + ' More.' } : n))
+  const started = performance.now()
+  const answer = feedback({ graph: before, questions: [] }, { graph: after, questions: [] })
+  const time = performance.now() - started
+  assert.deepEqual([answer.new.total, answer.remaining.blocking], [0, 0])
+  // About half a second. Trying each combination with each row takes ten.
+  assert.ok(time < 3000, Math.round(time) + ' ms')
 })

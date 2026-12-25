@@ -122,6 +122,25 @@ function namedTimes(text: string) {
   })
 }
 
+// Every time that the table of a rule decides on, in seconds. A table of
+// kilograms says nothing about time.
+function edgesOf(rule?: Item) {
+  if (rule?.kind !== 'rule' && rule?.kind !== 'constraint') return []
+  const edges: number[] = []
+  const add = (unit: string, values: number[]) => {
+    const scale = seconds(unit)
+    if (scale) edges.push(...values.map((v) => v * scale))
+  }
+  const { table, conditions } = rule
+  if (table)
+    add(
+      table.unit,
+      table.rows.flatMap((r) => [r.min, r.max]).filter((v) => v !== null),
+    )
+  for (const fact of conditions?.facts ?? []) add(fact.unit ?? '', boundaries(conditions!, fact))
+  return edges
+}
+
 export function gaps(g: Graph): Gap[] {
   const context = connect(g)
   const { index, incoming } = context
@@ -193,6 +212,12 @@ export function gaps(g: Graph): Gap[] {
       const known = [...edges.values()].filter((e) => seconds(e.unit))
       if (known.length) {
         const stated = new Set(known.map((e) => e.value * seconds(e.unit)))
+        // A number may come from a rule that this one links to or names in its text.
+        for (const id of [
+          ...n.links.map((l) => l.to),
+          ...[...n.text.matchAll(/\]\(#item=([^)\s]+)\)/g)].map((m) => m[1]),
+        ])
+          for (const e of edgesOf(index.get(id))) stated.add(e)
         const odd = namedTimes(n.text).filter((t) => !stated.has(t.value))
         if (odd.length) add('number', n, undefined, [...new Set(odd.map((t) => t.label))].join(', '))
       }

@@ -6,16 +6,19 @@ export const maxCombinations = 10_000
 const inside = (r: Range, n: number) =>
   (r.min === null || n > r.min || (n === r.min && r.lower)) &&
   (r.max === null || n < r.max || (n === r.max && r.upper))
+const fits = (cell: string[] | Range, value: string | number) =>
+  Array.isArray(cell)
+    ? typeof value === 'string' && cell.includes(value)
+    : typeof value === 'number' && inside(cell, value)
+
+// A fact can have the ID of something that every object has, like constructor.
+export const cellOf = ({ when }: Conditions['rows'][number], fact: string) =>
+  Object.hasOwn(when, fact) ? when[fact] : undefined
 
 // A missing cell means any value. Row order never decides the answer.
 export function answers(table: Conditions, values: Values) {
   return table.rows.filter((row) =>
-    Object.entries(row.when).every(([fact, cell]) => {
-      const value = values[fact]
-      return Array.isArray(cell)
-        ? typeof value === 'string' && cell.includes(value)
-        : typeof value === 'number' && inside(cell, value)
-    }),
+    Object.entries(row.when).every(([fact, cell]) => fits(cell, values[fact])),
   )
 }
 
@@ -24,7 +27,7 @@ export function answers(table: Conditions, values: Values) {
 export function boundaries(table: Conditions, fact: Fact) {
   const found = new Set<number>()
   for (const row of table.rows) {
-    const cell = row.when[fact.id]
+    const cell = cellOf(row, fact.id)
     if (!cell || Array.isArray(cell)) continue
     for (const edge of [cell.min, cell.max]) if (edge !== null) found.add(edge)
   }
@@ -49,20 +52,67 @@ export type Fault =
   | { kind: 'missing'; values: Values }
   | { kind: 'overlap'; values: Values; rows: [string, string] }
 
+// How many rows a set has, where 2 means several.
+function size(set: Int32Array) {
+  let n = 0
+  // Clearing the lowest bit of a word with one row leaves nothing.
+  for (const word of set) if (word) n += word & (word - 1) ? 2 : 1
+  return Math.min(n, 2)
+}
+
+// Every edit checks every table, so the rows are compared with each value once.
+// A combination then only intersects sets of rows, one bit for each row.
 export function findFault(table: Conditions): Fault | undefined {
-  const axes = table.facts.map((f) => representatives(table, f))
+  const { facts, rows } = table
+  const axes = facts.map((f) => representatives(table, f))
   if (axes.reduce((n, a) => n * a.length, 1) > maxCombinations) return { kind: 'large' }
-  const position = axes.map(() => 0)
-  while (true) {
-    const values: Values = {}
-    table.facts.forEach((f, i) => (values[f.id] = axes[i][position[i]]))
-    const found = answers(table, values)
-    if (!found.length) return { kind: 'missing', values }
-    if (found.length > 1) return { kind: 'overlap', values, rows: [found[0].result, found[1].result] }
-    let i = axes.length - 1
-    while (i >= 0 && ++position[i] === axes[i].length) position[i--] = 0
-    if (i < 0) return
+  // Of two facts with one ID the last one counts, as in values.
+  const last = new Map(facts.map((f, i) => [f.id, i]))
+  const known = rows.map((row) => Object.keys(row.when).every((id) => last.has(id)))
+  const words = Math.ceil(rows.length / 32)
+  const setOf = (test: (row: Conditions['rows'][number], i: number) => boolean) => {
+    const set = new Int32Array(words)
+    rows.forEach((row, i) => {
+      if (test(row, i)) set[i >> 5] |= 1 << (i & 31)
+    })
+    return set
   }
+  const matching = axes.map((axis, i) =>
+    axis.map((value) =>
+      setOf((row) => {
+        const cell = last.get(facts[i].id) === i ? cellOf(row, facts[i].id) : undefined
+        return !cell || fits(cell, value)
+      }),
+    ),
+  )
+  const position = axes.map(() => 0)
+  const at = () => Object.fromEntries(facts.map((f, i) => [f.id, axes[i][position[i]]])) as Values
+  // The rows left after the facts before each depth, and the rows that fit any
+  // values from there on.
+  const left = [setOf((_, i) => known[i]), ...axes.map(() => new Int32Array(words))]
+  const rest = left.map(() => new Int32Array(words).fill(-1))
+  for (let depth = axes.length - 1; depth >= 0; depth--)
+    for (let w = 0; w < words; w++)
+      rest[depth][w] = matching[depth].reduce((all, set) => all & set[w], rest[depth + 1][w])
+  const search = (depth: number): Fault | undefined => {
+    const open = left[depth]
+    const count = size(open)
+    if (!count) return { kind: 'missing', values: at() }
+    // One row that answers everything from here on.
+    if (count === 1 && open.every((word, w) => !(word & ~rest[depth][w]))) return
+    if (depth === axes.length) {
+      const [a, b] = rows.filter((_, i) => open[i >> 5] & (1 << (i & 31)))
+      return { kind: 'overlap', values: at(), rows: [a.result, b.result] }
+    }
+    for (const [i, set] of matching[depth].entries()) {
+      position[depth] = i
+      for (let w = 0; w < words; w++) left[depth + 1][w] = open[w] & set[w]
+      const fault = search(depth + 1)
+      if (fault) return fault
+    }
+    position[depth] = 0
+  }
+  return search(0)
 }
 export function describeValues(table: Conditions, values: Values) {
   return table.facts
@@ -80,5 +130,5 @@ export function describeCell(cell: string[] | Range | undefined, any: string, un
   return parts.length ? parts.join(', ') + suffix : any
 }
 export function describeRow(table: Conditions, row: Conditions['rows'][number], any = 'any') {
-  return table.facts.map((f) => f.name + ': ' + describeCell(row.when[f.id], any, f.unit)).join(', ')
+  return table.facts.map((f) => f.name + ': ' + describeCell(cellOf(row, f.id), any, f.unit)).join(', ')
 }

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { readArtifact, releaseDocument } from '../scripts/artifact.ts'
 import { answers, findFault } from '../src/conditions.ts'
+import type { Conditions } from '../src/graph.ts'
 import { acceptance, releasePlan } from '../src/delivery/plan.ts'
 import { reviewPlan } from '../src/delivery/review.ts'
 import { todo } from '../src/fixes.ts'
@@ -412,4 +413,55 @@ test('the guide turns plain answers into linked items and leaves skipped answers
   const left = [...first, ...bare]
   assert.ok(validate(left).some((i) => i.id === 'a' && i.message.includes('who performs')))
   assert.ok(gaps(left).some((x) => x.check === 'exception'))
+})
+
+// Every combination in order, each compared with every row.
+function slowFault(table: Conditions, axes: Record<string, (string | number)[]>) {
+  const all = table.facts.reduce<Record<string, string | number>[]>(
+    (list, f) => list.flatMap((v) => axes[f.id].map((x) => ({ ...v, [f.id]: x }))),
+    [{}],
+  )
+  for (const values of all) {
+    const found = answers(table, values)
+    if (!found.length) return { kind: 'missing', values }
+    if (found.length > 1) return { kind: 'overlap', values, rows: [found[0].result, found[1].result] }
+  }
+}
+test('the quick check of a table finds the same first fault as trying everything', () => {
+  let seed = 7
+  const pick = (n: number) => (seed = (seed * 48271) % 2147483647) % n
+  const axes = { who: ['a', 'b', 'c'], how: ['x', 'y'], left: [1, 2, 3, 4, 5] }
+  const facts = [
+    { id: 'who', name: 'Who', values: axes.who },
+    { id: 'left', name: 'Left' },
+    { id: 'how', name: 'How', values: axes.how },
+  ]
+  const some = (list: string[]) => list.slice(pick(list.length), list.length)
+  const seen = new Set<string | undefined>()
+  for (let round = 0; round < 3000; round++) {
+    // Edges at 2 and 4 keep the values above the only ones worth trying.
+    const edges = ['a', 'b', 'c'].map((who, i): Conditions['rows'][number] => ({
+      id: 'edge' + i,
+      result: 'Edge ' + i,
+      when: { who: [who], left: { min: 2, max: 4, lower: true, upper: true } },
+    }))
+    const outside = [
+      { min: null, max: 2, lower: false, upper: false },
+      { min: 4, max: null, lower: false, upper: false },
+    ].map((left, i) => ({ id: 'out' + i, result: 'Out ' + i, when: { left } }))
+    if (pick(3) === 0) edges.splice(pick(edges.length), 1)
+    const rows: Conditions['rows'] = [...edges, ...outside]
+    // Copies fill more than one word of the row set.
+    for (let n = pick(3) ? 0 : pick(45); n > 0; n--)
+      rows.splice(pick(rows.length + 1), 0, {
+        id: 'more' + n,
+        result: 'More ' + n,
+        when: { who: some(axes.who), ...(pick(2) ? { how: some(axes.how) } : {}) },
+      })
+    const table = { facts, rows }
+    const fault = findFault(table)
+    assert.deepEqual(fault, slowFault(table, axes))
+    seen.add(fault?.kind)
+  }
+  assert.deepEqual([...seen].sort(), ['missing', 'overlap', undefined])
 })

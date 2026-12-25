@@ -31,6 +31,8 @@ import { kinds, type Graph, type Item, type Kind, type Relation } from '../src/g
 import { relations } from './terms.ts'
 import { Rows, Tag, Icons } from './ui.tsx'
 import { RichText } from './text.tsx'
+import { areaOutline, byKind, type RuleView } from '../src/outline.ts'
+import { ProductNote, type States } from './product.tsx'
 import './library.css'
 import { lookup } from '../src/search.ts'
 
@@ -252,6 +254,96 @@ function Overview({
     </>
   )
 }
+// One example can belong to many rules and one rule to many steps, so a closed
+// group builds its content only when somebody opens it. Then it stays.
+function Group(props: { title: ReactNode; count: ReactNode; open?: boolean; children: () => ReactNode }) {
+  const { title, count, open = false, children } = props
+  const [opened, build] = useState(open)
+  return (
+    <details open={open} onToggle={(e) => e.currentTarget.open && build(true)}>
+      <summary>
+        {title} <small>{count}</small>
+      </summary>
+      {opened && children()}
+    </details>
+  )
+}
+function Examples({ items, pick }: { items: Graph; pick: Pick }) {
+  if (!items.length) return null
+  return (
+    <Group title={msg('Examples')} count={items.length}>
+      {() => <Rows items={items}>{(n) => <Entry key={n.id} n={n} pick={pick} />}</Rows>}
+    </Group>
+  )
+}
+function RuleEntries({ rules, pick }: { rules: RuleView[]; pick: Pick }) {
+  return (
+    <Rows items={rules}>
+      {({ rule, examples }) => (
+        <div key={rule.id}>
+          <Entry n={rule} pick={pick} />
+          <Examples items={examples} pick={pick} />
+        </div>
+      )}
+    </Rows>
+  )
+}
+// Processes, their steps and rules. Examples stay closed inside their rule.
+function AreaOutline({
+  view: { processes, rules },
+  pick,
+}: {
+  view: ReturnType<typeof areaOutline>
+  pick: Pick
+}) {
+  return (
+    <section className="areaOutline">
+      <h2>{msg('How it works')}</h2>
+      <Rows items={processes}>
+        {({ process, steps, rules, examples }) => (
+          <Group
+            key={process.id}
+            title={process.title}
+            count={words(steps.length, msg('step'), msg('steps'), msg('steps|many'))}
+            open={processes.length < 4}
+          >
+            {() => (
+              <>
+                <Entry n={process} pick={pick} hint={msg('Description')} />
+                <RuleEntries rules={rules} pick={pick} />
+                <Examples items={examples} pick={pick} />
+                <ol>
+                  <Rows items={steps}>
+                    {({ step, actors, rules, examples }) => (
+                      <li key={step.id}>
+                        <Entry n={step} pick={pick} hint={actors.map((a) => a.title).join(', ')} />
+                        {rules.length > 0 && (
+                          <Group title={msg('Rules')} count={rules.length}>
+                            {() => <RuleEntries rules={rules} pick={pick} />}
+                          </Group>
+                        )}
+                        <Examples items={examples} pick={pick} />
+                      </li>
+                    )}
+                  </Rows>
+                </ol>
+              </>
+            )}
+          </Group>
+        )}
+      </Rows>
+      {rules.length > 0 && (
+        <Group
+          title={msg('Rules outside of these processes')}
+          count={rules.length}
+          open={!processes.length}
+        >
+          {() => <RuleEntries rules={rules} pick={pick} />}
+        </Group>
+      )}
+    </section>
+  )
+}
 function Connections({
   graph,
   n,
@@ -263,6 +355,16 @@ function Connections({
   pick: Pick
   members?: Graph
 }) {
+  const view = useMemo(
+    () => (n.kind === 'domain' && members ? areaOutline(graph, members) : undefined),
+    [graph, n, members],
+  )
+  const outlined = !!view && view.processes.length + view.rules.length > 0
+  // What the outline shows is not repeated in the lists below.
+  const placed = useMemo(() => {
+    const rest = new Set(view?.rest)
+    return outlined ? new Set(members!.flatMap((m) => (rest.has(m) ? [] : [m.id]))) : undefined
+  }, [view, members])
   const groups = new Map<string, Item[]>()
   const seen = new Set<string>()
   const get = (id: string) => graph.find((n) => n.id === id)
@@ -273,26 +375,14 @@ function Connections({
     groups.get(title)!.push(node)
   }
   if (n.kind === 'domain' && members) {
-    for (const kind of [
-      'process',
-      'screen',
-      'rule',
-      'constraint',
-      'exchange',
-      'decision',
-      'object',
-      'term',
-      'example',
-      'goal',
-      'step',
-    ] as Kind[]) {
-      for (const member of members) if (member.kind === kind) add(categories[kind], member)
-    }
+    for (const member of byKind(outlined ? view.rest : members))
+      if (member !== n) add(categories[member.kind], member)
   }
   for (const l of n.links.toSorted(
     (a, b) => Number(b.type === 'contains') - Number(a.type === 'contains'),
   )) {
     const target = get(l.to)
+    if (l.type === 'contains' && placed?.has(l.to)) continue
     const label =
       l.type === 'ref' && target
         ? categories[target.kind]
@@ -302,24 +392,28 @@ function Connections({
     add(l.label ? label + ' · ' + l.label : label, target)
   }
   for (const t of graph) for (const edge of t.links) if (edge.to === n.id) add(inverse[edge.type], t)
-  if (!groups.size) return null
+  const outline = outlined && <AreaOutline view={view} pick={pick} />
+  if (!groups.size) return outline || null
   return (
-    <section className="linkedRecords">
-      <h2>{msg('Links')}</h2>
-      {[...groups.entries()].map(([label, nodes], i) => (
-        <details key={label} open={i < 2 || nodes.length <= 2}>
-          <summary>
-            {label}
-            <small>{nodes.length}</small>
-          </summary>
-          <div>
-            {nodes.map((node) => (
-              <Entry key={node.id} n={node} pick={pick} />
-            ))}
-          </div>
-        </details>
-      ))}
-    </section>
+    <>
+      {outline}
+      <section className="linkedRecords">
+        <h2>{msg('Links')}</h2>
+        {[...groups.entries()].map(([label, nodes], i) => (
+          <details key={label} open={i < 2 || nodes.length <= 2}>
+            <summary>
+              {label}
+              <small>{nodes.length}</small>
+            </summary>
+            <div>
+              {nodes.map((node) => (
+                <Entry key={node.id} n={node} pick={pick} />
+              ))}
+            </div>
+          </details>
+        ))}
+      </section>
+    </>
   )
 }
 
@@ -330,6 +424,7 @@ export function Library({
   name,
   actions,
   discussion,
+  states,
   onMap,
   onTour,
   add,
@@ -340,6 +435,7 @@ export function Library({
   name: string
   actions?: ReactNode
   discussion?: ReactNode
+  states: States
   onMap: () => void
   onTour: () => void
   add?: () => void
@@ -546,6 +642,7 @@ export function Library({
                 </div>
                 <h1>{current.title}</h1>
               </div>
+              <ProductNote state={states.get(current.id)} />
               <RichText text={current.text || msg('No description')} pick={choose} />
               <Details item={current} graph={graph} />
               {current.source && (
