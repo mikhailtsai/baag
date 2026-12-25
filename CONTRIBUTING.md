@@ -7,7 +7,7 @@ Start from `main`. For a bug, describe the version, installation mode, steps, ex
 1. Use a source checkout with Node.js 24.10 or later. Install dependencies with `npm ci`. Use `npm run build` followed by `npm start` for the local studio. Keep your test data separate from any live installation.
 2. Add a regression test. For a visible change check English and Russian at phone and desktop widths. For a setup change run through the instructions in a clean directory.
 3. Run the checks below. Explain behavior, scope, upgrade implications and any verification you could not run in your pull request. Do not include credentials, customer data, installation identifiers or browser profiles.
-4. Keep [approved specification snapshots](spec/approved/README.md) immutable. Record proposed behavior separately. Only the owner of a project approves its specification, in the studio or by merging the approval record in person. Merging anything else approves nothing.
+4. Keep [approved specification snapshots](spec/approved/README.md) immutable. Record proposed behavior separately. Only the owner of a project approves its specification, in the studio or in their own words, which the approval record quotes with their date. A merge approves nothing by itself.
 
 ## Checks
 

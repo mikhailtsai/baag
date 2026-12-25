@@ -1,10 +1,10 @@
 # Proposals
 
-A proposal is not approved. It becomes a release only when the owner approves it, in BAAG or in person as the [release record](../approved/README.md) says.
+A proposal is not approved. It becomes a release only when the owner approves it, in BAAG or in their own words that the [release record](../approved/README.md) quotes.
 
 ## R8 · The specification and an honest view of the work
 
-[`r8.json`](r8.json) contains the whole specification: 435 items and 2,178 links. The [release record](../approved/README.md#changes-in-r8) says whether it is approved and how.
+[`r8.json`](r8.json) contains the whole specification: 435 items and 2,178 links. It is approved. The [release record](../approved/README.md#changes-in-r8) says how.
 
 - **BAAG no longer runs agents** (D1, J13). Planning, building, checking and publishing belong to an executor. 186 items left.
 - **It shows how far the product meets the specification** (BK1, PC1) from what the executor and testers report. It checks nothing itself.
