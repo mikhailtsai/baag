@@ -418,7 +418,7 @@ export default function Work({
                 </button>
               </section>
             ))}
-          <Running key={state.running.revision} running={state.running} owner={owner} ask={ask} />
+          <Running running={state.running} owner={owner} ask={ask} />
         </>
       )}
       {!!state.earlier.length && (

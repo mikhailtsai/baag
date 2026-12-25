@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { msg, type Message } from './i18n.ts'
 import { when } from './api.ts'
 import type { runningVersion } from '../src/version.ts'
@@ -25,8 +25,13 @@ export function Running({
   ask: (request: OwnerRequest) => void
 }) {
   const { state, seen, current, revision } = running
-  const [address, type] = useState(running.url ?? '')
+  // What somebody types here stays, also if another owner changes the address meanwhile.
+  const [typed, type] = useState<string>()
+  const address = typed ?? running.url ?? ''
   const url = address.trim()
+  useEffect(() => {
+    if (typed?.trim() === running.url) type(undefined)
+  }, [running.url])
   const set = (value: string | null) =>
     ask({
       cmd: { op: 'versionSource', revision, url: value },
