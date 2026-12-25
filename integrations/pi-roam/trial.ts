@@ -60,10 +60,12 @@ if (!process.env.TRIAL_CLAUDE && process.env.CLAUDECODE)
     'This runs inside of Claude Code, which does not let an executor write. Use an ordinary terminal.',
   )
 // In a group of its own, so Ctrl+C here does not leave it half done.
+// Pi Roam keeps the folder that it was restarted from, and this checkout may be deleted soon.
 const pi = (...args: string[]) =>
   spawnSync(roam[0], [...roam.slice(1), ...args], {
     encoding: 'utf8',
     detached: true,
+    cwd: homedir(),
   } as object) as unknown as {
     status: number | null
     stdout: string
