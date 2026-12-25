@@ -671,12 +671,15 @@ test('every change of a table asks about its rule, and the model sees each possi
   assert.equal(slash.length, 1)
   assert.match(slash[0].b!, /^Payment: "card \/ cash" → Refund$/m)
   assert.match(tables([], two)[0].b!, /^Payment: card \/ cash → Refund$/m)
-  // A result with a line break stays one row.
+  // A result with a line break stays one row and does not read like another one.
   const broken = paid(['card', 'cash'])
-  broken[0].conditions!.rows[0].result = 'Refund\nPayment: any → Nothing'
-  assert.match(tables([], broken)[0].b!, /^Payment: card → Refund Payment: any → Nothing$/m)
-  broken[0].conditions!.rows[0].result = 'Refund\u2028\u0085 now'
-  assert.match(tables([], broken)[0].b!, /^Payment: card → Refund now$/m)
+  const { rows } = broken[0].conditions!
+  rows[0].result = 'Refund\nPayment: any → Nothing'
+  assert.match(tables([], broken)[0].b!, /^Payment: card → "Refund\\nPayment: any → Nothing"$/m)
+  rows[0].result = 'Refund\u2028\u0085now'
+  rows[1].result = 'Refund now'
+  const read = tables([], broken)[0].b!
+  assert.match(read, /^Payment: card → "Refund\\u2028\\u0085now"\nPayment: any → Refund now$/m)
   // Two values that differ only by a line break do not read the same.
   const lines = paid(['a b', 'a\nb', 'a\u2028b'], ['a\nb'])
   assert.match(tables([], lines)[0].b!, /^Possible values of Payment: a b \/ "a\\nb" \/ "a\\u2028b"$/m)
@@ -718,6 +721,69 @@ test('a change that the model cannot see raises no question', () => {
   assert.deepEqual(inspectionPlan(ranges, moved).checks, [])
   table.rows[0].lower = !table.rows[0].lower
   assert.equal(tables(ranges, moved).length, 1)
+})
+
+test('a step is asked about again if other rules belong to it than before', () => {
+  const item = { context: '', source: '', text: 'T' }
+  const rule: Item = { ...item, id: 'rule', kind: 'rule', title: 'Refund', links: [] }
+  const step = (type: 'applies' | 'ref' | '', label?: string): Item => ({
+    ...{ ...item, id: 'step', kind: 'step', title: 'Cancel' },
+    links: type ? [{ type, to: 'rule', ...(label && { label }) }] : [],
+  })
+  const kinds = (before: Item[], after: Item[]) =>
+    inspectionPlan(before, after)
+      .checks.map((c) => c.kind)
+      .filter((k) => k !== 'visual')
+  for (const label of ['Refusal', undefined]) {
+    const applies = [rule, step('applies', label)]
+    const ref = [rule, step('ref', label)]
+    assert.deepEqual(kinds(applies, ref), ['failure', 'repeat'])
+    assert.deepEqual(kinds(ref, applies), ['agreement', 'failure', 'repeat'])
+    assert.deepEqual(kinds(applies, structuredClone(applies)), [])
+  }
+  // The step itself is the same if the link starts at the other item or that is gone.
+  const example: Item = {
+    ...{ ...item, id: 'example', kind: 'example', title: 'E' },
+    links: [{ type: 'tests', to: 'step' }],
+  }
+  assert.deepEqual(kinds([step('')], [step(''), example]), ['agreement', 'failure', 'repeat'])
+  assert.deepEqual(kinds([step(''), example], [step('')]), ['failure', 'repeat'])
+  // Another kind of item with the same words is another item.
+  const asRule: Item = { ...step(''), kind: 'rule' }
+  assert.deepEqual(kinds([asRule], [step('')]), ['failure', 'repeat'])
+})
+
+test('an example that BAAG no longer calculates is compared in words', () => {
+  const calculated: Item = {
+    ...{ id: 'x', kind: 'example', title: 'By card', text: 'T', context: '', source: '' },
+    links: [{ type: 'tests', to: 'fee' }],
+    facts: { rule: 'fee', values: { pay: 'card' }, expected: 'Refund' },
+  }
+  const { facts: _, ...words } = calculated
+  const rule = paid(['card', 'cash'])
+  const kinds = (after: Item) =>
+    inspectionPlan([...rule, calculated], [...rule, after]).checks.map((c) => c.kind)
+  assert.deepEqual(kinds(words), ['agreement'])
+  assert.deepEqual(kinds(calculated), [])
+})
+
+test('a contradiction that an earlier BAAG found after a rollback is named after the next upgrade', () => {
+  const plan = inspectionPlan([], studio())
+  const round = (rubric: string, verdict: Verdict) => ({
+    ...{ rubric, model: 'm', provider: 'jev', author: 'A', time: 1 },
+    answers: plan.checks.map((_, index) => ({
+      index,
+      score: 1,
+      verdict: index ? 'consistent' : verdict,
+    })),
+  })
+  const ours = round(inspectionRubric, 'consistent')
+  const other = round('review-2', 'conflict')
+  const { conflicts, outdated, lost } = inspectionStatus(plan, { rounds: [ours, other] })
+  assert.deepEqual([conflicts, outdated, lost], [0, 1, 1])
+  // Asked again after the upgrade, the current answer counts.
+  const again = inspectionStatus(plan, { rounds: [other, ours] })
+  assert.deepEqual([again.outdated, again.lost], [0, 0])
 })
 
 test('a prototype is no question if a screen reads as it did', () => {

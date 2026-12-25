@@ -107,14 +107,35 @@ function earlierText(item: Item) {
     .filter(Boolean)
     .join('\n')
 }
-// What a model reads about an item besides its table, with the IDs of the links.
+// What a model reads about an item besides its table, with the IDs of the links. The
+// kind decides which questions there are.
 function wordsOf(item: Item) {
   return JSON.stringify([
+    item.kind,
     prose(item),
     item.module?.summary,
     item.links.flatMap((l) => (l.label ? [[l.label, l.to]] : [])),
     choicesOf(item),
   ])
+}
+// What goes along with a step when its refusal and its repeat are asked about.
+const besideStep = ({ kind }: Item) => ['rule', 'constraint', 'example', 'process'].includes(kind)
+function contexts(graph: Graph) {
+  const items = new Map(graph.map((i) => [i.id, i]))
+  const found = new Map<string, Set<string>>()
+  const add = (step: Item, other: Item) => {
+    if (step.kind !== 'step' || !besideStep(other)) return
+    if (!found.has(step.id)) found.set(step.id, new Set())
+    found.get(step.id)!.add(other.id)
+  }
+  for (const item of graph)
+    for (const { type, to } of item.links) {
+      const target = items.get(to)
+      if (!target || type === 'ref') continue
+      add(item, target)
+      add(target, item)
+    }
+  return found
 }
 // What a table says. The IDs of its rows and facts are for programs only. This does
 // not depend on the language, unlike the words that a table is sent in.
@@ -156,15 +177,14 @@ const phrases = {
   },
 }
 // A value that has a separator of the table inside is quoted, so that one value
-// never looks like two. So is one that reads as no condition at all or has a line
-// break, which is then written as a code.
+// never looks like two. So is one that reads as no condition at all. A line break is
+// written as a code, here and in names and results, so that every row keeps one line.
 const breaks = /[\n\v\f\r\u0085\u2028\u2029]/g
 const quoted = (value: string) =>
   JSON.stringify(value).replace(breaks, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
+const oneLine = (text: string) => (text.startsWith('"') || text.search(breaks) >= 0 ? quoted(text) : text)
 const options = (values: string[]) =>
-  values
-    .map((v) => (/[/;:"→]|^(any|любое)$/i.test(v) || v.search(breaks) >= 0 ? quoted(v) : v))
-    .join(' / ')
+  values.map((v) => (/[/;:"→]|^(any|любое)$/i.test(v) ? quoted(v) : oneLine(v))).join(' / ')
 function input(value: number, unit = '', { h, min } = phrases.en) {
   // Convert only explicitly declared table units. Never infer units in prose.
   const minutes = ['min', 'minutes', 'мин', 'минут'].includes(unit)
@@ -175,7 +195,7 @@ function input(value: number, unit = '', { h, min } = phrases.en) {
       : hours && Number.isSafeInteger(value * 60)
         ? value * 60 + ' ' + min
         : ''
-  return value + (unit && ' ' + unit) + (alt && value >= 0 ? ' (= ' + alt + ')' : '')
+  return value + (unit && ' ' + oneLine(unit)) + (alt && value >= 0 ? ' (= ' + alt + ')' : '')
 }
 function cellText(cell: string[] | Range | undefined, unit: string | undefined, language: Language) {
   const words = phrases[language]
@@ -190,29 +210,22 @@ function cellText(cell: string[] | Range | undefined, unit: string | undefined, 
 }
 // The whole table in words, in the language of the project. Every line is one row.
 export function tableText({ table, conditions }: Item, language: Language) {
-  const line = (text: string) =>
-    text
-      .split(breaks)
-      .map((part) => part.trim())
-      .filter(Boolean)
-      .join(' ')
   if (table)
     return table.rows
-      .map((row) => line(cellText(row, table.unit, language) + ' → ' + row.result))
+      .map((row) => cellText(row, table.unit, language) + ' → ' + oneLine(row.result))
       .join('\n')
   if (!conditions) return ''
-  const rows = conditions.rows.map((row) =>
-    line(
+  const rows = conditions.rows.map(
+    (row) =>
       conditions.facts
-        .map((f) => f.name + ': ' + cellText(cellOf(row, f.id), f.unit, language))
+        .map((f) => oneLine(f.name) + ': ' + cellText(cellOf(row, f.id), f.unit, language))
         .join('; ') +
-        ' → ' +
-        row.result,
-    ),
+      ' → ' +
+      oneLine(row.result),
   )
   // A row without a condition also decides for values that no row names.
   const known = conditions.facts.flatMap((f) =>
-    f.values ? [line(phrases[language].values + f.name + ': ' + options(f.values))] : [],
+    f.values ? [phrases[language].values + oneLine(f.name) + ': ' + options(f.values)] : [],
   )
   return [...known, ...(conditions.first ? [phrases[language].first] : []), ...rows].join('\n')
 }
@@ -286,6 +299,8 @@ export function inspectionPlan(
     if (!neighbors.has(a.id)) neighbors.set(a.id, new Set())
     neighbors.get(a.id)!.add(b)
   }
+  const calculated = (item: Item | undefined, rule: string) =>
+    item?.sample?.rule === rule || item?.facts?.rule === rule
   const wholeTable = once((item) => tableText(item, language))
   // BAAG calculates every example itself. Only the words of a rule can still say
   // something else than its table.
@@ -321,7 +336,8 @@ export function inspectionPlan(
             ),
           )
       } else if (
-        compare &&
+        // An example that BAAG no longer calculates is compared in words from now on.
+        (compare || (!earlier && !exactly && calculated(previous.get(item.id), target.id))) &&
         ['applies', 'tests', 'shows'].includes(l.type) &&
         // A screen that shows an object states no outcome that could differ.
         (earlier || l.type !== 'shows' || target.kind !== 'object')
@@ -331,28 +347,40 @@ export function inspectionPlan(
         )
       }
     }
+  function outcomes(item: Item) {
+    const related = [...(neighbors.get(item.id) ?? [])].filter(besideStep)
+    const step = describe(item)
+    const whole = joined(related.map(describe))
+    const long = !earlier && !exactly && step.size + whole.size > maxText
+    const short =
+      long && related.some((n) => n.table || n.conditions) && joined(related.map(describeShort))
+    // A refusal or a repeat is mostly described in words, so a question that is too
+    // long with the tables of the rules is asked without them and says so.
+    const noTables = short && step.size + short.size <= maxText
+    const context = noTables ? short : whole
+    for (const kind of ['failure', 'repeat'] as const)
+      gaps.push(probe({ kind, item: item.id, ...(noTables && { noTables }) }, step, context))
+  }
+  // The rules, constraints, examples and processes of a step can change without a word
+  // of the step: a link has another type, or it starts at the other item.
+  if (!earlier && !exactly) {
+    const then = contexts(before)
+    const now = contexts(after)
+    const none = new Set<string>()
+    for (const item of after) {
+      if (item.kind !== 'step') continue
+      const a = then.get(item.id) ?? none
+      const b = now.get(item.id) ?? none
+      if (wording.has(item.id) || a.size !== b.size || [...a].some((id) => !b.has(id))) outcomes(item)
+    }
+  }
   for (const { id, from, to } of changed) {
     const item = to ?? from!
     const adjacent = [...(neighbors.get(id) ?? [])]
     if (item.kind === 'screen') screens.add(id)
     for (const n of adjacent) if (n.kind === 'screen') screens.add(n.id)
     if (!wording.has(id)) continue
-    if (to?.kind === 'step') {
-      const related = adjacent.filter((n) =>
-        ['rule', 'constraint', 'example', 'process'].includes(n.kind),
-      )
-      const step = describe(to)
-      const whole = joined(related.map(describe))
-      const long = !earlier && !exactly && step.size + whole.size > maxText
-      const short =
-        long && related.some((n) => n.table || n.conditions) && joined(related.map(describeShort))
-      // A refusal or a repeat is mostly described in words, so a question that is too
-      // long with the tables of the rules is asked without them and says so.
-      const noTables = short && step.size + short.size <= maxText
-      const context = noTables ? short : whole
-      for (const kind of ['failure', 'repeat'] as const)
-        gaps.push(probe({ kind, item: id, ...(noTables && { noTables }) }, step, context))
-    }
+    if (to?.kind === 'step' && (earlier || exactly)) outcomes(to)
     const none = textOf('')
     if (earlier)
       visual.push(
@@ -366,7 +394,11 @@ export function inspectionPlan(
     // A link to another item of the same name reads the same before and after.
     else if (
       (item.kind === 'screen' || item.kind === 'step') &&
-      (exactly || !from || !to || describeBefore(from).read() !== describe(to).read())
+      (exactly ||
+        from?.kind !== to?.kind ||
+        !from ||
+        !to ||
+        describeBefore(from).read() !== describe(to).read())
     )
       visual.push(
         probe(
@@ -588,8 +620,14 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
   const warnings = results.filter((r) => r.verdict === 'missing').length
   const uncertain = results.filter((r) => r.verdict === 'uncertain').length
   const unrelated = results.filter((r) => r.verdict === 'unrelated').length
-  // Answers to earlier questions, if there are current ones that nobody has asked yet.
-  const outdated = !results.length || rounds.some((r) => r.rubric === rubric) ? 0 : rounds.length
+  // Rounds with other questions since the last one that counts. They are from before an
+  // upgrade or, if BAAG was an earlier version for a while, from that time.
+  const since = rounds.slice(rounds.findLastIndex((r) => r.rubric === rubric) + 1)
+  const outdated = results.length ? since.length : 0
+  const lost = outdated
+    ? new Set(since.flatMap((r) => r.answers.filter((a) => a.verdict === 'conflict').map((a) => a.index)))
+        .size
+    : 0
   const visual = results.filter((r) => r.kind === 'visual')
   const prototype = visual.some((r) => r.verdict === 'prototype')
     ? 'prototype'
@@ -608,6 +646,8 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
     uncertain,
     unrelated,
     outdated,
+    // Contradictions in them. BAAG cannot show them, because their questions are gone.
+    lost,
     prototype,
     remaining,
     oversized,
