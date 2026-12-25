@@ -6,7 +6,15 @@ import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { command, home } from '../integrations/pi-roam/bin.ts'
 import { Repository } from '../integrations/pi-roam/copies.ts'
-import { answerOf, Link, modelOf, outline, Refused, verdict } from '../integrations/pi-roam/link.ts'
+import {
+  answerOf,
+  Link,
+  modelOf,
+  outline,
+  Refused,
+  simple,
+  verdict,
+} from '../integrations/pi-roam/link.ts'
 import { uid } from '../src/graph.ts'
 import { backlog } from '../src/progress.ts'
 import { apply, head, publish, ref } from '../src/workflow.ts'
@@ -600,6 +608,39 @@ test('a merge says that a report is needed until one counts', { skip }, async (t
   assert.match(await run('merge', '1'), /nothing is left to report/)
 })
 
+test('a task number can have any characters and any length', { skip }, async (t) => {
+  const { news, poll, release, state, until } = await cycle(t)
+  const long = 'WEB ' + 'x'.repeat(100) + '/1.2'
+  const names = ['1.2', '1_2', 'A1', 'a1', 'a'.repeat(60), 'a'.repeat(59) + 'b', long].map(simple)
+  assert.equal(new Set(names).size, names.length)
+  assert.equal(simple('12'), '12')
+  await start(long)
+  await news()
+  await run('merge', long)
+  // The report after a break has the longest name.
+  await report(await run('merge', long))
+  release()
+  await report(await run('merge', long))
+  await until(async () => {
+    await poll()
+    return state() === 'confirmed'
+  })
+  // Baag names only the last 20 tasks of an item, so nobody knows whether this one still counts.
+  const tasks = Array.from({ length: 21 }, (_, i) => ({
+    number: 'later-' + i,
+    title: 'Later',
+    items: ['refund'],
+    state: 'planned',
+  }))
+  assert.match(await run('merge', long), /nothing is left to report/)
+  await run(
+    'call',
+    'report',
+    JSON.stringify({ intent: 'many', report: { op: 'tasks', release: 2, tasks } }),
+  )
+  assert.doesNotMatch(await run('merge', long), /nothing is left to report/)
+})
+
 test('a finished removal is not checked again', { skip }, async (t) => {
   const { answer, commit, f, id, looks, news, poll, release, until, work } = await cycle(t)
   // A rule that is in one release only.
@@ -843,6 +884,10 @@ test('the history keeps what did the work, without secrets', { skip }, async (t)
   assert.equal(modelOf(['sh', '-c', 'codex exec -m gpt-6 -']), 'gpt-6')
   assert.equal(modelOf(['codex', '--model=gpt-6', '-']), 'gpt-6')
   assert.equal(modelOf(['python', '-m', 'mine']), undefined)
+  assert.equal(modelOf(['docker', 'run', '-m', '512m', 'img', 'codex', 'exec', '-m', 'gpt-6']), 'gpt-6')
+  assert.equal(modelOf(['docker', 'run', '--name', 'codex', '-m', '2gb', 'img', './agent.sh']), undefined)
+  assert.equal(modelOf(['nix', 'run', 'nixpkgs#codex', '--', 'exec', '-m', 'gpt-6']), 'gpt-6')
+  assert.equal(modelOf(['claude', '--model', 'opus[1m]', '-p']), 'opus[1m]')
   const answer = { type: 'result', result: 'ok', modelUsage: { 'claude-one': {}, 'claude-two': {} } }
   assert.equal(answerOf(JSON.stringify(answer)).model, 'claude-one, claude-two')
 })

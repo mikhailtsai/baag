@@ -429,6 +429,12 @@ export function runId(role: Role, number: string) {
       createHash('sha256').update(number).digest('hex').slice(0, 10)
   return (role === 'tester' ? 'check-' : 'task-') + name
 }
+// The number in the name of a report. Baag takes only simple characters there and not many.
+export function simple(number: string) {
+  const name = runId('developer', number).slice('task-'.length)
+  if (name.length <= 40) return name
+  return name.slice(0, 29) + '-' + createHash('sha256').update(number).digest('hex').slice(0, 10)
+}
 // A person has to look before this can go on.
 export class Stuck extends Error {
   // Stays the same while other programs come and go at the same place.
@@ -1912,7 +1918,7 @@ export class Link {
         // Baag knows a word that it has seen and does nothing then.
         const intent = [
           'done',
-          number,
+          simple(number),
           release,
           version.slice(0, 12),
           ...(after ? [after.num] : []),
@@ -2209,11 +2215,14 @@ export const outline = ([program = '', ...rest]: string[]) =>
     ),
   ].join(' ')
 // Which model the command names, also inside of a line for a shell.
+// With -m, a number such as 512m or 2gb is the memory of a container.
 export function modelOf(command: string[]) {
   const line = command.join(' ')
   const short = /\bcodex\b/.test(line) ? '|-m' : ''
   return line.match(
-    new RegExp(`(?:^|\\s)(?:--model${short})[ =]["']?([\\w.:/-]{1,80})(?=["']?(?:\\s|$))`),
+    new RegExp(
+      `(?:^|\\s)(?:--model${short})[ =]["']?(?!\\d+[bkmg]{0,2}(?:["'\\s]|$))(\\w[\\w.:/[\\]-]{0,79})(?=["']?(?:\\s|$))`,
+    ),
   )?.[1]
 }
 // The beginning or the end of a file that can be too long for one text.
