@@ -6,7 +6,8 @@ A proposal is not approved. It becomes a release only when the owner builds a ca
 
 **Proposed.** [`r11.json`](r11.json) follows R10, keeps its 420 items and adds 4.
 
-- **Fewer and better questions** (SR1). BAAG calculates examples itself and asks one question for each table, with the whole table. It no longer compares screens with the data they show, and asks about prototypes only for screens and steps. So an example whose words disagree with its own calculated result raises no question any more, also in strict mode.
+- **Fewer and better questions** (SR1). BAAG calculates examples itself and asks one question for each table, with the whole table. It no longer compares screens with the data they show, and asks about prototypes only for screens and steps.
+- **Less strict than before** (SR1, SR3). A new text of an example, a goal, an actor, a process or a data item alone raises no question if nothing is linked to compare it with. Such a change no longer holds a candidate in strict mode, as it did before. An example with words that disagree with its own calculated result therefore passes. BAAG did not compare these words with the rule before either.
 - **Nothing to compare is an answer** (SR3). It closes a question and holds nothing. The owner can still open every such pair.
 - **Findings first, no percentages** (SR1). What the model could not decide or what is too long to send has its own line.
 - **New questions need new answers** (SR3). Open drafts and candidates are checked again. Releases keep the answers of their time.
