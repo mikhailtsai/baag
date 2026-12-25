@@ -34,6 +34,8 @@ import {
   laterWork,
   issuesOf,
   questionsOf,
+  answersOf,
+  carried,
   waiting,
 } from '../src/workflow.ts'
 import { api, when, words, type Me } from './api.ts'
@@ -543,7 +545,14 @@ export function Report({
   const report = useMemo(() => summary(base.graph, c.graph), [base.graph, c.graph])
   const records = c.refs.map((r) => ({ r, b: p.branches.find((x) => x.id === r.id)! }))
   const edits = records.flatMap(({ r, b }) => b.versions.slice(1, r.rev)).sort((a, b) => b.time - a.time)
-  const questions = useMemo(() => questionsOf(p, c.refs, c.graph), [p, c])
+  const present = useMemo(() => new Set(c.graph.map((n) => n.id)), [c.graph])
+  // A question about an item that was removed earlier only comes along unseen.
+  const questions = useMemo(() => {
+    const items = new Set(from.map((n) => n.id))
+    const old = new Set(carried(p, c.base).flatMap((q) => (items.has(q.item) ? [] : [q.id])))
+    return questionsOf(p, c.refs, c.graph).filter((q) => present.has(q.item) || !old.has(q.id))
+  }, [p, c])
+  const given = useMemo(() => answersOf(p, c.refs), [p, c])
   const waits = useMemo(() => waiting(c.graph), [c.graph])
   const warnings = c.advice?.filter((v) => v.label !== 'entailment') ?? []
   const { coverage, changes, immediate, affected } = report
@@ -816,12 +825,24 @@ export function Report({
           {questions.map((q) => (
             <div key={q.id}>
               <strong>{q.body}</strong>
-              <p>
-                {q.answer ??
-                  (waits(q)
-                    ? msg('About a planned item. It does not hold the release and stays open.')
-                    : msg('Awaiting reply'))}
-              </p>
+              <small>
+                {(c.graph.find((n) => n.id === q.item) ?? from.find((n) => n.id === q.item))?.title}
+              </small>
+              {(given.get(q.id) ?? []).map(({ q: a }) => (
+                <p key={a.answer}>
+                  {a.answer}
+                  {given.get(q.id)!.length > 1 && ' · ' + a.answeredBy}
+                </p>
+              ))}
+              {!q.answer && (
+                <p>
+                  {!waits(q)
+                    ? msg('Awaiting reply')
+                    : present.has(q.item)
+                      ? msg('About a planned item. It does not hold the release and stays open.')
+                      : msg('The item was removed. The question comes back if the item does.')}
+                </p>
+              )}
             </div>
           ))}
         </section>

@@ -135,6 +135,7 @@ const messages: [en: string, ru: string][] = [
   ['Read only', 'Только чтение'],
   ['The current version changed. Refresh the page.', 'Изменилась текущая версия. Обновите данные.'],
   ['This question already has an answer', 'На вопрос уже ответили'],
+  ['The item of this question was removed. The question comes back with it.', 'Элемент этого вопроса удалён. Вопрос вернётся вместе с ним.'],
   ['This branch is closed', 'Эта ветка закрыта'],
   ['The candidate is closed or out of date', 'Кандидат закрыт или устарел'],
   ['Choose one source', 'Укажите один источник'],

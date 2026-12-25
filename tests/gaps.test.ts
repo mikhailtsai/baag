@@ -206,7 +206,20 @@ test('a link to a missing item is found in every form that is shown as a link', 
     assert.equal(links(text), 1, link)
     assert.match(JSON.stringify(marked.lexer(text)), /"href":"#item=gone"/, link)
   }
-  for (const text of ['[a](#item=gone', '[a](#item=gone and more)', '[a](#item=gone "T)']) {
+  for (const text of [
+    '[see][x]\n\n[x]: #item=gone',
+    '[a](#item=gone "A \\"T\\"")',
+    '| [a](#item=gone) |\n|---|',
+  ])
+    assert.equal(links(text), 1, text)
+  for (const text of [
+    '[a](#item=gone',
+    '[a](#item=gone and more)',
+    '[a](#item=gone "T)',
+    '[a](<#item=gone)',
+    'Write `[a](#item=gone)` in the text',
+    '\n\n```\n[a](#item=gone)\n```',
+  ]) {
     assert.equal(links('See ' + text), 0, text)
     assert.doesNotMatch(JSON.stringify(marked.lexer('See ' + text)), /"href":"#item/, text)
   }

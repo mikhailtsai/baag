@@ -5,7 +5,7 @@ import { waiting, type Revision } from './workflow.ts'
 
 type State = Pick<Revision, 'graph' | 'questions'>
 // An open question blocks a release like a defect, and an edit can reopen one. A
-// question about a planned item only waits.
+// question about a planned or removed item only waits.
 const remarks = ({ graph, questions }: State, waits = waiting(graph)) => [
   ...questions
     .filter((q) => !q.answer && !waits(q))

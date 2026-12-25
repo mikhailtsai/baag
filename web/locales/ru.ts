@@ -1566,6 +1566,8 @@ export default {
   'Planned, not built now': 'Запланировано, сейчас не строится',
   'About a planned item. It does not hold the release and stays open.':
     'О запланированном. Выпуск не задерживает и остаётся открытым.',
+  'The item was removed. The question comes back if the item does.':
+    'Элемент удалён. Вопрос вернётся, если вернётся элемент.',
   'Planned. Described now, built later': 'Запланировано. Описываем сейчас, строим позже',
   'Please check': 'Проверьте',
   'Possible values, separated by commas': 'Возможные значения через запятую',

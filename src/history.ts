@@ -4,12 +4,17 @@ import { languageSchema } from './languages.ts'
 import { presentationSchema, checkSources } from './presentation.ts'
 
 // A question made from a change request joins the marked text and the comment.
-const asked = { item: id, body: z.string().trim().min(1).max(1600) }
 // One question can be in several drafts and in the release they were made from.
 // Then all its copies have the same number. Without it the same text is no proof.
 const shared = z.number().int().positive().optional()
-const question = z.object({ ...asked, answer: z.string().max(4000).optional(), shared }).strict()
-const open = z.object({ ...asked, shared }).strict()
+const question = z
+  .object({
+    item: id,
+    body: z.string().trim().min(1).max(1600),
+    answer: z.string().max(4000).optional(),
+    shared,
+  })
+  .strict()
 const snapshot = z
   .object({
     base: z.number().int().min(0),
@@ -37,8 +42,8 @@ export const historyContents = z
           time: z.number().int().nonnegative(),
           graph: graphSchema,
           presentation: presentationSchema.optional(),
-          // Open questions about planned items, only in the current release.
-          questions: z.array(open).min(1).optional(),
+          // About planned and removed items: left open, or answered with this release.
+          questions: z.array(question).min(1).optional(),
         })
         .strict(),
     ),
@@ -53,6 +58,8 @@ export const historySchema = z
   .object({ contents: historyContents, digest: z.string().length(64) })
   .strict()
 
+const built = (n?: { later?: true }) => !!n && !n.later
+
 export type HistoryBundle = z.infer<typeof historySchema>
 
 // Validate the full release sequence before creating the project. Drafts may
@@ -66,10 +73,16 @@ export function checkHistory(c: HistoryBundle['contents']) {
     ensure(candidate > previous, 'Invalid candidate sequence')
     previous = candidate
     if (r.presentation) checkSources(r.presentation, r.graph)
-    const planned = new Set(r.graph.flatMap((n) => (n.later ? [n.id] : [])))
+    const items = new Map(r.graph.map((n) => [n.id, n]))
     ensure(
-      !r.questions || (r.number === c.releases.length && r.questions.every((q) => planned.has(q.item))),
-      'A release keeps only questions about its planned items',
+      (r.questions ?? []).every((q) => (q.answer ? items.has(q.item) : !built(items.get(q.item)))),
+      'A release keeps only questions about planned or removed items',
+    )
+    const next = new Set(c.releases[i + 1]?.questions?.map((q) => q.shared))
+    ensure(
+      i + 1 === c.releases.length ||
+        (r.questions ?? []).every((q) => q.answer || (q.shared && next.has(q.shared))),
+      'A release loses an open question',
     )
   }
   const texts = new Map<number, string>()
