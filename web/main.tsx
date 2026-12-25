@@ -65,6 +65,7 @@ import { workspace as fetchWorkspace, api, when, words, type Workspace, type Me 
 import { Brand, Dialog, Tag, Empty, Row, Rows, roles, Message } from './ui.tsx'
 import { Inspection } from './inspection.tsx'
 import { semanticReview } from '../src/carry.ts'
+import { useRun, active as underWay, loaded } from './checks-run.ts'
 import { Changes, Report, ReleaseDialog } from './review.tsx'
 import { Missing, useMissing } from './missing.tsx'
 import { Details, Planned } from './table.tsx'
@@ -543,6 +544,37 @@ function App() {
     window.addEventListener('focus', reload)
     return () => window.removeEventListener('focus', reload)
   }, [p.id, modal])
+  // The page shows the state before a run of checks until it ends. An open form keeps
+  // the version that it was opened with, so its answers come once it is closed.
+  const checking = useRun()
+  const answered = checking && !underWay(checking) && !checking.loaded && checking.project === work?.p.id
+  const free = !busy && (!modal || modal === 'checks')
+  useEffect(() => {
+    if (!answered || !free) return
+    let left = false
+    fetchWorkspace('projects/' + checking.project).then(
+      (next) => {
+        if (left) return
+        const c = next.p.candidates.find((c) => c.id === checking.subject)
+        const b = next.p.branches.find((b) => b.id === checking.subject)
+        setWork(next)
+        loaded(
+          checking,
+          c
+            ? { revision: c.review, stale: !!c.stale }
+            : b && { revision: b.versions.length, stale: b.versions.length !== checking.revision },
+        )
+        if (!modal && checking.state === 'failed')
+          toast(msg('The checks have ended early. Open them to see why.'))
+      },
+      (e) => {
+        if (!left) setError((e as Error).message)
+      },
+    )
+    return () => {
+      left = true
+    }
+  }, [answered, free])
   // Refresh counters at the UTC boundary without replacing an open draft.
   useEffect(() => {
     const reset = Object.values(work?.quotas ?? {}).find((q) => q?.reset)?.reset
@@ -2020,6 +2052,7 @@ function App() {
           {work && hasSemantic && (
             <Inspection
               work={work}
+              user={me.user!.id}
               c={candidate}
               b={branch}
               reload={() => load(p.id)}

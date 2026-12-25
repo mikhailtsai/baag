@@ -52,6 +52,7 @@ function setup(t: TestContext, max = 2) {
     const packet = batch(plan, status.next, task.provider, status.followUp)
     return {
       intent: uid(),
+      user: owner.user,
       consent: true,
       routeKey: routing(store).tasks.decision!.key,
       disclosure: hash(JSON.stringify(packet)),
@@ -129,6 +130,7 @@ test('owner-only consent is pinned to the route, actual packet, revision and rou
       /owner/,
     )
   for (const [key, value] of Object.entries({
+    user: 'other',
     routeKey: 'other',
     consent: false,
     revision: 2,
@@ -243,7 +245,7 @@ async function answeredDraft(t: TestContext) {
     const c = p.candidates.at(-1)
     const open = c && !c.stale ? c : undefined
     await inspect(store, p.id, () => owner, {
-      ...{ intent: uid(), consent: true, routeKey: route()!.key },
+      ...{ intent: uid(), user: owner.user, consent: true, routeKey: route()!.key },
       disclosure: hash(JSON.stringify(batch(plan, status.next, 'jev', status.followUp))),
       ...{ type: open ? 'candidate' : 'branch', id: open?.id ?? b.id },
       ...{ revision: open?.review ?? ref(b).rev, round: (open ?? head(b)).rounds?.length ?? 0 },
@@ -1303,7 +1305,7 @@ test('an answer without the tables does not count for the question with them', a
   const ask = async () => {
     for (let { status, plan, c } = look(); status.next.length; { status, plan, c } = look())
       await inspect(store, p.id, () => owner, {
-        ...{ intent: uid(), consent: true, routeKey: task.key, type: 'candidate', id },
+        ...{ intent: uid(), user: owner.user, consent: true, routeKey: task.key, type: 'candidate', id },
         disclosure: hash(JSON.stringify(batch(plan, status.next, task.provider, status.followUp))),
         ...{ revision: c.review, round: c.rounds?.length ?? 0 },
       })

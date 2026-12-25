@@ -11,6 +11,8 @@ import { decide } from './decision.ts'
 export const requestSchema = z
   .object({
     intent: id,
+    // Who agreed to send. Another person may have signed in to the same browser since.
+    user: id,
     consent: z.literal(true),
     routeKey: id,
     disclosure: id,
@@ -25,6 +27,7 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
   const body = requestSchema.parse(raw)
   const a = access()
   personal(a)
+  ensure(a.user === body.user, 'Another person signed in. Reload the page.', 403)
   function pinned() {
     const p = store.read(pid)
     const task = routing(store).tasks.decision
