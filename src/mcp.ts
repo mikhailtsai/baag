@@ -528,7 +528,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
       const waits = waiting(graph)
       const questions = questionsOf(p, refs, graph).map((q) => ({
         ...q,
-        branch: revisions.find(({ v }) => v.questions.includes(q))!.id,
+        branch: revisions.find(({ v }) => v.questions.some((k) => k.id === q.id))!.id,
         ...(waits(q) && { planned: true }),
       }))
       const issues = (c && issuesOf(c, p)) ?? [

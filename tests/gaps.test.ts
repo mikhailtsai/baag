@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { marked } from 'marked'
 import { readArtifact, releaseDocument } from '../scripts/artifact.ts'
 import { answers, findFault, type Fault } from '../src/conditions.ts'
 import type { Conditions } from '../src/graph.ts'
@@ -186,6 +187,29 @@ test('new blocking checks never close a release approved under earlier ones', ()
   at(g, 'see').text = 'See [the letter](#item=gone). TBD'
   assert.equal(consistent(g).length, 0)
   assert.equal(validate(g).length, 2)
+})
+test('a link to a missing item is found in every form that is shown as a link', () => {
+  const g = clinic()
+  const links = (text: string) => {
+    at(g, 'see').text = text
+    return validate(g).length
+  }
+  for (const link of [
+    '(#item=gone)',
+    '( #item=gone "T")',
+    "(#item=gone 'T' )",
+    '(#item=gone (T))',
+    '(<#item=gone>)',
+    '(<#item=gone> "T")',
+  ]) {
+    const text = 'See [it]' + link
+    assert.equal(links(text), 1, link)
+    assert.match(JSON.stringify(marked.lexer(text)), /"href":"#item=gone"/, link)
+  }
+  for (const text of ['[a](#item=gone', '[a](#item=gone and more)', '[a](#item=gone "T)']) {
+    assert.equal(links('See ' + text), 0, text)
+    assert.doesNotMatch(JSON.stringify(marked.lexer('See ' + text)), /"href":"#item/, text)
+  }
 })
 test('a link to a missing item is found with a title and in a note', () => {
   const g = clinic()

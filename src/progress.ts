@@ -2,7 +2,18 @@ import { z } from 'zod'
 import { ensure, groupItems, id, title, uid, type Graph, type Item, type Kind } from './graph.ts'
 import { comment, observation, type Observation } from './observation.ts'
 import { observedItems, sameMeaning } from './product.ts'
-import { apply, find, head, logEvent, ref, releaseGraph, type Agent, type Project } from './workflow.ts'
+import {
+  apply,
+  carried,
+  find,
+  head,
+  logEvent,
+  ref,
+  releaseGraph,
+  type Agent,
+  type Project,
+  type Question,
+} from './workflow.ts'
 
 // What is still to be done in the current release. BAAG derives it from the
 // release and from what others report. It never plans, assigns or repeats work.
@@ -316,20 +327,33 @@ function reachable(p: Project) {
   return (id: string) => current.has(id) || left.has(id)
 }
 export function questionsFromWork(p: Project) {
-  return p.branches.flatMap((b) =>
-    b.state === 'open'
-      ? head(b)
-          .questions.filter((q) => q.from)
-          .map(({ id, item, body, author, answer }) => ({
-            id,
-            item,
-            branch: b.id,
-            body,
-            author,
-            ...(answer ? { answer } : {}),
-          }))
-      : [],
-  )
+  type Asked = {
+    id: string
+    item: string
+    body: string
+    author: string
+    answer?: string
+    branch?: string
+  }
+  // A question about a planned item is in several branches, or for a while only in
+  // the release that left it open.
+  const found = new Map<string, Asked>()
+  const add = ({ id, item, body, author, answer }: Question, branch?: string) => {
+    const known = found.get(id)
+    if (known && (known.answer || !answer)) return
+    found.set(id, {
+      id,
+      item,
+      ...(branch ? { branch } : {}),
+      body,
+      author,
+      ...(answer ? { answer } : {}),
+    })
+  }
+  for (const b of p.branches)
+    if (b.state === 'open') for (const q of head(b).questions) if (q.from) add(q, b.id)
+  for (const q of carried(p)) if (q.from && !found.has(q.id)) add(q)
+  return [...found.values()]
 }
 
 // The only changes that a connection for work can make.
@@ -356,9 +380,9 @@ export function accept(p: Project, x: WorkReport, a: Agent, now = Date.now()) {
       (q) =>
         q.item === x.item &&
         q.body === x.question &&
-        sameMeaning(at(find(p.branches, q.branch).base, x.item), item),
+        sameMeaning(at(q.branch ? find(p.branches, q.branch).base : x.release, x.item), item),
     )
-    if (same) return { id: same.id, branch: same.branch }
+    if (same) return { id: same.id, ...(same.branch ? { branch: same.branch } : {}) }
     const asker: Agent = { ...a, role: 'editor' }
     const branch = apply(
       p,

@@ -359,6 +359,30 @@ test('a question from work reaches the owner, and the answer comes back as an ev
   assert.deepEqual(say(roam, { ...ask, release: p.releases.length }), again)
 })
 
+test('a question about something planned stays open after the release and is not asked twice', () => {
+  const { p, say, send, release, change } = start()
+  change({ op: 'patch', item: 'refund', fields: { later: true } })
+  const ask = () => ({ op: 'ask', release: p.releases.length, item: 'refund', question: 'Who pays?' })
+  const q = say(roam, ask())
+  const b = p.branches.at(-1)!
+  send({ op: 'patch', branch: ref(b), item: 'goal', fields: { title: 'Other' }, note: 'x' })
+  release(b)
+  assert.equal(newsAfter(p, 0).events.filter((e) => e.kind === 'closed').length, 0)
+  const open = () => backlog(p, Date.now()).questions
+  assert.deepEqual(
+    open().map(({ id, branch }) => [id, branch]),
+    [[q.id, undefined]],
+  )
+  assert.deepEqual(say(roam, ask()), { id: q.id })
+  // Two branches carry it. It is still one question.
+  send({ op: 'branch', name: 'A', base: 3 })
+  send({ op: 'branch', name: 'B', base: 3 })
+  assert.equal(open().length, 1)
+  const last = p.branches.at(-1)!
+  send({ op: 'answer', branch: ref(last), question: q.id, answer: 'The studio.' })
+  assert.equal(open()[0].answer, 'The studio.')
+})
+
 test('what a compromised connection confirmed goes back to the backlog', async () => {
   const { p, observe, state, now } = start()
   observe(tester, 'matches')

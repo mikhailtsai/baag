@@ -2081,7 +2081,11 @@ function App() {
           () => change({ op: 'question', branch: ref(branch!), item: current.id, body: draftText }),
           <>
             {field(msg('What needs clarification?'))}
-            <small>{msg('Release is blocked until the owner answers.')}</small>
+            <small>
+              {current.later
+                ? msg('The item is planned, so the question waits and does not block a release.')
+                : msg('Release is blocked until the owner answers.')}
+            </small>
           </>,
           msg('Ask a question'),
         )}

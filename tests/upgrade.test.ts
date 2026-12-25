@@ -175,6 +175,25 @@ test('a practice copy of 0.2.0 closes, and its bookings stay stored', (t) => {
   assert.equal(db.all('SELECT * FROM reservations').length, 1)
 })
 
+test('agents and invitations of machines alone are named before an upgrade', (t) => {
+  const { file } = place(t, gunzipSync(readFileSync('tests/fixtures/studio-0.2.0.db.gz')))
+  const db = new DatabaseSync(file)
+  const project = db.prepare('SELECT id FROM projects').get()!.id
+  db.exec(`DROP TABLE IF EXISTS agent_profiles; DROP TABLE IF EXISTS runner_invitations;
+ CREATE TABLE agent_profiles(project TEXT,agent TEXT,revision INTEGER,body TEXT,revoked INTEGER);
+ CREATE TABLE runner_invitations(project TEXT,slug TEXT,digest TEXT,body TEXT,expires INTEGER,runner TEXT);`)
+  const agent = db.prepare('INSERT INTO agent_profiles VALUES(?,?,?,?,NULL)')
+  agent.run(project, 'a', 1, '{}')
+  agent.run(project, 'a', 2, '{}')
+  const invite = db.prepare('INSERT INTO runner_invitations VALUES(?,?,?,?,?,?)')
+  invite.run(project, 'open', '1', '{}', Date.now() + 60000, null)
+  invite.run(project, 'used', '2', '{}', Date.now() + 60000, 'machine')
+  invite.run(project, 'late', '3', '{}', Date.now() - 1, null)
+  db.close()
+  const { agents, invitations } = checkInstallation(file).stops!
+  assert.deepEqual([agents, invitations], [1, 1])
+})
+
 test('a new studio has no tables of the earlier execution', (t) => {
   const db = new Store(':memory:')
   t.after(() => db.db.close())

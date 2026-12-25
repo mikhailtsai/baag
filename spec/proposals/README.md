@@ -4,7 +4,7 @@ A proposal is not approved. It becomes a release only when the owner builds a ca
 
 ## R10 · The specification and the progress of the work
 
-**Proposed.** [`r10.json`](r10.json) follows R9. 186 items leave, 42 come, and 411 remain.
+**Proposed.** [`r10.json`](r10.json) follows R9. 186 items leave, 42 come, and 412 remain.
 
 - **BAAG no longer runs agents** (D1, J13). Machines, agent profiles, work permissions, plans, builds and their checks leave. An executor of the owner's choice does the work. Stored results stay readable (HR1).
 - **The backlog is derived** (BK1, BK2). BAAG compares the release with reported tasks and statements about the product. Reported done, confirmed and running are always shown apart (D4). A confirmation is about one version of the product and never comes from who worked on the item.
@@ -16,7 +16,7 @@ A proposal is not approved. It becomes a release only when the owner builds a ca
 
 ## R9 · Work goes on while the owner reads
 
-**Proposed.** [`r9.json`](r9.json) follows R8, keeps its 536 items and adds 19.
+**Proposed.** [`r9.json`](r9.json) follows R8, keeps its 536 items and adds 20.
 
 - **An edit leaves the candidate ready** (GO1). The owner approves exactly what was built. The report names what changed in the draft since, and the draft goes on after the release with its later edits. If another branch of the release changed the same, the draft keeps its edit and the owner is asked.
 - **Two approved items change.** In R7 any edit of an included branch made the candidate out of date (AC13), and so did every question to the owner (TR1). Now a question does so only if the candidate contains the same item. A newer candidate or archiving the branch still replaces it.

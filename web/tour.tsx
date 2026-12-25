@@ -48,8 +48,14 @@ function Feedback({ props, scene, selection }: { props: Props; scene: Scene; sel
     setForm(mode)
     write('')
   }
-  const effect =
-    at.type === 'branch'
+  const waits = scene.item.later && at.type !== 'candidate'
+  const effect = waits
+    ? msg(
+        at.type === 'branch'
+          ? 'Adds a question to the draft. The item is planned, so it waits and does not block a release.'
+          : 'Creates a branch from this release with the question. The item is planned, so it waits and does not block a release.',
+      )
+    : at.type === 'branch'
       ? msg(
           'Adds a blocking question to the draft. Candidates with this item will be out of date. Those that lack a later edit of it from this draft stay ready.',
         )
@@ -63,7 +69,7 @@ function Feedback({ props, scene, selection }: { props: Props; scene: Scene; sel
       ? msg('Create branch and request change')
       : at.type === 'candidate'
         ? msg('Return candidate')
-        : msg('Add blocking question')
+        : msg(waits ? 'Add question' : 'Add blocking question')
   return (
     <div className="tourDiscuss">
       {(!!entries.length || (role === 'owner' && current)) && <h3>{msg('Team discussion')}</h3>}

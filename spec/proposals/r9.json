@@ -473,6 +473,10 @@
     },
     {
      "type": "contains",
+     "to": "PL1-Q3"
+    },
+    {
+     "type": "contains",
      "to": "DT-3"
     }
    ],
@@ -4144,6 +4148,10 @@
     },
     {
      "type": "observes",
+     "to": "PL1-Q3"
+    },
+    {
+     "type": "observes",
      "to": "RA1-1"
     },
     {
@@ -5039,7 +5047,7 @@
    "id": "O12",
    "kind": "object",
    "title": "Decision and release",
-   "text": "**Fields.** Number within the project, previous release if any, candidate, snapshot, report, presentation, initial mandate, owner, time and intent.\n\n**States.** Created once. Current → historical. Restoring content creates a new number.\n\n**Stored with** history.",
+   "text": "**Fields.** Number within the project, previous release if any, candidate, snapshot, report, presentation, open questions about planned items, initial mandate, owner, time and intent.\n\n**States.** Created once. Current → historical. Restoring content creates a new number.\n\n**Stored with** history.",
    "links": [],
    "context": "Owner decision",
    "source": ""
@@ -11264,7 +11272,7 @@
    "id": "I2",
    "kind": "rule",
    "title": "Transfer and restore a project",
-   "text": "| Operation | Contents and guarantees |\n| --- | --- |\n| Export for reading | One version with its vocabulary, processes, examples, decisions and sources |\n| Transfer a project | The format version, contents, integrity digest, IDs, revisions, links, branches, questions, decisions and releases with their origin |\n| Bring in an outside document | A draft branch that names the source. Unknown values and contradictions become questions |\n| Restore an installation after a failure | A consistent protected copy of system data, history and files. Recovery keys are kept separately |\n\nA transfer never contains secrets, member permissions, sessions, machine registrations or active rights. Names of earlier authors become stable references. Only the owner can export the full project. The report lists what was left out.\n\nBefore an import the platform checks the version, integrity, ID conflicts, required materials and links. An error leaves everything as it was. A transferred history always opens as a new project. If the same person repeats the same transfer, the earlier copy opens.\n\nImported history shows its origin and carries no local rights. The owner checks the imported snapshot and approves it in person as the first local base. Until then no work can start. This is the only case in which an empty difference can be released. Roles, machines and the version address are set up again. Restoring the same installation creates no releases.",
+   "text": "| Operation | Contents and guarantees |\n| --- | --- |\n| Export for reading | One version with its vocabulary, processes, examples, decisions and sources |\n| Transfer a project | The format version, contents, integrity digest, IDs, revisions, links, branches, questions, decisions and releases with their origin |\n| Bring in an outside document | A draft branch that names the source. Unknown values and contradictions become questions |\n| Restore an installation after a failure | A consistent protected copy of system data, history and files. Recovery keys are kept separately |\n\nA transfer never contains secrets, member permissions, sessions, machine registrations or active rights. Names of earlier authors become stable references. Only the owner can export the full project. The report lists what was left out. A question that several versions share stays one question, and equal text alone never joins two.\n\nBefore an import the platform checks the version, integrity, ID conflicts, required materials and links. An error leaves everything as it was. A transferred history always opens as a new project. If the same person repeats the same transfer, the earlier copy opens.\n\nImported history shows its origin and carries no local rights. The owner checks the imported snapshot and approves it in person as the first local base. Until then no work can start. This is the only case in which an empty difference can be released. Roles, machines and the version address are set up again. Restoring the same installation creates no releases.",
    "links": [],
    "context": "Installation and transfer",
    "source": ""
@@ -12901,7 +12909,7 @@
    "id": "M2",
    "kind": "rule",
    "title": "Compare two statements",
-   "text": "1. In an open branch the author chooses a description A and a statement B. The interface shows both texts in full, the direction, the model and where it runs. The classifier sees only the two texts.\n2. The service checks access, the exact revision and the limits. Project details, other items, files, tokens and chat history are not sent. An outside call needs the owner’s consent. The text itself may be confidential, so read it before sending.\n3. The question goes from A to B. The answers are: B follows from A, A and B cannot both hold, or not enough information. Following in one direction does not make them equal.\n4. A conclusion is shown only when it is [confident enough](#item=SR6). Otherwise the interface suggests a manual check.\n5. A failure, a wrong format, a text that is too long or a missing model means no conclusion. The attempt is recorded. The input is never cut, a positive answer is never assumed and another provider is never used without consent.\n6. The author can turn a doubt into a question for the owner. An open question blocks the release. The model never edits the graph or closes a finding.\n7. A candidate keeps up to 20 latest comparisons of its revisions whose texts match its content.",
+   "text": "1. In an open branch the author chooses a description A and a statement B. The interface shows both texts in full, the direction, the model and where it runs. The classifier sees only the two texts.\n2. The service checks access, the exact revision and the limits. Project details, other items, files, tokens and chat history are not sent. An outside call needs the owner’s consent. The text itself may be confidential, so read it before sending.\n3. The question goes from A to B. The answers are: B follows from A, A and B cannot both hold, or not enough information. Following in one direction does not make them equal.\n4. A conclusion is shown only when it is [confident enough](#item=SR6). Otherwise the interface suggests a manual check.\n5. A failure, a wrong format, a text that is too long or a missing model means no conclusion. The attempt is recorded. The input is never cut, a positive answer is never assumed and another provider is never used without consent.\n6. The author can turn a doubt into a question for the owner. An open question blocks the release, unless it is about a [planned](#item=PL1) item. The model never edits the graph or closes a finding.\n7. A candidate keeps up to 20 latest comparisons of its revisions whose texts match its content.",
    "links": [
     {
      "type": "ref",
@@ -13217,7 +13225,7 @@
    "id": "TR1",
    "kind": "rule",
    "title": "Try examples and give feedback",
-   "text": "The owner chooses an action and sees its result with the reason in the chosen version. For numbers the result comes from the single matching row, for permissions from the named cell. Ambiguity and a mismatch with the expected result are shown. An authored example has two to eight actions with outcomes, each tied to a rule, step or constraint it tests. Trying an example never starts work, spends money or approves anything.\n\nA question to the team is stored with its version, item and choice. An answer from an editor or a connected agent does not block a release and does not replace the owner’s decision. Sending a request for changes first shows its consequences. An active candidate is returned with a finding. For the current release a new branch opens. In a branch a blocking question to the owner appears, and candidates that [contain the same item](#item=GO1) become stale. Only the owner can resolve that question, in the browser. Nothing can be sent from an outdated version or in reading mode.",
+   "text": "The owner chooses an action and sees its result with the reason in the chosen version. For numbers the result comes from the single matching row, for permissions from the named cell. Ambiguity and a mismatch with the expected result are shown. An authored example has two to eight actions with outcomes, each tied to a rule, step or constraint it tests. Trying an example never starts work, spends money or approves anything.\n\nA question to the team is stored with its version, item and choice. An answer from an editor or a connected agent does not block a release and does not replace the owner’s decision. Sending a request for changes first shows its consequences. An active candidate is returned with a finding. For the current release a new branch opens. In a branch a blocking question to the owner appears, and candidates that [contain the same item](#item=GO1) become stale. If the item is [planned](#item=PL1), the question waits and does neither. Only the owner can resolve that question, in the browser. Nothing can be sent from an outdated version or in reading mode.",
    "links": [
     {
      "type": "ref",
@@ -17630,7 +17638,7 @@
    "id": "PL1",
    "kind": "rule",
    "title": "Describe now, build later",
-   "text": "An author can mark an item as Planned. Readers see the mark wherever the item appears. The work plan leaves planned items out and lists them separately, so nobody builds them by accident and nobody mistakes them for working features. Their descriptions are checked like any other.\n\nA planned rule decides nothing in a running application, not even when its table is complete. Marking an item that is already built takes it out of the product: the next plan names it for removal.\n\nAn item that is not planned must not depend on a planned one: a step cannot lead only to a planned step. Removing the mark is an ordinary change and needs a release.\n\nAn open question to the owner about a planned item does not hold a release. It stays visible at the item and goes along into every branch made from that release. One answer is enough for all of them while the item stays the same. The question blocks again as soon as the item is no longer planned.",
+   "text": "An author can mark an item as Planned. Readers see the mark wherever the item appears. The work plan leaves planned items out and lists them separately, so nobody builds them by accident and nobody mistakes them for working features. Their descriptions are checked like any other.\n\nA planned rule decides nothing in a running application, not even when its table is complete. Marking an item that is already built takes it out of the product: the next plan names it for removal.\n\nAn item that is not planned must not depend on a planned one: a step cannot lead only to a planned step. Removing the mark is an ordinary change and needs a release.\n\nAn open question to the owner about a planned item does not hold a release. It stays visible at the item and goes along into every branch made from that release. One answer is enough for all of them while the item stays the same. An answer about an earlier wording of the item closes nothing. The release keeps its open questions as they were on approval, so later edits of a draft never change them. The question blocks again as soon as the item is no longer planned.",
    "links": [
     {
      "type": "uses",
@@ -20280,6 +20288,20 @@
    "kind": "example",
    "title": "The planned part is built now",
    "text": "**When** an author removes the Planned mark from online payment and the question about the provider is open, **then** the next release waits for the owner’s answer.",
+   "links": [
+    {
+     "type": "tests",
+     "to": "PL1"
+    }
+   ],
+   "context": "Meaning and versions",
+   "source": ""
+  },
+  {
+   "id": "PL1-Q3",
+   "kind": "example",
+   "title": "An answer about an old wording",
+   "text": "**When** the owner answers the question about online payment in one draft, another draft rewrites that planned item, and both are released together, **then** the question stays open in the release and in the next branch.",
    "links": [
     {
      "type": "tests",

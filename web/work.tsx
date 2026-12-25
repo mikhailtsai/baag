@@ -320,8 +320,8 @@ export default function Work({
                     <small>
                       {name(q.item)} · {q.author}
                     </small>
-                    {owner && (
-                      <button className="btn" onClick={() => answer(q.branch, q.id)}>
+                    {owner && q.branch && (
+                      <button className="btn" onClick={() => answer(q.branch!, q.id)}>
                         {msg('Reply')}
                       </button>
                     )}

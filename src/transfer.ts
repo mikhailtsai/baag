@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { ensure, title, uid } from './graph.ts'
 import { maxTransferBytes } from './limits.ts'
-import { carried, releaseGraph, type Project } from './workflow.ts'
+import { carried, releaseGraph, type Project, type Question } from './workflow.ts'
 import { hash, serialize, type Store } from './store.ts'
 import { stableJson } from './stable.ts'
 import { checkHistory, historySchema, historyContents, type HistoryBundle } from './history.ts'
@@ -18,7 +18,17 @@ export function verifyHistory(history: HistoryBundle) {
 
 export const importRequest = z.object({ name: title, history: historySchema }).strict()
 export function historyBundle(p: Project) {
-  const open = carried(p).map(({ item, body }) => ({ item, body }))
+  // Only a question that is in several places needs a number, so a file without
+  // such questions is the same as before.
+  const open = carried(p)
+  const drafts = p.branches.filter((b) => b.state !== 'released')
+  const places = new Map<string, number>()
+  for (const list of [open, ...drafts.map((b) => b.versions.flatMap((v) => v.questions))])
+    for (const id of new Set(list.map((q) => q.id))) places.set(id, (places.get(id) ?? 0) + 1)
+  const numbers = new Map(
+    [...places].flatMap(([id, n]) => (n > 1 ? [id] : [])).map((id, i) => [id, i + 1]),
+  )
+  const number = (q: Question) => (numbers.has(q.id) ? { shared: numbers.get(q.id)! } : {})
   return packHistory({
     format: 'baag-history-1',
     language: p.language ?? 'ru',
@@ -31,26 +41,27 @@ export function historyBundle(p: Project) {
         time: r.time,
         graph: releaseGraph(p, r.num),
         ...(candidate.presentation ? { presentation: candidate.presentation } : {}),
-        ...(open.length && r.num === p.releases.length ? { questions: open } : {}),
+        ...(open.length && r.num === p.releases.length
+          ? { questions: open.map((q) => ({ item: q.item, body: q.body, ...number(q) })) }
+          : {}),
       }
     }),
-    drafts: p.branches.flatMap((b) =>
-      b.state === 'released'
-        ? []
-        : [
-            {
-              name: b.name,
-              state: b.state,
-              versions: b.versions.map(({ base, time, note, graph, questions }) => ({
-                base,
-                time,
-                note,
-                graph,
-                questions: questions.map(({ item, body, answer }) => ({ item, body, answer })),
-              })),
-            },
-          ],
-    ),
+    drafts: drafts.map((b) => ({
+      name: b.name,
+      state: b.state as 'open' | 'archived',
+      versions: b.versions.map(({ base, time, note, graph, questions }) => ({
+        base,
+        time,
+        note,
+        graph,
+        questions: questions.map((q) => ({
+          item: q.item,
+          body: q.body,
+          answer: q.answer,
+          ...number(q),
+        })),
+      })),
+    })),
   })
 }
 // A checksum detects corruption, not authorship. Preserve historical releases
@@ -73,19 +84,12 @@ export function importHistory(store: Store, user: string, input: unknown) {
       ensure(access.role === 'owner', 'Owner only', 403)
       return { id: existing.project, repeated: true }
     }
-    // A question about a planned item is in several places, so there it keeps one ID.
-    const ids = new Map<string, string>()
-    const identify = <T extends { item: string; body: string }>(questions: T[]) => {
-      const times = new Map<string, number>()
-      return questions.map((q) => {
-        const text = JSON.stringify([q.item, q.body])
-        const nth = times.get(text) ?? 0
-        times.set(text, nth + 1)
-        const key = nth + text
-        if (!ids.has(key)) ids.set(key, uid())
-        return { ...q, id: ids.get(key)!, author: actor }
+    const ids = new Map<number, string>()
+    const identify = <T extends { shared?: number }>(questions: T[]) =>
+      questions.map(({ shared, ...q }) => {
+        if (shared && !ids.has(shared)) ids.set(shared, uid())
+        return { ...q, id: shared ? ids.get(shared)! : uid(), author: actor }
       })
-    }
     const p: Project = {
       id: uid(),
       name,
@@ -99,6 +103,7 @@ export function importHistory(store: Store, user: string, input: unknown) {
     for (const [i, r] of c.releases.entries()) {
       const bid = uid(),
         cid = uid()
+      const questions = identify(r.questions ?? [])
       p.branches.push({
         id: bid,
         name: r.name,
@@ -111,7 +116,7 @@ export function importHistory(store: Store, user: string, input: unknown) {
             time: r.time,
             author: actor,
             note: actor,
-            questions: identify(r.questions ?? []),
+            questions,
           },
         ],
       })
@@ -138,6 +143,7 @@ export function importHistory(store: Store, user: string, input: unknown) {
         time: r.time,
         owner: actor,
         intent: uid(),
+        ...(questions.length ? { questions } : {}),
       })
     }
     for (const b of c.drafts) {
