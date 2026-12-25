@@ -7,33 +7,52 @@ const start = primes.slice(0, 8).map((p) => fraction(Math.sqrt(p)))
 const steps = Int32Array.from(primes.map((p) => fraction(Math.cbrt(p))))
 const encoder = new TextEncoder()
 
+const w = new Int32Array(64)
+const shared = new Uint8Array(2 ** 17)
+
 export function sha256(text: string) {
-  const bytes = encoder.encode(text)
-  const blocks = new Uint8Array(((bytes.length + 72) >> 6) << 6)
-  blocks.set(bytes)
-  blocks[bytes.length] = 0x80
+  // One character takes at most three bytes, and the end of the text at most 72 more.
+  const most = text.length * 3 + 72
+  const blocks = most <= shared.length ? shared : new Uint8Array(most)
+  const { written } = encoder.encodeInto(text, blocks)
+  const length = ((written + 72) >> 6) << 6
+  blocks.fill(0, written, length)
+  blocks[written] = 0x80
   const view = new DataView(blocks.buffer)
-  view.setUint32(blocks.length - 8, Math.floor(bytes.length / 2 ** 29))
-  view.setUint32(blocks.length - 4, bytes.length << 3)
-  const state = Int32Array.from(start)
-  const w = new Int32Array(64)
-  const turn = (x: number, n: number) => (x >>> n) | (x << (32 - n))
-  for (let at = 0; at < blocks.length; at += 64) {
+  view.setUint32(length - 8, Math.floor(written / 2 ** 29))
+  view.setUint32(length - 4, written << 3)
+  let [s0, s1, s2, s3, s4, s5, s6, s7] = start
+  for (let at = 0; at < length; at += 64) {
     for (let i = 0; i < 16; i++) w[i] = view.getInt32(at + i * 4)
     for (let i = 16; i < 64; i++) {
       const a = w[i - 15],
         b = w[i - 2]
       w[i] =
         w[i - 16] +
-        (turn(a, 7) ^ turn(a, 18) ^ (a >>> 3)) +
+        (((a >>> 7) | (a << 25)) ^ ((a >>> 18) | (a << 14)) ^ (a >>> 3)) +
         w[i - 7] +
-        (turn(b, 17) ^ turn(b, 19) ^ (b >>> 10))
+        (((b >>> 17) | (b << 15)) ^ ((b >>> 19) | (b << 13)) ^ (b >>> 10))
     }
-    let [a, b, c, d, e, f, g, h] = state
+    let a = s0,
+      b = s1,
+      c = s2,
+      d = s3,
+      e = s4,
+      f = s5,
+      g = s6,
+      h = s7
     for (let i = 0; i < 64; i++) {
       const one =
-        (h + (turn(e, 6) ^ turn(e, 11) ^ turn(e, 25)) + ((e & f) ^ (~e & g)) + steps[i] + w[i]) | 0
-      const two = ((turn(a, 2) ^ turn(a, 13) ^ turn(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0
+        (h +
+          (((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7))) +
+          ((e & f) ^ (~e & g)) +
+          steps[i] +
+          w[i]) |
+        0
+      const two =
+        ((((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10))) +
+          ((a & b) ^ (a & c) ^ (b & c))) |
+        0
       h = g
       g = f
       f = e
@@ -43,7 +62,15 @@ export function sha256(text: string) {
       b = a
       a = (one + two) | 0
     }
-    for (const [i, v] of [a, b, c, d, e, f, g, h].entries()) state[i] += v
+    s0 = (s0 + a) | 0
+    s1 = (s1 + b) | 0
+    s2 = (s2 + c) | 0
+    s3 = (s3 + d) | 0
+    s4 = (s4 + e) | 0
+    s5 = (s5 + f) | 0
+    s6 = (s6 + g) | 0
+    s7 = (s7 + h) | 0
   }
-  return Array.from(state, (v) => (v >>> 0).toString(16).padStart(8, '0')).join('')
+  return hex(s0) + hex(s1) + hex(s2) + hex(s3) + hex(s4) + hex(s5) + hex(s6) + hex(s7)
 }
+const hex = (v: number) => ((v >>> 0) + 2 ** 32).toString(16).slice(1)

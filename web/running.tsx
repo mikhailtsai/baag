@@ -25,12 +25,14 @@ export function Running({
   ask: (request: OwnerRequest) => void
 }) {
   const { state, seen, current, revision } = running
-  // What somebody types here stays, also if another owner changes the address meanwhile.
-  const [typed, type] = useState<string>()
-  const address = typed ?? running.url ?? ''
+  // What somebody types here stays, also if the address changes meanwhile.
+  // Then they see the new one and decide before anything is saved over it.
+  const [typed, type] = useState<{ text: string; revision: number }>()
+  const address = typed?.text ?? running.url ?? ''
   const url = address.trim()
+  const changed = !!typed && typed.revision !== revision
   useEffect(() => {
-    if (typed?.trim() === running.url) type(undefined)
+    if (typed?.text.trim() === running.url) type(undefined)
   }, [running.url])
   const set = (value: string | null) =>
     ask({
@@ -79,19 +81,37 @@ export function Running({
                 maxLength={500}
                 placeholder="https://shop.example.com/version.json"
                 value={address}
-                onChange={(e) => type(e.target.value)}
+                onChange={(e) => type({ text: e.target.value, revision: typed?.revision ?? revision })}
               />
             </label>
+            {changed && (
+              <div className="notice warning stack" role="alert">
+                <p>
+                  {running.url
+                    ? msg('The saved address has changed meanwhile:')
+                    : msg('The saved address has been removed meanwhile.')}{' '}
+                  {running.url && <code>{running.url}</code>}
+                </p>
+                <div className="flow wrap">
+                  <button className="subtle" onClick={() => type(undefined)}>
+                    {msg('Discard what I typed')}
+                  </button>
+                  <button className="subtle" onClick={() => type({ ...typed, revision })}>
+                    {msg('Keep what I typed')}
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="flow wrap">
               <button
                 className="btn primary"
-                disabled={!/^https?:\/\/[^\s]+$/.test(url) || url === running.url}
+                disabled={changed || !/^https?:\/\/[^\s]+$/.test(url) || url === running.url}
                 onClick={() => set(url)}
               >
                 {msg('Save the address')}
               </button>
               {running.url && (
-                <button className="subtle" onClick={() => set(null)}>
+                <button className="subtle" disabled={changed} onClick={() => set(null)}>
                   {msg('Remove the address')}
                 </button>
               )}

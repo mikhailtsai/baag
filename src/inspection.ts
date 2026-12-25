@@ -60,6 +60,10 @@ export type Round = {
   model: string
   answers: Answer[]
   from?: Origin
+  // The language of the project when this was asked. Tables are written in it.
+  language?: Language
+  // The marks of all questions of the call, if the model read them as one text.
+  saw?: string[]
 }
 // How sure a model must be. An answer below that goes to a person.
 export const sure = { score: 0.8, lead: 0.25 }
@@ -594,8 +598,11 @@ function evidence({ kind, a, b, subject }: Asked): Evidence {
   const [first, second] = prompts[kind].fields
   return { [first]: a, [second]: b ?? '' }
 }
+// JEV gets each question with its own evidence. Another provider gets one text with the
+// evidence of all questions of a call.
+export const separate = (provider: string) => provider === 'jev'
 export function batch(plan: Plan, indices: number[], provider: string = 'jev', followUp = false) {
-  const scoped = provider === 'jev'
+  const scoped = separate(provider)
   const state: Record<string, Evidence | string> = scoped ? { task, scope } : {}
   const questions: Record<string, Question> = {}
   for (const index of indices) {
@@ -616,10 +623,15 @@ export function batch(plan: Plan, indices: number[], provider: string = 'jev', f
   return { state, questions }
 }
 
+// Many questions share these, so their mark is worked out once.
 const termMarks = new Map<string, string>()
-function markOfTerms(terms: string) {
-  let mark = termMarks.get(terms)
-  if (!mark) termMarks.set(terms, (mark = sha256(terms)))
+function markOfTerms(rubric: string, provider: string, kind: CheckKind) {
+  const key = [rubric, provider, kind].join()
+  let mark = termMarks.get(key)
+  if (!mark) {
+    const terms = [rubric, provider, task, scope, sure, kind, prompts[kind]]
+    termMarks.set(key, (mark = sha256(JSON.stringify(terms))))
+  }
   return mark
 }
 // Two questions with one mark are the same question: its words in both wordings, the
@@ -629,8 +641,7 @@ export function questionMark(plan: Plan, index: number, provider: string) {
   if (!check?.marks || check.size > maxText || !Object.hasOwn(prompts, check.kind)) return undefined
   const { kind, subject, marks } = check
   const change = kind === 'visual' ? evidence(check).change : ''
-  const terms = [plan.rubric, provider, task, scope, sure, kind, prompts[kind]]
-  return sha256([markOfTerms(JSON.stringify(terms)), subject, change, ...marks].join())
+  return sha256([markOfTerms(plan.rubric, provider, kind), subject, change, ...marks].join())
 }
 
 type Model = { provider: string; model: string }
@@ -640,7 +651,8 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
   const answers = new Map<number, Answer>()
   const origins = new Map<number, Pick<Round, 'from' | 'time' | 'author' | 'model'>>()
   const clarified = new Set<number>()
-  const fits = ({ index, noTables }: Answer) => !noTables === !plan.checks[index]?.noTables
+  const fits = ({ index, noTables, verdict }: Answer) =>
+    verdict === 'conflict' || !noTables === !plan.checks[index]?.noTables
   // Contradictions that were found with other versions of the questions. An answer from
   // before such a round does not settle it, so the current question is open again.
   const before = new Map<string, Probe | undefined>()
@@ -670,7 +682,7 @@ export function inspectionStatus(plan: Plan, subject: Reviewable, model?: Model 
     } else if (round.rubric === rubric) {
       for (const answer of round.answers) {
         // An answer without the tables says nothing about the question with them, and
-        // the other way round. A closed review shows it if it has no better one.
+        // the other way round. Only a contradiction stays. A closed review shows it if it has no better one.
         const previous = answers.get(answer.index)
         if (!fits(answer) && (!plan.closed || (previous && fits(previous)))) continue
         if (

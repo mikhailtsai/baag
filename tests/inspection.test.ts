@@ -267,7 +267,7 @@ async function answeredDraft(t: TestContext) {
     const open = c && !c.stale ? c : undefined
     await inspect(store, p.id, () => owner, {
       ...{ intent: uid(), user: owner.user, consent: true, routeKey: route()!.key },
-      disclosure: hash(JSON.stringify(batch(plan, status.next, 'jev', status.followUp))),
+      disclosure: hash(JSON.stringify(batch(plan, status.next, route()!.provider, status.followUp))),
       ...{ type: open ? 'candidate' : 'branch', id: open?.id ?? b.id },
       ...{ revision: open?.review ?? ref(b).rev, round: (open ?? head(b)).rounds?.length ?? 0 },
     })
@@ -387,6 +387,57 @@ test('a new candidate takes earlier answers along, conflicts included, but no re
   assert.equal(blocked(read(), next), true)
 })
 
+test('an answer of a model that reads the whole call needs all questions of that call', async (t) => {
+  const { look, act, ask, edit, read, change, replies, store } = await answeredDraft(t)
+  const model = { provider: 'gemini', model: 'gemini-decision-2' }
+  change({ op: 'connect', provider: 'gemini', project: 'example', secret: 'google-fixture' })
+  change({ op: 'assign', job: 'decision', choice: { ...model, effort: 'auto' } })
+  change({ op: 'daily', limits: [{ ...model, limit: 50 }] })
+  // Enough questions for several calls.
+  const { branches } = read()
+  const rule = head(branches[0]).graph.find((i) => i.kind === 'rule')!
+  const items = Array.from({ length: 30 }, (_, i) => ({
+    ...{ id: 'more' + i, kind: 'example', title: 'More ' + i, text: 'It happens ' + i + ' times.' },
+    ...{ context: rule.context, source: '', links: [{ type: 'tests', to: rule.id }] },
+  }))
+  act({ op: 'save', branch: ref(branches[0]), items, remove: [], note: 'More' })
+  assert.equal(look().status.checked, 0)
+  const conflict = look().status.next[0]
+  replies.of = { ['q' + conflict]: 'conflict' }
+  while (look().status.remaining) await ask()
+  const calls = head(read().branches[0]).rounds!.map((r) => r.answers.map((a) => a.index))
+  assert.ok(calls.length > 1)
+  const { total } = look().status
+  // One question of the first call changes. Its neighbors were read together with it.
+  const { plan } = look()
+  const item = plan.checks.find(
+    (c, i) => calls[0].includes(i) && i !== conflict && c.other?.startsWith('more'),
+  )!.other!
+  edit(item, { text: 'And more.' })
+  const { plan: now, status } = look()
+  const changed = (i: number) => (now.checks[i].a + now.checks[i].b).includes('And more.')
+  assert.ok(status.carried > 1 && status.carried < total)
+  for (const call of calls)
+    for (const i of call) {
+      // A conflict stays in any case.
+      const kept = !call.some(changed) || (i === conflict && !changed(i))
+      assert.equal(!!status.results[i].verdict, kept, String(i))
+    }
+  assert.equal(status.results[conflict].verdict, 'conflict')
+  // A new candidate keeps the answers, also without the questions around them.
+  replies.of = {}
+  while (look().status.remaining) await ask()
+  act({ op: 'build', base: 0, name: 'V', branches: [ref(read().branches[0])] })
+  assert.deepEqual([look().status.remaining, look().status.conflicts], [0, 1])
+  // Nobody knows what an answer without the list was read with. Only its conflicts pass on.
+  const p = read()
+  p.candidates = []
+  for (const v of p.branches[0].versions) for (const r of v.rounds ?? []) delete r.saw
+  store.save(p)
+  edit('goal', { title: 'Another goal' })
+  assert.deepEqual([look().status.checked, look().status.conflicts], [1, 1])
+})
+
 test('an answer with the mark of another question does not count', async (t) => {
   const { look, read, store } = await answeredDraft(t)
   const { total } = look().status
@@ -471,7 +522,8 @@ test('an answer of a model that did not say its name is not used again', async (
 })
 
 test('another language of the project takes no conflict away', async (t) => {
-  const { look, act, ask, edit, read, replies } = await answeredDraft(t)
+  const all = await answeredDraft(t)
+  const { look, act, ask, edit, read, replies } = all
   const { table } = head(read().branches[0]).graph.find((i) => i.id === 'refund')!
   const rows = table!.rows.map((r, i) => (i ? r : { ...r, result: 'Half' }))
   replies.verdict = 'conflict'
@@ -488,6 +540,56 @@ test('another language of the project takes no conflict away', async (t) => {
   assert.equal(tables().length, length)
   act({ op: 'language', language: read().language === 'en' ? 'ru' : 'en' })
   assert.equal(tables().length, length)
+  // Also if something else is edited in the other language, and in a candidate.
+  edit('goal', { title: 'One more goal' })
+  assert.equal(tables().length, length)
+  while (look().status.remaining) await ask()
+  act({ op: 'build', base: 0, name: 'V', branches: [ref(read().branches[0])] })
+  assert.equal(tables().length, length)
+  // An edit of the table itself is another question.
+  act({ op: 'return', candidate: read().candidates[0].id, reason: 'Edit' })
+  edit('refund', { table })
+  const p = read()
+  const left = semanticReview(p, head(p.branches[0]), true, routing(all.store).tasks.decision).status
+  assert.equal(left.results.filter((r) => r.kind === 'table' && r.verdict === 'conflict').length, 0)
+})
+
+test('another language during a paid call loses only the answers about tables', async (t) => {
+  const { look, act, ask, edit, read, replies } = await answeredDraft(t)
+  const graph = head(read().branches[0]).graph
+  const step = graph.find((i) => i.kind === 'step')!
+  const { table } = graph.find((i) => i.id === 'refund')!
+  // A contradiction from an earlier revision stays with the draft.
+  replies.verdict = 'conflict'
+  edit(step.id, { text: step.text + ' More.' })
+  while (look().status.remaining) await ask()
+  replies.verdict = undefined
+  const rows = table!.rows.map((r, i) => (i ? r : { ...r, result: 'Half' }))
+  edit('refund', { table: { ...table!, rows } })
+  // One question without a table.
+  const plain = { kind: 'rule', title: 'Shoes', text: 'Clean shoes only.', links: [] }
+  const items = [
+    { ...plain, id: 'shoes', context: step.context, source: '' },
+    {
+      ...{ ...plain, id: 'dirty', kind: 'example', text: 'Dirty shoes stay outside.' },
+      ...{ context: step.context, source: '', links: [{ type: 'tests', to: 'shoes' }] },
+    },
+  ]
+  act({ op: 'save', branch: ref(read().branches[0]), items, remove: [], note: 'Shoes' })
+  const { conflicts, next } = look().status
+  assert.ok(conflicts && next.length > 1)
+  let answer = () => {}
+  replies.wait = new Promise((done) => (answer = done))
+  const paid = ask()
+  act({ op: 'language', language: read().language === 'en' ? 'ru' : 'en' })
+  answer()
+  await paid
+  const saved = head(read().branches[0])
+    .rounds!.at(-1)!
+    .answers.map((a) => a.index)
+  assert.ok(saved.length && saved.length < next.length)
+  assert.ok(!look().plan.checks.some((c, i) => c.kind === 'table' && saved.includes(i)))
+  assert.ok(look().status.conflicts >= conflicts)
 })
 
 test('the page and the server make the same marks', () => {
@@ -495,6 +597,8 @@ test('the page and the server make the same marks', () => {
     const text = 'aя€\u{1F600}'.repeat(i).slice(0, i * 2) + 'x'.repeat(i % 67)
     assert.equal(sha256(text), hash(text))
   }
+  // A text too long for the shared memory, and a short one after it.
+  for (const text of ['long€'.repeat(20_000), 'short']) assert.equal(sha256(text), hash(text))
 })
 
 test('strict mode needs evidence or a personal review, cannot override formal errors or publish', async (t) => {
