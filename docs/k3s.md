@@ -54,7 +54,7 @@ To change the settings from [.env.example](../.env.example), put them in a Secre
 
 ## Sign-in in front
 
-The manifests have two Ingresses. `studio` is for people and takes your sign-in. `machines` leaves exactly `/mcp` and `/api/events` open, because agents cannot pass a sign-in page. [What protects these paths](self-hosted.md#put-your-own-sign-in-in-front). If you use no agents, remove `machines`.
+The manifests have two Ingresses. `studio` is for people and takes your sign-in. `machines` leaves exactly `/mcp` and `/api/events` open, because agents cannot pass a sign-in page. [What protects these paths](self-hosted.md#put-your-own-sign-in-in-front). If you use no agents, remove `machines`. If you replace it with rules of your own, let `POST /mcp`, [`GET /mcp`](mcp.md#load-a-whole-version) and `GET /api/events` through with the `Authorization` header.
 
 Traefik lets one address send each of these paths 20 requests a second, with bursts of 100. Dozens of agents fit. By default k3s hides visitor addresses from Traefik, and then everyone shares this limit. Change `machines-rate` in [`ingress.yaml`](../deploy/k3s/ingress.yaml) if you need another limit.
 

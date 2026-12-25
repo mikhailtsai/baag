@@ -338,7 +338,9 @@ export class Store {
   act(pid: string, a: Agent, intent: string, cmd: Action) {
     this.active(pid)
     ensure(a.role !== 'viewer', 'Read only', 403)
-    if (['answer', 'return', 'discuss', 'request', 'language', 'strict', 'signoff'].includes(cmd.op)) {
+    if (
+      ['answer', 'return', 'discuss', 'request', 'language', 'strict', 'signoff', 'read'].includes(cmd.op)
+    ) {
       ensure(a.channel === 'web', 'Agents cannot make personal decisions', 403)
       ensure(a.role === 'owner', 'Owner only', 403)
     }

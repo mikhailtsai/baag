@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createServer } from 'vite'
@@ -42,7 +42,7 @@ function shared(processes: number): Graph {
   ]
 }
 
-test('the page of an area does not build what stays closed', async (t) => {
+async function load(t: TestContext, file: string) {
   const vite = await createServer({
     server: { middlewareMode: true, ws: false },
     appType: 'custom',
@@ -50,7 +50,10 @@ test('the page of an area does not build what stays closed', async (t) => {
     optimizeDeps: { noDiscovery: true },
   })
   t.after(() => vite.close())
-  const { Library } = await vite.ssrLoadModule('/web/library.tsx')
+  return vite.ssrLoadModule(file)
+}
+test('the page of an area does not build what stays closed', async (t) => {
+  const { Library } = await load(t, '/web/library.tsx')
   const render = (graph: Graph) => {
     assert.deepEqual(validate(graph), [])
     const none = () => {}
@@ -80,4 +83,26 @@ test('the page of an area does not build what stays closed', async (t) => {
   // Many processes stay closed too.
   const many = render(shared(10))
   assert.deepEqual([many.entries, many.groups], [0, 10])
+})
+
+test('the text of an area names a shared rule again, but shows it once', async (t) => {
+  const { AreaText } = await load(t, '/web/reading.tsx')
+  const graph = shared(10)
+  // One more process that shares the steps of the others.
+  const again = item('again', 'process', [
+    ['contains', graph.filter((n) => n.kind === 'step' && n.id.startsWith('flow')).map((n) => n.id)],
+  ])
+  const all = [...graph, again]
+  const items = all.filter((n) => !studio().some((s) => s.id === n.id))
+  const html = renderToStaticMarkup(
+    createElement(AreaText, {
+      area: { key: 'area', name: 'Area', root: items[0], items, changes: [] },
+      graph: all,
+      open: () => {},
+    }),
+  )
+  const count = (text: string) => html.split(text).length - 1
+  assert.deepEqual([count('Meaning of rule3'), count('Title rule3')], [1, 100])
+  assert.deepEqual([count('Meaning of flow2-step4'), count('Title flow2-step4')], [1, 2])
+  assert.equal(count('Title case7'), 0)
 })

@@ -5,6 +5,7 @@ import { inspectionPlan, inspectionStatus, type Reviewable } from './inspection.
 import { comment, observation, type Observation } from './observation.ts'
 import { announce, changedIn, type News, type Task } from './progress.ts'
 import { observedItems, sameMeaning } from './product.ts'
+import { readingPlan } from './reading.ts'
 import { z } from 'zod'
 import {
   id,
@@ -113,6 +114,8 @@ export type Project = {
   // Connections reported as compromised, with the time. What they stated until
   // then stays readable and no longer confirms anything.
   distrusted?: Record<string, number>
+  // Areas of candidates that an owner marked as read.
+  readings?: { candidate: string; area: string; author: string; time: number }[]
   models?: ModelSettings
   id: string
   name: string
@@ -258,6 +261,15 @@ export const action = z.discriminatedUnion('op', [
     })
     .strict(),
   z.object({ op: z.literal('language'), language: languageSchema }).strict(),
+  z
+    .object({
+      op: z.literal('read'),
+      candidate: id,
+      review: z.number().int().positive(),
+      area: z.string().min(1).max(200),
+      read: z.boolean(),
+    })
+    .strict(),
   z
     .object({
       op: z.literal('discuss'),
@@ -427,10 +439,21 @@ function remains(p: Project, c: Candidate, r: Reference, author: string) {
     conflicts.push({ id: uid(), item, author, body: conflictText(p, what, fields.join(', ')) }),
   )
   const changes = diff(c.graph, graph)
+  // An answer to the same question can come with another branch of the release.
+  const others = c.refs.filter((x) => x.id !== r.id)
+  const questions = answeredIn(p, others, graph, whileSame(prev, graph))
+  const open = new Set(prev.questions.flatMap((q) => (q.answer ? [] : [q.id])))
+  // What the release leaves open about planned items comes along, but does not
+  // keep a branch open.
+  const kept = leftOpen(p, c)
+  const left = new Set(kept.map((q) => q.id))
   // The draft goes on for its edits, for a question that nobody answered yet and
   // where both changed the same.
-  const stays = changes.length > 0 || conflicts.length > 0 || prev.questions.some((q) => !q.answer)
-  const questions = whileSame(prev, graph)
+  const stays =
+    changes.length > 0 ||
+    conflicts.length > 0 ||
+    questions.some((q) => !q.answer && open.has(q.id) && !left.has(q.id))
+  addKept(questions, kept, graph)
   questions.push(...conflicts)
   // Items of the candidate that the draft changes, removes or disputes.
   const disputed = new Set([
@@ -460,12 +483,16 @@ export function laterWork(p: Project, c: Candidate) {
   })
 }
 // A later question holds a candidate if it is about something in it. That is an
-// item of the candidate to which the branch has no edits that the candidate lacks.
+// item of the candidate, not only planned there, to which the branch has no edits
+// that the candidate lacks.
 function held(p: Project, c: Candidate, r: Reference) {
   const included = pinned(p, r)
   const known = new Set(included.questions.map((q) => q.id))
   const latest = head(find(p.branches, r.id))
-  const asked = new Set(latest.questions.flatMap((q) => (q.answer || known.has(q.id) ? [] : [q.item])))
+  const waits = waiting(c.graph)
+  const asked = new Set(
+    latest.questions.flatMap((q) => (q.answer || known.has(q.id) || waits(q) ? [] : [q.item])),
+  )
   if (!asked.size) return false
   const only = (g: Graph) => g.filter((n) => asked.has(n.id))
   const items = only(c.graph)
@@ -475,12 +502,49 @@ function held(p: Project, c: Candidate, r: Reference) {
   const after = new Map(later.map((n) => [n.id, n]))
   return items.some((n) => !disputed.has(n.id) && equal(n, after.get(n.id)))
 }
-function checks(p: Project, refs: Reference[], g: Graph) {
-  const questions = refs.flatMap((r) =>
-    pinned(p, r)
-      .questions.filter((q) => !q.answer)
-      .map((q) => ({ id: q.item, message: 'Question for owner · ' + q.body })),
+// A question about something that is built later does not hold a release. It
+// stays open at its item and counts again when the item is no longer planned.
+export function waiting(graph: Graph) {
+  const planned = new Set(graph.flatMap((n) => (n.later ? [n.id] : [])))
+  return (q: Question) => !q.answer && planned.has(q.item)
+}
+// The questions of several branches. One that waits over a release is in every
+// branch made from it. One answer is enough if it was given for the same item.
+export function questionsOf(p: Project, refs: Reference[], g: Graph) {
+  const items = new Map(g.map((n) => [n.id, n]))
+  const copies = new Map<string, { q: Question; same: boolean }[]>()
+  for (const { graph, questions } of refs.map((r) => pinned(p, r))) {
+    if (!questions.length) continue
+    const own = new Map(graph.map((n) => [n.id, n]))
+    for (const q of questions) {
+      const copy = { q, same: equal(own.get(q.item), items.get(q.item)) }
+      const others = copies.get(q.id)
+      if (others) others.push(copy)
+      else copies.set(q.id, [copy])
+    }
+  }
+  return [...copies.values()].map(
+    (list) => (list.find((c) => c.q.answer && c.same) ?? list.find((c) => !c.q.answer) ?? list[0]).q,
   )
+}
+// What a version leaves open about planned items. An answer that came while the
+// owner was reading is in a later revision of the same branch.
+function leftOpen(p: Project, { refs, graph }: Candidate) {
+  const answered = new Set(
+    refs.flatMap((r) => head(find(p.branches, r.id)).questions.flatMap((q) => (q.answer ? [q.id] : []))),
+  )
+  const waits = waiting(graph)
+  return questionsOf(p, refs, graph).filter((q) => waits(q) && !answered.has(q.id))
+}
+export function carried(p: Project): Question[] {
+  const release = p.releases.at(-1)
+  return release ? leftOpen(p, find(p.candidates, release.candidate)) : []
+}
+function checks(p: Project, refs: Reference[], g: Graph) {
+  const waits = waiting(g)
+  const questions = questionsOf(p, refs, g)
+    .filter((q) => !q.answer && !waits(q))
+    .map((q) => ({ id: q.item, message: 'Question for owner · ' + q.body }))
   return [...questions, ...validate(g)]
 }
 // Preview and freeze must see the same ordered branch heads and the same base.
@@ -661,6 +725,18 @@ export function apply(p: Project, x: Action, a: Agent): string {
     c.review++
     return done(c.id, local('Manual semantic review', 'Личная проверка смысла') + ' · RC-' + c.num)
   }
+  if (x.op === 'read') {
+    personal(a)
+    const c = find(p.candidates, x.candidate)
+    ensure(fresh(c) && c.review === x.review, 'The candidate is closed or out of date', 409)
+    const area = readingPlan(p, c).find((r) => r.key === x.area)
+    ensure(area, 'Object not found', 404)
+    // A mark helps the owner to continue. It is not an approval and blocks nothing.
+    // The latest mark of an area is enough, so old candidates are not read again.
+    p.readings = (p.readings ?? []).filter((r) => r.area !== x.area)
+    if (x.read) p.readings.push({ candidate: c.id, area: x.area, author: a.name, time: Date.now() })
+    return c.id
+  }
   if (x.op === 'language') {
     personal(a)
     p.language = x.language
@@ -792,7 +868,15 @@ export function apply(p: Project, x: Action, a: Agent): string {
       x.from != null
         ? local('Restore R', 'Восстановление R') + x.from
         : local('Based on R', 'Основа R') + base
-    p.branches.push({ id, name: x.name, base, state: 'open', versions: [revision(graph, note)] })
+    const kept = new Set(graph.map((n) => n.id))
+    const questions = carried(p).filter((q) => kept.has(q.item))
+    p.branches.push({
+      id,
+      name: x.name,
+      base,
+      state: 'open',
+      versions: [revision(graph, note, questions)],
+    })
     return done(id, local('Branch created «', 'Создана ветка «') + x.name + '». ' + note)
   }
   if (x.op === 'build') {
@@ -873,7 +957,7 @@ export function apply(p: Project, x: Action, a: Agent): string {
       ensure(
         source.state === 'open' &&
           source.versions.every((v) => v.author === actor) &&
-          !old.questions.length &&
+          old.questions.every((q) => !q.answer && prev.questions.some((t) => t.id === q.id)) &&
           !p.candidates.some((c) => c.refs.some((r) => r.id === source.id)) &&
           !p.discussions?.some((d) => d.at.id === source.id && !d.reply),
         'Keep drafts with another author, discussions or candidate history open',
@@ -932,7 +1016,8 @@ export function apply(p: Project, x: Action, a: Agent): string {
   } else if (x.op === 'save') {
     const edits = x.edits ?? []
     const ids = [...x.items.map((n) => n.id), ...x.remove, ...edits.map((e) => e.item)]
-    ensure(new Set(ids).size === ids.length, 'Duplicate change to one item')
+    const once = new Set<string>()
+    const twice = new Set(ids.filter((k) => once.size === once.add(k).size))
     const nodes = new Map(prev.graph.map((n) => [n.id, n]))
     const replace = new Set(x.replace)
     const sent = new Set(x.items.map((n) => n.id))
@@ -949,8 +1034,9 @@ export function apply(p: Project, x: Action, a: Agent): string {
     const unknown = notFound(nodes, x.remove, edits)
     // One refusal names everything in the way, so one correction is enough.
     ensure(
-      !absent.length && !taken.length,
+      !absent.length && !taken.length && !twice.size,
       'Nothing was saved.' +
+        (twice.size ? ' Duplicate change to one item: ' + [...twice].join(', ') + '.' : '') +
         (taken.length
           ? ' These IDs already belong to other items: ' +
             taken.map((n) => n.id + ' «' + n.title + '»').join(', ') +
@@ -1008,7 +1094,7 @@ export function apply(p: Project, x: Action, a: Agent): string {
     v = revision(
       graph,
       local('Updated base to R', 'Обновлена основа до R') + base,
-      whileSame(prev, graph),
+      updated(p, b.base, prev, graph),
     )
     b.base = base
   }
@@ -1020,13 +1106,41 @@ export function apply(p: Project, x: Action, a: Agent): string {
     if (!r) continue
     const replaced =
       x.op === 'answer'
-        ? pinned(p, r).questions.some((q) => q.id === x.question && !q.answer)
+        ? pinned(p, r).questions.some((q) => q.id === x.question && !q.answer && !waiting(c.graph)(q))
         : x.op === 'archive' || x.op === 'rebase'
     if (replaced || held(p, c, r)) c.stale = true
   }
   return done(b.id, b.name + ' · v' + b.versions.length + ' · ' + v.note)
 }
 
+// A question about a planned item is in several branches. An answer that was
+// released with one of them holds in another for the same item.
+function answeredIn(p: Project, refs: Reference[], graph: Graph, questions: Question[]) {
+  const asked = new Set(questions.flatMap((q) => (q.answer ? [] : [q.id])))
+  if (!asked.size) return questions
+  const items = new Map(graph.map((n) => [n.id, n]))
+  const found = new Map<string, Question>()
+  for (const from of refs.map((r) => pinned(p, r))) {
+    const shared = from.questions.filter((q) => q.answer && asked.has(q.id))
+    if (!shared.length) continue
+    const old = new Map(from.graph.map((n) => [n.id, n]))
+    for (const q of shared) if (equal(old.get(q.item), items.get(q.item))) found.set(q.id, q)
+  }
+  return questions.map((q) => found.get(q.id) ?? q)
+}
+// What a release leaves open comes along to the items that are still there.
+function addKept(questions: Question[], kept: Question[], graph: Graph) {
+  const known = new Set(questions.map((q) => q.id))
+  const items = new Set(graph.map((n) => n.id))
+  for (const q of kept) if (!known.has(q.id) && items.has(q.item)) questions.push(q)
+}
+// The questions of a branch on a new base.
+function updated(p: Project, base: number, prev: Revision, graph: Graph) {
+  const refs = p.releases.filter((r) => r.num > base).flatMap((r) => find(p.candidates, r.candidate).refs)
+  const questions = [...answeredIn(p, refs, graph, whileSame(prev, graph))]
+  addKept(questions, carried(p), graph)
+  return questions
+}
 // A branch without later work is closed by the release. Otherwise it moves to the
 // new release at once, so from here on it is a branch like any other.
 function goOn(p: Project, c: Candidate, r: Reference, author: string, time: number) {

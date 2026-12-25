@@ -231,6 +231,7 @@ const openings: [en: string, ru: string][] = [
   ['The process never ends after the step «', 'Процесс никогда не заканчивается после шага «'],
   ['The table row uses an unknown fact or value «', 'Строка таблицы использует неизвестный признак или значение «'],
   ['The table has no answer for · ', 'В таблице нет ответа для случая · '],
+  ['This row never decides, earlier rows answer first «', 'Эта строка никогда не решает, раньше отвечают строки выше «'],
   ['Two rows answer «', 'Одновременно отвечают две строки «'],
   ['Missing example for the table row «', 'Нет примера для строки таблицы «'],
   ['No example stands exactly on a boundary · ', 'Ни один пример не стоит ровно на границе · '],

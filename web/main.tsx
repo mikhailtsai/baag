@@ -51,6 +51,7 @@ import {
   apply,
   blockers,
   issuesOf,
+  waiting,
   releaseGraph,
   head,
   ref,
@@ -252,8 +253,9 @@ function App() {
   const todos = useMissing(graph, blocks)
   const openTodos = todos.filter((t) => !t.accepted)
   const reported = new Set(todos.map((t) => t.message))
+  const waits = useMemo(() => waiting(graph), [graph])
   const questions = [
-    ...(revision?.questions ?? []).filter((q) => !q.answer),
+    ...(revision?.questions ?? []).filter((q) => !q.answer).map((q) => ({ ...q, planned: waits(q) })),
     ...(candidate ? issuesOf(candidate, p) : [])
       .filter((i) => !reported.has(i.message))
       .map((i, n) => ({ id: String(n), item: i.id ?? '', body: systemText(i.message) })),
@@ -1199,6 +1201,17 @@ function App() {
                     }
                     owner={owner}
                     write={!!write}
+                    busy={busy}
+                    mark={async (area, read) => {
+                      const { id, review } = candidate
+                      let saved = false
+                      await run(() =>
+                        change({ op: 'read', candidate: id, review, area, read }, () => {
+                          saved = true
+                        }),
+                      )
+                      return saved
+                    }}
                     reject={(reason) => open('return', reason)}
                     recheck={() => run(() => change({ op: 'recheck', candidate: candidate.id }))}
                     publish={() => open(me.user?.passkey || me.localPassword ? 'confirm' : 'passkey')}

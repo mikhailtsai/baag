@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import { consistent, graphSchema, title, ensure } from './graph.ts'
-import { broken } from './gaps.ts'
 import { releaseGraph, type Project } from './workflow.ts'
 import { languageSchema } from './languages.ts'
 
@@ -21,10 +20,12 @@ export type Artifact = z.infer<typeof artifactSchema>
 // damaged file is refused, for example with a link in a text to a missing item.
 export function readRelease(data: unknown): Artifact {
   const release = artifactSchema.parse(data)
-  ensure(
-    !consistent(release.graph).length && !broken(release.graph).length,
-    'File integrity check failed',
+  const ids = new Set(release.graph.map((n) => n.id))
+  // As every version checked it. Later checks look at more links than this.
+  const lost = release.graph.some((n) =>
+    [...n.text.matchAll(/\]\(#item=([^)\s]+)\)/g)].some(([, to]) => !ids.has(to)),
   )
+  ensure(!lost && !consistent(release.graph).length, 'File integrity check failed')
   return release
 }
 export function released(p: Project, number: number): Artifact {

@@ -18,11 +18,14 @@ export function DraftPrototype({
   const [busy, set] = useState(false)
   const [prior, compare] = useState(false)
   const [small, resize] = useState(true)
-  async function load() {
+  const [scope, narrow] = useState('')
+  async function load(scope = '') {
     set(true)
     error('')
     try {
-      update(await api('projects/' + project + '/preview', { base, branches }))
+      update(
+        await api('projects/' + project + '/preview', { base, branches, ...(scope ? { scope } : {}) }),
+      )
     } catch (e) {
       error((e as Error).message)
     } finally {
@@ -50,6 +53,32 @@ export function DraftPrototype({
               {msg('Scenarios affected')} · {data.affected.length} / {data.checks}
             </small>
           </div>
+          {data.scopes.length > 1 && (
+            <label>
+              {msg('What to try')}
+              <select
+                value={scope}
+                disabled={busy}
+                onChange={(e) => {
+                  narrow(e.target.value)
+                  void load(e.target.value)
+                }}
+              >
+                <option value="">{msg('The whole product')}</option>
+                {(['domain', 'process'] as const).map((kind) => (
+                  <optgroup key={kind} label={kind === 'domain' ? msg('Areas') : msg('Processes')}>
+                    {data.scopes
+                      .filter((s) => s.kind === kind)
+                      .map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.title}
+                        </option>
+                      ))}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+          )}
           <p>
             {msg(
               'This prototype uses explicit rules and examples. It does not create a release candidate or perform real operations.',

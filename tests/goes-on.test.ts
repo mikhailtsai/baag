@@ -424,6 +424,128 @@ test('random work of three branches never releases an open question and keeps ex
   )
 })
 
+const plan = (later: true | undefined) => ({
+  op: 'save',
+  items: [{ ...studio().find((n) => n.id === 'refund')!, ...(later && { later }) }],
+  replace: ['refund'],
+  note: 'Plan',
+})
+const waiting = () => {
+  const s = start()
+  const { p, b, send, build, release } = s
+  send({ op: 'question', branch: ref(b), item: 'refund', body: 'Later?' })
+  assert.equal(build().issues[0].message, 'Question for owner · Later?')
+  send({ ...plan(true), branch: ref(b) })
+  const c = build()
+  assert.deepEqual(c.issues, [])
+  release()
+  assert.equal(b.state, 'released')
+  const branch = (name: string) => {
+    send({ op: 'branch', base: p.releases.length, name })
+    return p.branches.at(-1)!
+  }
+  const open = (x = p.branches.at(-1)!) => head(x).questions.filter((q) => !q.answer).length
+  const answer = (x: typeof b) =>
+    send({ op: 'answer', branch: ref(x), question: head(x).questions[0].id, answer: 'Yes' })
+  return { ...s, branch, open, answer }
+}
+
+test('a question about a planned item waits over releases and counts once the item is built', () => {
+  const { p, send, edit, build, release, branch, open, answer } = waiting()
+  const a = branch('A')
+  assert.equal(open(a), 1)
+  edit('goal', { title: 'New goal' }, a)
+  assert.deepEqual(build([a]).issues, [])
+  release()
+  // Only the question was left, so the branch is closed and the next one has it.
+  assert.equal(a.state, 'released')
+  const b = branch('B')
+  send({ ...plan(undefined), branch: ref(b) })
+  assert.equal(build([b]).issues[0].message, 'Question for owner · Later?')
+  answer(b)
+  assert.deepEqual(build([b]).issues, [])
+  release()
+  assert.equal(open(branch('C')), 0)
+  assert.equal(p.releases.length, 3)
+})
+
+test('one answer to a waiting question is enough for all branches', () => {
+  const { send, edit, build, release, branch, open, answer } = waiting()
+  const [a, b] = [branch('A'), branch('B')]
+  answer(a)
+  edit('goal', { title: 'New goal' }, a)
+  edit('client', { title: 'New client' }, b)
+  assert.deepEqual(build([a, b]).issues, [])
+  build([a])
+  release()
+  assert.equal(open(branch('C')), 0)
+  send({ op: 'rebase', branch: ref(b), base: 2 })
+  assert.deepEqual([open(b), head(b).questions.length], [0, 1])
+})
+
+test('an answer for the planned item does not hold for a changed one', () => {
+  const { send, edit, build, branch, answer } = waiting()
+  const [a, b] = [branch('A'), branch('B')]
+  answer(a)
+  edit('goal', { title: 'New goal' }, a)
+  send({ ...plan(undefined), branch: ref(b) })
+  assert.equal(build([a, b]).issues.length, 1)
+})
+
+test('a question or an answer about a planned item leaves the candidate ready', () => {
+  const { send, edit, build, release, branch, open, answer } = waiting()
+  const a = branch('A')
+  edit('goal', { title: 'New goal' }, a)
+  const c = build([a])
+  answer(a)
+  assert.equal(c.stale, false)
+  release()
+  // The answer came after the candidate was built and is not lost.
+  assert.equal(open(branch('B')), 0)
+  const b = branch('C')
+  edit('goal', { title: 'Other goal' }, b)
+  const d = build([b])
+  send({ op: 'question', branch: ref(b), item: 'refund', body: 'And this?' })
+  assert.equal(d.stale, false)
+  release()
+  assert.deepEqual([b.state, open(b)], ['open', 1])
+})
+
+test('a waiting question moves with the history of a project', () => {
+  const { p } = waiting()
+  const history = historyBundle(p)
+  const { releases, drafts } = history.contents
+  assert.deepEqual(releases[0].questions, [{ item: 'refund', body: 'Later?' }])
+  assert.equal(drafts.length, 0)
+  const store = new Store(':memory:')
+  store.run("INSERT INTO users VALUES('u','owner','none',NULL)")
+  const copy = store.read(importHistory(store, 'u', { name: 'Copy', history }).id)
+  apply(copy, { op: 'branch', base: 1, name: 'Next' }, owner)
+  assert.deepEqual(
+    head(copy.branches.at(-1)!).questions.map((q) => q.body),
+    ['Later?'],
+  )
+  store.db.close()
+})
+
+test('a question about a planned item stays one question in a copy of the history', () => {
+  const { p, a, b, send, edit, build, release } = pair()
+  send({ op: 'patch', branch: ref(a), item: 'refund', fields: { later: true }, note: 'Later' })
+  for (let i = 0; i < 2; i++) send({ op: 'question', branch: ref(a), item: 'refund', body: 'Sure?' })
+  build([a])
+  release()
+  send({ op: 'rebase', branch: ref(b), base: 2 })
+  edit('goal', { title: 'From B' }, b)
+  send({ op: 'branch', base: 2, name: 'C' })
+  const copy = transfer(p)
+  const asked = (name: string) => head(copy.branches.findLast((x) => x.name === name)!).questions
+  assert.equal(new Set(asked('B').map((q) => q.id)).size, 2)
+  assert.deepEqual(
+    asked('B').map((q) => q.id),
+    asked('C').map((q) => q.id),
+  )
+})
+
 // Three items with links, and three targets for them.
 type Links = [to: string, label?: string][]
 const linked = (id: string, links: Links): Item => ({

@@ -88,11 +88,12 @@ export function createApp(store: Store, origin: string, localPassword = false) {
       'Referrer-Policy': 'no-referrer',
       'Cross-Origin-Resource-Policy': 'same-origin',
       [studioHeader]: '1',
+      // For every spelling of a path. Only the files of the page itself are kept.
+      'Cache-Control': 'no-store',
     })
     if (secure && !('encrypted' in req.socket && req.socket.encrypted)) return res.sendStatus(403)
     if (req.get('host') !== url.host || (req.get('origin') && req.get('origin') !== origin))
       return res.sendStatus(403)
-    if (req.path.startsWith('/api') || req.path === '/mcp') res.set('Cache-Control', 'no-store')
     if (
       req.method === 'POST' &&
       (!req.is('application/json') || (req.path !== '/mcp' && req.get('origin') !== origin))
@@ -360,7 +361,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
   const open = express.Router({ strict: true, caseSensitive: true })
   app.use(open)
   open.post('/mcp', (req, res) => mcp(req, res, store, origin))
-  open.get('/mcp', (req, res) => void specFile(req, res, store))
+  open.get('/mcp', (req, res) => void specFile(req, res, store, limit))
   // For a small program that wakes an agent only when something is new.
   open.get('/api/events', (req, res) => {
     const token = req.get('Authorization') ?? ''
@@ -506,8 +507,8 @@ export function createApp(store: Store, origin: string, localPassword = false) {
   })
   app.post('/api/projects/:project/preview', (req, res) => {
     const { pid } = access(req)
-    const { base, branches } = selection.parse(req.body)
-    res.json(draftReport(store.read(pid), base, branches))
+    const { base, branches, scope } = selection.parse(req.body)
+    res.json(draftReport(store.read(pid), base, branches, scope))
   })
   app.get('/api/projects/:project/prototype', (req, res) => {
     const { pid } = access(req)
@@ -547,7 +548,7 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     const { pid, a } = access(req)
     const { intent, cmd } = z.object({ intent: id, cmd: action }).strict().parse(req.body)
     const result = store.act(pid, a, intent, cmd)
-    res.json(cmd.op === 'build' || 'candidate' in cmd ? withLatest(store.read(pid), result) : result)
+    res.json('rev' in result ? result : withLatest(store.read(pid), result))
   })
   app.post('/api/projects/:project/connect', (req, res) => {
     const { pid, u, a } = access(req)
@@ -837,6 +838,10 @@ export function createApp(store: Store, origin: string, localPassword = false) {
     res.json({})
   })
   app.use('/mcp', (_, res) => res.sendStatus(405))
+  app.use((_req, res, next) => {
+    res.removeHeader('Cache-Control')
+    next()
+  })
   app.use(express.static('dist', { index: 'index.html' }))
   app.use((err: unknown, _: Request, res: Response, _next: NextFunction) => {
     if (res.headersSent) return res.end()
