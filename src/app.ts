@@ -24,6 +24,7 @@ import {
   action,
   initialize,
   laterWork,
+  withLatest,
   find,
   logEvent,
   personal,
@@ -584,7 +585,8 @@ export function createApp(store: Store, origin: string, localPassword = false) {
   app.post('/api/projects/:project/change', (req, res) => {
     const { pid, a } = access(req)
     const { intent, cmd } = z.object({ intent: id, cmd: action }).strict().parse(req.body)
-    res.json(store.act(pid, a, intent, cmd))
+    const result = store.act(pid, a, intent, cmd)
+    res.json(result.report ? withLatest(store.read(pid), result) : result)
   })
   app.post('/api/projects/:project/connect', (req, res) => {
     const { pid, u, a } = access(req)

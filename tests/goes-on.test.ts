@@ -710,10 +710,16 @@ test('the answer in a candidate holds for it, and the draft asks again', () => {
   edit('refund', { title: old })
   assert.equal(head(b).questions[0].answer, undefined)
   assert.equal(c.stale, false)
+  const twin = structuredClone(p)
   release()
   assert.equal(p.releases.length, 1)
   // The question that was opened again is not lost.
   assert.deepEqual([b.state, head(b).questions.map((q) => q.answer)], ['open', [undefined]])
+  // Answered again, it does not stop the candidate that has an answer already.
+  const [draft] = twin.branches
+  const question = head(draft).questions[0].id
+  apply(twin, { op: 'answer', branch: ref(draft), question, answer: 'Still yes' }, owner)
+  assert.equal(twin.candidates[0].stale, false)
 })
 test('a question about an own edit of a disputed item holds nothing, also after its removal', () => {
   const { a, b, send, edit, build, ask, release, open } = pair()

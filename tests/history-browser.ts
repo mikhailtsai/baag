@@ -79,6 +79,16 @@ export async function importRepository(browser: Browser, origin: string, cwd: st
     })
     await page.getByText(/Cannot read this snapshot/).waitFor()
     assert.ok(await button('Create project').isDisabled())
+    // A release from before a new check is a good file. Its draft shows the remark.
+    const early = source.graph.map((n: { kind: string; links: object[] }) =>
+      n.kind === 'goal' ? { ...n, links: n.links.map((l) => ({ ...l, type: 'ref' })) } : n,
+    )
+    await upload.setInputFiles({
+      name: 'early.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ ...source, graph: early })),
+    })
+    await page.getByText(/Source snapshot · BAAG R5 · 482 items/).waitFor()
     await upload.setInputFiles(file)
     await page.getByText(/Source snapshot · BAAG R5 · 482 items/).waitFor()
     assert.equal(await page.getByLabel('Project language').inputValue(), 'en')

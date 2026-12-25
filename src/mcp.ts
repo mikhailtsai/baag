@@ -22,7 +22,9 @@ import {
   blocked,
   fresh,
   laterWork,
+  blockers,
   issuesOf,
+  withLatest,
   type Project,
 } from './workflow.ts'
 import { automationStatus } from './delivery/automation.ts'
@@ -37,7 +39,7 @@ import { feedback } from './feedback.ts'
 import { productState, productStates, productTotals, touching } from './product.ts'
 import { requirements } from './requirements.ts'
 import { buildable, maxChecks, maxProjectBytes } from './limits.ts'
-import { id, ensure, equal, kinds, validate, type Graph } from './graph.ts'
+import { id, ensure, kinds, type Graph } from './graph.ts'
 
 // Candidates that wait for the owner and lack edits of this branch.
 function waiting(p: Project, branch: { id: string; rev: number }) {
@@ -464,7 +466,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
       const graph = c?.graph ?? revisions[0].v.graph
       const questions = revisions.flatMap(({ v, id }) => v.questions.map((q) => ({ ...q, branch: id })))
       const issues = (c && issuesOf(c, p)) ?? [
-        ...validate(graph),
+        ...blockers(graph, undefined, find(p.branches, branch!)),
         ...questions.filter((q) => !q.answer).map((q) => ({ id: q.item, message: q.body })),
       ]
       const missing = todos(gaps(graph), graph)
@@ -719,6 +721,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
         const after = items && Object.values(items).flat().length ? versions![edit!.branch.rev] : before
         const candidate = p.candidates.some((c) => c.id === result.id)
         const current = candidate ? find(p.candidates, result.id) : undefined
+        const seen = withLatest(p, result)
         const branch = candidate ? undefined : find(p.branches, result.id)
         const revision = () => {
           if (result.rev) return result.rev
@@ -738,9 +741,7 @@ export async function mcp(req: Request, res: Response, store: Store, origin: str
                 // As it was then. A receipt of an earlier version has no report.
                 ...(result.report ?? candidateReport(p, current)),
                 // Only after a repeated request: the candidate went on since.
-                ...(result.report && !equal(result.report, candidateReport(p, current))
-                  ? { latest: candidateReport(p, current) }
-                  : {}),
+                ...('latest' in seen ? { latest: seen.latest } : {}),
               }
             : {
                 head: made,

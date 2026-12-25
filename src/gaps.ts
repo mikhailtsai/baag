@@ -112,7 +112,7 @@ const hour = /^(h|hrs?|hours?|ч|час(а|ов)?)$/iu
 const day = /^(d|days?|дн|день|дня|дней|сут(ки|ок)?)$/iu
 const second = /^(s|secs?|seconds?|сек|секунд[аы]?)$/iu
 // Without the noise of binary fractions, so 0.07 hours are 252 seconds.
-const inSeconds = (value: number, scale: number) => Math.round(value * scale * 1000) / 1000
+const inSeconds = (value: number, scale: number) => Number((value * scale).toPrecision(12))
 function seconds(unit: string) {
   const word = unit.trim().split(/\s+/u)[0]
   return second.test(word)

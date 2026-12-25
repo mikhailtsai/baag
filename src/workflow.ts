@@ -313,6 +313,7 @@ export const candidateReport = (p: Project, c: Candidate) => ({
   issues: issuesOf(c, p).length,
   review: c.review,
 })
+export type CandidateReport = ReturnType<typeof candidateReport>
 // An open candidate also has to pass the checks of this version of BAAG, which
 // may be newer than its record. The record counts until the next check. A closed
 // candidate keeps only its record.
@@ -385,6 +386,22 @@ function pinned(p: Project, r: Reference) {
   const v = find(p.branches, r.id).versions[r.rev - 1]
   ensure(v, 'Version not found', 404)
   return v
+}
+// What stops the version that is shown. A new check applies to drafts and open
+// candidates. A closed candidate keeps its record, and a release has passed.
+export function blockers(graph: Graph, candidate?: Candidate, branch?: Branch) {
+  if (candidate ? candidate.published : branch?.state === 'released') return []
+  const found = validate(graph)
+  if (!candidate || fresh(candidate)) return found
+  const known = new Set(candidate.issues.map((i) => i.id + '\n' + i.message))
+  return found.filter((i) => known.has(i.id + '\n' + i.message))
+}
+// The answer to a repeated request about a candidate, with its state now if it
+// went on since.
+export function withLatest<T extends { id: string; report?: CandidateReport }>(p: Project, result: T) {
+  const c = result.report && p.candidates.find((c) => c.id === result.id)
+  const latest = c && candidateReport(p, c)
+  return latest && !equal(result.report, latest) ? { ...result, latest } : result
 }
 // An answer belongs to the item it was given for. It holds until this changes.
 function whileSame({ graph, questions }: Revision, next: Graph) {
@@ -559,14 +576,18 @@ const asSave = ({ op: _, branch, note, ...edit }: Extract<Action, { op: 'patch' 
 export function saved(before: Graph, cmd: Extract<Action, { op: 'save' | 'patch' }>): Graph {
   const { items, remove, edits } = cmd.op === 'patch' ? asSave(cmd) : cmd
   const nodes = new Map(before.map((n) => [n.id, n]))
-  // One refusal names all of them, so one correction is enough.
-  const absent = (ids: string[]) => ids.filter((k) => !nodes.has(k)).join(', ')
-  const gone = absent(remove)
-  ensure(!gone, 'Cannot find the item to delete: ' + gone, 404)
-  for (const k of remove) nodes.delete(k)
+  const gone = remove.filter((k) => !nodes.delete(k))
   for (const item of items) nodes.set(item.id, item)
-  const unknown = absent((edits ?? []).map((e) => e.item))
-  ensure(!unknown, 'Cannot find the item to edit: ' + unknown, 404)
+  const unknown = (edits ?? []).map((e) => e.item).filter((k) => !nodes.has(k))
+  // One refusal names all of them, so one correction is enough.
+  ensure(
+    !gone.length && !unknown.length,
+    [
+      ...(gone.length ? ['Cannot find the item to delete: ' + gone.join(', ')] : []),
+      ...(unknown.length ? ['Cannot find the item to edit: ' + unknown.join(', ')] : []),
+    ].join('. '),
+    404,
+  )
   for (const edit of edits ?? []) nodes.set(edit.item, edited(nodes.get(edit.item)!, edit))
   return graphSchema.parse([...nodes.values()])
 }
@@ -945,7 +966,7 @@ export function apply(p: Project, x: Action, a: Agent): string {
     if (!r) continue
     const replaced =
       x.op === 'answer'
-        ? pinned(p, r).questions.some((q) => q.id === x.question)
+        ? pinned(p, r).questions.some((q) => q.id === x.question && !q.answer)
         : x.op === 'archive' || x.op === 'rebase'
     if (replaced || held(p, c, r)) c.stale = true
   }

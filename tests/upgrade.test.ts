@@ -4,17 +4,21 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { gunzipSync } from 'node:zlib'
+import { readRelease, released as exported } from '../src/artifact.ts'
 import { siteStatus } from '../src/delivery/installation.ts'
 import { recordAction, records } from '../src/delivery/records.ts'
 import { describeRow } from '../src/conditions.ts'
 import { gaps } from '../src/gaps.ts'
-import { validate } from '../src/graph.ts'
+import { validate, type Item } from '../src/graph.ts'
 import { recover, snapshot } from '../src/recovery.ts'
 import { example } from '../src/runner/site.ts'
 import { hash, Store } from '../src/store.ts'
 import { historyBundle, importHistory, verifyHistory } from '../src/transfer.ts'
 import {
   apply,
+  blockers,
+  head,
+  initialize,
   issuesOf,
   publish,
   ready,
@@ -297,7 +301,20 @@ test('a release that a newer check would refuse stays whole, and new work follow
     validate(graph).map((i) => i.message),
     [message],
   )
-  assert.deepEqual(issuesOf(released.candidates[0], released), [])
+  const [old] = released.candidates
+  assert.deepEqual(issuesOf(old, released), [])
+  // The list of what is missing agrees with the report, also on its branch.
+  const branch = released.branches.find((b) => b.state === 'released')
+  assert.deepEqual([blockers(graph, old), blockers(graph, undefined, branch)], [[], []])
+  // A file with this release can start a project, and its draft shows the remark.
+  const shared = JSON.parse(JSON.stringify(exported(released, 1)))
+  const next = initialize('From a file', readRelease(shared).graph, owner)
+  assert.deepEqual(
+    blockers(head(next.branches[0]).graph, undefined, next.branches[0]).map((i) => i.message),
+    [message],
+  )
+  shared.graph.find((n: Item) => n.kind === 'goal').links[0].to = 'nowhere'
+  assert.throws(() => readRelease(shared), /integrity/)
 
   // The open candidate shows the reason and is no longer ready.
   const [candidate] = open.candidates
@@ -307,6 +324,10 @@ test('a release that a newer check would refuse stays whole, and new work follow
     [message],
   )
   assert.equal(stateOf(candidate, open), 'Needs changes')
+  assert.equal(blockers(candidate.graph, candidate).length, 1)
+  // Returned or out of date, it keeps only its record.
+  for (const closed of [{ rejection: 'No' }, { stale: true }])
+    assert.deepEqual(blockers(candidate.graph, { ...candidate, ...closed }), [])
   assert.throws(() => ready(open, candidate), /not ready/)
 
   // One edit is enough to go on.

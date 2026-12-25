@@ -38,15 +38,15 @@ import { api, when, words, type Me } from './api.ts'
 import { Dialog, Message, Rows, Tag } from './ui.tsx'
 import { acceptance } from '../src/acceptance.ts'
 import { buildable, maxChecks } from '../src/limits.ts'
-import type { Todo } from '../src/fixes.ts'
-import { useMissing } from './missing.tsx'
+import { todos, type Todo } from '../src/fixes.ts'
+import { gaps } from '../src/gaps.ts'
 import { Details, Planned } from './table.tsx'
 
 // What the owner should know before approving. The numbers come from exact
 // checks, and the full list is one click away.
 function Readiness({ graph }: { graph: Graph }) {
-  const all = useMissing(graph)
-  const open = all.filter((t) => !t.accepted && !t.blocks)
+  const all = useMemo(() => todos(gaps(graph), graph), [graph])
+  const open = all.filter((t) => !t.accepted)
   const settled = all.filter((t) => t.accepted)
   const planned = graph.filter((n) => n.later)
   const checks = useMemo(() => acceptance(graph).length, [graph])

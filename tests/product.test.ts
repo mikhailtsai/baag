@@ -80,6 +80,10 @@ test('a refused edit stores nothing of its batch', () => {
   const missing = ['one', 'two'].map((item) => ({ item, fields: { title: 'Other' } }))
   assert.throws(() => send({ op: 'save', edits: missing }), /to edit: one, two/)
   assert.throws(() => send({ op: 'save', remove: ['one', 'two'] }), /to delete: one, two/)
+  assert.throws(
+    () => send({ op: 'save', remove: ['three'], edits: missing }),
+    /to delete: three\. Cannot find the item to edit: one, two/,
+  )
   assert.throws(() => send({ op: 'save', remove: ['goal'], edits: [good] }), /Duplicate change/)
   assert.equal(b.versions.length, 1)
 })
@@ -318,6 +322,9 @@ test('a time from the table of a linked rule is not a gap', () => {
   }
   const small = rule('refund', 24, 'Refund 0.07 hours before.', [{ type: 'ref', to: 'exact' }])
   assert.deepEqual(odd([small, exact]), [])
+  // A real difference is still seen, however small.
+  const close = rule('refund', 24, 'Refund 252.0004 seconds before.', small.links)
+  assert.equal(odd([close, exact]).length, 1)
   // A table of another unit says nothing about time.
   const weight = { ...rule('weight', 2, 'Weight'), table: { ...courier.table!, unit: 'kg' } }
   const zero = 'Refund 0 hours before.'

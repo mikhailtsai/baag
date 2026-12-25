@@ -40,15 +40,16 @@ import {
 } from 'lucide-react'
 import '@fontsource-variable/inter/index.css'
 import './style.css'
-import { type Item, type Graph, uid, validate, graphSchema, Problem } from '../src/graph.ts'
+import { type Item, type Graph, uid, graphSchema, Problem } from '../src/graph.ts'
 import { historySchema, checkHistory, type HistoryBundle } from '../src/history.ts'
 import { stableJson } from '../src/stable.ts'
-import { artifactSchema, type Artifact } from '../src/artifact.ts'
+import { readRelease, type Artifact } from '../src/artifact.ts'
 import { systemText } from './locales/system.ts'
 import { labels, relations, versionLabel } from './terms.ts'
 import {
   initialize,
   apply,
+  blockers,
   issuesOf,
   releaseGraph,
   head,
@@ -247,7 +248,8 @@ function App() {
   const large = largeGraph(graph)
   const lens = mapLens ?? (graph.some((n) => n.module) ? 'architecture' : 'graph')
   const current = graph.find((n) => n.id === focus)
-  const todos = useMissing(graph)
+  const blocks = useMemo(() => blockers(graph, candidate, branch), [graph, candidate, branch])
+  const todos = useMissing(graph, blocks)
   const openTodos = todos.filter((t) => !t.accepted)
   const reported = new Set(todos.map((t) => t.message))
   const questions = [
@@ -777,8 +779,7 @@ function App() {
                     setProjectLanguage(archive.contents.language)
                     loadGraph([])
                   } else if (data?.format === 'baag-release-1') {
-                    const release = artifactSchema.parse(data)
-                    if (validate(release.graph).length) throw new Error()
+                    const release = readRelease(data)
                     setSnapshot(release)
                     if (release.language) setProjectLanguage(release.language)
                     if (modal === 'project' && draftText === defaultName) setText(release.name)
@@ -1943,6 +1944,7 @@ function App() {
         <Dialog title={msg('What is missing')} close={closeModal} wide>
           <Missing
             graph={graph}
+            blocks={blocks}
             questions={questions}
             busy={busy}
             error={error}
