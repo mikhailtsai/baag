@@ -5,13 +5,15 @@ import {
   inspectionRubric,
   inspectionStatus,
   questionMark,
+  separate,
   type Answer,
   type Origin,
   type Plan,
   type Reviewable,
   type Round,
 } from './inspection.ts'
-import { fresh, head, semanticPlan, type Candidate, type Project, type Revision } from './workflow.ts'
+import { languages, type Language } from './languages.ts'
+import { fresh, semanticPlan, type Candidate, type Project, type Revision } from './workflow.ts'
 
 export type Model = { provider: string; model: string }
 type Subject = Reviewable & Pick<Revision, 'base' | 'graph'>
@@ -81,9 +83,24 @@ const weight = ({ verdict, reason }: Answer) =>
 
 // The rounds of a version together with what earlier checks already answered.
 export function withEarlier(p: Project, subject: Subject, plan: Plan, model?: Model | null): Round[] {
+  const marks = memoized((provider: string) => plan.checks.map((_, i) => questionMark(plan, i, provider)))
+  // An answer can depend on every text that the model read in the same call. So this
+  // version has to ask all those questions too.
+  const present = memoized((provider: string) => new Set(marks(provider)))
+  const whole = memoized(({ provider, saw }: Round) =>
+    saw ? saw.every((mark) => present(provider).has(mark)) : separate(provider),
+  )
+  // An answer counts only for the question that it was given to. Those from before
+  // questions had marks belong to the version that nobody has edited since. A conflict
+  // stays with its version, also if the project gets another language.
+  const holds = (round: Round, answer: Answer) =>
+    !answer.asked ||
+    answer.verdict === 'conflict' ||
+    round.rubric !== plan.rubric ||
+    (answer.asked === marks(round.provider)[answer.index] && (!round.saw || whole(round)))
   const own = (subject.rounds ?? []).map((r) => ({
     ...r,
-    answers: r.answers.filter((a) => holds(plan, r, a)),
+    answers: r.answers.filter((a) => holds(r, a)),
   }))
   if (!model || plan.rubric !== inspectionRubric) return own
   const found = known(p, subject, model)
@@ -95,25 +112,43 @@ export function withEarlier(p: Project, subject: Subject, plan: Plan, model?: Mo
   const settled = new Set(
     own.flatMap((r) => r.answers.filter((a) => a.verdict === 'conflict').map((a) => a.index)),
   )
+  // Another language writes the tables differently, so the same question has another mark
+  // there. An answer in it does not count here, but a conflict does.
+  const spoken = p.language ?? 'ru'
+  const foreign = new Set<Language>()
+  for (const { round, answer } of found.values())
+    if (answer.verdict === 'conflict' && round.language !== spoken)
+      for (const l of round.language ? [round.language] : (Object.keys(languages) as Language[]))
+        if (l !== spoken) foreign.add(l)
+  const translated = [...foreign].map((language) => semanticPlan({ ...p, language }, subject, true))
+  const conflictIn = (index: number) => {
+    for (const other of translated) {
+      const mark = questionMark(other, index, model.provider)
+      const hit = mark && found.get(mark)
+      if (hit && hit.answer.verdict === 'conflict') return hit
+    }
+  }
   const carried = new Map<Round, Round>()
   plan.checks.forEach((_, index) => {
-    const mark = questionMark(plan, index, model.provider)
-    const hit = mark && found.get(mark)
+    const mark = marks(model.provider)[index]
+    const same = mark ? found.get(mark) : undefined
+    const hit = same?.answer.verdict === 'conflict' ? same : (conflictIn(index) ?? same)
     if (!hit || settled.has(index) || (answered.has(index) && hit.answer.verdict !== 'conflict')) return
+    // A conflict is worth a look, whatever else the model read with it.
+    if (hit.answer.verdict !== 'conflict' && !whole(hit.round)) return
     let round = carried.get(hit.round)
     if (!round) carried.set(hit.round, (round = { ...hit.round, answers: [], from: hit.from }))
     round.answers.push({ ...hit.answer, index })
   })
   return [...[...carried.values()].sort((a, b) => a.time - b.time), ...own]
 }
-// An answer counts only for the question that it was given to. Those from before
-// questions had marks belong to the version that nobody has edited since. A conflict
-// stays with its version, also if the project gets another language.
-const holds = (plan: Plan, round: Round, answer: Answer) =>
-  !answer.asked ||
-  answer.verdict === 'conflict' ||
-  round.rubric !== plan.rubric ||
-  answer.asked === questionMark(plan, answer.index, round.provider)
+function memoized<K, V>(make: (key: K) => V) {
+  const known = new Map<K, V>()
+  return (key: K) => {
+    if (!known.has(key)) known.set(key, make(key))
+    return known.get(key)!
+  }
+}
 
 // A draft finds earlier answers each time it is shown. A candidate got them when it
 // was built and keeps them, so its state depends on nothing outside of it.
@@ -122,21 +157,6 @@ export function semanticReview(p: Project, subject: Subject, active: boolean, mo
   const plan = semanticPlan(p, subject, active)
   const rounds = active ? withEarlier(p, subject, plan, draft ? model : null) : subject.rounds
   return { plan, status: inspectionStatus(plan, { ...subject, rounds }, model) }
-}
-// Another language words the questions differently, so the earlier answers are not found
-// any more. The conflicts among them stay with the open drafts.
-export function keepConflicts(p: Project, model?: Model | null) {
-  for (const b of p.branches)
-    if (b.state === 'open') {
-      const draft = head(b)
-      const own = draft.rounds ?? []
-      const all = withEarlier(p, draft, semanticPlan(p, draft, true), model)
-      const earlier = all
-        .slice(0, all.length - own.length)
-        .map((r) => ({ ...r, answers: r.answers.filter((a) => a.verdict === 'conflict') }))
-        .filter((r) => r.answers.length)
-      if (earlier.length) draft.rounds = [...earlier, ...own]
-    }
 }
 // Freezes the earlier answers with a new candidate.
 export function carryInto(p: Project, c: Candidate, model?: Model | null) {

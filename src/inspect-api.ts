@@ -5,7 +5,7 @@ import { routing } from './providers.ts'
 import { policy, reserveCall } from './integrations.ts'
 import { find, fresh, head, personal, logEvent, semanticPlan, type Agent } from './workflow.ts'
 import { semanticReview } from './carry.ts'
-import { inspectionRubric, questionMark, batch, type Reviewable } from './inspection.ts'
+import { inspectionRubric, questionMark, batch, separate, type Reviewable } from './inspection.ts'
 import { decide } from './decision.ts'
 
 export const requestSchema = z
@@ -58,6 +58,7 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
     return { p, task, c, target: target as Reviewable & typeof target }
   }
   const { p, task, target } = pinned()
+  const { language } = p
   const { plan, status } = semanticReview(p, target, true, task)
   const { next: questions, followUp } = status
   ensure(questions.length > 0, 'There are no pending questions.')
@@ -85,14 +86,13 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
       personal(user)
       ensure(user.user === a.user, 'Session changed', 403)
       const { p, target, c } = pinned()
-      // What to ask next can depend on other versions by now. The answers are paid and
-      // count as long as this version still asks the same.
+      // What to ask next can depend on other versions by now. The answers are paid, and
+      // each counts as long as this version still asks the same. In another language of
+      // the project a table reads differently. Then only a conflict is kept.
       const now = semanticPlan(p, target, true)
       const mark = (at: typeof plan, i: number) => questionMark(at, i, task.provider)
-      ensure(
-        questions.every((i) => mark(now, i) === mark(plan, i)),
-        'Run checks again',
-        409,
+      const answers = result.answers.filter(
+        ({ index, verdict }) => verdict === 'conflict' || mark(now, index) === mark(plan, index),
       )
       target.rounds ??= []
       target.rounds.push({
@@ -103,11 +103,13 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
         wording: followUp ? 'clarify-1' : 'focused-1',
         author: a.name,
         time: Date.now(),
-        answers: result.answers.map((a) => ({
+        language: language ?? 'ru',
+        ...(result.model && !separate(task.provider) && { saw: questions.map((i) => mark(plan, i)!) }),
+        answers: answers.map((a) => ({
           ...a,
-          ...(now.checks[a.index].noTables && { noTables: true }),
+          ...(plan.checks[a.index].noTables && { noTables: true }),
           // Without the name of the model nobody can say later whether it is the same.
-          ...(result.model && { asked: mark(now, a.index) }),
+          ...(result.model && { asked: mark(plan, a.index) }),
         })),
       })
       // A release challenge issued before these results is no longer valid.

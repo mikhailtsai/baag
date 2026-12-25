@@ -1373,6 +1373,10 @@ export default {
   'Version address': 'Адрес версии',
   'Save the address': 'Сохранить адрес',
   'Remove the address': 'Убрать адрес',
+  'The saved address has changed meanwhile:': 'Сохранённый адрес тем временем изменился:',
+  'The saved address has been removed meanwhile.': 'Сохранённый адрес тем временем убрали.',
+  'Discard what I typed': 'Отбросить введённое',
+  'Keep what I typed': 'Оставить введённое',
   'This person will approve releases and control access, just like you. Another owner can take this back later.':
     'Этот человек сможет утверждать релизы и управлять доступом, как и вы. Другой владелец сможет это отменить.',
   'Released snapshots and draft revisions, without credentials and review decisions. The file may contain private business data.':
