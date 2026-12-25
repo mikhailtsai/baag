@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -14,10 +14,18 @@ import { fixture } from './fixture.ts'
 
 const owner: Agent = { user: 'u', name: 'Owner', role: 'owner', channel: 'web' }
 
+// The image of the studio is built without Git, and the link never runs in it.
+const skip = spawnSync('git', ['--version']).error ? 'Needs Git' : false
 // A studio, a product under Git and executors that are small programs.
 async function team(t: TestContext) {
   const f = await fixture(false)
   const dir = mkdtempSync(join(tmpdir(), 'baag-link-'))
+  t.after(() => {
+    delete process.env.BAAG_LINK
+    delete process.env.BAAG_LINK_STATE
+    f.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
   const folder = join(dir, 'product')
   const git = (...args: string[]) =>
     execFileSync('git', ['-C', folder, ...args], { encoding: 'utf8', stdio: 'pipe' }).trim()
@@ -100,12 +108,6 @@ ${say(`{item:'refund',result:right?'matches':'differs',note:right?undefined:'The
   write({ tester: 'tester' })
   process.env.BAAG_LINK = file
   process.env.BAAG_LINK_STATE = join(dir, 'state')
-  t.after(() => {
-    delete process.env.BAAG_LINK
-    delete process.env.BAAG_LINK_STATE
-    f.close()
-    rmSync(dir, { recursive: true, force: true })
-  })
   const sent: { id: string; text: string }[] = []
   // A new object each time, as after a restart.
   const poll = () => new Link(settings()[0], home).poll(async (text, id) => void sent.push({ id, text }))
@@ -138,79 +140,83 @@ const start = (number: string, more: object = {}) =>
     JSON.stringify({ title: 'Refund limit', items: ['refund'], ...more }),
   ])
 
-test('work goes from an approved release to an independent confirmation without a second start', async (t) => {
-  const { git, folder, release, sent, poll, until, link, state } = await team(t)
-  await poll()
-  await poll()
-  assert.equal(sent.length, 1)
-  assert.match(sent[0].text, /Read the backlog.*/)
-  release()
-  // The computer slept. Nothing is lost and nothing comes twice.
-  await poll()
-  await poll()
-  assert.equal(sent.length, 2)
-  assert.match(sent[1].text, /"kind":"release","release":2/)
+test(
+  'work goes from an approved release to an independent confirmation without a second start',
+  { skip },
+  async (t) => {
+    const { git, folder, release, sent, poll, until, link, state } = await team(t)
+    await poll()
+    await poll()
+    assert.equal(sent.length, 1)
+    assert.match(sent[0].text, /Read the backlog.*/)
+    release()
+    // The computer slept. Nothing is lost and nothing comes twice.
+    await poll()
+    await poll()
+    assert.equal(sent.length, 2)
+    assert.match(sent[1].text, /"kind":"release","release":2/)
 
-  assert.match(await start('12'), /Started claude/)
-  await assert.rejects(start('12'), /worked on already/)
-  assert.equal(state(), 'open')
-  await until(() => link().run('task-12').state !== 'working')
-  const run = link().run('task-12')
-  assert.equal(run.state, 'done', run.result?.text)
-  await poll()
-  await poll()
-  assert.equal(sent.length, 3)
-  assert.match(sent[2].text, /Task 12 "Refund limit" by claude: done, attempt 1/)
-  // The folder of the person stays as it was. The work waits in a branch.
-  assert.equal(readFileSync(join(folder, 'limit.txt'), 'utf8'), '100\n')
-  assert.equal(git('show', 'baag/task-12:limit.txt'), '120')
+    assert.match(await start('12'), /Started claude/)
+    await assert.rejects(start('12'), /worked on already/)
+    assert.equal(state(), 'open')
+    await until(() => link().run('task-12').state !== 'working')
+    const run = link().run('task-12')
+    assert.equal(run.state, 'done', run.result?.text)
+    await poll()
+    await poll()
+    assert.equal(sent.length, 3)
+    assert.match(sent[2].text, /Task 12 "Refund limit" by claude: done, attempt 1/)
+    // The folder of the person stays as it was. The work waits in a branch.
+    assert.equal(readFileSync(join(folder, 'limit.txt'), 'utf8'), '100\n')
+    assert.equal(git('show', 'baag/task-12:limit.txt'), '120')
 
-  const done = async (version: string) =>
-    command([
-      'product',
-      'call',
-      'report',
-      JSON.stringify({
-        intent: uid(),
-        report: {
-          op: 'tasks',
-          release: 2,
-          tasks: [{ number: '12', title: 'Refund limit', items: ['refund'], state: 'done', version }],
-        },
-      }),
-    ])
-  await done(git('rev-parse', 'main'))
-  await poll()
-  await poll()
-  await until(
-    () =>
-      link()
-        .runs()
-        .filter((r) => r.role === 'tester' && r.state === 'done').length === 1,
-  )
-  await poll()
-  assert.equal(state(), 'differs')
-  await poll()
-  assert.match(sent.at(-1)!.text, /"kind":"differs"/)
+    const done = async (version: string) =>
+      command([
+        'product',
+        'call',
+        'report',
+        JSON.stringify({
+          intent: uid(),
+          report: {
+            op: 'tasks',
+            release: 2,
+            tasks: [{ number: '12', title: 'Refund limit', items: ['refund'], state: 'done', version }],
+          },
+        }),
+      ])
+    await done(git('rev-parse', 'main'))
+    await poll()
+    await poll()
+    await until(
+      () =>
+        link()
+          .runs()
+          .filter((r) => r.role === 'tester' && r.state === 'done').length === 1,
+    )
+    await poll()
+    assert.equal(state(), 'differs')
+    await poll()
+    assert.match(sent.at(-1)!.text, /"kind":"differs"/)
 
-  git('merge', '-q', 'baag/task-12')
-  await command(['product', 'clean', '12'])
-  await start('12')
-  await until(() => link().run('task-12').state !== 'working')
-  await done(git('rev-parse', 'main'))
-  await poll()
-  await until(
-    () =>
-      link()
-        .runs()
-        .filter((r) => r.role === 'tester' && r.state === 'done').length === 2,
-  )
-  await poll()
-  assert.equal(state(), 'confirmed')
-  assert.equal(git('worktree', 'list').split('\n').length, 2)
-})
+    git('merge', '-q', 'baag/task-12')
+    await command(['product', 'clean', '12'])
+    await start('12')
+    await until(() => link().run('task-12').state !== 'working')
+    await done(git('rev-parse', 'main'))
+    await poll()
+    await until(
+      () =>
+        link()
+          .runs()
+          .filter((r) => r.role === 'tester' && r.state === 'done').length === 2,
+    )
+    await poll()
+    assert.equal(state(), 'confirmed')
+    assert.equal(git('worktree', 'list').split('\n').length, 2)
+  },
+)
 
-test('a message that was not confirmed comes again with the same id', async (t) => {
+test('a message that was not confirmed comes again with the same id', { skip }, async (t) => {
   const { sent, poll, link } = await team(t)
   await assert.rejects(
     link().poll(() => Promise.reject(Error('Pi Roam is off'))),
@@ -224,7 +230,7 @@ test('a message that was not confirmed comes again with the same id', async (t) 
   assert.deepEqual(link().state().waiting, [])
 })
 
-test('an executor can be stopped, fail and be cut off, and its work is kept', async (t) => {
+test('an executor can be stopped, fail and be cut off, and its work is kept', { skip }, async (t) => {
   const { git, sent, poll, until, link, write } = await team(t)
   await poll()
   await start('1', { executor: 'slow' })
