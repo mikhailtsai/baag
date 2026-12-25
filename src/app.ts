@@ -58,6 +58,7 @@ import {
 import { manage, ownerCommand } from './manage.ts'
 import { runningVersion } from './version.ts'
 import { mcp, specFile } from './mcp.ts'
+import { turns } from './turns.ts'
 import { maxProjectBytes } from './limits.ts'
 
 const loginName = z
@@ -367,8 +368,9 @@ export function createApp(store: Store, origin: string, localPassword = false) {
   // case or a trailing slash must not reach the same code around that limit.
   const open = express.Router({ strict: true, caseSensitive: true })
   app.use(open)
-  // One key must not keep the studio busy for everybody else. One request at a time
-  // lets others in between, and reports are stored for good, so they are fewer.
+  // One key must not keep the studio busy for everybody else. Whatever it writes stays
+  // for good, so it writes less often than it reads.
+  const turn = turns()
   function counted(req: Request) {
     const token = req.get('Authorization') ?? ''
     const { project } = store.client(token)
@@ -378,16 +380,25 @@ export function createApp(store: Store, origin: string, localPassword = false) {
   open.post('/mcp', (req, res) => {
     const { token } = counted(req)
     ensure(!Array.isArray(req.body), 'Send one request at a time')
-    if (req.body?.params?.name === 'report') limit('report:' + hash(token), 60)
-    return mcp(req, res, store, origin)
+    if (['report', 'prepare'].includes(req.body?.params?.name)) limit('write:' + hash(token), 60)
+    return turn(token, res, () => mcp(req, res, store, origin))
   })
-  open.get('/mcp', (req, res) => void specFile(req, res, store, limit))
+  open.get('/mcp', (req, res) => {
+    const token = req.get('Authorization') ?? ''
+    const answer = () => specFile(req, res, store, limit)
+    // Without a version it has nothing to say to anybody.
+    if (!Object.keys(req.query).length) return answer()
+    store.client(token)
+    return turn(token, res, answer)
+  })
   // For a small program that wakes an agent only when something is new.
   open.get('/api/events', (req, res) => {
     const { token, project } = counted(req)
-    store.used(token)
     const after = z.coerce.number().int().min(0).default(0).parse(req.query.after)
-    res.json(newsAfter(store.view(project), after))
+    return turn(token, res, () => {
+      store.used(token)
+      res.json(newsAfter(store.view(project), after))
+    })
   })
   app.get('/api/projects/:project/progress', (req, res) => {
     const { pid, a } = access(req)

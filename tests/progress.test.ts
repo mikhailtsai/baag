@@ -102,10 +102,11 @@ test('an obligation has the state that rule BK1 gives', () => {
   assert.equal(state(), 'confirmed')
   observe(tester, 'differs')
   assert.equal(state(), 'differs')
-  // A match of the author after the difference is again only their own.
+  // The word of the author does not end what the tester found.
   observe(roam, 'matches')
-  assert.equal(state(), 'own')
+  assert.equal(state(), 'differs')
   observe(tester, 'unknown')
+  assert.equal(state(), 'own')
   observe(roam, 'unknown')
   assert.equal(state(), 'done')
   task('dropped')
@@ -158,11 +159,8 @@ test('a confirmation is about one version of the product', async () => {
   // Work on something else leaves it alone.
   task('done', { number: '2', items: ['step'], version: 'v3' })
   assert.equal(state(), 'confirmed')
-  // The product went back to the version before.
+  // The product went back to the version before, which has its check.
   task('done', { version: 'v1' })
-  assert.equal(state(), 'done')
-  await wait()
-  observe(tester, 'matches', 'refund', 'v1')
   assert.equal(state(), 'confirmed')
 })
 
@@ -653,6 +651,23 @@ test('one connection has limits, and what matters stays', () => {
   } finally {
     Object.assign(connectionLimits, limits)
   }
+  // Checks of versions that are no longer the last one leave first.
+  const long = start()
+  const room = connectionLimits.bytes
+  try {
+    connectionLimits.bytes = 4000
+    for (let i = 0; i < 50; i++) {
+      long.task('done', { version: 'v' + i })
+      if (i % 2) long.observe(tester, 'differs', 'refund', 'v' + i)
+      long.p.tasks![0].reports.splice(0, long.p.tasks![0].reports.length - 1)
+      long.task('done', { version: 'w' + i })
+      long.observe(tester, 'matches', 'refund', 'w' + i)
+      assert.equal(long.state(), 'confirmed')
+    }
+    assert.ok(long.p.observations!.length < 30)
+  } finally {
+    connectionLimits.bytes = room
+  }
   const wide = { title: 'x', items: Array.from({ length: 500 }, (_, i) => 'i' + i), state: 'planned' }
   const tasks = Array.from({ length: 11 }, (_, i) => ({ ...wide, number: 'w' + i }))
   assert.throws(() => report.parse({ op: 'tasks', release: 1, tasks }), /up to 5000 items/)
@@ -845,7 +860,8 @@ test('a key for work reads releases, reports and cannot touch a draft', async (t
   for (const { text } of full) assert.match(text, /can use up to/)
   await web('projects/' + id + '/connect', { op: 'key', scope: 'read', label: 'Any' })
   await web('projects/' + id + '/tasks', { allow: waiting.find((c) => c.label === 'Author')!.id })
-  await web('projects/' + id + '/change', { intent: uid(), cmd: { op: 'language', language: 'ru' } })
+  const more = { op: 'branch', name: 'Full', base: 1 }
+  await web('projects/' + id + '/change', { intent: uid(), cmd: more }, 413)
   await web('projects/' + id + '/connect', { op: 'revoke', key: keys[0].id, compromised: true })
   f.store.projectBytes = room
   // Both keys of this connection are closed.
@@ -1005,4 +1021,99 @@ test('answers stay small, whatever was reported', async (t) => {
     assert.ok(text.includes('"total":300'))
   }
   await client.close()
+})
+
+test('thousands of reports about one item are gone through once', () => {
+  const { p, observe, state } = start()
+  const items = ['refund']
+  const time = Date.now()
+  p.tasks = Array.from({ length: 200 }, (_, t) => ({
+    number: 't' + t,
+    by: 'Roam',
+    author: 'Owner · Roam',
+    reports: Array.from({ length: 490 }, (_, r) => ({
+      state: 'done' as const,
+      time: time + 2000 + r,
+      release: 1,
+      title: 'x',
+      items,
+      version: r + '-' + t,
+    })),
+  }))
+  p.observations = Array.from({ length: 5000 }, (_, i) => ({
+    item: 'refund',
+    at: { release: 1 },
+    result: 'differs' as const,
+    version: 'd' + i,
+    author: 'Owner · Tester',
+    by: 'Tester',
+    time,
+  }))
+  const before = performance.now()
+  assert.equal(state(), 'differs')
+  observe(worker('Other'), 'matches', 'refund', '489-199')
+  // Going through all versions for each difference takes minutes.
+  assert.ok(performance.now() - before < 5000)
+})
+
+test('keys take turns, and the studio answers people in between', async (t) => {
+  const f = await fixture(false)
+  t.after(f.close)
+  const { p } = start()
+  f.store.run("INSERT INTO users VALUES('u','Owner','',NULL)")
+  f.store.save(p)
+  f.store.run("INSERT INTO members VALUES(?,'u','owner')", p.id)
+  const add = 'INSERT INTO keys(token,project,user,scope,label,expires) VALUES(?,?,?,?,?,?)'
+  for (const [name, scope] of [
+    ['first', 'write'],
+    ['second', 'read'],
+  ])
+    f.store.run(add, hash(name), p.id, 'u', scope, name, Date.now() + 60000)
+  // Each answer takes as long as in a very large project.
+  const view = f.store.view.bind(f.store)
+  f.store.view = (id) => {
+    const end = performance.now() + 40
+    while (performance.now() < end);
+    return view(id)
+  }
+  const order: string[] = []
+  const ask = async (key: string) => {
+    const r = await fetch(f.origin + '/api/events', { headers: { Authorization: 'Bearer ' + key } })
+    assert.equal(r.status, 200)
+    order.push(key)
+  }
+  const all = Array.from({ length: 30 }, () => ask('first'))
+  await new Promise((done) => setTimeout(done, 100))
+  await Promise.all([ask('second'), fetch(f.origin + '/api/health').then(() => order.push('person'))])
+  const before = order.length
+  await Promise.all(all)
+  assert.ok(before < 12, String(before))
+  // Whatever a key writes counts towards the same limit.
+  const write = async (change: object) =>
+    (
+      await fetch(f.origin + '/mcp', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer first',
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name: 'prepare', arguments: { intent: uid(), change } },
+        }),
+      })
+    ).status
+  const statement = {
+    op: 'observe',
+    at: { release: 1 },
+    version: 'v',
+    items: [{ item: 'refund', result: 'matches' }],
+  }
+  let status = 200
+  let n = 0
+  for (; n < 61 && status === 200; n++) status = await write(statement)
+  assert.deepEqual([n, status], [61, 429])
 })

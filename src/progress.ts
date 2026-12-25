@@ -185,22 +185,21 @@ export function allow(p: Project, connection: string, now = Date.now()) {
 }
 export const waits = (p: Project, connection: string) => !!p.recovered && !p.allowed?.[connection]
 
-// Everything that was ever reported done about each item, the latest last. Nothing
-// is left out, whoever reported it and whatever happened since, because a version
-// that is forgotten would let an older check count again.
-type Done = { version: string; release: number; time: number }
+// Everything that was ever reported done about each item: when each version was, and
+// the last one. Nothing is left out, whoever reported it and whatever happened since,
+// because a version that is forgotten would let an older check count again.
+type Made = { last: Report; at: Map<string, number> }
 function handiwork(p: Project) {
-  const made = new Map<string, Done[]>()
+  const made = new Map<string, Made>()
   for (const t of p.tasks ?? [])
     for (const r of t.reports)
       if (r.state === 'done')
         for (const id of r.items) {
-          const done = { version: r.version!, release: r.release, time: r.time }
-          const known = made.get(id)
-          if (known) known.push(done)
-          else made.set(id, [done])
+          let known = made.get(id)
+          if (!known) made.set(id, (known = { last: r, at: new Map() }))
+          if (r.time >= known.last.time) known.last = r
+          if (!(known.at.get(r.version!)! > r.time)) known.at.set(r.version!, r.time)
         }
-  for (const done of made.values()) done.sort((a, b) => a.time - b.time)
   return made
 }
 
@@ -296,7 +295,7 @@ export function backlog(p: Project, now: number) {
   }
   const list: Obligation[] = []
   const earlier = (o: Said) => {
-    const latest = made.get(o.item)?.at(-1)
+    const latest = made.get(o.item)?.last
     return !!latest && (latest.version !== o.version || latest.release !== o.release)
   }
   const about = (o: Said) => {
@@ -322,7 +321,7 @@ export function backlog(p: Project, now: number) {
       id: n.id,
       kind: n.kind,
       title: n.title,
-      state: stateOfItem(p, statements, mine, made.get(n.id) ?? [], by.get(n.id)),
+      state: stateOfItem(p, statements, mine, made.get(n.id), by.get(n.id)),
       tasks: mine.map(({ number, by }) => ({ number, by })),
       statements: statements.map(about),
     })
@@ -360,35 +359,57 @@ export function backlog(p: Project, now: number) {
   }
 }
 // Rule BK1. The state is derived again each time from what was reported about this
-// text, the latest last. Nothing is stored that a later report could raise.
+// text, the latest last. Nothing is stored that a later report could raise. An item can
+// have thousands of reports, so each list is gone through once.
 function stateOfItem(
   p: Project,
   statements: Said[],
   tasks: Task[],
-  done: Done[],
+  made?: Made,
   authors?: Set<string>,
 ): Progress {
-  const latest = done.at(-1)
+  const matches = statements.map((o) => o.result === 'matches' && !!o.by && reliable(p, o))
+  const checks = (i: number) => matches[i] && !authors?.has(statements[i].by!)
+  const done = (version: string) => made?.at.get(version)
+  // The last match of each connection, which takes back what it said itself, and of all
+  // that never worked on the item. The
+  // order of versions is known only once one was reported done.
+  const own = (o: Said) => (made ? o.by + '\0' + o.version : o.by!)
+  const taken = new Map<string, number>()
+  const checked = new Map<string, number>()
+  let newest = -1
+  for (const [i, o] of statements.entries()) {
+    if (o.result === 'matches' && o.by) taken.set(own(o), i)
+    if (!checks(i)) continue
+    checked.set(o.version, i)
+    newest = Math.max(newest, done(o.version) ?? -1)
+  }
+  // The last difference that ends the matches before it.
+  let against = -1
+  let after = -1
+  for (let i = statements.length - 1; i >= 0; i--) {
+    const o = statements[i]
+    if (checks(i)) after = Math.max(after, done(o.version) ?? -1)
+    // Whoever saw it, a difference calls for a look, unless it was a stolen key. Only the
+    // same connection can take it back.
+    if (o.result !== 'differs' || !trusted(p, o.by, o.time)) continue
+    if (o.by && taken.get(own(o))! > i) continue
+    const time = done(o.version)
+    const ended = checked.get(o.version)! > i || (time === undefined ? after > o.time : newest > time)
+    if (!ended) return 'differs'
+    if (time === undefined || time >= made!.last.time) against = Math.max(against, i)
+  }
   // It is about the result that was reported last: one release, and so one text, and
   // one version of the product.
-  const fits = (o: Said) => !latest || (o.release === latest.release && o.version === latest.version)
-  const counts = (o: Said) => o.result === 'matches' && !!o.by && reliable(p, o)
-  // Only a check of the same version, or of one reported done later, ends a difference.
-  const ended = (d: Said, i: number) =>
-    statements.some((o, k) => {
-      if (!counts(o)) return false
-      if (o.version === d.version) return k > i
-      const before = done.findLast((x) => x.version === d.version)
-      const after = done.findLast((x) => x.version === o.version)
-      return !!after && (before ? after.time > before.time : k > i && after.time > d.time)
-    })
-  // A difference still calls for a look, whoever saw it, unless it was a stolen key.
-  if (statements.some((o, i) => o.result === 'differs' && trusted(p, o.by, o.time) && !ended(o, i)))
-    return 'differs'
-  const checks = statements.filter((o) => counts(o) && fits(o))
-  // Without any result a check is enough only where nobody ever reported a task.
-  if ((latest || !authors) && checks.some((o) => !authors?.has(o.by!))) return 'confirmed'
-  if (checks.some((o) => authors?.has(o.by!))) return 'own'
+  const counts = statements.flatMap((o, i) =>
+    matches[i] &&
+    i > against &&
+    (!made || (o.release === made.last.release && o.version === made.last.version))
+      ? [i]
+      : [],
+  )
+  if (counts.some(checks)) return 'confirmed'
+  if (counts.length) return 'own'
   if (!tasks.length) return 'free'
   return tasks.some((t) => last(t).state !== 'done') ? 'open' : 'done'
 }
@@ -530,10 +551,11 @@ export function accept(p: Project, x: WorkReport, a: Agent, now = Date.now()) {
   ensure(new Set(x.tasks.map((t) => t.number)).size === x.tasks.length, 'Duplicate change to one task')
   const allowed = reachable(p)
   p.tasks ??= []
+  const numbers = new Map(p.tasks.map((t) => [t.number, t]))
   for (const { number, ...t } of x.tasks) {
     ensure(new Set(t.items).size === t.items.length, 'Duplicate item in task ' + number)
     // A task may keep naming what left the release, so that it can be closed.
-    const known = p.tasks.find((k) => k.number === number)
+    const known = numbers.get(number)
     ensure(!known || known.by === by, 'Another connection reports task ' + number, 403)
     const earlier = new Set(known ? last(known).items : [])
     for (const item of t.items)
@@ -579,26 +601,73 @@ export function accept(p: Project, x: WorkReport, a: Agent, now = Date.now()) {
 }
 // One connection must not fill the project or make every page of it slow. Close to
 // the limit the earlier states of its tasks leave, except the versions that were
-// reported done. Who worked on what is kept apart and stays.
+// reported done, and checks of earlier versions. Who worked on what is kept apart and stays.
 export const connectionLimits = { bytes: 16 * 2 ** 20, items: 100000, log: 1000 }
+// About as many bytes as it takes in the project. This is asked with every report, and
+// writing thousands of them out each time would take longer than everything else.
+function size(value: object): number {
+  let bytes = 2
+  for (const [key, v] of Object.entries(value))
+    bytes +=
+      key.length +
+      4 +
+      (typeof v === 'string' ? Buffer.byteLength(v) : v && typeof v === 'object' ? size(v) : 12)
+  return bytes
+}
 export function contain(p: Project, by: string) {
   const mine = () => (p.tasks ?? []).filter((t) => t.by === by)
   const fits = () => {
-    const tasks = mine()
-    const said = (p.observations ?? []).filter((o) => o.by === by)
-    return (
-      mentions(tasks.flatMap((t) => t.reports)) <= connectionLimits.items &&
-      Buffer.byteLength(JSON.stringify([tasks, said])) <= connectionLimits.bytes
-    )
+    let items = 0
+    let bytes = 0
+    for (const t of mine())
+      for (const r of t.reports) {
+        items += r.items.length
+        bytes += size(r)
+      }
+    for (const o of p.observations ?? []) if (o.by === by) bytes += size(o)
+    return items <= connectionLimits.items && bytes <= connectionLimits.bytes
   }
   if (!fits()) {
     for (const t of mine()) t.reports = t.reports.filter((r) => r.state === 'done' || r === last(t))
+    forget(p, by)
     ensure(
       fits(),
       'This connection has reported as much as BAAG keeps for one connection. Use one with another name.',
       413,
     )
   }
+}
+// Checks that say nothing about the present any more. A difference stays unless somebody
+// has checked the last result since. So forgetting can call for another look, but it
+// never confirms anything.
+export function forget(p: Project, by: string) {
+  const made = handiwork(p)
+  const workers = authors(p)
+  const all = p.observations ?? []
+  const last = new Map(all.flatMap((o) => (o.by === by && o.result === 'matches' ? [[o.item, o]] : [])))
+  const checked = new Set(
+    all
+      .filter((o) => {
+        const done = made.get(o.item)?.last
+        return (
+          o.result === 'matches' &&
+          o.by &&
+          reliable(p, o) &&
+          !workers.get(o.item)?.has(o.by) &&
+          'release' in o.at &&
+          o.at.release === done?.release &&
+          o.version === done.version
+        )
+      })
+      .map((o) => o.item),
+  )
+  p.observations = all.filter((o) => {
+    if (o.by !== by || o.result === 'gone' || last.get(o.item) === o) return true
+    const done = made.get(o.item)
+    if (o.result === 'matches') return done?.last.version === o.version
+    const time = done?.at.get(o.version)
+    return time === undefined || time >= done!.last.time || !checked.has(o.item)
+  })
 }
 function shorten(p: Project, author: string) {
   let room = connectionLimits.log

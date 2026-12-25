@@ -52,8 +52,9 @@ The tool creates a new database with archived projects. It uses current owners a
 **After a full restore.** `./baag restore` and `scripts/volume.sh restore` bring back the state of the day of the copy, and BAAG cannot see that anything is missing. It does not know which connection was closed as compromised since, or who worked on what. So do this first, before anybody goes on:
 
 1. Disconnect every connection under **Connections**.
-2. Create the connections of those who do the work again, under their earlier names. They first report the tasks that they did after the copy was made. Now BAAG knows again who the author is.
-3. Create a connection for a tester again only if you trust it and it did none of that work. Let it repeat its checks of what changed since the copy.
+2. Mark every connection as compromised again that was closed so after the copy was made, or that you no longer trust. You can do this when you disconnect it, or later under **Release progress** at any of its statements. Otherwise what it stated before the copy still confirms.
+3. Create the connections of those who do the work again, under their earlier names. They first report the tasks that they did after the copy was made. Now BAAG knows again who the author is.
+4. Create a connection for a tester again only if you trust it and it did none of that work. Let it repeat its checks of what changed since the copy.
 
 **Lost account access.** Verify the identity out of band and stop the service. On the trusted host, pipe a fresh password of 12–256 characters through stdin. Use a private Bash terminal with command tracing disabled. Set `BAAG_LOGIN` first.
 

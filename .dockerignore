@@ -9,7 +9,6 @@
 !tests/
 !docs/
 !scripts/
-!integrations/
 !spec/approved/R*.json
 !spec/approved/R*.md
 !spec/proposals/local-profile.json

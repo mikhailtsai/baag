@@ -440,7 +440,7 @@ export class Store {
         }
         // The statements of a key have a limit of their own, like its reports.
         if (cmd.op === 'observe' && a.connection) contain(p, a.connection)
-        this.save(p, a.role === 'owner' && a.channel === 'web' ? undefined : this.projectBytes)
+        this.save(p, this.projectBytes)
         // Later statements must not change the answer to a repeated request.
         if (cmd.op === 'observe') {
           const graph = snapshot(p, cmd.at)

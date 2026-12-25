@@ -878,33 +878,24 @@ export function apply(p: Project, x: Action, a: Agent): string {
           404,
         )
     }
-    // One statement of a connection stays for each wording of an item. One from
-    // before connections were told apart is replaced by anyone who prepares the
-    // specification. A comparison with a draft leaves those with a release alone. A
-    // difference stays next to a check of another version, because that one can be
-    // about an older product. So does the match with the work reported done last.
+    // One statement of a connection stays for each wording of an item, each version of
+    // the product and each release or draft. Rule BK1 weighs them. One from before
+    // connections were told apart is replaced by anyone who prepares the specification.
     const original = observedItems(p)
     const earlier = p.observations ?? []
-    const made = new Map<string, { time: number; version?: string; release: number }>()
-    for (const t of p.tasks ?? [])
-      for (const r of t.reports)
-        if (r.state === 'done')
-          for (const id of r.items) if (names.has(id) && !(made.get(id)?.time! > r.time)) made.set(id, r)
-    const other = (o: Observation) =>
-      o.version !== x.version || JSON.stringify(o.at) !== JSON.stringify(x.at)
-    const about = (o: Observation, r = made.get(o.item)) =>
-      !!r && 'release' in o.at && o.at.release === r.release && o.version === r.version
-    const withdrawn = new Set(x.items.flatMap((o) => (o.result === 'unknown' ? [o.item] : [])))
+    const at = JSON.stringify(x.at)
+    const now = new Map(x.items.map((o) => [o.item, o.result]))
     const kept = earlier.filter(
       (o) =>
         !names.has(o.item) ||
         (o.by ? o.by !== a.connection : a.works) ||
-        ('branch' in x.at && 'release' in o.at) ||
-        (!withdrawn.has(o.item) &&
-          ((o.result === 'differs' && o.version !== x.version) ||
-            (o.result === 'matches' && other(o) && about(o)))) ||
+        (now.get(o.item) === 'unknown'
+          ? 'branch' in x.at && 'release' in o.at
+          : !!o.by && (o.version !== x.version || JSON.stringify(o.at) !== at)) ||
         (o.result === 'gone'
-          ? items.has(o.item) && !items.get(o.item)!.later
+          ? (items.has(o.item) && !items.get(o.item)!.later) ||
+            // The product did it again later. That does not undo that it was gone.
+            !['gone', 'unknown'].includes(now.get(o.item)!)
           : !sameMeaning(original(o), items.get(o.item))),
     )
     const time = Date.now()

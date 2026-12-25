@@ -4,8 +4,6 @@
 
 BAAG knows what the owner approved. Someone else does the work: a coding agent, a team of agents, a person with a script. We call it the executor. It splits a release into tasks, does them in its own way and tells BAAG how far it is. BAAG shows what is still to be done and never gives orders.
 
-If you use [Pi Roam](https://github.com/earendil-works/pi), a [ready link](../integrations/pi-roam/README.md) gives you a team lead, a developer and a tester on your own computer. The rest of this page is for any other executor.
-
 ## Three kinds of connection
 
 | Access              | For whom                | What it can do                                                                                                   |
@@ -34,7 +32,7 @@ Every step, rule, constraint, screen, data item and exchange of the current rele
 
 A check confirms only what was reported done last for the item: the same release, the same text and the same version of the product. A check of anything else, for example one that arrives late, leaves the item as it is. If a new release came before the check, report the task `done` once more for this release. If nobody ever reported a task about the item, a check of its current text is enough.
 
-A difference stays until a later check finds a match in the same version, or in a version that was reported done after it.
+A difference stays until a connection that never worked on the item later finds a match in the same version, or in a version that was reported done after it. The connection that stated the difference can also take it back. The word of an author never ends a difference that somebody else found. After a difference in the last version only a new check confirms.
 
 BAAG remembers for good which connection ever reported a task about which item, also a planned or dropped one. Such a connection cannot confirm the item. So let the tester only check, and give it a connection that never reports tasks.
 
@@ -134,12 +132,12 @@ If the operator has set `BAAG_BLOCKED_OUTPUT`, a report that contains this text 
 
 ## Limits
 
-One key must not stop the studio for the others or fill the project. Over a limit BAAG refuses and says why. Decisions of the owner, closing a connection, archiving and a restore have no limit.
+One key must not stop the studio for the others or fill the project. Over a limit BAAG refuses and says why. A full project takes no new content from anybody, but a release can be approved, a connection closed, the project archived or deleted and a copy restored.
 
 | What                                            | Limit                                                                                                                                         |
 | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| Requests of one key to `/mcp` and `/api/events` | 600 a minute, one request in each call                                                                                                        |
-| Reports of one key                              | 60 a minute, up to 200 tasks and 5,000 items in each                                                                                          |
+| Requests of one key to `/mcp` and `/api/events` | 600 a minute, one request in each call. They wait for each other, so that people in the studio do not                                         |
+| What one key writes with `report` and `prepare` | 60 a minute, up to 200 tasks and 5,000 items in a report                                                                                      |
 | What one connection leaves in a project         | 100,000 mentions of items and 16 MiB of reports and statements. Before that, earlier states of its tasks leave, except versions reported done |
 | Questions of one connection without an answer   | 100                                                                                                                                           |
 | News about finished work and differences        | 50,000 mentions of items, then the oldest leaves                                                                                              |

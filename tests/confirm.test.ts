@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
-import { accept, allow, backlog, carryOver, connectionLimits, distrust, report } from '../src/progress.ts'
+import { readFileSync } from 'node:fs'
+import test, { type TestContext } from 'node:test'
+import { accept, allow, backlog, carryOver, forget, distrust, report } from '../src/progress.ts'
 import { studio } from '../src/studio.ts'
 import { action, apply, initialize, publish, ref, type Agent, type Project } from '../src/workflow.ts'
 
-// Rule BK1 against a plain list of everything that ever happened. The list knows
-// what a restored copy forgets, so it shows any way to confirm one's own work.
+// Rule BK1 against its own table and a plain list of everything that ever happened.
 const owner: Agent = { user: 'u', name: 'Owner', role: 'owner', channel: 'web' }
 const names = ['a', 'b', 'c']
 const worker = (label: string): Agent => ({
@@ -27,7 +27,7 @@ function chance(seed: number) {
     return ((t ^ (t >>> 14)) >>> 0) % n
   }
 }
-const items = ['refund', 'other']
+const items = ['one-x', 'two-x']
 const item = (id: string, text: string, later: boolean) => ({
   id,
   kind: 'object',
@@ -39,42 +39,171 @@ const item = (id: string, text: string, later: boolean) => ({
   ...(later ? { later: true } : {}),
 })
 
-type Made = { item: string; version: string; release: number; text: string; time: number }
-type Said = Made & { by: string; result: string }
-test('no sequence of reports, releases and restores confirms the work of its author', (t) => {
+// The table itself, as the owner reads it.
+type Values = Record<string, string>
+const { items: spec } = JSON.parse(readFileSync('spec/proposals/r10.json', 'utf8'))
+const { facts, rows } = spec.find((n: { id: string }) => n.id === 'BK1').conditions as {
+  facts: { id: string; values: string[] }[]
+  rows: { when: Record<string, string[]>; result: string }[]
+}
+const [[nothing, matching, differing], [another, author], [none, unfinished, ready]] = facts.map(
+  (f) => f.values,
+)
+const decide = (values: Values) => {
+  const found = rows.filter((r) => Object.entries(r.when).every(([f, v]) => v.includes(values[f])))
+  assert.equal(found.length, 1, JSON.stringify(values))
+  return found[0].result
+}
+const called: Record<string, string> = {
+  'Works differently': 'differs',
+  Confirmed: 'confirmed',
+  'Checked only by its author': 'own',
+  'Not planned by anyone': 'free',
+  'In work': 'open',
+  'Reported done': 'done',
+}
+
+// Everything that ever happened, in the order in which it happened.
+type Work = {
+  kind: 'work'
+  by: string
+  number: string
+  items: string[]
+  state: string
+  version: string
+  release: number
+}
+type Said = {
+  kind: 'said'
+  by: string
+  item: string
+  result: string
+  version: string
+  release: number
+}
+type Entry = (Work | Said) & { n: number }
+type History = {
+  entries: Entry[]
+  // The text of each item in each release, and which ones were planned.
+  texts: Map<string, string>[]
+  planned: Set<string>[]
+  compromised: Map<string, number>
+}
+// The rule in the words of the specification. It is written for reading, not for speed,
+// and knows nothing about how BAAG stores reports.
+function expected(h: History, item: string, counts: (by: string, n: number) => boolean) {
+  const release = h.texts.length
+  const text = (r: number) => h.texts[r - 1].get(item)
+  const current = text(release)
+  const work = h.entries.filter((e) => e.kind === 'work') as (Work & { n: number })[]
+  const said = h.entries.filter((e) => e.kind === 'said' && e.item === item) as (Said & { n: number })[]
+  const honest = (by: string, n: number) => n > (h.compromised.get(by) ?? -1)
+  const gone = Math.max(
+    -1,
+    ...said
+      .filter((s) => s.result === 'gone' && honest(s.by, s.n) && counts(s.by, s.n))
+      // Withdrawn while the item was away.
+      .filter(
+        (s) =>
+          !said.some(
+            (u) =>
+              u.result === 'unknown' &&
+              u.by === s.by &&
+              u.n > s.n &&
+              (!text(u.release) || h.planned[u.release - 1].has(item)),
+          ),
+      )
+      .map((s) => s.n),
+  )
+  const isAuthor = (by: string) => work.some((w) => w.by === by && w.items.includes(item))
+  const done = work.filter((w) => w.state === 'done' && w.items.includes(item))
+  const last = done.at(-1)
+  const reported = (version: string) => done.findLast((w) => w.version === version)?.n
+  // About this text, and not withdrawn since by the one who said it.
+  const valid = said.filter(
+    (s) =>
+      s.n > gone &&
+      ['matches', 'differs'].includes(s.result) &&
+      text(s.release) === current &&
+      !said.some(
+        (u) => u.result === 'unknown' && u.by === s.by && u.n > s.n && text(u.release) === current,
+      ),
+  )
+  const matches = valid.filter((s) => s.result === 'matches' && honest(s.by, s.n) && counts(s.by, s.n))
+  const checks = matches.filter((m) => !isAuthor(m.by))
+  const differences = valid.filter(
+    (d) =>
+      d.result === 'differs' &&
+      honest(d.by, d.n) &&
+      !valid.some(
+        (m) => m.result === 'matches' && m.by === d.by && m.n > d.n && (m.version === d.version || !last),
+      ),
+  )
+  const ended = (d: Said & { n: number }) =>
+    checks.some((m) => {
+      if (m.version === d.version) return m.n > d.n
+      const then = reported(d.version)
+      const newer = reported(m.version)
+      if (newer === undefined) return false
+      return then === undefined ? m.n > d.n && newer > d.n : newer > then
+    })
+  const about = matches.filter(
+    (m) =>
+      (!last || (m.release === last.release && m.version === last.version)) &&
+      !differences.some((d) => {
+        const then = reported(d.version)
+        const before = then !== undefined && d.version !== last!.version && then < last!.n
+        return d.n > m.n && !before
+      }),
+  )
+  const latest = new Map(work.map((w) => [w.number, w]))
+  const covering = [...latest.values()].filter(
+    (w) =>
+      w.items.includes(item) &&
+      w.state !== 'dropped' &&
+      w.n > gone &&
+      text(w.release) === current &&
+      // A task about something planned was about taking it out.
+      !h.planned[w.release - 1].has(item),
+  )
+  return decide({
+    said: differences.some((d) => !ended(d)) ? differing : about.length ? matching : nothing,
+    by: about.some((m) => !isAuthor(m.by)) ? another : author,
+    task: !covering.length ? none : covering.some((w) => w.state !== 'done') ? unfinished : ready,
+  })
+}
+
+function play(
+  t: TestContext,
+  forgets: boolean,
+  check: (state: string, wanted: string, at: string) => void,
+) {
   t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 })
-  const limits = { ...connectionLimits }
-  t.after(() => Object.assign(connectionLimits, limits))
-  // So that earlier reports are also dropped on the way.
-  connectionLimits.items = 4
-  let confirmed = 0
-  let own = 0
-  let differs = 0
   let refused = 0
   for (let seed = 1; seed <= 400; seed++) {
     const next = chance(seed)
+    let n = 0
     const tick = () => {
-      t.mock.timers.tick(1 + next(3))
-      return Date.now()
+      t.mock.timers.tick(1)
+      return ++n
     }
     let p: Project = initialize('P', studio(), owner, 'en')
-    const texts = new Map(items.map((id) => [id, { text: 'one', later: false, there: true }]))
+    let h: History = { entries: [], texts: [], planned: [], compromised: new Map() }
+    const now = new Map(items.map((id) => [id, { text: 'one', later: false, there: true }]))
     const release = () => {
-      const first = !p.releases.length
-      if (!first) apply(p, action.parse({ op: 'branch', name: 'N', base: p.releases.length }), owner)
+      if (p.releases.length)
+        apply(p, action.parse({ op: 'branch', name: 'N', base: p.releases.length }), owner)
       const b = p.branches.at(-1)!
-      const wanted = items.filter((id) => texts.get(id)!.there)
+      const { graph } = b.versions.at(-1)!
       apply(
         p,
         action.parse({
           op: 'save',
           branch: ref(b),
-          items: wanted.map((id) => item(id + '-x', texts.get(id)!.text, texts.get(id)!.later)),
-          remove: items
-            .filter(
-              (id) => !texts.get(id)!.there && b.versions.at(-1)!.graph.some((n) => n.id === id + '-x'),
-            )
-            .map((id) => id + '-x'),
+          items: items
+            .filter((id) => now.get(id)!.there)
+            .map((id) => item(id, now.get(id)!.text, now.get(id)!.later)),
+          remove: items.filter((id) => !now.get(id)!.there && graph.some((g) => g.id === id)),
           note: 'n',
         }),
         owner,
@@ -84,195 +213,117 @@ test('no sequence of reports, releases and restores confirms the work of its aut
         action.parse({ op: 'build', name: 'V', base: p.releases.length, branches: [ref(b)] }),
         owner,
       )
-      publish(p, p.candidates.at(-1)!, owner, 'i', tick())
+      tick()
+      publish(p, p.candidates.at(-1)!, owner, 'i', Date.now())
+      const there = items.filter((id) => now.get(id)!.there)
+      h.texts.push(new Map(there.map((id) => [id, now.get(id)!.text])))
+      h.planned.push(new Set(there.filter((id) => now.get(id)!.later)))
     }
     release()
-    // The whole truth, also about what a copy does not know.
-    const worked = new Set<string>()
-    let said: Said[] = []
-    let made: Made[] = []
-    const stolen = new Map<string, number>()
-    const allowed = new Map<string, number>()
-    let restored = 0
-    let copy:
-      | { p: Project; worked: Set<string>; stolen: Map<string, number>; said: Said[]; made: Made[] }
-      | undefined
-    const believed = (o: Said) =>
-      o.time > (stolen.get(o.by) ?? 0) && (!restored || o.time > (allowed.get(o.by) ?? Infinity))
-    // The rule in the words of the specification, over everything that was said.
-    const confirms = (id: string) => {
-      const text = texts.get(id)!.text
-      const gone = said.findLast((o) => o.item === id && o.result === 'gone' && believed(o))
-      const now = said.filter((o) => o.item === id && o.text === text && o.time > (gone?.time ?? 0))
-      const matches = now.filter((o) => o.result === 'matches' && believed(o))
-      const done = made.filter((d) => d.item === id)
-      const last = done.at(-1)
-      const when = (version: string) => done.findLast((d) => d.version === version)?.time
-      const open = now.filter(
-        (d) =>
-          d.result === 'differs' &&
-          d.time > (stolen.get(d.by) ?? 0) &&
-          !matches.some((m) =>
-            m.version === d.version
-              ? m.time > d.time
-              : when(m.version) !== undefined &&
-                (when(d.version) === undefined
-                  ? m.time > d.time && when(m.version)! > d.time
-                  : when(m.version)! > when(d.version)!),
-          ),
-      )
-      const ofLast = matches.filter((m) =>
-        last
-          ? m.release === last.release && m.version === last.version && m.text === last.text
-          : restored || !names.some((n) => worked.has(n + id)),
-      )
-      return !open.length && ofLast.some((m) => !worked.has(m.by + id))
-    }
-    for (let i = 0; i < 30; i++) {
+    let restored = -1
+    let allowed = new Map<string, number>()
+    let copy: { p: Project; h: History; now: typeof now } | undefined
+    for (let i = 0; i < 40; i++) {
       const by = names[next(names.length)]
       const id = items[next(items.length)]
-      const now = tick()
       const version = 'v' + next(3)
-      const what = next(12)
+      const what = next(14)
+      const base = { by, version, release: p.releases.length }
+      const time = tick()
       // A refused report is not saved.
-      const saved = what < 8 ? structuredClone(p) : p
+      const saved = what < 10 ? structuredClone(p) : p
       try {
         if (what < 4) {
-          const state = ['planned', 'working', 'waiting', 'done', 'dropped'][next(5)]
+          const state = ['planned', 'working', 'dropped', 'done', 'done', 'done'][next(6)]
           const named = next(4) ? [id] : items
+          const number = by + next(2)
+          const about = { number, items: named, state }
           accept(
             p,
             report.parse({
               op: 'tasks',
-              release: p.releases.length,
-              tasks: [
-                {
-                  number: by + next(2),
-                  title: 'T',
-                  items: named.map((n) => n + '-x'),
-                  state,
-                  ...(state === 'waiting' ? { reason: 'r' } : {}),
-                  ...(state === 'done' ? { version } : {}),
-                },
-              ],
+              release: base.release,
+              tasks: [{ ...about, title: 'T', ...(state === 'done' ? { version } : {}) }],
             }),
             worker(by),
-            now,
+            Date.now(),
           )
-          for (const n of named) {
-            worked.add(by + n)
-            const { text, there, later } = texts.get(n)!
-            // Done about something that had left means that it was taken out.
-            if (state === 'done')
-              made.push({
-                item: n,
-                version,
-                release: p.releases.length,
-                text: there && !later ? text : '',
-                time: now,
-              })
-          }
-        } else if (what < 8) {
+          h.entries.push({ kind: 'work', n: time, ...base, ...about })
+        } else if (what < 10) {
           const result = ['matches', 'matches', 'matches', 'differs', 'gone', 'unknown'][next(6)]
           accept(
             p,
             report.parse({
               op: 'observe',
-              at: { release: p.releases.length },
+              at: { release: base.release },
               version,
-              items: [{ item: id + '-x', result, ...(result === 'differs' ? { note: 'n' } : {}) }],
+              items: [{ item: id, result, ...(result === 'differs' ? { note: 'n' } : {}) }],
             }),
             worker(by),
           )
-          const { text } = texts.get(id)!
-          if (result === 'unknown')
-            said = said.filter(
-              (o) => o.by !== by || o.item !== id || o.text !== text || o.result === 'gone',
-            )
-          said.push({ by, item: id, result, version, release: p.releases.length, text, time: now })
-        } else if (what === 8) {
-          const text = texts.get(id)!
+          h.entries.push({ kind: 'said', n: time, ...base, item: id, result })
+        } else if (what === 10) {
+          const text = now.get(id)!
           // While it is away nothing about it can change.
           const kind = text.there ? next(3) : 1
           if (kind === 0) text.text = text.text === 'one' ? 'two' : 'one'
           else if (kind === 1) text.there = !text.there
           else text.later = !text.later
           release()
-        } else if (what === 9 && !next(2)) {
-          distrust(p, by, now)
-          stolen.set(by, now)
-        } else if (what === 10) {
-          if (!copy || next(2))
-            copy = {
-              p: structuredClone(p),
-              worked: new Set(worked),
-              stolen: new Map(stolen),
-              said: [...said],
-              made: [...made],
-            }
+        } else if (what === 11 && !next(3)) {
+          distrust(p, by)
+          h.compromised.set(by, time)
+        } else if (what === 12) {
+          if (!copy || next(2)) copy = structuredClone({ p, h, now })
           else {
-            // The current studio can be unreadable. Then the copy is all there is.
-            const readable = next(2)
-            const old = structuredClone(copy.p)
-            carryOver(old, readable ? p : undefined, now)
-            p = old
-            said = [...copy.said]
-            made = [...copy.made]
-            const text = p.candidates.find((c) => c.published === p.releases.length)!.graph
-            for (const n of items) {
-              const found = text.find((g) => g.id === n + '-x')
-              texts.set(n, {
-                text: found?.text ?? texts.get(n)!.text,
-                later: !!found?.later,
-                there: !!found,
-              })
-            }
-            restored = now
-            allowed.clear()
-            if (!readable) {
-              // The owner is told to allow only a connection that lost nothing.
-              for (const n of names) {
-                const lost =
-                  items.some((x) => worked.has(n + x) && !copy!.worked.has(n + x)) ||
-                  stolen.get(n) !== copy.stolen.get(n)
-                if (lost) allowed.set(n, Infinity)
-              }
-            }
+            const old = structuredClone(copy)
+            carryOver(old.p, p, Date.now())
+            // Who worked on what, and who was compromised, comes from the studio.
+            for (const e of h.entries)
+              if (e.kind === 'work' && !old.h.entries.some((o) => o.n === e.n))
+                old.h.entries.push({ ...e, state: 'dropped', number: 'lost' + e.n, release: 1 })
+            for (const [who, when] of h.compromised) old.h.compromised.set(who, when)
+            p = old.p
+            h = old.h
+            for (const [key, value] of old.now) now.set(key, value)
+            restored = time
+            allowed = new Map()
           }
-        } else if (what === 11 && restored && allowed.get(by) !== Infinity) {
-          allow(p, by, now)
-          allowed.set(by, now)
+        } else if (what === 13 && restored >= 0) {
+          allow(p, by)
+          allowed.set(by, time)
         }
       } catch (e) {
         // A report about something that is not wanted now is refused.
-        assert.ok([404, 409, 413].includes((e as { status: number }).status), String(e))
+        assert.ok([404, 409].includes((e as { status: number }).status), String(e))
         refused++
         p = saved
       }
+      if (forgets && !next(4)) forget(p, by)
       const list = backlog(p, Date.now()).obligations
       for (const id of items) {
-        const state = list.find((o) => o.id === id + '-x')?.state
-        if (state === 'own') own++
-        if (state === 'differs') differs++
-        if (state !== 'confirmed') continue
-        confirmed++
-        const honest = said.some(
-          (o) =>
-            o.item === id &&
-            o.result === 'matches' &&
-            o.text === texts.get(id)!.text &&
-            !worked.has(o.by + id) &&
-            o.time > (stolen.get(o.by) ?? 0) &&
-            (!restored || o.time > (allowed.get(o.by) ?? Infinity)),
-        )
-        assert.ok(confirms(id), `seed ${seed}, step ${i}: the check of ${id} is about something else`)
-        assert.ok(honest, `seed ${seed}, step ${i}: ${id} is confirmed by its author`)
+        if (!h.texts.at(-1)!.has(id) || h.planned.at(-1)!.has(id)) continue
+        const { state } = list.find((o) => o.id === id)!
+        const wanted = expected(h, id, (by, n) => restored < 0 || n > (allowed.get(by) ?? Infinity))
+        check(state, called[wanted], `seed ${seed}, step ${i}, ${id}`)
       }
     }
   }
-  // The sequences have to reach the interesting states at all.
-  assert.ok(
-    confirmed > 500 && own > 300 && differs > 500 && refused > 100,
-    [confirmed, own, differs, refused].join(),
-  )
+  assert.ok(refused > 100, String(refused))
+}
+
+test('every obligation has exactly the state that the table of rule BK1 gives it', (t) => {
+  const seen: Record<string, number> = {}
+  play(t, false, (state, wanted, at) => {
+    assert.equal(state, wanted, at)
+    seen[state] = (seen[state] ?? 0) + 1
+  })
+  // The sequences have to reach every row at all.
+  for (const state of Object.values(called)) assert.ok(seen[state] > 300, JSON.stringify(seen))
+})
+
+test('what BAAG forgets near the limit of a connection confirms nothing', (t) => {
+  play(t, true, (state, wanted, at) => {
+    if (state === 'confirmed') assert.equal(wanted, state, at)
+  })
 })
