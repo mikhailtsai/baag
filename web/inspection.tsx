@@ -724,7 +724,6 @@ export function Inspection({
               <textarea
                 maxLength={1200}
                 rows={3}
-                data-kept
                 value={reason}
                 onChange={(e) => write(e.target.value)}
               />

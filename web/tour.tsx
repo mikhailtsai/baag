@@ -122,6 +122,8 @@ function Feedback({ props, scene, selection }: { props: Props; scene: Scene; sel
       {form && (
         <form
           className="stack"
+          // A new version of a draft ends the tour. The text of a candidate never changes.
+          data-draft={at.type === 'branch' || undefined}
           onSubmit={(e) => {
             e.preventDefault()
             if (!body.trim() || busy) return
@@ -149,7 +151,6 @@ function Feedback({ props, scene, selection }: { props: Props; scene: Scene; sel
               rows={3}
               autoFocus
               required
-              data-kept={at.type === 'branch' ? undefined : true}
               maxLength={request ? 160 : 1200}
               value={body}
               onChange={(e) => write(e.target.value)}
@@ -226,11 +227,9 @@ function TryScene({ scene, props, children }: { scene: Scene; props: Props; chil
             {!descriptive && <small>{msg('Practice only · nothing is sent')}</small>}
           </div>
           {table ? (
-            <div data-view style={{ display: 'contents' }}>
-              <FactInputs facts={table.facts} values={facts} change={fill} />
-            </div>
+            <FactInputs facts={table.facts} values={facts} change={fill} />
           ) : numeric ? (
-            <div className="tourNumeric" data-view>
+            <div className="tourNumeric">
               <label>
                 <input
                   type="number"

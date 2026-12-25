@@ -90,6 +90,7 @@ function Submit({ busy, children }: { busy: boolean; children?: ReactNode }) {
 function Form({ children, submit }: { children: ReactNode; submit: () => void }) {
   return (
     <form
+      data-draft
       onSubmit={(e) => {
         e.preventDefault()
         submit()

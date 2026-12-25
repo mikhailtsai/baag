@@ -560,15 +560,17 @@ function App() {
   // answers, but never over text that is not saved, and tries again if that fails.
   const checking = useRun()
   const answered = checking && !underWay(checking) && !checking.loaded && checking.project === work?.p.id
-  const [delay, postpone] = useState<'text' | 'network'>()
+  const [delay, postpone] = useState<'text' | 'network' | 'access'>()
   const takeNow = useRef(() => {})
   useEffect(() => {
     if (!answered || busy || (modal && modal !== 'checks')) return
     let left = false
     let tries = 0
+    let turn = 0
     let timer: ReturnType<typeof setTimeout>
     async function take(anyway = false) {
       clearTimeout(timer)
+      const own = ++turn
       const held = () => {
         if (anyway || !unsaved()) return false
         postpone('text')
@@ -578,7 +580,7 @@ function App() {
       if (held()) return
       try {
         const next = await fetchWorkspace('projects/' + checking!.project)
-        if (left || held()) return
+        if (left || own !== turn || held()) return
         const c = next.p.candidates.find((c) => c.id === checking!.subject)
         const b = next.p.branches.find((b) => b.id === checking!.subject)
         setWork(next)
@@ -590,8 +592,9 @@ function App() {
         )
         if (!modal && checking!.state === 'failed')
           toast(msg('The checks have ended early. Open them to see why.'))
-      } catch {
-        if (left) return
+      } catch (e: any) {
+        if (left || own !== turn) return
+        if ([401, 403].includes(e.status)) return postpone('access')
         postpone('network')
         timer = setTimeout(take, Math.min(30000, 1000 * 2 ** tries++))
       }
@@ -609,10 +612,21 @@ function App() {
       <span>
         {delay === 'text'
           ? msg('The answers of the checks are ready. This page has text that is not saved, so it waits.')
-          : msg('The answers of the checks are saved, but the page could not load them. It tries again.')}
+          : delay === 'access'
+            ? msg('The answers of the checks are saved, but this page has no access any more.')
+            : msg(
+                'The answers of the checks are saved, but the page could not load them. It tries again.',
+              )}
       </span>
-      <button className="btn" onClick={() => takeNow.current()}>
-        {delay === 'text' ? msg('Show the answers, the text may be lost') : msg('Load now')}
+      <button
+        className="btn"
+        onClick={() => (delay === 'access' ? location.assign('/') : takeNow.current())}
+      >
+        {delay === 'access'
+          ? msg('Open the start page')
+          : delay === 'text'
+            ? msg('Show the answers, the text may be lost')
+            : msg('Load now')}
       </button>
     </>
   )
@@ -1336,7 +1350,6 @@ function App() {
                         <input
                           placeholder={msg('Find item')}
                           aria-label={msg('Find item')}
-                          data-view
                           value={filter}
                           onChange={(e) => search(e.target.value)}
                           onKeyDown={(e) => {

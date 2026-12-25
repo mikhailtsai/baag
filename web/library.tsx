@@ -479,7 +479,6 @@ export function Library({
           <Search />
           <input
             ref={input}
-            data-view
             value={query}
             placeholder={msg('Title, code, text')}
             aria-label={msg('Search specification')}

@@ -98,7 +98,7 @@ export async function start(subject: Subject, packets: Packet[]) {
       round = next.round
     } catch (e) {
       const refused = e instanceof ApiError && e.status === 409
-      const unsent = e instanceof ApiError && e.status < 500 && !e.sent
+      const unsent = e instanceof ApiError && e.sent === false
       return set({ ...current!, state: 'failed', refused, unsent, error: (e as Error).message })
     }
     set({ ...current!, revision, saved: current!.saved + 1, checked: current!.checked + count(packet) })
