@@ -33,7 +33,7 @@ export async function semanticReview(browser: Browser) {
     // An explicit lack of evidence is different from a close vote.
     if (calls === 1) {
       reply.answers.q1.choice = 'uncertain'
-      reply.answers.q1.probabilities = { consistent: 0, conflict: 0, uncertain: 1 }
+      reply.answers.q1.probabilities = { consistent: 0, conflict: 0, unrelated: 0, uncertain: 1 }
     } else assert.deepEqual(Object.keys(body.questions), ['q2'])
     reply.answers.q2.probabilities = { covered: 0.38, missing: 0.62, uncertain: 0, irrelevant: 0 }
     return Response.json(reply)
@@ -127,7 +127,9 @@ export async function semanticReview(browser: Browser) {
     await click('Отправить один пакет')
     await page.locator('.probe.conflict').first().waitFor()
     assert.equal(calls, 1)
-    await page.getByText('Низкая уверенность', { exact: true }).waitFor()
+    await page.getByText('Модель не смогла решить · 2').click()
+    await page.getByText('Модель не смогла решить', { exact: true }).waitFor()
+    assert.equal(await page.locator('.inspection').getByText('%').count(), 0)
     await page.getByText('Не хватает данных', { exact: true }).waitFor()
     const first = (await call('review', { branch: head.id, revision: head.rev })).semantic
     assert.equal(first.uncertain, 2)
@@ -158,7 +160,12 @@ export async function semanticReview(browser: Browser) {
     assert.equal(current.semantic.needsContext, 1)
     assert.equal(current.semantic.rounds, 2)
     assert.deepEqual(current.semantic.screenEvidence.items, ['screen'])
+    // What stayed open is counted next to what was checked.
+    await page.goto(rc.url)
+    await page.locator('.reviewScan').getByText('Модель не смогла решить 2').waitFor()
+    await page.goto('about:blank')
     await page.goto(current.semantic.ownerUrl)
+    assert.equal(await page.getByText('Модель не нашла ни', { exact: false }).count(), 0)
     await page.locator('.probe.conflict summary').first().click()
     assert.ok(await button('Утвердить релиз').isDisabled())
     await shot('semantics')

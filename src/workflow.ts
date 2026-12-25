@@ -1,7 +1,7 @@
 import { languageSchema, type Language } from './languages.ts'
 import { presentationSchema, checkSources, type Presentation } from './presentation.ts'
 import type { ModelSettings } from './integrations.ts'
-import { inspectionPlan, inspectionStatus, type Reviewable } from './inspection.ts'
+import { inspectionPlan, inspectionStatus, rubricOf, type Reviewable } from './inspection.ts'
 import { comment, observation, type Observation } from './observation.ts'
 import { announce, changedIn, type News, type Task } from './progress.ts'
 import { observedItems, sameMeaning } from './product.ts'
@@ -320,12 +320,22 @@ export type CandidateReport = ReturnType<typeof candidateReport>
 // may be newer than its record. The record counts until the next check. A closed
 // candidate keeps only its record.
 const judged = new WeakMap<Candidate, Issue[]>()
+const elsewhere =
+  'No answer to this question is about the item as it is here. Put all edits of the item into one draft with this question and answer there · '
+// Candidates that were built before have this wording of the same remark.
+const elsewhereBefore =
+  'No draft has this item as it is here, so its question has no answer yet. Make all its edits in one draft and answer there · '
 export function issuesOf(c: Candidate, p?: Project) {
   if (!p || !fresh(c)) return c.issues
   let found = judged.get(c)
   if (!found) judged.set(c, (found = checks(p, c.refs, c.graph)))
-  const known = new Set(c.issues.map((i) => i.id + '\n' + i.message))
-  return [...c.issues, ...found.filter((i) => !known.has(i.id + '\n' + i.message))]
+  const stored = c.issues.map((i) =>
+    i.message.startsWith(elsewhereBefore)
+      ? { ...i, message: elsewhere + i.message.slice(elsewhereBefore.length) }
+      : i,
+  )
+  const known = new Set(stored.map((i) => i.id + '\n' + i.message))
+  return [...stored, ...found.filter((i) => !known.has(i.id + '\n' + i.message))]
 }
 export const fresh = (c: Candidate) => !c.stale && !c.published && !c.rejection
 export function find<T extends { id: string }>(a: T[], id: string) {
@@ -596,7 +606,18 @@ function unanswered({ answer, answeredBy, ...rest }: Question): Question {
 export function questionsIn(p: Project, c: Candidate) {
   const { refs, graph, published } = c
   const all = questionsOf(p, refs, graph)
-  const waits = waiting(graph)
+  if (published) {
+    const kept = p.releases[published - 1]?.questions ?? []
+    const known = new Map(kept.map((q) => [q.id, q]))
+    const given = answersOf(p, refs)
+    // What the release does not leave open was closed, also by an answer that
+    // counted under earlier rules.
+    const closed = (q: Question) => (q.answer ? q : (given.get(q.id)?.[0].q ?? q))
+    return withKept(
+      all.map((q) => known.get(q.id) ?? closed(q)),
+      kept,
+    )
+  }
   const items = new Set(graph.map((n) => n.id))
   const later = refs.map((r) => during(p, r, c.base))
   const asked = refs.flatMap((r, i) => {
@@ -605,21 +626,11 @@ export function questionsIn(p: Project, c: Candidate) {
     const questions = later[i].at(-1)?.questions ?? []
     return questions.map(unanswered).filter((q) => items.has(q.item) || old.has(q.item))
   })
-  const open = answeredIn(later.flat(), graph, withKept(all, asked).filter(waits))
+  const open = answeredIn(later.flat(), graph, withKept(all, asked).filter(waiting(graph)))
   const known = new Map(open.map((q) => [q.id, q]))
-  if (!published)
-    return withKept(
-      all.map((q) => known.get(q.id) ?? q),
-      open,
-    )
-  const kept = p.releases[published - 1]?.questions ?? []
-  for (const q of kept) known.set(q.id, q)
-  const given = answersOf(p, refs)
-  // One about something built was closed, also by an answer under earlier rules.
-  const closed = (q: Question) => (q.answer || waits(q) ? q : (given.get(q.id)?.[0].q ?? q))
   return withKept(
-    all.map((q) => known.get(q.id) ?? closed(q)),
-    [...known.values()],
+    all.map((q) => known.get(q.id) ?? q),
+    open,
   )
 }
 // What a release records and never changes: the questions that it leaves open, the
@@ -656,11 +667,7 @@ function checks(p: Project, refs: Reference[], g: Graph) {
     .filter((q) => !q.answer && !waits(q))
     .map((q) => ({
       id: q.item,
-      message:
-        (answerable(q)
-          ? 'Question for owner · '
-          : 'No draft has this item as it is here, so its question has no answer yet. Make all its edits in one draft and answer there · ') +
-        q.body,
+      message: (answerable(q) ? 'Question for owner · ' : elsewhere) + q.body,
     }))
   return [...questions, ...validate(g)]
 }
@@ -1305,9 +1312,21 @@ function goOn(p: Project, c: Candidate, r: Reference, author: string, time: numb
   b.base = base
   b.versions.push(complete(p, { base, graph, questions, note, author, time }))
 }
+// The semantic questions about a revision or a candidate, as they are asked now or,
+// for a closed one, as they were answered.
+export function semanticPlan(
+  p: Project,
+  subject: Reviewable & { base: number; graph: Graph },
+  active: boolean,
+) {
+  return inspectionPlan(releaseGraph(p, subject.base), subject.graph, {
+    language: p.language ?? 'ru',
+    rubric: rubricOf(subject, active),
+  })
+}
 export function blocked(p: Project, c: Candidate) {
   if (!(fresh(c) ? p.strict : c.strict) || c.signoff) return false
-  return inspectionStatus(inspectionPlan(releaseGraph(p, c.base), c.graph), c).needsReview
+  return inspectionStatus(semanticPlan(p, c, fresh(c)), c).needsReview
 }
 export function ready(p: Project, c: Candidate) {
   ensure(

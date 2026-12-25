@@ -145,14 +145,30 @@ export default {
   'The requirements are unchanged. Check the owner’s feedback before deciding.':
     'Требования не изменились. Перед решением проверьте замечание владельца.',
   'More context needed': 'Не хватает данных',
-  'Check that the inputs refer to the same situation and specify the outcome.':
-    'Уточните, о какой ситуации идёт речь и какой результат ожидается.',
-  'Only low-confidence questions will be rephrased. The evidence stays the same. One new call requires your confirmation.':
-    'Переформулируем только вопросы с низкой уверенностью. Исходные условия останутся прежними. Для одного нового вызова нужно ваше подтверждение.',
+  'Only questions that the model could not decide will be rephrased. The evidence stays the same. One new call requires your confirmation.':
+    'Переформулируем только вопросы, которые модель не смогла решить. Исходные условия останутся прежними. Для одного нового вызова нужно ваше подтверждение.',
   'A second wording still left open questions. Review the sources or refine the draft.':
     'После уточнения остались сомнения. Проверьте исходные условия или дополните черновик.',
   'Review rephrased questions': 'Посмотреть уточнённые вопросы',
-  'Low confidence': 'Низкая уверенность',
+  'These changes raise no question for a model.': 'Эти правки не дают вопросов для модели.',
+  'The model could not decide': 'Модель не смогла решить',
+  'If the place matters, read both texts yourself.': 'Если место важное, прочитайте оба текста сами.',
+  Table: 'Таблица',
+  'Too long to send': 'Слишком длинно, чтобы отправить',
+  'BAAG never shortens a text or a table. Read these yourself.':
+    'BAAG ничего не отправляет обрезанным. Прочитайте эти тексты и таблицы сами.',
+  'Nothing to compare': 'Сравнивать нечего',
+  'The model says that the two texts speak about different things. It can be wrong.':
+    'По мнению модели, тексты говорят о разном. Она может ошибаться.',
+  'No remarks': 'Без замечаний',
+  'The model found no contradiction and no missing outcome.':
+    'Модель не нашла ни противоречий, ни пропущенных исходов.',
+  'The questions have changed. Run the checks again.': 'Вопросы изменились. Повторите проверку.',
+  'BAAG now asks these questions more precisely, so the answers of earlier rounds no longer count. Run the checks again.':
+    'BAAG теперь задаёт эти вопросы точнее, поэтому прежние ответы не засчитываются. Повторите проверку.',
+  'Strict review: what the model could not decide or read waits for the owner.':
+    'Строгий режим: то, что модель не решила или не смогла прочитать, ждёт владельца.',
+  'Does the text of the rule agree with its table?': 'Совпадает ли текст правила с его таблицей?',
   Rephrased: 'Повтор с уточнением',
   'Scope is the first specification': 'Первая версия спецификации',
   'Check the wording and exceptions too. No automatic review can establish completeness.':
@@ -183,7 +199,6 @@ export default {
   'Scope is the change from R': 'Изменения относительно R',
   'Last round': 'Последняя проверка',
   'Screens to inspect': 'Связанные экраны',
-  'Too long for automatic review': 'Слишком длинные для автоматической проверки',
   'Checking…': 'Проверяю…',
   'Review batch': 'Проверить изменения',
   'This sends the inputs and questions below to': 'Вопросы и материалы ниже получит',
@@ -195,8 +210,6 @@ export default {
     'Для пакетной проверки назначьте Jev или Gemini Decision в подключениях. Можно проверить эти вопросы вручную.',
   'Only the owner can send this batch or record a decision.':
     'Отправить вопросы и зафиксировать решение может только владелец.',
-  'Model score': 'Оценка модели',
-  'Show more questions': 'Ещё вопросы',
   'Review rounds': 'История проверок',
   'Record a manual review': 'Зафиксировать ручную проверку',
   'Review all conflicts, uncertain answers and unchecked items. Record why the current requirements are acceptable. Formal errors still block release.':
