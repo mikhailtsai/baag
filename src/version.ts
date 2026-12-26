@@ -163,7 +163,9 @@ function named(db: Store, pid: string, answer: VersionManifest, started: number,
   // development says nothing about it, and the next reading comes in a minute.
   const waits = (p: Readonly<Project>) => {
     const known = namedBy(p, answer)
-    return known && (p.development?.[known.release]?.sent?.time ?? 0) <= started
+    const sent = known && p.development?.[known.release]?.sent?.time
+    // A time that is still to come only says that the clock was wrong.
+    return known && !(sent && sent > started && sent <= time)
   }
   if (!waits(db.view(pid))) return
   db.tx(() => {

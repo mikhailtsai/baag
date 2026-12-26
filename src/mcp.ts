@@ -239,7 +239,7 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
       'report',
       {
         description:
-          'Report about the release in development, with its release and edition. op tasks: write tasks with your own numbers and the items each one covers, or change some of them: fields that you do not send stay as they are. State planned, working, checking, done with the version of the code, or dropped. careful marks a task that touches money, access or the deletion of data. op step: who works now: step plan, build, check, publish, waiting for the product to name the release, or limit while a program has reached its limit, with role, program and task. Repeat it during long work. op block: the release cannot be built as described. Give the reason in plain words for the owner and name the items. It then waits for the owner. The answer has the tasks that you sent as they are now, and uncovered items. Use a new intent for each report and the same one only to repeat it.',
+          'Report about the release in development, with its release and edition. op tasks: write tasks with your own numbers and the items each one covers, or change some of them: fields that you do not send stay as they are. State planned, working, checking, done with the version of the code, or dropped. careful marks a task that touches money, access or the deletion of data. op step: who works now: step plan, build, check, publish, waiting for the product to name the release, or limit while a program has reached its limit, with role, program and task. Repeat it during long work. op block: the release cannot be built as described. Give the reason in plain words for the owner and name the items. It then waits for the owner. The answer has the tasks that you sent as they are now without their text, and uncovered items. Use a new intent for each report and the same one only to repeat it.',
         inputSchema: z.strictObject({ intent: id, report }),
       },
       ({ intent, report }) => {
@@ -249,8 +249,16 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
           store.view(project),
           Date.now(),
         )!
-        const sent = report.op === 'tasks' && new Set(report.tasks.map((t) => t.number))
-        const written = sent && { tasks: tasks.filter((t) => sent.has(t.number)) }
+        // A report that is repeated late can be about an earlier release. The texts are long
+        // and known to whoever wrote them.
+        const sent =
+          report.op === 'tasks' &&
+          report.release === release &&
+          report.edition === edition &&
+          new Set(report.tasks.map((t) => t.number))
+        const written = sent && {
+          tasks: tasks.filter((t) => sent.has(t.number)).map(({ text: _, ...t }) => t),
+        }
         return reply({ saved: true, release, edition, state, active, ...written, uncovered }, {})
       },
     )

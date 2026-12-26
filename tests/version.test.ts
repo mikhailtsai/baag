@@ -153,6 +153,15 @@ test('an answer that is older than the release does not make it implemented', as
     async () => ({ release: 1 }),
   )
   assert.equal(state(), 'implemented')
+  // The clock was an hour ahead when the owner sent it.
+  again(clock + 3600000)
+  clock += readEvery
+  await readVersions(
+    f.store,
+    () => clock,
+    async () => ({ release: 1 }),
+  )
+  assert.equal(state(), 'implemented')
 })
 test('an address changed during a reading does not receive its answer', async (t) => {
   const f = fixture(t)

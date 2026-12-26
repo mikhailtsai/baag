@@ -599,6 +599,7 @@ test('a release goes from the approval to the product through the studio and MCP
   assert.ok(said.saved && said.uncovered.includes('step'))
   // The answer has what was written, as it is now, and not everything there is.
   assert.deepEqual([said.tasks.length, said.tasks[0].number, said.tasks[0].state], [1, 1, 'planned'])
+  assert.equal(said.tasks[0].text, undefined)
   assert.deepEqual(await work.call('report', { intent: 'one', report: tasks }), said)
   assert.ok((await work.raw('report', { intent: 'one', report: block(1) })).failed)
   const step = {

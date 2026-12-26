@@ -26,6 +26,7 @@ status() {
 ending() {
   [ "${BAAG_END_EXECUTION:-0}" != 1 ] || return 0
   docker compose run --rm -T --no-deps studio node scripts/maintenance.ts ending /app/.data/baag.sqlite || {
+    [ "$?" = 3 ] || { echo 'Nothing was changed.' >&2; exit 1; }
     echo 'Nothing was changed. Back up first with ./baag backup /path/new.tgz, then run BAAG_END_EXECUTION=1 ./baag up' >&2
     exit 1
   }

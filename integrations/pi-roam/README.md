@@ -30,7 +30,7 @@ A tester never checks what its own program has written. If the only other progra
 You need Docker with Compose, a clone address of your product, and a product that [shows its release](../../docs/running-version.md) at an address.
 
 1. In BAAG open **Connections → MCP agent** and create a connection with **Do the work**. Under **Release progress** set the version address.
-2. Start the container in this folder with `docker compose up -d --build`. If port 8799 is taken, for example by a Pi Roam of your own, write `PI_ROAM_PORT=8798` or another free port into `.env` first.
+2. Start the container in this folder with `docker compose up -d --build`. If port 8799 is taken, for example by a Pi Roam of your own, write `PI_ROAM_PORT=8798` or another free port into `.env` first, but not 18800 and not the port of BAAG.
 
 3. Open a shell in it with `docker compose exec pi-roam bash`. Sign in to both programs, store the key for the team lead and clone your product in the way you usually do:
 

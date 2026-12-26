@@ -774,7 +774,29 @@ test('a submodule can have a space in its path', { skip }, async (t) => {
   // The part has another address from now on, and the first one is gone.
   const moved = join(c.home, 'moved')
   const move = `mv "${part}" "${moved}"; git config -f .gitmodules "submodule.Assets/My Part.url" "${moved}"`
-  await c.runs(['do'], [builds(move), accepts()], /Next: baag finish/)
+  // The tests of a developer can do that in their own copy too.
+  const locks = 'mkdir -p left/in && chmod 500 left'
+  await c.runs(['do'], [builds(move + '; ' + locks), accepts()], /Next: baag finish/)
+  // The clone of the person keeps its own address.
+  const url = (value?: string) =>
+    execFileSync('git', ['config', 'submodule.Assets/My Part.url', ...(value ? [value] : [])], {
+      cwd: c.folder,
+      encoding: 'utf8',
+    }).trim()
+  assert.equal(url(), part)
+
+  // Only this address works for the person, whatever the commit says.
+  url(moved)
+  await c.runs(['plan', 'More'], [plan({ number: 2, title: 'More', items: all })], /Next: baag do 2/)
+  const other = 'git config -f .gitmodules "submodule.Assets/My Part.url" /nowhere'
+  await c.runs(['do'], [builds(other), accepts()], /Next: baag finish/)
+  assert.equal(url(), moved)
+  // An address that begins at the one of the product.
+  url('/nowhere')
+  await c.runs(['plan', 'More'], [plan({ number: 3, title: 'Near', items: all })], /Next: baag do 3/)
+  const near = 'git config -f .gitmodules "submodule.Assets/My Part.url" ../moved'
+  await c.runs(['do'], [builds(near), accepts()], /Next: baag finish/)
+  assert.equal(url(), '/nowhere')
 })
 
 test('a push that arrived without an answer is not paid for again', { skip }, async (t) => {
@@ -813,7 +835,11 @@ test('a tester who finds a task careful is heard, also after an interruption', {
   const first = { role: 'tester', answer: careful }
   await c.runs(['do'], [builds('echo two > app.txt'), first, signedOut], /Please sign in/)
   assert.equal(c.state().tasks[0].careful, true)
-  await c.runs(['do'], [accepts(), accepts()], /Next: baag finish/)
+  // It needs two looks from now on.
+  await c.runs(['do'], [accepts(), signedOut], /Please sign in/)
+  // A new plan does not take it back.
+  await c.runs(['plan'], [whole], /checked twice/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts(), accepts()], /Next: baag finish/)
 })
 
 test('a check sees only what gets published', { skip }, async (t) => {
