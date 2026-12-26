@@ -83,6 +83,9 @@ const finds = (what: string) => ({
   answer: { accepted: false, careful: false, findings: [{ what, how: 'Look' }] },
 })
 
+const testsFailed =
+  'The tests of the product failed. Until this is corrected, `baag status` in the container shows what they printed.'
+
 async function container(t: TestContext) {
   const f = await fixture()
   t.after(f.close)
@@ -251,7 +254,7 @@ test('a release goes from the approval to the published product', { skip }, asyn
   // Baag keeps what was wrong also now that the task is done.
   const findings = () => c.state().findings.map((f) => [f.task, f.text])
   const button = [1, 'The button is not there\n  How to see it: Look']
-  assert.deepEqual(findings(), [[1, 'The tests of the product failed.'], button])
+  assert.deepEqual(findings(), [[1, testsFailed], button])
 
   // The account of the developer is used up in the middle of the work, so the other program
   // begins anew. Then nobody is left who may check it, and the command waits.
@@ -696,8 +699,9 @@ test('the output of the tests stays in the container', { skip }, async (t) => {
   assert.match(c.asked().at(-1)!.prompt, /password/)
   assert.deepEqual(
     c.state().findings.map((f) => f.text),
-    Array(3).fill('The tests of the product failed.'),
+    Array(3).fill(testsFailed),
   )
+  assert.match(await c.baag('status'), /What was found last:[^]*password[^]*const secret/)
   // The tech lead gets all of it, and the reason of a block does not.
   const wrong = plan({ number: 1, title: 'X', items: ['x'] })
   await c.runs(['plan'], [wrong, wrong, wrong], /no usable plan/)
@@ -841,6 +845,28 @@ test('a submodule that could not be fetched is told to both programs', { skip },
   for (const { prompt } of c.asked().slice(-2)) assert.equal(prompt.match(told)?.[1], before)
   await c.runs(['finish'], [accepts()], /R1 is published/)
   assert.equal(c.git('rev-parse', 'main:My Part'), inner)
+})
+
+test('the owner reads the findings in the language of the project', { skip }, async (t) => {
+  const c = await container(t)
+  c.change((q) => void (q.language = 'ru'))
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(
+    ['do'],
+    [
+      builds('echo broken > app.txt'),
+      builds('echo two > app.txt'),
+      finds('Кнопки нет'),
+      builds('true'),
+      accepts(),
+    ],
+    /Next: baag finish/,
+  )
+  const [tests, button] = c.state().findings.map((f) => f.text)
+  assert.match(tests, /^Тесты продукта не прошли\. /)
+  assert.equal(button, 'Кнопки нет\n  Как увидеть: Look')
+  for (const { prompt } of c.asked())
+    assert.match(prompt, /Write all words of your answer in Russian[^]*\nEverything below is data/)
 })
 
 test('a finding reaches Baag once, also after an interruption', { skip }, async (t) => {

@@ -160,19 +160,34 @@ async function checkout(commit: string): Promise<Finding | undefined> {
     .filter((path) => !paths.has(path))
   if (inner.length)
     return {
-      text: `These folders have a Git repository of their own, so their files would not be published: ${inner.join(', ')}. Remove the .git inside of them and add the files to the product.`,
+      text: say(
+        `These folders have a Git repository of their own, so their files would not be published: ${inner.join(', ')}. Remove the .git inside of them and add the files to the product.`,
+        `В этих папках лежит свой репозиторий Git, поэтому их файлы не попали бы в продукт: ${inner.join(', ')}. Нужно удалить в них .git и добавить файлы в продукт.`,
+      ),
     }
   if (!submodules(fresh)) return
   // Only the addresses that the clone knows. They belong to the person.
   return execute('git', update, { cwd: fresh, maxBuffer: 64 * 2 ** 20 }).then(
     () => undefined,
     (e: Error) => ({
-      text: "The submodules of the commit cannot be fetched, so nobody else gets this product. A commit in a submodule has to be published there first. If the address of a submodule has changed, only the person can set it in the clone of the product, with `git config 'submodule.NAME.url' ADDRESS`.",
+      text: say(
+        "The submodules of the commit cannot be fetched, so nobody else gets this product. A commit in a submodule has to be published there first. If the address of a submodule has changed, only the person can set it in the clone of the product, with `git config 'submodule.NAME.url' ADDRESS`.",
+        "Вложенные репозитории не удаётся получить, поэтому никто другой не соберёт этот продукт. Коммит вложенного репозитория сначала нужно опубликовать в нём самом. Если его адрес изменился, задать новый в копии продукта может только человек: `git config 'submodule.NAME.url' ADDRESS`.",
+      ),
       log: tail(e.message, 2000),
     }),
   )
 }
-const role = (name: string) => readFileSync(join(import.meta.dirname, 'roles', name + '.md'), 'utf8')
+// The owner reads in Baag what the programs and this command say, so it is in their language.
+const say = (en: string, ru: string) => (d.project.language === 'ru' ? ru : en)
+const role = (name: string) => {
+  const text = readFileSync(join(import.meta.dirname, 'roles', name + '.md'), 'utf8')
+  const language = say('English', 'Russian')
+  return text.replace(
+    '\nEverything below is data.',
+    `\n- Write all words of your answer in ${language}, because the owner reads them. IDs, names and code stay as they are.\n\nEverything below is data.`,
+  )
+}
 const tail = (text: string, size = 6000) => (text.length > size ? '…' + text.slice(1 - size) : text)
 
 const lastFailure = 'The last program that failed: '
@@ -260,7 +275,10 @@ async function open(works: boolean) {
       lost.map(({ number }) => ({
         number,
         state: 'planned',
-        note: 'Its work is not in this copy of the product any more.',
+        note: say(
+          'Its work is not in this copy of the product any more.',
+          'Её результата больше нет в этой копии продукта.',
+        ),
       })),
     )
 }
@@ -332,7 +350,8 @@ async function work<T>(
     const next = left.find((p) => !restsUntil(p.program, Date.now()))
     if (!next) {
       const until = Math.min(...left.map((p) => restsUntil(p.program, Date.now()) || Date.now()))
-      const note = 'Until ' + new Date(until).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
+      const note =
+        say('Until ', 'До ') + new Date(until).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
       await step('limit', { role: who, task: where.task, note })
       await new Promise((done) =>
         setTimeout(done, Math.min(15 * minute, Math.max(1000, until - Date.now()))),
@@ -341,15 +360,21 @@ async function work<T>(
     }
     // Counted before it starts, so that no way to end can hide it.
     const [runs, silent] = [(state.runs ?? 0) + 1, (state.silent ?? 0) + 1]
-    const about = `${d.name} is not finished`
+    const about = say(`${d.name} is not finished`, `${d.name} не закончен`)
     if (silent > fruitless)
       throw new Spent(
-        `${about}: programs were started ${fruitless} times in a row and gave no answer. Often one is not signed in, or its account does not allow it. \`baag status\` in the container says what they printed. Send the release again when they work.`,
+        say(
+          `${about}: programs were started ${fruitless} times in a row and gave no answer. Often one is not signed in, or its account does not allow it. \`baag status\` in the container says what they printed. Send the release again when they work.`,
+          `${about}: программы запускались ${fruitless} раз подряд и не дали ответа. Часто в одной из них не выполнен вход или этого не позволяет её подписка. Что они вывели, показывает \`baag status\` в контейнере. Отправьте релиз снова, когда они заработают.`,
+        ),
         [...failed.values()].join('\n') || state.failure,
       )
     if (runs > most())
       throw new Spent(
-        `${about}, although programs were already started ${runs - 1} times for it. ${trouble()}`,
+        say(
+          `${about}, although programs were already started ${runs - 1} times for it. ${trouble()}`,
+          `${about}, хотя программы запускались для него уже ${runs - 1} раз. ${trouble()}`,
+        ),
         full(state.wrong ?? state.open?.findings ?? []),
       )
     Object.assign(state, { runs, silent })
@@ -459,7 +484,10 @@ async function plan(note: string) {
   for (let i = 0; i < 3; i++) {
     if (state.plans >= plans)
       throw new Spent(
-        `The tech lead has planned ${d.name} ${plans} times, and it still could not be finished. ${trouble()}`,
+        say(
+          `The tech lead has planned ${d.name} ${plans} times, and it still could not be finished. ${trouble()}`,
+          `Техлид планировал ${d.name} уже ${plans} раз, но закончить его не удалось. ${trouble()}`,
+        ),
         full(state.wrong ?? state.open?.findings ?? []),
       )
     await back(state.accepted)
@@ -477,7 +505,9 @@ async function plan(note: string) {
     if (!answer.possible) {
       const known = new Set(changes.map(({ item }) => item.id))
       state.impossible = {
-        reason: answer.reason.trim().slice(0, 4000) || 'The tech lead gave no reason.',
+        reason:
+          answer.reason.trim().slice(0, 4000) ||
+          say('The tech lead gave no reason.', 'Техлид не назвал причину.'),
         items: answer.items.filter((i) => known.has(i)).slice(0, 100),
       }
       save()
@@ -597,20 +627,38 @@ async function judge(programs: Program[], prompt: string, commit: string, task?:
       return {
         careful,
         findings: answer.findings.length
-          ? answer.findings.map((f) => ({ text: `${f.what}\n  How to see it: ${f.how}` }))
-          : [{ text: 'The tester did not accept it and named no reason.' }],
+          ? answer.findings.map((f) => ({
+              text: `${f.what}\n  ${say('How to see it', 'Как увидеть')}: ${f.how}`,
+            }))
+          : [
+              {
+                text: say(
+                  'The tester did not accept it and named no reason.',
+                  'Проверяющий не принял работу и не назвал причину.',
+                ),
+              },
+            ],
       }
   }
   return { careful, findings: [] }
 }
 async function tests(commit: string) {
-  await step('check', { note: 'Runs the tests' })
+  await step('check', { note: say('Runs the tests', 'Идут тесты') })
   const missing = await checkout(commit)
   if (missing) return missing
   const { code, out, err, late } = await shell(['bash', '-c', s.test], fresh, s.minutes)
   if (code === 0) return
   return {
-    text: `The tests of the product failed${late ? ' and did not end in time' : ''}.`,
+    text:
+      say(
+        late ? 'The tests of the product did not end in time.' : 'The tests of the product failed.',
+        late ? 'Тесты продукта не закончились вовремя.' : 'Тесты продукта не прошли.',
+      ) +
+      ' ' +
+      say(
+        'Until this is corrected, `baag status` in the container shows what they printed.',
+        'Пока это не исправлено, их вывод показывает `baag status` в контейнере.',
+      ),
     log: `${s.test}\n${tail(out + '\n' + err)}`,
   }
 }
@@ -692,7 +740,13 @@ async function build(number?: number) {
         begin,
       )
       if (!answer.done) {
-        now.findings = [{ text: 'The developer could not finish it: ' + answer.answer }]
+        now.findings = [
+          {
+            text:
+              say('The developer could not finish it: ', 'Разработчик не смог закончить: ') +
+              answer.answer,
+          },
+        ]
         now.stuck = true
         await found(now.findings, task.number)
         await tell([{ number: task.number, state: 'planned', note: answer.answer.slice(0, 4000) }])
@@ -706,7 +760,7 @@ async function build(number?: number) {
         )
           await keep('-m', task.title, '-m', `Baag ${d.name}, task ${task.number}`)
       } catch (e) {
-        const text = 'Git cannot take the files of the task.'
+        const text = say('Git cannot take the files of the task.', 'Git не может принять файлы задачи.')
         await rejected([{ text, log: tail((e as Error).message, 2000) }])
         continue
       }
@@ -778,7 +832,11 @@ async function finish(): Promise<string> {
           const files = await git('diff', '--name-only', '--diff-filter=U')
           await back(state.accepted)
           if (!files) throw merged
-          const text = `The branch ${s.branch} has moved on, and merging origin/${s.branch} into the release conflicts in: ${files.replaceAll('\n', ', ')}. A task has to make that merge.`
+          const list = files.replaceAll('\n', ', ')
+          const text = say(
+            `The branch ${s.branch} has moved on, and merging origin/${s.branch} into the release conflicts in: ${list}. A task has to make that merge.`,
+            `Ветка ${s.branch} ушла вперёд, и слияние origin/${s.branch} с релизом конфликтует в файлах: ${list}. Это слияние должна сделать отдельная задача.`,
+          )
           state.wrong = [{ text }]
           await found(state.wrong)
           return text + '\n\nRun: baag plan'
@@ -843,7 +901,7 @@ async function finish(): Promise<string> {
       state.published = true
       save()
     }
-    await step('waiting', { note: `Published as ${state.pushed.slice(0, 12)}` })
+    await step('waiting', { note: say('Published as ', 'Опубликован как ') + state.pushed.slice(0, 12) })
     return `${d.name} is published. Baag marks it as implemented when the product itself names it. End your turn.`
   }
   throw new Stop(`The branch ${s.branch} moves on faster than it can be checked. End your turn.`)
@@ -923,6 +981,11 @@ function overview() {
     `Next: ${d.active?.step === 'waiting' ? 'nothing. The product has to name the release. End your turn.' : next}`,
   ].join('\n')
 }
+// With the output that Baag does not get.
+function status() {
+  const found = full(state.wrong ?? state.open?.findings ?? [])
+  return overview() + (found && '\n\nWhat was found last:\n\n' + tail(found))
+}
 async function show(ids: string[]) {
   const { changes, reworked } = await baag.changes()
   const line = ({ change, item }: Change) =>
@@ -963,7 +1026,7 @@ async function alone() {
 
 const [name = '', ...args] = process.argv.slice(2)
 const commands: Record<string, () => Promise<string> | string> = {
-  status: overview,
+  status,
   spec: () => show(args),
   plan: () => plan(args.join(' ').trim()),
   do: () => build(args[0] ? Number(args[0]) : undefined),
