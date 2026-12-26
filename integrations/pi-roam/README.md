@@ -97,7 +97,7 @@ The link sends a result only if the copy still has the commit to check, none of 
 - If a file of the link is damaged, the team lead is told once, the file stays next to it with `.damaged` at the end, and everything else goes on.
 - If the computer goes off during a task, the team lead learns that the task was interrupted. It looks at the files and decides. An interrupted check starts again by itself in a fresh copy. The time that a computer sleeps does not count as `minutes`.
 - If the turn of the team lead breaks off, for example because the limit of your account is used up or it has no model, the link wakes it again after five minutes and then after pauses that double, up to a day. `node bin.ts <project> status` and the log of Pi Roam say since when and why. A turn that you stopped yourself stays stopped until there is news.
-- While the team lead works, its news wait in the link until the turn ends. What it has learned and acted on meanwhile, for example with `status` and `result`, is not sent any more.
+- While the team lead works, its news wait in the link until the turn ends. What it has learned and acted on meanwhile, for example with `status` and `result`, is not sent any more. If somebody else has merged a task meanwhile, it learns what is left to report.
 - A message to the team lead that Pi Roam did not confirm is sent again with the same number, and Pi Roam takes it once.
 
 ## Without Pi Roam

@@ -1088,16 +1088,48 @@ test('the team lead gets no news that it has acted on already', { skip }, async 
     const [first] = readdirSync(join(link().dir, 'past', id))
     assert.ok(existsSync(join(link().dir, 'past', id, first, 'answer.txt')))
   }
-  // Merged work is no news either.
+  // Merged work is no news either, if it is reported.
   work({ 'more.txt': '1' })
   await start('2')
-  await run('merge', '1')
+  await report(await run('merge', '1'))
   await until(async () => {
     await lead('busy')
     return /Result of 2 · accepted/.test(await run('status'))
   })
-  await run('merge', '2')
+  const merged = await run('merge', '2')
+  // Somebody else can have done it, and Baag has heard nothing.
+  const before = link().state()
+  await lead('fine')
+  assert.match(sent.at(-1)!.text, /Task 2 was merged meanwhile.*Run merge 2: it says what is left/)
+  assert.doesNotMatch(sent.at(-1)!.text, /Run merge 2 now/)
+  await report(merged)
+  link().save({ ...before, sent: 99 })
   const now = sent.length
   await lead('fine')
   assert.ok(sent.slice(now).every((s) => !/Task 2/.test(s.text)))
+})
+
+test('a message, its result and its number are right after a new start', { skip }, async (t) => {
+  const { answer, git, news } = await cycle(t)
+  const number = 'a'.repeat(60)
+  // A check of what was reported before the task was started here.
+  answer({ items: [{ item: 'refund', result: 'unknown', note: 'An old note' }] })
+  const tasks = [
+    { number, title: 'x', items: ['refund'], state: 'done', version: git('rev-parse', 'main') },
+  ]
+  await run(
+    'call',
+    'report',
+    JSON.stringify({ intent: 'old', report: { op: 'tasks', release: 1, tasks } }),
+  )
+  assert.match(await news(), /An old note/)
+  answer({ items: [{ item: 'refund', result: 'differs', note: 'A new note' }] })
+  await start(number)
+  assert.match(await news(), /attempt 1\. Its copy began from/)
+  assert.match(await run('result', number), /A new note/)
+  assert.doesNotMatch(await run('result', number), /An old note/)
+  // Without its copy the next attempt begins in a new one.
+  await run('aside', number)
+  await run('start', number)
+  assert.match(await news(), /attempt 2\. Its copy began from/)
 })

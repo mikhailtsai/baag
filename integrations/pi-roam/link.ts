@@ -119,6 +119,8 @@ export type Run = {
   carried?: number
   // Where the copy of the attempt before is now, if something was only in it.
   place?: string
+  // It goes on in the copy of the attempt before.
+  on?: true
   // What the history keeps, so that later runs can be compared with this one.
   command?: string
   rules?: string
@@ -748,12 +750,13 @@ export class Link {
       test,
       ...(carried ? { carried } : {}),
       ...(place ? { place } : {}),
+      ...(branch && !fresh ? { on: true } : {}),
       command: outline(this.s.executors[executor].command),
       rules: createHash('sha256').update(rules).digest('hex').slice(0, 12),
     }
     if (role === 'developer')
       await this.call('report', {
-        intent: ['start', id, release, attempt, run.started].join('-'),
+        intent: ['start', simple(number), release, attempt, run.started].join('-'),
         report: {
           op: 'tasks',
           release,
@@ -1357,7 +1360,7 @@ export class Link {
         if (!known) {
           this.wrote(run)
           if (await this.submit(run).catch(() => false)) continue
-          this.news(state, run, this.outcome(run))
+          this.tell(state, run, this.outcome(run))
         } else if (!check.over) continue
         state.told[run.id] = run.started
       }
@@ -1411,17 +1414,30 @@ export class Link {
     }
   }
   // What the team lead has done itself meanwhile, with `status` for example, is no news.
-  private known(state: State) {
-    state.waiting = state.waiting.filter((text) => {
-      const about = state.about?.[text]
-      if (!about) return true
-      const { before } = record<Check>(this.beforeFile(about.task)) ?? {}
-      const now = this.find(runId('developer', about.task))
-      return now?.started === about.run && !(before?.run === about.run && before.state === 'merged')
-    })
+  private async news(state: State, text: string) {
+    const about = state.about?.[text]
+    if (!about) return text
+    const { task, run } = about
+    if (this.find(runId('developer', task))?.started !== run) return
+    const { before, over } = record<Check>(this.beforeFile(task)) ?? {}
+    if (before?.run !== run) return text
+    // It is checked once more, and the end of that is the news.
+    if (!over) return
+    if (before.state !== 'merged') return text
+    // Anybody can merge, but Baag may not have heard of it yet.
+    try {
+      const done = (await this.reported()).get(task)?.version ?? ''
+      if (/^[0-9a-f]{7,64}$/i.test(done) && (await this.product.holds(before.commit!, done))) return
+    } catch {
+      return text
+    }
+    return `Task ${task} was merged meanwhile, and Baag has no report about it. Run merge ${task}: it says what is left to report.`
   }
   private async deliver(state: State, send: Send) {
-    this.known(state)
+    if (!state.sending) {
+      const texts = await Promise.all(state.waiting.map((text) => this.news(state, text)))
+      state.waiting = texts.filter((text) => text !== undefined)
+    }
     if (!state.sending && state.waiting.length) {
       state.sent++
       state.sending = {
@@ -1491,7 +1507,7 @@ export class Link {
       .join(' ')
     return `Your role is in ${join(this.home, 'roles/lead.md')}. Read it if you have not yet. The command: ${command}\nThe first step is always: ${command} call backlog\n\n`
   }
-  private news(state: State, { task, started }: Run, text: string) {
+  private tell(state: State, { task, started }: Run, text: string) {
     state.waiting.push(text)
     state.about = { ...state.about, [text]: { task, run: started } }
   }
@@ -1510,7 +1526,7 @@ export class Link {
     return (
       `Task ${run.task} "${run.title}" by ${run.executor}: ${run.state}, attempt ${run.attempt}.` +
       (run.from
-        ? run.attempt > 1
+        ? run.on
           ? ` It went on in the copy that first began from ${run.from}. The check puts the work together with the product as it is now.`
           : ` Its copy began from ${run.from}.`
         : '') +
@@ -1702,12 +1718,11 @@ export class Link {
     const names = existsSync(dir) ? readdirSync(dir) : []
     const checks = names
       .flatMap((n) => {
-        const { event, before, said } = record<Check>(join(dir, n)) ?? {}
-        const old = before && before.run !== run.started
-        return event?.task === number && said && !old ? [{ num: event.num, said }] : []
+        const { event, said } = record<Check>(join(dir, n)) ?? {}
+        return event?.task === number && said && said.at >= run.started ? [said] : []
       })
-      .sort((a, b) => a.num - b.num)
-    return [run.result?.text ?? run.state, ...checks.map((c) => c.said)].join('\n\n')
+      .sort((a, b) => a.at - b.at)
+    return [run.result?.text ?? run.state, ...checks.map((c) => c.text)].join('\n\n')
   }
   // Results that are being checked or wait to be merged, for `status`.
   unfinished() {
@@ -1781,11 +1796,11 @@ export class Link {
       if (now === 'returned' || now === 'open')
         this.write(task, now, [b.run, run?.started].join('-'), cut(text, 500))
       const told = `Check of task ${task}: ${text}`
-      if (author) this.news(state, author, this.outcome(author) + '\n\n' + told)
+      if (author) this.tell(state, author, this.outcome(author) + '\n\n' + told)
       else state.waiting.push(told)
       this.save(state)
       Object.assign(b, { state: now, at: Date.now() }, more)
-      check.said = told
+      check.said = { at: Date.now(), text: told }
       check.over = true
       writeJson(file, check)
       if (now !== 'accepted') await this.product.drop(name)
@@ -2170,7 +2185,8 @@ export class Link {
     const { num, task, items, version, commit, release } = check.event
     const id = runId('tester', String(num))
     const over = async (text?: string) => {
-      if (text) state.waiting.push((check.said = `Check of task ${task}: ${text}`))
+      if (text) check.said = { at: Date.now(), text: `Check of task ${task}: ${text}` }
+      if (check.said) state.waiting.push(check.said.text)
       this.save(state)
       check.over = true
       writeJson(file, check)
@@ -2230,7 +2246,7 @@ export type Send = (text: string, id: string, state: State) => Promise<Partial<S
 // `since` is when it stopped because Baag or something on this computer is in its way.
 type Check = {
   // What the team lead was told at the end.
-  said?: string
+  said?: { at: number; text: string }
   event: Done
   over?: true
   tries?: number

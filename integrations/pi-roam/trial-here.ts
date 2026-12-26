@@ -59,9 +59,8 @@ function wrong(): string | undefined {
 }
 async function clean() {
   if (!existsSync(mark)) return 'There is nothing to clean up.'
-  const { dir, memory, report } = JSON.parse(readFileSync(mark, 'utf8'))
-  // The copy of the link that the trial has made.
-  const plugin = join(dir, 'link')
+  // An earlier version of this trial did not make a copy of the link for the plugin.
+  const { dir, memory, report, plugin = import.meta.dirname } = JSON.parse(readFileSync(mark, 'utf8'))
   const link = new Link({ name } as Settings, plugin)
   const left: string[] = []
   const soon = async (done: () => boolean) => {
@@ -121,7 +120,10 @@ const [dir, memory] = ['', 'own-'].map((n) => mkdtempSync(join(tmpdir(), 'baag-r
 const report = mkdtempSync(join(homedir(), 'baag-roam-trial-'))
 mkdirSync(dirname(mark), { recursive: true })
 try {
-  writeFileSync(mark, JSON.stringify({ dir, memory, report }), { mode: 0o600, flag: 'wx' })
+  writeFileSync(mark, JSON.stringify({ dir, memory, report, plugin: join(dir, 'link') }), {
+    mode: 0o600,
+    flag: 'wx',
+  })
 } catch (e) {
   for (const path of [dir, memory, report]) rmdirSync(path)
   console.error('Another trial has just begun: ' + (e as Error).message)
