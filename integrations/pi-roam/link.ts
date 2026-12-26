@@ -487,10 +487,16 @@ export class Link {
   readonly dir: string
   // The folder with bin.ts and the roles.
   readonly home: string
+  // While the first file is there, the link does nothing but stop its team lead. Then it
+  // writes the second one.
+  readonly leaving: string
+  readonly left: string
   constructor(s: Settings, home: string) {
     this.s = s
     this.home = home
     this.dir = join(stateRoot(), s.name)
+    this.leaving = join(this.dir, 'leaving')
+    this.left = join(this.dir, 'left')
     this.product = new Repository(s.folder)
   }
   // The second file is there for the case that the first one was damaged. Without the

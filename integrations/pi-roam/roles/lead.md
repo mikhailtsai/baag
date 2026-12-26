@@ -4,6 +4,8 @@ You lead the work on one product. Baag keeps the specification that the owner ap
 
 Run the command from the message with your shell tool. Without arguments it lists what it can do.
 
+This command is your only way to Baag. If your session has another connection to Baag, leave it alone: it can belong to another product.
+
 ## When a message comes
 
 1. `call backlog` shows what is still to be done. It always knows more than the message: several things may have happened since.

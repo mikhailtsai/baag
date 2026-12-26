@@ -5,8 +5,8 @@
 //   node integrations/pi-roam/trial-here.ts clean
 //
 // It adds the plugin and one project with a session to your Pi Roam, and the settings of the
-// link to ~/.config/baag. In the end it removes all of that but the project, which only a person
-// can delete. If it is killed, `clean` does the same. The team lead has the connections and
+// link to ~/.config/baag. In the end it stops the team lead and removes all of that but the
+// project, which only a person can delete. If it is killed, `clean` does the same. The team lead has the connections and
 // rules that every session of your Pi Roam has. Pi Roam itself is not restarted, so this does
 // not show whether an executor outlives that.
 import { spawn } from 'node:child_process'
@@ -35,7 +35,13 @@ const state = join(states, name)
 // Is there from the first step to the last one of the cleaning.
 const mark = join(homedir(), '.local/state/baag-roam-trial.json')
 const minutes = Number(process.env.TRIAL_MINUTES ?? 25)
-const installed = () => /\bbaag\.link\b/.test(run('pi-roam', 'plugin', 'list').said)
+// Undefined if Pi Roam does not say it.
+const installed = () => {
+  const { ok, said } = run('pi-roam', 'plugin', 'list')
+  // Every Pi Roam has plugins of its own, so a list without them is none.
+  if (!ok || !/\bpi\.\w+ +on\b/.test(said)) return
+  return said.match(/\bbaag\.link +(on|off)\b/)?.[1] ?? (/\bbaag\.link\b/.test(said) ? 'on' : '')
+}
 
 function wrong(): string | undefined {
   if (process.env.BAAG_LINK || process.env.BAAG_LINK_STATE)
@@ -48,22 +54,38 @@ function wrong(): string | undefined {
   const missing = programs()
   if (missing) return missing
   if (!/^running/m.test(run('pi-roam', 'status').said)) return 'Your Pi Roam does not run. Start it.'
-  if (installed()) return 'The link is in your Pi Roam already, and this trial does not touch it.'
+  const there = installed()
+  if (there === undefined) return 'Your Pi Roam does not say which plugins it has.'
+  if (there) return 'The link is in your Pi Roam already, and this trial does not touch it.'
 }
 async function clean() {
   if (!existsSync(mark)) return 'There is nothing to clean up.'
   const { dir, memory, report } = JSON.parse(readFileSync(mark, 'utf8'))
-  // First, so that nothing new begins.
-  run('pi-roam', 'plugin', 'off', 'baag.link')
   const link = new Link({ name } as Settings, plugin)
+  const left: string[] = []
+  const soon = async (done: () => boolean) => {
+    for (let i = 0; i < 80 && !done(); i++) await new Promise((r) => setTimeout(r, 500))
+    return done()
+  }
+  // The team lead first, so that nothing new begins. Only the plugin can stop its session, so it
+  // has to be on for that. Pi Roam also remembers a plugin that was off when it was removed.
+  if (existsSync(state)) writeFileSync(link.leaving, '')
+  const there = installed()
+  if (there === 'off') run('pi-roam', 'plugin', 'on', 'baag.link')
+  if (there && existsSync(join(state, 'state.json')) && !(await soon(() => existsSync(link.left))))
+    left.push(`the team lead may still work. Open the project "Baag · ${name}" and press Stop there`)
+  // Somebody has removed the plugin already.
+  const alone = there === '' && existsSync(join(state, 'state.json')) && !existsSync(link.left)
   const working = () => link.runs().filter((r) => r.state === 'working')
   for (const r of working()) writeFileSync(link.path(r.id, 'stop'), '')
-  for (let i = 0; i < 40 && working().length; i++) await new Promise((r) => setTimeout(r, 500))
-  const left = working().map((r) => `${r.id} still works`)
-  run('pi-roam', 'plugin', 'remove', plugin)
-  if (!/^running/m.test(run('pi-roam', 'status').said))
-    left.push('Pi Roam does not run, so nobody knows whether the plugin is gone')
-  else if (installed()) left.push('the plugin is still in Pi Roam')
+  await soon(() => !working().length)
+  left.push(...working().map((r) => `${r.id} still works`))
+  if (!left.length) {
+    if (there) run('pi-roam', 'plugin', 'remove', plugin)
+    const now = installed()
+    if (now === undefined) left.push('Pi Roam does not run or does not say whether the plugin is gone')
+    else if (now) left.push('the plugin is still in Pi Roam')
+  }
   // Without the record of what is left nobody could end it.
   if (left.length) return `NOT CLEAN: ${left.join(', ')}. Run this again with the word clean.`
   for (const part of ['runs', 'history.jsonl'])
@@ -76,7 +98,10 @@ async function clean() {
   for (const path of [dirname(settings), states])
     if (existsSync(path) && !readdirSync(path).length) rmdirSync(path)
   rmSync(mark)
-  return `Everything is removed but the project "Baag · ${name}" in Pi Roam. What everybody was told and answered is in ${report}`
+  const stop = alone
+    ? ' Its team lead may still work, because the plugin was gone: press Stop there.'
+    : ''
+  return `Everything is removed but the project "Baag · ${name}" in Pi Roam.${stop} What everybody was told and answered is in ${report}`
 }
 
 if (process.argv[2] === 'clean') {
@@ -92,7 +117,13 @@ if (no) {
 const [dir, memory] = ['', 'own-'].map((n) => mkdtempSync(join(tmpdir(), 'baag-roam-' + n)))
 const report = mkdtempSync(join(homedir(), 'baag-roam-trial-'))
 mkdirSync(dirname(mark), { recursive: true })
-writeFileSync(mark, JSON.stringify({ dir, memory, report }), { mode: 0o600 })
+try {
+  writeFileSync(mark, JSON.stringify({ dir, memory, report }), { mode: 0o600, flag: 'wx' })
+} catch (e) {
+  for (const path of [dir, memory, report]) rmdirSync(path)
+  console.error('Another trial has just begun: ' + (e as Error).message)
+  process.exit(1)
+}
 for (const path of [settings, state]) mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
 const inside = spawn(process.execPath, ['--no-warnings', join(plugin, 'trial-inside.ts')], {
   stdio: ['pipe', 'inherit', 'inherit'],

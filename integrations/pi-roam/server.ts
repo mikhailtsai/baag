@@ -9,7 +9,7 @@ import {
   type SessionSummary,
   SessionWorkspace,
 } from '@earendil-works/pi-roam/v1/sessions'
-import { existsSync } from 'node:fs'
+import { existsSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { known, Link, settings, settingsFile, type Lead, type Send, type Settings } from './link.ts'
 import { linkPlugin } from './plugin.ts'
@@ -78,21 +78,44 @@ export default defineFacet((host) =>
         if (about?.run === 'failed') return { broke: about.reason ?? 'unknown' }
         return about?.run === 'busy' ? 'busy' : 'fine'
       }, BACKGROUND_CONTEXT)
+    // For whoever is about to remove the link. No message may start a new turn after that.
+    const leave = (link: Link) =>
+      runtime.value.host.root(async (root) => {
+        const { session } = link.state()
+        const key = session && sessionOf(session as never)
+        // A message that was sent just before can still begin a turn.
+        for (let quiet = 0; key && quiet < 3; quiet++) {
+          const things = await root.get(Things, {})
+          const [row] = await things.factsOf({ rows: [key] }, root)
+          if (!row) break
+          const control = await root.get(SessionControl, { session: key })
+          const { stopped } = await control.stop({}, root)
+          if (stopped || (row.summary as SessionSummary | null)?.run === 'busy') quiet = -1
+          await new Promise((r) => setTimeout(r, 500))
+        }
+        writeFileSync(link.left, '')
+      }, BACKGROUND_CONTEXT)
     async function poll() {
       if (busy) return
       busy = true
       try {
+        const leaving = known(home).filter((link) => existsSync(link.leaving))
+        for (const link of leaving)
+          if (!existsSync(link.left))
+            await leave(link).catch((e: Error) => note(link.s.name, 'It could not stop: ' + e.message))
+        const stays = (link: Link) => !leaving.some((l) => l.s.name === link.s.name)
         let all: Settings[]
         try {
           all = settings()
           if (!existsSync(settingsFile()) && known(home).length)
             throw Error(settingsFile() + ' is not there')
         } catch (e) {
-          for (const link of known(home)) await link.stopped(e as Error, send(link))
+          for (const link of known(home).filter(stays)) await link.stopped(e as Error, send(link))
           throw e
         }
         for (const s of all) {
           const link = new Link(s, home)
+          if (!stays(link)) continue
           try {
             if (s.wrong) {
               await link.stopped(Error(s.wrong), send(link))
