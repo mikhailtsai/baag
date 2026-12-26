@@ -35,6 +35,11 @@ function wrong(): string | undefined {
     return 'The trial needs a terminal, because you have to sign in to a model.'
   if (!existsSync(join(repo, 'node_modules'))) return `Run npm ci in ${repo} first.`
   if (run('git', '--version').missing) return 'git is not installed.'
+  if (!run('ps', '-ww', '-axo', 'pid=,lstart=').ok) return 'The program ps is not installed (procps).'
+  // Every Pi Roam on this computer reads these, also one with a home of its own.
+  const shared = ['/etc/pi/mcp.json', '/etc/pi/mcp.d'].find((path) => existsSync(path))
+  if (shared)
+    return `The team lead of the trial would get your connections from ${shared}. Take it away for the trial, then run this again.`
   const roam = run('pi-roam', '--version')
   if (!roam.ok) return 'Pi Roam does not start: ' + (roam.said || 'pi-roam is not installed')
   const claude = run('claude', '--help')
@@ -58,9 +63,9 @@ if (no) {
 const dir = mkdtempSync(join(tmpdir(), 'baag-roam-'))
 const report = mkdtempSync(join(homedir(), 'baag-roam-trial-'))
 const inside = [process.execPath, '--no-warnings', join(import.meta.dirname, 'trial-inside.ts')]
-// systemd reads this line itself, and % and $ mean something there.
+// systemd reads this line itself, and $ means something there.
 const after = [...inside, 'after', dir, report]
-  .map((w) => JSON.stringify(w).replaceAll('%', '%%').replaceAll('$', '$$$$'))
+  .map((w) => JSON.stringify(w).replaceAll('$', '$$$$'))
   .join(' ')
 const properties = [
   'KillMode=control-group',

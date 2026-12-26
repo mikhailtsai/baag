@@ -109,7 +109,7 @@ Settings are in `~/.config/baag/link.json`. State, prompts, answers and logs are
 
 ## Try it
 
-`node integrations/pi-roam/trial.ts` tries the link with a throwaway product and a studio in memory. It needs Linux with systemd, `npm ci` in this repository, and `pi-roam`, Claude Code and Codex, the last two signed in. Run it in an ordinary terminal. It starts a Pi Roam of its own and asks you to sign in there to a model for the team lead, every time, because nothing of it is kept.
+`node integrations/pi-roam/trial.ts` tries the link with a throwaway product and a studio in memory. It needs Linux with systemd, `npm ci` in this repository, and `pi-roam`, Claude Code and Codex, the last two signed in. Run it in an ordinary terminal. It starts a Pi Roam of its own and asks you to sign in there and pick a model for the team lead, every time, because nothing of it is kept. Its team lead gets none of the keys from the variables of your terminal. Claude Code and Codex get only those whose names begin with `CLAUDE_`, `ANTHROPIC_`, `CODEX_` or `OPENAI_`. A connection in `/etc/pi/mcp.json` reaches every Pi Roam on the computer, so the trial refuses to start while there is one.
 
 The whole trial is one service of systemd, `baag-trial`. When it ends, also after Ctrl+C or if the terminal or the script is killed, systemd ends every process of it and the Pi Roam with its sign-in is deleted. Your own Pi Roam, its plugins and connections and `~/.config/baag` stay as they are. Only Claude Code and Codex work with your real home folder, because your sign-in is there.
 
