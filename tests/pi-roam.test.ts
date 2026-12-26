@@ -8,7 +8,6 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
-  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -805,43 +804,6 @@ test('a submodule can have a space in its path', { skip }, async (t) => {
   git(c.folder, 'config', address, moved)
   await c.runs(['plan'], [plan({ number: 3, title: 'Move', items: all })], /Next: baag do 3/)
   await c.runs(['do'], [again, accepts()], /Next: baag finish/)
-})
-
-test('a submodule that moves during a release stays at its commit', { skip }, async (t) => {
-  const c = await container(t)
-  const [part, moved, work] = ['part.git', 'moved.git', 'part'].map((n) => join(c.home, n))
-  const git = (cwd: string, ...args: string[]) =>
-    execFileSync('git', args, { cwd, env: c.env, encoding: 'utf8', stdio: 'pipe' }).trim()
-  git(c.home, 'config', '--global', 'protocol.file.allow', 'always')
-  git(c.home, 'clone', '--quiet', '--bare', c.remote, part)
-  git(c.folder, 'submodule', '--quiet', 'add', part, 'My Part')
-  c.commit(c.folder, 'other.txt', 'other\n')
-  await c.runs(['plan'], [whole], /Next: baag do 1/)
-  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
-
-  // The person moves it, and the product on the branch takes its next commit from there.
-  renameSync(part, moved)
-  git(c.home, 'clone', '--quiet', moved, work)
-  git(work, 'config', 'user.name', 'Roam')
-  git(work, 'config', 'user.email', 'roam@example.com')
-  c.commit(work, 'part.txt', 'two\n')
-  const inner = git(work, 'rev-parse', 'HEAD')
-  const address = 'submodule.My Part.url'
-  git(c.folder, 'config', address, moved)
-  git(c.folder, 'config', '-f', '.gitmodules', address, moved)
-  git(join(c.folder, 'My Part'), 'fetch', '--quiet', moved, 'main')
-  git(join(c.folder, 'My Part'), 'checkout', '--quiet', inner)
-  c.commit(c.folder, 'other.txt', 'moved\n')
-  await c.runs(['finish'], [accepts()], /R1 is published/)
-
-  // The copy of the developer has to get it from the new address, too.
-  const pointer = () => c.git('rev-parse', 'main:My Part')
-  assert.equal(pointer(), inner)
-  await c.runs(['plan', 'More'], [plan({ number: 2, title: 'More', items: all })], /Next: baag do 2/)
-  const uses = builds('test -e "My Part/part.txt" && echo three > app.txt')
-  await c.runs(['do'], [uses, accepts()], /Next: baag finish/)
-  await c.runs(['finish'], [accepts()], /R1 is published/)
-  assert.equal(pointer(), inner)
 })
 
 test('a finding reaches Baag once, also after an interruption', { skip }, async (t) => {

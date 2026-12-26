@@ -116,24 +116,6 @@ const writable = (path: string) =>
   execute('find', [path, '-type', 'd', '!', '-perm', '-700', '-exec', 'chmod', 'u+rwx', '{}', ';']).catch(
     () => {},
   )
-// The folders with a repository of their own in the commit of this copy. Only a submodule has
-// a name.
-async function inner(at: string) {
-  const list = ['config', '-z', '-f', join(at, '.gitmodules'), '--get-regexp', '\\.path$']
-  const known = submodules(at) ? await git(...list).catch(() => '') : ''
-  // Each entry is the key, a new line and the path. Both can have spaces.
-  const names = new Map(
-    known.split('\0').map((l) => {
-      const end = l.indexOf('\n')
-      return [l.slice(end + 1), l.slice('submodule.'.length, end - '.path'.length)]
-    }),
-  )
-  return (await git('-C', at, 'ls-tree', '-r', '-z', 'HEAD'))
-    .split('\0')
-    .filter((l) => l.startsWith('160000 '))
-    .map((l) => l.slice(l.indexOf('\t') + 1))
-    .map((path) => ({ path, name: names.get(path) }))
-}
 async function back(commit: string) {
   const reset = async () => {
     await git('reset', '--hard', '--quiet', commit)
@@ -145,22 +127,8 @@ async function back(commit: string) {
   })
   if (!submodules(tree)) return
   // One that cannot be fetched is found by the next check.
-  if (!(await succeeds(...update)) && (await moved())) await succeeds(...update)
+  await succeeds(...update)
   await succeeds('submodule', '--quiet', 'foreach', '--recursive', 'git clean -ffdxq')
-}
-// This copy keeps the address from which it took a submodule. The person can have set another
-// one in the clone since. Answers whether there was one.
-async function moved() {
-  let found = false
-  for (const { path, name } of await inner(tree)) {
-    const at = join(tree, path)
-    if (!name || !existsSync(join(at, '.git'))) continue
-    const now = await git('config', `submodule.${name}.url`).catch(() => '')
-    const was = await git('-C', at, 'config', 'remote.origin.url').catch(() => '')
-    if (now && was && now !== was)
-      found = (await succeeds('-C', at, 'remote', 'set-url', 'origin', now)) || found
-  }
-  return found
 }
 // The hooks of the product are for people. The tests run in any case.
 const unhooked = ['-c', 'core.hooksPath=/dev/null']
@@ -179,10 +147,18 @@ async function folder(from: string, path: string, ...rest: string[]) {
 // who fetches the product. Answers with what is missing in it.
 async function checkout(commit: string): Promise<Finding | undefined> {
   await folder(tree, fresh, '--detach', fresh, commit)
-  const foreign = (await inner(fresh)).flatMap(({ path, name }) => (name ? [] : [path]))
-  if (foreign.length)
+  const list = ['config', '-z', '-f', join(fresh, '.gitmodules'), '--get-regexp', '\\.path$']
+  const known = submodules(fresh) ? await git(...list).catch(() => '') : ''
+  // Each entry is the name, a new line and the path. Both can have spaces.
+  const paths = new Set(known.split('\0').map((l) => l.slice(l.indexOf('\n') + 1)))
+  const inner = (await git('ls-tree', '-r', '-z', commit))
+    .split('\0')
+    .filter((l) => l.startsWith('160000 '))
+    .map((l) => l.slice(l.indexOf('\t') + 1))
+    .filter((path) => !paths.has(path))
+  if (inner.length)
     return {
-      text: `These folders have a Git repository of their own, so their files would not be published: ${foreign.join(', ')}. Remove the .git inside of them and add the files to the product.`,
+      text: `These folders have a Git repository of their own, so their files would not be published: ${inner.join(', ')}. Remove the .git inside of them and add the files to the product.`,
     }
   if (!submodules(fresh)) return
   // Only the addresses that the clone knows. They belong to the person.
