@@ -5,8 +5,8 @@ import { stateOf, targetOf, type Candidate, type Project } from '../src/workflow
 import { locale, msg } from './i18n.ts'
 import { systemText } from './locales/system.ts'
 // RC numbers are project-wide and can skip when a candidate goes stale.
-export function releaseLabel(p: Project, c: Candidate) {
-  return msg('Release|noun') + ' ' + targetOf(p, c) + ' · ' + msg('candidate RC-') + c.num
+export function releaseLabel(p: Project, c: Candidate, target = targetOf(p, c)) {
+  return msg('Release|noun') + ' ' + target + ' · ' + msg('candidate RC-') + c.num
 }
 export function versionLabel(p: Project, c: Candidate) {
   const target = targetOf(p, c)

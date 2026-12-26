@@ -523,6 +523,7 @@ test('programs that only fail or a branch that never rests block the release', {
   // What a program prints can have keys and code in it. It stays here.
   assert.match(c.state().blocked!.reason, /gave no answer/)
   assert.doesNotMatch(JSON.stringify(c.state()), /Broken pipe/)
+  assert.match(await c.baag('status'), /R1 is blocked[^]*Broken pipe/)
 
   // What Git cannot take is a finding, and three of them are enough.
   c.change((q) => send(q, owner, { release: 1, edition: 1 }))
@@ -722,6 +723,10 @@ test('a container that stopped while Git made a folder goes on', { skip }, async
     rmSync(join(path, '.git'))
   }
   stopped('tree')
+  for (const name of ['config.lock', 'refs/heads/baag/release-1.lock']) {
+    mkdirSync(join(c.folder, '.git', name, '..'), { recursive: true })
+    writeFileSync(join(c.folder, '.git', name), '')
+  }
   await c.runs(['plan'], [whole], /Next: baag do 1/)
   stopped('check')
   writeFileSync(join(c.folder, '.git/worktrees/tree/index.lock'), '')
@@ -753,6 +758,34 @@ test('a submodule can have a space in its path', { skip }, async (t) => {
   c.settings({ test: 'test -e "Assets/My Part/app.txt"' })
   await c.runs(['plan'], [whole], /Next: baag do 1/)
   await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+})
+
+test('a push that arrived without an answer is not paid for again', { skip }, async (t) => {
+  const real = execFileSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+  // The connection ends, or the whole command does.
+  for (const end of ['exit 1', 'kill -9 $PPID']) {
+    const c = await container(t)
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+    const git = join(c.home, 'bin/git')
+    writeFileSync(
+      git,
+      `#!/bin/bash\n[ "$1" = push ] || exec ${real} "$@"\n${real} "$@"\nrm "$0"\n${end}\n`,
+    )
+    chmodSync(git, 0o755)
+    const killed = end.startsWith('kill')
+    await c.runs(['finish'], [accepts()], killed ? /^$/ : /^R1 is published/)
+    assert.equal(existsSync(git), false)
+    const published = c.git('rev-parse', 'main')
+    // Somebody has gone on in the meantime.
+    if (killed) {
+      execFileSync(real, ['pull', '--quiet', 'origin', 'main'], { cwd: c.folder })
+      c.commit(c.folder, 'other.txt', 'other\n')
+      await c.runs(['finish'], [], /^R1 is published/)
+    }
+    assert.equal(c.memory().pushed, published)
+    assert.equal(c.state().active!.step, 'waiting')
+  }
 })
 
 test('a check sees only what gets published', { skip }, async (t) => {

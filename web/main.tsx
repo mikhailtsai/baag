@@ -208,6 +208,7 @@ function App() {
           : 'tour',
   )
   const [modal, setModal] = useState<Modal>(null)
+  const [approving, setApproving] = useState<string>()
   const [side, setSide] = useState(false),
     [mobileInfo, info] = useState(false)
   const [focus, select] = useState(() => selectedItem() ?? 'refund')
@@ -1323,7 +1324,10 @@ function App() {
                     }}
                     reject={(reason) => open('return', reason)}
                     recheck={() => run(() => change({ op: 'recheck', candidate: candidate.id }))}
-                    publish={() => open(me.user?.passkey || me.localPassword ? 'confirm' : 'passkey')}
+                    publish={(name) => {
+                      setApproving(name)
+                      open(me.user?.passkey || me.localPassword ? 'confirm' : 'passkey')
+                    }}
                     copy={() =>
                       run(async () => {
                         await navigator.clipboard.writeText(
@@ -2274,6 +2278,7 @@ function App() {
           c={candidate}
           p={p}
           me={me}
+          name={approving}
           close={close}
           finish={async (num) => {
             const w = await load(p.id)

@@ -157,6 +157,7 @@ async function checkout(commit: string): Promise<Finding | undefined> {
 const role = (name: string) => readFileSync(join(import.meta.dirname, 'roles', name + '.md'), 'utf8')
 const tail = (text: string, size = 6000) => (text.length > size ? '…' + text.slice(1 - size) : text)
 
+const lastFailure = 'The last program that failed: '
 let d: Development
 let state: State
 const about = () => ({ release: d.release!, edition: d.edition })
@@ -174,17 +175,27 @@ async function tell(tasks: (Partial<Omit<Task, 'careful'>> & { number: number; c
 // Reads the release and prepares the copy of the product for it.
 async function open(works: boolean) {
   d = await baag.development()
-  if (!d.release || d.state !== 'development')
-    throw new Stop(
-      `${d.release ? d.name + ' is ' + d.state : 'There is no release'}. Nothing is in development, so end your turn.`,
-    )
-  const key = `${d.edition}.${d.sent?.time}`
   const known = read<State>(file)
+  if (!d.release || d.state !== 'development') {
+    const ended = `${d.release ? d.name + ' is ' + d.state : 'There is no release'}. Nothing is in development, so end your turn.`
+    // The reason of a block sends the owner here for what the programs have printed.
+    const last = d.state === 'blocked' && known?.release === d.release && known.failure
+    throw new Stop(last ? `${ended}\n${lastFailure}${last}` : ended)
+  }
+  const key = `${d.edition}.${d.sent?.time}`
+  const branch = 'baag/release-' + d.release
+  // Only one command works, so a lock of Git is left over from one that was killed.
+  const unlock = async (cwd: string, ...names: string[]) => {
+    for (const name of works ? names : []) {
+      const { stdout } = await execute('git', ['rev-parse', '--git-path', name + '.lock'], { cwd })
+      rmSync(resolve(cwd, stdout.trim()), { force: true })
+    }
+  }
+  await unlock(s.folder, 'config', 'refs/heads/' + branch)
   if (known?.release === d.release && existsSync(join(tree, '.git'))) state = known
   else {
     await execute('git', ['fetch', '--quiet', 'origin', s.branch], { cwd: s.folder })
     // The commits of an earlier release stay on its branch.
-    const branch = 'baag/release-' + d.release
     await folder(s.folder, tree, '-B', branch, tree, 'origin/' + s.branch)
     state = { release: d.release, key, accepted: await head(), replan: true, plans: 0, authors: [] }
     save()
@@ -198,9 +209,7 @@ async function open(works: boolean) {
     save()
   }
   if (!works) return
-  // Only one command works, so a lock of Git is left over from one that was killed.
-  for (const name of ['index', 'HEAD', 'refs/heads/baag/release-' + d.release])
-    rmSync(resolve(tree, await git('rev-parse', '--git-path', name + '.lock')), { force: true })
+  await unlock(tree, 'index', 'HEAD')
   await settle()
   // A task is done only if its work is here. A new volume does not have it.
   const lost: Task[] = []
@@ -650,16 +659,27 @@ async function build(number?: number) {
   return `Task ${task.number} was not accepted ${attempts} times. The last findings:\n\n${note}\n\nThe tech lead has to change the tasks. Run: baag plan`
 }
 
+// The branch can have the finished commit although nobody said so: the connection or the
+// command ended between the push and its answer.
+async function arrived() {
+  const commit = state.checked?.commit
+  if (!commit || !(await succeeds('merge-base', '--is-ancestor', commit, 'origin/' + s.branch)))
+    return false
+  state.pushed = state.accepted = commit
+  save()
+  return true
+}
 async function finish(): Promise<string> {
   ready()
   if (waiting().length || !d.tasks.length) throw new Stop('Not every task is done. ' + overview())
   if (d.uncovered.length) throw new Stop('No task covers ' + d.uncovered.join(', ') + '. Run: baag plan')
   write(changesFile, (await baag.changes()).changes)
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 5 || state.pushed; i++) {
     if (!state.pushed) {
       await step('publish')
       await back(state.accepted)
       await git('fetch', '--quiet', 'origin', s.branch)
+      if (await arrived()) continue
       const base = await git('rev-parse', 'origin/' + s.branch)
       // The same parts, put together once more, would be another commit. If the push was
       // refused, the one that was checked is published and nobody pays for it again.
@@ -718,6 +738,7 @@ async function finish(): Promise<string> {
       )
       if (refused) {
         await git('fetch', '--quiet', 'origin', s.branch)
+        if (await arrived()) continue
         // Somebody was faster. Everything is put together and checked again.
         if (!(await succeeds('merge-base', '--is-ancestor', 'origin/' + s.branch, 'HEAD'))) continue
         throw new Stop(
@@ -814,7 +835,7 @@ function overview() {
   return [
     `${d.name} of ${d.project.name}, ${d.difference.since ? 'after R' + d.difference.since : 'the first release'}`,
     ...d.tasks.filter((t) => t.state !== 'dropped').map(mark),
-    ...(state.failure ? ['The last program that failed: ' + state.failure] : []),
+    ...(state.failure ? [lastFailure + state.failure] : []),
     `Next: ${d.active?.step === 'waiting' ? 'nothing. The product has to name the release. End your turn.' : next}`,
   ].join('\n')
 }

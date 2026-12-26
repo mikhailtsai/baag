@@ -274,12 +274,15 @@ export function ReleaseDialog({
   c,
   p,
   me,
+  name,
   close,
   finish,
 }: {
   c: Candidate
   p: Project
   me: Me
+  // As the page has shown it.
+  name?: string
   close: () => void
   finish: (num: number) => Promise<void>
 }) {
@@ -298,7 +301,7 @@ export function ReleaseDialog({
   const [intent] = useState(() => sessionStorage.getItem(key) ?? uid())
   const identity = { candidate: c.id, review: c.review, intent }
   // Another decision can have changed the number since this page was opened.
-  const target: string = proof?.target ?? targetOf(p, c)
+  const target: string = proof?.target ?? name ?? targetOf(p, c)
   async function request(action: 'init' | 'sign' | 'lookup') {
     setBusy(true)
     setError('')
@@ -345,7 +348,7 @@ export function ReleaseDialog({
           void request(uncertain ? 'lookup' : proof ? 'sign' : 'init')
         }}
       >
-        <h3>{releaseLabel(p, c)}</h3>
+        <h3>{releaseLabel(p, c, target)}</h3>
         <strong>
           {p.name} · {c.name}
         </strong>
@@ -490,7 +493,7 @@ export function Report({
   write: boolean
   reject: (reason?: string) => void
   recheck: () => void
-  publish: () => void
+  publish: (name: string) => void
   preview: boolean
   onChecks: () => void
   onTour: () => void
@@ -968,7 +971,7 @@ export function Report({
             </button>
             <button
               className="btn primary"
-              onClick={publish}
+              onClick={() => publish(target)}
               disabled={!!issues.length || needsReview || held.waits}
             >
               <ShieldCheck />
