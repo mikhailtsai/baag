@@ -103,7 +103,8 @@ export default defineFacet((host) =>
             if (!(await archived())) throw Error('its project is not archived')
           }
         }
-        writeFileSync(link.left, '')
+        // Without a project in the state nobody knows whether a team lead works somewhere.
+        writeFileSync(link.left, project ? 'archived' : 'no project')
       }, BACKGROUND_CONTEXT)
     async function poll() {
       if (busy) return

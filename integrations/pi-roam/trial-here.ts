@@ -73,9 +73,11 @@ async function clean() {
   const there = installed()
   if (there === 'off') run('pi-roam', 'plugin', 'on', 'baag.link')
   if (there && existsSync(join(state, 'state.json')) && !(await soon(() => existsSync(link.left))))
-    left.push(`the team lead may still work. Open the project "Baag · ${name}" and press Stop there`)
+    left.push(
+      `the team lead may still work. Open the project "Baag · ${name}" and press Stop there, also for its subagents`,
+    )
   // Somebody has removed the plugin or the state, or the project was not made yet.
-  const alone = !existsSync(link.left)
+  const alone = !existsSync(link.left) || readFileSync(link.left, 'utf8') !== 'archived'
   const working = () => link.runs().filter((r) => r.state === 'working')
   for (const r of working()) writeFileSync(link.path(r.id, 'stop'), '')
   await soon(() => !working().length)
@@ -101,7 +103,7 @@ async function clean() {
   const told = `What everybody was told and answered is in ${report}`
   return alone
     ? `The files and the plugin are removed, but nobody could stop a team lead. If the project "Baag · ${name}" is in Pi Roam, open it and press Stop there, also for its subagents. ${told}`
-    : `Everything is removed but the archived project "Baag · ${name}" in Pi Roam. ${told}`
+    : `Everything is removed but the archived project "Baag · ${name}" in Pi Roam. Delete it with the button in its row of the archive: a click on its name restores it. ${told}`
 }
 
 if (process.argv[2] === 'clean') {
