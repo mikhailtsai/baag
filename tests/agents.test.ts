@@ -5,7 +5,8 @@ import { graphSchema, uid, type Item } from '../src/graph.ts'
 import { studio } from '../src/studio.ts'
 import { from, lookup, near } from '../src/search.ts'
 import { hash } from '../src/store.ts'
-import { action, apply, head, publish, ref, saved, type Agent } from '../src/workflow.ts'
+import { action, apply, head, ref, saved, type Agent } from '../src/workflow.ts'
+import { publish } from './released.ts'
 
 const a: Agent = { user: 'u', name: 'Owner', role: 'owner', channel: 'web' }
 const rule = (id: string, title: string, text: string, more: Partial<Item> = {}): Item => ({

@@ -7,7 +7,8 @@ import { dependants, explore } from '../src/explorer.ts'
 import { diff, graphSchema, merge, uid, validate, type Graph } from '../src/graph.ts'
 import { checkSources, presentationSchema } from '../src/presentation.ts'
 import { draftReport, prototype } from '../src/prototype.ts'
-import { apply, initialize, publish, ref } from '../src/workflow.ts'
+import { apply, initialize, ref } from '../src/workflow.ts'
+import { publish } from './released.ts'
 
 const read = (file: string) => JSON.parse(readFileSync('spec/' + file + '.json', 'utf8'))
 const base = graphSchema.parse(read('approved/R4').graph)

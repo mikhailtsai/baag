@@ -3,7 +3,7 @@ import { changeKind, releaseLabel } from './terms.ts'
 import { msg, locale } from './i18n.ts'
 import { Brief, Processes } from './brief.tsx'
 import { reviewBase, returnComparison, summary } from '../src/review.ts'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { largeGraph } from './library.tsx'
 import { RichText } from './text.tsx'
 import { startAuthentication } from '@simplewebauthn/browser'
@@ -37,7 +37,9 @@ import {
   answersOf,
   carried,
   waiting,
+  targetOf,
 } from '../src/workflow.ts'
+import { next, releaseName } from '../src/development.ts'
 import { api, when, words, type Me } from './api.ts'
 import { Dialog, Message, Rows, Tag } from './ui.tsx'
 import { acceptance } from '../src/acceptance.ts'
@@ -295,6 +297,8 @@ export function ReleaseDialog({
   const key = 'intent:' + p.id + ':' + c.id + ':' + c.review
   const [intent] = useState(() => sessionStorage.getItem(key) ?? uid())
   const identity = { candidate: c.id, review: c.review, intent }
+  // Another decision can have changed the number since this page was opened.
+  const target: string = proof?.target ?? targetOf(p, c)
   async function request(action: 'init' | 'sign' | 'lookup') {
     setBusy(true)
     setError('')
@@ -334,21 +338,21 @@ export function ReleaseDialog({
     }
   }
   return (
-    <Dialog title={msg('Confirm release') + ' R' + (c.base + 1)} close={close}>
+    <Dialog title={msg('Confirm release') + ' ' + target} close={close}>
       <form
         onSubmit={(e) => {
           e.preventDefault()
           void request(uncertain ? 'lookup' : proof ? 'sign' : 'init')
         }}
       >
-        <h3>{releaseLabel(c)}</h3>
+        <h3>{releaseLabel(p, c)}</h3>
         <strong>
           {p.name} · {c.name}
         </strong>
-        {c.num !== c.base + 1 && (
+        {'R' + c.num !== target && (
           <p>
             {msg('Candidate numbers count all proposals, including older attempts. You are releasing')}{' '}
-            <b>R{c.base + 1}</b>.
+            <b>{target}</b>.
           </p>
         )}
         {p.releases.at(-1)?.imported && equal(releaseGraph(p), c.graph) && (
@@ -370,7 +374,7 @@ export function ReleaseDialog({
           </p>
         )}
         <div className="callout stack">
-          {c.base ? 'R' + c.base + ' → R' + (c.base + 1) : msg('First release R1')} {msg('· Review #')}
+          {c.base ? releaseName(p, c.base) + ' → ' + target : msg('First release R1')} {msg('· Review #')}
           {c.review}
           <span>
             {msg('You are approving the full specification ·')}{' '}
@@ -385,16 +389,12 @@ export function ReleaseDialog({
           ))}
           <small>
             {msg(
-              'BAAG will save a new version and close the included branches without later edits. BAAG starts no work and makes no charges.',
+              'BAAG saves a new version, closes the included branches without later edits and gives the release to development at once. The next release waits until the product reports this one.',
             )}
           </small>
           {!!proof?.connections?.length && (
             <div className="notice warning">
-              <p>
-                {msg(
-                  'These connections will learn about the release. They may be set up to start work at once.',
-                )}
-              </p>
+              <p>{msg('These connections get the release and may start the work at once.')}</p>
               {proof.connections.map((c: { id: string; label: string; person: string }) => (
                 <small key={c.id}>
                   {c.label} · {c.person}
@@ -446,7 +446,7 @@ export function ReleaseDialog({
             {uncertain
               ? msg('Check status')
               : proof
-                ? msg('Release R') + (c.base + 1)
+                ? msg('Approve release') + ' ' + target
                 : msg('Request confirmation')}
           </button>
         </footer>
@@ -477,7 +477,10 @@ export function Report({
   copy,
   mark,
   busy,
+  gate,
 }: {
+  // Why this cannot be approved yet, and what to do about it.
+  gate?: ReactNode
   mark: (area: string, read: boolean) => Promise<boolean>
   busy: boolean
   c: Candidate
@@ -512,7 +515,7 @@ export function Report({
   const warnings = c.advice?.filter((v) => v.label !== 'entailment') ?? []
   const { coverage, changes, immediate, affected } = report
   const unchecked = coverage.examples - coverage.formal
-  const target = 'R' + (c.published ?? c.base + 1)
+  const target = targetOf(p, c)
   const issues = issuesOf(c, preview ? undefined : p)
   const active = !preview && !c.published && !c.stale && !c.rejection
   const later = useMemo(() => (c.published ? [] : laterWork(p, c)), [p, c])
@@ -551,7 +554,7 @@ export function Report({
               ? msg('First specification for «') + p.name + '»'
               : msg('Specification update for «') + p.name + '»'}
         </h1>
-        {!preview && <strong>{releaseLabel(c)}</strong>}
+        {!preview && <strong>{releaseLabel(p, c)}</strong>}
         <p className="candidateName">{c.name}</p>
         {!!c.graph.length && (
           <button className="btn primary tryTour" onClick={onTour}>
@@ -579,8 +582,8 @@ export function Report({
               </>
             ) : (
               <>
-                {msg('All requirements')} {target} {msg('based on R')}
-                {c.base} · <b>{size}</b>.{' '}
+                {msg('All requirements')} {target} {msg('based on')} {releaseName(p, c.base)} ·{' '}
+                <b>{size}</b>.{' '}
               </>
             )}
             {base.imported && changes.length > 0 && (
@@ -598,8 +601,7 @@ export function Report({
             )}
             {!!c.base && (
               <>
-                {msg('Changes since R|count')}
-                {c.base} · {changes.length}.{' '}
+                {msg('Changes since|count')} {releaseName(p, c.base)} · {changes.length}.{' '}
               </>
             )}
             {!release && p.releases[c.base - 1]?.imported && !changes.length && (
@@ -610,9 +612,7 @@ export function Report({
               </b>
             )}
             {!release &&
-              msg(
-                'The release includes future features. The confirmation shows who will learn about the release.',
-              )}{' '}
+              msg('The release goes into development at once. The confirmation shows who gets it.')}{' '}
           </p>
         </div>
       </section>
@@ -814,7 +814,9 @@ export function Report({
         )}
         <details>
           <summary>
-            {c.base ? msg('All changes since R') + c.base : msg('Full contents of the first version')}
+            {c.base
+              ? msg('All changes since') + ' ' + releaseName(p, c.base)
+              : msg('Full contents of the first version')}
             <small>{c.base ? changed : size}</small>
           </summary>
           <Changes before={from} after={c.graph} />
@@ -937,6 +939,7 @@ export function Report({
           </small>
         </section>
       )}
+      {active && gate}
       {active && owner && (
         <section id="owner-decision" tabIndex={-1} className="ownerAction">
           <h2>{msg('Your decision')}</h2>
@@ -961,7 +964,11 @@ export function Report({
               <Undo2 />
               {msg('Return with feedback')}{' '}
             </button>
-            <button className="btn primary" onClick={publish} disabled={!!issues.length || needsReview}>
+            <button
+              className="btn primary"
+              onClick={publish}
+              disabled={!!issues.length || needsReview || !!next(p).wait}
+            >
               <ShieldCheck />
               {msg('Approve release')}{' '}
             </button>

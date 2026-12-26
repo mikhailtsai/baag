@@ -11,7 +11,8 @@ import { maxAnswerBytes, maxHourlyBytes, maxRequestBytes } from '../src/limits.t
 import { hash, Store } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
 import { places, turns } from '../src/turns.ts'
-import { action, apply, initialize, publish, ref, type Action, type Agent } from '../src/workflow.ts'
+import { action, apply, initialize, ref, type Action, type Agent } from '../src/workflow.ts'
+import { publish } from './released.ts'
 import { fixture } from './fixture.ts'
 
 const owner: Agent = { user: 'u', name: 'Owner', role: 'owner', channel: 'web' }
@@ -60,7 +61,12 @@ async function standing(t: TestContext, keys: Keys, more?: object[]) {
     asked++
     return client(token)
   }
-  const send = async (key: string, path = '/api/events', body?: string, signal?: AbortSignal) => {
+  const send = async (
+    key: string,
+    path = '/mcp',
+    body = path === '/mcp' ? call('development', {}) : undefined,
+    signal?: AbortSignal,
+  ) => {
     const r = await fetch(f.origin + path, {
       method: body ? 'POST' : 'GET',
       headers: {
@@ -140,9 +146,7 @@ test('the whole studio has a limit too, and whoever leaves gives the place back'
   const leave = new AbortController()
   const { n, all } = watch(
     keys.flatMap((k) =>
-      times(places.connection.requests, () =>
-        send(k, '/api/events', undefined, leave.signal).catch(() => 0),
-      ),
+      times(places.connection.requests, () => send(k, undefined, undefined, leave.signal).catch(() => 0)),
     ),
   )
   await until(() => n[429] === 10 * places.connection.requests - places.studio.requests)
@@ -161,7 +165,7 @@ test('people take turns, and so do the connections of one person', async (t) => 
   const client = store.client
   const ask = async (key: string) => {
     const before = asked()
-    const answer = send(key)
+    const answer = send(key, '/mcp', '{}')
     await until(() => asked() > before)
     return answer
   }
@@ -177,7 +181,12 @@ test('people take turns, and so do the connections of one person', async (t) => 
   }
   go()
   await Promise.all(all)
-  assert.deepEqual(order, ['a', 'other', 'b', 'other', 'a', 'b', 'a', 'a'])
+  // Each looks at its key once more before it does anything.
+  const turn = ['a', 'other', 'b', 'other', 'a', 'b', 'a', 'a']
+  assert.deepEqual(
+    order,
+    turn.flatMap((key) => [key, key]),
+  )
 })
 
 test('large requests do not pile up in memory', async (t) => {
@@ -185,7 +194,7 @@ test('large requests do not pile up in memory', async (t) => {
   const { held, send, stop, go } = await standing(t, keys)
   await stop()
   // Taken apart, each of these needs dozens of megabytes.
-  const body = call('events', { a: Array(990000).fill({}) })
+  const body = call('development', { a: Array(990000).fill({}) })
   assert.ok(body.length < maxRequestBytes && body.length * 2 > places.connection.bytes)
   assert.ok(body.length * 2 < places.person.bytes && body.length * 3 > places.person.bytes)
   const large = (key: string) => send(key, '/mcp', body)
@@ -260,9 +269,9 @@ test('a request that never arrives holds up nobody and ends', async (t) => {
   const open = times(12, (i) => announce('k' + (i % 4), full, '{'))
   await until(() => asked() === before + open.length)
   places.sending = sending
-  assert.equal(await send('other', '/mcp', call('events', {})), 200)
+  assert.equal(await send('other', '/mcp', call('development', {})), 200)
   assert.deepEqual(await Promise.all(open), Array(12).fill(408))
-  assert.equal(await send('k0', '/mcp', call('events', {})), 200)
+  assert.equal(await send('k0', '/mcp', call('development', {})), 200)
   assert.equal(await send('k0', '/mcp', '{"jsonrpc"'), 400)
   assert.equal(await send('k0', '/mcp', 'null'), 400)
   // A few packed bytes can become gigabytes.
@@ -273,7 +282,7 @@ test('a request that never arrives holds up nobody and ends', async (t) => {
       'Content-Type': 'application/json',
       'Content-Encoding': 'gzip',
     },
-    body: gzipSync(call('events', {})),
+    body: gzipSync(call('development', {})),
   })
   assert.equal(packed.status, 415)
 })
@@ -311,11 +320,11 @@ test('versions that nobody reads to the end do not pile up in memory', async (t)
   const all = watch([open('one'), open('two'), open('one')])
   await until(() => all.n[429] === 1)
   // Other requests of this person still get their place.
-  const events = send('one')
+  const short = send('one')
   go()
   await all.all
   assert.deepEqual(all.n, { 200: 2, 429: 1 })
-  assert.equal(await events, 200)
+  assert.equal(await short, 200)
   assert.equal(await send('one', '/mcp?release=1'), 429)
   assert.equal(await send('other', '/mcp?release=1'), 200)
   for (const req of left) req.destroy()
@@ -334,12 +343,13 @@ test('a key that is revoked gets no answer to what still waits', async (t) => {
   const report = {
     op: 'tasks',
     release: 1,
-    tasks: [{ number: '1', title: 'T', items: ['refund'], state: 'working' }],
+    edition: 1,
+    tasks: [{ number: 1, title: 'T', text: 'Do it', items: ['refund'] }],
   }
   const waiting = [
     send('key'),
     send('key', '/mcp?release=1'),
-    send('key', '/mcp', call('backlog', {})),
+    send('key', '/mcp', call('development', {})),
     send('key', '/mcp', call('report', { intent: 'late', report })),
   ]
   await until(() => asked() === waiting.length)
@@ -520,7 +530,7 @@ test('no body and no answer of a key stays in memory', { timeout: 180000 }, asyn
   }
   const cards = post(call('read_spec', { items: heavy.slice(0, 6) }))
   // Taken apart it needs fifty megabytes.
-  const wide = post(call('events', { a: Array(990000).fill({}) }))
+  const wide = post(call('development', { a: Array(990000).fill({}) }))
   const wideCards = post(call('read_spec', { items: heavy.slice(0, 6), junk: Array(900000).fill({}) }))
   const bomb = brotliCompressSync(Buffer.alloc(2 ** 26, 32))
   const packed = head('one', 'POST /mcp', `Content-Encoding: br\r\nContent-Length: ${bomb.length}\r\n`)
@@ -584,7 +594,7 @@ test('no body and no answer of a key stays in memory', { timeout: 180000 }, asyn
       const more = (await memory()) - before
       assert.ok(more < 80, `${more} MiB`)
       // A short one is refused too, and a file has its own limit.
-      assert.equal(await status(head('one', 'GET /api/events')), 429)
+      assert.equal(await status(post(call('development', {}), 'one')), 429)
     },
     'answers that are cut off': async () => {
       places.reading = 300
@@ -627,7 +637,7 @@ test(
     const { origin, held, send } = await standing(t, { one: {} })
     const body = gzipSync(JSON.stringify({ a: ' '.repeat(2900000) }))
     const about =
-      ` /api/events HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer one\r\n` +
+      ` /mcp?release=1 HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer one\r\n` +
       `Content-Type: application/json\r\nContent-Encoding: gzip\r\nContent-Length: ${body.length}\r\n\r\n`
     for (let i = 0; i < 60; i++) {
       const s = connect(Number(new URL(origin).port), '127.0.0.1')
@@ -642,7 +652,7 @@ test(
     await until(() => !held.size)
     // The key is looked at first, and what cannot be unpacked is not touched.
     for (const method of ['GET', 'HEAD']) {
-      const r = request(origin + '/api/events', {
+      const r = request(origin + '/mcp?release=1', {
         method,
         headers: {
           Authorization: 'Bearer nobody',

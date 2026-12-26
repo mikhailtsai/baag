@@ -2,7 +2,6 @@ import { backup, DatabaseSync } from 'node:sqlite'
 import { statSync, chmodSync, linkSync, mkdtempSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { ensure, consistent, uid } from './graph.ts'
-import { carryOver } from './progress.ts'
 import { unpack } from './snapshots.ts'
 import { Store, passwordHash, type User } from './store.ts'
 import { releaseGraph, type Project } from './workflow.ts'
@@ -111,14 +110,6 @@ export function recover(source: string, authority: string, destination: string) 
           for (const c of p.candidates) if (!c.published) c.stale = true
           p.models = { revision: 1, disabled: [], limit: 0, mcpCompare: false }
           p.importedThrough = p.releases.length
-          let latest: Project | undefined
-          try {
-            const now = current.prepare('SELECT body FROM projects WHERE id=?').get(id)
-            if (now) latest = unpack(JSON.parse(String(now.body)))
-          } catch {
-            // The copy is there because the current content may be damaged.
-          }
-          carryOver(p, latest, started)
           owners.forEach(copyOwner)
           fresh.save(p)
           for (const user of owners) fresh.run('INSERT INTO members VALUES(?,?,?)', id, user, 'owner')

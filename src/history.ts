@@ -39,6 +39,8 @@ export const historyContents = z
             .max(Number.MAX_SAFE_INTEGER - 1)
             .optional(),
           name: title,
+          // The next edition of the release before it.
+          rework: z.literal(true).optional(),
           time: z.number().int().nonnegative(),
           graph: graphSchema,
           presentation: presentationSchema.optional(),
@@ -69,6 +71,7 @@ export function checkHistory(c: HistoryBundle['contents']) {
   let previous = 0
   for (const [i, r] of c.releases.entries()) {
     ensure(r.number === i + 1 && !consistent(r.graph).length, 'Incomplete release history')
+    ensure(i > 0 || !r.rework, 'The first release cannot be a next edition')
     const candidate = r.candidateNumber ?? r.number
     ensure(candidate > previous, 'Invalid candidate sequence')
     previous = candidate

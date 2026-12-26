@@ -6,13 +6,14 @@ import { readArtifact, releaseDocument } from '../scripts/artifact.ts'
 import { answers, findFault, type Fault } from '../src/conditions.ts'
 import type { Conditions } from '../src/graph.ts'
 import { acceptance, built } from '../src/acceptance.ts'
-import { backlog } from '../src/progress.ts'
+import { difference } from '../src/development.ts'
 import { todo } from '../src/fixes.ts'
 import { gaps, openGaps } from '../src/gaps.ts'
 import { describeProcess, emptyAnswers, type Answers } from '../src/guide.ts'
 import { consistent, graphSchema, validate, type Graph, type Item } from '../src/graph.ts'
 import { checkSources, presentationSchema } from '../src/presentation.ts'
-import { initialize, apply, publish, ref, releaseGraph } from '../src/workflow.ts'
+import { initialize, apply, ref, releaseGraph } from '../src/workflow.ts'
+import { publish } from './released.ts'
 
 const n = (
   id: string,
@@ -343,9 +344,9 @@ test('planned items stay described, leave the backlog and the checks', () => {
   )
   at(g, 'patient').links.push({ type: 'acts', to: 'pick' })
   const p = released(g)
-  const work = backlog(p, 2)
-  assert.equal(work.planned, 1)
-  assert.ok(work.obligations.length && !work.obligations.some((o) => o.id === 'pick'))
+  const { changes, planned } = difference(p, 1)
+  assert.deepEqual(planned, ['move', 'pick', 'moved'])
+  assert.ok(changes.length && !changes.some((c) => c.item.id === 'pick'))
   assert.ok(acceptance(releaseGraph(p)).every((c) => c.item !== 'moved'))
   assert.ok(!built(releaseGraph(p)).some((x) => x.later))
   at(g, 'ask').links = [{ type: 'next', to: 'pick' }]
@@ -391,7 +392,7 @@ for (const [release, left] of [
     )
     for (const old of approved)
       if (ids.has(old.id)) assert.equal(at(graph, old.id).kind, old.kind, old.id)
-    const wanted = new Set(backlog(released(graph), 2).obligations.map((o) => o.id))
+    const wanted = new Set(difference(released(graph), 1).changes.map((c) => c.item.id))
     assert.ok(graph.every((x) => !x.later || !wanted.has(x.id)))
   })
 

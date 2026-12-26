@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { graphSchema, evaluate, merge, impact, validate, diff, uid } from '../src/graph.ts'
 import { studio } from '../src/studio.ts'
-import { initialize, head, preparation, ready, publish, apply, ref, type Agent } from '../src/workflow.ts'
+import { initialize, head, preparation, ready, apply, ref, type Agent } from '../src/workflow.ts'
+import { publish } from './released.ts'
 const a: Agent = { user: 'test', role: 'owner', channel: 'web', name: 'Test' }
 
 test('the two-hour boundary belongs to exactly one band', () => {

@@ -21,12 +21,6 @@ export default {
   'The first matching case from the top decides': 'Решает первый подходящий случай сверху',
   'The first matching row from the top decides.': 'Решает первая подходящая строка сверху.',
   'Move the case up': 'Поднять случай выше',
-  'Compared with the product. It works as described': 'Сверено с продуктом. Он работает так, как описано',
-  'The product works differently': 'Продукт работает иначе',
-  'The description changed after it was compared with the product':
-    'Описание изменили после сверки с продуктом',
-  'A difference does not block a release. Decide whether the description or the product is right.':
-    'Расхождение не мешает выпустить релиз. Решите, что правильно: описание или продукт.',
   'How it works': 'Как это работает',
   'Rules outside of these processes': 'Правила вне этих процессов',
   step: 'шаг',
@@ -35,9 +29,7 @@ export default {
   'Source snapshot': 'Исходный снимок',
   'This copy starts as a draft. Your first approval creates R1. The original release stays unchanged.':
     'Копия откроется как черновик. Первое утверждение создаст R1. Исходный релиз останется без изменений.',
-  'Release R|number': 'Релиз R',
   'candidate RC-': 'кандидат RC-',
-  'Candidate for R': 'Кандидат на R',
   'Candidate numbers count all proposals, including older attempts. You are releasing':
     'У каждого кандидата свой номер, в том числе у устаревших. Вы выпускаете',
   'Imported specification': 'Импортированная спецификация',
@@ -658,14 +650,12 @@ export default {
     'Изменения в черновике не затрагивают действующий релиз.',
   Released: 'Выпущена',
   'Based on R': 'Основа R',
-  'Update to R': 'Обновить до R',
   'Archive|action': 'В архив',
   Reopen: 'Открыть снова',
   'Each release preserves a snapshot of the specification. Restoring creates a branch that requires review and approval.':
     'Каждый релиз сохраняет свой снимок спецификации. Для восстановления создаётся ветка, которую нужно провести через проверку и утверждение.',
   'No candidates yet': 'Кандидатов пока нет',
   '· Review #': '· Проверка №',
-  'Restore R': 'Восстановить R',
   'Restore through a branch': 'Восстановить через ветку',
   'Sign in to invite people and confirm releases.':
     'Приглашения и подтверждение релиза станут доступны после входа.',
@@ -689,7 +679,6 @@ export default {
   'Accept invitation': 'Принять приглашение',
   'New project': 'Новый проект',
   'New project name': 'Название нового проекта',
-  'Base · R': 'Основа · R',
   'The branch will start empty if there are no releases.': 'Без выпущенных версий ветка будет пустой.',
   'Branch name': 'Название ветки',
   'For example, reschedule a class': 'Например, перенос занятия',
@@ -909,7 +898,6 @@ export default {
   'I understand the scope and consequences of this release and accept these requirements':
     'Я понимаю состав и последствия выпуска и принимаю эти требования',
   'Check status': 'Проверить статус',
-  'Release R': 'Выпустить R',
   'Request confirmation': 'Запросить подтверждение',
   'This instance allows password confirmation. You can link a WebAuthn passkey in settings.':
     'На этом стенде действует подтверждение паролем. В настройках можно привязать ключ WebAuthn.',
@@ -927,10 +915,8 @@ export default {
   'What you are approving': 'Что вы утверждаете',
   'Complete first version of the requirements ·': 'Вся первая версия требований ·',
   'All requirements': 'Все требования',
-  'based on R': 'на основе R',
   'Edited since import': 'Из них после загрузки изменили',
   'Edits since import ·': 'Правок после загрузки ·',
-  'Changes since R|count': 'Изменений по сравнению с R',
   'This is a public repository example. Nothing has been saved to your workspace.':
     'Это пример из открытого репозитория. В рабочую базу ничего не записано.',
   'Connect an agent to your project': 'Подключить агента к своему проекту',
@@ -979,7 +965,6 @@ export default {
   'Awaiting reply': 'Ответа пока нет',
   'Review details': 'Проверить подробности',
   'Changes after import': 'Что исправили после загрузки',
-  'All changes since R': 'Все изменения с R',
   'Full contents of the first version': 'Весь состав первой версии',
   'How actors work together': 'Как действуют участники',
   'Processes and examples': 'Процессы и примеры',
@@ -1389,91 +1374,104 @@ export default {
     'Восстановленный проект сохраняет историю. Клиенты нужно подключить заново. Лимит внешних вызовов моделей сначала равен нулю.',
   'Only the owner can approve a release on the website. MCP works without server models.':
     'Утвердить релиз может только владелец на сайте. MCP работает без моделей на сервере.',
-  'Open my BAAG project via MCP. Call backlog and tell me the current release and how much of it nobody has planned. Do not start any work yet.':
-    'Открой мой проект BAAG через MCP. Вызови backlog и скажи, какой релиз текущий и сколько в нём ещё никем не запланировано. Работу пока не начинай.',
   'Do the work': 'Выполнять работу',
   'Name of the connection': 'Название подключения',
-  'A new token with the same name continues the same connection. Give a tester its own connection. Otherwise its check does not count as independent.':
-    'Новый токен с тем же названием продолжает то же подключение. Тестировщику дайте отдельное подключение, иначе его проверка не считается независимой.',
-  'The executor reads releases, reports its tasks, asks questions and states what the product does. It cannot see or change drafts.':
-    'Исполнитель читает релизы, сообщает о своих задачах, задаёт вопросы и сообщает, как работает продукт. Черновики он не видит и не меняет.',
   work: 'работа',
-  'What it confirmed so far no longer counts.': 'Всё, что оно подтвердило раньше, больше не учитывается.',
-  'It was compromised': 'Ключ попал в чужие руки',
   'Release progress': 'Ход релиза',
   'No interactive cases for this selection. Add an example with an explicit outcome.':
     'Для этого выбора нет интерактивных случаев. Добавьте пример с явным результатом.',
   'Exact examples to check the product against': 'Точных примеров для проверки продукта',
   'No exact examples yet. Without them nobody can check the product against this release exactly.':
     'Точных примеров пока нет. Без них продукт нельзя точно сверить с этим релизом.',
-  'BAAG will save a new version and close the included branches without later edits. BAAG starts no work and makes no charges.':
-    'BAAG сохранит новую версию и закроет включённые ветки, в которых нет более поздних правок. Сам BAAG работу не запускает и ничего не списывает.',
-  'These connections will learn about the release. They may be set up to start work at once.':
-    'Об этом релизе узнают эти подключения. Они могут быть настроены так, что сразу начнут работу.',
-  'The release includes future features. The confirmation shows who will learn about the release.':
-    'В релизе есть возможности на будущее. В подтверждении видно, кто узнает о релизе.',
-  'The running version will be unknown. The progress of the release stays unchanged.':
-    'Запущенная версия станет неизвестной. Ход релиза не изменится.',
-  'Your project publishes its releases in its own way and can report here which version runs. The answer is a small JSON object with a version, a release number, the full commit or several of them.':
-    'Проект публикует релизы по-своему и может сообщать здесь, какая версия работает. Ответ — небольшой объект JSON с версией, номером релиза, полным хешем коммита или несколькими из них.',
-  'Works differently': 'Работает иначе',
-  'This was found in a draft. The executor does not see it and does not know about it until the owner passes it on.':
-    'Это нашли в черновике. Исполнитель этого не видит и не узнает, пока владелец не передаст.',
-  'Not planned by anyone': 'Никем не запланировано',
   'To be removed from the product': 'Нужно убрать из продукта',
   'In work': 'В работе',
-  'Reported done': 'Сообщили, что готово',
-  'Checked only by its author': 'Проверил только автор',
-  Confirmed: 'Подтверждено',
-  'A check found that the product does something else.':
-    'Проверка показала, что продукт ведёт себя по-другому.',
-  'No task covers this part of the release yet.': 'Эту часть релиза пока не покрывает ни одна задача.',
-  'It left the specification and is still in the product.':
-    'Из спецификации это убрали, а в продукте оно осталось.',
-  'At least one task is not done.': 'Хотя бы одна задача не готова.',
-  'The author says it is done. Nobody has checked this version yet.':
-    'Автор говорит, что готово. Эту версию ещё никто не проверил.',
-  'The connection that checked it also reported a task about it. Another one has to confirm it.':
-    'Проверившее подключение само над этим работало. Подтвердить должно другое.',
-  'The work was reported done for another version since. This one was not checked.':
-    'С тех пор готовой названа другая версия продукта. Её ещё не проверили.',
-  'All its keys are closed, and what it confirmed so far no longer counts.':
-    'Все его ключи закроются, а прежние подтверждения перестанут учитываться.',
-  'Close the connection': 'Закрыть подключение',
-  'Another connection found that the product works as described.':
-    'Другое подключение убедилось, что продукт работает как описано.',
-  Waiting: 'Ждёт',
   Dropped: 'Снята',
-  'Works as described': 'Работает как описано',
-  'No longer in the product': 'В продукте этого больше нет',
-  'The description changed': 'Описание изменилось',
-  'No longer needed': 'Больше не нужно',
-  Questions: 'Вопросы',
-  'No news for more than a day.': 'Больше суток нет новостей.',
-  'BAAG was restored from a copy since. This counts again only after you allow the connection and it repeats the check.':
-    'После этого BAAG восстановили из копии. Сверка снова будет учитываться, когда вы разрешите подключение и оно её повторит.',
-  'Restored from a copy': 'Восстановлено из копии',
-  'The copy may not know which connection was compromised or who worked on what since it was made. Until you allow a connection again, it confirms nothing. Allow only one that you trust and that did no work after the copy.':
-    'Копия может не знать, какой ключ попал в чужие руки и кто над чем работал после её создания. Пока вы снова не разрешите подключение, оно ничего не подтверждает. Разрешайте только то, которому доверяете и которое не выполняло работу после копии.',
-  'Let it confirm': 'Разрешить подтверждать',
-  'This connection was compromised. The statement does not count.':
-    'Ключ этого подключения попал в чужие руки. Сообщение не учитывается.',
-  'Read the description': 'Прочитать описание',
-  'Approve the first release. Then this page shows what is done and what is left.':
-    'Утвердите первый релиз. После этого здесь будет видно, что сделано и что осталось.',
-  'Everything is confirmed': 'Всё подтверждено',
-  'Planned for later': 'Отложено на будущее',
-  'BAAG does not do the work or check it. It shows what connections and people reported about this release.':
-    'BAAG сам не выполняет и не проверяет работу. Здесь видно, что об этом релизе сообщили подключения и люди.',
   'No executor is connected. Create a connection for work.':
     'Исполнитель не подключён. Создайте подключение для работы.',
-  'Work waits for an answer': 'Работа ждёт ответа',
-  'Tasks that need a look': 'На эти задачи нужно взглянуть',
-  'This connection no longer works. Its open tasks still count as in work.':
-    'Это подключение больше не действует. Его открытые задачи всё ещё считаются в работе.',
-  'Drop its tasks': 'Снять его задачи',
   'Results of earlier versions of BAAG': 'Результаты прежних версий BAAG',
-  'BAAG could once build and check a release itself. These results stay readable and do not count as a confirmation.':
-    'Раньше BAAG сам собирал и проверял релизы. Эти результаты можно прочитать, но подтверждением они не считаются.',
   'Download the result': 'Скачать результат',
+  'Update to': 'Обновить до',
+  'Restore|branch': 'Вернуть',
+  'Base ·': 'Основа ·',
+  'Release|noun': 'Релиз',
+  'Candidate for': 'Кандидат на',
+  'based on': 'на основе',
+  'Changes since|count': 'Изменений после',
+  'All changes since': 'Все изменения после',
+  'Open my BAAG project via MCP. Call development and tell me which release is in development, who works on it and what is to be built. Do not start any work yet.':
+    'Открой мой проект BAAG через MCP. Вызови development и скажи, какой релиз сейчас в разработке, кто над ним работает и что нужно сделать. Пока не начинай работу.',
+  'One executor needs one connection. The executor that comes with BAAG takes this token.':
+    'Одному исполнителю нужно одно подключение. Этот токен получает исполнитель, который идёт вместе с BAAG.',
+  'The executor reads releases, writes the tasks and says at which step it is. It can block a release that cannot be built. It cannot see or change drafts.':
+    'Исполнитель читает релизы, ведёт задачи и сообщает, на каком он шаге. Релиз, который нельзя сделать, он может заблокировать. Черновиков он не видит и менять их не может.',
+  'BAAG saves a new version, closes the included branches without later edits and gives the release to development at once. The next release waits until the product reports this one.':
+    'BAAG сохранит новую версию, закроет вошедшие ветки без более поздних правок и сразу отдаст релиз в разработку. Следующий релиз ждёт, пока продукт не сообщит об этом.',
+  'These connections get the release and may start the work at once.':
+    'Релиз получат эти подключения и смогут сразу начать работу.',
+  'The release goes into development at once. The confirmation shows who gets it.':
+    'Релиз сразу уходит в разработку. Кто его получит, видно при подтверждении.',
+  'The running version will be unknown. No further release can become implemented.':
+    'Работающая версия станет неизвестна. Ни один следующий релиз не сможет стать реализованным.',
+  'Your product says at this address which release it contains. The answer is a small JSON object with the number of the release. A second or later edition also needs its number. The version and the full commit are optional.':
+    'По этому адресу ваш продукт сообщает, какой релиз в нём работает. Ответ — небольшой объект JSON с номером релиза. Начиная со второй редакции нужен и её номер. Версия и полный коммит необязательны.',
+  'Not sent to development': 'Не отправлен в разработку',
+  'In development': 'В разработке',
+  Blocked: 'Заблокирован',
+  Implemented: 'Реализован',
+  'Being checked': 'На проверке',
+  'Studies the code and plans the tasks': 'Изучает код и делит релиз на задачи',
+  'Builds the task': 'Делает задачу',
+  'Checks the task': 'Проверяет задачу',
+  'Prepares the version': 'Готовит версию',
+  'Waits until the product reports the release': 'Ждёт, пока продукт сообщит об этом релизе',
+  'Waits, because a program has reached its limit': 'Ждёт: у программы закончился лимит',
+  'Team lead': 'Тимлид',
+  'Tech lead': 'Техлид',
+  Developer: 'Разработчик',
+  Tester: 'Проверяющий',
+  task: 'задача',
+  Tasks: 'Задачи',
+  'The product names a release that this project does not know':
+    'Продукт называет релиз, которого нет в этом проекте',
+  'This release has to be implemented first': 'Сначала должен быть реализован этот релиз',
+  'The new release would look implemented at once. Correct the manifest of the product or the version address.':
+    'Новый релиз сразу выглядел бы реализованным. Исправьте манифест продукта или адрес версии.',
+  'Releases go one after another. BAAG learns that a release is implemented only from the version address of the product, and it is not set yet. Until then this draft can be edited, but not approved.':
+    'Релизы идут по очереди. О том, что релиз реализован, BAAG узнаёт только по адресу версии продукта, а он ещё не задан. До этого черновик можно менять, но нельзя утвердить.',
+  'Releases go one after another. This draft can be approved as soon as the product reports that it runs this release. Until then it can be edited.':
+    'Релизы идут по очереди. Этот черновик можно будет утвердить, как только продукт сообщит, что в нём работает этот релиз. До этого черновик можно менять.',
+  'The product reports now': 'Сейчас продукт сообщает',
+  'No release': 'Релиз не указан',
+  'Open the development': 'Открыть разработку',
+  'Note for the executor, if needed': 'Пояснение исполнителю, если нужно',
+  'Send again as it is': 'Отправить снова без изменений',
+  'Send to development': 'Отправить в разработку',
+  'Approve the first release. It goes into development, and this page shows the work.':
+    'Утвердите первый релиз. Он уйдёт в разработку, и здесь будет видна работа.',
+  'The product reported this release.': 'Продукт сообщил об этом релизе.',
+  since: 'с',
+  'No news since': 'Нет новостей с',
+  'Waits for the executor to take it.': 'Ждёт, пока исполнитель возьмёт его.',
+  'No version address is set. BAAG cannot learn that this release is implemented, and the next one cannot be approved. Set the address below.':
+    'Адрес версии не задан. BAAG не сможет узнать, что этот релиз реализован, а следующий нельзя будет утвердить. Задайте адрес ниже.',
+  'Why it cannot be built': 'Почему его нельзя сделать',
+  'Correct the description and approve it as the next edition of this release, or send it again as it is.':
+    'Исправьте описание и утвердите его как следующую редакцию этого релиза или отправьте релиз снова без изменений.',
+  'Open the drafts': 'Открыть черновики',
+  'This release came from another installation. Approve it here first.':
+    'Этот релиз пришёл из другой установки. Сначала утвердите его здесь.',
+  'This release was approved before BAAG gave releases to an executor. Nothing starts by itself. Send it, or approve a next edition of it.':
+    'Этот релиз утверждён до того, как BAAG начал отдавать релизы исполнителю. Само ничего не начнётся. Отправьте его или утвердите его следующую редакцию.',
+  'Note of the owner': 'Пояснение владельца',
+  'To build': 'Нужно сделать',
+  added: 'добавить',
+  changed: 'изменить',
+  removed: 'убрать',
+  'nothing was implemented before': 'раньше ничего не было реализовано',
+  'Touches money, access or deletion of data. Checked twice.':
+    'Касается денег, доступа или удаления данных. Проверяется дважды.',
+  'Covered by no task': 'Нет ни в одной задаче',
+  'Earlier blocks': 'Прежние блокировки',
+  'BAAG could once build and check a release itself. These results stay readable and do not make a release implemented.':
+    'Раньше BAAG сам собирал и проверял релизы. Эти результаты можно прочитать, но реализованным релиз они не делают.',
 }

@@ -11,10 +11,8 @@ const states: Record<Reading['state'], Message> = {
   running: 'Reported by the project',
   unknown: 'Running version unknown',
 }
-const describe = (seen: NonNullable<Reading['seen']>) =>
-  [seen.release && 'R' + seen.release, seen.version, seen.commit?.slice(0, 12)]
-    .filter(Boolean)
-    .join(' · ')
+const describe = ({ name, seen }: Reading) =>
+  [name, seen!.version, seen!.commit?.slice(0, 12)].filter(Boolean).join(' · ')
 
 // The project's own statement about what runs. It is never shown as a check.
 export function Running({
@@ -43,7 +41,7 @@ export function Running({
         ? value +
           '\n\n' +
           msg('BAAG reads this address about once a minute. It never writes there and sends no key.')
-        : msg('The running version will be unknown. The progress of the release stays unchanged.'),
+        : msg('The running version will be unknown. No further release can become implemented.'),
     })
   return (
     <section className="panel stack running">
@@ -53,7 +51,7 @@ export function Running({
       </div>
       {seen && (
         <p>
-          <strong>{describe(seen)}</strong>{' '}
+          <strong>{describe(running)}</strong>{' '}
           <small>
             {state === 'running' ? msg('Read at') : msg('Last read at')} {when(seen.time)}
           </small>
@@ -72,10 +70,12 @@ export function Running({
           <div className="stack">
             <p>
               {msg(
-                'Your project publishes its releases in its own way and can report here which version runs. The answer is a small JSON object with a version, a release number, the full commit or several of them.',
+                'Your product says at this address which release it contains. The answer is a small JSON object with the number of the release. A second or later edition also needs its number. The version and the full commit are optional.',
               )}
             </p>
-            <pre className="repoMeta">{'{ "version": "1.4.2", "release": 7, "commit": "3f9c…" }'}</pre>
+            <pre className="repoMeta">
+              {'{ "release": 7, "edition": 2, "version": "1.4.2", "commit": "3f9c…" }'}
+            </pre>
             <label>
               {msg('Version address')}
               <input

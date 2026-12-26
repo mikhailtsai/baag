@@ -132,16 +132,16 @@ function Mcp({ me, work, busy, run, reload }: Common) {
   const own = work.keys.filter((k) => k.user === me.user?.id)
   const connected = own.filter((k) => k.lastUsed).sort((a, b) => b.lastUsed! - a.lastUsed!)[0]
   const path = 'projects/' + work.p.id + '/connect'
-  const disconnect = (key: string, compromised = false) =>
+  const disconnect = (key: string) =>
     run(async () => {
-      await api(path, { op: 'revoke', key, ...(compromised ? { compromised } : {}) })
+      await api(path, { op: 'revoke', key })
       confirm('')
       setToken('')
       visible(false)
       await reload()
     })
   const start = msg(
-    'Open my BAAG project via MCP. Call backlog and tell me the current release and how much of it nobody has planned. Do not start any work yet.',
+    'Open my BAAG project via MCP. Call development and tell me which release is in development, who works on it and what is to be built. Do not start any work yet.',
   )
   const next = msg(
     'Open my BAAG project via MCP. Call versions and tell me the project name, connection permissions, and current release. Pass initialDraft to read_spec if present. If a release exists, call read_spec with limit 20. Summarize the project. Make no changes yet.',
@@ -220,7 +220,7 @@ function Mcp({ me, work, busy, run, reload }: Common) {
         {scope === 'work' && (
           <p>
             {msg(
-              'A new token with the same name continues the same connection. Give a tester its own connection. Otherwise its check does not count as independent.',
+              'One executor needs one connection. The executor that comes with BAAG takes this token.',
             )}
           </p>
         )}
@@ -231,7 +231,7 @@ function Mcp({ me, work, busy, run, reload }: Common) {
               )
             : scope === 'work'
               ? msg(
-                  'The executor reads releases, reports its tasks, asks questions and states what the product does. It cannot see or change drafts.',
+                  'The executor reads releases, writes the tasks and says at which step it is. It can block a release that cannot be built. It cannot see or change drafts.',
                 )
               : msg('The agent can read the project, including drafts and questions.')}{' '}
           {msg(
@@ -378,16 +378,6 @@ function Mcp({ me, work, busy, run, reload }: Common) {
                 <button className="btn red" disabled={busy} onClick={() => disconnect(k.id)}>
                   {msg('Disconnect')}{' '}
                 </button>
-                {k.scope !== 'read' && (
-                  <button
-                    className="btn red"
-                    disabled={busy}
-                    title={msg('What it confirmed so far no longer counts.')}
-                    onClick={() => disconnect(k.id, true)}
-                  >
-                    {msg('It was compromised')}
-                  </button>
-                )}
               </div>
             ) : (
               <button className="subtle" onClick={() => confirm(k.id)}>

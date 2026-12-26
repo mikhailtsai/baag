@@ -3,12 +3,19 @@ import { presentationSchema, checkSources, type Presentation } from './presentat
 import type { ModelSettings } from './integrations.ts'
 import { semanticReview } from './carry.ts'
 import { inspectionPlan, rubricOf, type Reviewable } from './inspection.ts'
-import { comment, observation, type Observation } from './observation.ts'
-import { announce, changedIn, type News, type Task } from './progress.ts'
-import { observedItems, sameMeaning } from './product.ts'
+import {
+  begin,
+  mayApprove,
+  nameOf,
+  next as nextRelease,
+  releaseName,
+  type Development,
+} from './development.ts'
+import type { VersionManifest } from './version.ts'
 import { readingPlan } from './reading.ts'
 import { z } from 'zod'
 import {
+  comment,
   id,
   title,
   edge,
@@ -61,8 +68,6 @@ export type Question = {
   author: string
   answer?: string
   answeredBy?: string
-  // The connection for work that asked.
-  from?: string
 }
 export type Reference = { id: string; rev: number }
 export type Advice = {
@@ -98,6 +103,8 @@ export type Candidate = Reviewable & {
 export type Release = {
   num: number
   imported?: true
+  // The next edition of the release before it, not a release of its own.
+  rework?: true
   candidate: string
   time: number
   owner: string
@@ -112,18 +119,9 @@ export type Project = {
   strict?: boolean
   language?: Language
   discussions?: Discussion[]
-  observations?: Observation[]
-  tasks?: Task[]
-  news?: News[]
-  // Connections reported as compromised, with the time. What they stated until
-  // then stays readable and no longer confirms anything.
-  distrusted?: Record<string, number>
-  // The items that each connection ever reported a task about. It only grows.
-  worked?: Record<string, string[]>
-  // When this project was restored from a copy, and since when the owner lets a
-  // connection confirm again.
-  recovered?: number
-  allowed?: Record<string, number>
+  // The work on each release, by its public number. Earlier versions of BAAG also stored
+  // tasks, events and statements about items. They stay in the project and are not used.
+  development?: Record<string, Development>
   // Areas of candidates that an owner marked as read.
   readings?: { candidate: string; area: string; author: string; time: number }[]
   models?: ModelSettings
@@ -245,7 +243,6 @@ export const preparation = z.union([
     .strict()
     .refine(edits, 'No fields to edit')
     .refine(whole, wholeMessage),
-  observation,
   z.object({ op: z.literal('question'), branch: reference, item: id, body: title }).strict(),
   z.object({ op: z.literal('rebase'), branch: reference, base: z.number().int().nonnegative() }).strict(),
   z
@@ -308,10 +305,16 @@ export const stateOf = (c: Candidate, p?: Project) =>
           ? 'Semantic review needed'
           : 'Ready for review'
 // What the author of a candidate gets back after building or checking it again.
+// The name that the release of this candidate has, or would get now.
+export function targetOf(p: Project, c: Candidate) {
+  // Another candidate took the place of an old one.
+  const num = c.published ?? (c.base < p.releases.length ? c.base + 1 : undefined)
+  return num ? releaseName(p, num) : nameOf(nextRelease(p))
+}
 export const candidateReport = (p: Project, c: Candidate) => ({
   status: stateOf(c, p),
   candidateNumber: c.num,
-  targetRelease: c.published ?? c.base + 1,
+  targetRelease: targetOf(p, c),
   semanticBlocked: blocked(p, c),
   issues: issuesOf(c, p).length,
   review: c.review,
@@ -349,12 +352,6 @@ export function releaseGraph(p: Project, num = p.releases.length) {
   const release = p.releases.find((r) => r.num === num)
   ensure(release, 'Release not found', 404)
   return find(p.candidates, release.candidate).graph
-}
-export function snapshot(p: Project, at: Observation['at']): Graph {
-  if ('release' in at) return releaseGraph(p, at.release)
-  const version = find(p.branches, at.branch).versions[at.revision - 1]
-  ensure(version, 'Version not found', 404)
-  return version.graph
 }
 export function head(b: Branch) {
   return b.versions[b.versions.length - 1]
@@ -867,86 +864,6 @@ export function apply(p: Project, x: Action, a: Agent): string {
     p.language = x.language
     return done(p.id, local('Project language', 'Язык проекта') + ' · ' + x.language)
   }
-  if (x.op === 'observe') {
-    const items = new Map(snapshot(p, x.at).map((n) => [n.id, n]))
-    const names = new Set(x.items.map((o) => o.item))
-    ensure(names.size === x.items.length, 'Duplicate change to one item')
-    for (const { item, result } of x.items) {
-      const wanted = items.get(item)
-      if (result === 'gone')
-        ensure(
-          'release' in x.at && x.at.release === base && (!wanted || wanted.later),
-          'Only something that left the current release can be gone: ' + item,
-          409,
-        )
-      else
-        ensure(
-          wanted ||
-            (result === 'unknown' &&
-              // The answer must not tell a connection for work what is only in a draft.
-              p.observations?.some(
-                (o) => o.item === item && (!a.works || 'release' in o.at || o.by === a.connection),
-              )),
-          'Item not found in this version: ' + item,
-          404,
-        )
-    }
-    // One statement of a connection stays for each wording of an item, each version of
-    // the product and each release or draft. Rule BK1 weighs them. One from before
-    // connections were told apart is replaced by anyone who prepares the specification.
-    const original = observedItems(p)
-    const earlier = p.observations ?? []
-    const at = JSON.stringify(x.at)
-    const now = new Map(x.items.map((o) => [o.item, o.result]))
-    const kept = earlier.filter(
-      (o) =>
-        !names.has(o.item) ||
-        (o.by ? o.by !== a.connection : a.works) ||
-        (now.get(o.item) === 'unknown'
-          ? 'branch' in x.at && 'release' in o.at
-          : !!o.by && (o.version !== x.version || JSON.stringify(o.at) !== at)) ||
-        (o.result === 'gone'
-          ? (items.has(o.item) && !items.get(o.item)!.later) ||
-            // The product did it again later. That does not undo that it was gone.
-            !['gone', 'unknown'].includes(now.get(o.item)!)
-          : !sameMeaning(original(o), items.get(o.item))),
-    )
-    const time = Date.now()
-    for (const { result, ...o } of x.items)
-      if (result !== 'unknown')
-        kept.push({
-          ...o,
-          result,
-          at: x.at,
-          version: x.version,
-          author: actor,
-          ...(a.connection ? { by: a.connection } : {}),
-          time,
-        })
-    p.observations = kept
-    // The same difference once more is no news.
-    const known = new Set(
-      earlier.flatMap((o) =>
-        o.result === 'differs' && o.by === a.connection && o.version === x.version && 'release' in o.at
-          ? [JSON.stringify([o.item, o.at.release, o.note])]
-          : [],
-      ),
-    )
-    const differs = x.items
-      .filter((o) => o.result === 'differs' && !known.has(JSON.stringify([o.item, base, o.note])))
-      .map((o) => o.item)
-    // Events are about the current release. A connection for work reads them.
-    if (differs.length && 'release' in x.at && x.at.release === base)
-      announce(p, actor, { kind: 'differs', items: differs, version: x.version }, time)
-    return done(
-      p.id,
-      local('Compared with the product', 'Сверка с продуктом') +
-        ' · ' +
-        x.version +
-        ' · ' +
-        x.items.length,
-    )
-  }
   if (x.op === 'reply') {
     const thread = find(p.discussions ?? [], x.discussion)
     ensure(!thread.reply, 'This question already has an answer', 409)
@@ -1002,7 +919,7 @@ export function apply(p: Project, x: Action, a: Agent): string {
           {
             op: 'branch',
             base,
-            name: ('R' + base + ' · ' + item.title).slice(0, 160),
+            name: (releaseName(p, base) + ' · ' + item.title).slice(0, 160),
           },
           a,
         ),
@@ -1238,20 +1155,12 @@ export function apply(p: Project, x: Action, a: Agent): string {
       prev.questions.map((t) => (t === q ? { ...t, answer: x.answer, answeredBy: actor } : t)),
       b.base,
     )
-    if (q.from)
-      announce(p, actor, {
-        kind: 'answer',
-        question: q.id,
-        item: q.item,
-        body: q.body,
-        answer: x.answer,
-      })
   } else {
     ensure(b.base !== base, 'The base is already up to date')
     const graph = merge(releaseGraph(p, b.base), [releaseGraph(p), prev.graph])
     v = revision(
       graph,
-      local('Updated base to R', 'Обновлена основа до R') + base,
+      local('Updated base to ', 'Обновлена основа до ') + releaseName(p, base),
       updated(p, b.base, prev, graph),
     )
     b.base = base
@@ -1314,7 +1223,8 @@ function goOn(p: Project, c: Candidate, r: Reference, author: string, time: numb
   }
   const { graph, questions } = next
   const base = p.releases.length
-  const note = (!p.language || p.language === 'ru' ? 'Продолжение после R' : 'Goes on after R') + base
+  const note =
+    (!p.language || p.language === 'ru' ? 'Продолжение после ' : 'Goes on after ') + releaseName(p, base)
   b.base = base
   b.versions.push(complete(p, { base, graph, questions, note, author, time }))
 }
@@ -1349,16 +1259,25 @@ export function ready(p: Project, c: Candidate) {
   )
   ensure(!blocked(p, c), 'The owner needs to review the semantic checks.', 409)
 }
-export function publish(p: Project, c: Candidate, a: Agent, intent: string, time: number) {
+export function publish(
+  p: Project,
+  c: Candidate,
+  a: Agent,
+  intent: string,
+  time: number,
+  // What the product reported last.
+  seen?: Pick<VersionManifest, 'release' | 'edition'>,
+) {
   personal(a)
   ready(p, c)
+  const target = mayApprove(p, seen)
   const num = p.releases.length + 1
-  const changed = changedIn(releaseGraph(p), c.graph)
   const questions = settle(p, c)
   c.published = num
   for (const other of p.candidates) if (!other.published) other.stale = true
   const r: Release = {
     num,
+    ...(target.edition > 1 ? { rework: true as const } : {}),
     candidate: c.id,
     time,
     owner: a.name,
@@ -1367,22 +1286,14 @@ export function publish(p: Project, c: Candidate, a: Agent, intent: string, time
     ...(questions.length ? { questions: structuredClone(questions) } : {}),
   }
   p.releases.push(r)
-  announce(p, a.name, { kind: 'release', release: num, changed }, time)
-  // One question can be in several branches. About something planned or removed it can stay open.
-  const waits = new Set(carried(p).map((q) => q.id))
-  const told = new Set(p.news?.flatMap((n) => (n.kind === 'closed' ? [n.question] : [])))
-  const asked = c.refs.flatMap((x) =>
-    pinned(p, x).questions.filter((q) => q.from && !waits.has(q.id) && !told.has(q.id)),
-  )
-  for (const [question, { item }] of new Map(asked.map((q) => [q.id, q])))
-    announce(p, a.name, { kind: 'closed', question, item, release: num }, time)
+  begin(p, a.name, time)
   for (const included of c.refs) goOn(p, c, included, a.name, time)
   logEvent(
     p,
     a.name,
     p.language === 'en'
-      ? 'Released R' + num + ' · RC-' + c.num + ' · Specification only'
-      : 'Выпущен R' + num + ' · RC-' + c.num + ' · Только спецификация',
+      ? 'Released ' + nameOf(target) + ' · RC-' + c.num
+      : 'Выпущен ' + nameOf(target) + ' · RC-' + c.num,
   )
   return r
 }

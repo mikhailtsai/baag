@@ -5,7 +5,8 @@ import { releaseDocument, readArtifact } from '../scripts/artifact.ts'
 import { graphSchema, uid, validate } from '../src/graph.ts'
 import { presentationSchema, checkSources } from '../src/presentation.ts'
 import { acceptance } from '../src/acceptance.ts'
-import { apply, initialize, publish, ref } from '../src/workflow.ts'
+import { apply, initialize, ref } from '../src/workflow.ts'
+import { publish } from './released.ts'
 import { draftReport, prototype } from '../src/prototype.ts'
 
 const base = readArtifact('spec/approved/R3.json')

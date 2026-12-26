@@ -74,9 +74,8 @@ import { withIncoming, type Incoming } from '../src/fixes.ts'
 import { Process } from './process.tsx'
 import { Editor } from './editor.tsx'
 import { lookup } from '../src/search.ts'
-import { ProgressLine } from './work.tsx'
-import { productStates } from '../src/product.ts'
-import { Differences, ProductNote } from './product.tsx'
+import { ProgressLine, ReleaseGate } from './work.tsx'
+import { editions, nameOf, releaseName } from '../src/development.ts'
 import { Library, largeGraph } from './library.tsx'
 import { RichText } from './text.tsx'
 import { GraphMap } from './map.tsx'
@@ -287,19 +286,14 @@ function App() {
     )
   }, [p, candidate, evidence, work?.checkedBy])
   const hasSemantic = !!(work && (candidate || branch) && !version && graph.length > 0)
-  const states = useMemo(() => productStates(p, graph), [p, graph])
-  const differences = useMemo(
-    () => [...states.values()].filter((s) => s.state === 'differs').length,
-    [states],
-  )
-  const alerts = openTodos.length + questions.length + attention + differences
+  const alerts = openTodos.length + questions.length + attention
   const active = p.branches.filter((b) => b.state === 'open')
   const owner = work?.role === 'owner',
     write = work && work.role !== 'viewer'
   const editable = write && branch?.state === 'open' && !version
   const visiting = !work
   const viewer = work?.role === 'viewer'
-  const name = candidate ? versionLabel(candidate) + ' · ' + candidate.name : branch?.name
+  const name = candidate ? versionLabel(p, candidate) + ' · ' + candidate.name : branch?.name
   const present = filter ? lookup(graph, filter, '') : graph
   const initialGraph = () =>
     template === 'studio' ? studio(projectLanguage) : template === 'import' ? (imported ?? []) : []
@@ -911,7 +905,7 @@ function App() {
       {snapshot && (
         <div role="status" className="callout stack">
           <b>
-            {msg('Source snapshot')} · {snapshot.name} R{snapshot.release} ·{' '}
+            {msg('Source snapshot')} · {snapshot.name} {nameOf({ edition: 1, ...snapshot })} ·{' '}
             {words(snapshot.graph.length, msg('item'), msg('items'), msg('items|many'))}
           </b>
           <small>
@@ -929,12 +923,13 @@ function App() {
           </b>
           {!!bundle.contents.releases.length && (
             <span>
-              R{bundle.contents.releases.length} · {bundle.contents.releases.at(-1)!.name}
+              {nameOf(editions(bundle.contents.releases).at(-1)!)} ·{' '}
+              {bundle.contents.releases.at(-1)!.name}
             </span>
           )}
           <small>
             {msg('Imported releases cannot start work. Your next approval creates')} R
-            {bundle.contents.releases.length + 1}.
+            {(editions(bundle.contents.releases).at(-1)?.release ?? 0) + 1}.
           </small>
         </div>
       )}
@@ -1223,6 +1218,7 @@ function App() {
                         }
                       : { type: 'branch', id: branch!.id, rev: version || branch!.versions.length }
                   }
+                  release={candidate?.published ? releaseName(p, candidate.published) : undefined}
                   current={
                     candidate
                       ? candidate.published
@@ -1277,7 +1273,6 @@ function App() {
                   onTour={tourView}
                   onMap={mapView}
                   discussion={discussion}
-                  states={states}
                 />
               ) : mode === 'report' && candidate ? (
                 <div className="scroll">
@@ -1298,12 +1293,23 @@ function App() {
                     exportRelease={() =>
                       run(async () => {
                         const r = await api(base + '/releases/' + candidate.published + '/export')
-                        download(r, 'R' + r.release + '.json')
+                        download(r, nameOf({ edition: 1, ...r }) + '.json')
                       })
                     }
                     owner={owner}
                     write={!!write}
                     busy={busy}
+                    gate={
+                      work && (
+                        <ReleaseGate
+                          key={p.id + '-' + p.releases.length}
+                          work={work}
+                          me={me}
+                          settings={() => go('settings')}
+                          open={() => go('work')}
+                        />
+                      )
+                    }
                     mark={async (area, read) => {
                       const { id, review } = candidate
                       let saved = false
@@ -1519,7 +1525,6 @@ function App() {
                         <p className="bodyText">{current.text || msg('No description')}</p>
                       )}
                       <section className="stack">
-                        <ProductNote state={states.get(current.id)} />
                         <Details item={current} graph={graph} />
                       </section>
                       <section className="links">
@@ -1634,8 +1639,7 @@ function App() {
                                 )
                               }
                             >
-                              {msg('Update to R')}
-                              {p.releases.length}
+                              {msg('Update to')} {releaseName(p, p.releases.length)}
                             </button>
                           )}
                           <button
@@ -1659,11 +1663,7 @@ function App() {
                     settings={() => go('settings')}
                     connect={() => go('connect', 'mcp')}
                     read={readReleased}
-                    answer={(branch, question) => {
-                      view(branch)
-                      ask(question)
-                      open('answer')
-                    }}
+                    branches={() => go('branches')}
                   />
                 </Suspense>
               )}
@@ -1689,7 +1689,7 @@ function App() {
                       <div className="spread">
                         <button className="textBtn" onClick={() => view(c.id)}>
                           <GitPullRequest />
-                          {versionLabel(c)} · {c.name}
+                          {versionLabel(p, c)} · {c.name}
                           <ChevronRight />
                         </button>
                         <span className="pill">{stateOf(c, p)}</span>
@@ -1707,7 +1707,7 @@ function App() {
                               change(
                                 {
                                   op: 'branch',
-                                  name: msg('Restore R') + c.published,
+                                  name: msg('Restore|branch') + ' ' + releaseName(p, c.published!),
                                   base: p.releases.length,
                                   from: c.published,
                                 },
@@ -1972,7 +1972,7 @@ function App() {
           <>
             <p>
               {p.releases.length
-                ? msg('Base · R') + p.releases.length
+                ? msg('Base ·') + ' ' + releaseName(p, p.releases.length)
                 : msg('The branch will start empty if there are no releases.')}
             </p>
             {field(msg('Branch name'), msg('For example, reschedule a class'))}
@@ -2107,18 +2107,6 @@ function App() {
               }
             }}
           />
-          <Differences
-            graph={graph}
-            states={states}
-            pick={(k) => {
-              close()
-              if (large) read(k)
-              else {
-                display('list')
-                pick(k)
-              }
-            }}
-          />
           {work && hasSemantic && (
             <Inspection
               work={work}
@@ -2159,7 +2147,7 @@ function App() {
           <div className="stack">
             {p.releases.toReversed().map((r) => (
               <button className="textBtn" onClick={() => view(r.candidate)} key={r.num}>
-                R{r.num} · {p.candidates.find((c) => c.id === r.candidate)?.name}
+                {releaseName(p, r.num)} · {p.candidates.find((c) => c.id === r.candidate)?.name}
               </button>
             ))}
             {p.branches.map((b) => (

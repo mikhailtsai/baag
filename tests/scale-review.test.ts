@@ -11,7 +11,8 @@ import { inspectionPlan, inspectionStatus } from '../src/inspection.ts'
 import { draftReport, prototype } from '../src/prototype.ts'
 import { readingPlan } from '../src/reading.ts'
 import { studio } from '../src/studio.ts'
-import { action, apply, initialize, publish, ref, type Agent } from '../src/workflow.ts'
+import { action, apply, initialize, ref, type Agent } from '../src/workflow.ts'
+import { publish } from './released.ts'
 import { fixture } from './fixture.ts'
 
 const owner: Agent = { user: 'u', name: 'Owner', role: 'owner', channel: 'web' }

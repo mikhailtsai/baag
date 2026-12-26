@@ -17,7 +17,8 @@ import {
 import { uid } from '../src/graph.ts'
 import { Store } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
-import { apply, initialize, publish, ref, type Agent } from '../src/workflow.ts'
+import { apply, initialize, ref, type Agent } from '../src/workflow.ts'
+import { publish } from './released.ts'
 
 const owner: Agent = { channel: 'web', role: 'owner', name: 'Owner', user: 'o' }
 async function serve(t: TestContext, handler: RequestListener) {

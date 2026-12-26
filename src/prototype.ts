@@ -1,3 +1,4 @@
+import { releaseName } from './development.ts'
 import { z } from 'zod'
 import { reference, releaseGraph, assemble, type Project, type Reference } from './workflow.ts'
 import { acceptance } from './acceptance.ts'
@@ -76,7 +77,7 @@ export function prototype(p: Project, query: unknown) {
     : scopedChecks(graph, acceptance(graph), args.scope)
   ensure(checks.length, 'Include at least one test case')
   const ru = p.language === 'ru'
-  const prefix = args.previous ? 'R' + args.base : ru ? 'Прототип' : 'Prototype'
+  const prefix = args.previous ? releaseName(p, args.base) : ru ? 'Прототип' : 'Prototype'
   return page({
     name: prefix + ' · ' + p.name,
     checks,

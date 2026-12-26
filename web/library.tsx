@@ -32,7 +32,6 @@ import { relations } from './terms.ts'
 import { Group, Rows, Tag, Icons } from './ui.tsx'
 import { RichText } from './text.tsx'
 import { areaOutline, byKind, type RuleView } from '../src/outline.ts'
-import { ProductNote, type States } from './product.tsx'
 import './library.css'
 import { lookup } from '../src/search.ts'
 
@@ -410,7 +409,6 @@ export function Library({
   name,
   actions,
   discussion,
-  states,
   onMap,
   onTour,
   add,
@@ -421,7 +419,6 @@ export function Library({
   name: string
   actions?: ReactNode
   discussion?: ReactNode
-  states: States
   onMap: () => void
   onTour: () => void
   add?: () => void
@@ -628,7 +625,6 @@ export function Library({
                 </div>
                 <h1>{current.title}</h1>
               </div>
-              <ProductNote state={states.get(current.id)} />
               <RichText text={current.text || msg('No description')} pick={choose} />
               <Details item={current} graph={graph} />
               {current.source && (
