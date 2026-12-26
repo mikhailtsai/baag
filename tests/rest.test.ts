@@ -510,7 +510,7 @@ test('the team lead hears why a task does not go on after a limit', { skip }, as
   assert.equal(sent.length, count)
   git('checkout', '-q', 'main')
   assert.match(await news(), /astra goes on with it/)
-  assert.match(order(), /^opus astra/)
+  await until(() => /^opus astra/.test(order()))
 })
 
 test('wrong lists and accounts in the settings are named', { skip }, async (t) => {
