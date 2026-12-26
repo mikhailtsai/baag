@@ -806,6 +806,46 @@ test('a submodule can have a space in its path', { skip }, async (t) => {
   await c.runs(['do'], [again, accepts()], /Next: baag finish/)
 })
 
+test('a submodule that cannot be fetched keeps its commit in the product', { skip }, async (t) => {
+  const c = await container(t)
+  const [part, moved, work] = ['part.git', 'moved.git', 'part'].map((n) => join(c.home, n))
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync('git', args, { cwd, env: c.env, encoding: 'utf8', stdio: 'pipe' }).trim()
+  git(c.home, 'config', '--global', 'protocol.file.allow', 'always')
+  git(c.home, 'clone', '--quiet', '--bare', c.remote, part)
+  git(c.folder, 'submodule', '--quiet', 'add', part, 'My Part')
+  c.commit(c.folder, 'other.txt', 'other\n')
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+
+  // Somebody publishes its next commit at another address, and the person sets that one.
+  git(c.home, 'clone', '--quiet', '--bare', part, moved)
+  git(c.home, 'clone', '--quiet', moved, work)
+  git(work, 'config', 'user.name', 'Roam')
+  git(work, 'config', 'user.email', 'roam@example.com')
+  c.commit(work, 'part.txt', 'two\n')
+  const inner = git(work, 'rev-parse', 'HEAD')
+  git(c.folder, 'config', 'submodule.My Part.url', moved)
+  git(join(c.folder, 'My Part'), 'fetch', '--quiet', moved, 'main')
+  git(join(c.folder, 'My Part'), 'checkout', '--quiet', inner)
+  c.commit(c.folder, 'other.txt', 'moved\n')
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+
+  // The copy of the developer still has the earlier commit.
+  const pointer = () => c.git('rev-parse', 'main:My Part')
+  assert.equal(pointer(), inner)
+  await c.runs(['plan', 'More'], [plan({ number: 2, title: 'More', items: all })], /Next: baag do 2/)
+  await c.runs(
+    ['do'],
+    [builds('test ! -e "My Part/part.txt" && echo three > app.txt'), accepts()],
+    /Next: baag finish/,
+  )
+  git(join(c.home, '.baag/tree/My Part'), '--git-dir=.git', 'remote', 'set-url', 'origin', moved)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.equal(c.git('show', 'main:app.txt'), 'three')
+  assert.equal(pointer(), inner)
+})
+
 test('a finding reaches Baag once, also after an interruption', { skip }, async (t) => {
   const c = await container(t)
   await c.runs(['plan'], [whole], /Next: baag do 1/)
