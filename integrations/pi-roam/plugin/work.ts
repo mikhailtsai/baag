@@ -4,10 +4,10 @@
 // Every command can be repeated after an interruption and goes on where it was.
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
-import { join, relative, resolve, sep } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import {
   Baag,
@@ -882,11 +882,15 @@ async function finish(): Promise<string> {
           await found(state.wrong)
           return text + '\n\nRun: baag plan'
         }
-        await manifest(base)
-        await copy()
+        const way = await ownFiles()
+        if (way) {
+          await back(state.accepted)
+          state.wrong = [way]
+          await found(state.wrong)
+          return way.text + '\n\nRun: baag plan'
+        }
         if (!(await succeeds('diff', '--cached', '--quiet')))
           await keep('-m', `Name ${d.name} in the version manifest`)
-        await back(await head())
       }
       const commit = await head()
       if (!again) {
@@ -959,23 +963,11 @@ async function filesFit() {
       throw wrong('has to be inside of the product', name)
     if (await succeeds('check-ignore', '--quiet', file))
       throw wrong('is ignored by Git, so it would not be published', name)
-    // As the owner has it. What a program leaves in the way later is replaced.
-    const parts = inside(file).split('/')
-    for (let n = 1; n <= parts.length; n++) {
-      const path = parts.slice(0, n).join('/')
-      const mode = (await entry('origin/' + s.branch, path))?.mode
-      const last = n === parts.length
-      if (mode && !(last ? mode.startsWith('100') : mode === '040000'))
-        throw wrong(
-          `needs a ${last ? 'file' : 'folder'} at ${path}, and the product has something else`,
-          name,
-        )
-    }
   }
-  const now = await json('HEAD').catch(() => {
-    throw wrong('is not a file with JSON')
-  })
-  if (now !== undefined && !plain(now)) throw wrong('has no JSON object')
+  // Once something is built, a developer can correct this, and `finish` says it if nobody has.
+  const way = !d.tasks.some((t) => t.state === 'done') && (await ownFiles())
+  await back(await head())
+  if (way) throw new Stop(full([way]) + '\nTell the person and end your turn.')
 }
 // Without a name or with a signature that nobody can give, no work could be kept. That is
 // found out before a program is paid for it.
@@ -992,41 +984,78 @@ async function commitWorks() {
     await back(start)
   }
 }
-// Both files go straight into the commit. A program can have left a link or something else at
-// their place in the folder, and nothing is written through that.
-const inside = (file: string) => relative(tree, resolve(tree, file))
-async function entry(commit: string, path: string) {
-  const line = await git('ls-tree', commit, '--', path)
-  const [mode, , id] = line.split(/\s/)
-  return line ? { mode, id } : undefined
-}
-async function put(file: string, text: string) {
-  const run = execute('git', ['hash-object', '-w', '--no-filters', '--stdin'], { cwd: tree })
-  run.child.stdin!.end(text)
-  const id = (await run).stdout.trim()
-  await git('update-index', '--add', '--replace', '--cacheinfo', '100644', id, inside(file))
-}
-const plain = (v: unknown): v is Record<string, unknown> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v)
-async function json(commit: string): Promise<unknown> {
-  const found = await entry(commit, inside(s.manifest))
-  if (found?.mode.startsWith('100')) return JSON.parse(await git('cat-file', 'blob', found.id))
+// Writes a file of the container into the product. A program or the owner can have put a link
+// or something else there. Nothing is written through that and nothing of it is replaced.
+function put(
+  file: string,
+  text: (before: string | undefined) => string | undefined,
+): Finding | undefined {
+  const parts = relative(tree, resolve(tree, file)).split(sep)
+  const path = join(tree, ...parts)
+  for (let n = 1; n <= parts.length; n++) {
+    const at = lstatSync(join(tree, ...parts.slice(0, n)), { throwIfNoEntry: false })
+    if (!at) break
+    if (n < parts.length ? at.isDirectory() : at.isFile()) continue
+    const name = parts.slice(0, n).join('/')
+    return {
+      text: say(
+        `The container writes the file ${file} into the product. So ${name} has to be an ordinary ${n < parts.length ? 'folder' : 'file'} there, and no link.`,
+        `Контейнер записывает в продукт файл ${file}. Поэтому ${name} должно быть там ${n < parts.length ? 'обычной папкой' : 'обычным файлом'}, а не ссылкой.`,
+      ),
+    }
+  }
+  const now = text(existsSync(path) ? readFileSync(path, 'utf8') : undefined)
+  if (now === undefined)
+    return {
+      text: say(
+        `The container writes the number of the release into ${file}. So this file has to be a JSON object.`,
+        `Контейнер записывает в ${file} номер релиза. Поэтому в этом файле должен быть объект JSON.`,
+      ),
+    }
+  mkdirSync(dirname(path), { recursive: true })
+  // A new file, because the old one can be the same as one outside of the product.
+  const mode = lstatSync(path, { throwIfNoEntry: false })?.mode
+  rmSync(path, { force: true })
+  writeFileSync(path, now, { flag: 'wx', mode })
 }
 // The number is written here and by nobody else, exactly as Baag compares it.
-async function manifest(base: string) {
-  const known = async (commit: string) => {
-    const v = await json(commit).catch(() => undefined)
-    return plain(v) ? v : undefined
-  }
-  const { edition: _, ...before } = (await known('HEAD')) ?? (await known(base)) ?? {}
-  const now = { ...before, release: d.release, ...(d.edition > 1 ? { edition: d.edition } : {}) }
-  await put(s.manifest, JSON.stringify(now, null, 2) + '\n')
-}
+const manifest = () =>
+  put(s.manifest, (text = '{}') => {
+    let known
+    try {
+      known = JSON.parse(text)
+    } catch {}
+    if (typeof known !== 'object' || !known || Array.isArray(known)) return
+    const { edition: _, ...before } = known
+    const now = { ...before, release: d.release, ...(d.edition > 1 ? { edition: d.edition } : {}) }
+    return JSON.stringify(now, null, 2) + '\n'
+  })
 // The approved text goes into the product with the release that was built from it. It comes
 // from Baag and not from the file that the programs read, which they could have changed.
 const copied = () => join(s.spec!, `R${d.release}.json`)
 async function copy() {
-  if (s.spec) await put(copied(), JSON.stringify(await baag.file(d.release!, d.edition), null, 2) + '\n')
+  if (!s.spec) return
+  const text = JSON.stringify(await baag.file(d.release!, d.edition), null, 2) + '\n'
+  return put(copied(), () => text)
+}
+// Both files, as Git publishes them.
+async function ownFiles(): Promise<Finding | undefined> {
+  const way = manifest() ?? (await copy())
+  if (way) return way
+  for (const file of [s.manifest, ...(s.spec ? [copied()] : [])]) {
+    const added = await git('add', '--force', '-A', '--', file).then(
+      () => '',
+      (e: Error) => e.message,
+    )
+    if (added || !(await git('ls-files', '--stage', '--', file)).startsWith('100'))
+      return {
+        text: say(
+          `Git does not take the file ${file} that the container writes into the product. \`baag status\` in the container shows what it printed.`,
+          `Git не принимает файл ${file}, который контейнер записывает в продукт. Его вывод показывает \`baag status\` в контейнере.`,
+        ),
+        ...(added && { log: tail(added, 2000) }),
+      }
+  }
 }
 
 async function block(reason: string) {

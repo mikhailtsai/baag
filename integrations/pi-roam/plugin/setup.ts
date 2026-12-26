@@ -12,16 +12,11 @@ const execute = promisify(execFile)
 // The container works alone, so neither Git nor SSH may ask anybody here, such as for the
 // password of a key.
 const alone: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0' }
-const minutes = 2
 const works = (command: string, args: string[], cwd = homedir()) =>
   execute(command, args, { cwd, env: alone, timeout: 60000 }).then(
     ({ stdout }) => stdout.trim() || true,
     () => false as const,
   )
-const why = (e: unknown) =>
-  (e as { killed?: boolean }).killed
-    ? `No answer within ${minutes} minutes`
-    : ((e as { stderr?: string }).stderr || (e as Error).message).trim()
 
 export async function setup() {
   const { stdin, stdout } = process
@@ -55,7 +50,7 @@ export async function setup() {
         await check(answer)
         return answer
       } catch (e) {
-        stdout.write(why(e) + '\n')
+        stdout.write((e as Error).message + '\n')
       }
     }
   }
@@ -86,25 +81,23 @@ export async function setup() {
   )
 
   const folder = resolve(homedir(), old.folder ?? 'product')
-  const git = (...args: string[]) =>
-    execute('git', args, { cwd: folder, env: alone, timeout: minutes * 60000 })
+  const git = (...args: string[]) => execute('git', args, { cwd: folder, env: alone, timeout: 120000 })
   if (!existsSync(join(folder, '.git')))
     await ask('Clone address of the product', undefined, (from) => {
       // Here somebody is present and can answer a question of Git.
       if (spawnSync('git', ['clone', '--', from, folder], { stdio: 'inherit' }).status !== 0)
         throw Error('Git could not clone it')
     })
-  else {
-    const from = await works('git', ['remote', 'get-url', 'origin'], folder)
-    // A token in the address is not shown.
-    if (from)
-      stdout.write(`The product is in ${folder}, from ${String(from).replace(/\/\/[^/@]*@/, '//')}\n`)
-  }
   const ssh =
     (await works('git', ['config', 'core.sshCommand'], folder)) ||
     (process.env.GIT_SSH ? `'${process.env.GIT_SSH}'` : 'ssh')
   alone.GIT_SSH_COMMAND = `${process.env.GIT_SSH_COMMAND || ssh} -o BatchMode=yes`
-  await git('fetch', '--quiet', 'origin').catch((e) => missing.push('Git cannot fetch: ' + why(e)))
+  // What Git prints can repeat a token from the address, so the person looks at it alone.
+  const cannot = (what: string, command: string) => () =>
+    missing.push(`${what}. This shows why: git -C ${folder} ${command}`)
+  await git('fetch', '--quiet', 'origin').catch(
+    cannot('Git cannot fetch without a question', 'fetch origin'),
+  )
   for (const [name, value] of [
     ['user.name', 'Baag team'],
     ['user.email', 'team@example.com'],
@@ -120,8 +113,8 @@ export async function setup() {
   })
   // Git asks for the right to push, and nothing is pushed.
   const same = `refs/remotes/origin/${branch}:refs/heads/${branch}`
-  await git('push', '--dry-run', '--no-verify', '--quiet', 'origin', same).catch((e) =>
-    missing.push(`The container cannot push to ${branch}: ${why(e)}`),
+  await git('push', '--dry-run', '--no-verify', '--quiet', 'origin', same).catch(
+    cannot(`The container cannot push to ${branch} without a question`, `push --dry-run origin ${same}`),
   )
   const test = await ask('Command that tests the product, from a fresh checkout', old.test)
   const manifest = await ask(
