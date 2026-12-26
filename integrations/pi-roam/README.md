@@ -107,6 +107,16 @@ The link sends a result only if the copy still has the commit to check, none of 
 
 Settings are in `~/.config/baag/link.json`. State, prompts, answers and logs are in `~/.local/state/baag/<project>`. `BAAG_LINK` and `BAAG_LINK_STATE` name other places. The work itself is in branches `baag/<project>/task-…` of your repository. The copies need space on the disk, each as much as the repository.
 
+## Try it
+
+`node integrations/pi-roam/trial.ts` tries the link with a throwaway product and a studio in memory. It needs Linux with systemd, `npm ci` in this repository, and `pi-roam`, Claude Code and Codex from 0.178, the last two signed in. Run it in an ordinary terminal. It starts a Pi Roam of its own and asks you to sign in there and pick a model for the team lead, every time, because nothing of it is kept. The variables of your terminal with keys do not reach its team lead. Claude Code and Codex get only those whose names begin with `CLAUDE_`, `ANTHROPIC_`, `CODEX_` or `OPENAI_`. A connection in `/etc/pi/mcp.json` reaches every Pi Roam on the computer, so the trial refuses to start while there is one.
+
+The whole trial is one service of systemd, `baag-trial`. When it ends, also after Ctrl+C or if the terminal or the script is killed, systemd ends every process of it and the Pi Roam with its sign-in is deleted. Your own Pi Roam, its plugins and connections and `~/.config/baag` stay as they are. Only Claude Code and Codex work with your real home folder, because your sign-in is there.
+
+It uses your subscriptions, or your key if `ANTHROPIC_API_KEY` is set: usually two runs of Claude Code and four of Codex, never more than six and eight, and the turns of one team lead, which have no limit of their own. After 25 minutes it stops. In the end it says `PASSED` or `FAILED` and leaves a folder `~/baag-roam-trial-…` with what everybody was told and answered.
+
+`node integrations/pi-roam/trial-here.ts` does the same in the Pi Roam that already runs for you, without a sign-in and without systemd. It refuses if you use the link already. It adds the plugin and `~/.config/baag/link.json` for that time, and in the end it archives the project `Baag · roam-trial`, which ends the team lead and its subagents, and removes both. You can delete the project in the archive of Pi Roam. If the script was killed and something is left, the word `clean` behind the command removes it. The team lead then has your connections and rules, as every session there, and could write with them. It is told to use nothing but the studio of the trial, but nothing enforces that. Pi Roam is not restarted, only the link is turned off and on. If Claude Code has started your Pi Roam, the trial stops, because no executor could write.
+
 ## What does not work yet
 
 - **Submodules.** They are empty in a copy. A version with submodules is not checked, and the team lead hears that a person has to do it. A developer is told to stop if the task needs a change inside of one.
