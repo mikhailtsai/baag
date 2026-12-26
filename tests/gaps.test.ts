@@ -366,6 +366,7 @@ for (const [release, left] of [
   [6, []],
   [7, removedInR7],
   [8, removedInR8],
+  [9, []],
 ] as const)
   test(`BAAG R${release} is the proposal unchanged, has no defects and no unexplained gaps, and only planned work is left out`, () => {
     const proposal = JSON.parse(readFileSync(`spec/proposals/r${release}.json`, 'utf8'))

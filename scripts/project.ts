@@ -54,8 +54,11 @@ export function projectHistory(times: number[]) {
   return bundle
 }
 if (import.meta.main) {
-  // When the owner decided, if the record of the release says it to the minute.
-  const decided: Record<number, string> = { 8: '2026-12-25T21:16:55Z' }
+  // When it was decided, if the record of the release says it.
+  const decided: Record<number, string> = {
+    8: '2026-12-25T21:16:55Z',
+    9: '2026-12-26T04:06:15Z',
+  }
   // Another release has no time of its own in Git. Use the commit that archived it.
   const added = (n: number) => {
     if (decided[n]) return Date.parse(decided[n])
