@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -248,6 +249,10 @@ test('a release goes from the approval to the published product', { skip }, asyn
   assert.match(last.prompt, /git diff [0-9a-f]{40} [0-9a-f]{40}/)
   assert.doesNotMatch(last.prompt, /The button/)
   assert.equal(c.state().active!.role, 'tester')
+  // Baag keeps what was wrong also now that the task is done.
+  const findings = () => c.state().findings.map((f) => [f.task, f.text])
+  const button = [1, 'The button is not there\n  How to see it: Look']
+  assert.deepEqual(findings(), [[1, 'The tests of the product failed.'], button])
 
   // The account of the developer is used up in the middle of the work, so the other program
   // begins anew. Then nobody is left who may check it, and the command waits.
@@ -283,6 +288,10 @@ test('a release goes from the approval to the published product', { skip }, asyn
   mkdirSync(join(c.folder, 'public'))
   c.commit(c.folder, 'public/version.json', '{"name":"shop","release":9,"edition":3}')
   await c.runs(['finish'], [finds('Both parts together lose the credit')], /Run: baag plan/)
+  assert.deepEqual(findings().at(-1), [
+    undefined,
+    'Both parts together lose the credit\n  How to see it: Look',
+  ])
   assert.match(await c.baag('status'), /Next: baag plan/)
   await c.runs(
     ['plan'],
@@ -332,7 +341,7 @@ test(
     // It turns out while a developer is at work.
     const stuck = { role: 'developer', answer: { done: false, answer: 'There is no such call.' } }
     await c.runs(['do'], [stuck], /There is no such call[^]*Run: baag plan/)
-    assert.equal(c.state().tasks[1].note, 'There is no such call.')
+    assert.match(c.state().findings[0].text, /could not finish it: There is no such call\./)
     await c.runs(['plan', 'Look', 'again'], [impossible], /The bank has no refunds[^]*baag block/)
     assert.match(c.asked().at(-1)!.prompt, /There is no such call[^]*Look again/)
     assert.match(await c.baag('block'), /R1 is blocked/)
@@ -685,7 +694,10 @@ test('the output of the tests stays in the container', { skip }, async (t) => {
   const work = builds('echo $RANDOM const secret > app.txt')
   await c.runs(['do'], [work, work, work], /not accepted 3 times[^]*password[^]*const secret/)
   assert.match(c.asked().at(-1)!.prompt, /password/)
-  assert.equal(c.state().tasks[0].note, 'The tests of the product failed.')
+  assert.deepEqual(
+    c.state().findings.map((f) => f.text),
+    Array(3).fill('The tests of the product failed.'),
+  )
   // The tech lead gets all of it, and the reason of a block does not.
   const wrong = plan({ number: 1, title: 'X', items: ['x'] })
   await c.runs(['plan'], [wrong, wrong, wrong], /no usable plan/)
@@ -787,11 +799,79 @@ test('a submodule can have a space in its path', { skip }, async (t) => {
   await c.runs(['plan', 'Move'], [plan({ number: 3, title: 'Move', items: all })], /Next: baag do 3/)
   const move = builds(`mv "${part}" "${moved}"; git config -f .gitmodules "${address}" "${moved}"`)
   const again = builds(`git config -f .gitmodules "${address}" "${moved}"`)
-  await c.runs(['do'], [move, again, again], /not accepted 3 times[^]*git config submodule\.NAME\.url/)
+  await c.runs(['do'], [move, again, again], /not accepted 3 times[^]*git config 'submodule\.NAME\.url'/)
   assert.equal(url(), part)
   git(c.folder, 'config', address, moved)
   await c.runs(['plan'], [plan({ number: 3, title: 'Move', items: all })], /Next: baag do 3/)
   await c.runs(['do'], [again, accepts()], /Next: baag finish/)
+})
+
+test('a submodule that moves during a release stays at its commit', { skip }, async (t) => {
+  const c = await container(t)
+  const [part, moved, work] = ['part.git', 'moved.git', 'part'].map((n) => join(c.home, n))
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync('git', args, { cwd, env: c.env, encoding: 'utf8', stdio: 'pipe' }).trim()
+  git(c.home, 'config', '--global', 'protocol.file.allow', 'always')
+  git(c.home, 'clone', '--quiet', '--bare', c.remote, part)
+  git(c.folder, 'submodule', '--quiet', 'add', part, 'My Part')
+  c.commit(c.folder, 'other.txt', 'other\n')
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+
+  // The person moves it, and the product on the branch takes its next commit from there.
+  renameSync(part, moved)
+  git(c.home, 'clone', '--quiet', moved, work)
+  git(work, 'config', 'user.name', 'Roam')
+  git(work, 'config', 'user.email', 'roam@example.com')
+  c.commit(work, 'part.txt', 'two\n')
+  const inner = git(work, 'rev-parse', 'HEAD')
+  const address = 'submodule.My Part.url'
+  git(c.folder, 'config', address, moved)
+  git(c.folder, 'config', '-f', '.gitmodules', address, moved)
+  git(join(c.folder, 'My Part'), 'fetch', '--quiet', moved, 'main')
+  git(join(c.folder, 'My Part'), 'checkout', '--quiet', inner)
+  c.commit(c.folder, 'other.txt', 'moved\n')
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+
+  // The copy of the developer has to get it from the new address, too.
+  const pointer = () => c.git('rev-parse', 'main:My Part')
+  assert.equal(pointer(), inner)
+  await c.runs(['plan', 'More'], [plan({ number: 2, title: 'More', items: all })], /Next: baag do 2/)
+  const uses = builds('test -e "My Part/part.txt" && echo three > app.txt')
+  await c.runs(['do'], [uses, accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.equal(pointer(), inner)
+  assert.ok(c.reads({ release: 1 }))
+
+  // Before a release begins, the person hears it before anything is paid for.
+  c.approve('Cancel at once')
+  const last = join(c.home, 'last.git')
+  renameSync(moved, last)
+  await c.runs(['plan'], [], /submodules of the product cannot be fetched[^]*'submodule\.NAME\.url'/)
+  await c.runs(['plan'], [], /submodules of the product cannot be fetched/)
+  git(c.folder, 'config', address, last)
+  await c.runs(['plan'], [plan({ number: 1, title: 'Name', items: ['step'] })], /Next: baag do 1/)
+})
+
+test('a finding reaches Baag once, also after an interruption', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(
+    ['do'],
+    [builds('echo two > app.txt'), finds('No button'), builds('echo three > app.txt'), accepts()],
+    /Next: baag finish/,
+  )
+  const texts = () => c.state().findings.map((f) => f.text)
+  assert.equal(texts().length, 1)
+  // The command ended before it could say so, and then before it knew the answer.
+  const file = join(c.home, '.baag/work.json')
+  const untold = { intent: 'finding-1', task: 1, text: 'No label' }
+  for (let i = 0; i < 2; i++) {
+    writeFileSync(file, JSON.stringify({ ...c.memory(), untold }))
+    await c.baag('do')
+    assert.deepEqual(texts().slice(1), ['No label'])
+    assert.equal(c.memory().untold, undefined)
+  }
 })
 
 test('a push that arrived without an answer is not paid for again', { skip }, async (t) => {

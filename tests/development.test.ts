@@ -87,7 +87,7 @@ const task = (number: number, more: object = {}) => ({
   items: ['refund'],
   ...more,
 })
-const spec = graphSchema.parse(JSON.parse(readFileSync('spec/proposals/r10.json', 'utf8')).items)
+const spec = graphSchema.parse(JSON.parse(readFileSync('spec/proposals/r11.json', 'utf8')).items)
 const decide = (table: NonNullable<Item['conditions']>, values: Record<string, string>) => {
   const found = answers(table, values)
   assert.equal(found.length, 1, JSON.stringify(values))
@@ -320,6 +320,35 @@ test('a recovered release waits for the owner, and its notes stay readable', () 
   say(block(1, 2))
   halt(p)
   assert.equal(releaseState(p, 1), 'blocked')
+})
+
+test('what a check has found stays after the task is done and in the next edition', () => {
+  const { p, approve, draft, say } = start()
+  approve()
+  const finding = (more: object, edition = 1) =>
+    say({ op: 'finding', release: 1, edition, text: 'No button', ...more })
+  assert.throws(() => finding({ task: 1 }), /There is no task 1/)
+  say({ op: 'tasks', release: 1, edition: 1, tasks: [task(1)] })
+  finding({ task: 1 })
+  finding({ text: 'Both together fail' })
+  assert.throws(() => finding({ text: ' ' }))
+  assert.throws(() => finding({ text: 'x'.repeat(4001) }))
+  say({ op: 'tasks', release: 1, edition: 1, tasks: [{ number: 1, state: 'done', version: 'a' }] })
+  say(block(1))
+  assert.throws(() => finding({}), /is blocked/)
+  draft()
+  approve()
+  assert.throws(() => finding({}), /in development now/)
+  const all = () => developmentOf(p, 0)!.findings
+  assert.deepEqual(
+    all().map((f) => [f.edition, f.task, f.text]),
+    [
+      [1, 1, 'No button'],
+      [1, undefined, 'Both together fail'],
+    ],
+  )
+  for (let i = 0; i < 100; i++) finding({ text: 'Again ' + i }, 2)
+  assert.deepEqual([all().length, all()[0].text], [100, 'Again 0'])
 })
 
 test('a task that was done for an earlier edition does not cover a correction', () => {

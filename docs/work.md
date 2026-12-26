@@ -25,11 +25,11 @@ Before a release goes into development, BAAG has to know what the product runs n
 
 Create a connection under **Connections → MCP agent** with **Do the work** and a name such as `Team`.
 
-| Access              | For whom               | What it can do                                                                             |
-| ------------------- | ---------------------- | ------------------------------------------------------------------------------------------ |
-| **Read only**       | A reader or an analyst | Read everything, including drafts and the state of the work                                |
-| **Prepare changes** | An author's agent      | Also prepare branches and candidates                                                       |
-| **Do the work**     | An executor            | Read releases and report tasks, steps and a block. No drafts and no changes of any version |
+| Access              | For whom               | What it can do                                                                                       |
+| ------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------- |
+| **Read only**       | A reader or an analyst | Read everything, including drafts and the state of the work                                          |
+| **Prepare changes** | An author's agent      | Also prepare branches and candidates                                                                 |
+| **Do the work**     | An executor            | Read releases and report tasks, steps, findings and a block. No drafts and no changes of any version |
 
 A connection for work cannot change the specification: BAAG does not offer it the tools, and refuses such a request. Which agents, models and repositories an executor uses is its own business.
 
@@ -41,7 +41,7 @@ Ask the MCP tool `development` every few seconds. Asking needs no model, and BAA
 
 ## Report
 
-The tool `report` takes an `intent`, a new one for each report, and one of three reports. Repeat the same `intent` only after a lost connection. Every report names the release and the edition. BAAG refuses one that is about anything but the release in development.
+The tool `report` takes an `intent`, a new one for each report, and one of four reports. Repeat the same `intent` only after a lost connection. Every report names the release and the edition. BAAG refuses one that is about anything but the release in development.
 
 **Tasks.** Use your own numbers from 1. A later report about a number changes only the fields that it has. The states are `planned`, `working`, `checking`, `done` with the `version` of the code, and `dropped`. `careful` marks a task that touches money, access or the deletion of data. `uncovered` in the answer lists the items that no task names yet, also those that the owner corrected after their task was done for an earlier edition.
 
@@ -82,6 +82,21 @@ The tool `report` takes an `intent`, a new one for each report, and one of three
 }
 ```
 
+**What a check has found.** One report for each check that did not accept the work, in words and without the output of programs, because that can have code or keys in it. Without a `task` it is about the whole release. It stays readable after the task is done.
+
+```json
+{
+  "intent": "finding-001",
+  "report": {
+    "op": "finding",
+    "release": 2,
+    "edition": 1,
+    "task": 1,
+    "text": "A delivery can be moved to a day in the past. How to see it: choose yesterday."
+  }
+}
+```
+
 **It cannot be built as described.** The reason is for the owner, so write it in plain words, and name the items. The release then waits for the owner. If only the tasks have to change, change them and go on.
 
 ```json
@@ -101,7 +116,7 @@ If the operator has set `BAAG_BLOCKED_OUTPUT`, a report that contains this text 
 
 ## What everybody sees
 
-**Release progress** in the studio and the tool `development` show the same: the state, who works at which step on which task and since when, all tasks, items without a task, the whole difference to build, the reasons of a block, the notes of the owner and what the product names. Every kind of connection can read this.
+**Release progress** in the studio and the tool `development` show the same: the state, who works at which step on which task and since when, all tasks, what checks have found, items without a task, the whole difference to build, the reasons of a block, the notes of the owner and what the product names. Every kind of connection can read this.
 
 ## Limits
 
@@ -116,7 +131,7 @@ One key must not stop the studio for the others or quickly fill the project. Ove
 | Compressed requests                             | None. `POST /mcp` answers 415                                                                                                                                                                                                                                |
 | What one connection adds with `prepare`         | 32 MiB an hour. A refused request counts too, a repeated one does not                                                                                                                                                                                        |
 | What one key writes with `report` and `prepare` | 60 a minute                                                                                                                                                                                                                                                  |
-| Tasks of one release                            | 500 with 4 MiB of text. The last 100 blocks are kept                                                                                                                                                                                                         |
+| Tasks of one release                            | 500 with 4 MiB of text. The last 100 blocks and the last 100 findings are kept                                                                                                                                                                               |
 
 The status is 429 for too many requests. Try again after a minute, or after the next answer if too many of yours wait. `prepare` names the hourly limit in its answer. The [k3s manifests](k3s.md) also limit one address to 20 requests a second.
 

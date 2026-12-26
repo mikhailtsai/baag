@@ -1481,6 +1481,8 @@ export default {
     'Касается денег, доступа или удаления данных. Проверяется дважды.',
   'Covered by no task': 'Нет ни в одной задаче',
   'Earlier blocks': 'Прежние блокировки',
+  'What the checks have found': 'Что нашли проверки',
+  'What the checks of the whole release have found': 'Что нашли проверки всего релиза',
   'BAAG could once build and check a release itself. These results stay readable and do not make a release implemented.':
     'Раньше BAAG сам собирал и проверял релизы. Эти результаты можно прочитать, но реализованным релиз они не делают.',
 }

@@ -74,6 +74,15 @@ export type Block = {
   author: string
   time: number
 }
+// What a check has found, in words. It stays readable after the task is done.
+export type Found = {
+  edition: number
+  // Without a task it is about the whole release.
+  task?: number
+  text: string
+  author: string
+  time: number
+}
 export type Sent = { edition: number; time: number; author: string; note?: string }
 export type Development = {
   // When this edition was given to the executor. Without it nothing starts.
@@ -82,6 +91,7 @@ export type Development = {
   earlier?: Sent[]
   blocked?: Block
   blocks: Block[]
+  findings?: Found[]
   tasks: Task[]
   active?: Active
   // The first reading that named this release. It never changes back.
@@ -89,7 +99,7 @@ export type Development = {
 }
 export type State = 'idle' | 'development' | 'blocked' | 'implemented'
 export const silentAfter = 6 * 3600000
-const limits = { tasks: 500, bytes: 4 * 2 ** 20, blocks: 100 }
+const limits = { tasks: 500, bytes: 4 * 2 ** 20, blocks: 100, findings: 100 }
 
 const local = (p: Project, en: string, ru: string) => (!p.language || p.language === 'ru' ? ru : en)
 const recordOf = (p: Project, release: number): Development =>
@@ -370,6 +380,14 @@ export const report = z.discriminatedUnion('op', [
     .strict(),
   z
     .object({
+      op: z.literal('finding'),
+      ...about,
+      task: number.optional(),
+      text: z.string().trim().min(1).max(4000),
+    })
+    .strict(),
+  z
+    .object({
       op: z.literal('block'),
       ...about,
       reason: z.string().trim().min(1).max(4000),
@@ -403,6 +421,8 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
     const lost = items.find((i) => !known.has(i))
     ensure(!lost, 'This release has no item ' + lost, 404)
   }
+  const has = (n?: number) =>
+    ensure(!n || d.tasks.some((t) => t.number === n), 'There is no task ' + n, 404)
   if (x.op === 'tasks') {
     ensure(new Set(x.tasks.map((t) => t.number)).size === x.tasks.length, 'A task is there twice')
     const tasks = new Map(d.tasks.map((t) => [t.number, t]))
@@ -438,7 +458,7 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
     d.tasks = all
   } else if (x.op === 'step') {
     const { op: _, release: __, edition: ___, ...now } = x
-    ensure(!now.task || d.tasks.some((t) => t.number === now.task), 'There is no task ' + now.task, 404)
+    has(now.task)
     const same =
       d.active &&
       d.active.step === now.step &&
@@ -446,6 +466,11 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
       d.active.program === now.program &&
       d.active.task === now.task
     d.active = { ...now, since: same ? d.active!.since : time, time, author }
+  } else if (x.op === 'finding') {
+    has(x.task)
+    const { edition, task, text } = x
+    const found = { edition, ...(task ? { task } : {}), text, author, time }
+    d.findings = [...(d.findings ?? []), found].slice(-limits.findings)
   } else {
     exist(x.items)
     d.blocked = {
@@ -503,6 +528,7 @@ export function developmentOf(p: Project, now: number, release?: number) {
     earlier: d.earlier ?? [],
     blocked: d.blocked,
     blocks: d.blocks,
+    findings: d.findings ?? [],
     implemented: d.implemented,
     active: d.active && { ...d.active, silent: now - d.active.time >= silentAfter },
     tasks: d.tasks,

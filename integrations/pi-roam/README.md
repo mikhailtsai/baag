@@ -98,14 +98,14 @@ Approve the next release, or send the latest one under **Release progress**. Eve
 
 `docker compose logs pi-roam` names trouble of the connection to BAAG once. `baag status` says what comes next.
 
-| What you see                                     | What to do                                                                                                                                                                    |
-| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No program could do the step                     | Usually a sign-in has ended. Sign in again as in step 3. The team lead goes on by itself, at the latest after four hours, or write to it                                      |
-| A program has reached its limit                  | Nothing. The other one takes over or the work waits. After you have bought more, delete `~/.baag/limits.json`                                                                 |
-| Published, and BAAG does not say **Implemented** | Open the version address. It has to name this release and its edition                                                                                                         |
-| The push was refused                             | The answer says why. Usually the container has no right to push to the branch, or a hook of the product refuses. Then run `baag finish`                                       |
-| Blocked, because programs gave no answer         | Sign in again or look at the reason. Then send the release again in BAAG                                                                                                      |
-| Submodules cannot be fetched                     | Publish the commit in the submodule. If its address has changed, set it in `~/product`: `git config submodule.NAME.url ADDRESS`. Then send the release again if it is blocked |
+| What you see                                     | What to do                                                                                                                                                                                                 |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No program could do the step                     | Usually a sign-in has ended. Sign in again as in step 3. The team lead goes on by itself, at the latest after four hours, or write to it                                                                   |
+| A program has reached its limit                  | Nothing. The other one takes over or the work waits. After you have bought more, delete `~/.baag/limits.json`                                                                                              |
+| Published, and BAAG does not say **Implemented** | Open the version address. It has to name this release and its edition                                                                                                                                      |
+| The push was refused                             | The answer says why. Usually the container has no right to push to the branch, or a hook of the product refuses. Then run `baag finish`                                                                    |
+| Blocked, because programs gave no answer         | Sign in again or look at the reason. Then send the release again in BAAG                                                                                                                                   |
+| Submodules cannot be fetched                     | Publish the commit in the submodule. If its address has changed, set it in `~/product`: `git config 'submodule.NAME.url' ADDRESS`. Then write to the team lead, or send the release again if it is blocked |
 
 You can run each `baag` command yourself in the container. Only one works at a time.
 

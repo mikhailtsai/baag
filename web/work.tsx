@@ -9,6 +9,7 @@ import {
   type Active,
   type Block,
   type DevelopmentView,
+  type Found,
   type Next,
   type Sent,
   type State,
@@ -311,6 +312,16 @@ function Sendings({ sent }: { sent: Sent[] }) {
     </details>
   )
 }
+function Finding({ found, release }: { found: Found; release: number }) {
+  return (
+    <div className="workTask">
+      <p className="workText">{found.text}</p>
+      <small>
+        {nameOf({ release, edition: found.edition })} · {when(found.time)}
+      </small>
+    </div>
+  )
+}
 function Reason({ block, title }: { block: Block; title: (id: string) => string }) {
   return (
     <div className="workTask">
@@ -525,6 +536,14 @@ export default function Work({
                     <div className="stack">
                       <p className="workText">{t.text}</p>
                       {t.note && <p className="workText">{t.note}</p>}
+                      {latest.findings.some((f) => f.task === t.number) && (
+                        <b>{msg('What the checks have found')}</b>
+                      )}
+                      {latest.findings
+                        .filter((f) => f.task === t.number)
+                        .map((f, i) => (
+                          <Finding key={i} found={f} release={latest.release} />
+                        ))}
                       {t.careful && (
                         <small>{msg('Touches money, access or deletion of data. Checked twice.')}</small>
                       )}
@@ -561,6 +580,18 @@ export default function Work({
                   </div>
                 )}
               </Rows>
+            </details>
+          )}
+          {latest.findings.some((f) => !f.task) && (
+            <details className="panel">
+              <summary>{msg('What the checks of the whole release have found')}</summary>
+              <div className="stack">
+                {latest.findings
+                  .filter((f) => !f.task)
+                  .map((f, i) => (
+                    <Finding key={i} found={f} release={latest.release} />
+                  ))}
+              </div>
             </details>
           )}
           <Sendings sent={latest.earlier} />
