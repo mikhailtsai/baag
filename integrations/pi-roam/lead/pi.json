@@ -1,0 +1,13 @@
+{
+  "kinds": {
+    "pi.sessions.defaults": {
+      "value": {
+        "model": {
+          "provider": { "thing": "pi.providers.deepseek:deepseek" },
+          "model": "deepseek-flash",
+          "thinking": "high"
+        }
+      }
+    }
+  }
+}

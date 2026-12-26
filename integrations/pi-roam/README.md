@@ -32,7 +32,7 @@ You need Docker with Compose, a clone address of your product, and a product tha
 1. In BAAG open **Connections → MCP agent** and create a connection with **Do the work**. Under **Release progress** set the version address.
 2. Start the container in this folder with `docker compose up -d --build`. If port 8799 is taken, for example by a Pi Roam of your own, write `PI_ROAM_PORT=8798` or another free port into `.env` first.
 
-3. Open a shell in it with `docker compose exec pi-roam bash`. Sign in to both programs, store the key of DeepSeek and clone your product in the way you usually do:
+3. Open a shell in it with `docker compose exec pi-roam bash`. Sign in to both programs, store the key for the team lead and clone your product in the way you usually do:
 
    ```sh
    (umask 077; read -rsp 'DeepSeek API key: ' key; echo "$key" > ~/deepseek.key)
@@ -41,6 +41,17 @@ You need Docker with Compose, a clone address of your product, and a product tha
    git config --global user.name "Baag team" && git config --global user.email "team@example.com"
    git clone https://github.com/you/product.git ~/product
    ```
+
+   The team lead uses the API of DeepSeek. If you have its model through another provider, change `~/.config/pi/server/default/pi.json` and `models.json` in the container, and restart it. They stay as you write them. For OpenCode Go:
+
+   ```sh
+   (umask 077; read -rsp 'OpenCode Go API key: ' key; echo "$key" > ~/opencode.key)
+   cd ~/.config/pi/server/default
+   sed -i 's/providers.deepseek:deepseek/providers.opencode-go:opencode-go/; s/deepseek-flash/deepseek-v4.1-flash/' pi.json
+   sed -i 's/"deepseek"/"opencode-go"/; s/deepseek.key/opencode.key/' models.json
+   ```
+
+   `pi-roam config check` says whether the settings are used.
 
    The container has to be able to push to the branch without a question. A deploy key or a token for this one repository is enough.
 

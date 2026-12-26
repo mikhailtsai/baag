@@ -9,4 +9,11 @@ socat TCP-LISTEN:18800,fork,reuseaddr "TCP:127.0.0.1:$port" &
 if [ -n "${BAAG_PORT:-}" ]; then
   socat "TCP-LISTEN:$BAAG_PORT,bind=127.0.0.1,fork,reuseaddr" TCP:studio:7410 &
 fi
+# The model of the team lead. These files belong to whoever runs the container, so they are
+# only written if they are missing.
+own="$HOME/.config/pi/server/default"
+mkdir -p "$own"
+for name in pi.json models.json; do
+  [ -e "$own/$name" ] || cp "/opt/lead/$name" "$own/$name"
+done
 exec pi-roam server --port "$port"
