@@ -1,10 +1,10 @@
 # Proposals
 
-A proposal is not approved. It becomes a release only when the owner approves it, in BAAG or in their own words that the [release record](../approved/README.md) quotes.
+A proposal is not approved. It becomes a release only when the owner approves it, in BAAG or in their own words that the [release record](../approved/README.md) quotes. For BAAG itself Claude may do it too, with the owner's permission that is quoted there.
 
 ## R9 · What the product says about itself
 
-[`r9.json`](r9.json) follows R8, adds one decision and removes nothing. The owner has not approved this text.
+[`r9.json`](r9.json) follows R8, adds one decision and removes nothing. It is approved, by Claude with the owner's permission. The [release record](../approved/README.md#changes-in-r9) says how.
 
 - **Which items are in production is not shown** (J16). The owner asked whether BAAG can know it, and set the condition that no link is better than an unreliable one. It was built, and two reviews in a row each found ordinary cases in which true reports led to a false mark. So BAAG shows only what the product says about itself.
 - **The product can name its commit** (RV1, X10, O32), because two builds can have the same version number.

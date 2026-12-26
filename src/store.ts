@@ -260,8 +260,8 @@ export class Store {
     try {
       this.db.exec('PRAGMA busy_timeout=0')
       act()
-    } catch {
-      console.error(what + ' failed')
+    } catch (e) {
+      console.error(what + ' failed: ' + (e as Error).message)
     } finally {
       this.db.exec('PRAGMA busy_timeout=' + busyTimeout)
     }

@@ -183,7 +183,7 @@ function Part({
             {s.draft && (
               <p>
                 {msg(
-                  'This was found in a draft. The executor does not see it and does not know about it until you pass it on.',
+                  'This was found in a draft. The executor does not see it and does not know about it until the owner passes it on.',
                 )}
               </p>
             )}

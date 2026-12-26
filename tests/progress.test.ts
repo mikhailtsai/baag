@@ -378,6 +378,20 @@ test('the backlog and the product agree about a comparison with a draft of the s
   assert.equal(play([say(tester, 'differs', false), say(tester, 'matches', true)], true).state, 'differs')
 })
 
+test('a connection for work can ask about what left a release and not about a draft', () => {
+  const { p, send, observe } = start()
+  send({ op: 'branch', name: 'Next', base: 1 })
+  const { id: branch, rev: revision } = ref(p.branches.at(-1)!)
+  const said = { result: 'matches', version: 'abc', author: 'Owner', by: 'Editor', time: 1 } as const
+  p.observations = [
+    { ...said, item: 'left', at: { release: 1 } },
+    { ...said, item: 'hidden', at: { branch, revision } },
+  ]
+  observe(tester, 'unknown', 'left')
+  assert.throws(() => observe(tester, 'unknown', 'hidden'), /not found in this version: hidden/)
+  assert.equal(p.observations.length, 2)
+})
+
 test('a connection reports only its own tasks and about items of the release', () => {
   const { p, task } = start()
   task('working')

@@ -77,7 +77,7 @@ export function purge(store: Store, now: number) {
   )
   // What fails now is tried again in an hour. The project stays closed until then.
   for (const { project: id } of expired)
-    store.aside('Removing a deleted project', () =>
+    store.aside('Removing the deleted project ' + id, () =>
       store.tx(() => {
         const life = store.lifecycle(id)
         if (life.state !== 'closing' || now < life.deadline) return
