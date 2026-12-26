@@ -158,13 +158,20 @@ export function fetchVersion(address: string, timeout = 5000): Promise<VersionMa
   })
 }
 // The product names a release that waits for this, so it is implemented.
-function named(db: Store, pid: string, answer: VersionManifest, time: number) {
-  // Most readings change nothing.
-  if (!namedBy(db.view(pid), answer)) return
+function named(db: Store, pid: string, answer: VersionManifest, started: number, time: number) {
+  // Most readings change nothing. An answer from before the release was given to
+  // development says nothing about it, and the next reading comes in a minute.
+  const waits = (p: Readonly<Project>) => {
+    const known = namedBy(p, answer)
+    const sent = known && p.development?.[known.release]?.sent?.time
+    // A time that is still to come only says that the clock was wrong.
+    return known && !(sent && sent > started && sent <= time)
+  }
+  if (!waits(db.view(pid))) return
   db.tx(() => {
     if (db.lifecycle(pid).state !== 'active') return
     const p = db.read(pid)
-    if (implement(p, answer, time)) db.save(p)
+    if (waits(p) && implement(p, answer, time)) db.save(p)
   })
 }
 // A failed reading keeps the last good one. Its age decides what is shown.
@@ -180,7 +187,8 @@ export async function readVersions(db: Store, now = Date.now, fetch = fetchVersi
     )
   await Promise.all(
     due.map(async ({ project, source }) => {
-      save(db, project, { ...source, tried: now() })
+      const started = now()
+      save(db, project, { ...source, tried: started })
       const answer = await fetch(source.url!).catch(() => undefined)
       if (!db.db.isOpen) return
       const latest = read(db, project)
@@ -191,7 +199,7 @@ export async function readVersions(db: Store, now = Date.now, fetch = fetchVersi
         delete latest.failed
       } else latest.failed = time
       save(db, project, latest)
-      if (answer) named(db, project, answer, time)
+      if (answer) named(db, project, answer, started, time)
     }),
   )
 }

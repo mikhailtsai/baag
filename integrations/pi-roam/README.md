@@ -30,9 +30,9 @@ A tester never checks what its own program has written. If the only other progra
 You need Docker with Compose, a clone address of your product, and a product that [shows its release](../../docs/running-version.md) at an address.
 
 1. In BAAG open **Connections → MCP agent** and create a connection with **Do the work**. Under **Release progress** set the version address.
-2. Start the container in this folder with `docker compose up -d --build`.
+2. Start the container in this folder with `docker compose up -d --build`. If port 8799 is taken, for example by a Pi Roam of your own, write `PI_ROAM_PORT=8798` or another free port into `.env` first, but not 18800 and not the port of BAAG.
 
-3. Open a shell in it with `docker compose exec pi-roam bash`. Sign in to both programs, store the key of DeepSeek and clone your product in the way you usually do:
+3. Open a shell in it with `docker compose exec pi-roam bash`. Sign in to both programs, store the key for the team lead and clone your product in the way you usually do:
 
    ```sh
    (umask 077; read -rsp 'DeepSeek API key: ' key; echo "$key" > ~/deepseek.key)
@@ -42,26 +42,37 @@ You need Docker with Compose, a clone address of your product, and a product tha
    git clone https://github.com/you/product.git ~/product
    ```
 
+   The team lead uses the API of DeepSeek. If you have its model through another provider, change `~/.config/pi/server/default/pi.json` and `models.json` in the container, and restart it. They stay as you write them. For OpenCode Go:
+
+   ```sh
+   (umask 077; read -rsp 'OpenCode Go API key: ' key; echo "$key" > ~/opencode.key)
+   cd ~/.config/pi/server/default
+   sed -i 's/providers.deepseek:deepseek/providers.opencode-go:opencode-go/; s/deepseek-flash/deepseek-v4.1-flash/' pi.json
+   sed -i 's/"deepseek"/"opencode-go"/; s/deepseek.key/opencode.key/' models.json
+   ```
+
+   `pi-roam config check` says whether the settings are used.
+
    The container has to be able to push to the branch without a question. A deploy key or a token for this one repository is enough.
 
 4. Write `~/baag.json`, with [this example](baag.example.json):
 
-   | Setting    | Meaning                                                                                                                |
-   | ---------- | ---------------------------------------------------------------------------------------------------------------------- |
-   | `baag`     | The address of BAAG as the container sees it. If BAAG runs on the same computer, see below                             |
-   | `key`      | The token of the connection from step 1                                                                                |
-   | `folder`   | The clone of the product                                                                                               |
-   | `branch`   | Finished releases go to this branch                                                                                    |
-   | `test`     | The command that tests the whole product, starting from a fresh checkout every time: nothing that Git ignores is there |
-   | `manifest` | The file in the product that says which release it is, such as `public/version.json`                                   |
-   | `publish`  | Only if a push does not publish the product: the command that does. It can run again after an interruption             |
-   | `minutes`  | How long one program may work on one step. 90 if you leave it out                                                      |
-   | `roles`    | Only to change the table above: for `techlead`, `developer` or `tester` a list of `program`, `model` and `effort`      |
+   | Setting    | Meaning                                                                                                                                                                          |
+   | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | `baag`     | The address of BAAG as the container sees it. If BAAG runs on the same computer, see below                                                                                       |
+   | `key`      | The token of the connection from step 1                                                                                                                                          |
+   | `folder`   | The clone of the product                                                                                                                                                         |
+   | `branch`   | Finished releases go to this branch                                                                                                                                              |
+   | `test`     | The command that tests the whole product, starting from a fresh checkout every time: nothing that Git ignores is there                                                           |
+   | `manifest` | The file in the product that says which release it is, such as `public/version.json`                                                                                             |
+   | `publish`  | Only if a push does not publish the product: the command that does. It starts in a fresh checkout too, so it also installs what it needs. It can run again after an interruption |
+   | `minutes`  | How long one program may work on one step. 90 if you leave it out                                                                                                                |
+   | `roles`    | Only to change the table above: for `techlead`, `developer` or `tester` a list of `program`, `model` and `effort`                                                                |
 
    If BAAG runs on the same computer from `./baag up`, use `http://localhost:7410` here, the same address as in your browser. Start BAAG first. Then start this container with the second file, which connects the two:
 
    ```sh
-   echo COMPOSE_FILE=compose.yaml:compose.local.yaml > .env
+   echo COMPOSE_FILE=compose.yaml:compose.local.yaml >> .env
    docker compose up -d --build
    ```
 
@@ -81,19 +92,20 @@ Approve the next release, or send the latest one under **Release progress**. Eve
 - **It cannot change the specification.** The key reads releases and reports about the work. The container refuses to work with any other kind of key, and BAAG refuses everything else to this one.
 - **The programs ask for no permission inside of the container.** They can do whatever the container can, with the sign-ins and keys that you put into it. So give it only this product, and a push right to nothing else.
 - The container has no rights on the computer: no root, no Docker, no folders of yours. Pi Roam answers only on this computer, to whoever has opened its link.
-- Everything lasting is in the volume `home`. `docker compose down` keeps it, `docker compose down --volumes` deletes it with the sign-ins.
+- Everything lasting is in the volume `home`. `docker compose down` keeps it, `docker compose down --volumes` deletes it with the sign-ins. Never use one volume in two containers at once.
 
 ## If it stands still
 
 `docker compose logs pi-roam` names trouble of the connection to BAAG once. `baag status` says what comes next.
 
-| What you see                                     | What to do                                                                                                                               |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| No program could do the step                     | Usually a sign-in has ended. Sign in again as in step 3. The team lead goes on by itself, at the latest after four hours, or write to it |
-| A program has reached its limit                  | Nothing. The other one takes over or the work waits. After you have bought more, delete `~/.baag/limits.json`                            |
-| Published, and BAAG does not say **Implemented** | Open the version address. It has to name this release and its edition                                                                    |
-| The push was refused                             | The answer says why. Usually the container has no right to push to the branch, or a hook of the product refuses. Then run `baag finish`  |
-| Blocked, because programs gave no answer         | Sign in again or look at the reason. Then send the release again in BAAG                                                                 |
+| What you see                                     | What to do                                                                                                                                                                    |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No program could do the step                     | Usually a sign-in has ended. Sign in again as in step 3. The team lead goes on by itself, at the latest after four hours, or write to it                                      |
+| A program has reached its limit                  | Nothing. The other one takes over or the work waits. After you have bought more, delete `~/.baag/limits.json`                                                                 |
+| Published, and BAAG does not say **Implemented** | Open the version address. It has to name this release and its edition                                                                                                         |
+| The push was refused                             | The answer says why. Usually the container has no right to push to the branch, or a hook of the product refuses. Then run `baag finish`                                       |
+| Blocked, because programs gave no answer         | Sign in again or look at the reason. Then send the release again in BAAG                                                                                                      |
+| Submodules cannot be fetched                     | Publish the commit in the submodule. If its address has changed, set it in `~/product`: `git config submodule.NAME.url ADDRESS`. Then send the release again if it is blocked |
 
 You can run each `baag` command yourself in the container. Only one works at a time.
 

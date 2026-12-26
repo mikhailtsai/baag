@@ -12,6 +12,7 @@ import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
 import { uid } from '../src/graph.ts'
 import { byId, importRepository, readGraph, testAuthenticator } from './history-browser.ts'
+import { schemaVersion } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
 import manifest from '../package.json' with { type: 'json' }
 
@@ -202,6 +203,28 @@ try {
   assert.deepEqual(await readGraph(call, { release: 1 }), byId(studio()))
   console.log(
     'OK: backup, damaged archive rejection, overwrite protection, recovery into empty storage and preserved MCP history',
+  )
+
+  // An earlier version has written the database, and nobody has made a copy yet.
+  const node = (code: string) => compose('exec', '-T', 'studio', 'node', '-e', code)
+  const schema = () =>
+    JSON.parse(compose('run', '--rm', '-T', '--no-deps', 'studio', 'node', ...doctor)).schema
+  const doctor = ['scripts/maintenance.ts', 'doctor', '/app/.data/baag.sqlite']
+  node(
+    "new (require('node:sqlite').DatabaseSync)('/app/.data/baag.sqlite').exec('PRAGMA user_version=4')",
+  )
+  cmd('stop')
+  run('./baag', ['up'], true)
+  assert.equal(schema(), 4)
+  const before = join(temp, 'before.tgz')
+  cmd('backup', before)
+  assert.equal(schema(), 4)
+  env.BAAG_END_EXECUTION = '1'
+  cmd('up')
+  assert.equal(schema(), schemaVersion)
+  assert.equal((await call('versions')).current, 1)
+  console.log(
+    'OK: a database of an earlier version changes only after a warning, a stopped one can be copied',
   )
 } finally {
   await client.close().catch(() => {})

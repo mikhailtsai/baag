@@ -1,5 +1,5 @@
 import { checkInstallation, restoreEmpty } from '../src/installation.ts'
-import { Store } from '../src/store.ts'
+import { schemaVersion, Store } from '../src/store.ts'
 import { snapshot, recover, resetAccount, provision } from '../src/recovery.ts'
 import { existsSync } from 'node:fs'
 process.umask(0o077)
@@ -7,13 +7,22 @@ const [op, ...args] = process.argv.slice(2)
 try {
   if (op === 'doctor' && args.length === 1) console.log(JSON.stringify(checkInstallation(args[0])))
   else if (op === 'ending' && args.length === 1) {
+    // Not a failure: the operator has to decide.
+    const question = 3
     // A new installation has no database yet.
-    const stops = existsSync(args[0]) ? checkInstallation(args[0]).stops : undefined
+    const found = existsSync(args[0]) ? checkInstallation(args[0]) : undefined
+    if (found && found.schema < schemaVersion) {
+      console.log(
+        `This version changes the database from schema ${found.schema} to ${schemaVersion}. No earlier version can open it then, so the only way back is a copy from before.`,
+      )
+      process.exitCode = question
+    }
+    const stops = found?.stops
     if (stops && Object.values(stops).some(Boolean)) {
       console.log(
         `This version no longer executes work. It stops unfinished work: ${stops.work}, disconnects machines: ${stops.machines}, withdraws invitations of machines: ${stops.invitations}, ends agents: ${stops.agents}, turns off automatic work in projects: ${stops.automatic}, leaves unused plans: ${stops.plans}, closes practice copies: ${stops.copies}. Verified results stay readable.`,
       )
-      process.exitCode = 1
+      process.exitCode = question
     }
   } else if (op === 'restore-empty' && args.length === 2)
     console.log(JSON.stringify(restoreEmpty(args[0], args[1])))

@@ -127,7 +127,9 @@ Nothing goes into development by an upgrade. Releases that were approved before 
 - `backlog`, `events`, `product`, `observe` and `GET /api/events` are gone, and so are questions from work. Use `development`, `changes` and `report`.
 - Earlier tasks and statements about the product stay in the database and are not shown.
 
-From 0.4 or earlier: BAAG used to plan, build and check a release itself. Before you upgrade, [back up](install.md#backup-and-restore). `./baag up` says what the new version will end and stops there until you repeat it with `BAAG_END_EXECUTION=1`.
+Before you upgrade, [back up](install.md#backup-and-restore), because no earlier version can open the database afterwards. `./baag up` says so and stops before it changes anything, until you repeat it with `BAAG_END_EXECUTION=1`.
+
+From 0.4 or earlier: BAAG used to plan, build and check a release itself. `./baag up` also says what the new version will end.
 
 - Unfinished builds end. Machines, their invitations and agents lose their access. A machine that still asks for work gets status 410.
 - Practice copies opened in the studio close.

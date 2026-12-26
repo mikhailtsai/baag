@@ -5,7 +5,10 @@ services:
     init: true
     restart: unless-stopped
     # Pi Roam, only for this computer. `pi-roam login --link` in the container prints a link.
-    ports: ['127.0.0.1:8799:8800']
+    # An own Pi Roam uses 8799 too, so PI_ROAM_PORT can name another port.
+    ports: ['127.0.0.1:${PI_ROAM_PORT:-8799}:18800']
+    environment:
+      PI_ROAM_PORT: ${PI_ROAM_PORT:-8799}
     # Everything that has to last: the sign-ins, the product, its copy and the conversations.
     volumes: ['home:/home/node']
     cap_drop: [ALL]

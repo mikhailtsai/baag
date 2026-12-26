@@ -645,8 +645,15 @@ test('settings and hooks are no surprise after the work is paid for', { skip }, 
     c.settings({ manifest })
     await c.runs(['plan'], [], why)
   }
-  c.settings()
+  // Git publishes a file that it knows, whatever is ignored.
+  mkdirSync(join(c.folder, 'out'))
+  writeFileSync(join(c.folder, 'out/version.json'), '{}')
+  execFileSync('git', ['add', '-f', 'out/version.json'], { cwd: c.folder })
+  c.commit(c.folder, 'known.txt', 'known')
+  rmSync(join(c.home, '.baag/work.json'))
+  c.settings({ manifest: 'out/version.json' })
   await c.runs(['plan'], [whole], /Next: baag do 1/)
+  c.settings()
   await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
   // The branch moves, and a hook dislikes the message of the merge.
   c.commit(c.folder, 'other.txt', 'other\n')
@@ -723,13 +730,19 @@ test('a container that stopped while Git made a folder goes on', { skip }, async
     rmSync(join(path, '.git'))
   }
   stopped('tree')
-  for (const name of ['config.lock', 'refs/heads/baag/release-1.lock']) {
+  for (const name of [
+    'config.lock',
+    'packed-refs.lock',
+    'refs/heads/baag/release-1.lock',
+    'refs/remotes/origin/main.lock',
+  ]) {
     mkdirSync(join(c.folder, '.git', name, '..'), { recursive: true })
     writeFileSync(join(c.folder, '.git', name), '')
   }
   await c.runs(['plan'], [whole], /Next: baag do 1/)
   stopped('check')
-  writeFileSync(join(c.folder, '.git/worktrees/tree/index.lock'), '')
+  for (const name of ['index', 'ORIG_HEAD'])
+    writeFileSync(join(c.folder, '.git/worktrees/tree', name + '.lock'), '')
   await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
   stopped('check')
   await c.runs(['finish'], [accepts()], /R1 is published/)
@@ -755,9 +768,30 @@ test('a submodule can have a space in its path', { skip }, async (t) => {
   git(c.home, 'clone', '--quiet', c.remote, part)
   git(c.folder, 'submodule', '--quiet', 'add', part, 'Assets/My Part')
   c.commit(c.folder, 'other.txt', 'other\n')
-  c.settings({ test: 'test -e "Assets/My Part/app.txt"' })
+  // The tests leave a folder behind that nobody may write to.
+  c.settings({ test: 'test -e "Assets/My Part/app.txt" && mkdir -p left/in && chmod 500 left' })
   await c.runs(['plan'], [whole], /Next: baag do 1/)
-  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  // The tests of a developer can do that in their own copy too.
+  const locks = 'mkdir -p left/in && chmod 500 left'
+  await c.runs(['do'], [builds('echo two > app.txt; ' + locks), accepts()], /Next: baag finish/)
+
+  // The address in the clone belongs to the person. Neither a check nor a commit changes it.
+  const address = 'submodule.Assets/My Part.url'
+  const url = () => execFileSync('git', ['config', address], { cwd: c.folder, encoding: 'utf8' }).trim()
+  await c.runs(['plan', 'More'], [plan({ number: 2, title: 'More', items: all })], /Next: baag do 2/)
+  const other = `git config -f .gitmodules "${address}" /nowhere`
+  await c.runs(['do'], [builds(other), accepts()], /Next: baag finish/)
+  assert.equal(url(), part)
+  // If the part has moved, the person hears what to do.
+  const moved = join(c.home, 'moved')
+  await c.runs(['plan', 'Move'], [plan({ number: 3, title: 'Move', items: all })], /Next: baag do 3/)
+  const move = builds(`mv "${part}" "${moved}"; git config -f .gitmodules "${address}" "${moved}"`)
+  const again = builds(`git config -f .gitmodules "${address}" "${moved}"`)
+  await c.runs(['do'], [move, again, again], /not accepted 3 times[^]*git config submodule\.NAME\.url/)
+  assert.equal(url(), part)
+  git(c.folder, 'config', address, moved)
+  await c.runs(['plan'], [plan({ number: 3, title: 'Move', items: all })], /Next: baag do 3/)
+  await c.runs(['do'], [again, accepts()], /Next: baag finish/)
 })
 
 test('a push that arrived without an answer is not paid for again', { skip }, async (t) => {
@@ -786,6 +820,21 @@ test('a push that arrived without an answer is not paid for again', { skip }, as
     assert.equal(c.memory().pushed, published)
     assert.equal(c.state().active!.step, 'waiting')
   }
+})
+
+test('a tester who finds a task careful is heard, also after an interruption', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  const careful = { accepted: true, careful: true, findings: [] }
+  const signedOut = { role: 'tester', by: 'codex', fails: 'Please sign in' }
+  const first = { role: 'tester', answer: careful }
+  await c.runs(['do'], [builds('echo two > app.txt'), first, signedOut], /Please sign in/)
+  assert.equal(c.state().tasks[0].careful, true)
+  // It needs two looks from now on.
+  await c.runs(['do'], [accepts(), signedOut], /Please sign in/)
+  // A new plan does not take it back.
+  await c.runs(['plan'], [whole], /checked twice/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts(), accepts()], /Next: baag finish/)
 })
 
 test('a check sees only what gets published', { skip }, async (t) => {

@@ -108,9 +108,20 @@ const succeeds = (...args: string[]) =>
 const head = () => git('rev-parse', 'HEAD')
 const submodules = (at: string) => existsSync(join(at, '.gitmodules'))
 const update = ['submodule', '--quiet', 'update', '--init', '--recursive', '--force']
+// Work can leave folders behind that nobody may write to, such as a cache of modules.
+const writable = (path: string) =>
+  execute('find', [path, '-type', 'd', '!', '-perm', '-700', '-exec', 'chmod', 'u+rwx', '{}', ';']).catch(
+    () => {},
+  )
 async function back(commit: string) {
-  await git('reset', '--hard', '--quiet', commit)
-  await git('clean', '-ffdxq')
+  const reset = async () => {
+    await git('reset', '--hard', '--quiet', commit)
+    await git('clean', '-ffdxq')
+  }
+  await reset().catch(async () => {
+    await writable(tree)
+    await reset()
+  })
   if (!submodules(tree)) return
   // One that cannot be fetched is found by the next check.
   await succeeds(...update)
@@ -124,6 +135,7 @@ const keep = (...args: string[]) => git(...unhooked, 'commit', '--quiet', '--no-
 async function folder(from: string, path: string, ...rest: string[]) {
   const run = (...args: string[]) => execute('git', [...unhooked, 'worktree', ...args], { cwd: from })
   await run('unlock', path).catch(() => {})
+  await writable(path)
   rmSync(path, { recursive: true, force: true })
   await run('prune')
   await run('add', '--force', '--force', '--quiet', ...rest)
@@ -146,10 +158,12 @@ async function checkout(commit: string): Promise<Finding | undefined> {
       text: `These folders have a Git repository of their own, so their files would not be published: ${inner.join(', ')}. Remove the .git inside of them and add the files to the product.`,
     }
   if (!submodules(fresh)) return
+  // Only the addresses that the clone knows. They belong to the person, and every later
+  // task and release works with them too.
   return execute('git', update, { cwd: fresh, maxBuffer: 64 * 2 ** 20 }).then(
     () => undefined,
     (e: Error) => ({
-      text: 'The submodules of the commit cannot be fetched, so nobody else gets this product. A commit in a submodule has to be published there first.',
+      text: 'The submodules of the commit cannot be fetched, so nobody else gets this product. A commit in a submodule has to be published there first. If the address of a submodule has changed, only the person can set it in the clone of the product, with `git config submodule.NAME.url ADDRESS`.',
       log: tail(e.message, 2000),
     }),
   )
@@ -191,7 +205,13 @@ async function open(works: boolean) {
       rmSync(resolve(cwd, stdout.trim()), { force: true })
     }
   }
-  await unlock(s.folder, 'config', 'refs/heads/' + branch)
+  await unlock(
+    s.folder,
+    'config',
+    'packed-refs',
+    'refs/heads/' + branch,
+    'refs/remotes/origin/' + s.branch,
+  )
   if (known?.release === d.release && existsSync(join(tree, '.git'))) state = known
   else {
     await execute('git', ['fetch', '--quiet', 'origin', s.branch], { cwd: s.folder })
@@ -209,7 +229,7 @@ async function open(works: boolean) {
     save()
   }
   if (!works) return
-  await unlock(tree, 'index', 'HEAD')
+  await unlock(tree, 'index', 'HEAD', 'ORIG_HEAD')
   await settle()
   // A task is done only if its work is here. A new volume does not have it.
   const lost: Task[] = []
@@ -436,7 +456,13 @@ async function plan(note: string) {
       (t) => t.state !== 'done' && t.state !== 'dropped' && !listed.has(t.number),
     )
     const list = [
-      ...answer.tasks.map((t) => ({ ...t, state: 'planned' as const, note: '' })),
+      ...answer.tasks.map((t) => ({
+        ...t,
+        // A tester can have found it careful, and that stays.
+        careful: t.careful || !!d.tasks.find((o) => o.number === t.number)?.careful,
+        state: 'planned' as const,
+        note: '',
+      })),
       ...dropped.map(({ number }) => ({ number, state: 'dropped' as const })),
     ]
     // Nothing is left to do, if all is done and nobody has found anything.
@@ -522,6 +548,13 @@ async function judge(programs: Program[], prompt: string, commit: string, task?:
     // Whatever a check changes counts for nothing.
     const begin = async () => void (await checkout(commit))
     const { answer } = await work<Verdict>('tester', programs, where, prompt, verdict, begin, fresh)
+    // The tester sees more than the plan knew. Baag keeps it, so that an interruption
+    // does not lose the second look.
+    if (task && answer.careful && !careful) {
+      looks = 2
+      careful = task.careful = true
+      await tell([{ number: task.number, careful }])
+    }
     if (!answer.accepted || answer.findings.length)
       return {
         careful,
@@ -529,8 +562,6 @@ async function judge(programs: Program[], prompt: string, commit: string, task?:
           ? answer.findings.map((f) => ({ text: `${f.what}\n  How to see it: ${f.how}` }))
           : [{ text: 'The tester did not accept it and named no reason.' }],
       }
-    // The tester sees more than the plan knew.
-    if (task && answer.careful) [looks, careful] = [2, true]
   }
   return { careful, findings: [] }
 }
@@ -771,7 +802,7 @@ async function manifestFits() {
   const path = resolve(tree, s.manifest)
   if (!path.startsWith(tree + sep) || path.startsWith(join(tree, '.git') + sep))
     throw wrong('has to be a file inside of the product')
-  if (await succeeds('check-ignore', '--quiet', '--no-index', s.manifest))
+  if (await succeeds('check-ignore', '--quiet', s.manifest))
     throw wrong('is ignored by Git, so it would not be published')
   let now: unknown
   try {

@@ -14,6 +14,7 @@ import {
   versionManifest,
   type VersionManifest,
 } from '../src/version.ts'
+import { releaseState } from '../src/development.ts'
 import { uid } from '../src/graph.ts'
 import { Store } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
@@ -122,6 +123,45 @@ test('only the owner sets the address, and a new one starts without the earlier 
   assert.equal(f.running().seen, undefined)
   f.set(null)
   assert.equal(f.running().state, 'unset')
+})
+test('an answer that is older than the release does not make it implemented', async (t) => {
+  const f = fixture(t)
+  const again = (time: number) => {
+    const p = f.store.read(f.p.id)
+    p.development![1].sent!.time = time
+    delete p.development![1].implemented
+    f.store.save(p)
+  }
+  const state = () => releaseState(f.store.read(f.p.id), 1)
+  f.set(url)
+  // The owner sends it while the product is still being asked.
+  let clock = 1000
+  await readVersions(
+    f.store,
+    () => clock,
+    async () => {
+      again(1500)
+      clock = 2000
+      return { release: 1 }
+    },
+  )
+  assert.equal(state(), 'development')
+  clock += readEvery
+  await readVersions(
+    f.store,
+    () => clock,
+    async () => ({ release: 1 }),
+  )
+  assert.equal(state(), 'implemented')
+  // The clock was an hour ahead when the owner sent it.
+  again(clock + 3600000)
+  clock += readEvery
+  await readVersions(
+    f.store,
+    () => clock,
+    async () => ({ release: 1 }),
+  )
+  assert.equal(state(), 'implemented')
 })
 test('an address changed during a reading does not receive its answer', async (t) => {
   const f = fixture(t)

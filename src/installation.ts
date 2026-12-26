@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { claimServer } from './process-lock.ts'
-import { readableSchema, schemaVersion, studioId } from './store.ts'
+import { executesNothing, readableSchema, studioId } from './store.ts'
 import { automatic } from './migrate.ts'
 import { verify } from './recovery.ts'
 import { verifyModelVault } from './providers.ts'
@@ -37,7 +37,7 @@ export function checkInstallation(file: string) {
       owner || (!projects && !db.prepare('SELECT 1 FROM users LIMIT 1').get()),
       'Missing installation owner',
     )
-    const stops = schema < schemaVersion ? unfinished(db) : undefined
+    const stops = schema < executesNothing ? unfinished(db) : undefined
     const modelKeys = verifyModelVault(file, owner?.body ? String(owner.body) : null)
     return {
       version: manifest.version,

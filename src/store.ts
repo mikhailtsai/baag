@@ -66,10 +66,12 @@ export type Session = { id: string; sid: string; name: string }
 const busyTimeout = 5000
 export const refusalsKept = 90 * 24 * 3600000
 export const studioId = 0x42414147 // BAAG
-// An earlier dispatcher must never open a volume with agent-scoped permissions or
-// with work that ends at a verified result.
-export const schemaVersion = 4
-export const readableSchema = (version: unknown) => [1, 2, 3, schemaVersion].includes(Number(version))
+// An earlier version must never open a volume that it does not understand. Since 4 the
+// studio executes no work. Before 5 it did not know that a release is in development, and
+// would let the owner approve the next one in the middle of it.
+export const executesNothing = 4
+export const schemaVersion = 5
+export const readableSchema = (version: unknown) => [1, 2, 3, 4, schemaVersion].includes(Number(version))
 
 // The operator can name one text that must never reach the studio.
 function refuseSecret(sent: unknown) {
@@ -160,7 +162,7 @@ export class Store {
       if (!columns.some((c) => c.name === 'lastUsed'))
         this.db.exec('ALTER TABLE keys ADD COLUMN lastUsed INTEGER')
       if (id === 0) this.db.exec('PRAGMA application_id=' + studioId)
-      if (legacy && Number(version) < 4) endExecution(this.db, Date.now())
+      if (legacy && Number(version) < executesNothing) endExecution(this.db, Date.now())
       if (version !== schemaVersion) this.db.exec('PRAGMA user_version=' + schemaVersion)
       this.db.exec('COMMIT')
     } catch (error) {

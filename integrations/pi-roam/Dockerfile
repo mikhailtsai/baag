@@ -8,6 +8,7 @@ RUN apt-get update \
     @earendil-works/pi-roam@1.12.0 @anthropic-ai/claude-code@2.1.358 @openai/codex@0.180.0
 ENV CHROMIUM_PATH=/usr/bin/chromium
 COPY pi /etc/pi
+COPY lead /opt/lead
 COPY plugin /opt/baag
 COPY start.sh /usr/local/bin/start.sh
 RUN ln -s /opt/baag/work.ts /usr/local/bin/baag \

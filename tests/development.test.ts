@@ -560,23 +560,14 @@ async function team(t: TestContext) {
     return { token, raw, call, tools }
   }
   const status = () => ask('GET', on + 'development')
-  // The product answers at its address, a minute later each time.
-  let clock = Date.now() - 4.9 * 60000
+  // The product answers at its address, as if a minute had passed each time.
   setVersionSource(f.store, id, 'Owner', 0, 'https://shop.example.com/version.json')
   const reports = (seen: Seen) => {
-    clock += 60000
-    return readVersions(
-      f.store,
-      () => clock,
-      async () => seen,
-    )
+    f.store.run("UPDATE version_sources SET body=json_remove(body,'$.tried')")
+    return readVersions(f.store, Date.now, async () => seen)
   }
   // Before its first release a new product has nothing to answer with.
-  await readVersions(
-    f.store,
-    () => clock,
-    () => Promise.reject(Error('404')),
-  )
+  await readVersions(f.store, Date.now, () => Promise.reject(Error('404')))
   return { ...f, id, on, web, project, build, approve, draft, connect, status, reports, change }
 }
 
@@ -606,6 +597,9 @@ test('a release goes from the approval to the product through the studio and MCP
   const tasks = { op: 'tasks', release: 1, edition: 1, tasks: [task(1)] }
   const said = await work.call('report', { intent: 'one', report: tasks })
   assert.ok(said.saved && said.uncovered.includes('step'))
+  // The answer has what was written, as it is now, and not everything there is.
+  assert.deepEqual([said.tasks.length, said.tasks[0].number, said.tasks[0].state], [1, 1, 'planned'])
+  assert.equal(said.tasks[0].text, undefined)
   assert.deepEqual(await work.call('report', { intent: 'one', report: tasks }), said)
   assert.ok((await work.raw('report', { intent: 'one', report: block(1) })).failed)
   const step = {
@@ -617,7 +611,7 @@ test('a release goes from the approval to the product through the studio and MCP
     program: 'astra',
     task: 1,
   }
-  await work.call('report', { intent: 'two', report: step })
+  assert.equal((await work.call('report', { intent: 'two', report: step })).tasks, undefined)
   // Who works and at which step is the same in the studio and over MCP.
   for (const seen of [(await f.status()).latest, await reader.call('development')]) {
     assert.deepEqual(
