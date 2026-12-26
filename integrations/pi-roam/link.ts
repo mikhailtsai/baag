@@ -630,7 +630,10 @@ export class Link {
     if (this.runs().filter((r) => r.state === 'working').length >= (this.s.parallel ?? 2))
       throw Error('Enough executors are working. Wait for one of them.')
     const executor = task.executor ?? this.s[role]!
-    if (!this.s.executors[executor]) throw Error('No executor ' + executor + ' in the settings')
+    if (!this.s.executors[executor]) {
+      const names = Object.keys(this.s.executors).filter((e) => e !== this.s.tester || role === 'tester')
+      throw Error(`No executor ${executor} in the settings. There are: ${names.join(', ')}`)
+    }
     // Whoever goes on in the branch of this very task may have it open.
     const mine = 'baag/' + this.s.name + '/' + id
     const own = [mine, ...this.saved(before).map((s) => s.branch)]
