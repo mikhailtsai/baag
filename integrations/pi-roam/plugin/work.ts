@@ -25,6 +25,19 @@ import {
   write,
 } from './baag.ts'
 import { ask, endAll, rests, restsUntil, shell } from './programs.ts'
+import { setup } from './setup.ts'
+
+// It makes the settings that everything below needs.
+if (process.argv[2] === 'setup')
+  process.exit(
+    await setup().then(
+      (ready) => (ready ? 0 : 1),
+      (e: Error) => {
+        console.log(e.message)
+        return 1
+      },
+    ),
+  )
 
 const attempts = 3
 const plans = 6
@@ -98,7 +111,13 @@ const full = (list: Finding[]) => list.map((f) => f.text + (f.log ? '\n' + f.log
 const told = (list: Finding[]) => list.map((f) => f.text).join('\n')
 
 const execute = promisify(execFile)
-const s: Settings = settings()
+let s: Settings
+try {
+  s = settings()
+} catch (e) {
+  console.log((e as Error).message)
+  process.exit(1)
+}
 const baag = new Baag(
   s,
   [2, 5, 15, 30, 60, 120, 300].map((n) => n * 1000),
@@ -461,7 +480,7 @@ const planned = object({
   ),
 })
 async function plan(note: string) {
-  await manifestFits()
+  await filesFit()
   await commitWorks()
   const { changes, reworked } = await baag.changes()
   write(changesFile, changes)
@@ -864,7 +883,8 @@ async function finish(): Promise<string> {
           return text + '\n\nRun: baag plan'
         }
         manifest()
-        await git('add', '--force', '-A', '--', s.manifest)
+        await copy()
+        await git('add', '--force', '-A', '--', s.manifest, ...(s.spec ? [copied()] : []))
         if (!(await succeeds('diff', '--cached', '--quiet')))
           await keep('-m', `Name ${d.name} in the version manifest`)
       }
@@ -929,14 +949,20 @@ async function finish(): Promise<string> {
   throw new Stop(`The branch ${s.branch} moves on faster than it can be checked. End your turn.`)
 }
 // Known before anything is paid for.
-async function manifestFits() {
-  const wrong = (why: string) =>
-    new Stop(`The setting manifest (${s.manifest}) ${why}. Tell the person and end your turn.`)
+async function filesFit() {
+  const wrong = (why: string, name: 'manifest' | 'spec' = 'manifest') =>
+    new Stop(`The setting ${name} (${s[name]}) ${why}. Tell the person and end your turn.`)
   const path = resolve(tree, s.manifest)
-  if (!path.startsWith(tree + sep) || path.startsWith(join(tree, '.git') + sep))
-    throw wrong('has to be a file inside of the product')
-  if (await succeeds('check-ignore', '--quiet', s.manifest))
-    throw wrong('is ignored by Git, so it would not be published')
+  for (const [name, file] of [
+    ['manifest', s.manifest] as const,
+    ...(s.spec ? [['spec', copied()] as const] : []),
+  ]) {
+    const at = resolve(tree, file)
+    if (!at.startsWith(tree + sep) || at.startsWith(join(tree, '.git') + sep))
+      throw wrong('has to be inside of the product', name)
+    if (await succeeds('check-ignore', '--quiet', file))
+      throw wrong('is ignored by Git, so it would not be published', name)
+  }
   let now: unknown
   try {
     now = read(path) ?? {}
@@ -967,6 +993,15 @@ function manifest() {
   mkdirSync(dirname(path), { recursive: true })
   const now = { ...before, release: d.release, ...(d.edition > 1 ? { edition: d.edition } : {}) }
   writeFileSync(path, JSON.stringify(now, null, 2) + '\n')
+}
+// The approved text goes into the product with the release that was built from it. It comes
+// from Baag and not from the file that the programs read, which they could have changed.
+const copied = () => join(s.spec!, `R${d.release}.json`)
+async function copy() {
+  if (!s.spec) return
+  const path = join(tree, copied())
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path, JSON.stringify(await baag.file(d.release!, d.edition), null, 2) + '\n')
 }
 
 async function block(reason: string) {
@@ -1015,7 +1050,8 @@ async function show(ids: string[]) {
   return found.length ? JSON.stringify(found, null, 1) : 'This release does not change them.'
 }
 
-const usage = `baag status              the release, its tasks and what comes next
+const usage = `baag setup               asks for the settings of the container and checks them
+baag status              the release, its tasks and what comes next
 baag spec [ID ...]       what the release changes, or the full text of some items
 baag plan ["note"]       the tech lead reads the code and writes or changes the tasks
 baag do [number]         one task: a developer builds it, the tests run, a tester checks it

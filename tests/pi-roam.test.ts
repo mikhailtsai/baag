@@ -9,6 +9,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
@@ -19,6 +20,7 @@ import { Baag, type Development } from '../integrations/pi-roam/plugin/baag.ts'
 import { longest, message, type Lead } from '../integrations/pi-roam/plugin/lead.ts'
 
 import { named, rest, usedUp } from '../integrations/pi-roam/plugin/limits.ts'
+import { released } from '../src/artifact.ts'
 import { developmentOf, implement, send } from '../src/development.ts'
 import { uid } from '../src/graph.ts'
 import { hash } from '../src/store.ts'
@@ -643,6 +645,91 @@ test(
     assert.equal(readFileSync(join(all, 'lib/pay.js'), 'utf8'), 'pay\n')
   },
 )
+
+test('the finished release has an exact copy of its approved text', { skip }, async (t) => {
+  const c = await container(t)
+  c.commit(c.folder, '.gitignore', 'out/\n')
+  for (const [spec, why] of [
+    ['../spec', /setting spec \(\.\.\/spec\) has to be inside/],
+    ['out', /setting spec \(out\) is ignored/],
+  ] as const) {
+    c.settings({ spec })
+    await c.runs(['plan'], [], why)
+  }
+  c.settings({ spec: 'spec/approved' })
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  // A program changes the file that it reads and leaves one of its own at the place of the copy.
+  const spoil =
+    'for f in "$HOME"/.baag/release-*; do echo {} > "$f"; done; mkdir -p spec/approved; echo {} > spec/approved/R1.json'
+  await c.runs(['do'], [builds(spoil), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  const expected: object[] = []
+  c.change((q) => expected.push(released(q, 1)))
+  const copy = c.git('show', 'main:spec/approved/R1.json')
+  assert.equal(copy, JSON.stringify(expected[0], null, 2))
+})
+
+test('baag setup asks for the settings and checks them', { skip }, async (t) => {
+  const c = await container(t)
+  const file = join(c.home, 'baag.json')
+  rmSync(file)
+  rmSync(c.folder, { recursive: true })
+  for (const name of ['claude', 'codex']) writeFileSync(join(c.home, 'bin', name), '#!/bin/sh\nexit 0\n')
+  const setup = async (...answers: string[]) => {
+    const run = spawn(process.execPath, [join(c.home, 'bin/baag'), 'setup'], { env: c.env })
+    let text = ''
+    for (const out of [run.stdout, run.stderr]) out.on('data', (part) => (text += part))
+    run.stdin.end(answers.map((a) => a + '\n').join(''))
+    const [code] = await once(run, 'close')
+    return { code, text }
+  }
+  assert.match(await c.baag('status'), /^There are no settings yet\. Run baag setup/)
+  const key = c.key('work')
+  const answers = [
+    'studio',
+    'http://localhost:1',
+    c.origin,
+    'wrong',
+    c.key('read'),
+    key,
+    join(c.home, 'none'),
+    c.remote,
+  ]
+  // Without the last answers nothing is written.
+  const half = await setup(...answers)
+  assert.equal(half.code, 1)
+  assert.match(half.text, /Nothing was written/)
+  assert.ok(!existsSync(file))
+  const { code, text } = await setup(c.origin, key, '', '', 'other', '', 'true', '')
+  assert.equal(code, 0, text)
+  assert.match(
+    half.text,
+    /https:\/\/ or http[^]*Nothing answers there[^]*has to be of a connection with Do the work[^]*Connected to Shop/,
+  )
+  assert.match(text, /no such branch[^]*All of this answers/)
+  assert.ok(!text.includes(key))
+  const saved = JSON.parse(readFileSync(file, 'utf8'))
+  assert.deepEqual(saved, {
+    baag: c.origin,
+    key,
+    folder: c.folder,
+    branch: 'main',
+    test: 'true',
+    manifest: 'public/version.json',
+  })
+  assert.equal(statSync(file).mode & 0o777, 0o600)
+  assert.match(await c.baag('status'), /Next: baag plan/)
+
+  // Again, with everything as it is and what somebody has added by hand. Now the container
+  // may not push, and a sign-in is missing.
+  writeFileSync(file, JSON.stringify({ ...saved, minutes: 5 }))
+  writeFileSync(join(c.home, 'bin/codex'), '#!/bin/sh\nexit 1\n')
+  execFileSync('git', ['remote', 'set-url', '--push', 'origin', join(c.home, 'none')], { cwd: c.folder })
+  const again = await setup('', '', '', '', '')
+  assert.equal(again.code, 1)
+  assert.match(again.text, /Still to do:\n- The container cannot push to main[^]*- Sign in: codex login/)
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { ...saved, minutes: 5 })
+})
 
 test('settings and hooks are no surprise after the work is paid for', { skip }, async (t) => {
   const c = await container(t)

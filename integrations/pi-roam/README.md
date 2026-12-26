@@ -32,14 +32,12 @@ You need Docker with Compose, a clone address of your product, and a product tha
 1. In BAAG open **Connections → MCP agent** and create a connection with **Do the work**. Under **Release progress** set the version address.
 2. Start the container in this folder with `docker compose up -d --build`. If port 8799 is taken, for example by a Pi Roam of your own, write `PI_ROAM_PORT=8798` or another free port into `.env` first, but not 18800 and not the port of BAAG.
 
-3. Open a shell in it with `docker compose exec pi-roam bash`. Sign in to both programs, store the key for the team lead and clone your product in the way you usually do:
+3. Open a shell in it with `docker compose exec pi-roam bash`. Sign in to both programs and store the key for the team lead:
 
    ```sh
    (umask 077; read -rsp 'DeepSeek API key: ' key; echo "$key" > ~/deepseek.key)
    claude auth login
    codex login --device-auth
-   git config --global user.name "Baag team" && git config --global user.email "team@example.com"
-   git clone https://github.com/you/product.git ~/product
    ```
 
    The team lead uses the API of DeepSeek. If you have its model through another provider, change `~/.config/pi/server/default/pi.json` and `models.json` in the container, and restart it. They stay as you write them. For OpenCode Go:
@@ -53,9 +51,15 @@ You need Docker with Compose, a clone address of your product, and a product tha
 
    `pi-roam config check` says whether the settings are used.
 
-   The container has to be able to push to the branch without a question. A deploy key or a token for this one repository is enough.
+4. Give Git in the container access to your product. It has to be able to push to the branch without a question. A deploy key or a token for this one repository is enough. Then run:
 
-4. Write `~/baag.json`, with [this example](baag.example.json):
+   ```sh
+   baag setup
+   ```
+
+   It asks for the address of BAAG, the key from step 1, the clone address, the branch, the command that tests the product and the file that names its release. It clones the product into `~/product`, checks the key, the right to push and both sign-ins, and says what is still missing. It does not run the tests. You can run it again at any time: an empty line keeps what is set.
+
+   The answers are in `~/baag.json`, like in [this example](baag.example.json). Some settings are only there:
 
    | Setting    | Meaning                                                                                                                                                                          |
    | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -65,23 +69,19 @@ You need Docker with Compose, a clone address of your product, and a product tha
    | `branch`   | Finished releases go to this branch                                                                                                                                              |
    | `test`     | The command that tests the whole product, starting from a fresh checkout every time: nothing that Git ignores is there                                                           |
    | `manifest` | The file in the product that says which release it is, such as `public/version.json`                                                                                             |
+   | `spec`     | Only if the approved text should lie next to the code: a folder in the product, such as `spec`. Every finished release puts an exact copy there, `R2.json` for R2                |
    | `publish`  | Only if a push does not publish the product: the command that does. It starts in a fresh checkout too, so it also installs what it needs. It can run again after an interruption |
    | `minutes`  | How long one program may work on one step. 90 if you leave it out                                                                                                                |
    | `roles`    | Only to change the table above: for `techlead`, `developer` or `tester` a list of `program`, `model` and `effort`                                                                |
 
-   If BAAG runs on the same computer from `./baag up`, use `http://localhost:7410` here, the same address as in your browser. Start BAAG first. Then start this container with the second file, which connects the two:
+   If BAAG runs on the same computer from `./baag up`, do this before `baag setup`, on the computer itself: start BAAG first, then this container with the second file, which connects the two:
 
    ```sh
    echo COMPOSE_FILE=compose.yaml:compose.local.yaml >> .env
    docker compose up -d --build
    ```
 
-   With another port or project name of BAAG also write `BAAG_PORT=…` or `BAAG_NETWORK=…_default` into `.env`.
-
-   ```sh
-   chmod 600 ~/baag.json
-   baag status
-   ```
+   The address for `baag setup` is then `http://localhost:7410`, as in your browser. With another port or project name of BAAG also write `BAAG_PORT=…` or `BAAG_NETWORK=…_default` into `.env`.
 
    `baag status` shows the release, or says that nothing is in development.
 

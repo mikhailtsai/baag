@@ -1,0 +1,126 @@
+// Asks for the settings of the container, checks each one where it can and writes them.
+// It can run again: what is already set is the answer to an empty line.
+import { execFile, spawnSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { createInterface } from 'node:readline'
+import { promisify } from 'node:util'
+import { Baag, read, settingsFile, type Settings, write } from './baag.ts'
+
+const execute = promisify(execFile)
+// The container works alone, so Git may not ask anybody here either.
+const alone = { ...process.env, GIT_TERMINAL_PROMPT: '0' }
+const works = (command: string, args: string[], cwd = homedir()) =>
+  execute(command, args, { cwd, env: alone, timeout: 60000 }).then(
+    ({ stdout }) => stdout.trim() || true,
+    () => false as const,
+  )
+const why = (e: unknown) => ((e as { stderr?: string }).stderr || (e as Error).message).trim()
+
+export async function setup() {
+  const { stdin, stdout } = process
+  const lines = createInterface({ input: stdin })[Symbol.asyncIterator]()
+  const echo = (on: boolean) =>
+    stdin.isTTY && spawnSync('stty', [on ? 'echo' : '-echo'], { stdio: 'inherit' })
+  // Also after Ctrl-C the terminal shows again what somebody types.
+  process.once('SIGINT', () => {
+    echo(true)
+    process.exit(130)
+  })
+  // Asks until the answer is right.
+  async function ask(
+    question: string,
+    known: string | undefined,
+    check: (answer: string) => Promise<unknown> | unknown = () => {},
+    secret = false,
+  ) {
+    for (;;) {
+      stdout.write(question + (known ? ` [${secret ? 'the one that is set' : known}]` : '') + ': ')
+      if (secret) echo(false)
+      const line = await lines.next().finally(() => {
+        if (!secret) return
+        echo(true)
+        stdout.write('\n')
+      })
+      if (line.done) throw Error('The setup has ended before the last question. Nothing was written.')
+      const answer = line.value.trim() || known
+      if (!answer) continue
+      try {
+        await check(answer)
+        return answer
+      } catch (e) {
+        stdout.write(why(e) + '\n')
+      }
+    }
+  }
+  const old: Partial<Settings> = read(settingsFile()) ?? {}
+  const missing: string[] = []
+
+  const baag = await ask('Address of BAAG', old.baag, async (a) => {
+    if (!/^https?:\/\//.test(a) || !URL.canParse(a)) throw Error('Write it with https:// or http://')
+    // Without a key BAAG says 405 here. A sign-in page in front of it says something else.
+    const { status } = await fetch(new URL('/mcp', a), {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(15000),
+    }).catch(() => ({ status: 0 }))
+    if (status !== 405)
+      throw Error(
+        status ? `This is not BAAG, or a sign-in is in front of it (${status})` : 'Nothing answers there',
+      )
+  })
+  const key = await ask(
+    'Key of the connection with Do the work',
+    old.key,
+    async (key) => {
+      const there = new Baag({ baag, key })
+      await there.onlyWork()
+      stdout.write(`Connected to ${(await there.development()).project.name}\n`)
+    },
+    true,
+  )
+
+  const folder = resolve(homedir(), old.folder ?? 'product')
+  const git = (...args: string[]) => execute('git', args, { cwd: folder, env: alone })
+  if (!existsSync(join(folder, '.git')))
+    await ask('Clone address of the product', undefined, (from) => {
+      // Here somebody is present and can answer a question of Git.
+      if (spawnSync('git', ['clone', '--', from, folder], { stdio: 'inherit' }).status !== 0)
+        throw Error('Git could not clone it')
+    })
+  await git('fetch', '--quiet', 'origin').catch((e) => missing.push('Git cannot fetch: ' + why(e)))
+  for (const [name, value] of [
+    ['user.name', 'Baag team'],
+    ['user.email', 'team@example.com'],
+  ])
+    if (!(await works('git', ['config', name], folder)))
+      await git('config', '--global', name, await ask(`Git ${name} for the commits`, value))
+
+  const main = await works('git', ['rev-parse', '--abbrev-ref', 'origin/HEAD'], folder)
+  const usual = typeof main === 'string' ? main.replace('origin/', '') : 'main'
+  const branch = await ask('Finished releases go to the branch', old.branch ?? usual, async (name) => {
+    if (!(await works('git', ['rev-parse', '--verify', `refs/remotes/origin/${name}`], folder)))
+      throw Error('The product has no such branch')
+  })
+  // Git asks for the right to push, and nothing is pushed.
+  const same = `refs/remotes/origin/${branch}:refs/heads/${branch}`
+  await git('push', '--dry-run', '--no-verify', '--quiet', 'origin', same).catch((e) =>
+    missing.push(`The container cannot push to ${branch}: ${why(e)}`),
+  )
+  const test = await ask('Command that tests the product, from a fresh checkout', old.test)
+  const manifest = await ask(
+    'File in the product that names its release',
+    old.manifest ?? 'public/version.json',
+  )
+
+  write(settingsFile(), { ...old, baag, key, folder, branch, test, manifest })
+  if (!(await works('claude', ['auth', 'status']))) missing.push('Sign in: claude auth login')
+  if (!(await works('codex', ['login', 'status']))) missing.push('Sign in: codex login --device-auth')
+  stdout.write(
+    `\nWritten to ${settingsFile()}.\n` +
+      (missing.length
+        ? `Still to do:\n${missing.map((m) => '- ' + m).join('\n')}\nThen run baag setup again.\n`
+        : 'All of this answers. Once the team lead has its key too, the next release that you approve is built here.\n'),
+  )
+  return !missing.length
+}

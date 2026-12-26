@@ -19,6 +19,8 @@ The answer is a JSON object with `release`. From the second edition of a release
 
 Let the file ship inside the product, and change its number only in the commit that finishes the release. Then it also tells the truth after a rollback. The [container for Pi Roam](../integrations/pi-roam/README.md) writes the number itself, not one of its agents.
 
+A studio does the same for BAAG itself: its `/version.json` names the release of [BAAG's own specification](../spec/approved/README.md) that it contains.
+
 ## Enter the address
 
 As the project owner open **Release progress → Set the version address**. BAAG reads the address at once and then about once a minute.

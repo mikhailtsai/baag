@@ -2,6 +2,14 @@
 
 Software versions identify the code that runs a BAAG installation. Each project has its own numbering for the specifications its owner has approved. For BAAG itself the [project history](spec/approved/README.md) keeps the approved releases and says who approved each one.
 
+## Unreleased
+
+This version follows [R12](spec/approved/README.md#changes-in-r12).
+
+- `baag setup` in the container asks for the settings, checks them and says what is missing.
+- With the new setting `spec` the container puts an exact copy of every finished release into the product.
+- A studio names the release of BAAG that it contains at `/version.json`. The k3s manifests open this path next to `/mcp`.
+
 ## [0.5.0](https://github.com/mikhailtsai/baag/releases/tag/v0.5.0) · 2026-12-26
 
 The first packaged release since 0.1.0. It also holds everything from 0.2.0 to 0.4.0, which were never published.

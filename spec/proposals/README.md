@@ -2,6 +2,14 @@
 
 A proposal is not approved. It becomes a release only when the owner approves it, in BAAG or in their own words that the [release record](../approved/README.md) quotes. For BAAG itself Claude may do it too, with the owner's permission that is quoted there.
 
+## R12 · A project of its own
+
+[`r12.json`](r12.json) follows R11, adds one example and removes nothing. It is approved, by Claude with the owner's permission. The [release record](../approved/README.md#changes-in-r12) says how.
+
+- **BAAG names its own release** (RV1), so BAAG can be a project in BAAG.
+- **The approved text lies next to the code** (EX2, EX2-2). The container can put an exact copy of every finished release into the product. Nobody has to keep the two alike by hand.
+- **The container asks for its settings** (EX2) and checks them.
+
 ## R11 · What the checks have found
 
 [`r11.json`](r11.json) follows R10, adds one example and removes nothing. It is approved, by Claude with the owner's permission. The [release record](../approved/README.md#changes-in-r11) says how.

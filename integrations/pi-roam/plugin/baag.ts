@@ -19,6 +19,8 @@ export type Settings = {
   test: string
   // The file in the product from which it reports its release, such as public/version.json.
   manifest: string
+  // A folder in the product that gets an exact copy of every finished release, R2.json for R2.
+  spec?: string
   // A command for the shell that runs after the push, if pushing publishes nothing.
   publish?: string
   // How long one program may work on one step.
@@ -52,7 +54,7 @@ export function write(file: string, value: unknown) {
 }
 export function settings(): Settings {
   const s = read<Partial<Settings>>(settingsFile())
-  if (!s) throw Error('Write the settings into ' + settingsFile() + '. The README has an example.')
+  if (!s) throw Error('There are no settings yet. Run baag setup in the container.')
   for (const name of ['baag', 'key', 'folder', 'branch', 'test', 'manifest'] as const)
     if (typeof s[name] !== 'string' || !s[name]) throw Error(settingsFile() + ' needs ' + name)
   return { minutes: 90, ...s, roles: { ...team, ...s.roles } } as Settings

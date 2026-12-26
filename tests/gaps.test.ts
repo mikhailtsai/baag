@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { marked } from 'marked'
-import { readArtifact, releaseDocument } from '../scripts/artifact.ts'
+import { approved, readArtifact, releaseDocument } from '../scripts/artifact.ts'
 import { answers, findFault, type Fault } from '../src/conditions.ts'
 import type { Conditions } from '../src/graph.ts'
 import { acceptance, built } from '../src/acceptance.ts'
@@ -375,6 +375,7 @@ for (const [release, left] of [
   [9, []],
   [10, removedInR10],
   [11, []],
+  [12, []],
 ] as const)
   test(`BAAG R${release} is the proposal unchanged, has no defects and no unexplained gaps, and only planned work is left out`, () => {
     const proposal = JSON.parse(readFileSync(`spec/proposals/r${release}.json`, 'utf8'))
@@ -523,4 +524,11 @@ test('the quick check of a table finds the same first fault as trying everything
     seen.add(fault?.kind)
   }
   assert.deepEqual([...seen].sort(), ['missing', 'never', 'overlap', undefined])
+})
+
+// BAAG reads this file in a running studio to learn which release of itself works there.
+test('the studio names the last approved release of BAAG', () => {
+  const { release, edition } = approved('spec/approved')!
+  const named = JSON.parse(readFileSync('static/version.json', 'utf8'))
+  assert.deepEqual([named.release, named.edition], [release, edition])
 })

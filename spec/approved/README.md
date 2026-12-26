@@ -1,34 +1,49 @@
 # Approved BAAG specifications
 
-BAAG describes itself in its own format. The owner approved R1 to R8. Claude approved R9 to R11 [with the owner's permission](#changes-in-r9). **R11** is current. It is written in plain English and has no gaps.
+BAAG describes itself in its own format. The owner approved R1 to R8. Claude approved R9 to R12 [with the owner's permission](#changes-in-r9). **R12** is current. It is written in plain English and has no gaps.
 
-| Release | Graph | Review copy | Scope |
-| --- | --- | --- | --- |
-| R11 | [JSON](R11.json) | [Markdown](R11.md) | 423 items, 2,206 links, 8 domains, 5 modules |
-| R10 | [JSON](R10.json) | [Markdown](R10.md) | 422 items, 2,201 links, 8 domains, 5 modules |
-| R9 | [JSON](R9.json) | [Markdown](R9.md) | 436 items, 2,181 links, 8 domains, 5 modules |
-| R8 | [JSON](R8.json) | [Markdown](R8.md) | 435 items, 2,178 links, 8 domains, 5 modules |
-| R7 | [JSON](R7.json) | [Markdown](R7.md) | 513 items, 3,051 links, 11 domains, 8 modules |
-| R6 | [JSON](R6.json) | [Markdown](R6.md) | 560 items, 3,435 links, 11 domains, 8 modules |
-| R5 | [JSON](R5.json) | [Markdown](R5.md) | 482 items, 2,971 links, 11 domains, 8 modules |
-| R4 | [JSON](R4.json) | [Markdown](R4.md) | 380 items, 2,234 links, 9 product areas |
-| R3 | [JSON](R3.json) | [Markdown](R3.md) | 360 items, 2,168 links, 9 product areas |
-| R2 | [JSON](R2.json) | [Markdown](R2.md) | 350 items, 2,138 links, 9 product areas |
-| R1 | [JSON](R1.json) | [Markdown](R1.md) | 345 items, 2,125 links, 9 product areas |
+| Release | Graph            | Review copy        | Scope                                         |
+| ------- | ---------------- | ------------------ | --------------------------------------------- |
+| R12     | [JSON](R12.json) | [Markdown](R12.md) | 424 items, 2,207 links, 8 domains, 5 modules  |
+| R11     | [JSON](R11.json) | [Markdown](R11.md) | 423 items, 2,206 links, 8 domains, 5 modules  |
+| R10     | [JSON](R10.json) | [Markdown](R10.md) | 422 items, 2,201 links, 8 domains, 5 modules  |
+| R9      | [JSON](R9.json)  | [Markdown](R9.md)  | 436 items, 2,181 links, 8 domains, 5 modules  |
+| R8      | [JSON](R8.json)  | [Markdown](R8.md)  | 435 items, 2,178 links, 8 domains, 5 modules  |
+| R7      | [JSON](R7.json)  | [Markdown](R7.md)  | 513 items, 3,051 links, 11 domains, 8 modules |
+| R6      | [JSON](R6.json)  | [Markdown](R6.md)  | 560 items, 3,435 links, 11 domains, 8 modules |
+| R5      | [JSON](R5.json)  | [Markdown](R5.md)  | 482 items, 2,971 links, 11 domains, 8 modules |
+| R4      | [JSON](R4.json)  | [Markdown](R4.md)  | 380 items, 2,234 links, 9 product areas       |
+| R3      | [JSON](R3.json)  | [Markdown](R3.md)  | 360 items, 2,168 links, 9 product areas       |
+| R2      | [JSON](R2.json)  | [Markdown](R2.md)  | 350 items, 2,138 links, 9 product areas       |
+| R1      | [JSON](R1.json)  | [Markdown](R1.md)  | 345 items, 2,125 links, 9 product areas       |
 
 ## Continue the BAAG project
 
-**Import [`spec/baag-project.json`](../baag-project.json).** It holds the approved releases R1 to R11. They come as history, so nobody builds them, and your next approval creates R12.
+**Import [`spec/baag-project.json`](../baag-project.json).** It holds the approved releases R1 to R12. They come as history, so nobody builds them, and your next approval creates R13.
 
 1. Run `./baag up` and open [the studio](http://localhost:7410). For a separate installation with its own data use `COMPOSE_PROJECT_NAME=baag-rehearsal BAAG_PORT=7412 ./baag up`.
-2. Register an owner or choose **New project**. Select **Start with → Import snapshot or history (JSON)** and open the file. Check eleven releases, then choose **Create project**.
-3. Open R11. **Compare** shows every difference from R10.
+2. Register an owner or choose **New project**. Select **Start with → Import snapshot or history (JSON)** and open the file. Check twelve releases, then choose **Create project**.
+3. Open R12. **Compare** shows every difference from R11.
 4. For MCP, create a token under **Connections**. A useful first request is “Read versions and the current release. Explain DV1 and QG1.”
-5. To change something, open a branch from R11, build a candidate, read its report and decide.
+5. To change something, open a branch from R12, build a candidate, read its report and decide.
 
-To start again at R1 from a single release, import [R11.json](R11.json) instead. [R11.md](R11.md) is its text copy.
+To start again at R1 from a single release, import [R12.json](R12.json) instead. [R12.md](R12.md) is its text copy.
 
 The snapshot contains the name, source number, language and authored graph. Account settings, discussions, release presentations, decisions made during approval, keys and runners stay outside it. The [private project transfer](../../docs/operations.md#move-a-project-or-retire-it) preserves release numbers, presentations and drafts. A [private backup](../../docs/install.md#backup-and-restore) restores the installation. Keep both outside Git.
+
+## Changes in R12
+
+R12 lets BAAG be one of its own projects. It adds EX2-2, updates 2 items and removes none. [What it changes and why](../proposals/README.md).
+
+**Who approved it.** Claude, on 26 December 2026 (UTC), with [the permission of the owner that R9 records](#changes-in-r9). The owner had agreed that BAAG is built by its own executor, before any other product. The owner did not read the text of R12.
+
+**What Claude decided.** The owner was not asked about it and can change any of it in a next release:
+
+- Everybody who reaches a studio can read the number of its BAAG release without a sign-in (RV1).
+- The copy of the approved text is written by the container at the end of a release, and only if somebody names a folder for it (EX2).
+
+- **Record.** Claude wrote the specification, approved it and prepared this record. A separate run of Claude without the context of the author reviews the text and the code before they are merged. No person did.
+- **Subject.** The graph equals [`r12.json`](../proposals/r12.json) item for item. SHA-256 of `R12.json`: `bf968adb7a993ef375421c900c07163ecafef2517b23806f21a12e75f33ed909`.
 
 ## Changes in R11
 
