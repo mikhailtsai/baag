@@ -5,10 +5,10 @@
 //   node integrations/pi-roam/trial-here.ts clean
 //
 // It adds the plugin and one project with a session to your Pi Roam, and the settings of the
-// link to ~/.config/baag. In the end it stops the team lead and removes all of that but the
-// project, which only a person can delete. If it is killed, `clean` does the same. The team lead has the connections and
-// rules that every session of your Pi Roam has. Pi Roam itself is not restarted, so this does
-// not show whether an executor outlives that.
+// link to ~/.config/baag. In the end it archives the project, which ends the team lead and its
+// subagents, and removes the rest. Only a person can delete the project. If it is killed, `clean`
+// does the same. The team lead has the connections and rules that every session of your Pi Roam
+// has. Pi Roam itself is not restarted, so this does not show whether an executor outlives that.
 import { spawn } from 'node:child_process'
 import {
   cpSync,
@@ -67,15 +67,15 @@ async function clean() {
     for (let i = 0; i < 80 && !done(); i++) await new Promise((r) => setTimeout(r, 500))
     return done()
   }
-  // The team lead first, so that nothing new begins. Only the plugin can stop its session, so it
+  // The team lead first, so that nothing new begins. Only the plugin can archive its project, so it
   // has to be on for that. Pi Roam also remembers a plugin that was off when it was removed.
   if (existsSync(state)) writeFileSync(link.leaving, '')
   const there = installed()
   if (there === 'off') run('pi-roam', 'plugin', 'on', 'baag.link')
   if (there && existsSync(join(state, 'state.json')) && !(await soon(() => existsSync(link.left))))
     left.push(`the team lead may still work. Open the project "Baag · ${name}" and press Stop there`)
-  // Somebody has removed the plugin already.
-  const alone = there === '' && existsSync(join(state, 'state.json')) && !existsSync(link.left)
+  // Somebody has removed the plugin or the state, or the project was not made yet.
+  const alone = !existsSync(link.left)
   const working = () => link.runs().filter((r) => r.state === 'working')
   for (const r of working()) writeFileSync(link.path(r.id, 'stop'), '')
   await soon(() => !working().length)
@@ -98,16 +98,16 @@ async function clean() {
   for (const path of [dirname(settings), states])
     if (existsSync(path) && !readdirSync(path).length) rmdirSync(path)
   rmSync(mark)
-  const stop = alone
-    ? ' Its team lead may still work, because the plugin was gone: press Stop there.'
-    : ''
-  return `Everything is removed but the project "Baag · ${name}" in Pi Roam.${stop} What everybody was told and answered is in ${report}`
+  const told = `What everybody was told and answered is in ${report}`
+  return alone
+    ? `The files and the plugin are removed, but nobody could stop a team lead. If the project "Baag · ${name}" is in Pi Roam, open it and press Stop there, also for its subagents. ${told}`
+    : `Everything is removed but the archived project "Baag · ${name}" in Pi Roam. ${told}`
 }
 
 if (process.argv[2] === 'clean') {
   const said = await clean()
   console.log(said)
-  process.exit(said.startsWith('NOT') ? 1 : 0)
+  process.exit(/^(Everything|There is nothing)/.test(said) ? 0 : 1)
 }
 const no = wrong()
 if (no) {
@@ -137,7 +137,7 @@ inside.stdin.write(
 )
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const)
   process.on(signal, () => {
-    console.log('\nStopping everything. This takes up to half a minute.')
+    console.log('\nStopping everything. This takes up to two minutes.')
     inside.kill('SIGKILL')
   })
 for (const out of [process.stdout, process.stderr]) out.on('error', () => {})
@@ -148,4 +148,4 @@ const code = await new Promise<number | null>((done) => {
 if (code === null) console.log('FAILED: The trial was stopped')
 const said = await clean()
 console.log(said)
-process.exit(code === 0 && !said.startsWith('NOT') ? 0 : 1)
+process.exit(code === 0 && said.startsWith('Everything') ? 0 : 1)

@@ -1,6 +1,12 @@
 // Pi Roam's side of the link: one project with one team lead for each project
 // in the settings. Everything else is in link.ts.
-import { BACKGROUND_CONTEXT, contribute, defineFacet, sessionOf } from '@earendil-works/pi-roam/v1'
+import {
+  BACKGROUND_CONTEXT,
+  contribute,
+  defineFacet,
+  sessionOf,
+  Workspace,
+} from '@earendil-works/pi-roam/v1'
 import { pluginFile } from '@earendil-works/chord/plugins'
 import { Project } from '@earendil-works/pi-roam/v1/coding'
 import { makeWorkspace, ServerRuntime, Things } from '@earendil-works/pi-roam/v1/server'
@@ -78,20 +84,24 @@ export default defineFacet((host) =>
         if (about?.run === 'failed') return { broke: about.reason ?? 'unknown' }
         return about?.run === 'busy' ? 'busy' : 'fine'
       }, BACKGROUND_CONTEXT)
-    // For whoever is about to remove the link. No message may start a new turn after that.
+    // For whoever is about to remove the link. Stop ends only the main conversation of a
+    // session. In an archived project nothing works any more, also no subagent, and no message
+    // can begin a new turn. Only the project that the link has made is archived.
     const leave = (link: Link) =>
       runtime.value.host.root(async (root) => {
-        const { session } = link.state()
-        const key = session && sessionOf(session as never)
-        // A message that was sent just before can still begin a turn.
-        for (let quiet = 0; key && quiet < 3; quiet++) {
+        const project = link.state().project as never
+        if (project) {
           const things = await root.get(Things, {})
-          const [row] = await things.factsOf({ rows: [key] }, root)
-          if (!row) break
-          const control = await root.get(SessionControl, { session: key })
-          const { stopped } = await control.stop({}, root)
-          if (stopped || (row.summary as SessionSummary | null)?.run === 'busy') quiet = -1
-          await new Promise((r) => setTimeout(r, 500))
+          const archived = async () => {
+            const [about] = await things.archivedOf({ workspaces: [project] }, root)
+            // Somebody may have deleted it.
+            return !about || about.archived
+          }
+          if (!(await archived())) {
+            const parent = await root.get(Workspace, { workspace: await things.pi({}, root) })
+            await parent.archiveWorkspace({ workspace: project, archived: true }, root)
+            if (!(await archived())) throw Error('its project is not archived')
+          }
         }
         writeFileSync(link.left, '')
       }, BACKGROUND_CONTEXT)

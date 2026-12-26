@@ -253,7 +253,8 @@ booking. Tests run with \`node --test\`.
 
 - Each approved rule is a task of its own.
 - This is a trial with a studio of its own. The only Baag here is the command that the messages name. Use no
-  other connection, no MCP tool and no other Baag, and change nothing outside of this folder and its copies.
+  other connection, no MCP tool and no other Baag, start no subagents, and change nothing outside of this
+  folder and its copies.
 - Work gets into \`main\` of this folder. There is no remote and nothing to publish.
 `,
 )
