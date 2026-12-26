@@ -4,12 +4,12 @@ Software versions identify the code that runs a BAAG installation. Each project 
 
 ## Unreleased
 
-**BAAG keeps the specification and follows one release after another.** Agents and their machines are no longer its business. This version follows [R10](spec/approved/README.md#changes-in-r10).
+**BAAG keeps the specification and follows one release after another.** Agents and their machines are no longer its business. This version follows [R11](spec/approved/README.md#changes-in-r11).
 
 - **One release after another.** An approved release goes into development at once. The next one can be approved when this one is implemented, and stays a draft until then. A release that cannot be built as described is **blocked** with a reason. The owner corrects it in itself as its next edition, such as R2.2, or sends it again. [How releases go](docs/work.md).
 - **Implemented is exact.** The only sign is the number of the release, with its edition, that the running product names at its [version address](docs/running-version.md). Without that address the next release cannot be approved, and the owner can set it right there.
-- **Release progress** shows who works now, at which step and on which task, all tasks of the release and what stands in the way. The MCP tool `development` answers the same to every connection.
-- **Connect any executor.** A connection with **Do the work** reads releases and what changed since the last implemented one, and reports tasks, steps or a block. It cannot see drafts or change anything.
+- **Release progress** shows who works now, at which step and on which task, all tasks of the release, what checks have found and what stands in the way. The MCP tool `development` answers the same to every connection.
+- **Connect any executor.** A connection with **Do the work** reads releases and what changed since the last implemented one, and reports tasks, steps, findings or a block. It cannot see drafts or change anything.
 - **A container with a team.** Pi Roam, Claude Code and Codex build your releases in one Docker container that you sign in yourself: a tech lead plans, a developer builds, another program checks. [Set it up](integrations/pi-roam/README.md).
 - **Limits for each connection.** One key can neither stop the studio for others nor quickly fill a project, and a full project can still be approved, archived, restored and closed to a connection. Requests of keys wait for people. One request to `/mcp` has one call: a batch is refused.
 - **After an edit only changed questions are asked again.** An answer of the model stays good while nothing that it saw has changed, also in a new candidate. Such answers are marked with the check that gave them.

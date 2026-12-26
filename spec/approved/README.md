@@ -1,9 +1,10 @@
 # Approved BAAG specifications
 
-BAAG describes itself in its own format. The owner approved R1 to R8. Claude approved R9 and R10 [with the owner's permission](#changes-in-r9). **R10** is current. It is written in plain English and has no gaps.
+BAAG describes itself in its own format. The owner approved R1 to R8. Claude approved R9 to R11 [with the owner's permission](#changes-in-r9). **R11** is current. It is written in plain English and has no gaps.
 
 | Release | Graph | Review copy | Scope |
 | --- | --- | --- | --- |
+| R11 | [JSON](R11.json) | [Markdown](R11.md) | 423 items, 2,205 links, 8 domains, 5 modules |
 | R10 | [JSON](R10.json) | [Markdown](R10.md) | 422 items, 2,201 links, 8 domains, 5 modules |
 | R9 | [JSON](R9.json) | [Markdown](R9.md) | 436 items, 2,181 links, 8 domains, 5 modules |
 | R8 | [JSON](R8.json) | [Markdown](R8.md) | 435 items, 2,178 links, 8 domains, 5 modules |
@@ -17,17 +18,31 @@ BAAG describes itself in its own format. The owner approved R1 to R8. Claude app
 
 ## Continue the BAAG project
 
-**Import [`spec/baag-project.json`](../baag-project.json).** It holds the approved releases R1 to R10. They come as history, so nobody builds them, and your next approval creates R11.
+**Import [`spec/baag-project.json`](../baag-project.json).** It holds the approved releases R1 to R11. They come as history, so nobody builds them, and your next approval creates R12.
 
 1. Run `./baag up` and open [the studio](http://localhost:7410). For a separate installation with its own data use `COMPOSE_PROJECT_NAME=baag-rehearsal BAAG_PORT=7412 ./baag up`.
-2. Register an owner or choose **New project**. Select **Start with → Import snapshot or history (JSON)** and open the file. Check ten releases, then choose **Create project**.
-3. Open R10. **Compare** shows every difference from R9.
+2. Register an owner or choose **New project**. Select **Start with → Import snapshot or history (JSON)** and open the file. Check eleven releases, then choose **Create project**.
+3. Open R11. **Compare** shows every difference from R10.
 4. For MCP, create a token under **Connections**. A useful first request is “Read versions and the current release. Explain DV1 and QG1.”
-5. To change something, open a branch from R10, build a candidate, read its report and decide.
+5. To change something, open a branch from R11, build a candidate, read its report and decide.
 
-To start again at R1 from a single release, import [R10.json](R10.json) instead. [R10.md](R10.md) is its text copy.
+To start again at R1 from a single release, import [R11.json](R11.json) instead. [R11.md](R11.md) is its text copy.
 
 The snapshot contains the name, source number, language and authored graph. Account settings, discussions, release presentations, decisions made during approval, keys and runners stay outside it. The [private project transfer](../../docs/operations.md#move-a-project-or-retire-it) preserves release numbers, presentations and drafts. A [private backup](../../docs/install.md#backup-and-restore) restores the installation. Keep both outside Git.
+
+## Changes in R11
+
+R11 keeps readable in BAAG what the checks of a release have found. It adds WK1-4, updates 13 items and removes none. [What it changes and why](../proposals/README.md).
+
+**Who approved it.** Claude, on 26 December 2026 (UTC), with [the permission of the owner that R9 records](#changes-in-r9). The owner had asked early to see the tasks and who works how, and did not read the text of R11.
+
+**What Claude decided.** The owner was not asked about it and can change any of it in a next release:
+
+- Every finding is kept, also one that was corrected at once, and the last 100 of a release stay (WK1, EX1).
+- The output of programs never goes to BAAG, so a finding can say less than the tester has seen (WK1).
+
+- **Record.** Claude wrote the specification, approved it and prepared this record. A separate run of Claude without the context of the author reviews the text and the code before they are merged. No person did.
+- **Subject.** The graph equals [`r11.json`](../proposals/r11.json) item for item. SHA-256 of `R11.json`: `7c86e09b68ac13e1dc102db47b47219a97febe283325ab69b613e17e7e29703d`.
 
 ## Changes in R10
 

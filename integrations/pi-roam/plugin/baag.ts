@@ -146,8 +146,8 @@ export class Baag {
   }
   development = () => this.call<Development>('development')
   // The same intent on every try, so that a lost answer writes nothing twice.
-  report = (report: object) =>
-    this.call<{ uncovered: string[] }>('report', { intent: randomUUID(), report })
+  report = (report: object, intent: string = randomUUID()) =>
+    this.call<{ uncovered: string[] }>('report', { intent, report })
   async changes() {
     const changes: Change[] = []
     let reworked: Rework[] = []
