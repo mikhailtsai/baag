@@ -107,4 +107,5 @@ export function purge(store: Store, now: number) {
         if (present.has(table)) store.run('DELETE FROM ' + table + ' WHERE project=?', id)
       store.run('DELETE FROM projects WHERE id=?', id)
     })
+  store.forgetRefusals(now)
 }

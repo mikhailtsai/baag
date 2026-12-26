@@ -214,7 +214,7 @@ test('event numbers go on after a recovery from an older copy', async () => {
   assert.equal(newsAfter(copy, last).events.length, 1)
 })
 
-test('what was compared with a draft counts once the owner approves that text', () => {
+test('a difference found in a draft counts while its text is the approved one', () => {
   const { p, send, release, state } = start()
   const author = { ...worker('Author'), works: undefined, role: 'editor' } as Agent
   send({ op: 'branch', name: 'Next', base: 1 })
@@ -233,7 +233,7 @@ test('what was compared with a draft counts once the owner approves that text', 
     )
   compare('refund', 'About a text that is dropped again')
   compare('step', 'About a text that is approved')
-  assert.deepEqual([state(), state('step')], ['free', 'free'])
+  assert.deepEqual([state(), state('step')], ['differs', 'differs'])
   assert.equal(newsAfter(p, 0).events.filter((e) => e.kind === 'differs').length, 0)
   send({ op: 'patch', branch: ref(b), item: 'refund', fields: { text: 'The visit returns.' }, note: 'x' })
   release(b)
@@ -330,6 +330,52 @@ test('something that was made and is not wanted stays until the product no longe
   change({ op: 'patch', item: 'refund', clear: ['later'] })
   assert.equal(state(), 'free')
   assert.equal(productStates(p, releaseGraph(p)).has('refund'), false)
+})
+
+test('the backlog and the product agree about a comparison with a draft of the same text', () => {
+  const kinds = [roam, tester].flatMap((a) =>
+    ['matches', 'differs'].flatMap((result) =>
+      ['abc', 'def'].flatMap((version) => [true, false].map((draft) => ({ a, result, version, draft }))),
+    ),
+  )
+  const play = (all: typeof kinds, finished: boolean) => {
+    const { p, send, task, observe, state } = start()
+    send({ op: 'branch', name: 'Next', base: 1 })
+    const { id: branch, rev: revision } = ref(p.branches.at(-1)!)
+    if (finished) task('done')
+    for (const { a, result, version, draft } of all) {
+      const before = structuredClone(p.observations ?? [])
+      observe(a, result, 'refund', version)
+      // Work reads releases only, so a statement about the draft is put there.
+      if (draft) p.observations = [...before, { ...p.observations!.at(-1)!, at: { branch, revision } }]
+    }
+    return { state: state()!, shown: productStates(p, releaseGraph(p)).get('refund')!.state }
+  }
+  for (const finished of [false, true])
+    for (const first of kinds)
+      for (const second of kinds)
+        for (const third of kinds) {
+          const all = [first, second, third]
+          const { state, shown } = play(all, finished)
+          const at = JSON.stringify([finished, all.map((x) => [x.a.label, x.result, x.version, x.draft])])
+          assert.equal(shown === 'differs', state === 'differs', at + ' ' + state + ' ' + shown)
+          if (state !== 'confirmed') continue
+          assert.equal(shown, 'matches', at)
+          // Never from a draft alone.
+          assert.ok(
+            all.some((x) => x.result === 'matches' && !x.draft),
+            at,
+          )
+        }
+  const say = (a: Agent, result: string, draft: boolean) => ({ a, result, version: 'abc', draft })
+  const editor = worker('Editor')
+  const found = [say(tester, 'matches', false), say(editor, 'differs', true)]
+  assert.deepEqual(play(found, true), { state: 'differs', shown: 'differs' })
+  // Its own connection takes it back, and the check counts again.
+  assert.equal(play([...found, say(editor, 'matches', true)], true).state, 'confirmed')
+  assert.equal(play([say(tester, 'matches', true)], true).state, 'done')
+  // A match with a draft does not take back what was found in a release.
+  assert.equal(play([say(tester, 'differs', false), say(tester, 'matches', true)], true).state, 'differs')
 })
 
 test('a connection reports only its own tasks and about items of the release', () => {
@@ -805,6 +851,8 @@ test('a key for work reads releases, reports and cannot touch a draft', async (t
     },
   })
   assert.ok((await author.raw('product')).text.includes('hidden-note'))
+  const inBacklog = await author.call('backlog', { item: 'refund' })
+  assert.deepEqual([inBacklog.state, inBacklog.statements[0].note], ['differs', 'hidden-note'])
   for (const [name, args] of [
     ['backlog', {}],
     ['backlog', { item: 'refund' }],
@@ -834,6 +882,7 @@ test('a key for work reads releases, reports and cannot touch a draft', async (t
   }
   const first = await work.call('report', { intent: 'one', report: tasks })
   assert.equal(first.totals.done, 1)
+  assert.equal(first.totals.differs, 0)
   assert.deepEqual(await work.call('report', { intent: 'one', report: tasks }), first)
   assert.equal(f.store.read(id).tasks![0].reports.length, 1)
   const matches = {
@@ -849,6 +898,10 @@ test('a key for work reads releases, reports and cannot touch a draft', async (t
   // The author of the specification is another connection of the same person.
   await author.call('prepare', { intent: 'four', change: matches })
   assert.equal((await author.call('backlog', { item: 'refund' })).state, 'confirmed')
+  await author.call('prepare', {
+    intent: 'withdrawn',
+    change: { ...inDraft, version: 'hidden-version', items: [{ item: 'refund', result: 'unknown' }] },
+  })
   // After a restore the owner allows each connection again.
   const restored = f.store.read(id)
   carryOver(restored, undefined, Date.now())
@@ -906,6 +959,18 @@ test('a key for work reads releases, reports and cannot touch a draft', async (t
   assert.ok(!JSON.stringify(f.store.all('SELECT * FROM delivery_log')).includes('marker-of-a'))
   for (let i = 0; i < 200; i++) f.store.refused(id, 'user · Roam', 'refused', 'reason ' + i)
   assert.equal(f.store.all('SELECT * FROM delivery_log').length, 101)
+  // A full allowance hides no failed confirmation.
+  f.store.refused(id, 'user · Roam', 'confirmationFailed', 'Invalid confirmation')
+  assert.equal(f.store.refusals(id).filter((r) => r.action === 'confirmationFailed').length, 1)
+  // The number of a task comes from outside, so only the answer repeats it.
+  const other = await connect('work', 'Other')
+  tasks.tasks[0].state = 'working'
+  assert.match((await other.raw('report', { intent: 'seven', report: tasks })).text, /reports task/)
+  assert.equal(
+    f.store.refusals(id).find((r) => r.actor === 'user · Other')?.subject,
+    'Another connection reports this task',
+  )
+  f.store.run('DELETE FROM delivery_log')
 
   // One call at a time, and only so many.
   const post = (body: unknown) =>

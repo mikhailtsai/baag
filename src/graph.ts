@@ -201,6 +201,8 @@ export class Problem extends Error {
   status: number
   // An outside service was called before this failed, so the call may be charged.
   sent?: boolean
+  // What the log says instead, if the message repeats something that was sent.
+  logged?: string
   constructor(message: string, status = 400) {
     super(message)
     this.status = status

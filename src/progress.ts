@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { ensure, groupItems, id, title, uid, type Graph, type Item, type Kind } from './graph.ts'
+import { ensure, groupItems, id, Problem, title, uid, type Graph, type Item, type Kind } from './graph.ts'
 import { comment, observation, type Observation } from './observation.ts'
 import { observedItems, sameMeaning } from './product.ts'
 import {
@@ -144,15 +144,15 @@ function releasing(p: Project) {
     )?.published
   }
 }
-function released(p: Project) {
-  const release = releasing(p)
-  return (p.observations ?? []).flatMap((o): Said[] => {
-    const found = release(o)
-    return found ? [{ ...o, release: found }] : []
-  })
-}
-type Said = Observation & { release: number }
-export const approvedStatements = (p: Project): Observation[] => released(p)
+// Without a release it was compared with a draft that is not approved.
+type Said = Observation & { release?: number }
+const approvedStatements = (p: Project): Observation[] => p.observations?.filter(releasing(p)) ?? []
+// A connection for work reads what the owner approved, and nothing that was said about
+// a draft, not even as a number.
+const approvedView = <P extends Readonly<Project>>(p: P): P => ({
+  ...p,
+  observations: approvedStatements(p),
+})
 // Which connection ever reported a task about which item, whatever its state. This
 // record only grows. Nothing that happens to a task, an item or a release takes a
 // connection out of it, because a check by an author must never look independent.
@@ -248,16 +248,26 @@ export function preparedBacklog(p: Readonly<Project>, now: number): Backlog {
   prepared.set(p, { minute, list })
   return list
 }
+const views = new WeakMap<Project, Project>()
+export function preparedView(p: Readonly<Project>): Project {
+  const known = views.get(p)
+  if (known) return known
+  const view = approvedView(p)
+  views.set(p, view)
+  return view
+}
 export function backlog(p: Project, now: number) {
   const release = p.releases.length
   const graph = releaseGraph(p)
   const current = new Map(graph.filter(counts).map((n) => [n.id, n]))
   const at = texts(p)
-  const observations = released(p)
+  const approvedAs = releasing(p)
+  const observations = (p.observations ?? []).map((o): Said => ({ ...o, release: approvedAs(o) }))
   const said = groupItems(observations, (o) => [o.item])
   // What was taken out of the product starts again from nothing if it returns.
   const removed = new Map<string, number>()
-  for (const o of observations) if (o.result === 'gone' && reliable(p, o)) removed.set(o.item, o.time)
+  for (const o of observations)
+    if (o.release && o.result === 'gone' && reliable(p, o)) removed.set(o.item, o.time)
   const since = (id: string, time: number) => time > (removed.get(id) ?? 0)
   const made = handiwork(p)
   const by = authors(p)
@@ -332,10 +342,12 @@ export function backlog(p: Project, now: number) {
       title: n.title,
       state: stateOfItem(statements, mine, weighed, made.get(n.id)),
       tasks: mine.map(({ number, by }) => ({ number, by })),
-      statements: statements.map((o, i) => ({
-        ...about(o),
-        ...(i === weighed.differs ? { holds: true as const } : {}),
-      })),
+      // What was compared with a draft is named only if it decides.
+      statements: statements.flatMap((o, i) =>
+        o.release || i === weighed.differs
+          ? [{ ...about(o), ...(i === weighed.differs ? { holds: true as const } : {}) }]
+          : [],
+      ),
     })
   }
   for (const [id, n] of built(p, current)) {
@@ -346,7 +358,7 @@ export function backlog(p: Project, now: number) {
       title: n.title,
       state: 'remove',
       tasks: mine.map(({ number, by }) => ({ number, by })),
-      statements: (said.get(id) ?? []).map(about),
+      statements: (said.get(id) ?? []).filter((o) => o.release).map(about),
     })
   }
   const totals: Record<Progress, number> = {
@@ -373,17 +385,22 @@ export function backlog(p: Project, now: number) {
 // Rule BK1. The state is derived again each time from what was reported about this
 // text, the latest last. Nothing is stored that a later report could raise. An item can
 // have thousands of reports, so each list is gone through once.
-function weigh(p: Project, statements: Observation[], made?: Made, authors?: Set<string>) {
-  const matches = statements.map((o) => o.result === 'matches' && !!o.by && reliable(p, o))
+//
+// A match with a draft confirms nothing before the owner approves exactly that text, and
+// takes back only what the same connection said about a draft. A difference counts at
+// once, because it is about the text that is approved already.
+function weigh(p: Project, statements: Said[], made?: Made, authors?: Set<string>) {
+  const matches = statements.map((o) => !!o.release && o.result === 'matches' && !!o.by && reliable(p, o))
   const checks = (i: number) => matches[i] && !authors?.has(statements[i].by!)
   const done = (version: string) => made?.at.get(version)
   // The last match of each connection, which takes back what it said itself. The order of
   // versions is known only once one was reported done.
   const own = (o: Observation) => (made ? o.by + '\0' + o.version : o.by!)
   const taken = new Map<string, number>()
+  const takenInDraft = new Map<string, number>()
   let newest = -1
   for (const [i, o] of statements.entries()) {
-    if (o.result === 'matches' && o.by) taken.set(own(o), i)
+    if (o.result === 'matches' && o.by) (o.release ? taken : takenInDraft).set(own(o), i)
     if (checks(i)) newest = Math.max(newest, done(o.version) ?? -1)
   }
   // The last difference that ends the matches before it.
@@ -396,7 +413,7 @@ function weigh(p: Project, statements: Observation[], made?: Made, authors?: Set
     // same connection can take it back. If another one finds a match in the same version,
     // the two disagree, and it must not matter who was first.
     if (o.result !== 'differs' || !trusted(p, o.by, o.time)) continue
-    if (o.by && taken.get(own(o))! > i) continue
+    if (o.by && (taken.get(own(o))! > i || (!o.release && takenInDraft.get(own(o))! > i))) continue
     const time = done(o.version)
     const ended = time === undefined ? after > o.time : newest > time
     if (!ended) return { differs: i, matches, checks, against }
@@ -413,9 +430,8 @@ export function differences(p: Project) {
     if (!statements.some((o) => o.result === 'differs')) return
     known ??= { made: handiwork(p), by: authors(p) }
     const { item } = statements[0]
-    const holds = (all: T[]) => all[weigh(p, all, known!.made.get(item), known!.by.get(item)).differs]
-    // What was compared with a draft ends nothing that was found in a release.
-    return holds(statements.filter(release)) ?? holds(statements)
+    const said = statements.map((o): Said => ({ ...o, release: release(o) }))
+    return statements[weigh(p, said, known.made.get(item), known.by.get(item)).differs]
   }
 }
 function stateOfItem(
@@ -582,7 +598,11 @@ export function accept(p: Project, x: WorkReport, a: Agent, now = Date.now()) {
     ensure(new Set(t.items).size === t.items.length, 'Duplicate item in task ' + number)
     // A task may keep naming what left the release, so that it can be closed.
     const known = numbers.get(number)
-    ensure(!known || known.by === by, 'Another connection reports task ' + number, 403)
+    if (known && known.by !== by) {
+      const problem = new Problem('Another connection reports task ' + number, 403)
+      problem.logged = 'Another connection reports this task'
+      throw problem
+    }
     const earlier = new Set(known ? last(known).items : [])
     for (const item of t.items)
       ensure(allowed(item) || earlier.has(item), 'Nothing to do for this item: ' + item, 404)
@@ -615,7 +635,7 @@ export function accept(p: Project, x: WorkReport, a: Agent, now = Date.now()) {
   logEvent(p, author, local('Tasks reported', 'Сообщение о задачах') + ' · ' + x.tasks.length)
   contain(p, by)
   shorten(p, author)
-  const { totals, obligations } = backlog(p, now)
+  const { totals, obligations } = backlog(approvedView(p), now)
   return {
     id: uid(),
     totals,
