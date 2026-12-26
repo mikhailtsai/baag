@@ -130,22 +130,6 @@ async function back(commit: string) {
   await succeeds(...update)
   await succeeds('submodule', '--quiet', 'foreach', '--recursive', 'git clean -ffdxq')
 }
-// The submodules in the next commit, by their folders.
-async function pointers() {
-  const lines = (await git('ls-files', '--stage', '-z')).split('\0')
-  const links = lines.filter((l) => l.startsWith('160000 '))
-  return new Map(links.map((l) => [l.slice(l.indexOf('\t') + 1), l.split(' ')[1]]))
-}
-// Those that could not be fetched, so that their folder still has another commit.
-async function outdated() {
-  const found = new Map<string, string>()
-  for (const [path, commit] of await pointers()) {
-    const own = '--git-dir=' + join(tree, path, '.git')
-    const now = await git(own, 'rev-parse', '--verify', 'HEAD').catch(() => '')
-    if (now && now !== commit) found.set(path, now)
-  }
-  return found
-}
 // The hooks of the product are for people. The tests run in any case.
 const unhooked = ['-c', 'core.hooksPath=/dev/null']
 const keep = (...args: string[]) => git(...unhooked, 'commit', '--quiet', '--no-verify', ...args)
@@ -667,12 +651,10 @@ async function build(number?: number) {
     if (!now.built) {
       await commitWorks()
       await tell([{ number: task.number, state: 'working' }])
-      let old = new Map<string, string>()
       const begin = async (p: Program) => {
         // One task has one author, so that the other program can check it.
         const same = now.author === p.program
         await back(same ? 'HEAD' : state.accepted)
-        old = await outdated()
         now.author = p.program
         save()
       }
@@ -702,9 +684,6 @@ async function build(number?: number) {
       }
       try {
         await git('add', '-A')
-        // Nobody chose the commit that was left over, so the product keeps its own.
-        for (const [path, commit] of await pointers())
-          if (old.get(path) === commit) await git('--literal-pathspecs', 'reset', '--quiet', '--', path)
         if (
           !(await succeeds('diff', '--cached', '--quiet')) ||
           existsSync(resolve(tree, await git('rev-parse', '--git-path', 'MERGE_HEAD')))
