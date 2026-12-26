@@ -1,6 +1,6 @@
 # BAAG release history
 
-Software versions identify the code that runs a BAAG installation. Each project has its own numbering for the specifications its owner has approved. The [BAAG project history](spec/approved/README.md) tracks those decisions separately.
+Software versions identify the code that runs a BAAG installation. Each project has its own numbering for the specifications its owner has approved. For BAAG itself the [project history](spec/approved/README.md) keeps the approved releases and says who approved each one.
 
 ## Unreleased
 

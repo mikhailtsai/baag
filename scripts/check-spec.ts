@@ -24,7 +24,7 @@ const latest = approved('spec/approved')
 if (!latest) throw Error('No approved release')
 inspect(latest.release, 'approved', latest.graph)
 
-// Proposals can follow each other before the owner approves the first.
+// Proposals can follow each other before the first is approved.
 for (let n = latest.release + 1; existsSync(`spec/proposals/r${n}.json`); n++) {
   const file = `spec/proposals/r${n}.json`
   const next = JSON.parse(readFileSync(file, 'utf8'))
