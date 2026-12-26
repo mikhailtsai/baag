@@ -59,10 +59,12 @@ const claude = [
     '--permission-mode',
     'acceptEdits',
   ],
+  ...['--model', 'claude-opus-5-6', '--effort', 'medium'],
   ...['--allowedTools', 'Bash(node --test:*)', '--no-session-persistence'],
 ]
 const codex = [
   ...['codex', 'exec', '--ignore-user-config', '--disable', 'apps', '--disable', 'plugins'],
+  ...['--model', 'gpt-6.3-astra', '--effort', 'medium'],
   ...['--sandbox', 'workspace-write', '--ephemeral', '-'],
 ]
 // No more starts than this, whatever happens. The programs themselves refuse the next one.
@@ -378,7 +380,7 @@ try {
     const link = started.said.match(/https?:\/\/\S+/)?.[0]
     if (!link) throw Error('Pi Roam gave no link to sign in: ' + started.said)
     console.log(
-      `\nThis trial has a Pi Roam of its own, which is thrown away in the end. It needs a model for the team lead:\n\n  1. Open ${link}\n     The link works once and for 10 minutes. If it is too old, press Ctrl+C and begin again.\n  2. Sign in to a model provider and choose a default model.\n  3. Come back and press Enter.\n`,
+      `\nThis trial has a Pi Roam of its own, which is thrown away in the end. It needs a model for the team lead:\n\n  1. Open ${link}\n     The link works once and for 10 minutes. If it is too old, press Ctrl+C and begin again.\n  2. Choose Add provider and sign in, or enter your key and press Make.\n  3. Open Session defaults and choose the model there, also if one is shown already.\n  4. Come back and press Enter.\n`,
     )
     const late = new Promise<true>((done) => setTimeout(done, signIn * 60000, true))
     if (await Promise.race([new Promise<void>((done) => (pressed = done)), late]))
@@ -430,7 +432,8 @@ try {
       trouble = 'The link has no team lead after a minute. See the folder pi-roam in the report'
     if (broken && broken.why !== broke) say(`A turn of the team lead broke off: ${(broke = broken.why)}`)
     if (broken?.why === 'no_model')
-      trouble = 'The team lead has no model. Run this again, sign in and choose a default model.'
+      trouble =
+        'The team lead has no model. Run this again and choose one in Session defaults, also if one is shown there already.'
     else if (broken && Date.now() - broken.since > 120000)
       trouble = `The model of the team lead does not work (${broken.why}). Look at its limits, or choose another one`
     if (Date.now() - looked > 20000) {
