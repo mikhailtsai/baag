@@ -97,6 +97,7 @@ The link sends a result only if the copy still has the commit to check, none of 
 - If a file of the link is damaged, the team lead is told once, the file stays next to it with `.damaged` at the end, and everything else goes on.
 - If the computer goes off during a task, the team lead learns that the task was interrupted. It looks at the files and decides. An interrupted check starts again by itself in a fresh copy. The time that a computer sleeps does not count as `minutes`.
 - If the turn of the team lead breaks off, for example because the limit of your account is used up or it has no model, the link wakes it again after five minutes and then after pauses that double, up to a day. `node bin.ts <project> status` and the log of Pi Roam say since when and why. A turn that you stopped yourself stays stopped until there is news.
+- While the team lead works, its news wait in the link until the turn ends. What it has learned and acted on meanwhile, for example with `status` and `result`, is not sent any more.
 - A message to the team lead that Pi Roam did not confirm is sent again with the same number, and Pi Roam takes it once.
 
 ## Without Pi Roam
@@ -105,7 +106,7 @@ The link sends a result only if the copy still has the commit to check, none of 
 
 ## Files
 
-Settings are in `~/.config/baag/link.json`. State, prompts, answers and logs are in `~/.local/state/baag/<project>`. `BAAG_LINK` and `BAAG_LINK_STATE` name other places. The work itself is in branches `baag/<project>/task-…` of your repository. The copies need space on the disk, each as much as the repository.
+Settings are in `~/.config/baag/link.json`. State, prompts, answers and logs are in `~/.local/state/baag/<project>`. `runs` has the last run of each task and check, and `past` up to ten earlier ones of each, by the time when they were started. `BAAG_LINK` and `BAAG_LINK_STATE` name other places. The work itself is in branches `baag/<project>/task-…` of your repository. The copies need space on the disk, each as much as the repository.
 
 ### Models
 

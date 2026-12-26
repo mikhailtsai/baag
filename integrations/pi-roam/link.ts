@@ -5,6 +5,7 @@
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import {
+  cpSync,
   closeSync,
   existsSync,
   fstatSync,
@@ -150,6 +151,8 @@ type State = {
   // News for the team lead that Pi Roam has not confirmed yet.
   sending?: { id: string; text: string }
   waiting: string[]
+  // Which run of a task a waiting message is about. Once that is history, nobody needs it.
+  about?: Record<string, { task: string; run: number }>
   told: Record<string, number>
   sent: number
   project?: string
@@ -795,6 +798,7 @@ export class Link {
       related: related.text.length,
       ...(related.left ? { left: related.left } : {}),
     }
+    this.keepPast(id)
     writeAll(this.path(id), files)
     for (const old of ['stop', 'executor.json']) rmSync(this.path(id, old), { force: true })
     rmSync(this.path(id, 'result.json'), { force: true })
@@ -1353,13 +1357,16 @@ export class Link {
         if (!known) {
           this.wrote(run)
           if (await this.submit(run).catch(() => false)) continue
-          state.waiting.push(this.outcome(run))
+          this.news(state, run, this.outcome(run))
         } else if (!check.over) continue
         state.told[run.id] = run.started
       }
     this.damagedRuns(state)
-    if (lead && state.session) this.wake(state, await lead(state).catch(() => 'busy' as const))
-    await this.deliver(state, send)
+    const turn = lead && state.session ? await lead(state).catch(() => undefined) : undefined
+    if (turn) this.wake(state, turn)
+    // Pi Roam would keep a message until the turn has ended, and it could be old by then.
+    if (turn === 'busy' && !state.sending) this.save(state)
+    else await this.deliver(state, send)
     if (trouble) throw trouble
     if (state.broken) throw Error(brokenOff(state.broken))
   }
@@ -1403,7 +1410,18 @@ export class Link {
       release()
     }
   }
+  // What the team lead has done itself meanwhile, with `status` for example, is no news.
+  private known(state: State) {
+    state.waiting = state.waiting.filter((text) => {
+      const about = state.about?.[text]
+      if (!about) return true
+      const { before } = record<Check>(this.beforeFile(about.task)) ?? {}
+      const now = this.find(runId('developer', about.task))
+      return now?.started === about.run && !(before?.run === about.run && before.state === 'merged')
+    })
+  }
   private async deliver(state: State, send: Send) {
+    this.known(state)
     if (!state.sending && state.waiting.length) {
       state.sent++
       state.sending = {
@@ -1411,6 +1429,7 @@ export class Link {
         text: this.intro() + state.waiting.join('\n\n'),
       }
       state.waiting = []
+      delete state.about
     }
     this.save(state)
     if (state.sending) {
@@ -1470,7 +1489,11 @@ export class Link {
     const command = [process.execPath, join(this.home, 'bin.ts'), this.s.name]
       .map((w) => (/^[\w./-]+$/.test(w) ? w : "'" + w.replaceAll("'", "'\\''") + "'"))
       .join(' ')
-    return `Your role is in ${join(this.home, 'roles/lead.md')}. Read it if you have not yet. The command: ${command}\n\n`
+    return `Your role is in ${join(this.home, 'roles/lead.md')}. Read it if you have not yet. The command: ${command}\nThe first step is always: ${command} call backlog\n\n`
+  }
+  private news(state: State, { task, started }: Run, text: string) {
+    state.waiting.push(text)
+    state.about = { ...state.about, [text]: { task, run: started } }
   }
   // Said once. The number can be started again and goes on in the same copy.
   damagedRuns(state: State) {
@@ -1486,7 +1509,11 @@ export class Link {
   outcome(run: ReturnType<Link['run']>) {
     return (
       `Task ${run.task} "${run.title}" by ${run.executor}: ${run.state}, attempt ${run.attempt}.` +
-      (run.from ? ` Its copy began from ${run.from}.` : '') +
+      (run.from
+        ? run.attempt > 1
+          ? ` It went on in the copy that first began from ${run.from}. The check puts the work together with the product as it is now.`
+          : ` Its copy began from ${run.from}.`
+        : '') +
       (run.result?.commit
         ? ` Branch ${run.result.branch}, commit ${run.result.commit}, folder ${run.folder}.`
         : ` Its files are only in ${run.folder}.`) +
@@ -1551,7 +1578,20 @@ export class Link {
     rmSync(join(this.dir, 'checks', e.num + '.json'), { force: true })
     await this.expect(e, true)
   }
+  // What an earlier run was asked and has answered, for a person who wants to understand it.
+  private keepPast(id: string) {
+    const run = record<Run>(this.path(id, 'run.json'))
+    if (!run) return
+    const past = join(this.dir, 'past', id)
+    const place = join(past, String(run.started))
+    mkdirSync(place, { recursive: true, mode: 0o700 })
+    for (const name of ['run.json', 'result.json', 'prompt.md', 'answer.txt', 'log.txt', 'tests.txt'])
+      if (existsSync(this.path(id, name))) cpSync(this.path(id, name), join(place, name))
+    for (const old of readdirSync(past).sort().slice(0, -10))
+      rmSync(join(past, old), { recursive: true, force: true })
+  }
   private async forget(id: string) {
+    this.keepPast(id)
     await this.remember(id)
     await this.clean(id)
     rmSync(this.path(id), { recursive: true, force: true })
@@ -1655,6 +1695,20 @@ export class Link {
     this.run(runId('developer', number))
     this.write(number, what, String(Date.now()), note)
   }
+  // Everything that is known about the last result of a task: the answer and what the checks said.
+  result(number: string) {
+    const run = this.run(runId('developer', number))
+    const dir = join(this.dir, 'checks')
+    const names = existsSync(dir) ? readdirSync(dir) : []
+    const checks = names
+      .flatMap((n) => {
+        const { event, before, said } = record<Check>(join(dir, n)) ?? {}
+        const old = before && before.run !== run.started
+        return event?.task === number && said && !old ? [{ num: event.num, said }] : []
+      })
+      .sort((a, b) => a.num - b.num)
+    return [run.result?.text ?? run.state, ...checks.map((c) => c.said)].join('\n\n')
+  }
   // Results that are being checked or wait to be merged, for `status`.
   unfinished() {
     const dir = join(this.dir, 'checks')
@@ -1726,9 +1780,12 @@ export class Link {
     const end = async (now: Before['state'], text: string, more: Partial<Before> = {}) => {
       if (now === 'returned' || now === 'open')
         this.write(task, now, [b.run, run?.started].join('-'), cut(text, 500))
-      state.waiting.push((author ? this.outcome(author) + '\n\n' : '') + `Check of task ${task}: ${text}`)
+      const told = `Check of task ${task}: ${text}`
+      if (author) this.news(state, author, this.outcome(author) + '\n\n' + told)
+      else state.waiting.push(told)
       this.save(state)
       Object.assign(b, { state: now, at: Date.now() }, more)
+      check.said = told
       check.over = true
       writeJson(file, check)
       if (now !== 'accepted') await this.product.drop(name)
@@ -2113,7 +2170,7 @@ export class Link {
     const { num, task, items, version, commit, release } = check.event
     const id = runId('tester', String(num))
     const over = async (text?: string) => {
-      if (text) state.waiting.push(`Check of task ${task}: ${text}`)
+      if (text) state.waiting.push((check.said = `Check of task ${task}: ${text}`))
       this.save(state)
       check.over = true
       writeJson(file, check)
@@ -2172,6 +2229,8 @@ export const brokenOff = ({ why, since }: NonNullable<State['broken']>) =>
 export type Send = (text: string, id: string, state: State) => Promise<Partial<State> | void>
 // `since` is when it stopped because Baag or something on this computer is in its way.
 type Check = {
+  // What the team lead was told at the end.
+  said?: string
   event: Done
   over?: true
   tries?: number

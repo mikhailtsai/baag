@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { command, home } from '../integrations/pi-roam/bin.ts'
@@ -12,7 +12,9 @@ import {
   modelOf,
   outline,
   Refused,
+  settings,
   simple,
+  type Turn,
   verdict,
 } from '../integrations/pi-roam/link.ts'
 import { uid } from '../src/graph.ts'
@@ -1046,4 +1048,56 @@ test('harm counts only with steps, and an answer has to speak about it', () => {
     harm: [{ what: 'A', steps: 'B' }],
     remarks: ['C', 'D'],
   })
+})
+
+test('the team lead gets no news that it has acted on already', { skip }, async (t) => {
+  const { link, sent, until, work } = await cycle(t)
+  // As Pi Roam does it when it makes the session.
+  link().save(Object.assign(link().state(), { session: 'x', project: 'y' }))
+  const lead = (turn: Turn) =>
+    new Link(settings()[0], home).poll(
+      async (text, id) => void sent.push({ id, text }),
+      async () => turn,
+    )
+  const count = sent.length
+  work({ 'limit.txt': '90\n' })
+  await start('1')
+  await until(async () => {
+    await lead('busy')
+    return /not accepted/.test(await run('status'))
+  })
+  // The turn goes on, so nothing is sent, but the command knows it.
+  assert.equal(sent.length, count)
+  assert.match(
+    await run('result', '1'),
+    /My own words[\s\S]*Check of task 1: it was not accepted[\s\S]*not 120/,
+  )
+  work({ 'limit.txt': '120\n' })
+  await run('start', '1')
+  await until(async () => {
+    await lead('busy')
+    return /accepted, run merge/.test(await run('status'))
+  })
+  assert.doesNotMatch(await run('result', '1'), /not accepted/)
+  await lead('fine')
+  assert.equal(sent.length, count + 1)
+  assert.match(sent.at(-1)!.text, /attempt 2\. It went on in the copy that first began from/)
+  assert.doesNotMatch(sent.at(-1)!.text, /not accepted/)
+  // What each attempt and each check was asked and answered is still there.
+  for (const id of ['task-1', 'check-before-1']) {
+    const [first] = readdirSync(join(link().dir, 'past', id))
+    assert.ok(existsSync(join(link().dir, 'past', id, first, 'answer.txt')))
+  }
+  // Merged work is no news either.
+  work({ 'more.txt': '1' })
+  await start('2')
+  await run('merge', '1')
+  await until(async () => {
+    await lead('busy')
+    return /Result of 2 · accepted/.test(await run('status'))
+  })
+  await run('merge', '2')
+  const now = sent.length
+  await lead('fine')
+  assert.ok(sent.slice(now).every((s) => !/Task 2/.test(s.text)))
 })

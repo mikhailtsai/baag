@@ -27,8 +27,7 @@ import { Link, type Settings } from './link.ts'
 import { claude, codex, programs, run } from './trial-programs.ts'
 
 const name = 'roam-trial'
-const plugin = import.meta.dirname
-const repo = join(plugin, '../..')
+const repo = join(import.meta.dirname, '../..')
 const settings = join(homedir(), '.config/baag/link.json')
 const states = join(homedir(), '.local/state/baag')
 const state = join(states, name)
@@ -61,6 +60,8 @@ function wrong(): string | undefined {
 async function clean() {
   if (!existsSync(mark)) return 'There is nothing to clean up.'
   const { dir, memory, report } = JSON.parse(readFileSync(mark, 'utf8'))
+  // The copy of the link that the trial has made.
+  const plugin = join(dir, 'link')
   const link = new Link({ name } as Settings, plugin)
   const left: string[] = []
   const soon = async (done: () => boolean) => {
@@ -90,7 +91,7 @@ async function clean() {
   }
   // Without the record of what is left nobody could end it.
   if (left.length) return `NOT CLEAN: ${left.join(', ')}. Run this again with the word clean.`
-  for (const part of ['runs', 'history.jsonl'])
+  for (const part of ['runs', 'past', 'history.jsonl'])
     if (existsSync(join(state, part))) cpSync(join(state, part), join(report, part), { recursive: true })
   const { ok, said } = run('git', '-C', join(dir, 'product'), 'log', '--graph', '--stat', '-p', 'main')
   if (ok) writeFileSync(join(report, 'history.txt'), said)
@@ -127,7 +128,7 @@ try {
   process.exit(1)
 }
 for (const path of [settings, state]) mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
-const inside = spawn(process.execPath, ['--no-warnings', join(plugin, 'trial-inside.ts')], {
+const inside = spawn(process.execPath, ['--no-warnings', join(import.meta.dirname, 'trial-inside.ts')], {
   stdio: ['pipe', 'inherit', 'inherit'],
   detached: true,
   env: { ...process.env, RUNTIME_DIRECTORY: memory },
