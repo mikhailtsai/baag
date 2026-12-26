@@ -54,7 +54,7 @@ const { env, dir, report, repo, minutes, signIn, claude, codex, here } = JSON.pa
 Object.assign(process.env, env)
 const roam = join(memory, 'pi-roam')
 // No more starts than this, whatever happens. The programs themselves refuse the next one.
-const most = { developer: 6, tester: 8 }
+const most = { developer: 6, tester: 12 }
 
 const load = (path: string) => import(pathToFileURL(join(repo, path)).href)
 const { fixture } = await load('tests/fixture.ts')
