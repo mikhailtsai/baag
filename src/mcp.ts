@@ -203,11 +203,16 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
       if (item) {
         const found = obligations.find((o) => o.id === item)
         ensure(found, 'Nothing to do for this item: ' + item, 404)
+        const statements = recent(found.statements)
+        const difference = found.statements.find((s) => s.holds)
+        const cut = 'latest' in statements && difference && !statements.latest.includes(difference)
         return reply({
           ...about,
           ...found,
           tasks: recent(tasks.filter((t) => covers(t, item)).map((t) => brief(t, item))),
-          statements: recent(found.statements),
+          statements,
+          // The reason for the state must not leave with the older statements.
+          ...(cut ? { difference } : {}),
         })
       }
       const wanted = (s: Progress) => (state ? s === state : s !== 'confirmed')

@@ -1353,6 +1353,8 @@ export default {
   'the time is free and the patient knows it': 'время свободно, и пациент об этом знает',
   'Booking cancellation policy': 'Правила отмены записи',
   'Running version': 'Работающая версия',
+  Refused: 'Отказано',
+  'Confirmation failed': 'Подтверждение не удалось',
   Screenshot: 'Снимок экрана',
   'The checker confirmed this example without a comment.':
     'Проверяющий подтвердил этот пример без пояснения.',
@@ -1412,8 +1414,8 @@ export default {
     'В релизе есть возможности на будущее. В подтверждении видно, кто узнает о релизе.',
   'The running version will be unknown. The progress of the release stays unchanged.':
     'Запущенная версия станет неизвестной. Ход релиза не изменится.',
-  'Your project publishes its releases in its own way and can report here which version runs. The answer is a small JSON object with a version, a release number or both.':
-    'Проект публикует релизы по-своему и может сообщать здесь, какая версия работает. Ответ — небольшой объект JSON с версией, номером релиза или и тем и другим.',
+  'Your project publishes its releases in its own way and can report here which version runs. The answer is a small JSON object with a version, a release number, the full commit or several of them.':
+    'Проект публикует релизы по-своему и может сообщать здесь, какая версия работает. Ответ — небольшой объект JSON с версией, номером релиза, полным хешем коммита или несколькими из них.',
   'Works differently': 'Работает иначе',
   'Not planned by anyone': 'Никем не запланировано',
   'To be removed from the product': 'Нужно убрать из продукта',

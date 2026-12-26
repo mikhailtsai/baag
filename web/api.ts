@@ -2,6 +2,7 @@ import { systemText } from './locales/system.ts'
 import { msg, locale } from './i18n.ts'
 import type { Overview, Job, Effort } from '../src/providers.ts'
 import { unpack, type Packed } from '../src/snapshots.ts'
+import type { Refusal } from '../src/store.ts'
 import type { Project, Role } from '../src/workflow.ts'
 import type { configured, compare } from '../src/models.ts'
 export type Me = {
@@ -15,6 +16,8 @@ export type Workspace = {
   lifecycle: { state: 'active' | 'archived' | 'closing'; revision: number; deadline: number }
   p: Project
   role: Role
+  // What was refused, for the owner only.
+  refusals: Refusal[]
   members: { user: string; role: Role; name: string; passkey: 0 | 1 }[]
   models: ReturnType<typeof configured>
   available?: ReturnType<typeof configured>

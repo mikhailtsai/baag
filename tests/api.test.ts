@@ -162,6 +162,15 @@ test('a decision of the owner is bound to its proof and its exact terms', async 
   const result = await owner(url + 'manage', { ...request, code, password })
   assert.deepEqual(await owner(url + 'manage', { ...request, code, password }), result)
   assert.equal((await owner(url + 'progress')).running.url, cmd.url)
+  // A failed confirmation leaves a trace that only the owner reads.
+  assert.deepEqual(
+    (await owner(url.slice(0, -1))).refusals.map((r: { action: string; subject: string }) => [
+      r.action,
+      r.subject,
+    ]),
+    [['confirmationFailed', 'Invalid confirmation']],
+  )
+  assert.deepEqual((await editor(url.slice(0, -1))).refusals, [])
   // The address is for the owner. Everybody else sees only what it answers.
   assert.equal((await editor(url + 'progress')).running.url, undefined)
 })

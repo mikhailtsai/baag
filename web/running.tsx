@@ -12,7 +12,9 @@ const states: Record<Reading['state'], Message> = {
   unknown: 'Running version unknown',
 }
 const describe = (seen: NonNullable<Reading['seen']>) =>
-  [seen.release && 'R' + seen.release, seen.version].filter(Boolean).join(' · ')
+  [seen.release && 'R' + seen.release, seen.version, seen.commit?.slice(0, 12)]
+    .filter(Boolean)
+    .join(' · ')
 
 // The project's own statement about what runs. It is never shown as a check.
 export function Running({
@@ -70,10 +72,10 @@ export function Running({
           <div className="stack">
             <p>
               {msg(
-                'Your project publishes its releases in its own way and can report here which version runs. The answer is a small JSON object with a version, a release number or both.',
+                'Your project publishes its releases in its own way and can report here which version runs. The answer is a small JSON object with a version, a release number, the full commit or several of them.',
               )}
             </p>
-            <pre className="repoMeta">{'{ "version": "1.4.2", "release": 7 }'}</pre>
+            <pre className="repoMeta">{'{ "version": "1.4.2", "release": 7, "commit": "3f9c…" }'}</pre>
             <label>
               {msg('Version address')}
               <input

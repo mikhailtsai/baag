@@ -72,7 +72,7 @@ function useProgress(project: string) {
       if (!document.hidden) void refresh()
     }
     visible()
-    const timer = setInterval(visible, 15000)
+    const timer = setInterval(visible, 8000)
     document.addEventListener('visibilitychange', visible)
     return () => {
       clearInterval(timer)

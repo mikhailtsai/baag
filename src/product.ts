@@ -1,5 +1,6 @@
 import { equal, type Graph, type Item } from './graph.ts'
 import type { Observation } from './observation.ts'
+import { differences, reliable } from './progress.ts'
 import { snapshot, type Project } from './workflow.ts'
 
 // What an agent or a person found when they compared an item with the product.
@@ -41,17 +42,22 @@ export function observedItems(p: Project) {
   return ({ at, item }: Observation) => items.get(name(at))?.get(item)
 }
 // The latest comparison with exactly this description wins. Without one, the
-// latest comparison with an earlier description is shown as out of date.
+// latest comparison with an earlier description is shown as out of date. A difference
+// counts as long as rule BK1 says, whatever was stated last.
 export function productStates(p: Project, graph: Graph): Map<string, ProductState> {
   const states = new Map<string, ProductState>()
   if (!p.observations?.length) return states
   const items = new Map(graph.map((n) => [n.id, n]))
   const original = observedItems(p)
+  const holding = differences(p)
+  const same = new Map<string, Observation[]>()
   for (const o of p.observations) {
     if (o.by && o.time <= (p.distrusted?.[o.by] ?? 0)) continue
     // It was taken out. If it returns, it has to be compared again.
     if (o.result === 'gone') {
+      if (!reliable(p, o)) continue
       states.delete(o.item)
+      same.delete(o.item)
       continue
     }
     const current = items.get(o.item)
@@ -63,6 +69,17 @@ export function productStates(p: Project, graph: Graph): Map<string, ProductStat
     const found = states.get(item)
     if (!exact && found && found.state !== 'changed') continue
     states.set(item, { ...about, state: exact ? result : 'changed' })
+    if (!exact) continue
+    const said = same.get(item)
+    if (said) said.push(o)
+    else same.set(item, [o])
+  }
+  for (const [id, statements] of same) {
+    // An ended difference can be the last word too, if it is about an older version.
+    const counts = holding(statements) ?? statements.findLast((o) => o.result === 'matches')
+    if (!counts || counts === statements.at(-1)) continue
+    const { item: _, at: __, result, by: ___, ...about } = counts
+    states.set(id, { ...about, state: result as 'matches' | 'differs' })
   }
   return states
 }

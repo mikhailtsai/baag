@@ -299,6 +299,7 @@ export function createApp(store: Store, origin: string, localPassword = false, l
         p: { id: pid, name, language, branches: [], candidates: [], releases: [], events: [] },
         lifecycle,
         role: a.role,
+        refusals: [],
         members: [],
         keys: [],
         evaluations: [],
@@ -360,6 +361,7 @@ export function createApp(store: Store, origin: string, localPassword = false, l
         : undefined,
       p: req.query.compact === '1' ? pack(p) : p,
       role: a.role,
+      refusals: owner ? store.refusals(pid) : [],
       members,
       keys,
       evaluations,
@@ -455,6 +457,16 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     return options
   }
   async function authenticate(req: Request, u: UserSession, challenge: string | null, code: string) {
+    try {
+      return await proven(req, u, challenge, code)
+    } catch (e) {
+      const { pid, a } = access(req)
+      if (e instanceof Problem && e.status === 403)
+        store.refused(pid, a.name, 'confirmationFailed', e.message)
+      throw e
+    }
+  }
+  async function proven(req: Request, u: UserSession, challenge: string | null, code: string) {
     const user = store.user(u.id)
     const key = credential(user)
     let nextCounter: number | undefined

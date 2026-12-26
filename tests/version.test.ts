@@ -11,6 +11,7 @@ import {
   readVersions,
   runningVersion,
   sourceUrl,
+  versionManifest,
   type VersionManifest,
 } from '../src/version.ts'
 import { uid } from '../src/graph.ts'
@@ -141,6 +142,13 @@ test('an address with a password, another protocol or a fragment is refused', ()
     assert.equal(sourceUrl.safeParse(value).success, false, value)
   assert.ok(sourceUrl.safeParse('http://shop.internal:8080/version').success)
 })
+test('a full commit is read, and another value of this field spoils nothing', () => {
+  const commit = '3f9c2ab1'.repeat(5)
+  assert.deepEqual(versionManifest.parse({ commit: commit.toUpperCase() }), { commit })
+  for (const other of ['3f9c2ab', 'main', '', null, 7])
+    assert.deepEqual({ ...versionManifest.parse({ release: 7, commit: other }) }.commit, undefined)
+  assert.equal(versionManifest.safeParse({ commit: '3f9c2ab' }).success, false)
+})
 test('cloud metadata and link-local addresses are never read', async () => {
   for (const address of [
     '169.254.169.254',
@@ -165,7 +173,7 @@ test('one plain request without a key reads a small JSON object and follows noth
     seen.push(req.method!)
     assert.equal(req.headers.authorization, undefined)
     assert.equal(req.headers.cookie, undefined)
-    if (req.url === '/good') return res.end('{"version":" 1.4.2 ","release":7,"commit":"ignored"}')
+    if (req.url === '/good') return res.end('{"version":" 1.4.2 ","release":7,"commit":"3f9c2ab"}')
     if (req.url === '/away') return res.writeHead(302, { location: '/target' }).end()
     if (req.url === '/target') redirected = true
     if (req.url === '/long') return res.end(JSON.stringify({ version: '1', pad: 'x'.repeat(20000) }))
@@ -174,7 +182,11 @@ test('one plain request without a key reads a small JSON object and follows noth
     if (req.url === '/slow') return
     res.writeHead(404).end('{"release":7}')
   })
-  assert.deepEqual(await fetchVersion(origin + '/good'), { version: '1.4.2', release: 7 })
+  assert.deepEqual(await fetchVersion(origin + '/good'), {
+    version: '1.4.2',
+    release: 7,
+    commit: undefined,
+  })
   for (const path of ['/away', '/long', '/empty', '/text', '/missing'])
     await assert.rejects(fetchVersion(origin + path), path)
   await assert.rejects(fetchVersion(origin + '/slow', 200))

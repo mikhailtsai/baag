@@ -2,6 +2,15 @@
 
 A proposal is not approved. It becomes a release only when the owner approves it, in BAAG or in their own words that the [release record](../approved/README.md) quotes.
 
+## R9 · What the product says about itself
+
+[`r9.json`](r9.json) follows R8, adds one decision and removes nothing. The owner has not approved this text.
+
+- **Which items are in production is not shown** (J16). The owner asked whether BAAG can know it, and set the condition that no link is better than an unreliable one. It was built, and two reviews in a row each found ordinary cases in which true reports led to a false mark. So BAAG shows only what the product says about itself.
+- **The product can name its commit** (RV1, X10, O32), because two builds can have the same version number.
+- **A difference holds everywhere** (PC1). The comparison with the product shows the same as the progress if two testers disagree.
+- **What was refused is in the log** (A5), and the texts agree about connections after a restore (AC46, S48, S49, E19 with I4). R8 differed from the code or from itself here.
+
 ## R8 · The specification and an honest view of the work
 
 [`r8.json`](r8.json) contains the whole specification: 435 items and 2,178 links. It is approved. The [release record](../approved/README.md#changes-in-r8) says how.

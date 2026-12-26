@@ -24,6 +24,11 @@ export const sourceUrl = z
       return false
     }
   }, 'Use an HTTP or HTTPS address without a name or password')
+// Shown next to the version, because two builds can have the same number.
+const fullCommit = z
+  .string()
+  .regex(/^([0-9a-f]{40}|[0-9a-f]{64})$/i)
+  .toLowerCase()
 export const versionManifest = z
   .object({
     version: z
@@ -34,8 +39,10 @@ export const versionManifest = z
       .regex(/^[^\p{C}]+$/u)
       .optional(),
     release: z.number().int().positive().safe().optional(),
+    // A short or another value says too little. The rest of the answer still counts.
+    commit: fullCommit.optional().catch(undefined),
   })
-  .refine((v) => v.version !== undefined || v.release !== undefined)
+  .refine((v) => v.version !== undefined || v.release !== undefined || v.commit !== undefined)
 export type VersionManifest = z.infer<typeof versionManifest>
 type Source = {
   revision: number

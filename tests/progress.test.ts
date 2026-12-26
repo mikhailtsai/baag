@@ -887,6 +887,25 @@ test('a key for work reads releases, reports and cannot touch a draft', async (t
   const ask = { op: 'ask', release: 1, item: 'refund', question: 'Is marker-of-a-secret right?' }
   assert.match((await work.raw('report', { intent: 'six', report: ask })).text, /not stored/)
   assert.ok(!JSON.stringify(f.store.db.prepare('SELECT * FROM receipts').all()).includes('marker-of-a'))
+  // The log says that it was refused and why, once, and never shows the marker.
+  await work.raw('report', { intent: 'six', report: ask })
+  await author.raw('prepare', {
+    intent: 'secret',
+    change: { op: 'branch', name: 'marker-of-a-secret', base: 1 },
+  })
+  const log = () =>
+    f.store
+      .refusals(id)
+      .filter((r) => r.subject === secret)
+      .map((r) => [r.actor, r.action, r.subject])
+  const secret = 'The report contains a secret and was not stored'
+  assert.deepEqual(log().sort(), [
+    ['user · Author', 'refused', secret],
+    ['user · Roam', 'refused', secret],
+  ])
+  assert.ok(!JSON.stringify(f.store.all('SELECT * FROM delivery_log')).includes('marker-of-a'))
+  for (let i = 0; i < 200; i++) f.store.refused(id, 'user · Roam', 'refused', 'reason ' + i)
+  assert.equal(f.store.all('SELECT * FROM delivery_log').length, 101)
 
   // One call at a time, and only so many.
   const post = (body: unknown) =>
@@ -1030,7 +1049,9 @@ test('who only reads gets the project as it is now', (t) => {
 test('answers stay small, whatever was reported', async (t) => {
   const f = await fixture(false)
   t.after(f.close)
-  const { p, task } = start()
+  const { p, task, observe } = start()
+  observe(worker('Other'), 'differs', 'refund', 'v0')
+  for (let i = 0; i < 40; i++) observe(tester, 'matches', 'refund', 'v' + i)
   for (let i = 0; i < 300; i++) task('waiting', { number: 'n' + i, reason: 'r' })
   const { releases } = p
   p.news = []
@@ -1079,6 +1100,12 @@ test('answers stay small, whatever was reported', async (t) => {
     const { text } = (content as { text: string }[])[0]
     assert.ok(text.length < 30000, String(text.length))
     assert.ok(text.includes('"total":300'))
+    const { state, statements, difference } = JSON.parse(text)
+    if (!('item' in args)) continue
+    // The reason for the state is there, however much was said since.
+    assert.equal(state, 'differs')
+    assert.equal(statements.latest.length, 20)
+    assert.equal(difference.version, 'v0')
   }
   await client.close()
 })
