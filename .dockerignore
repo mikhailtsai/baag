@@ -20,3 +20,5 @@
 !spec/proposals/architecture.json
 !spec/proposals/r*.json
 !spec/baag-project.json
+!README.md
+!CHANGELOG.md
