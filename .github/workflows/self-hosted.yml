@@ -102,30 +102,46 @@ jobs:
           version=${version%.tar.gz}
           [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           tag=v$version
-          commit() {
-            gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" \
-              --jq ".[] | select(.ref == \"refs/tags/$tag\") | .object.sha"
+          tagged=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" \
+            --jq ".[] | select(.ref == \"refs/tags/$tag\") | .object.sha")
+          # One line for each release with this tag: its number, whether it is a draft, whose it is.
+          releases() {
+            gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+              --jq ".[] | select(.tag_name == \"$tag\") | \"\(.id) \(.draft) \(.author.login)\""
           }
-          found=$(commit)
-          if [ -z "$found" ]; then
-            # A draft that an interrupted run of this workflow has left.
-            for id in $(gh api --paginate "repos/$GH_REPO/releases" --jq ".[] | select(.draft and .tag_name == \"$tag\" and .author.login == \"github-actions[bot]\") | .id"); do
+          known=$(releases)
+          if grep -q '^[0-9]* false ' <<< "$known"; then
+            if [ "$tagged" != "$GITHUB_SHA" ]; then
+              echo "$tag is already published. Nothing to do." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          else
+            if [ -n "$tagged" ] && [ "$tagged" != "$GITHUB_SHA" ]; then
+              echo "::error::The tag $tag belongs to $tagged and has no release. Publish or remove it by hand, or use a new version."
+              exit 1
+            fi
+            if [ -n "$known" ] && grep -qv ' true github-actions\[bot\]$' <<< "$known"; then
+              echo "::error::Somebody has a draft of $tag. Publish or delete it by hand and run this job again."
+              exit 1
+            fi
+            # What is left are drafts of interrupted runs of this workflow.
+            for id in $(cut -d ' ' -f 1 <<< "$known"); do
               gh api -X DELETE "repos/$GH_REPO/releases/$id"
             done
-            # It stays a draft without a tag until all three files are there.
             gh release create "$tag" --draft --target "$GITHUB_SHA" --title "BAAG $tag" --notes-file notes.md \
               "$archive" "baag-$version.cdx.json" SHA256SUMS
-            gh release edit "$tag" --draft=false --latest
             for _ in 1 2 3 4 5; do
-              found=$(commit)
-              [ -z "$found" ] || break
+              known=$(releases)
+              [ -z "$known" ] || break
               sleep 3
             done
-            test "$found" = "$GITHUB_SHA"
+            # Exactly this draft, and only with all of its files.
+            [[ $known =~ ^([0-9]+)\ true\ github-actions\[bot\]$ ]]
+            id=${BASH_REMATCH[1]}
+            files=$(gh api "repos/$GH_REPO/releases/$id" --jq '[.assets[] | select(.state == "uploaded") | .name] | sort | join(" ")')
+            test "$files" = "SHA256SUMS baag-$version.cdx.json $archive"
+            gh api -X PATCH "repos/$GH_REPO/releases/$id" -F draft=false -f make_latest=true --silent
             echo "Published $tag" >> "$GITHUB_STEP_SUMMARY"
-          elif [ "$found" != "$GITHUB_SHA" ]; then
-            echo "$tag is already published. Nothing to do." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
           fi
           # A tag that a workflow has made starts no other workflow. Run again, this job goes on
           # from here.
