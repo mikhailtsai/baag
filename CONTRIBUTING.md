@@ -35,3 +35,11 @@ npm run test:distribution -- "$out/baag-$version"
 ```
 
 The test uses a unique disposable Compose project on loopback. The distribution contains source, prebuilt UI, runtime npm dependencies, a Docker build recipe and a CycloneDX inventory of the npm runtime packages. Docker base images, and optional models are outside the inventory. The packager writes the archive, inventory and checksums locally. It does not publish them.
+
+## Publish a version
+
+Every new version in `package.json` becomes a release. The same change names it in the [README](README.md#install), the [installation guide](docs/install.md) and the [change log](CHANGELOG.md). After it is merged and all checks on `main` are green:
+
+1. Package the merged commit as above.
+2. Create the release `v` + version for this commit with the archive, the inventory and `SHA256SUMS`. The tag also publishes the studio image.
+3. Install it once with the commands of the README. Their links work only from now on, so do this right after the merge.

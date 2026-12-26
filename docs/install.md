@@ -1,12 +1,12 @@
 # Install and maintain BAAG
 
-[Download and verify](../README.md#install-the-packaged-version-010) · [Private HTTPS](self-hosted.md) · [Operations](operations.md) · [Security](../SECURITY.md)
+[Download and verify](../README.md#install) · [Private HTTPS](self-hosted.md) · [Operations](operations.md) · [Security](../SECURITY.md)
 
 ## Choose an installation
 
 Use Linux with Docker, a current Compose plugin and a local volume that supports SQLite locking. The release has been exercised on Linux x86-64. Check `docker compose version` first. Use one running studio per data directory. The default installation, `baag-local`, binds to `http://localhost:7410`. Set `BAAG_PORT` before startup to use a different port. Set `COMPOSE_PROJECT_NAME` as well if you want **independent data**.
 
-- For a single computer use the [verified archive](../README.md#install-the-packaged-version-010). Choose `baag-0.1.0.tar.gz` in the release assets. The two automatic source downloads require a source build. The archive includes `REVISION`, the UI, runtime packages and an npm CycloneDX inventory. Docker fetches a pinned Node base image. The checksums detect damaged downloads. Get all three assets from the trusted release page.
+- For a single computer use the [verified archive](../README.md#install). Choose `baag-0.5.0.tar.gz` in the release assets. The two automatic source downloads require a source build. The archive includes `REVISION`, the UI, runtime packages and an npm CycloneDX inventory. Docker fetches a pinned Node base image. The checksums detect damaged downloads. Get all three assets from the trusted release page.
 - For other machines [provision an administrator offline and set up HTTPS](self-hosted.md) before exposing a port. Keep the studio on a trusted network. Choose the final origin before enrolling passkeys.
 - Keep the distribution intact. Compose automatically picks up `compose.override.yaml` for the packaged studio. With explicit `-f` arguments or `COMPOSE_FILE`, insert it immediately after `compose.yaml` to keep using the packaged build. Omit it in a source checkout. Optional model images have separate builds and require downloads.
 
