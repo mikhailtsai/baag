@@ -433,6 +433,70 @@ test('a person decides about risky work that all accounts have written', { skip 
   await assert.rejects(run('merge', '1'), /was not accepted/)
 })
 
+test('one tester does not confirm the work of its own account', { skip }, async (t) => {
+  const { answer, limit, link, news, order, set, work } = await accounts(t)
+  set({ developer: ['opus', 'astra'], tester: 'judge-astra' })
+  limit('anthropic', claude + '3pm')
+  await start('1')
+  assert.match(await news(), /astra goes on with it/)
+  answer({ risky: false })
+  assert.match(await news(), /it was accepted\. The account that wrote it has also checked it/)
+  await run('merge', '1')
+  answer({ risky: true })
+  work({ 'more.txt': '1' })
+  await start('2')
+  const told = await news()
+  assert.match(told, /So the person has to look at it and decide/)
+  assert.match(told, /merge the branch baag\/product\/task-2/)
+  assert.equal(order(), 'opus astra judge-astra astra judge-astra')
+  assert.ok(link().risky('3', ['refund']))
+})
+
+test('one tester is enough if an earlier version did not write down the authors', { skip }, async (t) => {
+  const { answer, executors, link, news, set, until, work } = await accounts(t)
+  const plain = { developer: 'opus', tester: 'judge-astra' }
+  set(plain)
+  work({ 'limit.txt': '90\n' })
+  await start('1')
+  assert.match(await news(), /it was not accepted/)
+  work({ 'limit.txt': '120\n' })
+  answer({ risky: true })
+  await run('start', '1')
+  await until(() => link().run('task-1').state === 'done')
+  const old = () => {
+    const file = link().path('task-1', 'run.json')
+    const { authors: _a, account: _b, ...rest } = JSON.parse(readFileSync(file, 'utf8'))
+    writeFileSync(file, JSON.stringify(rest))
+  }
+  old()
+  // The first attempt is in `past`, so both authors are known.
+  assert.match(await news(), /it was accepted\. The tests passed/)
+  // With other names in the settings nobody knows, and the only tester checks as before.
+  const { opus, ...others } = executors as Record<string, object>
+  set({ ...plain, executors: { ...others, new: { ...opus, account: 'new' } }, developer: 'new' })
+  await run('check', '1')
+  assert.match(
+    await news(),
+    /it was accepted\. Nobody knows which account wrote it, so .* the same\. The tests/,
+  )
+  await run('merge', '1')
+})
+
+test('a doubt counts too if the run of the tester fails afterwards', { skip }, async (t) => {
+  const { executors, limit, link, news, order, poll, program, set } = await accounts(t)
+  const text = `JSON.stringify({ check, items: [{ item: 'refund', result: 'matches' }], harm: [], risky: true })`
+  const failing = program('failing', `console.log(${text}); process.exitCode = 1`)
+  Object.assign(executors, { failing: { ...failing, account: 'anthropic' } })
+  set({ developer: 'opus', tester: ['judge-astra', 'failing'] })
+  limit('openai', codex)
+  await start('1')
+  assert.match(await news(), /it waits, because the accounts of the testers are used up/)
+  assert.ok(link().risky('1', []))
+  const looks = order()
+  for (let i = 0; i < 3; i++) await poll()
+  assert.equal(order(), looks)
+})
+
 test('the team lead hears why a task does not go on after a limit', { skip }, async (t) => {
   const { git, limit, link, news, order, poll, sent, set, until } = await accounts(t)
   set({ branch: 'main', developer: ['opus', 'astra'], tester: ['judge-astra', 'judge-opus'] })

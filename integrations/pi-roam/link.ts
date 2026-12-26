@@ -62,7 +62,7 @@ export type Settings = {
   wrong?: string
 }
 type Role = 'developer' | 'tester'
-type Same = 'all' | 'part' | 'unknown'
+type Same = 'all' | 'part' | 'unknown' | 'unsure'
 const list = (names?: string | string[]) => [names ?? []].flat()
 type Task = {
   title: string
@@ -140,7 +140,8 @@ export type Run = {
   authors?: Author[]
   account?: string
   // Its tester may have written it: `all` if its account wrote all of it or the last part,
-  // `part` if it wrote an earlier part, and `unknown` if nobody knows any more.
+  // `part` if it wrote an earlier part, and `unknown` if nobody knows any more. With `unsure`
+  // nobody knows either, but the settings have no other tester, so its yes is enough.
   same?: Same
   // What the check of the last result found, until there is a new result.
   found?: string
@@ -150,7 +151,10 @@ const checkedBy: Record<Same, string> = {
   all: 'The account that wrote it has also checked it in a new run, because no other one could',
   part: 'An account that has written a part of it has checked it in a new run, because no other one could',
   unknown: 'Nobody knows which account wrote it, so the one that checked it may be the same',
+  unsure: 'Nobody knows which account wrote it, so the one that checked it may be the same',
 }
+// Whether the tester has to say that nothing risky is in the work.
+const asked = (same?: Same) => !!same && same !== 'unsure'
 const byPerson =
   'it touches money, access or the deletion of data, or that is not sure, and no account is left that surely has written nothing of it. So the person has to look at it and decide.'
 type Saved = { commit: string; branch: string }
@@ -667,11 +671,20 @@ export class Link {
     // Nobody knows any more what a damaged file was about.
     return found || names.some((n) => n.endsWith(damaged)) || undefined
   }
+  private earlier({ id, attempt, started }: Run): Author[] {
+    if (attempt < 2) return []
+    const past = join(this.dir, 'past', id)
+    const runs = (existsSync(past) ? readdirSync(past) : [])
+      .flatMap((n) => record<Run>(join(past, n, 'run.json')) ?? [])
+      .filter((r) => r.started < started)
+    const all = runs.map(({ executor, account }) => ({ executor, account }))
+    return runs.length < attempt - 1 ? [{}, ...all] : all
+  }
   // Everybody who has written the work of a task up to now. Without a name nobody knows who.
   private writers(task: string, run = this.find(runId('developer', task))): Author[] {
     if (!run) return this.lost(runId('developer', task)) ? [{}] : []
     // An earlier version of the link did not write down who worked on it before.
-    const before = run.authors ?? (run.attempt > 1 ? [{}] : [])
+    const before = run.authors ?? this.earlier(run)
     const { commit } = run.result ?? {}
     // Who has only looked at it is no author.
     if (commit && commit === (run.kept ?? run.copy.commit)) return before
@@ -690,6 +703,7 @@ export class Link {
   ): { executor: string; same?: Same } | 'person' | undefined {
     const testers = list(this.s.tester)
     const accounts = new Set(testers.map((n) => this.account(n)))
+    const all = new Set([...testers, ...list(this.s.developer)].map((n) => this.account(n)))
     const known = Object.keys(this.s.executors)
     // The settings can have other names now, so the account of that time counts too.
     const authors = this.writers(task).map(({ executor, account }) => [
@@ -702,9 +716,10 @@ export class Link {
     const free = (names: string[]) => names.find((n) => !this.rests(this.account(n)))
     const foreign = unknown ? [] : testers.filter((n) => !wrote.has(this.account(n)))
     // Without another account in the settings the person wants it that way.
-    if (!foreign.length && !unknown && accounts.size === 1) {
+    const stranger = unknown && accounts.size === 1 && !testers.some((n) => wrote.has(this.account(n)))
+    if (all.size === 1 || stranger) {
       const executor = free(testers)
-      return executor ? { executor } : undefined
+      return executor ? { executor, ...(all.size > 1 ? { same: 'unsure' as const } : {}) } : undefined
     }
     const risky = this.risky(task, items)
     if (risky && !foreign.length) return 'person'
@@ -924,7 +939,7 @@ export class Link {
         (modules
           ? `\n\nThe repository has ${modules}. They are empty here, and a change inside of them is not kept. If the task needs one, stop and say so.`
           : '') +
-        (given.same
+        (asked(given.same)
           ? '\n\nThis check may be made with the same model account that wrote the work, because no other one is left. So also say in the block whether that is enough: `"risky": true` if the work touches money, who may see or do what, or the deletion of data, or if you cannot tell. Otherwise `"risky": false`.'
           : '') +
         (halves
@@ -2139,7 +2154,11 @@ export class Link {
     }
     if (this.busy() || this.merging(now)) return false
     const tester = this.examiner(task, items)
-    if (tester === 'person') return end('open', `${byPerson} Do not merge it before that.`)
+    if (tester === 'person')
+      return end(
+        'open',
+        `${byPerson} If they agree, merge the branch ${author?.result?.branch ?? 'of the task'} as the rules of the repository say and report ${task} done with the commit in \`version\`. The person then says in Baag that its items are met. If not, run start ${task} with what they want as notes. Another check says the same until a tester with another account is in the settings.`,
+      )
     if (!tester) {
       this.idle.push(task)
       return false
@@ -2186,9 +2205,10 @@ export class Link {
   // Keeps that work is risky as soon as an answer leaves that open, whatever else it says.
   // Later the same tester could say something else.
   private doubt(run: Run & { result?: Result; state: string }, task: string, items: string[]) {
-    const answer = run.state === 'done' ? answered(run.result!.text, run.halves!.join('')) : undefined
+    // Also an answer of a run that failed afterwards.
+    const answer = run.result && answered(run.result.text, run.halves!.join(''))
     // Only a clear word says that nothing risky is in it, and only these runs are asked.
-    const doubt = !!answer && (answer.risky === true || (!!run.same && answer.risky !== false))
+    const doubt = !!answer && (answer.risky === true || (asked(run.same) && answer.risky !== false))
     if (doubt) this.mark(task, items)
     return doubt
   }
@@ -2225,13 +2245,15 @@ export class Link {
         'open',
         `it could not be decided for ${open.map((f) => `${f.item} (${f.note ?? ''})`).join(', ')}, so do not merge it. Remove the reason and run check ${number}. With check ${number} '{"notes":"…"}' you can tell the tester how to find out. If that does not help, ask the person.${small}`,
       )
-    if (same && !safe) return another()
+    if (asked(same) && !safe) return another()
     return end(
       'accepted',
       `it was accepted. ` +
         (same
           ? checkedBy[same] +
-            ', and says that it touches neither money nor access nor the deletion of data. '
+            (asked(same)
+              ? ', and says that it touches neither money nor access nor the deletion of data. '
+              : '. ')
           : '') +
         (run.test
           ? 'The tests passed, '
@@ -2501,7 +2523,7 @@ export class Link {
       run?.state === 'done' ? statements(run.result!.text, items, run.halves!.join('')) : undefined
     // Its yes does not count then for any item, but what it finds wrong does at once.
     const fine = (f: Statement) => f.result === 'matches' || f.result === 'gone'
-    if (doubt && run.same && !run.result!.changed && found?.some(fine)) {
+    if (doubt && asked(run.same) && !run.result!.changed && found?.some(fine)) {
       const wrong = found!.filter((f) => f.result === 'differs')
       if (wrong.length) {
         const text = await this.observe(state, check.event, { ...run!, found: wrong })
@@ -2526,7 +2548,10 @@ export class Link {
       )
     if (this.busy()) return false
     const tester = this.examiner(task, items)
-    if (tester === 'person') return over(byPerson)
+    if (tester === 'person')
+      return over(
+        `${byPerson} Then they say in Baag themselves whether its items are met. Another check says the same until a tester with another account is in the settings.`,
+      )
     if (!tester) {
       this.idle.push(task)
       return false
