@@ -881,7 +881,10 @@ export function apply(p: Project, x: Action, a: Agent): string {
         )
       else
         ensure(
-          wanted || (result === 'unknown' && p.observations?.some((o) => o.item === item)),
+          wanted ||
+            (result === 'unknown' &&
+              // The answer must not tell a connection for work what is in a draft.
+              p.observations?.some((o) => o.item === item && (!a.works || o.by === a.connection))),
           'Item not found in this version: ' + item,
           404,
         )

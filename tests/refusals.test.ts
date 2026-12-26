@@ -32,14 +32,17 @@ test('a log that cannot be written changes no answer and holds nobody up', (t) =
       message: 'Read only',
       status: 403,
     })
+  const gone = initialize('Gone', studio(), owner)
+  store.save(gone)
+  store.run("INSERT INTO lifecycle VALUES(?,'closing',1,1)", gone.id)
   other.exec('BEGIN IMMEDIATE')
   const began = performance.now()
   refused()
   assert.ok(performance.now() - began < 1000)
   assert.equal(errors.mock.callCount(), 1)
-  // The hourly tidying up waits for the next hour.
+  // The hourly tidying up waits for the next hour, with a deleted project too.
   purge(store, Date.now())
-  assert.equal(errors.mock.callCount(), 2)
+  assert.equal(errors.mock.callCount(), 3)
   assert.ok(performance.now() - began < 2000)
   other.exec('ROLLBACK')
   assert.equal(store.get<{ timeout: number }>('PRAGMA busy_timeout')!.timeout, 5000)
@@ -47,10 +50,12 @@ test('a log that cannot be written changes no answer and holds nobody up', (t) =
   refused()
   const [{ time, subject }] = store.refusals(id)
   assert.equal(subject, 'Read only')
+  assert.ok(store.read(gone.id))
   // Other entries stay for the whole life of the project.
   store.run('INSERT INTO delivery_log VALUES(?,?,?,?,?)', id, time, 'U', 'archive', id)
   purge(store, time + refusalsKept - 1)
   assert.equal(store.refusals(id).length, 1)
+  assert.throws(() => store.read(gone.id), /not found/)
   purge(store, time + refusalsKept)
   assert.deepEqual(store.refusals(id), [])
   assert.equal(store.all('SELECT * FROM delivery_log').length, 1)

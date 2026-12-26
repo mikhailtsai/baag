@@ -1417,6 +1417,8 @@ export default {
   'Your project publishes its releases in its own way and can report here which version runs. The answer is a small JSON object with a version, a release number, the full commit or several of them.':
     'Проект публикует релизы по-своему и может сообщать здесь, какая версия работает. Ответ — небольшой объект JSON с версией, номером релиза, полным хешем коммита или несколькими из них.',
   'Works differently': 'Работает иначе',
+  'This was found in a draft. The executor does not see it and does not know about it until you pass it on.':
+    'Это нашли в черновике. Исполнитель этого не видит и не узнает, пока вы не передадите.',
   'Not planned by anyone': 'Никем не запланировано',
   'To be removed from the product': 'Нужно убрать из продукта',
   'In work': 'В работе',

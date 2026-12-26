@@ -75,37 +75,40 @@ export function purge(store: Store, now: number) {
     "SELECT project FROM lifecycle WHERE state='closing' AND deadline>0 AND deadline<=?",
     now,
   )
+  // What fails now is tried again in an hour. The project stays closed until then.
   for (const { project: id } of expired)
-    store.tx(() => {
-      const life = store.lifecycle(id)
-      if (life.state !== 'closing' || now < life.deadline) return
-      store.run('INSERT OR IGNORE INTO tombstones VALUES(?,?)', id, now)
-      store.run(
-        'DELETE FROM delivery_results WHERE run IN (SELECT id FROM delivery_runs WHERE project=?)',
-        id,
-      )
-      // An installation that once executed work still has the tables of that time.
-      const present = new Set(
-        store
-          .all<{ name: string }>("SELECT name FROM sqlite_schema WHERE type='table'")
-          .map((t) => t.name),
-      )
-      for (const table of [
-        ...executionTables,
-        'version_sources',
-        'imports',
-        'runner_keys',
-        'delivery_runs',
-        'delivery_log',
-        'evaluations',
-        'receipts',
-        'invites',
-        'keys',
-        'members',
-        'lifecycle',
-      ])
-        if (present.has(table)) store.run('DELETE FROM ' + table + ' WHERE project=?', id)
-      store.run('DELETE FROM projects WHERE id=?', id)
-    })
+    store.aside('Removing a deleted project', () =>
+      store.tx(() => {
+        const life = store.lifecycle(id)
+        if (life.state !== 'closing' || now < life.deadline) return
+        store.run('INSERT OR IGNORE INTO tombstones VALUES(?,?)', id, now)
+        store.run(
+          'DELETE FROM delivery_results WHERE run IN (SELECT id FROM delivery_runs WHERE project=?)',
+          id,
+        )
+        // An installation that once executed work still has the tables of that time.
+        const present = new Set(
+          store
+            .all<{ name: string }>("SELECT name FROM sqlite_schema WHERE type='table'")
+            .map((t) => t.name),
+        )
+        for (const table of [
+          ...executionTables,
+          'version_sources',
+          'imports',
+          'runner_keys',
+          'delivery_runs',
+          'delivery_log',
+          'evaluations',
+          'receipts',
+          'invites',
+          'keys',
+          'members',
+          'lifecycle',
+        ])
+          if (present.has(table)) store.run('DELETE FROM ' + table + ' WHERE project=?', id)
+        store.run('DELETE FROM projects WHERE id=?', id)
+      }),
+    )
   store.forgetRefusals(now)
 }
