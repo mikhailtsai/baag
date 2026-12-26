@@ -4,7 +4,7 @@ BAAG describes itself in its own format. The owner approved R1 to R8. Claude app
 
 | Release | Graph | Review copy | Scope |
 | --- | --- | --- | --- |
-| R11 | [JSON](R11.json) | [Markdown](R11.md) | 423 items, 2,205 links, 8 domains, 5 modules |
+| R11 | [JSON](R11.json) | [Markdown](R11.md) | 423 items, 2,206 links, 8 domains, 5 modules |
 | R10 | [JSON](R10.json) | [Markdown](R10.md) | 422 items, 2,201 links, 8 domains, 5 modules |
 | R9 | [JSON](R9.json) | [Markdown](R9.md) | 436 items, 2,181 links, 8 domains, 5 modules |
 | R8 | [JSON](R8.json) | [Markdown](R8.md) | 435 items, 2,178 links, 8 domains, 5 modules |
@@ -32,7 +32,7 @@ The snapshot contains the name, source number, language and authored graph. Acco
 
 ## Changes in R11
 
-R11 keeps readable in BAAG what the checks of a release have found. It adds WK1-4, updates 13 items and removes none. [What it changes and why](../proposals/README.md).
+R11 keeps readable in BAAG what the checks of a release have found. It adds WK1-4, updates 18 items and removes none. [What it changes and why](../proposals/README.md).
 
 **Who approved it.** Claude, on 26 December 2026 (UTC), with [the permission of the owner that R9 records](#changes-in-r9). The owner had asked early to see the tasks and who works how, and did not read the text of R11.
 
@@ -42,7 +42,7 @@ R11 keeps readable in BAAG what the checks of a release have found. It adds WK1-
 - The output of programs never goes to BAAG, so a finding can say less than the tester has seen (WK1).
 
 - **Record.** Claude wrote the specification, approved it and prepared this record. A separate run of Claude without the context of the author reviews the text and the code before they are merged. No person did.
-- **Subject.** The graph equals [`r11.json`](../proposals/r11.json) item for item. SHA-256 of `R11.json`: `7c86e09b68ac13e1dc102db47b47219a97febe283325ab69b613e17e7e29703d`.
+- **Subject.** The graph equals [`r11.json`](../proposals/r11.json) item for item. SHA-256 of `R11.json`: `1263af5b33c1c0c2229fc6909363c0a266ffbcba72a75a6954d15798f2ce076c`.
 
 ## Changes in R10
 

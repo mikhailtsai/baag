@@ -341,6 +341,7 @@ test(
     // It turns out while a developer is at work.
     const stuck = { role: 'developer', answer: { done: false, answer: 'There is no such call.' } }
     await c.runs(['do'], [stuck], /There is no such call[^]*Run: baag plan/)
+    assert.equal(c.state().tasks[1].note, 'There is no such call.')
     assert.match(c.state().findings[0].text, /could not finish it: There is no such call\./)
     await c.runs(['plan', 'Look', 'again'], [impossible], /The bank has no refunds[^]*baag block/)
     assert.match(c.asked().at(-1)!.prompt, /There is no such call[^]*Look again/)
@@ -841,16 +842,6 @@ test('a submodule that moves during a release stays at its commit', { skip }, as
   await c.runs(['do'], [uses, accepts()], /Next: baag finish/)
   await c.runs(['finish'], [accepts()], /R1 is published/)
   assert.equal(pointer(), inner)
-  assert.ok(c.reads({ release: 1 }))
-
-  // Before a release begins, the person hears it before anything is paid for.
-  c.approve('Cancel at once')
-  const last = join(c.home, 'last.git')
-  renameSync(moved, last)
-  await c.runs(['plan'], [], /submodules of the product cannot be fetched[^]*'submodule\.NAME\.url'/)
-  await c.runs(['plan'], [], /submodules of the product cannot be fetched/)
-  git(c.folder, 'config', address, last)
-  await c.runs(['plan'], [plan({ number: 1, title: 'Name', items: ['step'] })], /Next: baag do 1/)
 })
 
 test('a finding reaches Baag once, also after an interruption', { skip }, async (t) => {

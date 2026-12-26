@@ -134,9 +134,6 @@ async function inner(at: string) {
     .map((l) => l.slice(l.indexOf('\t') + 1))
     .map((path) => ({ path, name: names.get(path) }))
 }
-const advice =
-  "A commit in a submodule has to be published there first. If the address of a submodule has changed, only the person can set it in the clone of the product, with `git config 'submodule.NAME.url' ADDRESS`."
-// Answers whether all submodules are there.
 async function back(commit: string) {
   const reset = async () => {
     await git('reset', '--hard', '--quiet', commit)
@@ -146,28 +143,24 @@ async function back(commit: string) {
     await writable(tree)
     await reset()
   })
-  if (!submodules(tree)) return true
-  let complete = true
-  for (const { path, name } of await inner(tree)) {
-    if (!name || (await succeeds(...update, '--', path))) continue
-    // It was fetched from an address that the person has changed since. It is fetched again.
-    const modules = resolve(tree, await git('rev-parse', '--git-path', 'modules'))
-    const own = resolve(modules, name)
-    const empty = async () => {
-      for (const old of [join(tree, path), ...(own.startsWith(modules + sep) ? [own] : [])]) {
-        await writable(old)
-        rmSync(old, { recursive: true, force: true })
-      }
-      mkdirSync(join(tree, path), { recursive: true })
-    }
-    await empty()
-    if (await succeeds(...update, '--', path)) continue
-    // Git keeps the commit of an empty folder. Any other content would become a new one.
-    await empty()
-    complete = false
-  }
+  if (!submodules(tree)) return
+  // One that cannot be fetched is found by the next check.
+  if (!(await succeeds(...update)) && (await moved())) await succeeds(...update)
   await succeeds('submodule', '--quiet', 'foreach', '--recursive', 'git clean -ffdxq')
-  return complete
+}
+// This copy keeps the address from which it took a submodule. The person can have set another
+// one in the clone since. Answers whether there was one.
+async function moved() {
+  let found = false
+  for (const { path, name } of await inner(tree)) {
+    const at = join(tree, path)
+    if (!name || !existsSync(join(at, '.git'))) continue
+    const now = await git('config', `submodule.${name}.url`).catch(() => '')
+    const was = await git('-C', at, 'config', 'remote.origin.url').catch(() => '')
+    if (now && was && now !== was)
+      found = (await succeeds('-C', at, 'remote', 'set-url', 'origin', now)) || found
+  }
+  return found
 }
 // The hooks of the product are for people. The tests run in any case.
 const unhooked = ['-c', 'core.hooksPath=/dev/null']
@@ -196,7 +189,7 @@ async function checkout(commit: string): Promise<Finding | undefined> {
   return execute('git', update, { cwd: fresh, maxBuffer: 64 * 2 ** 20 }).then(
     () => undefined,
     (e: Error) => ({
-      text: 'The submodules of the commit cannot be fetched, so nobody else gets this product. ' + advice,
+      text: "The submodules of the commit cannot be fetched, so nobody else gets this product. A commit in a submodule has to be published there first. If the address of a submodule has changed, only the person can set it in the clone of the product, with `git config 'submodule.NAME.url' ADDRESS`.",
       log: tail(e.message, 2000),
     }),
   )
@@ -254,11 +247,20 @@ async function open(works: boolean) {
     save()
   }
   if (state.key !== key) {
-    const { release, accepted, authors, open } = state
+    const { release, accepted, authors, open, untold } = state
+    const same = state.key.startsWith(d.edition + '.')
     // The same edition without a word of the owner: a task that is built and waits for its
     // check goes on there. Anything else is a matter for the tech lead.
-    const goesOn = state.key.startsWith(d.edition + '.') && !d.sent?.note && !state.replan && open?.built
-    state = { release, key, accepted, plans: 0, authors, ...(goesOn ? { open } : { replan: true }) }
+    const goesOn = same && !d.sent?.note && !state.replan && open?.built
+    state = {
+      release,
+      key,
+      accepted,
+      plans: 0,
+      authors,
+      ...(same && { untold }),
+      ...(goesOn ? { open } : { replan: true }),
+    }
     save()
   }
   if (!works) return
@@ -701,7 +703,7 @@ async function build(number?: number) {
         now.findings = [{ text: 'The developer could not finish it: ' + answer.answer }]
         now.stuck = true
         await found(now.findings, task.number)
-        await tell([{ number: task.number, state: 'planned' }])
+        await tell([{ number: task.number, state: 'planned', note: answer.answer.slice(0, 4000) }])
         return `Task ${task.number} is not done. The developer says:\n\n${answer.answer}\n\nThe tech lead has to change the tasks. Run: baag plan`
       }
       try {
@@ -744,7 +746,7 @@ async function build(number?: number) {
     await rejected(result.findings)
   }
   const note = full(now.findings)
-  await tell([{ number: task.number, state: 'planned' }])
+  await tell([{ number: task.number, state: 'planned', note: tail(told(now.findings), 4000) }])
   return `Task ${task.number} was not accepted ${attempts} times. The last findings:\n\n${note}\n\nThe tech lead has to change the tasks. Run: baag plan`
 }
 
@@ -874,17 +876,10 @@ async function manifestFits() {
 // found out before a program is paid for it.
 async function commitWorks() {
   const start = await head()
+  await back(start)
   try {
-    if (!(await back(state.accepted))) {
-      // Nothing is built yet, so the next command begins with the branch as it is then.
-      if (!state.open && !state.authors.length) rmSync(file, { force: true })
-      throw new Stop(
-        `The submodules of the product cannot be fetched. Tell the person and end your turn. ${advice}`,
-      )
-    }
     await keep('--allow-empty', '-m', 'Trial')
   } catch (e) {
-    if (e instanceof Stop) throw e
     throw new Stop(
       `Git refuses to commit in the container. Tell the person and end your turn.\n${tail((e as Error).message, 2000)}`,
     )
