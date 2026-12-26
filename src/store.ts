@@ -254,14 +254,23 @@ export class Store {
   used(token: string) {
     this.run('UPDATE keys SET lastUsed=? WHERE token=?', Date.now(), hash(token.slice(7)))
   }
+  // For notes that nobody waits for. A full disk or another process that writes must
+  // neither change an answer, nor hold the studio up, nor end it.
+  private aside(what: string, act: () => void) {
+    try {
+      this.db.exec('PRAGMA busy_timeout=0')
+      act()
+    } catch {
+      console.error(what + ' failed')
+    } finally {
+      this.db.exec('PRAGMA busy_timeout=' + busyTimeout)
+    }
+  }
   // What was refused is kept outside of the project, so that a full one can say it too,
   // and without what was sent. The same refusal is written once an hour, and a hundred
   // of one kind and actor a day, so nobody can fill the log.
   refused(pid: string, actor: string, action: Refusal['action'], reason: string) {
-    // The answer stays the refusal, at once, also if the disk is full or another process
-    // writes: the whole studio would wait with it.
-    try {
-      this.db.exec('PRAGMA busy_timeout=0')
+    this.aside('Writing a refusal to the log', () => {
       const now = Date.now()
       const recent = this.all<Refusal>(
         'SELECT time,subject FROM delivery_log WHERE project=? AND actor=? AND action=? AND time>? AND time<=?',
@@ -273,11 +282,15 @@ export class Store {
       )
       if (recent.length < 100 && !recent.some((r) => r.subject === reason && r.time > now - 3600000))
         this.run('INSERT INTO delivery_log VALUES(?,?,?,?,?)', pid, now, actor, action, reason)
-    } catch {
-      console.error('Writing a refusal to the log failed')
-    } finally {
-      this.db.exec('PRAGMA busy_timeout=' + busyTimeout)
-    }
+    })
+  }
+  forgetRefusals(now: number) {
+    this.aside('Removing old refusals from the log', () =>
+      this.run(
+        "DELETE FROM delivery_log WHERE action IN ('refused','confirmationFailed') AND time<=?",
+        now - refusalsKept,
+      ),
+    )
   }
   // The latest of each kind, so that one does not push the other out.
   refusals(pid: string) {

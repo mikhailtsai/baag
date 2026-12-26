@@ -37,6 +37,10 @@ test('a log that cannot be written changes no answer and holds nobody up', (t) =
   refused()
   assert.ok(performance.now() - began < 1000)
   assert.equal(errors.mock.callCount(), 1)
+  // The hourly tidying up waits for the next hour.
+  purge(store, Date.now())
+  assert.equal(errors.mock.callCount(), 2)
+  assert.ok(performance.now() - began < 2000)
   other.exec('ROLLBACK')
   assert.equal(store.get<{ timeout: number }>('PRAGMA busy_timeout')!.timeout, 5000)
   assert.deepEqual(store.refusals(id), [])

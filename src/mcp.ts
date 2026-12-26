@@ -38,7 +38,7 @@ import { todos } from './fixes.ts'
 import { acceptance } from './acceptance.ts'
 import { feedback } from './feedback.ts'
 import { productState, productStates, productTotals, touching } from './product.ts'
-import { approvedStatements, newsAfter, preparedBacklog, report, type Progress } from './progress.ts'
+import { newsAfter, preparedBacklog, preparedView, report, type Progress } from './progress.ts'
 import { runningVersion } from './version.ts'
 import { readingPlan } from './reading.ts'
 import { requirements } from './requirements.ts'
@@ -167,7 +167,7 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
   // Nor does it see what was compared with one.
   const project = () => {
     const p = store.view(access().project)
-    return works ? { ...p, observations: approvedStatements(p) } : p
+    return works ? preparedView(p) : p
   }
   // Tools that show drafts are not offered to a connection for work.
   const authoring: typeof srv.registerTool = (...tool) =>
@@ -186,7 +186,7 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
       }),
     },
     ({ state, item, after, limit }) => {
-      const p = store.view(access().project)
+      const p = project()
       const { obligations, tasks, questions, ...about } = preparedBacklog(p, Date.now())
       // Thousands of tasks can name the same item. The latest say enough.
       const recent = <T>(all: T[], of = 20) =>
