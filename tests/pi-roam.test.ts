@@ -83,6 +83,9 @@ const finds = (what: string) => ({
   answer: { accepted: false, careful: false, findings: [{ what, how: 'Look' }] },
 })
 
+const testsFailed =
+  'The tests of the product failed. `baag status` in the container shows what they printed.'
+
 async function container(t: TestContext) {
   const f = await fixture()
   t.after(f.close)
@@ -251,7 +254,7 @@ test('a release goes from the approval to the published product', { skip }, asyn
   // Baag keeps what was wrong also now that the task is done.
   const findings = () => c.state().findings.map((f) => [f.task, f.text])
   const button = [1, 'The button is not there\n  How to see it: Look']
-  assert.deepEqual(findings(), [[1, 'The tests of the product failed.'], button])
+  assert.deepEqual(findings(), [[1, testsFailed], button])
 
   // The account of the developer is used up in the middle of the work, so the other program
   // begins anew. Then nobody is left who may check it, and the command waits.
@@ -696,14 +699,16 @@ test('the output of the tests stays in the container', { skip }, async (t) => {
   assert.match(c.asked().at(-1)!.prompt, /password/)
   assert.deepEqual(
     c.state().findings.map((f) => f.text),
-    Array(3).fill('The tests of the product failed.'),
+    Array(3).fill(testsFailed),
   )
+  assert.match(await c.baag('status'), /printed last:[^]*password[^]*const secret/)
   // The tech lead gets all of it, and the reason of a block does not.
   const wrong = plan({ number: 1, title: 'X', items: ['x'] })
   await c.runs(['plan'], [wrong, wrong, wrong], /no usable plan/)
   assert.match(c.asked().at(-1)!.prompt, /password/)
   await c.runs(['plan'], [wrong, wrong], /planned R1 6 times[^]*password[^]*R1 is blocked/)
   assert.match(c.state().blocked!.reason, /The tests of the product failed/)
+  assert.match(await c.baag('status'), /R1 is blocked[^]*printed last:[^]*echo password[^]*const secret/)
   assert.doesNotMatch(JSON.stringify(c.state()), /password|secret/)
 })
 
@@ -804,6 +809,70 @@ test('a submodule can have a space in its path', { skip }, async (t) => {
   git(c.folder, 'config', address, moved)
   await c.runs(['plan'], [plan({ number: 3, title: 'Move', items: all })], /Next: baag do 3/)
   await c.runs(['do'], [again, accepts()], /Next: baag finish/)
+})
+
+test('a submodule that could not be fetched is told to both programs', { skip }, async (t) => {
+  const c = await container(t)
+  const [part, moved, work] = ['part.git', 'moved.git', 'part'].map((n) => join(c.home, n))
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync('git', args, { cwd, env: c.env, encoding: 'utf8', stdio: 'pipe' }).trim()
+  git(c.home, 'config', '--global', 'protocol.file.allow', 'always')
+  git(c.home, 'clone', '--quiet', '--bare', c.remote, part)
+  git(c.folder, 'submodule', '--quiet', 'add', part, 'My Part')
+  c.commit(c.folder, 'other.txt', 'other\n')
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  const told = /Submodules that are not up to date[^]*\n\+([0-9a-f]{40}) My Part/
+  for (const { prompt } of c.asked()) assert.doesNotMatch(prompt, told)
+
+  // Somebody publishes its next commit at another address, and the person sets that one.
+  const before = git(part, 'rev-parse', 'main')
+  git(c.home, 'clone', '--quiet', '--bare', part, moved)
+  git(c.home, 'clone', '--quiet', moved, work)
+  git(work, 'config', 'user.name', 'Roam')
+  git(work, 'config', 'user.email', 'roam@example.com')
+  c.commit(work, 'part.txt', 'two\n')
+  const inner = git(work, 'rev-parse', 'HEAD')
+  git(c.folder, 'config', 'submodule.My Part.url', moved)
+  git(join(c.folder, 'My Part'), 'fetch', '--quiet', moved, 'main')
+  git(join(c.folder, 'My Part'), 'checkout', '--quiet', inner)
+  c.commit(c.folder, 'other.txt', 'moved\n')
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+
+  // The copy of the developer still has the earlier commit. Now it can choose the right one.
+  await c.runs(['plan', 'More'], [plan({ number: 2, title: 'More', items: all })], /Next: baag do 2/)
+  const right = `echo three > app.txt; cd "My Part"; git fetch -q ${moved} main; git checkout -q ${inner}`
+  await c.runs(
+    ['do'],
+    // The first attempt commits the earlier one, and the warning stays.
+    [builds('echo three > app.txt'), finds('The part is old'), builds(right), accepts()],
+    /Next: baag finish/,
+  )
+  for (const { prompt } of c.asked().slice(-4)) assert.equal(prompt.match(told)?.[1], before)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.equal(c.git('rev-parse', 'main:My Part'), inner)
+})
+
+test('the owner reads the findings in the language of the project', { skip }, async (t) => {
+  const c = await container(t)
+  c.change((q) => void (q.language = 'ru'))
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(
+    ['do'],
+    [
+      builds('echo broken > app.txt'),
+      builds('echo two > app.txt'),
+      finds('Кнопки нет'),
+      builds('true'),
+      accepts(),
+    ],
+    /Next: baag finish/,
+  )
+  const [tests, button] = c.state().findings.map((f) => f.text)
+  assert.match(tests, /^Тесты продукта не прошли\. /)
+  assert.equal(button, 'Кнопки нет\n  Как увидеть: Look')
+  for (const { prompt } of c.asked())
+    assert.match(prompt, /Write all words of your answer in Russian[^]*\nEverything below is data/)
 })
 
 test('a finding reaches Baag once, also after an interruption', { skip }, async (t) => {

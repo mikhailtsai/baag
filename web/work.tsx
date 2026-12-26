@@ -123,18 +123,21 @@ export function ProgressLine({ project, open }: { project: string; open: () => v
   )
 }
 
+const far = ({ name, state }: DevelopmentView) => name + ' · ' + msg(states[state])
 // The address where the product names its release, with the personal confirmation.
 function Version({
   project,
   me,
   owner,
   running,
+  latest,
   settings,
   done,
 }: {
   project: string
   me: Me
   owner: boolean
+  latest: string | null
   running: Status['running']
   settings: () => void
   done: () => void
@@ -142,7 +145,7 @@ function Version({
   const [pending, ask] = useState<OwnerRequest>()
   return (
     <>
-      <Running running={running} owner={owner} ask={ask} />
+      <Running running={running} latest={latest} owner={owner} ask={ask} />
       {pending && (
         <Confirmation
           project={project}
@@ -220,6 +223,7 @@ export function ReleaseGate({
       </div>
       <Version
         project={work.p.id}
+        latest={state.latest && far(state.latest)}
         owner={work.role === 'owner'}
         done={() => void refresh()}
         {...{ me, running, settings }}
@@ -516,7 +520,12 @@ export default function Work({
               </div>
             )}
           </section>
-          <Version project={pid} done={() => void refresh()} {...{ me, owner, running, settings }} />
+          <Version
+            project={pid}
+            latest={far(latest)}
+            done={() => void refresh()}
+            {...{ me, owner, running, settings }}
+          />
           <ToBuild p={work.p} latest={latest} />
           {!!latest.tasks.length && (
             <section className="panel stack">

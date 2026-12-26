@@ -235,7 +235,7 @@ export async function development(browser: Browser) {
       readVersions(
         f.store,
         () => clock,
-        async () => ({ release, edition }),
+        async () => ({ release, edition, version: '0.0.0' }),
       )
     await answers(1, 2)
     await page.waitForFunction(
@@ -255,6 +255,12 @@ export async function development(browser: Browser) {
     edit('Cancel at any time')
     const fourth = build().id
     f.store.save(p)
+    // The product runs the release before, as it should while the next one is built.
+    await show('ru')
+    await page.getByText('R1.2 · версия продукта 0.0.0').waitFor()
+    await page.getByText('Последний релиз: R2 · В разработке').waitFor()
+    await fits()
+    await shot('running')
     // An open page has the new name of the release as soon as the button works again.
     await page.goto('/?project=' + id + '&candidate=' + fourth + '&lang=en')
     const decision = page.locator('#owner-decision')
