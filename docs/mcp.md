@@ -42,7 +42,7 @@ bearer_token_env_var = "BAAG_MCP_TOKEN"
 | `prepare` | Changes a branch, asks a question, builds or rechecks a candidate. Needs the right to prepare |
 | `development` | How far a release is: its state, who works at which step, all tasks, why it is blocked, what the product names. Without `release` the latest one |
 | `changes` | What a release adds, changes and removes since the last implemented one, with the full items |
-| `report` | Reports tasks, the current step or a block. Only with a [connection for work](work.md#report) |
+| `report` | Reports tasks, the current step, a finding or a block. Only with a [connection for work](work.md#report) |
 | `requirements` | What blocks a release and what is advised for each kind of item, and which links it can have. Read it before the first save |
 | `compare_local` | Compares two items with a local model, if the owner allowed it |
 

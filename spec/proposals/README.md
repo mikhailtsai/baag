@@ -2,6 +2,13 @@
 
 A proposal is not approved. It becomes a release only when the owner approves it, in BAAG or in their own words that the [release record](../approved/README.md) quotes. For BAAG itself Claude may do it too, with the owner's permission that is quoted there.
 
+## R11 · What the checks have found
+
+[`r11.json`](r11.json) follows R10, adds one example and removes nothing. It is approved, by Claude with the owner's permission. The [release record](../approved/README.md#changes-in-r11) says how.
+
+- **Findings stay readable** (WK1, O36, BE1). In the first trial with real models a tester found mistakes, and nobody could read them in BAAG after they were corrected. The executor now reports each finding, about a task or the whole release.
+- **Only words** (WK1). The output of programs can have code or keys in it, so it stays with the executor.
+
 ## R10 · One release after another
 
 [`r10.json`](r10.json) follows R9. 44 items leave, 30 come, and 422 remain. It is approved, by Claude with the owner's permission. The [release record](../approved/README.md#changes-in-r10) says how, and what the owner had asked for.

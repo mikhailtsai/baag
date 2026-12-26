@@ -3,6 +3,7 @@
 // another in a copy of the product, checks what they did and publishes the finished release.
 // Every command can be repeated after an interruption and goes on where it was.
 import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
@@ -63,6 +64,8 @@ type State = {
   }
   // What was wrong with all of them together.
   wrong?: Finding[]
+  // What a check has found, until Baag has it.
+  untold?: { intent: string; task?: number; text: string }
   // How a program failed last.
   failure?: string
   // Why the last plan could not be used.
@@ -158,12 +161,11 @@ async function checkout(commit: string): Promise<Finding | undefined> {
       text: `These folders have a Git repository of their own, so their files would not be published: ${inner.join(', ')}. Remove the .git inside of them and add the files to the product.`,
     }
   if (!submodules(fresh)) return
-  // Only the addresses that the clone knows. They belong to the person, and every later
-  // task and release works with them too.
+  // Only the addresses that the clone knows. They belong to the person.
   return execute('git', update, { cwd: fresh, maxBuffer: 64 * 2 ** 20 }).then(
     () => undefined,
     (e: Error) => ({
-      text: 'The submodules of the commit cannot be fetched, so nobody else gets this product. A commit in a submodule has to be published there first. If the address of a submodule has changed, only the person can set it in the clone of the product, with `git config submodule.NAME.url ADDRESS`.',
+      text: "The submodules of the commit cannot be fetched, so nobody else gets this product. A commit in a submodule has to be published there first. If the address of a submodule has changed, only the person can set it in the clone of the product, with `git config 'submodule.NAME.url' ADDRESS`.",
       log: tail(e.message, 2000),
     }),
   )
@@ -221,11 +223,20 @@ async function open(works: boolean) {
     save()
   }
   if (state.key !== key) {
-    const { release, accepted, authors, open } = state
+    const { release, accepted, authors, open, untold } = state
+    const same = state.key.startsWith(d.edition + '.')
     // The same edition without a word of the owner: a task that is built and waits for its
     // check goes on there. Anything else is a matter for the tech lead.
-    const goesOn = state.key.startsWith(d.edition + '.') && !d.sent?.note && !state.replan && open?.built
-    state = { release, key, accepted, plans: 0, authors, ...(goesOn ? { open } : { replan: true }) }
+    const goesOn = same && !d.sent?.note && !state.replan && open?.built
+    state = {
+      release,
+      key,
+      accepted,
+      plans: 0,
+      authors,
+      ...(same && { untold }),
+      ...(goesOn ? { open } : { replan: true }),
+    }
     save()
   }
   if (!works) return
@@ -254,6 +265,7 @@ async function open(works: boolean) {
 // The copy is told first and Baag second, so an interruption never leaves a task that is
 // done there and missing here.
 async function settle() {
+  await tellFindings()
   const now = state.open
   if (!now?.passed) return
   await tell([
@@ -266,6 +278,30 @@ async function settle() {
     },
   ])
   delete state.open
+  save()
+}
+
+// The owner reads in Baag what was wrong, also after it is corrected.
+async function found(findings: Finding[], task?: number) {
+  const text = told(findings)
+  state.untold = {
+    intent: randomUUID(),
+    task,
+    text: text.length > 4000 ? text.slice(0, 3999) + '…' : text,
+  }
+  save()
+  await tellFindings()
+}
+async function tellFindings() {
+  if (!state.untold) return
+  const { intent, ...finding } = state.untold
+  try {
+    await baag.report({ op: 'finding', ...about(), ...finding }, intent)
+  } catch (e) {
+    // An older Baag does not know findings. The work does not depend on them.
+    if (!(e instanceof Refused)) throw e
+  }
+  delete state.untold
   save()
 }
 
@@ -605,11 +641,11 @@ async function build(number?: number) {
   const input =
     data('The task', { number: task.number, title: task.title, text: task.text }) +
     data('The approved text of its items', items)
-  const rejected = (findings: Finding[]) => {
+  const rejected = async (findings: Finding[]) => {
     now.attempts++
     now.findings = findings
     delete now.built
-    save()
+    await found(findings, task.number)
   }
   while (now.attempts < attempts) {
     if (!now.built) {
@@ -642,7 +678,7 @@ async function build(number?: number) {
       if (!answer.done) {
         now.findings = [{ text: 'The developer could not finish it: ' + answer.answer }]
         now.stuck = true
-        save()
+        await found(now.findings, task.number)
         await tell([{ number: task.number, state: 'planned', note: answer.answer.slice(0, 4000) }])
         return `Task ${task.number} is not done. The developer says:\n\n${answer.answer}\n\nThe tech lead has to change the tasks. Run: baag plan`
       }
@@ -655,7 +691,7 @@ async function build(number?: number) {
           await keep('-m', task.title, '-m', `Baag ${d.name}, task ${task.number}`)
       } catch (e) {
         const text = 'Git cannot take the files of the task.'
-        rejected([{ text, log: tail((e as Error).message, 2000) }])
+        await rejected([{ text, log: tail((e as Error).message, 2000) }])
         continue
       }
       now.built = await head()
@@ -683,7 +719,7 @@ async function build(number?: number) {
       await settle()
       return `Task ${task.number} is accepted.\n\n${overview()}`
     }
-    rejected(result.findings)
+    await rejected(result.findings)
   }
   const note = full(now.findings)
   await tell([{ number: task.number, state: 'planned', note: tail(told(now.findings), 4000) }])
@@ -727,11 +763,11 @@ async function finish(): Promise<string> {
           if (!files) throw merged
           const text = `The branch ${s.branch} has moved on, and merging origin/${s.branch} into the release conflicts in: ${files.replaceAll('\n', ', ')}. A task has to make that merge.`
           state.wrong = [{ text }]
-          save()
+          await found(state.wrong)
           return text + '\n\nRun: baag plan'
         }
         manifest()
-        await git('add', '-A', '--', s.manifest)
+        await git('add', '--force', '-A', '--', s.manifest)
         if (!(await succeeds('diff', '--cached', '--quiet')))
           await keep('-m', `Name ${d.name} in the version manifest`)
       }
@@ -755,7 +791,7 @@ async function finish(): Promise<string> {
         if (findings.length) {
           await back(state.accepted)
           state.wrong = findings
-          save()
+          await found(findings)
           return `The release as a whole was not accepted:\n\n${full(state.wrong)}\n\nThe tech lead has to make tasks of it. Run: baag plan`
         }
         state.checked = { commit, base }
