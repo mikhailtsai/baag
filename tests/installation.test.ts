@@ -21,6 +21,15 @@ import { uid } from '../src/graph.ts'
 import { fixture } from './fixture.ts'
 import manifest from '../package.json' with { type: 'json' }
 
+test('the documents install the version of this code', () => {
+  const read = (file: string) => readFileSync(join(import.meta.dirname, '..', file), 'utf8')
+  const { version } = manifest
+  assert.ok(read('README.md').includes(`\n  version=${version}\n`))
+  assert.ok(read('docs/install.md').includes(`baag-${version}.tar.gz`))
+  assert.ok(read('CHANGELOG.md').includes(`\n## [${version}](`))
+  for (const file of ['README.md', 'docs/install.md'])
+    for (const [, named] of read(file).matchAll(/baag-(\d+\.\d+\.\d+)/g)) assert.equal(named, version)
+})
 test('one server owns a volume while online snapshots stay available', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'studio-lock-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))

@@ -1,6 +1,6 @@
 # Running a local BAAG installation
 
-[Setup](../README.md#run-this-version) · [Install](install.md) · [Connect the work](work.md)
+[Setup](../README.md#install) · [Install](install.md) · [Connect the work](work.md)
 
 Use a trusted operator account. These examples use the loopback setup. See [private HTTPS hosting](self-hosted.md) for access across machines. The installation administrator owns provider settings. A project owner controls releases, connections and project retirement. A machine operator can read the database and its secrets. Restrict that role accordingly.
 

@@ -18,36 +18,35 @@ An [MCP agent](docs/mcp.md) can do steps 1 and 2 with you. It can never approve.
 
 Start with the [short guide for the person who knows the business](docs/describe.md).
 
-## Run this version
+## Install
 
-You need Docker with Compose. Run `./baag up` in this checkout and open [the studio](http://localhost:7410). The first person to register becomes the administrator. Choose **Describe a process**, or look at the [example product](http://localhost:7410/?example=studio&lang=en#view=tour) without signing in.
-
-If you already have an installation, create and verify a [backup](docs/install.md#backup-and-restore) first.
-
-### See BAAG describe itself
-
-Choose **Start with → Import snapshot or history (JSON)** and select [`spec/baag-project.json`](spec/baag-project.json). One file brings every approved release. **Compare** shows what changed between two of them. [What changed last](spec/proposals/README.md).
-
-## Install the packaged version 0.1.0
-
-Version 0.1.0 is the last packaged release. Use a new directory on a Linux host with Docker and a current Compose plugin, curl, GNU tar and sha256sum. The [v0.1.0 distribution](https://github.com/mikhailtsai/baag/releases/tag/v0.1.0) includes the built UI and runtime dependencies. Docker pulls the base image on first use. You can start without installing Node.js or connecting a paid model.
+You need a Linux computer with Docker and a current Compose plugin, curl, GNU tar and sha256sum. Run this in a new directory:
 
 ```sh
 (
   set -eu
-  base=https://github.com/mikhailtsai/baag/releases/download/v0.1.0
-  for file in SHA256SUMS baag-0.1.0.tar.gz baag-0.1.0.cdx.json
+  version=0.5.0
+  base=https://github.com/mikhailtsai/baag/releases/download/v$version
+  for file in SHA256SUMS baag-$version.tar.gz baag-$version.cdx.json
   do
     curl -fLSsO "$base/$file"
   done
   sha256sum -c SHA256SUMS
-  tar -xzf baag-0.1.0.tar.gz
-  cd baag-0.1.0
+  tar -xzf baag-$version.tar.gz
+  cd baag-$version
   ./baag up
 )
 ```
 
-Run subsequent commands inside `baag-0.1.0`. Use `./baag status` to check the installation and `./baag stop` to stop the studio. For [installation from source, upgrades and recovery](docs/install.md) or [a private HTTPS address](docs/self-hosted.md), follow the linked steps before creating accounts.
+Open [the studio](http://localhost:7410). The first person to register becomes the administrator. Choose **Describe a process**, or look at the [example product](http://localhost:7410/?example=studio&lang=en#view=tour) without signing in.
+
+[Version 0.5.0](https://github.com/mikhailtsai/baag/releases/tag/v0.5.0) includes the built UI and runtime dependencies. Docker pulls the base image on first use. You need neither Node.js nor a paid model. Run later commands inside `baag-0.5.0`: `./baag status` checks the installation and `./baag stop` stops the studio.
+
+If you already have an installation, [back it up and read how to upgrade](docs/install.md#upgrade-or-roll-back) first. For another computer or a private HTTPS address, [follow these steps](docs/self-hosted.md) before you create accounts. To run the newest code instead, use a checkout and `./baag up` there.
+
+## See BAAG describe itself
+
+Choose **Start with → Import snapshot or history (JSON)** and select [`spec/baag-project.json`](spec/baag-project.json). One file brings every approved release. **Compare** shows what changed between two of them. [What changed last](spec/proposals/README.md).
 
 ## From a release to the product
 
