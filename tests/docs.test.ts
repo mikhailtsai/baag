@@ -7,6 +7,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { projectHistory } from '../scripts/project.ts'
 import { historySchema } from '../src/history.ts'
 import { verifyHistory } from '../src/transfer.ts'
+import manifest from '../package.json' with { type: 'json' }
 
 const list = existsSync('.git')
   ? execFileSync('git', ['ls-files', '-co', '--exclude-standard', '*.md'], { encoding: 'utf8' })
@@ -28,6 +29,15 @@ test('repository links lead to existing files', { skip: partial }, () => {
     }
   }
 })
+test('the documents install the version of this code', { skip: partial }, () => {
+  const read = (file: string) => readFileSync(file, 'utf8')
+  const { version } = manifest
+  assert.ok(read('README.md').includes(`\n  version=${version}\n`))
+  assert.ok(read('docs/install.md').includes(`baag-${version}.tar.gz`))
+  assert.ok(read('CHANGELOG.md').includes(`\n## [${version}](`))
+  for (const file of ['README.md', 'docs/install.md'])
+    for (const [, named] of read(file).matchAll(/baag-(\d+\.\d+\.\d+)/g)) assert.equal(named, version)
+})
 test('current documents and the proposal are in English', () => {
   for (const file of files) {
     if (/^(docs\/archive\/ru|spec\/approved\/R)/.test(file)) continue
@@ -37,7 +47,7 @@ test('current documents and the proposal are in English', () => {
     const found = text.match(/\p{Script=Cyrillic}{2,}/gu)?.filter((w) => w !== 'мин')
     assert.deepEqual(found ?? [], [], file)
   }
-  for (const n of [6, 7, 8, 9, 10])
+  for (const n of [6, 7, 8, 9, 10, 11])
     assert.doesNotMatch(readFileSync(`spec/proposals/r${n}.json`, 'utf8'), /\p{Script=Cyrillic}/u)
 })
 test('the importable BAAG project holds exactly the approved releases and any open proposal', () => {
