@@ -19,7 +19,7 @@ A blocked release is never skipped. Correct its description in a draft and appro
 
 **Implemented has one meaning.** BAAG reads the [version address](running-version.md) of the product and compares the numbers of the release and of its edition. No report of an agent and no person can set this state. So without a version address the next release cannot be approved, and BAAG says so where the address is set.
 
-Before a release goes into development, BAAG has to know what the product runs now. Otherwise the product could already name the number that the release gets, for example after a restore. So an approval, or sending a release again, needs an answer from the version address that is less than five minutes old. Only a new project can approve its first release without one.
+Before a release goes into development, BAAG has to know what the product runs now. Otherwise the product could already name the number that the release gets, for example after a restore. So an approval, or sending a release again, needs an answer from the version address that is less than five minutes old. Release 1 of a new project is the exception, because its product may not exist yet. It can be approved, also as a next edition, without an address or while nothing has ever answered there. To send it again as it is, the address has to be set, and it may be silent only as long as nothing has ever answered there.
 
 ## Connect an executor
 

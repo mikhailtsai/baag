@@ -243,8 +243,8 @@ test('a release goes from the approval to the published product', { skip }, asyn
   const [first, second, , third, last] = c.asked().slice(3)
   assert.match(first.prompt, /"id": "step"/)
   assert.doesNotMatch(first.prompt, /"id": "refund"/)
-  assert.match(second.prompt, /The tests failed/)
-  assert.match(third.prompt, /The button is not there\n? *\\n *How to see it: Look/)
+  assert.match(second.prompt, /The tests of the product failed/)
+  assert.match(third.prompt, /The button is not there\n *How to see it: Look/)
   assert.match(last.prompt, /git diff [0-9a-f]{40} [0-9a-f]{40}/)
   assert.doesNotMatch(last.prompt, /The button/)
   assert.equal(c.state().active!.role, 'tester')
@@ -520,7 +520,9 @@ test('programs that only fail or a branch that never rests block the release', {
   const fails = (by: string) => ({ role: 'developer', by, fails: 'Broken pipe' })
   for (let i = 0; i < 5; i++) await c.runs(['do'], [fails('claude'), fails('codex')], /could do the step/)
   await c.runs(['do'], [], /10 times in a row[^]*Broken pipe[^]*R1 is blocked/)
-  assert.match(c.state().blocked!.reason, /Broken pipe/)
+  // What a program prints can have keys and code in it. It stays here.
+  assert.match(c.state().blocked!.reason, /gave no answer/)
+  assert.doesNotMatch(JSON.stringify(c.state()), /Broken pipe/)
 
   // What Git cannot take is a finding, and three of them are enough.
   c.change((q) => send(q, owner, { release: 1, edition: 1 }))
@@ -616,7 +618,7 @@ test(
     )
     const prompts = c.asked().slice(-2)
     assert.match(prompts[0].prompt, /repository of their own[^]*: lib\./)
-    assert.match(prompts[1].prompt, /The tests failed/)
+    assert.match(prompts[1].prompt, /The tests of the product failed/)
     await c.runs(['plan'], [whole], /Next: baag do 1/)
     const right =
       'echo wanted > want.txt; mkdir lib; echo pay > lib/pay.js; cd part; echo two > part.txt; git commit -qam two; git push -q origin HEAD:main'
@@ -666,6 +668,91 @@ test('settings and hooks are no surprise after the work is paid for', { skip }, 
   }
   assert.ok(c.reads({ release: 1 }))
   await finish
+})
+
+test('the output of the tests stays in the container', { skip }, async (t) => {
+  const c = await container(t)
+  c.settings({ test: 'echo password; cat app.txt; exit 1' })
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  const work = builds('echo $RANDOM const secret > app.txt')
+  await c.runs(['do'], [work, work, work], /not accepted 3 times[^]*password[^]*const secret/)
+  assert.match(c.asked().at(-1)!.prompt, /password/)
+  assert.equal(c.state().tasks[0].note, 'The tests of the product failed.')
+  // The tech lead gets all of it, and the reason of a block does not.
+  const wrong = plan({ number: 1, title: 'X', items: ['x'] })
+  await c.runs(['plan'], [wrong, wrong, wrong], /no usable plan/)
+  assert.match(c.asked().at(-1)!.prompt, /password/)
+  await c.runs(['plan'], [wrong, wrong], /planned R1 6 times[^]*password[^]*R1 is blocked/)
+  assert.match(c.state().blocked!.reason, /The tests of the product failed/)
+  assert.doesNotMatch(JSON.stringify(c.state()), /password|secret/)
+})
+
+test('a commit that Git refuses costs nothing', { skip }, async (t) => {
+  const c = await container(t)
+  const set = (...args: string[]) => execFileSync('git', ['config', ...args], { cwd: c.folder })
+  set('commit.gpgSign', 'true')
+  set('gpg.program', 'false')
+  await c.runs(['plan'], [], /Git refuses to commit/)
+  set('commit.gpgSign', 'false')
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  set('commit.gpgSign', 'true')
+  await c.runs(['do'], [], /Git refuses to commit/)
+  set('commit.gpgSign', 'false')
+  // It breaks while the developer works. Each attempt counts, and there is a reason.
+  const breaks = builds('echo $RANDOM > app.txt; git config commit.gpgSign true')
+  await c.runs(['do'], [breaks], /Git refuses to commit/)
+  assert.equal(c.memory().open.attempts, 1)
+  assert.match(c.memory().open.findings[0].text, /Git cannot take the files/)
+  set('commit.gpgSign', 'false')
+  // A hook of the product is no reason.
+  const hook = join(c.folder, '.git/hooks/prepare-commit-msg')
+  writeFileSync(hook, '#!/bin/sh\nexit 1\n')
+  chmodSync(hook, 0o755)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+})
+
+test('a container that stopped while Git made a folder goes on', { skip }, async (t) => {
+  const c = await container(t)
+  // Git leaves such a folder locked, and there can be a lock of its own.
+  const stopped = (name: string) => {
+    const path = join(c.home, '.baag', name)
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: c.folder, stdio: 'ignore' })
+    if (!existsSync(path)) git('worktree', 'add', '--detach', path)
+    git('worktree', 'lock', '--reason', 'initializing', path)
+    rmSync(join(path, '.git'))
+  }
+  stopped('tree')
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  stopped('check')
+  writeFileSync(join(c.folder, '.git/worktrees/tree/index.lock'), '')
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  stopped('check')
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+})
+
+test('a task that waits for its check is not built again after a block', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  const signedOut = { role: 'tester', by: 'codex', fails: 'Please sign in' }
+  await c.runs(['do'], [builds('echo two > app.txt'), signedOut], /Please sign in/)
+  await c.baag('block', 'No tester')
+  c.change((q) => send(q, owner, { release: 1, edition: 1 }))
+  assert.match(await c.baag('status'), /Next: baag do 1/)
+  await c.runs(['do'], [accepts()], /Next: baag finish/)
+})
+
+test('a submodule can have a space in its path', { skip }, async (t) => {
+  const c = await container(t)
+  const part = join(c.home, 'part')
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync('git', args, { cwd, env: c.env, stdio: 'ignore' })
+  git(c.home, 'config', '--global', 'protocol.file.allow', 'always')
+  git(c.home, 'clone', '--quiet', c.remote, part)
+  git(c.folder, 'submodule', '--quiet', 'add', part, 'Assets/My Part')
+  c.commit(c.folder, 'other.txt', 'other\n')
+  c.settings({ test: 'test -e "Assets/My Part/app.txt"' })
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
 })
 
 test('a check sees only what gets published', { skip }, async (t) => {

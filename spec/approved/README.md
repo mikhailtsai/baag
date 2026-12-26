@@ -58,7 +58,7 @@ R10 builds releases strictly one after another and calls a release implemented o
 - The owner cannot stop a release that is in development. Only the executor can block it (DV1).
 - Without a version address the next release cannot be approved. The studio says why, and the address can be set right there (DV1).
 - A product that names a release which BAAG does not know holds the next approval (DV3).
-- An approval, and sending a release again, needs a fresh answer from the version address. Only a new project can approve its first release without one (DV1, DV3).
+- An approval, and sending a release again, needs a fresh answer from the version address. Release 1 of a new project can be approved without one, also as a next edition, as long as nothing has ever answered. To send it again, the address has to be set (DV1, DV3).
 - A recovered release that was in development waits for the owner (I4).
 - Tasks are built one after another in one branch (EX2).
 - Statements about single items are gone, so BAAG no longer says item by item what was checked (J17).
@@ -69,7 +69,7 @@ R10 builds releases strictly one after another and calls a release implemented o
 - Releases from before this rule do not go into development by themselves (DV1).
 
 - **Record.** Claude wrote the specification, approved it and prepared this record. A separate run of Claude without the context of the author reviews the text and the code before they are merged. No person did.
-- **Subject.** The graph equals [`r10.json`](../proposals/r10.json) item for item. SHA-256 of `R10.json`: `9eaa54da8d9fae3300c2c9dd1bc54668f44a8276bec0cd32614240af1cf6a156`.
+- **Subject.** The graph equals [`r10.json`](../proposals/r10.json) item for item. SHA-256 of `R10.json`: `66bb77c694ef9402ea5d4721aa602f7ca1c3577b920903d64c2a99f08b7c7643`.
 - **What does not exist.** There was no candidate in a studio, no candidate number and no passkey receipt. In the product nothing changed: there only the owner approves a release, in person.
 
 ## Changes in R9

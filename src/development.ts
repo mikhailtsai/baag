@@ -208,10 +208,14 @@ export const sending = z
 export function sendingWait(p: Project, reading?: Reading) {
   const last = latest(p)
   if (!last) return
-  const { wait } = next(p, reading)
-  if (wait?.reason === 'unset' || wait?.reason === 'unread') return wait.reason
+  if (!reading) return
+  // This number was given away before, so the product can name it also in a new project.
+  // Without an address nobody would notice.
+  if (reading.state === 'unset') return 'unset' as const
+  const reason = unknown(p, last, reading)
+  if (reason) return reason
   // The product names it already, so it would look implemented at once.
-  const { release, edition = 1 } = reading?.seen ?? {}
+  const { release, edition = 1 } = reading.seen ?? {}
   if (release && (release > last.release || (release === last.release && edition >= last.edition)))
     return 'named' as const
 }

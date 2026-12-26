@@ -54,7 +54,7 @@ type State = {
     task: number
     author?: Name
     attempts: number
-    findings: string[]
+    findings: Finding[]
     built?: string
     // The developer could not do it.
     stuck?: boolean
@@ -62,7 +62,7 @@ type State = {
     passed?: { careful: boolean }
   }
   // What was wrong with all of them together.
-  wrong?: string
+  wrong?: Finding[]
   // How a program failed last.
   failure?: string
   // Why the last plan could not be used.
@@ -76,7 +76,19 @@ type State = {
 // What the team lead has to know. It is no fault of the command.
 class Stop extends Error {}
 // Going on would only cost more, so the release is blocked and the owner decides.
-class Spent extends Error {}
+class Spent extends Error {
+  // What programs have printed. It stays in the container.
+  log: string
+  constructor(message: string, log = '') {
+    super(message.trim())
+    this.log = log
+  }
+}
+// What is wrong, in words for everybody, and the output that belongs to it. That can have
+// code, names or keys in it, so Baag never gets it.
+type Finding = { text: string; log?: string }
+const full = (list: Finding[]) => list.map((f) => f.text + (f.log ? '\n' + f.log : '')).join('\n')
+const told = (list: Finding[]) => list.map((f) => f.text).join('\n')
 
 const execute = promisify(execFile)
 const s: Settings = settings()
@@ -104,28 +116,42 @@ async function back(commit: string) {
   await succeeds(...update)
   await succeeds('submodule', '--quiet', 'foreach', '--recursive', 'git clean -ffdxq')
 }
+// The hooks of the product are for people. The tests run in any case.
+const unhooked = ['-c', 'core.hooksPath=/dev/null']
+const keep = (...args: string[]) => git(...unhooked, 'commit', '--quiet', '--no-verify', ...args)
+// A new folder with a commit. If the container stopped while Git made one, Git keeps it
+// locked and would refuse the same place for ever.
+async function folder(from: string, path: string, ...rest: string[]) {
+  const run = (...args: string[]) => execute('git', [...unhooked, 'worktree', ...args], { cwd: from })
+  await run('unlock', path).catch(() => {})
+  rmSync(path, { recursive: true, force: true })
+  await run('prune')
+  await run('add', '--force', '--force', '--quiet', ...rest)
+}
 // Tests and checks work in a new folder that has nothing but the commit, as anybody gets it
 // who fetches the product. Answers with what is missing in it.
-async function checkout(commit: string) {
-  rmSync(fresh, { recursive: true, force: true })
-  await git('worktree', 'prune')
-  await git('worktree', 'add', '--quiet', '--detach', fresh, commit)
-  const known = submodules(fresh)
-    ? await git('config', '-f', join(fresh, '.gitmodules'), '--get-regexp', '\\.path$').catch(() => '')
-    : ''
-  const paths = new Set(known.split('\n').map((l) => l.slice(l.indexOf(' ') + 1)))
+async function checkout(commit: string): Promise<Finding | undefined> {
+  await folder(tree, fresh, '--detach', fresh, commit)
+  const list = ['config', '-z', '-f', join(fresh, '.gitmodules'), '--get-regexp', '\\.path$']
+  const known = submodules(fresh) ? await git(...list).catch(() => '') : ''
+  // Each entry is the name, a new line and the path. Both can have spaces.
+  const paths = new Set(known.split('\0').map((l) => l.slice(l.indexOf('\n') + 1)))
   const inner = (await git('ls-tree', '-r', '-z', commit))
     .split('\0')
     .filter((l) => l.startsWith('160000 '))
     .map((l) => l.slice(l.indexOf('\t') + 1))
     .filter((path) => !paths.has(path))
   if (inner.length)
-    return `These folders have a Git repository of their own, so their files would not be published: ${inner.join(', ')}. Remove the .git inside of them and add the files to the product.`
-  if (!submodules(fresh)) return ''
+    return {
+      text: `These folders have a Git repository of their own, so their files would not be published: ${inner.join(', ')}. Remove the .git inside of them and add the files to the product.`,
+    }
+  if (!submodules(fresh)) return
   return execute('git', update, { cwd: fresh, maxBuffer: 64 * 2 ** 20 }).then(
-    () => '',
-    (e: Error) =>
-      `The submodules of the commit cannot be fetched, so nobody else gets this product. A commit in a submodule has to be published there first.\n${tail(e.message, 2000)}`,
+    () => undefined,
+    (e: Error) => ({
+      text: 'The submodules of the commit cannot be fetched, so nobody else gets this product. A commit in a submodule has to be published there first.',
+      log: tail(e.message, 2000),
+    }),
   )
 }
 const role = (name: string) => readFileSync(join(import.meta.dirname, 'roles', name + '.md'), 'utf8')
@@ -158,19 +184,23 @@ async function open(works: boolean) {
   else {
     await execute('git', ['fetch', '--quiet', 'origin', s.branch], { cwd: s.folder })
     // The commits of an earlier release stay on its branch.
-    rmSync(tree, { recursive: true, force: true })
-    await execute('git', ['worktree', 'prune'], { cwd: s.folder })
-    const place = ['-B', 'baag/release-' + d.release, tree, 'origin/' + s.branch]
-    await execute('git', ['worktree', 'add', '--quiet', ...place], { cwd: s.folder })
+    const branch = 'baag/release-' + d.release
+    await folder(s.folder, tree, '-B', branch, tree, 'origin/' + s.branch)
     state = { release: d.release, key, accepted: await head(), replan: true, plans: 0, authors: [] }
     save()
   }
   if (state.key !== key) {
-    const { release, accepted, authors } = state
-    state = { release, key, accepted, replan: true, plans: 0, authors }
+    const { release, accepted, authors, open } = state
+    // The same edition without a word of the owner: a task that is built and waits for its
+    // check goes on there. Anything else is a matter for the tech lead.
+    const goesOn = state.key.startsWith(d.edition + '.') && !d.sent?.note && !state.replan && open?.built
+    state = { release, key, accepted, plans: 0, authors, ...(goesOn ? { open } : { replan: true }) }
     save()
   }
   if (!works) return
+  // Only one command works, so a lock of Git is left over from one that was killed.
+  for (const name of ['index', 'HEAD', 'refs/heads/baag/release-' + d.release])
+    rmSync(resolve(tree, await git('rev-parse', '--git-path', name + '.lock')), { force: true })
   await settle()
   // A task is done only if its work is here. A new volume does not have it.
   const lost: Task[] = []
@@ -247,11 +277,13 @@ async function work<T>(
     const about = `${d.name} is not finished`
     if (silent > fruitless)
       throw new Spent(
-        `${about}: programs were started ${fruitless} times in a row and gave no answer. Look at the container and send the release again. ${[...failed.values()].join('\n') || state.failure || ''}`,
+        `${about}: programs were started ${fruitless} times in a row and gave no answer. Often one is not signed in, or its account does not allow it. \`baag status\` in the container says what they printed. Send the release again when they work.`,
+        [...failed.values()].join('\n') || state.failure,
       )
     if (runs > most())
       throw new Spent(
         `${about}, although programs were already started ${runs - 1} times for it. ${trouble()}`,
+        full(state.wrong ?? state.open?.findings ?? []),
       )
     Object.assign(state, { runs, silent })
     save()
@@ -268,7 +300,10 @@ async function work<T>(
     } else if ('failed' in result) {
       state.failure = tail(result.failed, 1500)
       failed.set(next, result.failed)
-    } else state.silent = 0
+    } else {
+      state.silent = 0
+      delete state.failure
+    }
     save()
     if ('answer' in result) return { answer: result.answer, by: next.program }
   }
@@ -323,6 +358,7 @@ const planned = object({
 })
 async function plan(note: string) {
   await manifestFits()
+  await commitWorks()
   const { changes, reworked } = await baag.changes()
   write(changesFile, changes)
   const finished = d.tasks.filter((t) => t.state === 'done')
@@ -344,8 +380,10 @@ async function plan(note: string) {
       : '') +
     (d.blocks.length ? data('Why the release was blocked before', d.blocks) : '') +
     (d.tasks.length ? data('The tasks so far', d.tasks) : '') +
-    (state.open ? data(`What was found wrong with task ${state.open.task}`, state.open.findings) : '') +
-    (state.wrong ? data('What was found wrong with the whole release', state.wrong) : '') +
+    (state.open
+      ? data(`What was found wrong with task ${state.open.task}`, full(state.open.findings))
+      : '') +
+    (state.wrong ? data('What was found wrong with the whole release', full(state.wrong)) : '') +
     (note ? data('A note of the team lead', note) : '') +
     (await description())
   // The rest of the unfinished task goes. The tech lead has its findings.
@@ -355,6 +393,7 @@ async function plan(note: string) {
     if (state.plans >= plans)
       throw new Spent(
         `The tech lead has planned ${d.name} ${plans} times, and it still could not be finished. ${trouble()}`,
+        full(state.wrong ?? state.open?.findings ?? []),
       )
     await back(state.accepted)
     const { answer } = await work<Plan>(
@@ -424,7 +463,11 @@ async function plan(note: string) {
 }
 // What stands in the way, in the words of whoever found it last.
 const trouble = () =>
-  state.impossible?.reason || state.wrong || state.open?.findings.join('\n') || state.unusable || ''
+  state.impossible?.reason ||
+  told(state.wrong ?? []) ||
+  told(state.open?.findings ?? []) ||
+  state.unusable ||
+  ''
 function check(tasks: Plan['tasks'], finished: Task[]) {
   const done = new Set(finished.map((t) => t.number))
   const numbers = tasks.map((t) => t.number)
@@ -445,7 +488,7 @@ function ready() {
   if (state.impossible)
     throw new Stop('The tech lead says that it cannot be built as described. ' + overview())
   if (state.wrong)
-    throw new Stop(`The release as a whole was not accepted:\n\n${state.wrong}\n\nRun: baag plan`)
+    throw new Stop(`The release as a whole was not accepted:\n\n${full(state.wrong)}\n\nRun: baag plan`)
   if (state.replan) throw new Stop('The tasks are not planned for this release yet. Run: baag plan')
 }
 
@@ -474,8 +517,8 @@ async function judge(programs: Program[], prompt: string, commit: string, task?:
       return {
         careful,
         findings: answer.findings.length
-          ? answer.findings.map((f) => `${f.what}\n  How to see it: ${f.how}`)
-          : ['The tester did not accept it and named no reason.'],
+          ? answer.findings.map((f) => ({ text: `${f.what}\n  How to see it: ${f.how}` }))
+          : [{ text: 'The tester did not accept it and named no reason.' }],
       }
     // The tester sees more than the plan knew.
     if (task && answer.careful) [looks, careful] = [2, true]
@@ -487,15 +530,18 @@ async function tests(commit: string) {
   const missing = await checkout(commit)
   if (missing) return missing
   const { code, out, err, late } = await shell(['bash', '-c', s.test], fresh, s.minutes)
-  if (code === 0) return ''
-  return `The tests failed (${s.test})${late ? ' and did not end in time' : ''}:\n${tail(out + '\n' + err)}`
+  if (code === 0) return
+  return {
+    text: `The tests of the product failed${late ? ' and did not end in time' : ''}.`,
+    log: `${s.test}\n${tail(out + '\n' + err)}`,
+  }
 }
 
 async function build(number?: number) {
   ready()
   const under = state.open
   if (under?.stuck)
-    throw new Stop(`Task ${under.task} is not done. ${under.findings.join('\n')}\n\nRun: baag plan`)
+    throw new Stop(`Task ${under.task} is not done. ${full(under.findings)}\n\nRun: baag plan`)
   // Every attempt counts, so another task cannot come in between.
   if (under && number && number !== under.task)
     throw new Stop(`Task ${under.task} is under way. Run: baag do ${under.task}`)
@@ -519,7 +565,7 @@ async function build(number?: number) {
   const input =
     data('The task', { number: task.number, title: task.title, text: task.text }) +
     data('The approved text of its items', items)
-  const rejected = (findings: string[]) => {
+  const rejected = (findings: Finding[]) => {
     now.attempts++
     now.findings = findings
     delete now.built
@@ -527,6 +573,7 @@ async function build(number?: number) {
   }
   while (now.attempts < attempts) {
     if (!now.built) {
+      await commitWorks()
       await tell([{ number: task.number, state: 'working' }])
       const begin = async (p: Program) => {
         // One task has one author, so that the other program can check it.
@@ -538,7 +585,7 @@ async function build(number?: number) {
       const prompt =
         role('developer') +
         input +
-        (now.findings.length ? data('What a check has found', now.findings) : '') +
+        (now.findings.length ? data('What a check has found', full(now.findings)) : '') +
         rest
       // Whoever has begun the task goes on with it.
       const order = s.roles.developer.toSorted(
@@ -553,7 +600,7 @@ async function build(number?: number) {
         begin,
       )
       if (!answer.done) {
-        now.findings = ['The developer could not finish it: ' + answer.answer]
+        now.findings = [{ text: 'The developer could not finish it: ' + answer.answer }]
         now.stuck = true
         save()
         await tell([{ number: task.number, state: 'planned', note: answer.answer.slice(0, 4000) }])
@@ -561,23 +608,16 @@ async function build(number?: number) {
       }
       try {
         await git('add', '-A')
+        if (
+          !(await succeeds('diff', '--cached', '--quiet')) ||
+          existsSync(resolve(tree, await git('rev-parse', '--git-path', 'MERGE_HEAD')))
+        )
+          await keep('-m', task.title, '-m', `Baag ${d.name}, task ${task.number}`)
       } catch (e) {
-        await rejected([`Git cannot take the files of the task: ${tail((e as Error).message, 2000)}`])
+        const text = 'Git cannot take the files of the task.'
+        rejected([{ text, log: tail((e as Error).message, 2000) }])
         continue
       }
-      if (
-        !(await succeeds('diff', '--cached', '--quiet')) ||
-        existsSync(resolve(tree, await git('rev-parse', '--git-path', 'MERGE_HEAD')))
-      )
-        await git(
-          'commit',
-          '--quiet',
-          '--no-verify',
-          '-m',
-          task.title,
-          '-m',
-          `Baag ${d.name}, task ${task.number}`,
-        )
       now.built = await head()
       save()
     }
@@ -605,8 +645,8 @@ async function build(number?: number) {
     }
     rejected(result.findings)
   }
-  const note = now.findings.join('\n')
-  await tell([{ number: task.number, state: 'planned', note: tail(note, 4000) }])
+  const note = full(now.findings)
+  await tell([{ number: task.number, state: 'planned', note: tail(told(now.findings), 4000) }])
   return `Task ${task.number} was not accepted ${attempts} times. The last findings:\n\n${note}\n\nThe tech lead has to change the tasks. Run: baag plan`
 }
 
@@ -626,8 +666,7 @@ async function finish(): Promise<string> {
       const again = state.checked?.base === base && state.checked
       if (again) await back(again.commit)
       else {
-        // The hooks of the product are for people. The tests run in any case.
-        const merged = await git('merge', '--no-edit', '--no-verify', '--quiet', base).then(
+        const merged = await git(...unhooked, 'merge', '--no-edit', '--no-verify', '--quiet', base).then(
           () => undefined,
           (e: Error) => e,
         )
@@ -635,14 +674,15 @@ async function finish(): Promise<string> {
           const files = await git('diff', '--name-only', '--diff-filter=U')
           await back(state.accepted)
           if (!files) throw merged
-          state.wrong = `The branch ${s.branch} has moved on, and merging origin/${s.branch} into the release conflicts in: ${files.replaceAll('\n', ', ')}. A task has to make that merge.`
+          const text = `The branch ${s.branch} has moved on, and merging origin/${s.branch} into the release conflicts in: ${files.replaceAll('\n', ', ')}. A task has to make that merge.`
+          state.wrong = [{ text }]
           save()
-          return state.wrong + '\n\nRun: baag plan'
+          return text + '\n\nRun: baag plan'
         }
         manifest()
         await git('add', '-A', '--', s.manifest)
         if (!(await succeeds('diff', '--cached', '--quiet')))
-          await git('commit', '--quiet', '--no-verify', '-m', `Name ${d.name} in the version manifest`)
+          await keep('-m', `Name ${d.name} in the version manifest`)
       }
       const commit = await head()
       if (!again) {
@@ -663,9 +703,9 @@ async function finish(): Promise<string> {
             )
         if (findings.length) {
           await back(state.accepted)
-          state.wrong = findings.join('\n')
+          state.wrong = findings
           save()
-          return `The release as a whole was not accepted:\n\n${state.wrong}\n\nThe tech lead has to make tasks of it. Run: baag plan`
+          return `The release as a whole was not accepted:\n\n${full(state.wrong)}\n\nThe tech lead has to make tasks of it. Run: baag plan`
         }
         state.checked = { commit, base }
         delete state.wrong
@@ -689,7 +729,7 @@ async function finish(): Promise<string> {
     }
     if (s.publish && !state.published) {
       const missing = await checkout(state.pushed)
-      if (missing) throw new Stop(missing)
+      if (missing) throw new Stop(full([missing]))
       const { code, out, err } = await shell(['bash', '-c', s.publish], fresh, s.minutes)
       if (code !== 0)
         throw new Stop(
@@ -719,6 +759,21 @@ async function manifestFits() {
     throw wrong('is not a file with JSON')
   }
   if (typeof now !== 'object' || Array.isArray(now)) throw wrong('has no JSON object')
+}
+// Without a name or with a signature that nobody can give, no work could be kept. That is
+// found out before a program is paid for it.
+async function commitWorks() {
+  const start = await head()
+  await back(start)
+  try {
+    await keep('--allow-empty', '-m', 'Trial')
+  } catch (e) {
+    throw new Stop(
+      `Git refuses to commit in the container. Tell the person and end your turn.\n${tail((e as Error).message, 2000)}`,
+    )
+  } finally {
+    await back(start)
+  }
 }
 // The number is written here and by nobody else, exactly as Baag compares it.
 function manifest() {
@@ -759,6 +814,7 @@ function overview() {
   return [
     `${d.name} of ${d.project.name}, ${d.difference.since ? 'after R' + d.difference.since : 'the first release'}`,
     ...d.tasks.filter((t) => t.state !== 'dropped').map(mark),
+    ...(state.failure ? ['The last program that failed: ' + state.failure] : []),
     `Next: ${d.active?.step === 'waiting' ? 'nothing. The product has to name the release. End your turn.' : next}`,
   ].join('\n')
 }
@@ -823,7 +879,7 @@ else
   }
 async function said(e: Error) {
   try {
-    if (e instanceof Spent) return e.message + '\n\n' + (await block(e.message))
+    if (e instanceof Spent) return [e.message, e.log, await block(e.message)].filter(Boolean).join('\n\n')
     if (e instanceof Refused) {
       // The product can name the release while the command is still at work.
       const now = await baag.development()

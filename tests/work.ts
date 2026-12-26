@@ -50,6 +50,11 @@ export async function development(browser: Browser) {
     await show()
     await page.getByText('Approve the first release.', { exact: false }).waitFor()
     let p = f.store.read(id)
+    const url = 'https://shop.example.com/version.json'
+    const source = (revision: number, to: string | null = url) => {
+      const set = { op: 'versionSource' as const, revision, url: to }
+      f.store.tx(() => manage(f.store, f.store.read(id), owner, set, Date.now()))
+    }
     const user = String(f.store.db.prepare('SELECT user FROM members WHERE project=?').get(id)!.user)
     const owner: Agent = { user, name: 'founder', role: 'owner', channel: 'web' }
     const build = () => {
@@ -141,7 +146,16 @@ export async function development(browser: Browser) {
     await page.setViewportSize({ width: 390, height: 1400 })
     await show()
     await page.getByLabel('Note for the executor').fill('Use the second service')
-    await page.getByRole('button', { name: 'Send again as it is' }).click()
+    // Without an address nobody would notice that the product runs it already.
+    await page.getByText('Set the version address first').waitFor()
+    const again = page.getByRole('button', { name: 'Send again as it is' })
+    assert.equal(await again.isDisabled(), true)
+    source(0)
+    // There is no product yet that could answer.
+    await readVersions(f.store, Date.now, () => Promise.reject(new Error('Nobody answers')))
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await again.click()
+    source(1, null)
     await page.getByText('Waits for the executor to take it.').waitFor()
     await page.getByText('Use the second service').waitFor()
     assert.equal(f.store.read(id).development![1].sent!.note, 'Use the second service')
@@ -182,9 +196,7 @@ export async function development(browser: Browser) {
     const address = page.getByLabel('Version address')
     await page.getByText('Set the version address').click()
     await address.fill('https://shop.example.com/half')
-    const url = 'https://shop.example.com/version.json'
-    const set = { op: 'versionSource' as const, revision: 0, url }
-    f.store.tx(() => manage(f.store, f.store.read(id), owner, set, Date.now()))
+    source(2)
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await page.getByText('Change the address').waitFor()
     assert.equal(await address.inputValue(), 'https://shop.example.com/half')
@@ -199,18 +211,14 @@ export async function development(browser: Browser) {
     await other.waitFor({ state: 'detached' })
     assert.equal(await save.isDisabled(), false)
     assert.equal(await address.inputValue(), 'https://shop.example.com/half')
-    f.store.tx(() =>
-      manage(f.store, f.store.read(id), owner, { ...set, revision: 1, url: null }, Date.now()),
-    )
+    source(3, null)
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await page.getByText('The saved address has been removed meanwhile.').waitFor()
     await page.getByRole('button', { name: 'Discard what I typed' }).click()
     assert.equal(await address.inputValue(), '')
 
     // The owner waits on the page of the next candidate. The button follows the reason.
-    const source = (revision: number) =>
-      f.store.tx(() => manage(f.store, f.store.read(id), owner, { ...set, revision }, Date.now()))
-    source(2)
+    source(4)
     p = f.store.read(id)
     apply(p, { op: 'branch', name: 'Third', base: 2 }, owner)
     edit('Cancel at once')
@@ -241,10 +249,21 @@ export async function development(browser: Browser) {
     // A blocked release that the product names anyway cannot be sent, and the page says so.
     p = f.store.read(id)
     publish(p, p.candidates.at(-1)!, owner, uid(), Date.now())
+    apply(p, { op: 'branch', name: 'Fourth', base: 3 }, owner)
+    edit('Cancel at any time')
+    const fourth = build().id
+    f.store.save(p)
+    // An open page has the new name of the release as soon as the button works again.
+    await page.goto('/?project=' + id + '&candidate=' + fourth + '&lang=en')
+    const decision = page.locator('#owner-decision')
+    await decision.getByText('R3', { exact: false }).first().waitFor()
+    p = f.store.read(id)
     accept(p, roam, report.parse({ op: 'block', release: 2, edition: 1, reason: 'No' }))
     f.store.save(p)
-    f.store.tx(() => manage(f.store, f.store.read(id), owner, { ...set, revision: 3, url: null }, clock))
-    source(4)
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await decision.getByText('R2.2', { exact: false }).first().waitFor({ timeout: 15000 })
+    source(5, null)
+    source(6)
     await answers(2, 1)
     await show()
     await page.getByText('The product already names this release', { exact: false }).waitFor()

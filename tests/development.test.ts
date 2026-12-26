@@ -262,7 +262,18 @@ test('only a fresh answer of the product lets an approval or a sending pass', ()
   assert.deepEqual([says(unset), says(silent)], ['unset', 'unread'])
   delete p.importedThrough
 
+  // The first one can be sent again before there is a product, but only with an address.
   approve()
+  say(block(1))
+  const first = (r: Reading) => sendRelease(p, owner, { release: 1, edition: 1 }, Date.now(), r)
+  assert.throws(() => first(unset), /Set the version address first/)
+  for (const r of unread) assert.throws(() => first(r), /no fresh answer/)
+  assert.throws(() => first(fresh), /already names this release/)
+  // The next edition of it is a new number.
+  assert.deepEqual([says(unset), says(silent)], [undefined, undefined])
+  assert.equal(next(p, silent).edition, 2)
+  first(silent)
+  assert.equal(releaseState(p, 1), 'development')
   reads({ release: 1 })
   draft()
   send({ op: 'build', name: 'V', base: 1, branches: [ref(p.branches.at(-1)!)] })

@@ -176,13 +176,13 @@ export function ReleaseGate({
   me: Me
   settings: () => void
   open: () => void
-  // The page keeps its button in step with this.
-  hold: (waits: boolean) => void
+  // The page keeps its button and the name of the release in step with this.
+  hold: (now: { waits: boolean; name: string }) => void
 }) {
   const { state, refresh } = useDevelopment(work.p.id)
   const wait = state?.next.wait
   useEffect(() => {
-    if (state) hold(!!state.next.wait)
+    if (state) hold({ waits: !!state.next.wait, name: nameOf(state.next) })
   }, [state, hold])
   if (!wait) return null
   const { running } = state

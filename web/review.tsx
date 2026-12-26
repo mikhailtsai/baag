@@ -480,7 +480,7 @@ export function Report({
   gate,
 }: {
   // Why this cannot be approved yet, and what to do about it.
-  gate?: (hold: (waits: boolean) => void) => ReactNode
+  gate?: (hold: (now: { waits: boolean; name: string }) => void) => ReactNode
   mark: (area: string, read: boolean) => Promise<boolean>
   busy: boolean
   c: Candidate
@@ -499,7 +499,7 @@ export function Report({
 }) {
   const needsReview = blocked(p, c)
   // What this page has can be older than what the gate has just read.
-  const [held, hold] = useState(() => !!next(p).wait)
+  const [held, hold] = useState<{ waits: boolean; name?: string }>(() => ({ waits: !!next(p).wait }))
   const from = releaseGraph(p, c.base)
   const base = reviewBase(p, c)
   const report = useMemo(() => summary(base.graph, c.graph), [base.graph, c.graph])
@@ -517,9 +517,9 @@ export function Report({
   const warnings = c.advice?.filter((v) => v.label !== 'entailment') ?? []
   const { coverage, changes, immediate, affected } = report
   const unchecked = coverage.examples - coverage.formal
-  const target = targetOf(p, c)
   const issues = issuesOf(c, preview ? undefined : p)
   const active = !preview && !c.published && !c.stale && !c.rejection
+  const target = (active && held.name) || targetOf(p, c)
   const later = useMemo(() => (c.published ? [] : laterWork(p, c)), [p, c])
   // A released branch went on if one of its later versions has the new base.
   const [staying, closing] = [true, false].map((stays) =>
@@ -969,7 +969,7 @@ export function Report({
             <button
               className="btn primary"
               onClick={publish}
-              disabled={!!issues.length || needsReview || held}
+              disabled={!!issues.length || needsReview || held.waits}
             >
               <ShieldCheck />
               {msg('Approve release')}{' '}
