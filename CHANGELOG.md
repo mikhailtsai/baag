@@ -2,12 +2,6 @@
 
 Software versions identify the code that runs a BAAG installation. Each project has its own numbering for the specifications its owner has approved. For BAAG itself the [project history](spec/approved/README.md) keeps the approved releases and says who approved each one.
 
-## Unreleased
-
-- **Running version** says which number is the version of the product, and how far the latest release is.
-- The container tells the developer and the tester if a submodule could not be fetched, so that its earlier commit does not get into the product by accident.
-- The container writes findings and reasons in the language of the project. If the tests failed, it says where their output is, and `baag status` shows it.
-
 ## [0.5.0](https://github.com/mikhailtsai/baag/releases/tag/v0.5.0) · 2026-12-26
 
 The first packaged release since 0.1.0. It also holds everything from 0.2.0 to 0.4.0, which were never published.
@@ -19,6 +13,7 @@ The first packaged release since 0.1.0. It also holds everything from 0.2.0 to 0
 - **Release progress** shows who works now, at which step and on which task, all tasks of the release, what checks have found and what stands in the way. The MCP tool `development` answers the same to every connection.
 - **Connect any executor.** A connection with **Do the work** reads releases and what changed since the last implemented one, and reports tasks, steps, findings or a block. It cannot see drafts or change anything.
 - **A container with a team.** Pi Roam, Claude Code and Codex build your releases in one Docker container that you sign in yourself: a tech lead plans, a developer builds, another program checks. [Set it up](integrations/pi-roam/README.md).
+- **Findings in your language.** The container writes findings and reasons in the language of the project. The output of failed tests stays in the container, and `baag status` shows it there.
 - **Limits for each connection.** One key can neither stop the studio for others nor quickly fill a project, and a full project can still be approved, archived, restored and closed to a connection. Requests of keys wait for people. One request to `/mcp` has one call: a batch is refused.
 - **After an edit only changed questions are asked again.** An answer of the model stays good while nothing that it saw has changed, also in a new candidate. Such answers are marked with the check that gave them.
 - **Unsaved text stays.** New data never replaces text that you have typed and not saved, also when you come back to the window.

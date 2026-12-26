@@ -38,8 +38,6 @@ The test uses a unique disposable Compose project on loopback. The distribution 
 
 ## Publish a version
 
-Every new version in `package.json` becomes a release. The same change names it in the [README](README.md#install), the [installation guide](docs/install.md) and the [change log](CHANGELOG.md). After it is merged and all checks on `main` are green:
+A new version in `package.json` becomes a release by itself. The same change names it in the [README](README.md#install), the [installation guide](docs/install.md) and the [change log](CHANGELOG.md), whose section is the text of the release. After the merge the [workflow](.github/workflows/self-hosted.yml) checks the commit on `main`, installs its archive with the commands of the README, creates the release `v` + version with the archive, the inventory and `SHA256SUMS`, and starts the publication of the studio image. A version that has a release is never published again, so other merges publish nothing.
 
-1. Package the merged commit as above.
-2. Create the release `v` + version for this commit with the archive, the inventory and `SHA256SUMS`. The tag also publishes the studio image.
-3. Install it once with the commands of the README. Their links work only from now on, so do this right after the merge.
+If it was interrupted, run the failed job again. The links of the README work only after the release, so merge a new version when somebody can look after it.

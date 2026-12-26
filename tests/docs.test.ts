@@ -5,6 +5,7 @@ import { posix } from 'node:path'
 import test from 'node:test'
 import { isDeepStrictEqual } from 'node:util'
 import { projectHistory } from '../scripts/project.ts'
+import { releaseNotes } from '../scripts/release-notes.ts'
 import { historySchema } from '../src/history.ts'
 import { verifyHistory } from '../src/transfer.ts'
 import manifest from '../package.json' with { type: 'json' }
@@ -37,6 +38,10 @@ test('the documents install the version of this code', { skip: partial }, () => 
   assert.ok(read('CHANGELOG.md').includes(`\n## [${version}](`))
   for (const file of ['README.md', 'docs/install.md'])
     for (const [, named] of read(file).matchAll(/baag-(\d+\.\d+\.\d+)/g)) assert.equal(named, version)
+  // The text of the release has only links that work outside of the repository.
+  const notes = releaseNotes(read('CHANGELOG.md'), version, 'you/baag')
+  assert.ok(notes.includes(`](https://github.com/you/baag/blob/v${version}/docs/`))
+  assert.doesNotMatch(notes, /\]\((?!https:)|^## /m)
 })
 test('current documents and the proposal are in English', () => {
   for (const file of files) {
