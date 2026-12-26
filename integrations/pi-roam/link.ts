@@ -2591,15 +2591,27 @@ Developers started this task ${run.attempt} times, and it was not accepted. Your
   // Another task has one of its two checks, and the second one can begin. Work that is merged in
   // between would move the product, and the first check would have been for nothing.
   private half(now: string, mine: Before) {
-    const [next] = this.neighbours()
-      .flatMap((link) =>
-        link.unfinished().filter((b) => {
-          if (b.state !== 'waiting' || !b.first || b.base !== now) return false
-          return typeof link.examiner(b.task, b.items, b.first) === 'object'
-        }),
-      )
-      .sort((a, b) => a.first!.answer.started - b.first!.answer.started)
-    return !!next && next.first!.answer.started !== mine.first?.answer.started
+    const all = this.neighbours().flatMap((link) =>
+      link.unfinished().flatMap((b) => {
+        const other = b.run !== mine.run || b.commit !== mine.commit
+        return b.state === 'waiting' && b.base === now && other ? [{ link, b }] : []
+      }),
+    )
+    // Its tester has just answered. Whether it needs another one is seen when that is read, at
+    // the latest with the next poll.
+    if (all.some(({ link, b }) => link.answers(b.task, b.items))) return true
+    return all.some(
+      ({ link, b }) =>
+        b.first &&
+        typeof link.examiner(b.task, b.items, b.first) === 'object' &&
+        // If two have one, the older goes first.
+        !(mine.first && mine.first.answer.started < b.first.answer.started),
+    )
+  }
+  // An answer that can be read and waits for that. Without one the check goes on by itself.
+  private answers(task: string, items: string[]) {
+    const run = this.s.tester ? this.find(runId('tester', 'before-' + task)) : undefined
+    return run?.state === 'done' && !!verdict(run.result!.text, items, run.halves!.join(''))
   }
   // Puts exactly the commit that was accepted into the product.
   merge(number: string) {

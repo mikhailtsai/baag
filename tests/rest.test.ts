@@ -628,16 +628,36 @@ async function two(t: TestContext) {
 }
 
 test('no other check begins between the two of risky work', { skip }, async (t) => {
-  const { accepted, begin, link, order, say } = await two(t)
+  const { accepted, begin, link, order, poll, say, until } = await two(t)
   say(false)
   link().mark('1', ['refund'])
   await begin('1', 'refund')
+  const check = () => link().find('check-before-1')
+  await until(async () => {
+    await poll()
+    return check()
+  })
   await begin('2', 'balance')
+  await until(() => check()!.state === 'done')
+  // The first answer is there, nobody has read it, and the other task has its turn before that.
+  await link()['submit'](link().run('task-2'))
+  const turn = async () => {
+    const file = link()['beforeFile']('2')
+    const event = JSON.parse(readFileSync(file, 'utf8'))
+    return link()['before'](link().state(), file, event, event.before)
+  }
+  assert.equal(await turn(), false)
+  // Now it is read, and the second one has not begun.
+  const file = link()['beforeFile']('1')
+  const event = JSON.parse(readFileSync(file, 'utf8'))
+  assert.equal(await link()['before'](link().state(), file, event, event.before), true)
+  assert.equal(check(), undefined)
+  assert.equal(await turn(), false)
   await accepted('1')
-  assert.equal(order(), 'opus opus judge-astra judge-opus')
+  assert.equal(order(), 'opus judge-astra opus judge-opus')
   await run('merge', '1')
   await accepted('2')
-  assert.equal(order(), 'opus opus judge-astra judge-opus judge-astra')
+  assert.equal(order(), 'opus judge-astra opus judge-opus judge-astra')
 })
 
 test('others go on while the second check waits for an account', { skip }, async (t) => {
