@@ -28,6 +28,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { Repository, type Copy } from './copies.ts'
 import { add, history, type Entry } from './history.ts'
 import { rest as resting, usedUp, type Limit } from './limits.ts'
+import { planOf, words as planned, type Planned } from './plan.ts'
 import { Family, leftovers, named, processes, still, type Left } from './processes.ts'
 
 export type Executor = {
@@ -50,6 +51,10 @@ export type Settings = {
   // The first one whose account does not rest gets the work.
   developer: string | string[]
   tester?: string | string[]
+  // Who splits a release into tasks. Left out, the team lead does it.
+  techlead?: string | string[]
+  // Who develops what is risky or was not accepted. Left out, it is `developer`.
+  careful?: string | string[]
   // What tests the product. The link runs it before a tester looks at work.
   test?: Executor
   // Executors that work at the same time.
@@ -61,8 +66,10 @@ export type Settings = {
   // Why it cannot be used. The link finds that out itself.
   wrong?: string
 }
-type Role = 'developer' | 'tester'
+type Role = 'developer' | 'tester' | 'techlead'
 type Same = 'all' | 'part' | 'unknown' | 'unsure'
+// The plan of the whole release, among the plans of single tasks.
+const whole = 'the-release'
 const list = (names?: string | string[]) => [names ?? []].flat()
 type Task = {
   title: string
@@ -78,6 +85,11 @@ type Task = {
   base?: string
   // The link itself goes on after a limit.
   again?: true
+  // It touches money, access or the deletion of data. Nobody takes that back.
+  risk?: boolean
+  // For a plan: what the techlead gets besides the items, and why its last answer did not do.
+  about?: string
+  wrong?: string
 }
 // The event about finished work, as Baag sends it.
 // `commit` is what its version names in the repository of the product.
@@ -145,6 +157,7 @@ export type Run = {
   same?: Same
   // What the check of the last result found, until there is a new result.
   found?: string
+  about?: string
 }
 type Author = { executor?: string; account?: string }
 const checkedBy: Record<Same, string> = {
@@ -356,8 +369,9 @@ function wrong(p: Settings, file: string) {
     if (!/^[\w.~+/=-]+$/.test(key))
       return 'A token in ' + file + ' has a character that no token has. Copy it again'
   if (!list(p.developer).length) return 'No `developer` in ' + file
-  if (p.tester && !list(p.tester).length) return '`tester` in ' + file + ' names nobody'
-  for (const role of [...list(p.developer), ...list(p.tester)])
+  for (const role of ['tester', 'techlead', 'careful'] as const)
+    if (p[role] && !list(p[role]).length) return '`' + role + '` in ' + file + ' names nobody'
+  for (const role of [p.developer, p.tester, p.techlead, p.careful].flatMap(list))
     if (!p.executors?.[role]?.command?.length) return 'No executor ' + role + ' in ' + file
   if (p.branch !== undefined && (typeof p.branch !== 'string' || !p.branch || /^refs\//.test(p.branch)))
     return '`branch` in ' + file + ' has to be the name of a branch, such as "main"'
@@ -468,7 +482,7 @@ export function runId(role: Role, number: string) {
         .slice(0, 40) +
       '-' +
       createHash('sha256').update(number).digest('hex').slice(0, 10)
-  return (role === 'tester' ? 'check-' : 'task-') + name
+  return { tester: 'check-', developer: 'task-', techlead: 'plan-' }[role] + name
 }
 // The number in the name of a report. Baag takes only simple characters there and not many.
 export function simple(number: string) {
@@ -703,7 +717,9 @@ export class Link {
   ): { executor: string; same?: Same } | 'person' | undefined {
     const testers = list(this.s.tester)
     const accounts = new Set(testers.map((n) => this.account(n)))
-    const all = new Set([...testers, ...list(this.s.developer)].map((n) => this.account(n)))
+    const all = new Set(
+      [...testers, ...list(this.s.developer), ...list(this.s.careful)].map((n) => this.account(n)),
+    )
     const known = Object.keys(this.s.executors)
     // The settings can have other names now, so the account of that time counts too.
     const authors = this.writers(task).map(({ executor, account }) => [
@@ -746,9 +762,19 @@ export class Link {
     const id = runId(role, number)
     const before = this.find(id)
     if (before?.state === 'working') throw Error(number + ' is being worked on already')
-    const { title = before?.title, items: wanted = before?.items, notes: said = before?.notes } = given
+    const plan = role === 'developer' ? this.plans()[number] : undefined
+    const { title = before?.title ?? plan?.title, items: wanted = before?.items ?? plan?.items } = given
     if (!title || !wanted) throw Error(number + ' is new, so it needs `title` and `items`')
+    // What the team lead says at the first start comes on top of the plan.
+    const said = before
+      ? (given.notes ?? before.notes)
+      : [plan?.notes, given.notes].filter(Boolean).join('\n\n') || undefined
     const task: Task = { ...given, title, items: wanted, notes: said }
+    if (role === 'techlead')
+      task.version = await this.product.commit('refs/heads/' + (await this.branch()))
+    if (role === 'developer' && !given.again) this.unplanned(number, wanted)
+    if (given.risk) this.mark(number, wanted)
+    const risk = this.risky(number, wanted)
     const attempts = this.s.attempts ?? 3
     const last = role === 'developer' ? record<Check>(this.beforeFile(number)) : undefined
     if (last?.before && !last.over)
@@ -774,17 +800,23 @@ export class Link {
       )
     if (this.runs().filter((r) => r.state === 'working').length >= (this.s.parallel ?? 2))
       throw Error('Enough executors are working. Wait for one of them.')
-    const all = task.executor ? [task.executor] : list(this.s[role])
+    // An attempt that has failed in between does not take it away.
+    const findings =
+      task.wrong ?? returned?.text ?? (before?.state === 'done' ? undefined : before?.found)
+    const careful = role === 'developer' && (risk || (findings && !returned?.conflict)) && this.s.careful
+    const all = task.executor ? [task.executor] : list(careful || this.s[role])
     const executor = all.find((n) => !this.rests(this.account(n))) ?? all[0]
     if (!this.s.executors[executor]) {
       const names = Object.keys(this.s.executors).filter(
-        (e) => list(this.s.developer).includes(e) || !list(this.s.tester).includes(e),
+        (e) =>
+          [this.s.developer, this.s.careful].flatMap(list).includes(e) ||
+          ![this.s.tester, this.s.techlead].flatMap(list).includes(e),
       )
       throw Error(`No executor ${executor} in the settings. There are: ${names.join(', ')}`)
     }
     const account = this.account(executor)
     if (this.rests(account)) {
-      if (role === 'developer' && !task.again) writeJson(this.refusedFile(), { number, all })
+      if (role !== 'tester' && !task.again) writeJson(this.refusedFile(), { number, all })
       throw new Rests(
         `Nobody can work on ${number} now, because these accounts are used up: ${this.resting(all).join(', ')}. ` +
           (task.again ? 'It goes on by itself then.' : 'You get a message when you can start it.'),
@@ -801,7 +833,14 @@ export class Link {
     const release = task.release ?? current
     if (release !== current) throw new Refused(newer(release, current))
     const items: Awaited<ReturnType<Link['describe']>>[] = []
-    for (const item of task.items) items.push(await this.describe(item, release))
+    for (const item of task.items) {
+      const next = await this.describe(item, release)
+      // A plan that nobody can keep in mind is no plan. The rest comes with the next one.
+      const size = items.reduce((sum, i) => sum + i.text.length, next.text.length)
+      if (number === whole && role === 'techlead' && items.length && size > 150000) break
+      items.push(next)
+    }
+    task.items = task.items.slice(0, items.length)
     const related = await this.related(
       items.flatMap((i) => i.near),
       task.items,
@@ -809,7 +848,7 @@ export class Link {
     )
     const which = (about: 'left' | 'later') => task.items.filter((_, i) => items[i][about])
     const halves: Run['halves'] =
-      role === 'tester' ? [randomBytes(4).toString('hex'), randomBytes(4).toString('hex')] : undefined
+      role !== 'developer' ? [randomBytes(4).toString('hex'), randomBytes(4).toString('hex')] : undefined
     // Two authors never share a copy, and no check meets the product of an earlier one.
     await this.endLeft(id)
     await this.remember(id)
@@ -864,9 +903,9 @@ export class Link {
           ? `Before you began, this command has passed here: ${test.command.join(' ')}`
           : 'Nobody has run the tests of the repository for this version. Run them yourself.')
       : ''
-    // An attempt that has failed in between does not take it away.
-    const findings = returned?.text ?? (before?.state === 'done' ? undefined : before?.found)
-    const found = findings ? '\n\n## What the check of the last result found\n\n' + findings : ''
+    const found = findings
+      ? `\n\n## ${role === 'techlead' ? 'Why your last answer cannot be used' : 'What the check of the last result found'}\n\n${findings}`
+      : ''
     const notes = task.notes ? '\n\n## Notes of the team lead\n\n' + task.notes : ''
     const again =
       (before || this.lost(id)) && role === 'developer'
@@ -908,6 +947,7 @@ export class Link {
       ...(role === 'developer' && (task.again ? before?.named : task.executor) ? { named: true } : {}),
       ...(role === 'developer' ? { authors: this.writers(number, before), account } : {}),
       ...(given.same ? { same: given.same } : {}),
+      ...((task.about ?? before?.about) ? { about: task.about ?? before?.about } : {}),
       command: outline(this.s.executors[executor].command),
       rules: createHash('sha256').update(rules).digest('hex').slice(0, 12),
     }
@@ -927,11 +967,10 @@ export class Link {
     const files = {
       'prompt.md':
         rules +
-        '\n\n# Task ' +
-        number +
-        ': ' +
+        (role === 'techlead' ? '\n\n# ' : `\n\n# Task ${number}: `) +
         task.title +
         notes +
+        (run.about ? '\n\n' + run.about : '') +
         change +
         found +
         again +
@@ -1234,6 +1273,13 @@ export class Link {
 
   // Stops the executor of a task, or the check of its result.
   stop(number: string) {
+    if (number === 'plan') {
+      const open = this.runs().filter((r) => r.role === 'techlead' && (r.state === 'working' || waits(r)))
+      for (const one of open)
+        if (one.state === 'working') writeFileSync(this.path(one.id, 'stop'), '')
+        else this.leave(one)
+      return open.length ? 'stopping' : 'Nobody plans now.'
+    }
     const run = this.run(runId('developer', number))
     const check = this.find(runId('tester', 'before-' + number))
     for (const one of [run, check])
@@ -1308,7 +1354,7 @@ export class Link {
     await this.endLeft(id)
     await this.remember(id)
     // Nobody works in a copy for a check.
-    if (!id.startsWith('check-')) {
+    if (!/^(check|plan)-/.test(id)) {
       const run = this.find(id)
       const found = await this.product.only(
         folder,
@@ -1546,11 +1592,15 @@ export class Link {
     await this.goOn(state).catch((e: Error) => void (trouble ??= e))
     for (const run of this.runs())
       if (
-        run.role === 'developer' &&
+        run.role !== 'tester' &&
         run.state !== 'working' &&
         !waits(run) &&
         state.told[run.id] !== run.started
       ) {
+        if (run.role === 'techlead') {
+          await this.arrived(run, state).catch((e: Error) => void (trouble ??= e))
+          continue
+        }
         // The team lead hears of good work together with the result of its check. Until then
         // it counts as not told, so an earlier version of the link would still say it.
         const check = record<Check>(this.beforeFile(run.task))
@@ -1580,16 +1630,18 @@ export class Link {
       const { task, title, executor, started } = run
       const { account, until } = run.result!.limit!
       const time = new Date(until).toISOString()
-      const used = `Task ${task} "${title}": the account ${account} of ${executor} is used up until ${time}. That is no attempt, and the work so far is kept. `
+      const plan = run.role === 'techlead'
+      const name = plan ? 'Plan' : 'Task ' + task
+      const used = `${name} "${title}": the account ${account} of ${executor} is used up until ${time}. That is no attempt${plan ? '' : ', and the work so far is kept'}. `
       try {
-        const next = await this.start('developer', task, {
+        const next = await this.start(run.role, task, {
           again: true,
           ...(run.named ? { executor } : {}),
         })
         this.wrote(run)
         state.waiting.push(
-          (state.told[run.id] === started ? `Task ${task}: ` : used) +
-            `${next.executor} goes on with it in the same copy now.`,
+          (state.told[run.id] === started ? name + ': ' : used) +
+            `${next.executor} goes on with it${plan ? '' : ' in the same copy'} now.`,
         )
       } catch (e) {
         const { message } = e as Error
@@ -1608,18 +1660,22 @@ export class Link {
           continue
         }
         if (state.told[run.id] === started) continue
-        const reason = `The accounts of the executors are used up: ${this.resting(run.named ? [executor] : list(this.s.developer)).join(', ')}`
+        const names = run.named
+          ? [executor]
+          : list(((run.found || this.risky(task, run.items)) && this.s.careful) || this.s[run.role])
+        const reason = `The accounts of the executors are used up: ${this.resting(names).join(', ')}`
         const tasks = [{ number: task, title, items: run.items, state: 'waiting', reason }]
-        await this.call('report', {
-          intent: ['rest', simple(task), started].join('-'),
-          report: { op: 'tasks', release: run.release, tasks },
-          // A newer release says more than this.
-        }).catch((e: Error) => {
-          if (!(e instanceof Refused)) throw e
-        })
+        if (!plan)
+          await this.call('report', {
+            intent: ['rest', simple(task), started].join('-'),
+            report: { op: 'tasks', release: run.release, tasks },
+            // A newer release says more than this.
+          }).catch((e: Error) => {
+            if (!(e instanceof Refused)) throw e
+          })
         state.told[run.id] = started
         state.waiting.push(
-          `${used}${reason}. It goes on by itself then, and Baag shows it as waiting. Run stop ${task} if it should not.` +
+          `${used}${reason}. It goes on by itself then${plan ? '' : ', and Baag shows it as waiting'}. Run stop ${plan ? 'plan' : task} if it should not.` +
             (run.named ? ` You can also start it with another executor.` : ''),
         )
       }
@@ -1629,7 +1685,7 @@ export class Link {
     if (refused && refused.all.some((n) => !this.rests(this.account(n)))) {
       rmSync(this.refusedFile(), { force: true })
       state.waiting.push(
-        `You can start executors again, such as for task ${refused.number}: an account is not used up any more.`,
+        `You can start executors again, such as for ${refused.number === whole ? 'the plan' : 'task ' + refused.number}: an account is not used up any more.`,
       )
     }
   }
@@ -1792,6 +1848,221 @@ export class Link {
         )
       }
   }
+  private planFile() {
+    return join(this.dir, 'plans.json')
+  }
+  // The tasks that a techlead has cut, by their numbers.
+  plans() {
+    return record<Record<string, Planned>>(this.planFile()) ?? {}
+  }
+  // Every item that nobody works on, or one task that has to be cut anew.
+  async plan(number?: string, notes?: string) {
+    if (!this.s.techlead)
+      throw Error(`There is no techlead in ${settingsFile()}. Split the release yourself.`)
+    const id = runId('techlead', number ?? whole)
+    const release = hold(join(this.dir, 'starting.lock'))
+    if (!release) throw Error('Another executor is just being started. Try again.')
+    try {
+      if (this.planning()) throw Error('A plan is being made already. You get a message.')
+      // Nothing begins between this and the plan.
+      const ask = number ? await this.anew(number) : await this.open()
+      await this.forget(id)
+      return await this.begin('techlead', number ?? whole, { ...ask, notes })
+    } finally {
+      release()
+    }
+  }
+  // The plan that is being made or that nobody has heard of yet.
+  private planning() {
+    const { told } = this.state()
+    return this.runs().find(
+      (r) => r.role === 'techlead' && (r.state === 'working' || waits(r) || told[r.id] !== r.started),
+    )
+  }
+  // While it is cut anew, nothing may happen to its last result.
+  private uncut(number: string) {
+    if (this.planning()?.task === number)
+      throw Error(
+        `${number} is just being cut anew. Wait for the message with the plan, or run stop plan.`,
+      )
+  }
+  // What a techlead is just planning would be done twice.
+  private unplanned(number: string, items: string[]) {
+    const plan = this.planning()
+    const both = items.filter((i) => plan?.items.includes(i))
+    if (both.length)
+      throw Error(
+        `${both.join(', ')} of ${number} ${both.length > 1 ? 'are' : 'is'} just being planned. Wait for the message with the plan, or run stop plan.`,
+      )
+  }
+  private async pages(state?: string) {
+    const all: { id: string; title: string; kind: string; state: string; tasks: { number: string }[] }[] =
+      []
+    for (let next: object | undefined = { state, limit: 200 }; next;) {
+      const page = await this.call('backlog', next)
+      for (const { tasks, ...item } of page.items) all.push({ ...item, tasks: tasks.latest ?? tasks })
+      next = page.next
+    }
+    return all
+  }
+  private async open() {
+    // Planned but never started: a new plan replaces that.
+    const idle = Object.entries(this.plans()).flatMap(([number, { items }]) =>
+      this.find(runId('developer', number)) ? [] : items,
+    )
+    const checked = new Set(this.unfinished().map((b) => b.task))
+    const busy = this.runs()
+      .filter((r) => r.role === 'developer' && (r.state === 'working' || waits(r) || checked.has(r.task)))
+      .flatMap((r) => r.items)
+    const all = (await this.pages()).filter(
+      ({ id, state }) =>
+        !busy.includes(id) &&
+        (['free', 'differs', 'remove'].includes(state) || (state === 'open' && idle.includes(id))),
+    )
+    if (!all.length) throw Error('Every item has a task already, so there is nothing to plan.')
+    const some = all.slice(0, 60)
+    const rest = all.slice(some.length)
+    return {
+      title: 'Plan the open items of the release',
+      items: some.map((i) => i.id),
+      about: rest.length
+        ? `## What comes later
+
+These ${rest.length} items are open too. They are planned after this part and are no items of this plan:
+
+${rest
+  .slice(0, 300)
+  .map((i) => `- ${i.id} · ${i.kind} · ${i.title}`)
+  .join('\n')}${rest.length > 300 ? `\n- and ${rest.length - 300} more` : ''}`
+        : undefined,
+    }
+  }
+  private async anew(number: string) {
+    const run = this.run(runId('developer', number))
+    const check = record<Check>(this.beforeFile(number))
+    if (run.state === 'working') throw Error(number + ' is being worked on')
+    if (waits(run))
+      throw Error(`${number} goes on when an account works again. Run stop ${number} first.`)
+    if (check && !check.over) throw Error(`The last result of ${number} is being checked`)
+    if (check?.before?.state === 'merged') throw Error(`The work of ${number} is in the product already`)
+    const { commit, text = '' } = run.result ?? {}
+    const found = check?.before?.returned?.text ?? run.found
+    return {
+      title: `Cut task ${number} anew: ${run.title}`.slice(0, 200),
+      items: run.items,
+      about: [
+        `## What happened so far
+
+Developers started this task ${run.attempt} times, and it was not accepted. Your tasks replace it. Cut it smaller or in another way, and say in the notes what went wrong.`,
+        ...(run.notes ? ['Its notes were:', run.notes] : []),
+        ...(commit
+          ? [
+              `The last work is the commit ${commit}. To see it, run: git diff refs/heads/${await this.branch()}...${commit}. Nothing of it is in the product. If a task should take something from there, name the commit in its notes.`,
+            ]
+          : []),
+        ...(found ? ['The last check found:', found] : []),
+        ...(text ? ['The last developer said:', cut(text, 3000)] : []),
+      ].join('\n\n'),
+    }
+  }
+  // A plan is stored under numbers that nobody has used, and Baag gets it at once.
+  private async arrived(run: ReturnType<Link['run']>, state: State) {
+    const { id, started, items, release, task: about } = run
+    const end = async (text: string) => {
+      state.told[id] = started
+      state.waiting.push(text)
+      this.wrote(run)
+      await this.clean(id).catch(() => undefined)
+    }
+    if (run.state === 'stopped') return end('The plan was stopped.')
+    const plan =
+      run.state === 'done'
+        ? planOf(answered(run.result!.text, run.halves!.join('')), items)
+        : `It has ${run.state}: ${cut(run.result?.text ?? '', 1500)}`
+    if (typeof plan === 'string') {
+      if (run.attempt < 2) {
+        const next = await this.start('techlead', about, {
+          again: true,
+          ...(run.state === 'done' ? { wrong: plan } : {}),
+        }).catch((e: Error) => {
+          if (/just being started|^Enough executors/.test(e.message) || e instanceof Offline) return
+          return e
+        })
+        if (next instanceof Error) return end(`The plan could not be made: ${plan} ${next.message}`)
+        if (next) this.wrote(run)
+        return
+      }
+      return end(
+        `The techlead gave no plan that can be used, twice: ${plan} Its answer is in ${this.path(id)}. Split the items yourself.`,
+      )
+    }
+    const all = this.plans()
+    let mine = Object.entries(all).filter(([, t]) => t.plan === started)
+    if (!mine.length) {
+      const used = [
+        ...Object.keys(all),
+        ...this.runs().flatMap((r) => (r.role === 'developer' ? [r.task] : [])),
+        ...(await this.reported()).keys(),
+        ...(await this.pages()).flatMap((i) => i.tasks.map((t) => t.number)),
+      ]
+      const first = Math.max(0, ...used.filter((n) => /^\d{1,9}$/.test(n)).map(Number)) + 1
+      mine = plan.tasks.map(({ after, risk: _, ...task }, i) => [
+        String(first + i),
+        { ...task, after: after.map((n) => String(first + n)), release, plan: started },
+      ])
+      for (const [i, [number, { items }]] of mine.entries())
+        if (plan.tasks[i].risk) this.mark(number, items)
+      // Kept before Baag hears it, so that a break in between makes no second numbers.
+      writeJson(this.planFile(), { ...all, ...Object.fromEntries(mine) })
+    }
+    const old = Object.entries(all).filter(
+      ([number, t]) =>
+        t.plan !== started &&
+        !this.find(runId('developer', number)) &&
+        (about === whole || about === number),
+    )
+    const numbers = mine.map(([number]) => number)
+    // Baag has to hear the same after a break, when the replaced tasks are gone already.
+    const file = this.path(id, 'tasks.json')
+    const kept = record<{ started: number; tasks: Task[] }>(file)
+    type Task = { number: string; title: string; items: string[]; state: string }
+    const fresh: Task[] = [
+      ...mine.map(([number, { title, items }]) => ({ number, title, items, state: 'planned' })),
+      ...old.map(([number, { title, items }]) => ({ number, title, items, state: 'dropped' })),
+      ...(about === whole
+        ? []
+        : [{ number: about, title: this.run(runId('developer', about)).title, items, state: 'dropped' }]),
+    ]
+    const tasks = kept?.started === started ? kept.tasks : fresh
+    writeJson(file, { started, tasks })
+    if (tasks.length)
+      try {
+        await this.call('report', {
+          intent: ['plan', simple(about), started].join('-'),
+          report: { op: 'tasks', release, tasks },
+        })
+      } catch (e) {
+        if (!(e instanceof Refused)) throw e
+        this.unplan(numbers)
+        return end(`Baag did not take the plan: ${e.message} Read the backlog and run plan again.`)
+      }
+    this.unplan(tasks.flatMap((t) => (t.state === 'dropped' ? [t.number] : [])))
+    // Its result waits for nothing any more, so its items can be planned again.
+    const check = record<Check>(this.beforeFile(about))
+    if (about !== whole && check?.before) {
+      check.before.state = 'dropped'
+      writeJson(this.beforeFile(about), check)
+    }
+    const told = mine.map(([number, one]): [string, Planned & { risk?: true }] => [
+      number,
+      { ...one, risk: this.risky(number, one.items) },
+    ])
+    await end(planned(told, plan, about === whole ? undefined : about))
+  }
+  private unplan(numbers: string[]) {
+    const all = Object.entries(this.plans()).filter(([number]) => !numbers.includes(number))
+    writeJson(this.planFile(), Object.fromEntries(all))
+  }
   outcome(run: ReturnType<Link['run']>) {
     return (
       `Task ${run.task} "${run.title}" by ${run.executor}: ${run.state}, attempt ${run.attempt}.` +
@@ -1845,6 +2116,7 @@ export class Link {
     if (work?.state === 'working') throw Error(number + ' is being worked on')
     // A merge at the same moment needs the answer that this would replace.
     const queued = await this.between(runId('developer', number), async () => {
+      this.uncut(number)
       if (!work || !(await this.unmerged(work))) return false
       const last = record<Check>(this.beforeFile(number))
       if (last && !last.over) throw Error('The check of ' + number + ' is under way')
@@ -1969,7 +2241,7 @@ export class Link {
   // How it ended, how long it took and what exactly worked.
   private wrote(run: ReturnType<Link['run']>) {
     const { task, started, state, result, executor, command, rules, given } = run
-    const what = run.role === 'developer' ? 'work' : 'check'
+    const what = ({ developer: 'work', tester: 'check', techlead: 'plan' } as const)[run.role]
     add(join(this.dir, 'history.jsonl'), {
       key: [what, task, started].join(' '),
       task,
@@ -2010,7 +2282,7 @@ export class Link {
       .filter((n) => /^before-.+\.json$/.test(n))
       .flatMap((n) => {
         const { event, before, over } = record<Check>(join(dir, n)) ?? {}
-        if (!before || before.state === 'merged') return []
+        if (!before || ['merged', 'dropped'].includes(before.state)) return []
         // The author goes on with it already.
         if (this.find(runId('developer', event!.task))?.started !== before.run) return []
         return [{ task: event!.task, ...before, state: over ? before.state : 'waiting' }]
@@ -2273,6 +2545,7 @@ export class Link {
   // Puts exactly the commit that was accepted into the product.
   merge(number: string) {
     return this.between(runId('developer', number), async () => {
+      this.uncut(number)
       const file = this.beforeFile(number)
       const check = record<Check>(file)
       const b = check?.before
@@ -2609,7 +2882,7 @@ type Before = {
   run: number
   title: string
   notes?: string
-  state: 'waiting' | 'accepted' | 'returned' | 'open' | 'merged'
+  state: 'waiting' | 'accepted' | 'returned' | 'open' | 'merged' | 'dropped'
   // When it was decided.
   at?: number
   // How often the product has moved on meanwhile.
@@ -2625,7 +2898,7 @@ type Before = {
 type Answer = Pick<Run, 'task' | 'started' | 'left' | 'later' | 'same'> & { found: Statement[] }
 // Its account was used up, and the link goes on with it.
 const waits = (run: ReturnType<Link['run']>) =>
-  run.role === 'developer' && !!run.result?.limit && !run.result.limit.stopped
+  run.role !== 'tester' && !!run.result?.limit && !run.result.limit.stopped
 const keyEnded = (e: Error) => e instanceof Offline && [401, 403].includes(e.status!)
 const newer = (release: number, current: number) =>
   `release ${current} came after release ${release}, for which it was reported done. Nothing was checked. Look at the task again and report it done for release ${current}.`
