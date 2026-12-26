@@ -598,7 +598,93 @@ console.log(JSON.stringify({ check, items: [{ item: 'refund', result: 'matches' 
   set({ developer: 'author', tester: ['judge-opus', 'judge-astra'] })
   work({ 'fourth.txt': '1' })
   await start('4', { risk: true })
-  assert.match(await news(), /Two testers have checked it, judge-astra and judge-astra/)
+  assert.match(
+    await news(),
+    /Two testers have checked it, judge-astra and judge-astra, both with the account openai/,
+  )
+})
+
+// Two results wait at once, and only the first one is risky.
+async function two(t: TestContext) {
+  const all = await accounts(t)
+  const { answer, link, poll, until, work } = all
+  const say = (risky: boolean) =>
+    answer({ risky, items: ['refund', 'balance'].map((item) => ({ item, result: 'matches' })) })
+  const begin = async (number: string, item: string) => {
+    work({ 'limit.txt': '120\n', [item]: 'x' })
+    await start(number, { items: [item] })
+    await until(() => link().run('task-' + number).state === 'done')
+  }
+  const state = (task: string) =>
+    link()
+      .unfinished()
+      .find((b) => b.task === task)?.state
+  const accepted = (task: string) =>
+    until(async () => {
+      await poll()
+      return state(task) === 'accepted'
+    })
+  return { ...all, accepted, begin, say, state }
+}
+
+test('no other check begins between the two of risky work', { skip }, async (t) => {
+  const { accepted, begin, link, order, say } = await two(t)
+  say(false)
+  link().mark('1', ['refund'])
+  await begin('1', 'refund')
+  await begin('2', 'balance')
+  await accepted('1')
+  assert.equal(order(), 'opus opus judge-astra judge-opus')
+  await run('merge', '1')
+  await accepted('2')
+  assert.equal(order(), 'opus opus judge-astra judge-opus judge-astra')
+})
+
+test('others go on while the second check waits for an account', { skip }, async (t) => {
+  const { accepted, begin, limit, link, order, poll, renew, say, state, until } = await two(t)
+  limit('openai', codex)
+  say(true)
+  await begin('1', 'refund')
+  await until(async () => {
+    await poll()
+    return link().risky('1', [])
+  })
+  say(false)
+  await begin('2', 'balance')
+  await accepted('2')
+  assert.equal(state('1'), 'waiting')
+  await run('merge', '2')
+  renew('openai')
+  await accepted('1')
+  // The merge has moved the product, so both looked again.
+  assert.match(order(), /judge-astra judge-opus$/)
+})
+
+test('a tester with a new name is still the same account', { skip }, async (t) => {
+  const { answer, executors, limit, link, news, order, poll, renew, set, until } = await accounts(t)
+  link().mark('0', ['refund'])
+  limit('anthropic', claude + '3pm')
+  answer({ wait: 700 })
+  await start('1')
+  assert.match(await news(), /astra goes on with it/)
+  await until(async () => {
+    await poll()
+    return link().find('check-before-1')?.state === 'working'
+  })
+  // Both have written it, so both have to check it. The first one gets another name meanwhile.
+  const { 'judge-astra': judge, ...others } = executors as Record<string, object>
+  set({
+    executors: { ...others, new: judge },
+    developer: ['opus', 'astra'],
+    tester: ['new', 'judge-opus'],
+  })
+  assert.match(await news(), /it waits, because the accounts of the testers are used up/)
+  const looks = order()
+  for (let i = 0; i < 3; i++) await poll()
+  assert.equal(order(), looks)
+  renew('anthropic')
+  assert.match(await news(), /Two testers have checked it, judge-astra and judge-opus, because/)
+  assert.match(order(), /judge-astra judge-opus$/)
 })
 
 test('nothing takes back that a tester has called work risky', { skip }, async (t) => {

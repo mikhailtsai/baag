@@ -970,7 +970,8 @@ export class Link {
       ...(branch && !fresh ? { on: true } : {}),
       ...(findings ? { found: findings } : {}),
       ...(role === 'developer' && (task.again ? before?.named : task.executor) ? { named: true } : {}),
-      ...(role === 'developer' ? { authors: this.writers(number, before), account } : {}),
+      ...(role === 'developer' ? { authors: this.writers(number, before) } : {}),
+      account,
       ...(given.same ? { same: given.same } : {}),
       ...((task.about ?? before?.about) ? { about: task.about ?? before?.about } : {}),
       command: outline(this.s.executors[executor].command),
@@ -2311,7 +2312,9 @@ Developers started this task ${run.attempt} times, and it was not accepted. Your
         if (!before || ['merged', 'dropped'].includes(before.state)) return []
         // The author goes on with it already.
         if (this.find(runId('developer', event!.task))?.started !== before.run) return []
-        return [{ task: event!.task, ...before, state: over ? before.state : 'waiting' }]
+        return [
+          { task: event!.task, items: event!.items, ...before, state: over ? before.state : 'waiting' },
+        ]
       })
   }
   // The branch that has the product. What is open in the folder can be something else, for
@@ -2454,7 +2457,7 @@ Developers started this task ${run.attempt} times, and it was not accepted. Your
       delete b.first
       writeJson(file, check)
     }
-    if (this.busy() || this.merging(now)) return false
+    if (this.busy() || this.merging(now) || this.half(now, b)) return false
     const tester = this.examiner(task, items, b.first)
     if (tester === 'person')
       return end(
@@ -2526,6 +2529,8 @@ Developers started this task ${run.attempt} times, and it was not accepted. Your
   ) {
     const { task, started, left = [], later = [], same } = run
     const { first } = b
+    // The settings can have another name for it by now.
+    const account = run.account ?? this.account(run.executor)
     remarks = [...(first?.remarks ?? []), ...remarks]
     const number = task.slice('before-'.length)
     const wrong = found.flatMap(({ item, result, note = '' }) => {
@@ -2553,15 +2558,14 @@ Developers started this task ${run.attempt} times, and it was not accepted. Your
       )
     const answer: Answer = { task, started, left, later, found, ...(same ? { same } : {}) }
     // Money, access and the deletion of data need two testers that know nothing of each other.
-    if (!first && risk)
-      return another({ answer, by: run.executor, account: this.account(run.executor), remarks })
+    if (!first && risk) return another({ answer, by: run.executor, account, remarks })
     // Baag gets the answer of the one that had the least to do with the work.
     const best = first && same && (same === 'all' || !first.answer.same) ? first.answer : answer
     return end(
       'accepted',
       `it was accepted. ` +
         (first
-          ? `Two testers have checked it, ${first.by} and ${run.executor}, because it touches money, access or the deletion of data, or because that is not sure. `
+          ? `Two testers have checked it, ${first.by} and ${run.executor}, ${first.account === account ? `both with the account ${account}, ` : ''}because it touches money, access or the deletion of data, or because that is not sure. `
           : '') +
         (best.same
           ? checkedBy[best.same] +
@@ -2583,6 +2587,19 @@ Developers started this task ${run.attempt} times, and it was not accepted. Your
         .unfinished()
         .some((b) => b.state === 'accepted' && b.base === now && Math.abs(Date.now() - b.at!) < merging),
     )
+  }
+  // Another task has one of its two checks, and the second one can begin. Work that is merged in
+  // between would move the product, and the first check would have been for nothing.
+  private half(now: string, mine: Before) {
+    const [next] = this.neighbours()
+      .flatMap((link) =>
+        link.unfinished().filter((b) => {
+          if (b.state !== 'waiting' || !b.first || b.base !== now) return false
+          return typeof link.examiner(b.task, b.items, b.first) === 'object'
+        }),
+      )
+      .sort((a, b) => a.first!.answer.started - b.first!.answer.started)
+    return !!next && next.first!.answer.started !== mine.first?.answer.started
   }
   // Puts exactly the commit that was accepted into the product.
   merge(number: string) {
