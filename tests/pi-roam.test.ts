@@ -655,6 +655,8 @@ test('settings and hooks are no surprise after the work is paid for', { skip }, 
   hook('pre-push', 'echo Not on a Friday >&2; exit 1\n')
   await c.runs(['finish'], [accepts()], /was refused[^]*Not on a Friday/)
   rmSync(join(c.folder, '.git/hooks/pre-push'))
+  // The same commit is published later, also after its second has passed.
+  await new Promise((done) => setTimeout(done, 1100))
   // The product names the release before the command has ended.
   c.settings({ publish: 'touch "$HOME/now"; sleep 1' })
   const finish = c.runs(['finish'], [], /^R1 is implemented\./)

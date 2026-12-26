@@ -68,7 +68,8 @@ type State = {
   // Why the last plan could not be used.
   unusable?: string
   authors: Name[]
-  checked?: string
+  // The finished commit that was accepted, and the commit of the branch in it.
+  checked?: { commit: string; base: string }
   pushed?: string
   published?: boolean
 }
@@ -620,25 +621,31 @@ async function finish(): Promise<string> {
       await back(state.accepted)
       await git('fetch', '--quiet', 'origin', s.branch)
       const base = await git('rev-parse', 'origin/' + s.branch)
-      // The hooks of the product are for people. The tests run in any case.
-      const merged = await git('merge', '--no-edit', '--no-verify', '--quiet', base).then(
-        () => undefined,
-        (e: Error) => e,
-      )
-      if (merged) {
-        const files = await git('diff', '--name-only', '--diff-filter=U')
-        await back(state.accepted)
-        if (!files) throw merged
-        state.wrong = `The branch ${s.branch} has moved on, and merging origin/${s.branch} into the release conflicts in: ${files.replaceAll('\n', ', ')}. A task has to make that merge.`
-        save()
-        return state.wrong + '\n\nRun: baag plan'
+      // The same parts, put together once more, would be another commit. If the push was
+      // refused, the one that was checked is published and nobody pays for it again.
+      const again = state.checked?.base === base && state.checked
+      if (again) await back(again.commit)
+      else {
+        // The hooks of the product are for people. The tests run in any case.
+        const merged = await git('merge', '--no-edit', '--no-verify', '--quiet', base).then(
+          () => undefined,
+          (e: Error) => e,
+        )
+        if (merged) {
+          const files = await git('diff', '--name-only', '--diff-filter=U')
+          await back(state.accepted)
+          if (!files) throw merged
+          state.wrong = `The branch ${s.branch} has moved on, and merging origin/${s.branch} into the release conflicts in: ${files.replaceAll('\n', ', ')}. A task has to make that merge.`
+          save()
+          return state.wrong + '\n\nRun: baag plan'
+        }
+        manifest()
+        await git('add', '-A', '--', s.manifest)
+        if (!(await succeeds('diff', '--cached', '--quiet')))
+          await git('commit', '--quiet', '--no-verify', '-m', `Name ${d.name} in the version manifest`)
       }
-      manifest()
-      await git('add', '-A', '--', s.manifest)
-      if (!(await succeeds('diff', '--cached', '--quiet')))
-        await git('commit', '--quiet', '--no-verify', '-m', `Name ${d.name} in the version manifest`)
       const commit = await head()
-      if (state.checked !== commit) {
+      if (!again) {
         const failure = await tests(commit)
         const only = state.authors.length === 1 && state.authors[0]
         const { findings } = failure
@@ -660,7 +667,7 @@ async function finish(): Promise<string> {
           save()
           return `The release as a whole was not accepted:\n\n${state.wrong}\n\nThe tech lead has to make tasks of it. Run: baag plan`
         }
-        state.checked = commit
+        state.checked = { commit, base }
         delete state.wrong
         save()
       }
