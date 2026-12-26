@@ -9,7 +9,7 @@ A proposal is not approved. It becomes a release only when the owner approves it
 - **Which items are in production is not shown** (J16). The owner asked whether BAAG can know it, and set the condition that no link is better than an unreliable one. It was built, and two reviews in a row each found ordinary cases in which true reports led to a false mark. So BAAG shows only what the product says about itself.
 - **The product can name its commit** (RV1, X10, O32), because two builds can have the same version number.
 - **A difference holds everywhere** (PC1). The comparison with the product shows the same as the progress if two testers disagree.
-- **What was refused is in the log** (A5), and the texts agree about connections after a restore (AC46, S48, S49, E19 with I4). R8 differed from the code or from itself here.
+- **What was refused is in the log** for 90 days (A5, I4). A5 names which refusals these are, and a recovery leaves them in the copy. The texts agree about connections after a restore (AC46, S48, S49, E19 with I4). R8 differed from the code or from itself here.
 
 ## R8 · The specification and an honest view of the work
 

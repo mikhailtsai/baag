@@ -332,6 +332,35 @@ test('something that was made and is not wanted stays until the product no longe
   assert.equal(productStates(p, releaseGraph(p)).has('refund'), false)
 })
 
+test('a comparison with a draft makes no difference between the backlog and the product', () => {
+  const kinds = [roam, tester].flatMap((a) =>
+    ['matches', 'differs'].flatMap((result) => [
+      { a, result, draft: false },
+      { a, result, draft: true },
+    ]),
+  )
+  for (const first of kinds)
+    for (const second of kinds)
+      for (const third of kinds) {
+        const all = [first, second, third]
+        if (all.every((x) => x.draft)) continue
+        const { p, send, task, observe, state } = start()
+        send({ op: 'branch', name: 'Next', base: 1 })
+        const { id: branch, rev: revision } = ref(p.branches.at(-1)!)
+        task('done')
+        for (const { a, result, draft } of all) {
+          const before = structuredClone(p.observations ?? [])
+          observe(a, result)
+          // Work reads releases only, so a statement about the draft is put there.
+          if (draft)
+            p.observations = [...before, { ...p.observations!.at(-1)!, at: { branch, revision } }]
+        }
+        const shown = productStates(p, releaseGraph(p)).get('refund')?.state
+        const at = JSON.stringify(all.map((x) => [x.a.label, x.result, x.draft]))
+        assert.equal(shown, state() === 'differs' ? 'differs' : 'matches', at)
+      }
+})
+
 test('a connection reports only its own tasks and about items of the release', () => {
   const { p, task } = start()
   task('working')
@@ -906,6 +935,18 @@ test('a key for work reads releases, reports and cannot touch a draft', async (t
   assert.ok(!JSON.stringify(f.store.all('SELECT * FROM delivery_log')).includes('marker-of-a'))
   for (let i = 0; i < 200; i++) f.store.refused(id, 'user · Roam', 'refused', 'reason ' + i)
   assert.equal(f.store.all('SELECT * FROM delivery_log').length, 101)
+  // A full allowance hides no failed confirmation.
+  f.store.refused(id, 'user · Roam', 'confirmationFailed', 'Invalid confirmation')
+  assert.equal(f.store.refusals(id).filter((r) => r.action === 'confirmationFailed').length, 1)
+  // The number of a task comes from outside, so only the answer repeats it.
+  const other = await connect('work', 'Other')
+  tasks.tasks[0].state = 'working'
+  assert.match((await other.raw('report', { intent: 'seven', report: tasks })).text, /reports task/)
+  assert.equal(
+    f.store.refusals(id).find((r) => r.actor === 'user · Other')?.subject,
+    'Another connection reports this task',
+  )
+  f.store.run('DELETE FROM delivery_log')
 
   // One call at a time, and only so many.
   const post = (body: unknown) =>

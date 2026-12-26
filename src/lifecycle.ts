@@ -1,6 +1,6 @@
 import { ensure } from './graph.ts'
 import { executionTables } from './migrate.ts'
-import { type Store } from './store.ts'
+import { refusalsKept, type Store } from './store.ts'
 import type { Project } from './workflow.ts'
 import { z } from 'zod'
 
@@ -71,6 +71,10 @@ export function transition(
   return { id: pid }
 }
 export function purge(store: Store, now: number) {
+  store.run(
+    "DELETE FROM delivery_log WHERE action IN ('refused','confirmationFailed') AND time<=?",
+    now - refusalsKept,
+  )
   const expired = store.all<{ project: string }>(
     "SELECT project FROM lifecycle WHERE state='closing' AND deadline>0 AND deadline<=?",
     now,

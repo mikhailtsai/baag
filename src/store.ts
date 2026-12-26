@@ -65,6 +65,8 @@ export type Refusal = {
   subject: string
 }
 export type Session = { id: string; sid: string; name: string }
+const busyTimeout = 5000
+export const refusalsKept = 90 * 24 * 3600000
 export const studioId = 0x42414147 // BAAG
 // An earlier dispatcher must never open a volume with agent-scoped permissions or
 // with work that ends at a verified result.
@@ -123,7 +125,7 @@ export class Store {
       this.db.exec(`
  PRAGMA journal_mode=WAL;
  PRAGMA foreign_keys=ON;
- PRAGMA busy_timeout=5000;
+ PRAGMA busy_timeout=${busyTimeout};
  BEGIN IMMEDIATE;
  CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE COLLATE NOCASE,password TEXT NOT NULL,credential TEXT);
  CREATE TABLE IF NOT EXISTS platform(singleton INTEGER PRIMARY KEY CHECK(singleton=1),owner TEXT NOT NULL REFERENCES users,revision INTEGER NOT NULL DEFAULT 0,body TEXT);
@@ -147,6 +149,7 @@ export class Store {
  CREATE TABLE IF NOT EXISTS imports(user TEXT NOT NULL REFERENCES users,digest TEXT NOT NULL,project TEXT NOT NULL REFERENCES projects,PRIMARY KEY(user,digest));
  CREATE TABLE IF NOT EXISTS version_sources(project TEXT PRIMARY KEY REFERENCES projects,body TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS delivery_log(project TEXT NOT NULL REFERENCES projects,time INTEGER NOT NULL,actor TEXT NOT NULL,action TEXT NOT NULL,subject TEXT NOT NULL);
+ CREATE INDEX IF NOT EXISTS delivery_log_kind ON delivery_log(project,action,time);
  CREATE TABLE IF NOT EXISTS evaluations(id TEXT PRIMARY KEY,project TEXT,author TEXT,branch TEXT,revision INTEGER,source TEXT,target TEXT,provider TEXT,status TEXT,result TEXT,time INTEGER);
  `)
       if (
@@ -253,25 +256,37 @@ export class Store {
   }
   // What was refused is kept outside of the project, so that a full one can say it too,
   // and without what was sent. The same refusal is written once an hour, and a hundred
-  // of one actor a day, so nobody can fill the log or hide something in it.
+  // of one kind and actor a day, so nobody can fill the log.
   refused(pid: string, actor: string, action: Refusal['action'], reason: string) {
-    const now = Date.now()
-    const recent = this.all<Refusal>(
-      `SELECT time,actor,action,subject FROM delivery_log
-      WHERE project=? AND actor=? AND action IN ('refused','confirmationFailed') AND time>? AND time<=?`,
-      pid,
-      actor,
-      now - 24 * 3600000,
-      now,
-    )
-    const same = (r: Refusal) => r.action === action && r.subject === reason && r.time > now - 3600000
-    if (recent.length < 100 && !recent.some(same))
-      this.run('INSERT INTO delivery_log VALUES(?,?,?,?,?)', pid, now, actor, action, reason)
+    // The answer stays the refusal, at once, also if the disk is full or another process
+    // writes: the whole studio would wait with it.
+    try {
+      this.db.exec('PRAGMA busy_timeout=0')
+      const now = Date.now()
+      const recent = this.all<Refusal>(
+        'SELECT time,subject FROM delivery_log WHERE project=? AND actor=? AND action=? AND time>? AND time<=?',
+        pid,
+        actor,
+        action,
+        now - 24 * 3600000,
+        now,
+      )
+      if (recent.length < 100 && !recent.some((r) => r.subject === reason && r.time > now - 3600000))
+        this.run('INSERT INTO delivery_log VALUES(?,?,?,?,?)', pid, now, actor, action, reason)
+    } catch {
+      console.error('Writing a refusal to the log failed')
+    } finally {
+      this.db.exec('PRAGMA busy_timeout=' + busyTimeout)
+    }
   }
+  // The latest of each kind, so that one does not push the other out.
   refusals(pid: string) {
-    return this.all<Refusal>(
-      "SELECT time,actor,action,subject FROM delivery_log WHERE project=? AND action IN ('refused','confirmationFailed') ORDER BY time DESC LIMIT 100",
-      pid,
+    return (['refused', 'confirmationFailed'] as const).flatMap((action) =>
+      this.all<Refusal>(
+        'SELECT time,actor,action,subject FROM delivery_log WHERE project=? AND action=? ORDER BY time DESC LIMIT 100',
+        pid,
+        action,
+      ),
     )
   }
   private audited<T>(pid: string, a: Agent, act: () => T): T {
@@ -279,7 +294,7 @@ export class Store {
       return act()
     } catch (e) {
       if (e instanceof Problem && [403, 422].includes(e.status))
-        this.refused(pid, a.label ? a.name + ' · ' + a.label : a.name, 'refused', e.message)
+        this.refused(pid, a.label ? a.name + ' · ' + a.label : a.name, 'refused', e.logged ?? e.message)
       throw e
     }
   }

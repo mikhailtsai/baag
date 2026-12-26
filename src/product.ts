@@ -1,6 +1,6 @@
 import { equal, type Graph, type Item } from './graph.ts'
 import type { Observation } from './observation.ts'
-import { differences, reliable } from './progress.ts'
+import { counting, differences, reliable } from './progress.ts'
 import { snapshot, type Project } from './workflow.ts'
 
 // What an agent or a person found when they compared an item with the product.
@@ -50,6 +50,7 @@ export function productStates(p: Project, graph: Graph): Map<string, ProductStat
   const items = new Map(graph.map((n) => [n.id, n]))
   const original = observedItems(p)
   const holding = differences(p)
+  const counted = counting(p)
   const same = new Map<string, Observation[]>()
   for (const o of p.observations) {
     if (o.by && o.time <= (p.distrusted?.[o.by] ?? 0)) continue
@@ -74,10 +75,12 @@ export function productStates(p: Project, graph: Graph): Map<string, ProductStat
     if (said) said.push(o)
     else same.set(item, [o])
   }
-  for (const [id, statements] of same) {
+  for (const [id, all] of same) {
+    const statements = counted(all)
     // An ended difference can be the last word too, if it is about an older version.
-    const counts = holding(statements) ?? statements.findLast((o) => o.result === 'matches')
-    if (!counts || counts === statements.at(-1)) continue
+    const counts =
+      holding(statements) ?? statements.findLast((o) => o.result === 'matches') ?? statements.at(-1)!
+    if (counts === all.at(-1)) continue
     const { item: _, at: __, result, by: ___, ...about } = counts
     states.set(id, { ...about, state: result as 'matches' | 'differs' })
   }

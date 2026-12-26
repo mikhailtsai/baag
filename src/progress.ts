@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { ensure, groupItems, id, title, uid, type Graph, type Item, type Kind } from './graph.ts'
+import { ensure, groupItems, id, Problem, title, uid, type Graph, type Item, type Kind } from './graph.ts'
 import { comment, observation, type Observation } from './observation.ts'
 import { observedItems, sameMeaning } from './product.ts'
 import {
@@ -404,18 +404,24 @@ function weigh(p: Project, statements: Observation[], made?: Made, authors?: Set
   }
   return { differs: -1, matches, checks, against }
 }
+// What was compared with a draft says nothing about a text that was compared in a release.
+export function counting(p: Project) {
+  const release = releasing(p)
+  return <T extends Observation>(statements: T[]) => {
+    if (statements.every((o) => 'release' in o.at)) return statements
+    const found = statements.filter(release)
+    return found.length ? found : statements
+  }
+}
 // The difference that still counts among statements about one text, the latest last.
 // Everybody who shows a state asks here, so that two pages never disagree.
 export function differences(p: Project) {
   let known: { made: Map<string, Made>; by: Map<string, Set<string>> } | undefined
-  const release = releasing(p)
   return <T extends Observation>(statements: T[]): T | undefined => {
     if (!statements.some((o) => o.result === 'differs')) return
     known ??= { made: handiwork(p), by: authors(p) }
     const { item } = statements[0]
-    const holds = (all: T[]) => all[weigh(p, all, known!.made.get(item), known!.by.get(item)).differs]
-    // What was compared with a draft ends nothing that was found in a release.
-    return holds(statements.filter(release)) ?? holds(statements)
+    return statements[weigh(p, statements, known.made.get(item), known.by.get(item)).differs]
   }
 }
 function stateOfItem(
@@ -582,7 +588,11 @@ export function accept(p: Project, x: WorkReport, a: Agent, now = Date.now()) {
     ensure(new Set(t.items).size === t.items.length, 'Duplicate item in task ' + number)
     // A task may keep naming what left the release, so that it can be closed.
     const known = numbers.get(number)
-    ensure(!known || known.by === by, 'Another connection reports task ' + number, 403)
+    if (known && known.by !== by) {
+      const problem = new Problem('Another connection reports task ' + number, 403)
+      problem.logged = 'Another connection reports this task'
+      throw problem
+    }
     const earlier = new Set(known ? last(known).items : [])
     for (const item of t.items)
       ensure(allowed(item) || earlier.has(item), 'Nothing to do for this item: ' + item, 404)

@@ -76,6 +76,8 @@ const messages: [en: string, ru: string][] = [
   ['The draft changed. Compare your edits with the latest version.', 'Версия ветки изменилась. Сравните текущий черновик со своим.'],
   ['The owner must take this action personally on the website', 'Нужно личное действие владельца в интерфейсе'],
   ['Read only', 'Только чтение'],
+  ['Another connection reports this task', 'Об этой задаче сообщает другое подключение'],
+  ['Only the original author can consolidate these drafts', 'Объединить эти черновики может только их автор'],
   ['The current version changed. Refresh the page.', 'Изменилась текущая версия. Обновите данные.'],
   ['This question already has an answer', 'На вопрос уже ответили'],
   ['The item of this question was removed. The question comes back with it.', 'Элемент этого вопроса удалён. Вопрос вернётся вместе с ним.'],
@@ -252,6 +254,7 @@ const openings: [en: string, ru: string][] = [
   ['This example describes a table rule only in words', 'Этот пример описывает правило с таблицей только словами'],
   ['Missing process transition · ', 'Нет перехода в процессе · '],
   ['Ownership granted · ', 'Права владельца переданы: '],
+  ['Another connection reports task ', 'Другое подключение сообщает о задаче '],
 ]
 const [from, to] = locale === 'ru' ? [0, 1] : [1, 0]
 const known = new Map(messages.map((m) => [m[from], m[to]]))
