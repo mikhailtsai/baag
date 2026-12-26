@@ -57,6 +57,8 @@ type State = {
     attempts: number
     findings: Finding[]
     built?: string
+    // Submodules in the copy of the developer that are not at the commit of the product.
+    outdated?: string
     // The developer could not do it.
     stuck?: boolean
     // It is accepted and lies in `accepted`. Baag may not know yet.
@@ -641,6 +643,14 @@ async function build(number?: number) {
   const input =
     data('The task', { number: task.number, title: task.title, text: task.text }) +
     data('The approved text of its items', items)
+  // Only a person or a program can tell whether another commit is a choice or a leftover.
+  const old = () =>
+    now.outdated
+      ? data(
+          'Submodules that are not up to date',
+          `The commit that the product names could not be fetched, so the copy of the developer had an earlier or another one:\n\n${now.outdated}\n\nCommitting the folder as it is puts that commit into the product. That is right only if the task needs it.`,
+        )
+      : ''
   const rejected = async (findings: Finding[]) => {
     now.attempts++
     now.findings = findings
@@ -650,6 +660,11 @@ async function build(number?: number) {
   while (now.attempts < attempts) {
     if (!now.built) {
       await commitWorks()
+      const status = submodules(tree) ? await git('submodule', 'status').catch(() => '') : ''
+      now.outdated = status
+        .split('\n')
+        .filter((l) => l.startsWith('+'))
+        .join('\n')
       await tell([{ number: task.number, state: 'working' }])
       const begin = async (p: Program) => {
         // One task has one author, so that the other program can check it.
@@ -662,6 +677,7 @@ async function build(number?: number) {
         role('developer') +
         input +
         (now.findings.length ? data('What a check has found', full(now.findings)) : '') +
+        old() +
         rest
       // Whoever has begun the task goes on with it.
       const order = s.roles.developer.toSorted(
@@ -706,6 +722,7 @@ async function build(number?: number) {
           role('tester') +
             input +
             data('The change', `git diff ${state.accepted} ${now.built}\n\nThe tests pass: ${s.test}`) +
+            old() +
             rest,
           now.built,
           task,
