@@ -2,7 +2,7 @@
 
 [Describe a product](docs/describe.md) · [Install and back up](docs/install.md) · [BAAG’s own specification](spec/approved/README.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
 
-BAAG helps a team say exactly how a product works before it is built. You describe processes, rules, screens and examples in plain words. BAAG links them, shows what is missing, lets you try the rules and keeps every approved version. Agents or people of your choice do the work, and BAAG shows how far the product meets what was approved.
+BAAG helps a team say exactly how a product works before it is built. You describe processes, rules, screens and examples in plain words. BAAG links them, shows what is missing, lets you try the rules and keeps every approved version. Agents or people of your choice build one release after another, and BAAG shows how far they are.
 
 ![Forma Studio shows the rule that returns a credit at 120 minutes](docs/images/forma.png)
 
@@ -12,7 +12,7 @@ BAAG helps a team say exactly how a product works before it is built. You descri
 2. **Work through what is missing.** Exact checks find a step nobody performs, a rule without an example at its boundary, a combination without an answer. Each gap opens its fix right there.
 3. **Try the rules.** Change 120 minutes to 119 and see who loses a credit and why.
 4. **Approve.** The owner sees what is open, explained and planned, and signs in person. An approved version never changes.
-5. **Follow the work.** Connect any executor, such as Claude Code or an agent platform. It learns about the release, reports its tasks and asks when something is unclear. BAAG shows what is free, in work, done and confirmed by someone else.
+5. **Follow the work.** The approved release goes into development at once. A [ready container](integrations/pi-roam/README.md) or any other executor splits it into tasks, and BAAG shows who works on what. It is implemented when the product itself names exactly this release.
 
 An [MCP agent](docs/mcp.md) can do steps 1 and 2 with you. It can never approve.
 
@@ -49,11 +49,11 @@ Version 0.1.0 is the last packaged release. Use a new directory on a Linux host 
 
 Run subsequent commands inside `baag-0.1.0`. Use `./baag status` to check the installation and `./baag stop` to stop the studio. For [installation from source, upgrades and recovery](docs/install.md) or [a private HTTPS address](docs/self-hosted.md), follow the linked steps before creating accounts.
 
-## From a release to a confirmed product
+## From a release to the product
 
-An approved release says what has to be done. An [executor](docs/work.md) that you connect splits it into tasks and does them on its own machines, with its own accounts and models. **Release progress** shows every step, rule and screen of the release: free, in work, reported done, confirmed or different. Work counts as confirmed only when another connection has found it in the product.
+Releases are built one after another. An [executor](docs/work.md) that you connect gets what changed since the last implemented release, reports its tasks and builds them on its own machines, with its own accounts and models. If the release cannot be built as described, it is blocked with a reason, and you correct it in itself. The next release can be approved once the product [names the current one](docs/running-version.md) at its version address.
 
-**BAAG ends at the project.** It describes, records and shows. It starts no agents, holds no keys to your code or servers and publishes nothing. The project can [report which version runs](docs/running-version.md), and the studio shows it next to the approved release.
+**BAAG ends at the project.** It describes, records and shows. It starts no agents, holds no keys to your code or servers and publishes nothing.
 
 [Operating guide](docs/operations.md) covers recovery, project history and usage limits.
 

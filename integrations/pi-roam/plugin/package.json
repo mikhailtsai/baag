@@ -1,0 +1,9 @@
+{
+  "name": "baag-lead",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "peerDependencies": {
+    "@earendil-works/pi-roam": "^1.12.0"
+  }
+}

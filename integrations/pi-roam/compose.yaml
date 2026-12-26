@@ -1,0 +1,15 @@
+name: baag-pi-roam
+services:
+  pi-roam:
+    build: .
+    init: true
+    restart: unless-stopped
+    # Pi Roam, only for this computer. `pi-roam login --link` in the container prints a link.
+    ports: ['127.0.0.1:8799:8800']
+    # Everything that has to last: the sign-ins, the product, its copy and the conversations.
+    volumes: ['home:/home/node']
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    shm_size: 1gb
+volumes:
+  home:

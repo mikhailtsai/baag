@@ -54,13 +54,13 @@ To change the settings from [.env.example](../.env.example), put them in a Secre
 
 ## Sign-in in front
 
-The manifests have two Ingresses. `studio` is for people and takes your sign-in. `machines` leaves exactly `/mcp` and `/api/events` open, because agents cannot pass a sign-in page. [What protects these paths](self-hosted.md#put-your-own-sign-in-in-front). If you use no agents, remove `machines`. If you replace it with rules of your own, let `POST /mcp`, [`GET /mcp`](mcp.md#load-a-whole-version) and `GET /api/events` through with the `Authorization` header.
+The manifests have two Ingresses. `studio` is for people and takes your sign-in. `machines` leaves exactly `/mcp` open, because agents cannot pass a sign-in page. [What protects these paths](self-hosted.md#put-your-own-sign-in-in-front). If you use no agents, remove `machines`. If you replace it with rules of your own, let `POST /mcp` and [`GET /mcp`](mcp.md#load-a-whole-version) through with the `Authorization` header.
 
-Traefik lets one address send each of these paths 20 requests a second, with bursts of 100. Dozens of agents fit. By default k3s hides visitor addresses from Traefik, and then everyone shares this limit. Change `machines-rate` in [`ingress.yaml`](../deploy/k3s/ingress.yaml) if you need another limit.
+Traefik lets one address send 20 requests a second, with bursts of 100. Dozens of agents fit. By default k3s hides visitor addresses from Traefik, and then everyone shares this limit. Change `machines-rate` in [`ingress.yaml`](../deploy/k3s/ingress.yaml) if you need another limit.
 
 ## Connect an executor at home
 
-The work runs on your own computer, not in the cluster. Create a connection with **Do the work** and follow [Connect the work](work.md). After sleep or a shutdown the executor asks for the events it missed.
+The work runs on your own computer, not in the cluster. Create a connection with **Do the work** and follow [Connect the work](work.md). After sleep or a shutdown the executor asks again and goes on.
 
 ## Back up
 
@@ -110,7 +110,7 @@ Back up first. Change `newTag` and run `kubectl apply -k deploy/k3s`. The studio
 | `Create an owner offline before enabling HTTPS` in the log | No administrator yet. Create the Secret `studio-owner` and restart the deployment.                            |
 | The browser shows 500 or 502 while the pod is ready        | Traefik does not trust `studio-internal`. Its name must match the domain, and `ca.crt` must be in the Secret. |
 | The browser shows 403                                      | The address differs from `domain`, or a proxy changes the `Host` header.                                      |
-| An agent gets the sign-in page or 401 from the proxy       | Your sign-in also covers `/mcp` or `/api/events`.                                                             |
-| An agent gets HTTP 429                                     | Too many requests to the open paths. Raise the limit in `machines-rate`.                                      |
+| An agent gets the sign-in page or 401 from the proxy       | Your sign-in also covers `/mcp`.                                                                              |
+| An agent gets HTTP 429                                     | Too many requests to the open path. Raise the limit in `machines-rate`.                                       |
 
 `tests/k3s.sh <image>` repeats the installation, the sign-in, the limits, a backup and a move in a disposable k3s in Docker.

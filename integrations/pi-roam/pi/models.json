@@ -1,0 +1,1 @@
+{ "providers": { "deepseek": { "apiKey": "!cat /home/node/deepseek.key" } } }

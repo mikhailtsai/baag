@@ -162,7 +162,7 @@ try {
     },
     { times: 1 },
   )
-  await click('Выпустить R1')
+  await click('Утвердить релиз R1')
   await click('Проверить статус')
   await page.locator('.document .notice.success').filter({ hasText: 'Выпущен R1' }).waitFor()
   await page.reload()

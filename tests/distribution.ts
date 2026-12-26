@@ -108,7 +108,7 @@ try {
     }),
   )
   const tools = (await client.listTools()).tools.map((t) => t.name)
-  assert.ok(tools.includes('backlog') && !tools.includes('publish') && !tools.includes('report'))
+  assert.ok(tools.includes('development') && !tools.includes('publish') && !tools.includes('report'))
   const v = await call('versions')
   assert.equal(v.current, 0)
   await btn('Settings').click()
@@ -128,7 +128,7 @@ try {
   console.log('OK: first owner, virtual passkey, blank project, real MCP draft and candidate')
   const url = address + '/?project=' + v.id
   const dialog = page.locator('dialog')
-  // An executor and a tester with connections of their own.
+  // An executor with a connection of its own.
   await page.goto(url + '&setup=mcp')
   const works = async (label: string) => {
     await page.getByLabel('MCP permissions').selectOption('work')
@@ -147,40 +147,46 @@ try {
         const r = await own.callTool({ name: 'report', arguments: { intent: uid(), report } })
         assert.ok(!r.isError, JSON.stringify(r.content))
       },
-      events: async () => (await fetch(address + '/api/events', { headers })).json(),
+      read: async (name: string, args: Record<string, unknown> = {}) => {
+        const r = await own.callTool({ name, arguments: args })
+        assert.ok(!r.isError, JSON.stringify(r.content))
+        return JSON.parse((r.content as { text: string }[])[0].text)
+      },
       close: () => own.close(),
     }
   }
   const executor = await works('Executor')
-  const tester = await works('Tester')
+  assert.equal((await executor.read('development')).state, undefined)
   await page.goto(rc.url)
   await btn('Approve release').click()
   await dialog.getByRole('checkbox').check()
   await btn('Request confirmation').click()
   await dialog.getByText('Executor · founder').waitFor()
   const published = page.waitForResponse((r) => r.url().endsWith('/publish'))
-  await btn('Release R1').click()
+  await btn('Approve release R1').click()
   assert.equal((await published).status(), 200)
-  assert.equal((await executor.events()).events[0].kind, 'release')
-  const { items } = await call('backlog', { limit: 200 })
-  const ids = items.map((i: { id: string }) => i.id)
-  const task = { number: '1', title: 'Everything', items: ids, state: 'done', version: 'abc' }
-  await executor.report({ op: 'tasks', release: 1, tasks: [task] })
-  assert.equal((await tester.events()).events.at(-1).kind, 'done')
-  await tester.report({
-    op: 'observe',
-    at: { release: 1 },
+  const about = { release: 1, edition: 1 }
+  const found = await executor.read('development')
+  assert.equal(found.state, 'development')
+  const { changes } = await executor.read('changes', { release: 1, limit: 100 })
+  const task = {
+    number: 1,
+    title: 'Everything',
+    text: 'Build the whole release.',
+    items: changes.map((c: { item: { id: string } }) => c.item.id),
+    state: 'done',
     version: 'abc',
-    items: ids.map((item: string) => ({ item, result: 'matches' })),
-  })
+  }
+  await executor.report({ op: 'tasks', ...about, tasks: [task] })
+  await executor.report({ op: 'step', ...about, step: 'publish', role: 'lead' })
   await page.goto(url + '&view=work')
-  await page.getByText('Everything is confirmed').waitFor()
-  assert.equal((await call('backlog')).confirmed, true)
+  await page.getByText('1 · Everything').first().waitFor()
+  // The product reports nothing here, so the next release waits.
+  assert.equal((await call('development')).state, 'development')
   assert.equal((await call('versions')).work.running.state, 'unset')
   await page.close()
   await executor.close()
-  await tester.close()
-  console.log('OK: release approved with a passkey, work reported and confirmed by another connection')
+  console.log('OK: release approved with a passkey, work reported by another connection')
   const backup = join(temp, 'studio.tgz')
   cmd('backup', backup)
   assert.equal(statSync(backup).mode & 0o777, 0o600)

@@ -2,135 +2,104 @@
 
 [MCP](mcp.md) · [Running version](running-version.md) · [Modules](modules.md)
 
-BAAG knows what the owner approved. Someone else does the work: a coding agent, a team of agents, a person with a script. We call it the executor. It splits a release into tasks, does them in its own way and tells BAAG how far it is. BAAG shows what is still to be done and never gives orders.
+BAAG keeps what the owner has approved and shows how far its development is. Someone else builds it: a team of agents, a coding agent, a person with a script. We call it the executor. A [ready container](../integrations/pi-roam/README.md) has a team lead, a tech lead, a developer and a tester. This page describes what every executor can rely on.
 
-If you use [Pi Roam](https://github.com/earendil-works/pi), a [ready link](../integrations/pi-roam/README.md) gives you a team lead, a developer and a tester on your own computer. The rest of this page is for any other executor.
+## One release after another
 
-## Three kinds of connection
+An approved release goes into development at once. The next one can be approved only when this one is implemented. Until then it stays a draft that anybody can go on editing.
 
-| Access              | For whom                | What it can do                                                                                                   |
-| ------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| **Read only**       | A reader or an analyst  | Read everything, including drafts                                                                                |
-| **Prepare changes** | An author's agent       | Also prepare branches and candidates and compare the product                                                     |
-| **Do the work**     | An executor or a tester | Read releases, report tasks, ask about the specification and say what the product does. No drafts and no changes |
+| State              | Meaning                                                                   | What comes next                                                          |
+| ------------------ | ------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| **In development** | An executor builds it, or waits to take it                                | It becomes implemented or blocked                                        |
+| **Blocked**        | It cannot be built as described. The executor says why                    | The owner corrects it in itself, or sends it again as it is              |
+| **Implemented**    | The running product names exactly this release                            | The next release can be approved                                         |
+| **Not sent**       | It was approved before BAAG gave releases to executors, or came by import | The owner sends it, or approves a next edition. Nothing starts by itself |
 
-Create one under **Connections → MCP agent** with **Do the work** and a name such as `Builder`. The name is the identity. A new token with the same name continues the same connection, so tasks stay in the same hands when a token ends.
+A blocked release is never skipped. Correct its description in a draft and approve it: this is the next **edition** of the same release, `R2.2` after `R2`. The executor goes on in the same place, with its tasks and with everything that was accepted before. Its difference is still counted from the last implemented release, so nothing of the blocked edition gets lost.
 
-Give the tester a connection of its own. A check by a connection that ever reported work on the item is shown as **checked only by its author**, also after the task was dropped.
+**Implemented has one meaning.** BAAG reads the [version address](running-version.md) of the product and compares the numbers of the release and of its edition. No report of an agent and no person can set this state. So without a version address the next release cannot be approved, and BAAG says so where the address is set.
 
-## What is still to be done
+## Connect an executor
 
-Every step, rule, constraint, screen, data item and exchange of the current release that is not marked as planned is one thing to do. **Release progress** in the studio and the MCP tool `backlog` show the same states.
+Create a connection under **Connections → MCP agent** with **Do the work** and a name such as `Team`.
 
-| State       | Meaning                                                    |
-| ----------- | ---------------------------------------------------------- |
-| `free`      | No task covers it                                          |
-| `open`      | A task covers it and is not done                           |
-| `done`      | The executor reports it done. Nobody has looked            |
-| `own`       | Only a connection that reported a task about it checked it |
-| `confirmed` | Another connection found it in the product                 |
-| `differs`   | The product works in another way                           |
-| `remove`    | It left the release and is still in the product            |
+| Access              | For whom               | What it can do                                                                             |
+| ------------------- | ---------------------- | ------------------------------------------------------------------------------------------ |
+| **Read only**       | A reader or an analyst | Read everything, including drafts and the state of the work                                |
+| **Prepare changes** | An author's agent      | Also prepare branches and candidates                                                       |
+| **Do the work**     | An executor            | Read releases and report tasks, steps and a block. No drafts and no changes of any version |
 
-A check confirms only what was reported done last for the item: the same release, the same text and the same version of the product. A check of anything else, for example one that arrives late, leaves the item as it is. If a new release came before the check, report the task `done` once more for this release. If nobody ever reported a task about the item, a check of its current text is enough.
+A connection for work cannot change the specification: BAAG does not offer it the tools, and refuses such a request. Which agents, models and repositories an executor uses is its own business.
 
-A difference stays until the connection that stated it takes it back, or a connection that never worked on the item finds a match in a version that was reported done after it. If two testers disagree about one version, the difference holds, whichever of them reports first. So after a mistake let the same tester check again, or report a new version done and have it checked. The word of an author never ends a difference that somebody else found. After a difference in the last version only a new check confirms.
+## Take a release
 
-BAAG remembers for good which connection ever reported a task about which item, also a planned or dropped one. Such a connection cannot confirm the item. So let the tester only check, and give it a connection that never reports tasks.
+Ask the MCP tool `development` every few seconds. Asking needs no model, and BAAG calls nobody, so this works from behind a firewall and after any break. While `state` is `development`, there is work for exactly this `release` and `edition`. `sent` says when the owner sent it, with a note if there is one. Once the owner sends it again, `sent.time` is new.
 
-A new release starts nothing from zero. What did not change keeps its state. A task about changed text asks for another look.
-
-## Wait for events
-
-Ask for what happened after the last number you have seen. Asking costs nothing and needs no model. BAAG calls nobody, so this works from a laptop behind a firewall and after any break.
-
-```sh
-curl -fsS -H "Authorization: Bearer $BAAG_WORK_TOKEN" "http://localhost:7410/api/events?after=0"
-```
-
-```json
-{
-  "release": 7,
-  "events": [
-    {
-      "num": 1798185600000,
-      "time": 1798185600000,
-      "author": "owner",
-      "kind": "release",
-      "release": 7,
-      "changed": 12
-    }
-  ],
-  "last": 1798185600000,
-  "more": false
-}
-```
-
-| Event              | Who usually reacts                                             |
-| ------------------ | -------------------------------------------------------------- |
-| `release`          | The executor: a release was approved                           |
-| `answer`, `closed` | The executor: a question got an answer, or a release closed it |
-| `done`             | The tester: a task is ready for a check                        |
-| `differs`          | The executor: something works in another way                   |
-
-Store `last` after you have handled the events. The numbers only grow, also after the studio was recovered from an older copy, and they have gaps. If `more` is true, ask again at once. An event is news, not permission to work. The MCP tool `events` answers the same.
-
-Ask no more often than every few seconds. See [the limits](#limits).
+`changes` lists all that has to be built: every item that was added, changed or removed since the last implemented release, page by page, a changed one also as it was `before`. For a next edition `reworked` names what the owner has corrected. Items marked as planned are named and must not be built. [`GET /mcp?release=2`](mcp.md#load-a-whole-version) loads the whole release as a file.
 
 ## Report
 
-The MCP tool `report` takes an `intent`, a new one for each report, and one of three reports. Repeat the same `intent` only after a lost connection. Every report is about the current release. If a new one came in between, BAAG refuses it, so read the backlog again.
+The tool `report` takes an `intent`, a new one for each report, and one of three reports. Repeat the same `intent` only after a lost connection. Every report names the release and the edition. BAAG refuses one that is about anything but the release in development.
 
-**Tasks.** Use your own numbers. A later report about a number replaces its state. The states are `planned`, `working`, `waiting` with a `reason`, `done` with the `version` that contains the work, and `dropped`. Name the full commit, not a branch: the tester has to find exactly this version.
+**Tasks.** Use your own numbers from 1. A later report about a number changes only the fields that it has. The states are `planned`, `working`, `checking`, `done` with the `version` of the code, and `dropped`. `careful` marks a task that touches money, access or the deletion of data. `uncovered` in the answer lists the items that no task names yet.
 
 ```json
 {
   "intent": "tasks-001",
   "report": {
     "op": "tasks",
-    "release": 7,
+    "release": 2,
+    "edition": 1,
     "tasks": [
       {
-        "number": "42",
+        "number": 1,
         "title": "Move a delivery",
+        "text": "The form is in web/form.tsx. Use the check of the server.",
         "items": ["S14", "R12"],
-        "state": "done",
-        "version": "3f9c2ab"
+        "after": []
       }
     ]
   }
 }
 ```
 
-**A question.** If the specification is unclear or contradicts itself, ask instead of guessing. The question opens a branch for the owner. Only the owner answers, and the answer comes as an event.
+**Who works now.** `step` is `plan`, `build`, `check`, `publish`, `waiting` for the product to name the release, or `limit` while a program has reached its limit. `role` is `lead`, `techlead`, `developer` or `tester`. Repeat it during long work: after six hours without news the studio says so.
 
 ```json
 {
-  "intent": "ask-001",
+  "intent": "step-001",
   "report": {
-    "op": "ask",
-    "release": 7,
-    "item": "R12",
-    "question": "Does the limit count cancelled orders?"
+    "op": "step",
+    "release": 2,
+    "edition": 1,
+    "step": "check",
+    "role": "tester",
+    "program": "gpt-6.3-astra",
+    "task": 1
   }
 }
 ```
 
-**What the product does.** The tester says for each item `matches`, `differs` with a `note`, or `gone` for something that was removed. `unknown` withdraws an earlier statement.
+**It cannot be built as described.** The reason is for the owner, so write it in plain words, and name the items. The release then waits for the owner. If only the tasks have to change, change them and go on.
 
 ```json
 {
-  "intent": "check-001",
+  "intent": "block-001",
   "report": {
-    "op": "observe",
-    "at": { "release": 7 },
-    "version": "3f9c2ab",
-    "items": [{ "item": "S14", "result": "differs", "note": "The server accepts any address." }]
+    "op": "block",
+    "release": 2,
+    "edition": 1,
+    "reason": "The payment service cannot return a part of a payment.",
+    "items": ["R12"]
   }
 }
 ```
 
 If the operator has set `BAAG_BLOCKED_OUTPUT`, a report that contains this text is refused and not stored. BAAG recognizes no other secrets, so keep keys and passwords out of reports.
+
+## What everybody sees
+
+**Release progress** in the studio and the tool `development` show the same: the state, who works at which step on which task and since when, all tasks, items without a task, the reasons of a block and what the product names. Every kind of connection can read this.
 
 ## Limits
 
@@ -138,36 +107,28 @@ One key must not stop the studio for the others or quickly fill the project. Ove
 
 | What                                            | Limit                                                                                                                                                                                                                                                        |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Requests of one key to `/mcp` and `/api/events` | 600 a minute, one request in each call. They wait for each other, so that people in the studio do not                                                                                                                                                        |
+| Requests of one key to `/mcp`                   | 600 a minute, one request in each call. They wait for each other, so that people in the studio do not                                                                                                                                                        |
 | Requests that wait at the same time             | 50 of one connection with 4 MiB of content, 100 of one person with 8 MiB, 400 of all people with 32 MiB. The next one gets 429 at once. A request has 30 seconds to arrive, or it gets 408                                                                   |
 | Whole versions from `GET /mcp`                  | 2 at once for one person and 8 for all people, each read within 2 minutes                                                                                                                                                                                    |
 | Other answers                                   | 8 MiB each, read within 2 minutes. If the answer about a change would be larger, it only says that the change is saved. While 16 MiB of one connection, 32 MiB of one person or 128 MiB of all people are unread, the next request gets 429 and does nothing |
-| Compressed requests                             | None. `/mcp` answers 415, and a body of `GET /api/events` is not read                                                                                                                                                                                        |
+| Compressed requests                             | None. `POST /mcp` answers 415                                                                                                                                                                                                                                |
 | What one connection adds with `prepare`         | 32 MiB an hour. A refused request counts too, a repeated one does not                                                                                                                                                                                        |
-| What one key writes with `report` and `prepare` | 60 a minute, up to 200 tasks and 5,000 items in a report                                                                                                                                                                                                     |
-| What one connection leaves in a project         | 100,000 mentions of items and 16 MiB of reports and statements. Before that, earlier states of its tasks leave, except versions reported done                                                                                                                |
-| Questions of one connection without an answer   | 100                                                                                                                                                                                                                                                          |
-| News about finished work and differences        | 50,000 mentions of items, then the oldest leaves                                                                                                                                                                                                             |
+| What one key writes with `report` and `prepare` | 60 a minute                                                                                                                                                                                                                                                  |
+| Tasks of one release                            | 500 with 4 MiB of text. The last 100 blocks are kept                                                                                                                                                                                                         |
 
-A long list in an answer of `backlog` is cut to `total` and `latest`. Ask for one `item` to see more about it. The status is 429 for too many requests. Try again after a minute, or after the next answer if too many of yours wait. `prepare` names the hourly limit in its answer. The [k3s manifests](k3s.md) also limit one address to 20 requests a second.
+The status is 429 for too many requests. Try again after a minute, or after the next answer if too many of yours wait. `prepare` names the hourly limit in its answer. The [k3s manifests](k3s.md) also limit one address to 20 requests a second.
 
-## What the owner sees
+## Coming from an earlier version
 
-**Release progress** shows how many items are confirmed, what differs, what waits for an answer and which tasks have had no news for a day. It names the connection behind each statement. If a connection was compromised, the owner marks it so under **Connections**, or at any of its statements here if its key is gone already. Its statements stay visible and no longer count.
+Nothing goes into development by an upgrade. Releases that were approved before show **Not sent**, and drafts stay as they are. If the product already names its release at the version address, the release becomes implemented with the next reading. Otherwise the next approval makes a next edition of the latest release.
 
-After a [recovery from a copy](operations.md#back-up-and-recover) no connection confirms anything until the owner allows it again on this page. The copy may not know that its key was stolen, or what it worked on. After a full restore [close every connection first](operations.md#back-up-and-recover).
+- `backlog`, `events`, `product`, `observe` and `GET /api/events` are gone, and so are questions from work. Use `development`, `changes` and `report`.
+- Earlier tasks and statements about the product stay in the database and are not shown.
 
-A difference that was found in a draft counts if its text is the same as in the release. A connection for work does not see it, because it reads no drafts, so the item can still be `confirmed` for the executor. **Release progress** marks such a difference. Pass it on if the executor has to change something.
-
-Reported done, confirmed and [running](running-version.md) are three different facts, and BAAG never turns one into another.
-
-## Coming from 0.4 or earlier
-
-BAAG used to plan, build and check a release itself. That part is gone. Before you upgrade, [back up](install.md#backup-and-restore). `./baag up` says what the new version will end and stops there until you repeat it with `BAAG_END_EXECUTION=1`.
+From 0.4 or earlier: BAAG used to plan, build and check a release itself. Before you upgrade, [back up](install.md#backup-and-restore). `./baag up` says what the new version will end and stops there until you repeat it with `BAAG_END_EXECUTION=1`.
 
 - Unfinished builds end. Machines, their invitations and agents lose their access. A machine that still asks for work gets status 410.
 - Practice copies opened in the studio close.
 - Automatic work and automatic preparation of a plan are turned off, with the instructions for them. Plans that no build used are left. All of it stays in the database and is not shown. Copy instructions that you still need before you upgrade.
 - Verified results stay readable and downloadable at the end of **Release progress**. MCP does not return them, because they say nothing about the product today.
-- A comparison with the product from before connections had names stays visible, but it confirms nothing. Let a tester repeat it.
 - Nothing is turned into a new permission. Create connections for work yourself.

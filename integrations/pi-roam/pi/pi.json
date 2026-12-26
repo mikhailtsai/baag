@@ -1,0 +1,14 @@
+{
+  "plugins": { "sources": ["/opt/baag"], "required": ["baag.lead"] },
+  "kinds": {
+    "pi.sessions.defaults": {
+      "value": {
+        "model": {
+          "provider": { "thing": "pi.providers.deepseek:deepseek" },
+          "model": "deepseek-flash",
+          "thinking": "high"
+        }
+      }
+    }
+  }
+}

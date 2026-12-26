@@ -52,9 +52,6 @@ spec:
     - host: baag.example.org
       http:
         paths:
-          - path: /api/events
-            pathType: Exact
-            backend: { service: { name: studio, port: { name: https } } }
           - path: /mcp
             pathType: Exact
             backend: { service: { name: studio, port: { name: https } } }
