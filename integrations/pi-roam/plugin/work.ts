@@ -4,10 +4,10 @@
 // Every command can be repeated after an interruption and goes on where it was.
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
-import { dirname, join, resolve, sep } from 'node:path'
+import { join, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import {
   Baag,
@@ -882,11 +882,11 @@ async function finish(): Promise<string> {
           await found(state.wrong)
           return text + '\n\nRun: baag plan'
         }
-        manifest()
+        await manifest(base)
         await copy()
-        await git('add', '--force', '-A', '--', s.manifest, ...(s.spec ? [copied()] : []))
         if (!(await succeeds('diff', '--cached', '--quiet')))
           await keep('-m', `Name ${d.name} in the version manifest`)
+        await back(await head())
       }
       const commit = await head()
       if (!again) {
@@ -952,24 +952,30 @@ async function finish(): Promise<string> {
 async function filesFit() {
   const wrong = (why: string, name: 'manifest' | 'spec' = 'manifest') =>
     new Stop(`The setting ${name} (${s[name]}) ${why}. Tell the person and end your turn.`)
-  const path = resolve(tree, s.manifest)
-  for (const [name, file] of [
-    ['manifest', s.manifest] as const,
-    ...(s.spec ? [['spec', copied()] as const] : []),
-  ]) {
+  const files = [['manifest', s.manifest] as const, ...(s.spec ? [['spec', copied()] as const] : [])]
+  for (const [name, file] of files) {
     const at = resolve(tree, file)
     if (!at.startsWith(tree + sep) || at.startsWith(join(tree, '.git') + sep))
       throw wrong('has to be inside of the product', name)
     if (await succeeds('check-ignore', '--quiet', file))
       throw wrong('is ignored by Git, so it would not be published', name)
+    // As the owner has it. What a program leaves in the way later is replaced.
+    const parts = inside(file).split('/')
+    for (let n = 1; n <= parts.length; n++) {
+      const path = parts.slice(0, n).join('/')
+      const mode = (await entry('origin/' + s.branch, path))?.mode
+      const last = n === parts.length
+      if (mode && !(last ? mode.startsWith('100') : mode === '040000'))
+        throw wrong(
+          `needs a ${last ? 'file' : 'folder'} at ${path}, and the product has something else`,
+          name,
+        )
+    }
   }
-  let now: unknown
-  try {
-    now = read(path) ?? {}
-  } catch {
+  const now = await json('HEAD').catch(() => {
     throw wrong('is not a file with JSON')
-  }
-  if (typeof now !== 'object' || Array.isArray(now)) throw wrong('has no JSON object')
+  })
+  if (now !== undefined && !plain(now)) throw wrong('has no JSON object')
 }
 // Without a name or with a signature that nobody can give, no work could be kept. That is
 // found out before a program is paid for it.
@@ -986,22 +992,41 @@ async function commitWorks() {
     await back(start)
   }
 }
+// Both files go straight into the commit. A program can have left a link or something else at
+// their place in the folder, and nothing is written through that.
+const inside = (file: string) => relative(tree, resolve(tree, file))
+async function entry(commit: string, path: string) {
+  const line = await git('ls-tree', commit, '--', path)
+  const [mode, , id] = line.split(/\s/)
+  return line ? { mode, id } : undefined
+}
+async function put(file: string, text: string) {
+  const run = execute('git', ['hash-object', '-w', '--no-filters', '--stdin'], { cwd: tree })
+  run.child.stdin!.end(text)
+  const id = (await run).stdout.trim()
+  await git('update-index', '--add', '--replace', '--cacheinfo', '100644', id, inside(file))
+}
+const plain = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+async function json(commit: string): Promise<unknown> {
+  const found = await entry(commit, inside(s.manifest))
+  if (found?.mode.startsWith('100')) return JSON.parse(await git('cat-file', 'blob', found.id))
+}
 // The number is written here and by nobody else, exactly as Baag compares it.
-function manifest() {
-  const path = join(tree, s.manifest)
-  const { edition: _, ...before } = read<Record<string, unknown>>(path) ?? {}
-  mkdirSync(dirname(path), { recursive: true })
+async function manifest(base: string) {
+  const known = async (commit: string) => {
+    const v = await json(commit).catch(() => undefined)
+    return plain(v) ? v : undefined
+  }
+  const { edition: _, ...before } = (await known('HEAD')) ?? (await known(base)) ?? {}
   const now = { ...before, release: d.release, ...(d.edition > 1 ? { edition: d.edition } : {}) }
-  writeFileSync(path, JSON.stringify(now, null, 2) + '\n')
+  await put(s.manifest, JSON.stringify(now, null, 2) + '\n')
 }
 // The approved text goes into the product with the release that was built from it. It comes
 // from Baag and not from the file that the programs read, which they could have changed.
 const copied = () => join(s.spec!, `R${d.release}.json`)
 async function copy() {
-  if (!s.spec) return
-  const path = join(tree, copied())
-  mkdirSync(dirname(path), { recursive: true })
-  writeFileSync(path, JSON.stringify(await baag.file(d.release!, d.edition), null, 2) + '\n')
+  if (s.spec) await put(copied(), JSON.stringify(await baag.file(d.release!, d.edition), null, 2) + '\n')
 }
 
 async function block(reason: string) {

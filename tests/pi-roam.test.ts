@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   rmSync,
   statSync,
@@ -652,6 +653,7 @@ test('the finished release has an exact copy of its approved text', { skip }, as
   for (const [spec, why] of [
     ['../spec', /setting spec \(\.\.\/spec\) has to be inside/],
     ['out', /setting spec \(out\) is ignored/],
+    ['app.txt', /needs a folder at app\.txt/],
   ] as const) {
     c.settings({ spec })
     await c.runs(['plan'], [], why)
@@ -663,11 +665,40 @@ test('the finished release has an exact copy of its approved text', { skip }, as
     'for f in "$HOME"/.baag/release-*; do echo {} > "$f"; done; mkdir -p spec/approved; echo {} > spec/approved/R1.json'
   await c.runs(['do'], [builds(spoil), accepts()], /Next: baag finish/)
   await c.runs(['finish'], [accepts()], /R1 is published/)
-  const expected: object[] = []
-  c.change((q) => expected.push(released(q, 1)))
-  const copy = c.git('show', 'main:spec/approved/R1.json')
-  assert.equal(copy, JSON.stringify(expected[0], null, 2))
+  assert.equal(c.git('show', 'main:spec/approved/R1.json'), approved(c))
 })
+const approved = (c: Awaited<ReturnType<typeof container>>) => {
+  const releases: object[] = []
+  c.change((q) => releases.push(released(q, 1)))
+  return JSON.stringify(releases[0], null, 2)
+}
+for (const [what, run] of [
+  ['links to files', 'ln -s "$HOME/mine" spec/R1.json; ln -s "$HOME/mine" public/version.json'],
+  ['links to folders', 'rm -r spec public; ln -s "$HOME/ours" spec; ln -s "$HOME/ours" public'],
+  ['folders', 'mkdir spec/R1.json public/version.json; touch spec/R1.json/a public/version.json/a'],
+  ['files', 'rm -r spec public; echo a > spec; echo a > public'],
+  ['no JSON', 'echo a > public/version.json'],
+])
+  test(
+    `what a program leaves at the place of the copy and the manifest: ${what}`,
+    { skip },
+    async (t) => {
+      const c = await container(t)
+      writeFileSync(join(c.home, 'mine'), 'mine')
+      mkdirSync(join(c.home, 'ours'))
+      c.settings({ spec: 'spec' })
+      await c.runs(['plan'], [whole], /Next: baag do 1/)
+      const work = `mkdir spec public; ${run}; echo two > app.txt`
+      await c.runs(['do'], [builds(work), accepts()], /Next: baag finish/)
+      await c.runs(['finish'], [accepts()], /R1 is published/)
+      assert.match(c.git('ls-tree', 'main', 'spec/R1.json'), /^100644 blob/)
+      assert.match(c.git('ls-tree', 'main', 'public/version.json'), /^100644 blob/)
+      assert.equal(c.git('show', 'main:spec/R1.json'), approved(c))
+      assert.deepEqual(JSON.parse(c.git('show', 'main:public/version.json')), { release: 1 })
+      assert.equal(readFileSync(join(c.home, 'mine'), 'utf8'), 'mine')
+      assert.deepEqual(readdirSync(join(c.home, 'ours')), [])
+    },
+  )
 
 test('baag setup asks for the settings and checks them', { skip }, async (t) => {
   const c = await container(t)
@@ -725,9 +756,22 @@ test('baag setup asks for the settings and checks them', { skip }, async (t) => 
   writeFileSync(file, JSON.stringify({ ...saved, minutes: 5 }))
   writeFileSync(join(c.home, 'bin/codex'), '#!/bin/sh\nexit 1\n')
   execFileSync('git', ['remote', 'set-url', '--push', 'origin', join(c.home, 'none')], { cwd: c.folder })
+  // SSH may ask nobody either, whatever command the product uses for it.
+  const seen = join(c.home, 'ssh.txt')
+  writeFileSync(join(c.home, 'bin/myssh'), `#!/bin/sh\necho "$@" >> '${seen}'\nexit 1\n`)
+  chmodSync(join(c.home, 'bin/myssh'), 0o755)
+  const config = (...args: string[]) => execFileSync('git', ['config', ...args], { cwd: c.folder })
+  config('core.sshCommand', 'myssh -v')
+  config('ssh.variant', 'ssh')
+  config('remote.origin.url', 'ssh://token@example.com/shop.git')
   const again = await setup('', '', '', '', '')
+  assert.match(again.text, /from ssh:\/\/example\.com\/shop\.git\n[^]*Git cannot fetch/)
+  assert.match(readFileSync(seen, 'utf8'), /^-v -o BatchMode=yes .*example\.com/)
   assert.equal(again.code, 1)
-  assert.match(again.text, /Still to do:\n- The container cannot push to main[^]*- Sign in: codex login/)
+  assert.match(
+    again.text,
+    /Still to do:\n- Git cannot fetch[^]*- The container cannot push to main[^]*- Sign in: codex login/,
+  )
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { ...saved, minutes: 5 })
 })
 

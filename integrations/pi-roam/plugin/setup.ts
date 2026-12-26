@@ -9,14 +9,19 @@ import { promisify } from 'node:util'
 import { Baag, read, settingsFile, type Settings, write } from './baag.ts'
 
 const execute = promisify(execFile)
-// The container works alone, so Git may not ask anybody here either.
-const alone = { ...process.env, GIT_TERMINAL_PROMPT: '0' }
+// The container works alone, so neither Git nor SSH may ask anybody here, such as for the
+// password of a key.
+const alone: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0' }
+const minutes = 2
 const works = (command: string, args: string[], cwd = homedir()) =>
   execute(command, args, { cwd, env: alone, timeout: 60000 }).then(
     ({ stdout }) => stdout.trim() || true,
     () => false as const,
   )
-const why = (e: unknown) => ((e as { stderr?: string }).stderr || (e as Error).message).trim()
+const why = (e: unknown) =>
+  (e as { killed?: boolean }).killed
+    ? `No answer within ${minutes} minutes`
+    : ((e as { stderr?: string }).stderr || (e as Error).message).trim()
 
 export async function setup() {
   const { stdin, stdout } = process
@@ -81,13 +86,24 @@ export async function setup() {
   )
 
   const folder = resolve(homedir(), old.folder ?? 'product')
-  const git = (...args: string[]) => execute('git', args, { cwd: folder, env: alone })
+  const git = (...args: string[]) =>
+    execute('git', args, { cwd: folder, env: alone, timeout: minutes * 60000 })
   if (!existsSync(join(folder, '.git')))
     await ask('Clone address of the product', undefined, (from) => {
       // Here somebody is present and can answer a question of Git.
       if (spawnSync('git', ['clone', '--', from, folder], { stdio: 'inherit' }).status !== 0)
         throw Error('Git could not clone it')
     })
+  else {
+    const from = await works('git', ['remote', 'get-url', 'origin'], folder)
+    // A token in the address is not shown.
+    if (from)
+      stdout.write(`The product is in ${folder}, from ${String(from).replace(/\/\/[^/@]*@/, '//')}\n`)
+  }
+  const ssh =
+    (await works('git', ['config', 'core.sshCommand'], folder)) ||
+    (process.env.GIT_SSH ? `'${process.env.GIT_SSH}'` : 'ssh')
+  alone.GIT_SSH_COMMAND = `${process.env.GIT_SSH_COMMAND || ssh} -o BatchMode=yes`
   await git('fetch', '--quiet', 'origin').catch((e) => missing.push('Git cannot fetch: ' + why(e)))
   for (const [name, value] of [
     ['user.name', 'Baag team'],

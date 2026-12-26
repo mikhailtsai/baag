@@ -51,7 +51,7 @@ You need Docker with Compose, a clone address of your product, and a product tha
 
    `pi-roam config check` says whether the settings are used.
 
-4. Give Git in the container access to your product. It has to be able to push to the branch without a question. A deploy key or a token for this one repository is enough. Then run:
+4. Give Git in the container access to your product. It has to be able to push to the branch without a question. A deploy key without a password or a token for this one repository is enough. Then run:
 
    ```sh
    baag setup
