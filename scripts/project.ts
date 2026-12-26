@@ -60,6 +60,7 @@ if (import.meta.main) {
     9: '2026-12-26T04:06:15Z',
     10: '2026-12-26T09:48:31Z',
     11: '2026-12-26T15:18:08Z',
+    12: '2026-12-26T18:08:30Z',
   }
   // Another release has no time of its own in Git. Use the commit that archived it.
   const added = (n: number) => {

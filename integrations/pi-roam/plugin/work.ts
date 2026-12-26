@@ -4,10 +4,10 @@
 // Every command can be repeated after an interruption and goes on where it was.
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
-import { dirname, join, resolve, sep } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import {
   Baag,
@@ -25,6 +25,19 @@ import {
   write,
 } from './baag.ts'
 import { ask, endAll, rests, restsUntil, shell } from './programs.ts'
+import { setup } from './setup.ts'
+
+// It makes the settings that everything below needs.
+if (process.argv[2] === 'setup')
+  process.exit(
+    await setup().then(
+      (ready) => (ready ? 0 : 1),
+      (e: Error) => {
+        console.log(e.message)
+        return 1
+      },
+    ),
+  )
 
 const attempts = 3
 const plans = 6
@@ -98,7 +111,13 @@ const full = (list: Finding[]) => list.map((f) => f.text + (f.log ? '\n' + f.log
 const told = (list: Finding[]) => list.map((f) => f.text).join('\n')
 
 const execute = promisify(execFile)
-const s: Settings = settings()
+let s: Settings
+try {
+  s = settings()
+} catch (e) {
+  console.log((e as Error).message)
+  process.exit(1)
+}
 const baag = new Baag(
   s,
   [2, 5, 15, 30, 60, 120, 300].map((n) => n * 1000),
@@ -461,7 +480,7 @@ const planned = object({
   ),
 })
 async function plan(note: string) {
-  await manifestFits()
+  await filesFit()
   await commitWorks()
   const { changes, reworked } = await baag.changes()
   write(changesFile, changes)
@@ -863,8 +882,13 @@ async function finish(): Promise<string> {
           await found(state.wrong)
           return text + '\n\nRun: baag plan'
         }
-        manifest()
-        await git('add', '--force', '-A', '--', s.manifest)
+        const way = await ownFiles()
+        if (way) {
+          await back(state.accepted)
+          state.wrong = [way]
+          await found(state.wrong)
+          return way.text + '\n\nRun: baag plan'
+        }
         if (!(await succeeds('diff', '--cached', '--quiet')))
           await keep('-m', `Name ${d.name} in the version manifest`)
       }
@@ -929,21 +953,33 @@ async function finish(): Promise<string> {
   throw new Stop(`The branch ${s.branch} moves on faster than it can be checked. End your turn.`)
 }
 // Known before anything is paid for.
-async function manifestFits() {
-  const wrong = (why: string) =>
-    new Stop(`The setting manifest (${s.manifest}) ${why}. Tell the person and end your turn.`)
-  const path = resolve(tree, s.manifest)
-  if (!path.startsWith(tree + sep) || path.startsWith(join(tree, '.git') + sep))
-    throw wrong('has to be a file inside of the product')
-  if (await succeeds('check-ignore', '--quiet', s.manifest))
-    throw wrong('is ignored by Git, so it would not be published')
-  let now: unknown
-  try {
-    now = read(path) ?? {}
-  } catch {
-    throw wrong('is not a file with JSON')
+async function filesFit() {
+  const wrong = (why: string, name: 'manifest' | 'spec' = 'manifest') =>
+    new Stop(`The setting ${name} (${s[name]}) ${why}. Tell the person and end your turn.`)
+  const built = d.tasks.some((t) => t.state === 'done')
+  // Nothing is built yet, so the release starts from the product as it is now. The owner can
+  // have corrected there what was refused here before.
+  if (!built && !state.open) {
+    await git('fetch', '--quiet', 'origin', s.branch)
+    const now = await git('rev-parse', 'origin/' + s.branch)
+    if (await succeeds('merge-base', '--is-ancestor', state.accepted, now)) {
+      await back(now)
+      state.accepted = now
+      save()
+    }
   }
-  if (typeof now !== 'object' || Array.isArray(now)) throw wrong('has no JSON object')
+  const files = [['manifest', s.manifest] as const, ...(s.spec ? [['spec', copied()] as const] : [])]
+  for (const [name, file] of files) {
+    const at = resolve(tree, file)
+    if (!at.startsWith(tree + sep) || at.startsWith(join(tree, '.git') + sep))
+      throw wrong('has to be inside of the product', name)
+    if (await succeeds('check-ignore', '--quiet', file))
+      throw wrong('is ignored by Git, so it would not be published', name)
+  }
+  // Once something is built, a developer can correct this, and `finish` says it if nobody has.
+  const way = !built && (await ownFiles())
+  await back(await head())
+  if (way) throw new Stop(full([way]) + '\nTell the person and end your turn.')
 }
 // Without a name or with a signature that nobody can give, no work could be kept. That is
 // found out before a program is paid for it.
@@ -960,13 +996,78 @@ async function commitWorks() {
     await back(start)
   }
 }
-// The number is written here and by nobody else, exactly as Baag compares it.
-function manifest() {
-  const path = join(tree, s.manifest)
-  const { edition: _, ...before } = read<Record<string, unknown>>(path) ?? {}
+// Writes a file of the container into the product. A program or the owner can have put a link
+// or something else there. Nothing is written through that and nothing of it is replaced.
+function put(
+  file: string,
+  text: (before: string | undefined) => string | undefined,
+): Finding | undefined {
+  const parts = relative(tree, resolve(tree, file)).split(sep)
+  const path = join(tree, ...parts)
+  for (let n = 1; n <= parts.length; n++) {
+    const at = lstatSync(join(tree, ...parts.slice(0, n)), { throwIfNoEntry: false })
+    if (!at) break
+    if (n < parts.length ? at.isDirectory() : at.isFile()) continue
+    const name = parts.slice(0, n).join('/')
+    return {
+      text: say(
+        `The container writes the file ${file} into the product. So ${name} has to be an ordinary ${n < parts.length ? 'folder' : 'file'} there, and no link.`,
+        `Контейнер записывает в продукт файл ${file}. Поэтому ${name} должно быть там ${n < parts.length ? 'обычной папкой' : 'обычным файлом'}, а не ссылкой.`,
+      ),
+    }
+  }
+  const now = text(existsSync(path) ? readFileSync(path, 'utf8') : undefined)
+  if (now === undefined)
+    return {
+      text: say(
+        `The container writes the number of the release into ${file}. So this file has to be a JSON object.`,
+        `Контейнер записывает в ${file} номер релиза. Поэтому в этом файле должен быть объект JSON.`,
+      ),
+    }
   mkdirSync(dirname(path), { recursive: true })
-  const now = { ...before, release: d.release, ...(d.edition > 1 ? { edition: d.edition } : {}) }
-  writeFileSync(path, JSON.stringify(now, null, 2) + '\n')
+  // A new file, because the old one can be the same as one outside of the product.
+  const mode = lstatSync(path, { throwIfNoEntry: false })?.mode
+  rmSync(path, { force: true })
+  writeFileSync(path, now, { flag: 'wx', mode })
+}
+// The number is written here and by nobody else, exactly as Baag compares it.
+const manifest = () =>
+  put(s.manifest, (text = '{}') => {
+    let known
+    try {
+      known = JSON.parse(text)
+    } catch {}
+    if (typeof known !== 'object' || !known || Array.isArray(known)) return
+    const { edition: _, ...before } = known
+    const now = { ...before, release: d.release, ...(d.edition > 1 ? { edition: d.edition } : {}) }
+    return JSON.stringify(now, null, 2) + '\n'
+  })
+// The approved text goes into the product with the release that was built from it. It comes
+// from Baag and not from the file that the programs read, which they could have changed.
+const copied = () => join(s.spec!, `R${d.release}.json`)
+async function copy() {
+  if (!s.spec) return
+  const text = JSON.stringify(await baag.file(d.release!, d.edition), null, 2) + '\n'
+  return put(copied(), () => text)
+}
+// Both files, as Git publishes them.
+async function ownFiles(): Promise<Finding | undefined> {
+  const way = manifest() ?? (await copy())
+  if (way) return way
+  for (const file of [s.manifest, ...(s.spec ? [copied()] : [])]) {
+    const added = await git('add', '--force', '-A', '--', file).then(
+      () => '',
+      (e: Error) => e.message,
+    )
+    if (added || !(await git('ls-files', '--stage', '--', file)).startsWith('100'))
+      return {
+        text: say(
+          `Git does not take the file ${file} that the container writes into the product. \`baag status\` in the container shows what it printed.`,
+          `Git не принимает файл ${file}, который контейнер записывает в продукт. Его вывод показывает \`baag status\` в контейнере.`,
+        ),
+        ...(added && { log: tail(added, 2000) }),
+      }
+  }
 }
 
 async function block(reason: string) {
@@ -1015,7 +1116,8 @@ async function show(ids: string[]) {
   return found.length ? JSON.stringify(found, null, 1) : 'This release does not change them.'
 }
 
-const usage = `baag status              the release, its tasks and what comes next
+const usage = `baag setup               asks for the settings of the container and checks them
+baag status              the release, its tasks and what comes next
 baag spec [ID ...]       what the release changes, or the full text of some items
 baag plan ["note"]       the tech lead reads the code and writes or changes the tasks
 baag do [number]         one task: a developer builds it, the tests run, a tester checks it

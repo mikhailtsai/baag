@@ -7,8 +7,10 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
@@ -19,6 +21,7 @@ import { Baag, type Development } from '../integrations/pi-roam/plugin/baag.ts'
 import { longest, message, type Lead } from '../integrations/pi-roam/plugin/lead.ts'
 
 import { named, rest, usedUp } from '../integrations/pi-roam/plugin/limits.ts'
+import { released } from '../src/artifact.ts'
 import { developmentOf, implement, send } from '../src/development.ts'
 import { uid } from '../src/graph.ts'
 import { hash } from '../src/store.ts'
@@ -644,14 +647,172 @@ test(
   },
 )
 
+test('the finished release has an exact copy of its approved text', { skip }, async (t) => {
+  const c = await container(t)
+  c.commit(c.folder, '.gitignore', 'out/\n')
+  for (const [spec, why] of [
+    ['../spec', /setting spec \(\.\.\/spec\) has to be inside/],
+    ['out', /setting spec \(out\) is ignored/],
+    ['app.txt', /app\.txt has to be an ordinary folder/],
+  ] as const) {
+    c.settings({ spec })
+    await c.runs(['plan'], [], why)
+  }
+  c.settings({ spec: 'spec/approved' })
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  // A program changes the file that it reads and leaves one of its own at the place of the copy.
+  const spoil =
+    'for f in "$HOME"/.baag/release-*; do echo {} > "$f"; done; mkdir -p spec/approved; echo {} > spec/approved/R1.json'
+  await c.runs(['do'], [builds(spoil), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.equal(c.git('show', 'main:spec/approved/R1.json'), approved(c))
+})
+test('the owner corrects in the product what a first plan has refused', { skip }, async (t) => {
+  const c = await container(t)
+  mkdirSync(join(c.folder, 'web'))
+  symlinkSync('web', join(c.folder, 'public'))
+  c.commit(c.folder, 'web/index.html', 'shop')
+  await c.runs(['plan'], [], /So public has to be an ordinary folder/)
+  rmSync(join(c.folder, 'public'))
+  mkdirSync(join(c.folder, 'public'))
+  c.commit(c.folder, 'public/version.json', 'no')
+  await c.runs(['plan'], [], /has to be a JSON object/)
+  c.commit(c.folder, 'public/version.json', '{"name":"shop"}')
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.deepEqual(JSON.parse(c.git('show', 'main:public/version.json')), { name: 'shop', release: 1 })
+  assert.equal(c.git('show', 'main:web/index.html'), 'shop')
+})
+const approved = (c: Awaited<ReturnType<typeof container>>) => {
+  const releases: object[] = []
+  c.change((q) => releases.push(released(q, 1)))
+  return JSON.stringify(releases[0], null, 2)
+}
+for (const [what, run, says] of [
+  ['a link to a file', 'ln -s "$HOME/mine" spec/R1.json', /spec\/R1\.json has to be an ordinary file/],
+  [
+    'a link to a manifest',
+    'ln -s "$HOME/mine" public/version.json',
+    /version\.json has to be an ordinary/,
+  ],
+  ['a link to a folder', 'rm -r spec; ln -s "$HOME/ours" spec', /So spec has to be an ordinary folder/],
+  ['a folder', 'mkdir spec/R1.json; touch spec/R1.json/a', /spec\/R1\.json has to be an ordinary file/],
+  ['a file', 'rm -r public; echo a > public', /So public has to be an ordinary folder/],
+  ['no JSON', 'echo a > public/version.json', /has to be a JSON object/],
+  [
+    'a filter that fails',
+    'echo "*.json filter=no" > .gitattributes; git config filter.no.clean false; git config filter.no.required true',
+    /Git does not take the file public\/version\.json/,
+  ],
+] as const)
+  test(`the container does not write over ${what} that a program has left`, { skip }, async (t) => {
+    const c = await container(t)
+    writeFileSync(join(c.home, 'mine'), '{"name":"mine"}')
+    mkdirSync(join(c.home, 'ours'))
+    c.settings({ spec: 'spec' })
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    const work = `mkdir spec public; touch spec/a public/a; ${run}; echo two > app.txt`
+    await c.runs(['do'], [builds(work), accepts()], /Next: baag finish/)
+    // It is a finding like failed tests, and a task corrects it.
+    await c.runs(['finish'], [], says)
+    assert.match(c.state().findings.at(-1)!.text, says)
+    assert.throws(() => c.git('show', 'main:spec/R1.json'))
+    const again = plan({ number: 2, title: 'Correct it', items: ['refund'], after: [1] })
+    await c.runs(['plan'], [again], /Next: baag do 2/)
+    const right =
+      'rm -rf spec public .gitattributes; git config --unset filter.no.required; mkdir public; echo \'{"name":"shop"}\' > public/version.json'
+    await c.runs(['do'], [builds(right), accepts()], /Next: baag finish/)
+    await c.runs(['finish'], [accepts()], /R1 is published/)
+    assert.equal(c.git('show', 'main:spec/R1.json'), approved(c))
+    assert.deepEqual(JSON.parse(c.git('show', 'main:public/version.json')), { name: 'shop', release: 1 })
+    assert.equal(readFileSync(join(c.home, 'mine'), 'utf8'), '{"name":"mine"}')
+    assert.deepEqual(readdirSync(join(c.home, 'ours')), [])
+  })
+
+test('baag setup asks for the settings and checks them', { skip }, async (t) => {
+  const c = await container(t)
+  const file = join(c.home, 'baag.json')
+  rmSync(file)
+  rmSync(c.folder, { recursive: true })
+  for (const name of ['claude', 'codex']) writeFileSync(join(c.home, 'bin', name), '#!/bin/sh\nexit 0\n')
+  const setup = async (...answers: string[]) => {
+    const run = spawn(process.execPath, [join(c.home, 'bin/baag'), 'setup'], { env: c.env })
+    let text = ''
+    for (const out of [run.stdout, run.stderr]) out.on('data', (part) => (text += part))
+    run.stdin.end(answers.map((a) => a + '\n').join(''))
+    const [code] = await once(run, 'close')
+    return { code, text }
+  }
+  assert.match(await c.baag('status'), /^There are no settings yet\. Run baag setup/)
+  const key = c.key('work')
+  const answers = [
+    'studio',
+    'http://localhost:1',
+    c.origin,
+    'wrong',
+    c.key('read'),
+    key,
+    join(c.home, 'none'),
+    c.remote,
+  ]
+  // Without the last answers nothing is written.
+  const half = await setup(...answers)
+  assert.equal(half.code, 1)
+  assert.match(half.text, /Nothing was written/)
+  assert.ok(!existsSync(file))
+  const { code, text } = await setup(c.origin, key, '', '', 'other', '', 'true', '')
+  assert.equal(code, 0, text)
+  assert.match(
+    half.text,
+    /https:\/\/ or http[^]*Nothing answers there[^]*has to be of a connection with Do the work[^]*Connected to Shop/,
+  )
+  assert.match(text, /no such branch[^]*All of this answers/)
+  assert.ok(!text.includes(key))
+  const saved = JSON.parse(readFileSync(file, 'utf8'))
+  assert.deepEqual(saved, {
+    baag: c.origin,
+    key,
+    folder: c.folder,
+    branch: 'main',
+    test: 'true',
+    manifest: 'public/version.json',
+  })
+  assert.equal(statSync(file).mode & 0o777, 0o600)
+  assert.match(await c.baag('status'), /Next: baag plan/)
+
+  // Again, with everything as it is and what somebody has added by hand. Now the container
+  // may not push, and a sign-in is missing.
+  writeFileSync(file, JSON.stringify({ ...saved, minutes: 5 }))
+  writeFileSync(join(c.home, 'bin/codex'), '#!/bin/sh\nexit 1\n')
+  execFileSync('git', ['remote', 'set-url', '--push', 'origin', join(c.home, 'none')], { cwd: c.folder })
+  // SSH may ask nobody either, whatever command the product uses for it.
+  const seen = join(c.home, 'ssh.txt')
+  writeFileSync(join(c.home, 'bin/myssh'), `#!/bin/sh\necho "$@" >> '${seen}'\nexit 1\n`)
+  chmodSync(join(c.home, 'bin/myssh'), 0o755)
+  const config = (...args: string[]) => execFileSync('git', ['config', ...args], { cwd: c.folder })
+  config('core.sshCommand', 'myssh -v')
+  config('ssh.variant', 'ssh')
+  config('remote.origin.url', 'ssh://token@example.com/shop.git')
+  const again = await setup('', '', '', '', '')
+  assert.doesNotMatch(again.text, /token|example\.com/)
+  assert.match(readFileSync(seen, 'utf8'), /^-v -o BatchMode=yes .*example\.com/)
+  assert.equal(again.code, 1)
+  assert.match(
+    again.text,
+    /Still to do:\n- Git cannot fetch[^]*- The container cannot push to main[^]*- Sign in: codex login/,
+  )
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { ...saved, minutes: 5 })
+})
+
 test('settings and hooks are no surprise after the work is paid for', { skip }, async (t) => {
   const c = await container(t)
   c.commit(c.folder, 'list.json', '[]')
   c.commit(c.folder, '.gitignore', 'out/\n')
   for (const [manifest, why] of [
     ['../version.json', /inside of the product/],
-    ['app.txt', /not a file with JSON/],
-    ['list.json', /no JSON object/],
+    ['app.txt', /has to be a JSON object/],
+    ['list.json', /has to be a JSON object/],
     ['out/version.json', /ignored by Git/],
   ] as const) {
     c.settings({ manifest })

@@ -35,14 +35,15 @@ metadata:
 spec:
   rateLimit: { average: 20, period: 1s, burst: 100 }
 ---
-# Agents cannot pass a sign-in page. They send a token.
+# Agents cannot pass a sign-in page. They send a token. /version.json names the release of
+# BAAG that runs here, for a project that builds BAAG itself.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: machines
   annotations:
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
-    # Traefik prefers the longer rule by default, and /mcp is shorter than the rule for people.
+    # Traefik prefers the longer rule by default, and these are shorter than the rule for people.
     traefik.ingress.kubernetes.io/router.priority: '1000'
     traefik.ingress.kubernetes.io/router.middlewares: baag-machines-rate@kubernetescrd
 spec:
@@ -53,5 +54,8 @@ spec:
       http:
         paths:
           - path: /mcp
+            pathType: Exact
+            backend: { service: { name: studio, port: { name: https } } }
+          - path: /version.json
             pathType: Exact
             backend: { service: { name: studio, port: { name: https } } }
