@@ -24,6 +24,7 @@
             "--permission-mode",
             "acceptEdits"
           ],
+          "account": "anthropic",
           "minutes": 60
         },
         "claude-high": {
@@ -40,6 +41,7 @@
             "--permission-mode",
             "acceptEdits"
           ],
+          "account": "anthropic",
           "minutes": 60
         },
         "codex": {
@@ -59,11 +61,12 @@
             "workspace-write",
             "-"
           ],
+          "account": "openai",
           "minutes": 60
         }
       },
-      "developer": "claude",
-      "tester": "codex",
+      "developer": ["claude", "codex"],
+      "tester": ["codex", "claude"],
       "test": {
         "command": ["npm", "test"],
         "minutes": 20

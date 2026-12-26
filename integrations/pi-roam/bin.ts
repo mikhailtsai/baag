@@ -58,6 +58,7 @@ export async function command([name, op, ...args]: string[]): Promise<string> {
       .map((r) => `${r.id} · ${r.state} · ${r.executor} · attempt ${r.attempt} · ${r.title}`)
     return [
       ...(broken ? [brokenOff(broken)] : []),
+      ...link.resting().map((r) => 'Used up: ' + r),
       ...link.unfinished().map((b) => `Result of ${b.task} · ${told[b.state]} · ${b.title}`),
       ...(runs.length
         ? [...runs, 'result <number> shows the answer of a task and what its check said.']

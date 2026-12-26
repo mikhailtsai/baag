@@ -27,12 +27,15 @@ import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { Repository, type Copy } from './copies.ts'
 import { add, history, type Entry } from './history.ts'
+import { rest as resting, usedUp, type Limit } from './limits.ts'
 import { Family, leftovers, named, processes, still, type Left } from './processes.ts'
 
 export type Executor = {
   // Gets the task on its standard input and answers on its standard output.
   command: string[]
   minutes?: number
+  // The subscription that it uses up. Left out, nobody else shares it.
+  account?: string
 }
 export type Settings = {
   name: string
@@ -44,8 +47,9 @@ export type Settings = {
   // Two connections for work. The second one belongs to the tester alone.
   keys: { work: string; check?: string }
   executors: Record<string, Executor>
-  developer: string
-  tester?: string
+  // The first one whose account does not rest gets the work.
+  developer: string | string[]
+  tester?: string | string[]
   // What tests the product. The link runs it before a tester looks at work.
   test?: Executor
   // Executors that work at the same time.
@@ -58,6 +62,8 @@ export type Settings = {
   wrong?: string
 }
 type Role = 'developer' | 'tester'
+type Same = 'all' | 'part'
+const list = (names?: string | string[]) => [names ?? []].flat()
 type Task = {
   title: string
   items: string[]
@@ -70,6 +76,8 @@ type Task = {
   fresh?: boolean
   // For a check before the merge: the product that the version was put on.
   base?: string
+  // The link itself goes on after a limit.
+  again?: true
 }
 // The event about finished work, as Baag sends it.
 // `commit` is what its version names in the repository of the product.
@@ -126,6 +134,16 @@ export type Run = {
   rules?: string
   // Characters of its prompt, those of related texts, and how many texts did not fit.
   given?: { all: number; related: number; left?: number }
+  // The team lead has named the executor, so no other one takes its place.
+  named?: true
+  // The executors that have written this work, the last one at the end. Which accounts these
+  // are is looked up when it is needed, because the settings may name them differently then.
+  authors?: string[]
+  // One of them checks it although the settings have more accounts: `part` if each of them has
+  // written some of it, and `all` if the others are used up.
+  same?: Same
+  // What the check of the last result found, until there is a new result.
+  found?: string
 }
 type Saved = { commit: string; branch: string }
 export type Result = {
@@ -146,6 +164,8 @@ export type Result = {
   left?: Left[]
   // This could not be found out.
   unknown?: true
+  // Its account is used up. `stopped` if the link does not go on by itself.
+  limit?: { account: string; until: number; stopped?: true }
 }
 type Begun = { pid?: number; keeper?: number; boot: number; born: string; groups?: number[] }
 type State = {
@@ -175,16 +195,16 @@ export const settingsFile = () => process.env.BAAG_LINK || join(homedir(), '.con
 const stateRoot = () => process.env.BAAG_LINK_STATE || join(homedir(), '.local/state/baag')
 const readJson = <T>(file: string): T => JSON.parse(readFileSync(file, 'utf8'))
 // A power cut leaves either the old file or the new one.
-function writeJson(file: string, value: unknown) {
+function writeJson(file: string, value: unknown, fresh = file + '.new') {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
-  const to = openSync(file + '.new', 'w', 0o600)
+  const to = openSync(fresh, 'w', 0o600)
   try {
     writeFileSync(to, JSON.stringify(value, null, 1))
     fsyncSync(to)
   } finally {
     closeSync(to)
   }
-  renameSync(file + '.new', file)
+  renameSync(fresh, file)
 }
 // One damaged file says nothing about the others, so it is put aside for a person.
 const damaged = '.damaged'
@@ -323,14 +343,18 @@ function wrong(p: Settings, file: string) {
   for (const key of Object.values(p.keys ?? {}))
     if (!/^[\w.~+/=-]+$/.test(key))
       return 'A token in ' + file + ' has a character that no token has. Copy it again'
-  for (const role of [p.developer, ...(p.tester ? [p.tester] : [])])
+  if (!list(p.developer).length) return 'No `developer` in ' + file
+  if (p.tester && !list(p.tester).length) return '`tester` in ' + file + ' names nobody'
+  for (const role of [...list(p.developer), ...list(p.tester)])
     if (!p.executors?.[role]?.command?.length) return 'No executor ' + role + ' in ' + file
   if (p.branch !== undefined && (typeof p.branch !== 'string' || !p.branch || /^refs\//.test(p.branch)))
     return '`branch` in ' + file + ' has to be the name of a branch, such as "main"'
   if (p.test && !p.test.command?.length) return '`test` in ' + file + ' has no command'
   if (p.test && !texts(p.test.command))
     return 'The command of `test` in ' + file + ' has to be a list of texts, also for numbers'
-  for (const [executor, { command = [] }] of Object.entries(p.executors)) {
+  for (const [executor, { command = [], account }] of Object.entries(p.executors)) {
+    if (account !== undefined && !/^[\w-]{1,40}$/.test(account))
+      return `The account of ${executor} in ${file} has to be a word of letters, digits, - and _`
     if (!texts(command))
       return `The command of the executor ${executor} in ${file} has to be a list of texts, also for numbers`
     const program = personal(command)
@@ -459,6 +483,8 @@ export class Offline extends Error {
     this.status = status
   }
 }
+// Every account that could do it is used up.
+export class Rests extends Error {}
 // Baag understood the request and says no. Asking again gives the same answer.
 export class Refused extends Error {}
 const cut = (text: string, size: number) =>
@@ -502,6 +528,8 @@ export class Link {
   // writes the second one.
   readonly leaving: string
   readonly left: string
+  // Tasks whose check waits for an account.
+  private idle: string[] = []
   constructor(s: Settings, home: string) {
     this.s = s
     this.home = home
@@ -592,9 +620,70 @@ export class Link {
     }
   }
 
+  // The limits belong to the person, so all projects share them.
+  private limitFile(account: string) {
+    return join(stateRoot(), '.limits', account + '.json')
+  }
+  account(executor: string) {
+    return this.s.executors[executor]?.account ?? executor
+  }
+  // The rest of this account, if it is not over.
+  rests(account: string) {
+    const limit = record<Limit>(this.limitFile(account))
+    // The clock may have been set back.
+    return limit && limit.until > Date.now() && limit.since <= Date.now() ? limit : undefined
+  }
+  // The accounts of these executors that rest, in words.
+  resting(names = Object.keys(this.s.executors)) {
+    return [...new Set(names.map((n) => this.account(n)))].flatMap((account) => {
+      const limit = this.rests(account)
+      return limit ? [`${account} until ${new Date(limit.until).toISOString()}`] : []
+    })
+  }
+  // Which work touches money, access or the deletion of data. Nobody takes that back, so it is
+  // kept apart from runs and checks, and later work on the same items is risky too.
+  mark(task: string, items: string[]) {
+    const file = join(this.dir, 'risky', simple(task) + '.json')
+    const before = record<{ items: string[] }>(file)?.items ?? []
+    writeJson(file, { task, items: [...new Set([...before, ...items])] })
+  }
+  risky(task: string, items: string[]): true | undefined {
+    const dir = join(this.dir, 'risky')
+    const names = existsSync(dir) ? readdirSync(dir).filter((n) => !n.endsWith('.new')) : []
+    const found = names.some((n) => {
+      const one = record<{ task: string; items: string[] }>(join(dir, n))
+      // Nobody knows any more what a damaged file was about.
+      return !one || one.task === task || one.items.some((i) => items.includes(i))
+    })
+    return found || undefined
+  }
+  // A run of an earlier version names only its executor.
+  private authors(run: Run) {
+    return run.authors ?? [run.executor]
+  }
+  // A tester with another account than the authors, if there is one. Otherwise the same
+  // account checks in a new run, but not if `other` says that this does not do.
+  private examiner(author?: Run, other?: true): { executor: string; same?: Same } | undefined {
+    const authors = author ? this.authors(author).map((n) => this.account(n)) : []
+    const all = list(this.s.tester)
+    const free = (names: string[]) => names.find((n) => !this.rests(this.account(n)))
+    let part = false
+    let foreign = all.filter((n) => !authors.includes(this.account(n)))
+    // Every account has written some of it, so the last one at least does not check itself.
+    if (!foreign.length && new Set(authors).size > 1) {
+      foreign = all.filter((n) => this.account(n) !== authors.at(-1))
+      part = true
+    }
+    const found = free(foreign)
+    if (found) return { executor: found, ...(part ? { same: 'part' } : {}) }
+    const own = foreign.length && other ? undefined : free(all)
+    // Without another account in the settings the person wants it that way.
+    return own ? { executor: own, ...(foreign.length ? { same: 'all' } : {}) } : undefined
+  }
+
   // One executor for one task in a copy of its own. The same number goes on in the
   // same copy, and a number that is being worked on is refused.
-  async start(role: Role, number: string, task: Partial<Task> = {}) {
+  async start(role: Role, number: string, task: Partial<Task> & { same?: Same } = {}) {
     const release = hold(join(this.dir, 'starting.lock'))
     if (!release) throw Error('Another executor is just being started. Try again.')
     try {
@@ -603,7 +692,7 @@ export class Link {
       release()
     }
   }
-  private async begin(role: Role, number: string, given: Partial<Task>) {
+  private async begin(role: Role, number: string, given: Partial<Task> & { same?: Same }) {
     const id = runId(role, number)
     const before = this.find(id)
     if (before?.state === 'working') throw Error(number + ' is being worked on already')
@@ -624,7 +713,8 @@ export class Link {
         )
       task.fresh = true
     }
-    const attempt = (before?.attempt ?? 0) + (returned?.conflict ? 0 : 1)
+    // Nor is it if the account was used up.
+    const attempt = (before?.attempt ?? 0) + (returned?.conflict || before?.result?.limit ? 0 : 1)
     if (attempt > attempts)
       throw Error(
         number +
@@ -634,10 +724,21 @@ export class Link {
       )
     if (this.runs().filter((r) => r.state === 'working').length >= (this.s.parallel ?? 2))
       throw Error('Enough executors are working. Wait for one of them.')
-    const executor = task.executor ?? this.s[role]!
+    const all = task.executor ? [task.executor] : list(this.s[role])
+    const executor = all.find((n) => !this.rests(this.account(n))) ?? all[0]
     if (!this.s.executors[executor]) {
-      const names = Object.keys(this.s.executors).filter((e) => e !== this.s.tester || role === 'tester')
+      const names = Object.keys(this.s.executors).filter(
+        (e) => list(this.s.developer).includes(e) || !list(this.s.tester).includes(e),
+      )
       throw Error(`No executor ${executor} in the settings. There are: ${names.join(', ')}`)
+    }
+    const account = this.account(executor)
+    if (this.rests(account)) {
+      if (role === 'developer' && !task.again) writeJson(this.refusedFile(), { number, all })
+      throw new Rests(
+        `Nobody can work on ${number} now, because these accounts are used up: ${this.resting(all).join(', ')}. ` +
+          (task.again ? 'It goes on by itself then.' : 'You get a message when you can start it.'),
+      )
     }
     // Whoever goes on in the branch of this very task may have it open.
     const mine = 'baag/' + this.s.name + '/' + id
@@ -713,7 +814,9 @@ export class Link {
           ? `Before you began, this command has passed here: ${test.command.join(' ')}`
           : 'Nobody has run the tests of the repository for this version. Run them yourself.')
       : ''
-    const found = returned ? '\n\n## What the check of the last result found\n\n' + returned.text : ''
+    // An attempt that has failed in between does not take it away.
+    const findings = returned?.text ?? (before?.state === 'done' ? undefined : before?.found)
+    const found = findings ? '\n\n## What the check of the last result found\n\n' + findings : ''
     const notes = task.notes ? '\n\n## Notes of the team lead\n\n' + task.notes : ''
     const again =
       (before || this.lost(id)) && role === 'developer'
@@ -751,6 +854,12 @@ export class Link {
       ...(carried ? { carried } : {}),
       ...(place ? { place } : {}),
       ...(branch && !fresh ? { on: true } : {}),
+      ...(findings ? { found: findings } : {}),
+      ...(role === 'developer' && (task.again ? before?.named : task.executor) ? { named: true } : {}),
+      ...(role === 'developer'
+        ? { authors: [...(before ? this.authors(before) : []).filter((a) => a !== executor), executor] }
+        : {}),
+      ...(given.same ? { same: given.same } : {}),
       command: outline(this.s.executors[executor].command),
       rules: createHash('sha256').update(rules).digest('hex').slice(0, 12),
     }
@@ -781,6 +890,9 @@ export class Link {
         `\n\nIf you start the product, use port ${port}, which nobody else uses. End what you started before you answer.` +
         (modules
           ? `\n\nThe repository has ${modules}. They are empty here, and a change inside of them is not kept. If the task needs one, stop and say so.`
+          : '') +
+        (given.same === 'all'
+          ? '\n\nThis check is made with the same model account that wrote the work, because the others are used up. So also say in the block whether that is enough: `"risky": true` if the work touches money, who may see or do what, or the deletion of data, or if you cannot tell. Otherwise `"risky": false`.'
           : '') +
         (halves
           ? '\n\nThe `check` of your answer is ' +
@@ -1081,6 +1193,10 @@ export class Link {
         writeFileSync(this.path(one.id, 'stop'), '')
         return 'stopping'
       }
+    if (run.result?.limit && !run.result.limit.stopped) {
+      this.leave(run)
+      return 'It does not go on by itself any more when an account can work again.'
+    }
     const file = this.beforeFile(number)
     if (!record<Check>(file) || record<Check>(file)!.over) return run.state
     // It waits, and it could begin in this moment.
@@ -1096,6 +1212,14 @@ export class Link {
     } finally {
       release()
     }
+  }
+  // The link does not go on with a task that has met a limit.
+  private leave(run: ReturnType<Link['run']>) {
+    const { limit, ...result } = run.result!
+    writeJson(this.path(run.id, 'result.json'), { ...result, limit: { ...limit!, stopped: true } })
+  }
+  private refusedFile() {
+    return join(this.dir, 'refused.json')
   }
   // For the team lead, who must not lose a copy to a start that goes on meanwhile.
   private async between<T>(id: string, act: () => Promise<T>) {
@@ -1163,6 +1287,10 @@ export class Link {
     if (!release) throw Error(id + ' has a keeper already')
     const run = readJson<Run>(this.path(id, 'run.json'))
     const result = (await this.tests(run)) ?? (await this.work(run))
+    // It works again, whatever was named.
+    const limit = this.limitFile(this.account(run.executor))
+    if (result.state === 'done' && record<Limit>(limit)?.since! < run.started)
+      rmSync(limit, { force: true })
     writeJson(this.path(id, 'result.json'), { ...result, ended: Date.now() } satisfies Result)
     release()
   }
@@ -1214,6 +1342,22 @@ export class Link {
     const logged = part(this.path(id, 'log.txt'), 16000).match(/^model: +([\w.:/-]{1,80})$/m)?.[1]
     const model = said.model ?? logged ?? modelOf(this.s.executors[run.executor].command)
     if (model) more.model = model
+    // Claude Code says it as its answer, Codex at the end of its log.
+    // Only its last error counts, because the output of commands is there too.
+    const error = part(this.path(id, 'log.txt'), 6000, true)
+      .trim()
+      .split('\n')
+      .slice(-5)
+      .findLast((l) => /^error:/i.test(l))
+    const why = state === 'failed' && usedUp([text.trim().split('\n')[0], error ?? ''])
+    if (why) {
+      const account = this.account(run.executor)
+      const limit = resting(account, why, record<Limit>(this.limitFile(account)), Date.now())
+      // Another executor of this account may meet the limit at the same moment.
+      const file = this.limitFile(account)
+      writeJson(file, limit, `${file}.${process.pid}.new`)
+      more.limit = { account, until: limit.until }
+    }
     if (left.length) text += `\nIt has left something that still runs: ${named(left)}.`
     if (unknown) more.unknown = true
     if (unknown) text += '\nNobody can say whether everything that it started has ended: ' + unknown
@@ -1351,8 +1495,14 @@ export class Link {
       trouble = e as Error
       this.quietly(state, trouble)
     }
+    await this.goOn(state).catch((e: Error) => void (trouble ??= e))
     for (const run of this.runs())
-      if (run.role === 'developer' && run.state !== 'working' && state.told[run.id] !== run.started) {
+      if (
+        run.role === 'developer' &&
+        run.state !== 'working' &&
+        !waits(run) &&
+        state.told[run.id] !== run.started
+      ) {
         // The team lead hears of good work together with the result of its check. Until then
         // it counts as not told, so an earlier version of the link would still say it.
         const check = record<Check>(this.beforeFile(run.task))
@@ -1372,6 +1522,60 @@ export class Link {
     else await this.deliver(state, send)
     if (trouble) throw trouble
     if (state.broken) throw Error(brokenOff(state.broken))
+  }
+  // Tasks whose account was used up go on with the next executor, or when an account can work
+  // again. The team lead has nothing to do for that.
+  private async goOn(state: State) {
+    for (const run of this.runs().filter(waits)) {
+      const { task, title, executor, started } = run
+      const { account, until } = run.result!.limit!
+      const time = new Date(until).toISOString()
+      const used = `Task ${task} "${title}": the account ${account} of ${executor} is used up until ${time}. That is no attempt, and the work so far is kept. `
+      try {
+        const next = await this.start('developer', task, {
+          again: true,
+          ...(run.named ? { executor } : {}),
+        })
+        this.wrote(run)
+        state.waiting.push(
+          (state.told[run.id] === started ? `Task ${task}: ` : used) +
+            `${next.executor} goes on with it in the same copy now.`,
+        )
+      } catch (e) {
+        const { message } = e as Error
+        // It is tried again in a few seconds.
+        if (/just being started|^Enough executors/.test(message)) continue
+        if (e instanceof Offline || e instanceof Stuck) throw e
+        if (!(e instanceof Rests)) {
+          this.leave(run)
+          state.told[run.id] = started
+          state.waiting.push(`${used}It cannot go on by itself: ${message}`)
+          continue
+        }
+        if (state.told[run.id] === started) continue
+        const reason = `The accounts of the executors are used up: ${this.resting(run.named ? [executor] : list(this.s.developer)).join(', ')}`
+        const tasks = [{ number: task, title, items: run.items, state: 'waiting', reason }]
+        await this.call('report', {
+          intent: ['rest', simple(task), started].join('-'),
+          report: { op: 'tasks', release: run.release, tasks },
+          // A newer release says more than this.
+        }).catch((e: Error) => {
+          if (!(e instanceof Refused)) throw e
+        })
+        state.told[run.id] = started
+        state.waiting.push(
+          `${used}${reason}. It goes on by itself then, and Baag shows it as waiting. Run stop ${task} if it should not.` +
+            (run.named ? ` You can also start it with another executor.` : ''),
+        )
+      }
+    }
+    const refused = record<{ number: string; all: string[] }>(this.refusedFile())
+    if (refused && refused.all.some((n) => !this.rests(this.account(n)))) {
+      rmSync(this.refusedFile(), { force: true })
+      state.waiting.push(
+        `You can start executors again, such as for task ${refused.number}: an account is not used up any more.`,
+      )
+    }
   }
   // Pi Roam keeps a message whose turn broke off, for example because the limit of the account
   // is used up, but nobody goes on. The time until the next try doubles, up to a day.
@@ -1626,6 +1830,7 @@ export class Link {
     let trouble: Error | undefined
     const waiting: { check: Check; e: Error }[] = []
     let still = false
+    this.idle = []
     for (const name of readdirSync(dir).filter((n) => /^(\d+|before-.+)\.json$/.test(n))) {
       const file = join(dir, name)
       const check = record<Check>(file)
@@ -1655,6 +1860,13 @@ export class Link {
       }
       still ||= !!check.since && !check.over
     }
+    if (this.idle.length)
+      this.stands(
+        state,
+        'rest',
+        `Check of task ${this.idle.join(', ')}: it waits, because the accounts of the testers are used up: ${this.resting(list(this.s.tester)).join(', ')}. It goes on by itself.`,
+      )
+    else this.goesOn(state, 'rest')
     if (state.passed) await this.finished(state).catch((e: Error) => void (trouble ??= e))
     // One reason can hold up many checks and is said once for all of them.
     if (!still) this.goesOn(state, 'check')
@@ -1696,7 +1908,7 @@ export class Link {
       key: [what, task, started].join(' '),
       task,
       what,
-      note: state,
+      note: result?.limit ? 'limit' : state,
       minutes: ((result?.ended ?? started) - started) / 60000,
       by: { executor, command, rules, given, model: result?.model },
     })
@@ -1846,10 +2058,17 @@ export class Link {
             'open',
             `nothing was decided, because after the check ${changed}. The tester said: ${told(said.found)}. Run check ${task} to have it checked again.`,
           )
-        return this.decide(run!, b, said, end, back)
+        return this.decide(run!, b, said, end, back, async () => {
+          this.mark(task, items)
+          await this.forget(id)
+          state.waiting.push(
+            `Check of task ${task}: a tester with the account that wrote the work found nothing wrong, but it touches money, access or the deletion of data, or the tester cannot tell. So a tester with another account has to check it too. That happens by itself.`,
+          )
+          return true
+        })
       }
     }
-    if (!moved && (run?.attempt ?? 0) >= attempts)
+    if (!moved && !run?.result?.limit && (run?.attempt ?? 0) >= attempts)
       return end(
         'open',
         `no usable answer after ${run!.attempt} attempts. The last one: ${run!.result?.text.slice(-600) || run!.state}. See ${this.path(id)}. ${again}`,
@@ -1866,6 +2085,11 @@ export class Link {
       writeJson(file, check)
     }
     if (this.busy() || this.merging(now)) return false
+    const tester = this.examiner(author, this.risky(task, items))
+    if (!tester) {
+      this.idle.push(task)
+      return false
+    }
     if (!b.commit) {
       if (await this.product.holds(work, now))
         return end(
@@ -1896,6 +2120,7 @@ export class Link {
         version: b.commit,
         base: b.base,
         release,
+        ...tester,
       })
     } catch (e) {
       if (/just being started/.test((e as Error).message)) return false
@@ -1907,11 +2132,12 @@ export class Link {
   private decide(
     run: Run,
     b: Before,
-    { found, harm, remarks }: NonNullable<ReturnType<typeof verdict>>,
+    { found, harm, remarks, safe }: NonNullable<ReturnType<typeof verdict>>,
     end: (now: Before['state'], text: string, more?: Partial<Before>) => Promise<boolean>,
     back: (text: string) => Promise<boolean>,
+    another: () => Promise<boolean>,
   ) {
-    const { task, started, left = [], later = [] } = run
+    const { task, started, left = [], later = [], same } = run
     const number = task.slice('before-'.length)
     const wrong = found.flatMap(({ item, result, note = '' }) => {
       if (left.includes(item))
@@ -1936,14 +2162,20 @@ export class Link {
         'open',
         `it could not be decided for ${open.map((f) => `${f.item} (${f.note ?? ''})`).join(', ')}, so do not merge it. Remove the reason and run check ${number}. With check ${number} '{"notes":"…"}' you can tell the tester how to find out. If that does not help, ask the person.${small}`,
       )
+    if (same === 'all' && !safe) return another()
     return end(
       'accepted',
       `it was accepted. ` +
+        (same === 'all'
+          ? 'The account that wrote it has also checked it in a new run, because the others are used up, and says that it touches neither money nor access nor the deletion of data. '
+          : same
+            ? 'The account that checked it has worked on it too, because no account has left it alone. '
+            : '') +
         (run.test
           ? 'The tests passed, '
           : 'No `test` command is in the settings, so only the tester says how the tests went, ') +
         `every item was found as it should be and no harm was found in the work together with the product at ${b.base}. Run merge ${number} now, which puts it into the branch ${b.branch}, because other checks wait for it.${small}`,
-      { answer: { task, started, left, later, found } },
+      { answer: { task, started, left, later, found, ...(same ? { same } : {}) } },
     )
   }
   // Something was accepted for the product as it is now and is about to be merged.
@@ -2134,7 +2366,14 @@ export class Link {
     const fits = ({ item, result }: Statement) =>
       left?.includes(item) ? result === 'gone' : result !== 'gone' || !left || !!later?.includes(item)
     const known = found.filter((f) => f.result !== 'unknown')
-    const said = known.filter(fits)
+    const said = known.filter(fits).map((f) =>
+      answer.same && f.result !== 'differs'
+        ? {
+            ...f,
+            note: ['Checked by an account that has worked on it too.', f.note].filter(Boolean).join(' '),
+          }
+        : f,
+    )
     const other = known.filter((f) => !fits(f))
     const still = other.filter((f) => left!.includes(f.item))
     const missing = other.filter((f) => !left!.includes(f.item))
@@ -2197,6 +2436,22 @@ export class Link {
     if (run?.state === 'working') return false
     const found =
       run?.state === 'done' ? statements(run.result!.text, items, run.halves!.join('')) : undefined
+    // Its yes does not count then for any item, but what it finds wrong does at once.
+    const fine = (f: Statement) => f.result === 'matches' || f.result === 'gone'
+    const risky = run?.same === 'all' && !run.result!.changed && found?.some(fine)
+    if (risky && verdict(run!.result!.text, items, run!.halves!.join(''))?.safe !== true) {
+      const wrong = found!.filter((f) => f.result === 'differs')
+      if (wrong.length) {
+        const text = await this.observe(state, check.event, { ...run!, found: wrong })
+        if (text) state.waiting.push(`Check of task ${task}: ${text}`)
+        this.save(state)
+      }
+      this.mark(task, items)
+      check.event.items = items.filter((i) => !wrong.some((f) => f.item === i))
+      writeJson(file, check)
+      await this.forget(id)
+      return true
+    }
     if (found && run!.result!.changed)
       // It may have judged something else than the version.
       return over(
@@ -2204,11 +2459,16 @@ export class Link {
       )
     const answer = found ? { ...run!, found } : run || check.anew ? undefined : this.ready(check.event)
     if (answer) return over(await this.observe(state, check.event, answer))
-    if ((run?.attempt ?? 0) >= (this.s.attempts ?? 3))
+    if (!run?.result?.limit && (run?.attempt ?? 0) >= (this.s.attempts ?? 3))
       return over(
         `no usable answer after ${run!.attempt} attempts. The last one: ${run!.result?.text.slice(-600) || run!.state}. See ${this.path(id)}`,
       )
     if (this.busy()) return false
+    const tester = this.examiner(this.find(runId('developer', task)), this.risky(task, items))
+    if (!tester) {
+      this.idle.push(task)
+      return false
+    }
     // Baag knows the work by exactly this word. A branch can name something else tomorrow.
     if (!commit) return over(`there is no commit ${version} in ${this.s.folder}. Report the full commit.`)
     if (version.length < 7 || !commit.startsWith(version))
@@ -2225,6 +2485,7 @@ export class Link {
         items,
         version: commit,
         release,
+        ...tester,
       })
     } catch (e) {
       // The release has moved on since, or an item is not there any more.
@@ -2274,7 +2535,10 @@ type Before = {
   returned?: { text: string; conflict?: true }
   answer?: Answer
 }
-type Answer = Pick<Run, 'task' | 'started' | 'left' | 'later'> & { found: Statement[] }
+type Answer = Pick<Run, 'task' | 'started' | 'left' | 'later' | 'same'> & { found: Statement[] }
+// Its account was used up, and the link goes on with it.
+const waits = (run: ReturnType<Link['run']>) =>
+  run.role === 'developer' && !!run.result?.limit && !run.result.limit.stopped
 const keyEnded = (e: Error) => e instanceof Offline && [401, 403].includes(e.status!)
 const newer = (release: number, current: number) =>
   `release ${current} came after release ${release}, for which it was reported done. Nothing was checked. Look at the task again and report it done for release ${current}.`
@@ -2417,7 +2681,7 @@ type Harm = { what: string; steps: string }
 // none. Harm that nobody can repeat holds nothing up.
 export function verdict(text: string, items: string[], check: string) {
   const found = statements(text, items, check)
-  const { harm, remarks = [] } = answered(text, check) ?? {}
+  const { harm, remarks = [], risky } = answered(text, check) ?? {}
   if (!found || !Array.isArray(harm) || !Array.isArray(remarks)) return
   const word = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, 1200) : '')
   const all = harm.map((h) => ({ what: word(h?.what), steps: word(h?.steps) }))
@@ -2426,5 +2690,7 @@ export function verdict(text: string, items: string[], check: string) {
     found,
     harm: all.filter((h) => h.steps) as Harm[],
     remarks: [...all.filter((h) => !h.steps).map((h) => h.what), ...remarks.map(word)].filter(Boolean),
+    // Only a clear word says that nothing risky is in it.
+    ...(risky === false ? { safe: true } : {}),
   }
 }

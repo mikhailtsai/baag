@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import test, { type TestContext } from 'node:test'
+import test from 'node:test'
 import { command, home } from '../integrations/pi-roam/bin.ts'
 import { Repository } from '../integrations/pi-roam/copies.ts'
 import {
@@ -20,76 +20,9 @@ import {
 import { uid } from '../src/graph.ts'
 import { backlog } from '../src/progress.ts'
 import { apply, head, publish, ref } from '../src/workflow.ts'
-import { owner, skip, start, team } from './team.ts'
+import { cycle, owner, skip, start } from './team.ts'
 
 const run = (...args: string[]) => command(['product', ...args])
-// A team that has a test command and looks at what a tester gets.
-async function cycle(t: TestContext, more: object = {}) {
-  const all = await team(t)
-  const { executors, folder, git, link, poll, program, sent, until, write } = all
-  const notes = join(folder, '..')
-  const file = (name: string) => join(notes, name)
-  Object.assign(executors, {
-    // Says what the file `answer` has, or that everything is fine.
-    judge: program(
-      'judge',
-      `writeFileSync(${JSON.stringify(file('task'))}, task)
-writeFileSync(${JSON.stringify(file('looks'))}, (existsSync(${JSON.stringify(file('looks'))}) ? readFileSync(${JSON.stringify(file('looks'))}, 'utf8') : '') + 'x')
-const own = existsSync(${JSON.stringify(file('answer'))}) ? JSON.parse(readFileSync(${JSON.stringify(file('answer'))}, 'utf8')) : {}
-if (own.wait) await new Promise((r) => setTimeout(r, own.wait))
-const right = readFileSync('limit.txt', 'utf8') === '120\\n'
-console.log('\`\`\`json\\n' + JSON.stringify({ check, items: [{ item: 'refund', result: right ? 'matches' : 'differs', note: 'The limit is not 120' }], harm: [], ...own }) + '\\n\`\`\`')`,
-    ),
-    // Writes what the file `work` says.
-    author: program(
-      'author',
-      `const work = JSON.parse(readFileSync(${JSON.stringify(file('work'))}, 'utf8'))
-for (const [name, text] of Object.entries(work)) writeFileSync(name, text)
-console.log('My own words about it')`,
-    ),
-  })
-  const test = {
-    command: [
-      process.execPath,
-      '-e',
-      `if (!/^\\d+\\n$/.test(require('fs').readFileSync('limit.txt', 'utf8'))) { console.log('No number'); process.exit(1) }`,
-    ],
-  }
-  const set = (more: object = {}) =>
-    write({ developer: 'author', tester: 'judge', test, attempts: 3, ...more })
-  set(more)
-  const answer = (value: object) => writeFileSync(file('answer'), JSON.stringify(value))
-  const work = (value: object) => writeFileSync(file('work'), JSON.stringify(value))
-  work({ 'limit.txt': '120\n' })
-  const looks = () => (existsSync(file('looks')) ? readFileSync(file('looks'), 'utf8').length : 0)
-  // The next message about this task.
-  const news = async (from = sent.length) => {
-    await until(async () => {
-      await poll()
-      return sent.length > from
-    })
-    return sent
-      .slice(from)
-      .map((s) => s.text)
-      .join('\n')
-  }
-  const commit = (name: string, text: string) => {
-    writeFileSync(join(folder, name), text)
-    git('add', '.')
-    git('commit', '-qm', 'Another change')
-  }
-  await poll()
-  const task = () => readFileSync(file('task'), 'utf8')
-  const prompt = () => readFileSync(link().path('task-1', 'prompt.md'), 'utf8')
-  const looking = () =>
-    until(async () => {
-      await poll()
-      return link()
-        .runs()
-        .some((r) => r.role === 'tester' && r.state === 'working')
-    })
-  return { ...all, set, answer, work, looks, news, commit, task, prompt, looking }
-}
 // Sends what `merge` has printed.
 const report = (merged: string) => run('call', 'report', merged.match(/^call report '(.+)'$/m)![1])
 

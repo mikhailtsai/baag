@@ -28,4 +28,4 @@ Finish with one JSON block that has every item exactly once. Only the last JSON 
 }
 ```
 
-The results are `matches`, `differs` with a note, `gone` for something that should no longer be there and is not, and `unknown` with a note. Without harm `harm` is an empty list, but it has to be there if the version is not merged yet.
+The results are `matches`, `differs` with a note, `gone` for something that should no longer be there and is not, and `unknown` with a note. If the task asks for `risky`, put `"risky": true` or `"risky": false` next to `harm`. Without harm `harm` is an empty list, but it has to be there if the version is not merged yet.
