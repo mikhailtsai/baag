@@ -62,7 +62,7 @@ export type Settings = {
   wrong?: string
 }
 type Role = 'developer' | 'tester'
-type Same = 'all' | 'part'
+type Same = 'all' | 'part' | 'unknown'
 const list = (names?: string | string[]) => [names ?? []].flat()
 type Task = {
   title: string
@@ -136,15 +136,23 @@ export type Run = {
   given?: { all: number; related: number; left?: number }
   // The team lead has named the executor, so no other one takes its place.
   named?: true
-  // The executors that have written this work, the last one at the end. Which accounts these
-  // are is looked up when it is needed, because the settings may name them differently then.
-  authors?: string[]
-  // One of them checks it although the settings have more accounts: `part` if each of them has
-  // written some of it, and `all` if the others are used up.
+  // Who has written this work before this run, the last one at the end. See writers().
+  authors?: Author[]
+  account?: string
+  // Its tester may have written it: `all` if its account wrote all of it or the last part,
+  // `part` if it wrote an earlier part, and `unknown` if nobody knows any more.
   same?: Same
   // What the check of the last result found, until there is a new result.
   found?: string
 }
+type Author = { executor?: string; account?: string }
+const checkedBy: Record<Same, string> = {
+  all: 'The account that wrote it has also checked it in a new run, because no other one could',
+  part: 'An account that has written a part of it has checked it in a new run, because no other one could',
+  unknown: 'Nobody knows which account wrote it, so the one that checked it may be the same',
+}
+const byPerson =
+  'it touches money, access or the deletion of data, or that is not sure, and no account is left that surely has written nothing of it. So the person has to look at it and decide.'
 type Saved = { commit: string; branch: string }
 export type Result = {
   state: 'done' | 'failed' | 'stopped' | 'late'
@@ -649,36 +657,63 @@ export class Link {
   }
   risky(task: string, items: string[]): true | undefined {
     const dir = join(this.dir, 'risky')
-    const names = existsSync(dir) ? readdirSync(dir).filter((n) => !n.endsWith('.new')) : []
-    const found = names.some((n) => {
-      const one = record<{ task: string; items: string[] }>(join(dir, n))
-      // Nobody knows any more what a damaged file was about.
-      return !one || one.task === task || one.items.some((i) => items.includes(i))
-    })
-    return found || undefined
+    const names = existsSync(dir) ? readdirSync(dir) : []
+    const found = names
+      .filter((n) => n.endsWith('.json'))
+      .some((n) => {
+        const one = record<{ task: string; items: string[] }>(join(dir, n))
+        return !one || one.task === task || one.items.some((i) => items.includes(i))
+      })
+    // Nobody knows any more what a damaged file was about.
+    return found || names.some((n) => n.endsWith(damaged)) || undefined
   }
-  // A run of an earlier version names only its executor.
-  private authors(run: Run) {
-    return run.authors ?? [run.executor]
+  // Everybody who has written the work of a task up to now. Without a name nobody knows who.
+  private writers(task: string, run = this.find(runId('developer', task))): Author[] {
+    if (!run) return this.lost(runId('developer', task)) ? [{}] : []
+    // An earlier version of the link did not write down who worked on it before.
+    const before = run.authors ?? (run.attempt > 1 ? [{}] : [])
+    const { commit } = run.result ?? {}
+    // Who has only looked at it is no author.
+    if (commit && commit === (run.kept ?? run.copy.commit)) return before
+    const { executor, account = this.account(executor) } = run
+    return [
+      ...before.filter((a) => a.executor !== executor || a.account !== account),
+      { executor, account },
+    ]
   }
-  // A tester with another account than the authors, if there is one. Otherwise the same
-  // account checks in a new run, but not if `other` says that this does not do.
-  private examiner(author?: Run, other?: true): { executor: string; same?: Same } | undefined {
-    const authors = author ? this.authors(author).map((n) => this.account(n)) : []
-    const all = list(this.s.tester)
+  // Who checks a task. A tester with another account than the authors comes first. If there is
+  // none that can work, one of the others checks it in a new run, but not what is risky: that
+  // waits for the other account, or for a `person` if there is no such account.
+  private examiner(
+    task: string,
+    items: string[],
+  ): { executor: string; same?: Same } | 'person' | undefined {
+    const testers = list(this.s.tester)
+    const accounts = new Set(testers.map((n) => this.account(n)))
+    const known = Object.keys(this.s.executors)
+    // The settings can have other names now, so the account of that time counts too.
+    const authors = this.writers(task).map(({ executor, account }) => [
+      ...(executor && known.includes(executor) ? [this.account(executor)] : []),
+      ...(account && known.some((n) => this.account(n) === account) ? [account] : []),
+    ])
+    const unknown = authors.some((a) => !a.length)
+    const wrote = new Set(authors.flat())
+    const last = authors.at(-1) ?? []
     const free = (names: string[]) => names.find((n) => !this.rests(this.account(n)))
-    let part = false
-    let foreign = all.filter((n) => !authors.includes(this.account(n)))
-    // Every account has written some of it, so the last one at least does not check itself.
-    if (!foreign.length && new Set(authors).size > 1) {
-      foreign = all.filter((n) => this.account(n) !== authors.at(-1))
-      part = true
-    }
-    const found = free(foreign)
-    if (found) return { executor: found, ...(part ? { same: 'part' } : {}) }
-    const own = foreign.length && other ? undefined : free(all)
+    const foreign = unknown ? [] : testers.filter((n) => !wrote.has(this.account(n)))
     // Without another account in the settings the person wants it that way.
-    return own ? { executor: own, ...(foreign.length ? { same: 'all' } : {}) } : undefined
+    if (!foreign.length && !unknown && accounts.size === 1) {
+      const executor = free(testers)
+      return executor ? { executor } : undefined
+    }
+    const risky = this.risky(task, items)
+    if (risky && !foreign.length) return 'person'
+    const mine = (n: string) => last.includes(this.account(n))
+    const own = risky ? [] : [...testers.filter((n) => !mine(n)), ...testers.filter(mine)]
+    const executor = free([...foreign, ...own])
+    if (!executor) return
+    if (foreign.includes(executor)) return { executor }
+    return { executor, same: unknown ? 'unknown' : mine(executor) ? 'all' : 'part' }
   }
 
   // One executor for one task in a copy of its own. The same number goes on in the
@@ -856,9 +891,7 @@ export class Link {
       ...(branch && !fresh ? { on: true } : {}),
       ...(findings ? { found: findings } : {}),
       ...(role === 'developer' && (task.again ? before?.named : task.executor) ? { named: true } : {}),
-      ...(role === 'developer'
-        ? { authors: [...(before ? this.authors(before) : []).filter((a) => a !== executor), executor] }
-        : {}),
+      ...(role === 'developer' ? { authors: this.writers(number, before), account } : {}),
       ...(given.same ? { same: given.same } : {}),
       command: outline(this.s.executors[executor].command),
       rules: createHash('sha256').update(rules).digest('hex').slice(0, 12),
@@ -891,8 +924,8 @@ export class Link {
         (modules
           ? `\n\nThe repository has ${modules}. They are empty here, and a change inside of them is not kept. If the task needs one, stop and say so.`
           : '') +
-        (given.same === 'all'
-          ? '\n\nThis check is made with the same model account that wrote the work, because the others are used up. So also say in the block whether that is enough: `"risky": true` if the work touches money, who may see or do what, or the deletion of data, or if you cannot tell. Otherwise `"risky": false`.'
+        (given.same
+          ? '\n\nThis check may be made with the same model account that wrote the work, because no other one is left. So also say in the block whether that is enough: `"risky": true` if the work touches money, who may see or do what, or the deletion of data, or if you cannot tell. Otherwise `"risky": false`.'
           : '') +
         (halves
           ? '\n\nThe `check` of your answer is ' +
@@ -1515,6 +1548,7 @@ export class Link {
         state.told[run.id] = run.started
       }
     this.damagedRuns(state)
+    this.damagedMarks(state)
     const turn = lead && state.session ? await lead(state).catch(() => undefined) : undefined
     if (turn) this.wake(state, turn)
     // Pi Roam would keep a message until the turn has ended, and it could be old by then.
@@ -1526,6 +1560,7 @@ export class Link {
   // Tasks whose account was used up go on with the next executor, or when an account can work
   // again. The team lead has nothing to do for that.
   private async goOn(state: State) {
+    let stuck = false
     for (const run of this.runs().filter(waits)) {
       const { task, title, executor, started } = run
       const { account, until } = run.result!.limit!
@@ -1545,7 +1580,12 @@ export class Link {
         const { message } = e as Error
         // It is tried again in a few seconds.
         if (/just being started|^Enough executors/.test(message)) continue
-        if (e instanceof Offline || e instanceof Stuck) throw e
+        if (e instanceof Offline) throw e
+        if (e instanceof Stuck) {
+          stuck = true
+          this.stands(state, 'limit ' + e.place, `${used}It does not go on yet: ${message}`)
+          continue
+        }
         if (!(e instanceof Rests)) {
           this.leave(run)
           state.told[run.id] = started
@@ -1569,6 +1609,7 @@ export class Link {
         )
       }
     }
+    if (!stuck) this.goesOn(state, 'limit')
     const refused = record<{ number: string; all: string[] }>(this.refusedFile())
     if (refused && refused.all.some((n) => !this.rests(this.account(n)))) {
       rmSync(this.refusedFile(), { force: true })
@@ -1723,6 +1764,16 @@ export class Link {
         state.told['damaged ' + id] = Date.now()
         state.waiting.push(
           `The record of ${id} cannot be read, so nobody knows what it was about and how it ended. Look at the branch baag/${this.s.name}/${id} and at ${join(this.dir, 'trees', id)}. The file is ${this.path(id, 'run.json' + damaged)}.`,
+        )
+      }
+  }
+  damagedMarks(state: State) {
+    const dir = join(this.dir, 'risky')
+    for (const name of existsSync(dir) ? readdirSync(dir).filter((n) => n.endsWith(damaged)) : [])
+      if (!state.told['damaged risky ' + name]) {
+        state.told['damaged risky ' + name] = Date.now()
+        state.waiting.push(
+          `A file that says which work is risky cannot be read, so every task counts as risky now. The person can look at ${join(dir, name)} and remove it.`,
         )
       }
   }
@@ -2034,6 +2085,7 @@ export class Link {
     if (run?.result) this.wrote({ ...run, task })
     if (run?.state === 'stopped')
       return end('open', `it was stopped. Run check ${task} to have it checked.`)
+    if (run) this.doubt(run, task, items)
     const { red, touched, changed } = run?.result ?? {}
     // An answer about a product that has moved on is about something else.
     const branch = await this.branch()
@@ -2059,8 +2111,9 @@ export class Link {
             `nothing was decided, because after the check ${changed}. The tester said: ${told(said.found)}. Run check ${task} to have it checked again.`,
           )
         return this.decide(run!, b, said, end, back, async () => {
-          this.mark(task, items)
           await this.forget(id)
+          // Without another account it ends at once, and that is the news.
+          if (this.examiner(task, items) === 'person') return true
           state.waiting.push(
             `Check of task ${task}: a tester with the account that wrote the work found nothing wrong, but it touches money, access or the deletion of data, or the tester cannot tell. So a tester with another account has to check it too. That happens by itself.`,
           )
@@ -2085,7 +2138,8 @@ export class Link {
       writeJson(file, check)
     }
     if (this.busy() || this.merging(now)) return false
-    const tester = this.examiner(author, this.risky(task, items))
+    const tester = this.examiner(task, items)
+    if (tester === 'person') return end('open', `${byPerson} Do not merge it before that.`)
     if (!tester) {
       this.idle.push(task)
       return false
@@ -2129,6 +2183,15 @@ export class Link {
     }
     return true
   }
+  // Keeps that work is risky as soon as an answer leaves that open, whatever else it says.
+  // Later the same tester could say something else.
+  private doubt(run: Run & { result?: Result; state: string }, task: string, items: string[]) {
+    const answer = run.state === 'done' ? answered(run.result!.text, run.halves!.join('')) : undefined
+    // Only a clear word says that nothing risky is in it, and only these runs are asked.
+    const doubt = !!answer && (answer.risky === true || (!!run.same && answer.risky !== false))
+    if (doubt) this.mark(task, items)
+    return doubt
+  }
   private decide(
     run: Run,
     b: Before,
@@ -2162,15 +2225,14 @@ export class Link {
         'open',
         `it could not be decided for ${open.map((f) => `${f.item} (${f.note ?? ''})`).join(', ')}, so do not merge it. Remove the reason and run check ${number}. With check ${number} '{"notes":"…"}' you can tell the tester how to find out. If that does not help, ask the person.${small}`,
       )
-    if (same === 'all' && !safe) return another()
+    if (same && !safe) return another()
     return end(
       'accepted',
       `it was accepted. ` +
-        (same === 'all'
-          ? 'The account that wrote it has also checked it in a new run, because the others are used up, and says that it touches neither money nor access nor the deletion of data. '
-          : same
-            ? 'The account that checked it has worked on it too, because no account has left it alone. '
-            : '') +
+        (same
+          ? checkedBy[same] +
+            ', and says that it touches neither money nor access nor the deletion of data. '
+          : '') +
         (run.test
           ? 'The tests passed, '
           : 'No `test` command is in the settings, so only the tester says how the tests went, ') +
@@ -2370,7 +2432,7 @@ export class Link {
       answer.same && f.result !== 'differs'
         ? {
             ...f,
-            note: ['Checked by an account that has worked on it too.', f.note].filter(Boolean).join(' '),
+            note: [checkedBy[answer.same] + '.', f.note].filter(Boolean).join(' '),
           }
         : f,
     )
@@ -2434,19 +2496,18 @@ export class Link {
     }
     const run = this.find(id)
     if (run?.state === 'working') return false
+    const doubt = !!run && this.doubt(run, task, items)
     const found =
       run?.state === 'done' ? statements(run.result!.text, items, run.halves!.join('')) : undefined
     // Its yes does not count then for any item, but what it finds wrong does at once.
     const fine = (f: Statement) => f.result === 'matches' || f.result === 'gone'
-    const risky = run?.same === 'all' && !run.result!.changed && found?.some(fine)
-    if (risky && verdict(run!.result!.text, items, run!.halves!.join(''))?.safe !== true) {
+    if (doubt && run.same && !run.result!.changed && found?.some(fine)) {
       const wrong = found!.filter((f) => f.result === 'differs')
       if (wrong.length) {
         const text = await this.observe(state, check.event, { ...run!, found: wrong })
         if (text) state.waiting.push(`Check of task ${task}: ${text}`)
         this.save(state)
       }
-      this.mark(task, items)
       check.event.items = items.filter((i) => !wrong.some((f) => f.item === i))
       writeJson(file, check)
       await this.forget(id)
@@ -2464,7 +2525,8 @@ export class Link {
         `no usable answer after ${run!.attempt} attempts. The last one: ${run!.result?.text.slice(-600) || run!.state}. See ${this.path(id)}`,
       )
     if (this.busy()) return false
-    const tester = this.examiner(this.find(runId('developer', task)), this.risky(task, items))
+    const tester = this.examiner(task, items)
+    if (tester === 'person') return over(byPerson)
     if (!tester) {
       this.idle.push(task)
       return false

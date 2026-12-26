@@ -76,6 +76,13 @@ test('the words of a limit and the time in them', () => {
   assert.equal(at(codex + 'at Jan 2nd, 2027 3:36 PM.'), 'Sat Jan 02 2027 15:36')
   assert.equal(at(codex + 'at Mar 20th, 2028 3:36 PM.'), undefined)
   assert.equal(at(codex + 'later.'), undefined)
+  assert.equal(at('5-hour limit reached ∙ resets 3pm'), 'Sat Dec 26 2026 15:00')
+  assert.equal(
+    at('ERROR: You’ve hit your usage limit. Try again in 2 hours 5 minutes.'),
+    'Sat Dec 26 2026 16:35',
+  )
+  assert.equal(at('Try again in 1 day, 1 hour'), 'Sun Dec 27 2026 15:30')
+  assert.equal(at('Claude AI usage limit reached|' + (now / 1000 + 3600)), 'Sat Dec 26 2026 15:30')
   // Just over, so it is not the same time tomorrow.
   assert.equal(at(claude + '2:29pm'), undefined)
 
@@ -83,6 +90,9 @@ test('the words of a limit and the time in them', () => {
     claude + '3pm',
     // As Claude Code 2.1.358 says it for the window of five hours.
     "You've hit your 5-hour limit · resets 8:15am (Europe/Berlin)",
+    '5-hour limit reached ∙ resets 3pm',
+    'Claude AI usage limit reached|1798300000',
+    'ERROR: Quota exceeded. Check your plan and billing details.',
     'Your organization is out of usage credits',
     'Your workspace is out of credits',
     'You hit your spend cap',
@@ -98,6 +108,7 @@ test('the words of a limit and the time in them', () => {
     'I read "You\'ve hit your session limit" in the text',
     'Server is temporarily limiting requests (not your usage limit)',
     'The limit of refunds is 120',
+    "Error: You've reached your limit of 3 refunds",
   ])
     assert.equal(usedUp([line]), undefined)
 
@@ -157,7 +168,7 @@ test('risky work waits for a tester of another account', { skip }, async (t) => 
 })
 
 test('work stays risky when the product moves on and in other tasks', { skip }, async (t) => {
-  const { answer, commit, limit, link, news, order, poll } = await accounts(t)
+  const { answer, commit, limit, link, news, order, poll, sent } = await accounts(t)
   limit('openai', codex + 'at 3:45 PM.')
   await start('1')
   assert.match(await news(), /a tester with the account that wrote the work found nothing/)
@@ -173,7 +184,12 @@ test('work stays risky when the product moves on and in other tasks', { skip }, 
   // If nobody knows any more what was risky, everything is.
   const [name] = readdirSync(join(link().dir, 'risky'))
   writeFileSync(join(link().dir, 'risky', name), '{')
-  for (let i = 0; i < 2; i++) assert.ok(link().risky('2', ['balance']))
+  for (let i = 0; i < 40; i++) assert.ok(link().risky('2', ['balance']))
+  await poll()
+  const about = () => sent.filter((s) => /every task counts as risky now/.test(s.text)).length
+  assert.equal(about(), 1)
+  await poll()
+  assert.equal(about(), 1)
 })
 
 test('findings of the same account count at once', { skip }, async (t) => {
@@ -278,8 +294,8 @@ test('the author stays the author with an old record or a new account name', { s
   await until(() => link().run('task-1').state === 'done')
   // The version before did not write this down.
   const file = link().path('task-1', 'run.json')
-  const { authors, ...old } = JSON.parse(readFileSync(file, 'utf8'))
-  assert.deepEqual(authors, ['opus'])
+  const { authors, account, ...old } = JSON.parse(readFileSync(file, 'utf8'))
+  assert.deepEqual([authors, account], [[], 'anthropic'])
   writeFileSync(file, JSON.stringify(old))
   const named = executors as Record<string, object>
   for (const name of ['opus', 'judge-opus']) named[name] = { ...named[name], account: 'renamed' }
@@ -332,6 +348,105 @@ test('after the merge the yes of the same account does not count for risky work'
   })
   assert.equal(item('balance'), 'differs')
   assert.match(order(), /judge-opus judge-astra$/)
+})
+
+test('a tester that is not sure is remembered, whatever else it says', { skip }, async (t) => {
+  // Something is wrong too.
+  const one = await accounts(t)
+  one.limit('openai', codex)
+  one.answer({ risky: true })
+  one.work({ 'limit.txt': '90\n' })
+  await start('1')
+  assert.match(await one.news(), /it was not accepted/)
+  assert.ok(one.link().risky('1', []))
+  one.answer({ risky: false })
+  one.work({ 'limit.txt': '120\n' })
+  await run('start', '1')
+  assert.match(await one.news(), /it waits, because the accounts of the testers are used up/)
+  assert.equal(one.order(), 'opus judge-astra judge-opus opus')
+})
+
+test('a tester that is not sure is remembered when the product moves', { skip }, async (t) => {
+  const { answer, commit, limit, link, order, poll, until } = await accounts(t)
+  limit('openai', codex)
+  answer({ risky: true, wait: 700 })
+  await start('1')
+  await until(async () => {
+    await poll()
+    return link().find('check-before-1')?.executor === 'judge-opus'
+  })
+  await until(() => /judge-opus/.test(order()))
+  commit('other.txt', 'new\n')
+  await until(async () => {
+    await poll()
+    return link().risky('1', [])
+  })
+  answer({ risky: false })
+  for (let i = 0; i < 5; i++) await poll()
+  assert.equal(order(), 'opus judge-astra judge-opus')
+})
+
+test('who has another name in the settings or a damaged record is no stranger', { skip }, async (t) => {
+  const { answer, executors, limit, link, news, order, poll, set } = await accounts(t)
+  limit('openai', codex)
+  answer({ risky: true })
+  await start('1')
+  assert.match(await news(), /found nothing wrong, but it touches money/)
+  const { opus, ...others } = executors as Record<string, object>
+  const names = { ...others, 'opus-new': opus }
+  set({ executors: names, developer: ['opus-new', 'astra'], tester: ['judge-astra', 'judge-opus'] })
+  const looks = order()
+  for (let i = 0; i < 3; i++) await poll()
+  assert.equal(order(), looks)
+  // Now nobody knows who wrote it, so no account can say yes.
+  writeFileSync(link().path('task-1', 'run.json'), '{')
+  assert.match(await news(), /So the person has to look at it and decide/)
+  assert.equal(order(), looks)
+})
+
+test('who changes nothing is no author', { skip }, async (t) => {
+  const { executors, limit, link, news, order, program, renew, set } = await accounts(t)
+  const quiet = program(
+    'quiet',
+    `await new Promise((r) => setTimeout(r, 700)); console.log('All is there')`,
+  )
+  Object.assign(executors, { quiet: { ...quiet, account: 'openai' } })
+  set({ developer: ['opus', 'quiet'], tester: ['judge-opus', 'judge-astra'] })
+  link().mark('0', ['refund'])
+  limit('anthropic', claude + '3pm')
+  await start('1')
+  assert.match(await news(), /quiet goes on with it/)
+  renew('anthropic')
+  assert.match(await news(), /It has changed nothing[\s\S]*Check of task 1/)
+  assert.equal(order(), 'opus judge-astra')
+})
+
+test('a person decides about risky work that all accounts have written', { skip }, async (t) => {
+  const { limit, link, news, order, renew } = await accounts(t)
+  link().mark('0', ['refund'])
+  limit('anthropic', claude + '3pm')
+  await start('1')
+  assert.match(await news(), /astra goes on with it/)
+  renew('anthropic')
+  assert.match(await news(), /So the person has to look at it and decide/)
+  assert.equal(order(), 'opus astra')
+  await assert.rejects(run('merge', '1'), /was not accepted/)
+})
+
+test('the team lead hears why a task does not go on after a limit', { skip }, async (t) => {
+  const { git, limit, link, news, order, poll, sent, set, until } = await accounts(t)
+  set({ branch: 'main', developer: ['opus', 'astra'], tester: ['judge-astra', 'judge-opus'] })
+  limit('anthropic', claude + '3pm')
+  await start('1')
+  await until(() => link().run('task-1').state !== 'working')
+  git('checkout', '-qb', 'feature')
+  assert.match(await news(), /is used up until .*It does not go on yet: The branch feature is open/)
+  const count = sent.length
+  for (let i = 0; i < 3; i++) await poll()
+  assert.equal(sent.length, count)
+  git('checkout', '-q', 'main')
+  assert.match(await news(), /astra goes on with it/)
+  assert.match(order(), /^opus astra/)
 })
 
 test('wrong lists and accounts in the settings are named', { skip }, async (t) => {
