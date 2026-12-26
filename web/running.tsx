@@ -26,7 +26,7 @@ export function Running({
 }: {
   running: Reading
   // The latest release and how far it is, such as R3 · In development.
-  latest?: string
+  latest: string | null
   owner: boolean
   ask: (request: OwnerRequest) => void
 }) {

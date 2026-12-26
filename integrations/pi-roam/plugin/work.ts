@@ -709,10 +709,9 @@ async function build(number?: number) {
     if (!now.built) {
       await commitWorks()
       const status = submodules(tree) ? await git('submodule', 'status').catch(() => '') : ''
-      now.outdated = status
-        .split('\n')
-        .filter((l) => l.startsWith('+'))
-        .join('\n')
+      const lines = status.split('\n').filter((l) => l.startsWith('+'))
+      // Once an attempt has committed the folder, Git sees no difference any more.
+      if (lines.length) now.outdated = lines.join('\n')
       await tell([{ number: task.number, state: 'working' }])
       const begin = async (p: Program) => {
         // One task has one author, so that the other program can check it.

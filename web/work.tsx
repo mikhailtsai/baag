@@ -123,6 +123,7 @@ export function ProgressLine({ project, open }: { project: string; open: () => v
   )
 }
 
+const far = ({ name, state }: DevelopmentView) => name + ' · ' + msg(states[state])
 // The address where the product names its release, with the personal confirmation.
 function Version({
   project,
@@ -136,7 +137,7 @@ function Version({
   project: string
   me: Me
   owner: boolean
-  latest?: string
+  latest: string | null
   running: Status['running']
   settings: () => void
   done: () => void
@@ -222,6 +223,7 @@ export function ReleaseGate({
       </div>
       <Version
         project={work.p.id}
+        latest={state.latest && far(state.latest)}
         owner={work.role === 'owner'}
         done={() => void refresh()}
         {...{ me, running, settings }}
@@ -520,7 +522,7 @@ export default function Work({
           </section>
           <Version
             project={pid}
-            latest={latest.name + ' · ' + msg(states[latest.state])}
+            latest={far(latest)}
             done={() => void refresh()}
             {...{ me, owner, running, settings }}
           />

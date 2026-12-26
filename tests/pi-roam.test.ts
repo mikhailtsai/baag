@@ -841,8 +841,13 @@ test('a submodule that could not be fetched is told to both programs', { skip },
   // The copy of the developer still has the earlier commit. Now it can choose the right one.
   await c.runs(['plan', 'More'], [plan({ number: 2, title: 'More', items: all })], /Next: baag do 2/)
   const right = `echo three > app.txt; cd "My Part"; git fetch -q ${moved} main; git checkout -q ${inner}`
-  await c.runs(['do'], [builds(right), accepts()], /Next: baag finish/)
-  for (const { prompt } of c.asked().slice(-2)) assert.equal(prompt.match(told)?.[1], before)
+  await c.runs(
+    ['do'],
+    // The first attempt commits the earlier one, and the warning stays.
+    [builds('echo three > app.txt'), finds('The part is old'), builds(right), accepts()],
+    /Next: baag finish/,
+  )
+  for (const { prompt } of c.asked().slice(-4)) assert.equal(prompt.match(told)?.[1], before)
   await c.runs(['finish'], [accepts()], /R1 is published/)
   assert.equal(c.git('rev-parse', 'main:My Part'), inner)
 })
