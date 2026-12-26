@@ -4,6 +4,7 @@
 // Every command can be repeated after an interruption and goes on where it was.
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
@@ -28,7 +29,6 @@ const plans = 6
 const minute = 60000
 const tree = stateFile('tree')
 const file = stateFile('work.json')
-const lock = stateFile('lock')
 const changesFile = stateFile('changes.json')
 
 type State = {
@@ -37,14 +37,26 @@ type State = {
   key: string
   // The last commit of the release whose work was accepted.
   accepted: string
-  // Tasks that were done before this edition. They do not cover what it changed.
-  before: number[]
+  // The tech lead has not planned yet since the release was sent.
+  replan?: boolean
   plans: number
   impossible?: { reason: string; items: string[] }
   // The task under way. Its commits lie on top of `accepted`.
-  open?: { task: number; author?: Name; attempts: number; findings: string[]; built?: string }
+  open?: {
+    task: number
+    author?: Name
+    attempts: number
+    findings: string[]
+    built?: string
+    // The developer could not do it.
+    stuck?: boolean
+    // It is accepted and lies in `accepted`. Baag may not know yet.
+    passed?: { careful: boolean }
+  }
   // What was wrong with all of them together.
   wrong?: string
+  // Why the last plan could not be used.
+  unusable?: string
   authors: Name[]
   checked?: string
   pushed?: string
@@ -71,10 +83,11 @@ const succeeds = (...args: string[]) =>
 const head = () => git('rev-parse', 'HEAD')
 async function back(commit: string) {
   await git('reset', '--hard', '--quiet', commit)
-  await git('clean', '-fdq')
+  // Also what Git ignores: a check has to see only what gets published.
+  await git('clean', '-ffdxq')
 }
 const role = (name: string) => readFileSync(join(import.meta.dirname, 'roles', name + '.md'), 'utf8')
-const tail = (text: string, size = 6000) => (text.length > size ? '…' + text.slice(-size) : text)
+const tail = (text: string, size = 6000) => (text.length > size ? '…' + text.slice(1 - size) : text)
 
 let d: Development
 let state: State
@@ -91,7 +104,7 @@ async function tell(tasks: (Partial<Omit<Task, 'careful'>> & { number: number; c
 }
 
 // Reads the release and prepares the copy of the product for it.
-async function open() {
+async function open(works: boolean) {
   d = await baag.development()
   if (!d.release || d.state !== 'development')
     throw new Stop(
@@ -107,15 +120,52 @@ async function open() {
     await execute('git', ['worktree', 'prune'], { cwd: s.folder })
     const place = ['-B', 'baag/release-' + d.release, tree, 'origin/' + s.branch]
     await execute('git', ['worktree', 'add', '--quiet', ...place], { cwd: s.folder })
-    state = { release: d.release, key, accepted: await head(), before: [], plans: 0, authors: [] }
+    state = { release: d.release, key, accepted: await head(), replan: true, plans: 0, authors: [] }
     save()
   }
   if (state.key !== key) {
     const { release, accepted, authors } = state
-    const before = d.tasks.filter((t) => t.state === 'done').map((t) => t.number)
-    state = { release, key, accepted, before, plans: 0, authors }
+    state = { release, key, accepted, replan: true, plans: 0, authors }
     save()
   }
+  if (!works) return
+  await settle()
+  // A task is done only if its work is here. A new volume does not have it.
+  const lost: Task[] = []
+  for (const t of d.tasks)
+    if (
+      t.state === 'done' &&
+      !(
+        /^[0-9a-f]{40}$/.test(t.version ?? '') &&
+        (await succeeds('merge-base', '--is-ancestor', t.version!, state.accepted))
+      )
+    )
+      lost.push(t)
+  if (lost.length)
+    await tell(
+      lost.map(({ number }) => ({
+        number,
+        state: 'planned',
+        note: 'Its work is not in this copy of the product any more.',
+      })),
+    )
+}
+// The copy is told first and Baag second, so an interruption never leaves a task that is
+// done there and missing here.
+async function settle() {
+  const now = state.open
+  if (!now?.passed) return
+  await tell([
+    {
+      number: now.task,
+      state: 'done',
+      version: state.accepted,
+      note: '',
+      ...(now.passed.careful ? { careful: true } : {}),
+    },
+  ])
+  delete state.open
+  save()
 }
 
 // One role does one step. If a program has reached its limit or fails, the next one takes
@@ -208,18 +258,14 @@ const planned = object({
     }),
   ),
 })
-const parts = ['step', 'rule', 'constraint', 'screen', 'object', 'exchange']
 async function plan(note: string) {
   if (state.plans >= plans)
-    throw new Stop(
-      `The tech lead has planned this edition ${plans} times already. Block it and explain what stands in the way: baag block "…"`,
+    return block(
+      `The tech lead has planned ${d.name} ${plans} times, and it still could not be finished. ${trouble()}`.trim(),
     )
   const { changes, reworked } = await baag.changes()
   write(changesFile, changes)
   const finished = d.tasks.filter((t) => t.state === 'done')
-  const kinds = new Map(changes.map(({ item }) => [item.id, item.kind]))
-  // What the owner corrected needs work, also if a task before the block covered the item.
-  const corrected = reworked.filter((id) => parts.includes(kinds.get(id) ?? ''))
   const prompt =
     role('techlead') +
     data('The release', { name: d.name, product: d.project.name, 'note of the owner': d.sent?.note }) +
@@ -230,7 +276,12 @@ async function plan(note: string) {
           .map(({ change, item }) => `- ${change} ${item.kind} ${item.id}: ${item.title}`)
           .join('\n'),
     ) +
-    (d.edition > 1 ? data('Corrected by the owner after the block', reworked) : '') +
+    (reworked.length
+      ? data(
+          'Corrected by the owner after a block',
+          `A task that was done for an earlier edition does not cover these. Also undo what it built, if a correction took it back.\n\n${JSON.stringify(reworked, null, 1)}`,
+        )
+      : '') +
     (d.blocks.length ? data('Why the release was blocked before', d.blocks) : '') +
     (d.tasks.length ? data('The tasks so far', d.tasks) : '') +
     (state.open ? data(`What was found wrong with task ${state.open.task}`, state.open.findings) : '') +
@@ -239,6 +290,7 @@ async function plan(note: string) {
     (await description())
   // The rest of the unfinished task goes. The tech lead has its findings.
   let wrong = ''
+  state.replan = true
   for (let i = 0; i < 3; i++) {
     await back(state.accepted)
     const { answer } = await work<Plan>(
@@ -248,6 +300,9 @@ async function plan(note: string) {
       prompt + (wrong && data('Your last answer could not be used', wrong)),
       planned,
     )
+    // Whatever came of it, it was paid for.
+    if (!i) state.plans++
+    save()
     await back(state.accepted)
     if (!answer.possible) {
       const known = new Set(changes.map(({ item }) => item.id))
@@ -258,23 +313,27 @@ async function plan(note: string) {
       save()
       return `The tech lead says that ${d.name} cannot be built as described:\n\n${state.impossible.reason}\n\nIf that is right, run: baag block\nIf you have something that it did not know, run: baag plan "what it did not know"`
     }
-    wrong = check(answer.tasks, finished, corrected)
+    wrong = check(answer.tasks, finished)
     if (wrong) continue
     const listed = new Set(answer.tasks.map((t) => t.number))
     const dropped = d.tasks.filter(
       (t) => t.state !== 'done' && t.state !== 'dropped' && !listed.has(t.number),
     )
-    if (!answer.tasks.length && !dropped.length) {
+    const list = [
+      ...answer.tasks.map((t) => ({ ...t, state: 'planned' as const, note: '' })),
+      ...dropped.map(({ number }) => ({ number, state: 'dropped' as const })),
+    ]
+    // Nothing is left to do, if all is done and nobody has found anything.
+    if (!list.length && (!finished.length || state.wrong)) {
       wrong = 'There are no tasks'
       continue
     }
     try {
-      const uncovered = await tell([
-        ...answer.tasks.map((t) => ({ ...t, state: 'planned' as const, note: '' })),
-        ...dropped.map(({ number }) => ({ number, state: 'dropped' as const })),
-      ])
+      const uncovered = list.length ? await tell(list) : d.uncovered
       if (uncovered.length) {
-        wrong = 'No task covers these items: ' + uncovered.join(', ')
+        wrong =
+          'No task covers these items, or the owner has corrected them since it was done: ' +
+          uncovered.join(', ')
         continue
       }
     } catch (e) {
@@ -284,13 +343,19 @@ async function plan(note: string) {
     delete state.open
     delete state.impossible
     delete state.wrong
-    state.plans++
+    delete state.replan
+    delete state.unusable
     save()
     return overview()
   }
-  throw new Stop('The tech lead gave no usable plan. ' + wrong)
+  state.unusable = wrong
+  save()
+  throw new Stop('The tech lead gave no usable plan. ' + wrong + '\n\nRun: baag plan')
 }
-function check(tasks: Plan['tasks'], finished: Task[], corrected: string[]) {
+// What stands in the way, in the words of whoever found it last.
+const trouble = () =>
+  state.impossible?.reason || state.wrong || state.open?.findings.join('\n') || state.unusable || ''
+function check(tasks: Plan['tasks'], finished: Task[]) {
   const done = new Set(finished.map((t) => t.number))
   const numbers = tasks.map((t) => t.number)
   if (new Set(numbers).size < numbers.length) return 'Two tasks have the same number'
@@ -303,12 +368,15 @@ function check(tasks: Plan['tasks'], finished: Task[], corrected: string[]) {
     if (early !== undefined) return `Task ${t.number} comes before task ${early}, on which it rests`
     ready.add(t.number)
   }
-  const covered = new Set([
-    ...tasks.flatMap((t) => t.items),
-    ...finished.filter((t) => !state.before.includes(t.number)).flatMap((t) => t.items),
-  ])
-  const left = corrected.filter((i) => !covered.has(i))
-  return left.length ? 'No new task covers what the owner has corrected: ' + left.join(', ') : ''
+  return ''
+}
+// Nothing is built or published while the tech lead has to look at it first.
+function ready() {
+  if (state.impossible)
+    throw new Stop('The tech lead says that it cannot be built as described. ' + overview())
+  if (state.wrong)
+    throw new Stop(`The release as a whole was not accepted:\n\n${state.wrong}\n\nRun: baag plan`)
+  if (state.replan) throw new Stop('The tasks are not planned for this release yet. Run: baag plan')
 }
 
 // The next one whose earlier tasks are done.
@@ -353,6 +421,14 @@ async function tests() {
 }
 
 async function build(number?: number) {
+  ready()
+  const under = state.open
+  if (under?.stuck)
+    throw new Stop(`Task ${under.task} is not done. ${under.findings.join('\n')}\n\nRun: baag plan`)
+  // Every attempt counts, so another task cannot come in between.
+  if (under && number && number !== under.task)
+    throw new Stop(`Task ${under.task} is under way. Run: baag do ${under.task}`)
+  number ??= under?.task
   const task = number ? d.tasks.find((t) => t.number === number) : nextTask()
   if (!task) {
     if (number) throw new Stop('There is no task ' + number)
@@ -364,9 +440,7 @@ async function build(number?: number) {
     throw new Stop(`Task ${task.number} is ${task.state}`)
   const early = (task.after ?? []).find((n) => d.tasks.find((t) => t.number === n)?.state !== 'done')
   if (early) throw new Stop(`Task ${task.number} comes after task ${early}`)
-  // Another task was begun and not accepted. Its commits do not get into this one.
-  if (state.open?.task !== task.number) state.open = { task: task.number, attempts: 0, findings: [] }
-  const now = state.open
+  const now = (state.open ??= { task: task.number, attempts: 0, findings: [] })
   save()
   const { changes } = await baag.changes()
   const items = changes.filter(({ item }) => task.items.includes(item.id))
@@ -403,8 +477,9 @@ async function build(number?: number) {
       )
       if (!answer.done) {
         now.findings = ['The developer could not finish it: ' + answer.answer]
-        await tell([{ number: task.number, state: 'planned', note: answer.answer.slice(0, 4000) }])
+        now.stuck = true
         save()
+        await tell([{ number: task.number, state: 'planned', note: answer.answer.slice(0, 4000) }])
         return `Task ${task.number} is not done. The developer says:\n\n${answer.answer}\n\nThe tech lead has to change the tasks. Run: baag plan`
       }
       await git('add', '-A')
@@ -441,19 +516,11 @@ async function build(number?: number) {
         )
     if (result.careful && !task.careful) task.careful = true
     if (!result.findings.length) {
-      await tell([
-        {
-          number: task.number,
-          state: 'done',
-          version: now.built,
-          note: '',
-          ...(task.careful ? { careful: true as const } : {}),
-        },
-      ])
+      now.passed = { careful: !!task.careful }
       state.accepted = now.built
       if (!state.authors.includes(now.author!)) state.authors.push(now.author!)
-      delete state.open
       save()
+      await settle()
       return `Task ${task.number} is accepted.\n\n${overview()}`
     }
     now.attempts++
@@ -467,6 +534,7 @@ async function build(number?: number) {
 }
 
 async function finish(): Promise<string> {
+  ready()
   if (waiting().length || !d.tasks.length) throw new Stop('Not every task is done. ' + overview())
   if (d.uncovered.length) throw new Stop('No task covers ' + d.uncovered.join(', ') + '. Run: baag plan')
   write(changesFile, (await baag.changes()).changes)
@@ -554,7 +622,7 @@ async function block(reason: string) {
   await baag.report({
     op: 'block',
     ...about(),
-    reason: reason || known!.reason,
+    reason: tail(reason || known!.reason, 4000),
     ...(known?.items.length ? { items: known.items } : {}),
   })
   return `${d.name} is blocked. The owner decides now. End your turn. You get a message when it goes on.`
@@ -565,13 +633,12 @@ function overview() {
     `${t.number}. [${t.state}] ${t.title}${t.after?.length ? ' (after ' + t.after.join(', ') + ')' : ''}${t.careful ? ' (checked twice)' : ''}`
   const next = state.impossible
     ? 'baag block, or baag plan "what the tech lead did not know"'
-    : !d.tasks.length || d.uncovered.length || state.wrong
+    : state.replan || !d.tasks.length || d.uncovered.length || state.wrong
       ? 'baag plan'
-      : state.open &&
-          (state.open.attempts >= attempts || !waiting().some((t) => t.number === state.open!.task))
+      : state.open?.stuck || (state.open?.attempts ?? 0) >= attempts
         ? 'baag plan'
-        : nextTask()
-          ? 'baag do ' + nextTask()!.number
+        : state.open || nextTask()
+          ? 'baag do ' + (state.open?.task ?? nextTask()!.number)
           : waiting().length
             ? 'baag plan'
             : 'baag finish'
@@ -584,7 +651,7 @@ function overview() {
 async function show(ids: string[]) {
   const { changes, reworked } = await baag.changes()
   const line = ({ change, item }: Change) =>
-    `${change} ${item.kind} ${item.id}: ${item.title}${reworked.includes(item.id) ? ' (corrected after the block)' : ''}`
+    `${change} ${item.kind} ${item.id}: ${item.title}${reworked.some((r) => r.id === item.id) ? ' (corrected after the block)' : ''}`
   if (!ids.length)
     return changes.map(line).join('\n') + '\n\nThe full text of some of them: baag spec ID ID'
   const found = changes.filter(({ item }) => ids.includes(item.id))
@@ -598,25 +665,24 @@ baag do [number]         one task: a developer builds it, the tests run, a teste
 baag finish              puts everything together, checks it once more and publishes it
 baag block ["reason"]    the release cannot be built as described, and the owner decides`
 
-// Only one command works at a time. After a restart of the container the number of a
-// program can belong to another one, so its name counts too.
-function alone() {
-  const pid = read<number>(lock)
-  let other = ''
-  try {
-    if (pid && pid !== process.pid) other = readFileSync(`/proc/${pid}/cmdline`, 'utf8')
-  } catch {
-    // It has ended.
-  }
-  if (other.includes('work.ts'))
-    throw new Stop(
-      'Another baag command is still working. Wait until it has ended, and do not start a second one.',
+// Only one command works at a time. The system gives this name to one program and takes it
+// back when that ends, however it ends. No file can stay behind.
+async function alone() {
+  const only = createServer()
+  await new Promise<void>((done, fail) => {
+    only.once('error', (e: NodeJS.ErrnoException) =>
+      fail(
+        e.code === 'EADDRINUSE'
+          ? new Stop(
+              'Another baag command is still working. Wait until it has ended, and do not start a second one.',
+            )
+          : e,
+      ),
     )
-  write(lock, process.pid)
-  process.on('exit', () => {
-    endAll()
-    rmSync(lock, { force: true })
+    only.listen('\0baag ' + homedir(), done)
   })
+  only.unref()
+  process.on('exit', endAll)
   for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(signal, () => process.exit(1))
 }
 
@@ -632,9 +698,10 @@ const commands: Record<string, () => Promise<string> | string> = {
 if (!Object.hasOwn(commands, name)) console.log(usage)
 else
   try {
-    if (name !== 'status' && name !== 'spec') alone()
+    const works = name !== 'status' && name !== 'spec'
+    if (works) await alone()
     process.chdir(homedir())
-    await open()
+    await open(works)
     console.log(await commands[name]())
   } catch (e) {
     console.log(e instanceof Stop ? e.message : 'It did not work: ' + ((e as Error).stack ?? e))

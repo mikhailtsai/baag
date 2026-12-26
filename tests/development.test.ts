@@ -7,6 +7,7 @@ import {
   accept,
   developmentOf,
   difference,
+  halt,
   implement,
   next,
   releaseName,
@@ -14,6 +15,7 @@ import {
   report,
   send as sendRelease,
   silentAfter,
+  type Reading,
 } from '../src/development.ts'
 import { answers } from '../src/conditions.ts'
 import { graphSchema, uid, type Item } from '../src/graph.ts'
@@ -44,12 +46,13 @@ const executor: Agent = {
   label: 'Roam',
 }
 type Seen = { release?: number; edition?: number; version?: string; commit?: string }
+const reading = (seen?: Seen): Reading | undefined => seen && { state: 'running', failed: false, seen }
 const start = () => {
   const p = initialize('Test', studio(), owner, 'en')
   const send = (x: object) => apply(p, action.parse(x), owner)
   const approve = (seen?: Seen, b = p.branches.at(-1)!) => {
     send({ op: 'build', name: 'V', base: p.releases.length, branches: [ref(b)] })
-    return publish(p, p.candidates.at(-1)!, owner, uid(), Date.now(), seen)
+    return publish(p, p.candidates.at(-1)!, owner, uid(), Date.now(), reading(seen))
   }
   const draft = (x: object = {}) => {
     send({ op: 'branch', name: 'Next', base: p.releases.length })
@@ -240,6 +243,115 @@ test('a product that is ahead of a restored copy holds the next approval', () =>
   assert.equal(releaseName(p, 2), 'R2')
 })
 
+test('only a fresh answer of the product lets an approval or a sending pass', () => {
+  const { p, approve, draft, say, reads, send } = start()
+  const says = (r: Reading) => next(p, r).wait?.reason
+  const fresh = { state: 'running', failed: false, seen: { release: 1 } } as const
+  const unread: Reading[] = [
+    { state: 'waiting', failed: false },
+    { state: 'unknown', failed: true, seen: { release: 1 } },
+    // The last answer is young, but the address does not answer any more.
+    { ...fresh, failed: true },
+  ]
+  const unset: Reading = { state: 'unset', failed: false }
+  const silent: Reading = { state: 'unknown', failed: true }
+  // A new product has nothing to answer with, or not even an address.
+  assert.deepEqual([says(unset), says(silent)], [undefined, undefined])
+  for (const r of unread) assert.equal(says(r), 'unread')
+  // A recovered project without releases can be anything but new.
+  p.importedThrough = 0
+  assert.deepEqual([says(unset), says(silent)], ['unset', 'unread'])
+  delete p.importedThrough
+
+  approve()
+  reads({ release: 1 })
+  draft()
+  send({ op: 'build', name: 'V', base: 1, branches: [ref(p.branches.at(-1)!)] })
+  const to = (r: Reading) => publish(p, p.candidates.at(-1)!, owner, uid(), Date.now(), r)
+  assert.throws(() => to(unset), /Set the version address first/)
+  for (const r of [...unread, silent]) assert.throws(() => to(r), /no fresh answer/)
+  to(fresh)
+  say(block(2))
+  const again = (r: Reading) =>
+    sendRelease(p, owner, { release: 2, edition: 1 }, Date.now(), { ...fresh, ...r })
+  assert.throws(() => again(unset), /Set the version address first/)
+  for (const r of unread) assert.throws(() => again(r), /no fresh answer/)
+  // It would look implemented at once.
+  for (const seen of [{ release: 2 }, { release: 3 }])
+    assert.throws(() => again({ ...fresh, seen }), /already names this release or a later one/)
+  again(fresh)
+  assert.equal(releaseState(p, 2), 'development')
+})
+
+test('a recovered release waits for the owner, and its notes stay readable', () => {
+  const { p, approve, draft, say, again } = start()
+  approve()
+  say(block(1))
+  again(1, 1, 'First note')
+  say(block(1))
+  again(1, 1, 'Second note')
+  say(block(1))
+  draft()
+  approve()
+  const notes = () => developmentOf(p, 0)!.earlier.map((s) => s.note)
+  assert.deepEqual(notes(), [undefined, 'First note', 'Second note'])
+  say({ op: 'step', release: 1, edition: 2, step: 'build' })
+  halt(p)
+  assert.equal(releaseState(p, 1), 'idle')
+  assert.equal(p.development![1].active, undefined)
+  assert.throws(() => say({ op: 'step', release: 1, edition: 2, step: 'build' }), /Nothing is in dev/)
+  again(1, 2)
+  assert.equal(notes().length, 4)
+  // A block keeps its reason.
+  say(block(1, 2))
+  halt(p)
+  assert.equal(releaseState(p, 1), 'blocked')
+})
+
+test('a task that was done for an earlier edition does not cover a correction', () => {
+  const { p, approve, draft, say, send } = start()
+  approve()
+  const tasks = (edition: number, ...list: object[]) =>
+    say({ op: 'tasks', release: 1, edition, tasks: list })
+  const left = () => developmentOf(p, 0)!.uncovered.sort()
+  const items = left()
+  tasks(1, task(1, { items, state: 'done' }))
+  assert.deepEqual(left(), [])
+  say(block(1))
+  draft({ item: 'step', fields: { title: 'Ask once' } })
+  approve()
+  assert.deepEqual(left(), ['step'])
+  // What was corrected before another block does not get lost.
+  say(block(1, 2))
+  draft()
+  approve()
+  assert.deepEqual(left(), ['refund', 'step'])
+  assert.deepEqual(
+    difference(p, 1).reworked.map((r) => [r.id, r.edition, r.change]),
+    [
+      ['step', 2, 'changed'],
+      ['refund', 3, 'changed'],
+    ],
+  )
+  tasks(3, task(2, { items: ['step'] }), task(3, { state: 'done' }))
+  assert.deepEqual(left(), [])
+  // Another title of the task from before does not make it new.
+  tasks(3, { number: 2, state: 'dropped' }, { number: 1, title: 'Old' })
+  assert.deepEqual(left(), ['step'])
+
+  // An item that was built and then taken out again has to leave the product.
+  say(block(1, 3))
+  send({ op: 'branch', name: 'Next', base: 3 })
+  const gone = studio().find((n) => n.id === 'screen')!
+  const about = { branch: ref(p.branches.at(-1)!), note: 'N' }
+  send({ op: 'save', ...about, items: [{ ...gone, later: true }] })
+  approve()
+  assert.ok(difference(p, 1).changes.every((c) => c.item.id !== 'screen'))
+  assert.deepEqual(left(), ['screen', 'step'])
+  tasks(4, task(4, { items: ['screen', 'step'] }))
+  assert.deepEqual(left(), [])
+})
+
 test('the difference counts from the last implemented release and names what a rework changed', () => {
   const { p, approve, draft, say, reads, send } = start()
   const title = studio().find((n) => n.id === 'step')!.title
@@ -247,7 +359,7 @@ test('the difference counts from the last implemented release and names what a r
   const patch = (item: string, fields: object) => send({ op: 'patch', ...about(), item, fields })
   approve()
   const all = difference(p, 1)
-  assert.deepEqual([all.since, all.changes.length, all.reworked], [null, studio().length, undefined])
+  assert.deepEqual([all.since, all.changes.length, all.reworked], [null, studio().length, []])
   assert.ok(all.changes.every((c) => c.change === 'added'))
   reads({ release: 1 })
 
@@ -278,7 +390,7 @@ test('the difference counts from the last implemented release and names what a r
   const third = difference(p, 2)
   // Nothing of the blocked edition gets lost.
   assert.deepEqual(third.changes.map((c) => c.item.id).sort(), ['client', 'refund', 'step'])
-  assert.deepEqual([third.since, third.reworked], [1, ['step']])
+  assert.deepEqual([third.since, third.reworked.map((r) => r.id)], [1, ['step']])
   assert.equal(third.changes.find((c) => c.item.id === 'step')!.before!.title, title)
 })
 
@@ -435,7 +547,7 @@ async function team(t: TestContext) {
   }
   const status = () => ask('GET', on + 'development')
   // The product answers at its address, a minute later each time.
-  let clock = Date.now() - 4 * 60000
+  let clock = Date.now() - 4.9 * 60000
   setVersionSource(f.store, id, 'Owner', 0, 'https://shop.example.com/version.json')
   const reports = (seen: Seen) => {
     clock += 60000
@@ -445,6 +557,12 @@ async function team(t: TestContext) {
       async () => seen,
     )
   }
+  // Before its first release a new product has nothing to answer with.
+  await readVersions(
+    f.store,
+    () => clock,
+    () => Promise.reject(Error('404')),
+  )
   return { ...f, id, on, web, project, build, approve, draft, connect, status, reports, change }
 }
 

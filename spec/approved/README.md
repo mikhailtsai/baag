@@ -58,12 +58,17 @@ R10 builds releases strictly one after another and calls a release implemented o
 - The owner cannot stop a release that is in development. Only the executor can block it (DV1).
 - Without a version address the next release cannot be approved. The studio says why, and the address can be set right there (DV1).
 - A product that names a release which BAAG does not know holds the next approval (DV3).
-- Tasks are built one after another in one branch. Statements about single items, questions from work and the record of who worked on what are gone (WK1, J17, J19).
+- An approval, and sending a release again, needs a fresh answer from the version address. Only a new project can approve its first release without one (DV1, DV3).
+- A recovered release that was in development waits for the owner (I4).
+- Tasks are built one after another in one branch (EX2).
+- Statements about single items are gone, so BAAG no longer says item by item what was checked (J17).
+- Questions from work and the record of who worked on what are gone (WK1, J19).
+- After six plans of the tech lead for one edition the release is blocked (EX2).
 - What touches money, access or the deletion of data is checked twice, without separate accounts and waiting rules (EX2).
 - Releases from before this rule do not go into development by themselves (DV1).
 
 - **Record.** Claude wrote the specification, approved it and prepared this record. A separate run of Claude without the context of the author reviews the text and the code before they are merged. No person did.
-- **Subject.** The graph equals [`r10.json`](../proposals/r10.json) item for item. SHA-256 of `R10.json`: `3845faec5c6075ad98b74a54389ce20b9b08b3e9283c04ece6bba0712d62bf17`.
+- **Subject.** The graph equals [`r10.json`](../proposals/r10.json) item for item. SHA-256 of `R10.json`: `96a1bce577d6f033ba001d0d0eaec649621117fce2eab7403ca6533c3a4d17bf`.
 - **What does not exist.** There was no candidate in a studio, no candidate number and no passkey receipt. In the product nothing changed: there only the owner approves a release, in person.
 
 ## Changes in R9

@@ -1,13 +1,27 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowRight, CheckCircle2, CircleDashed, Clock3, TriangleAlert } from 'lucide-react'
-import type { Active, Block, DevelopmentView, Next, State, Task } from '../src/development.ts'
+import {
+  approvalOf,
+  difference,
+  editionOf,
+  nameOf,
+  releaseState,
+  type Active,
+  type Block,
+  type DevelopmentView,
+  type Next,
+  type Sent,
+  type State,
+  type Task,
+} from '../src/development.ts'
 import type { EarlierResult } from '../src/earlier.ts'
 import type { workConnections } from '../src/store.ts'
 import type { runningVersion } from '../src/version.ts'
-import { releaseGraph } from '../src/workflow.ts'
+import { releaseGraph, type Project } from '../src/workflow.ts'
 import { api, when, type Me, type Workspace } from './api.ts'
 import { Confirmation, type OwnerRequest } from './confirm.tsx'
 import { msg, type Message } from './i18n.ts'
+import { Changes } from './review.tsx'
 import { Running } from './running.tsx'
 import { Empty, Rows, Tag } from './ui.tsx'
 import './work.css'
@@ -143,6 +157,10 @@ function Version({
     </>
   )
 }
+const unread = {
+  unset: 'Set the version address first',
+  unread: 'There is no fresh answer from the version address yet',
+} as const satisfies Record<string, Message>
 // Why the next release cannot be approved yet, and what to do about it.
 export function ReleaseGate({
   work,
@@ -167,15 +185,19 @@ export function ReleaseGate({
           <strong>
             {wait.reason === 'ahead'
               ? msg('The product names a release that this project does not know') + ' · ' + wait.release
-              : msg('This release has to be implemented first') + ' · ' + wait.release}
+              : wait.reason === 'development'
+                ? msg('This release has to be implemented first') + ' · ' + wait.release
+                : msg(unread[wait.reason])}
           </strong>
           <p>
             {msg(
               wait.reason === 'ahead'
                 ? 'The new release would look implemented at once. Correct the manifest of the product or the version address.'
-                : running.state === 'unset'
-                  ? 'Releases go one after another. BAAG learns that a release is implemented only from the version address of the product, and it is not set yet. Until then this draft can be edited, but not approved.'
-                  : 'Releases go one after another. This draft can be approved as soon as the product reports that it runs this release. Until then it can be edited.',
+                : wait.reason !== 'development'
+                  ? 'BAAG first has to see which release the product runs. Otherwise the new release could look implemented although nobody has built it.'
+                  : running.state === 'unset'
+                    ? 'Releases go one after another. BAAG learns that a release is implemented only from the version address of the product, and it is not set yet. Until then this draft can be edited, but not approved.'
+                    : 'Releases go one after another. This draft can be approved as soon as the product reports that it runs this release. Until then it can be edited.',
             )}
           </p>
           <p>
@@ -196,6 +218,90 @@ export function ReleaseGate({
   )
 }
 
+// All that has to be built, with the text of every item.
+function ToBuild({ p, latest }: { p: Project; latest: DevelopmentView }) {
+  const [open, show] = useState(false)
+  const { added, changed, removed, since } = latest.difference
+  // Another approval can be newer than the project that this page has.
+  const here = latest.release <= (editionOf(p, p.releases.length)?.release ?? 0)
+  function list() {
+    const { changes, reworked } = difference(p, latest.release, since ?? 0)
+    const kinds = { added: 'Added', changed: 'Changed', removed: 'Removed' } as const
+    const focused = changes.map(({ change, item, before }) => ({
+      id: item.id,
+      kind: kinds[change],
+      from: change === 'removed' ? item : before,
+      to: change === 'removed' ? undefined : item,
+    }))
+    return (
+      <div className="stack">
+        {!!reworked.length && (
+          <div>
+            <b>{msg('Corrected after a block')}</b>
+            <ul>
+              {reworked.map((r) => (
+                <li key={r.id}>
+                  {r.title} · {nameOf({ release: latest.release, edition: r.edition })}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <Changes
+          before={since ? releaseGraph(p, approvalOf(p, since)) : []}
+          after={releaseGraph(p, approvalOf(p, latest.release))}
+          focused={focused}
+        />
+      </div>
+    )
+  }
+  return (
+    <details className="panel" onToggle={(e) => show(e.currentTarget.open)}>
+      <summary>
+        <span>
+          {msg('To build')}: {msg('added')} {added} · {msg('changed')} {changed} · {msg('removed')}{' '}
+          {removed} · {since ? msg('since') + ' R' + since : msg('nothing was implemented before')}
+        </span>
+      </summary>
+      {open && here && list()}
+    </details>
+  )
+}
+// When a release was implemented, for the list of all releases.
+export function Outcome({ p, num }: { p: Project; num: number }) {
+  const { release, edition } = editionOf(p, num)
+  const { implemented } = p.development?.[release] ?? {}
+  if (implemented?.edition === edition)
+    return (
+      <small>
+        {msg('Implemented')} · {when(implemented.time)}
+        {implemented.version && ' · ' + implemented.version}
+      </small>
+    )
+  const replaced = approvalOf(p, release) !== num
+  if (!replaced && p.releases[num - 1].imported) return null
+  return <small>{msg(replaced ? 'Replaced by a next edition' : states[releaseState(p, release)])}</small>
+}
+
+function Sendings({ sent }: { sent: Sent[] }) {
+  const noted = sent.filter((s) => s.note)
+  if (!noted.length) return null
+  return (
+    <details className="panel">
+      <summary>{msg('Earlier notes of the owner')}</summary>
+      <div className="stack">
+        {noted.toReversed().map((s) => (
+          <div className="workTask" key={s.time}>
+            <p className="workText">{s.note}</p>
+            <small>
+              {s.author} · {when(s.time)}
+            </small>
+          </div>
+        ))}
+      </div>
+    </details>
+  )
+}
 function Reason({ block, title }: { block: Block; title: (id: string) => string }) {
   return (
     <div className="workTask">
@@ -209,24 +315,33 @@ function Reason({ block, title }: { block: Block; title: (id: string) => string 
     </div>
   )
 }
-function Sending({ blocked, send }: { blocked: boolean; send: (note: string) => Promise<void> }) {
+function Sending({
+  blocked,
+  wait,
+  send,
+}: {
+  blocked: boolean
+  wait?: keyof typeof unread
+  send: (note: string) => Promise<void>
+}) {
   const [note, write] = useState('')
-  const [busy, wait] = useState(false)
+  const [busy, hold] = useState(false)
   return (
     <form
       className="stack"
       onSubmit={(e) => {
         e.preventDefault()
-        wait(true)
-        void send(note.trim()).finally(() => wait(false))
+        hold(true)
+        void send(note.trim()).finally(() => hold(false))
       }}
     >
       <label>
         {msg('Note for the executor, if needed')}
         <textarea maxLength={4000} rows={3} value={note} onChange={(e) => write(e.target.value)} />
       </label>
+      {wait && <p className="notice warning">{msg(unread[wait])}</p>}
       <div>
-        <button className="btn primary" disabled={busy}>
+        <button className="btn primary" disabled={busy || !!wait}>
           {msg(blocked ? 'Send again as it is' : 'Send to development')}
         </button>
       </div>
@@ -262,6 +377,7 @@ export default function Work({
       <p>{msg('Please wait…')}</p>
     )
   const { latest, running } = state
+  const wait = state.next.wait?.reason
   const items = new Map(releaseGraph(work.p).map((n) => [n.id, n]))
   const title = (id: string) => items.get(id)?.title ?? id
   async function send(note: string) {
@@ -353,25 +469,23 @@ export default function Work({
                 {msg(
                   latest.imported
                     ? 'This release came from another installation. Approve it here first.'
-                    : 'This release was approved before BAAG gave releases to an executor. Nothing starts by itself. Send it, or approve a next edition of it.',
+                    : 'Nobody is building this release, and nothing starts by itself. Send it, or approve a next edition of it.',
                 )}
               </p>
             )}
             {owner && (latest.state === 'blocked' || (latest.state === 'idle' && !latest.imported)) && (
-              <Sending key={latest.state} blocked={latest.state === 'blocked'} send={send} />
+              <Sending
+                key={latest.state}
+                blocked={latest.state === 'blocked'}
+                wait={wait === 'unset' || wait === 'unread' ? wait : undefined}
+                send={send}
+              />
             )}
             {latest.sent?.note && (
               <p className="workText">
                 <b>{msg('Note of the owner')}</b> · {latest.sent.note}
               </p>
             )}
-            <small>
-              {msg('To build')}: {msg('added')} {latest.difference.added} · {msg('changed')}{' '}
-              {latest.difference.changed} · {msg('removed')} {latest.difference.removed} ·{' '}
-              {latest.difference.since
-                ? msg('since') + ' R' + latest.difference.since
-                : msg('nothing was implemented before')}
-            </small>
             {!state.connections.length && latest.state !== 'implemented' && (
               <div className="callout spread">
                 <span>{msg('No executor is connected. Create a connection for work.')}</span>
@@ -384,6 +498,7 @@ export default function Work({
             )}
           </section>
           <Version project={pid} done={() => void refresh()} {...{ me, owner, running, settings }} />
+          <ToBuild p={work.p} latest={latest} />
           {!!latest.tasks.length && (
             <section className="panel stack">
               <h2>
@@ -440,6 +555,7 @@ export default function Work({
               </Rows>
             </details>
           )}
+          <Sendings sent={latest.earlier} />
           {latest.blocks.length > (latest.blocked ? 1 : 0) && (
             <details className="panel">
               <summary>{msg('Earlier blocks')}</summary>

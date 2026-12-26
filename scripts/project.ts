@@ -58,7 +58,7 @@ if (import.meta.main) {
   const decided: Record<number, string> = {
     8: '2026-12-25T21:16:55Z',
     9: '2026-12-26T04:06:15Z',
-    10: '2026-12-26T08:09:14Z',
+    10: '2026-12-26T08:45:42Z',
   }
   // Another release has no time of its own in Git. Use the commit that archived it.
   const added = (n: number) => {

@@ -23,13 +23,13 @@ Let the file ship inside the product, and change its number only in the commit t
 
 As the project owner open **Release progress → Set the version address**. BAAG reads the address at once and then about once a minute.
 
-| What was read                                 | What happens                                                                 |
-| --------------------------------------------- | ---------------------------------------------------------------------------- |
-| The release in development, with its edition  | It becomes implemented                                                       |
-| An earlier edition or another release         | It is shown as running. The state of the current release does not change     |
-| A release that this project does not know yet | It is shown, and no release can be approved, because it would count as built |
-| Only `version` or `commit`                    | It is shown                                                                  |
-| Nothing for five minutes                      | Running version unknown, with the last reading and its time                  |
+| What was read                                 | What happens                                                                                                                                                               |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The release in development, with its edition  | It becomes implemented                                                                                                                                                     |
+| An earlier edition or another release         | It is shown as running. The state of the current release does not change                                                                                                   |
+| A release that this project does not know yet | It is shown, and no release can be approved, because it would count as built                                                                                               |
+| Only `version` or `commit`                    | It is shown                                                                                                                                                                |
+| Nothing for five minutes                      | Running version unknown, with the last reading and its time. No release goes into development until the product answers again. Only the first release of a new project can |
 
 A blocked release stays blocked, whatever the product names. An implemented release stays implemented, also when an older version runs again after a rollback: the studio then shows both.
 

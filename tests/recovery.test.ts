@@ -6,8 +6,8 @@ import { mkdtempSync, rmSync, statSync, existsSync } from 'node:fs'
 import { Store, verifyPassword } from '../src/store.ts'
 import { uid } from '../src/graph.ts'
 import { studio } from '../src/studio.ts'
-import { initialize, apply, ref } from '../src/workflow.ts'
-import { publish } from './released.ts'
+import { next, releaseState } from '../src/development.ts'
+import { initialize, apply, publish, ref } from '../src/workflow.ts'
 import { purge } from '../src/lifecycle.ts'
 import { snapshot, recover, resetAccount } from '../src/recovery.ts'
 
@@ -70,6 +70,10 @@ test('cold recovery consults current owners and deletions, drops grants and quar
   try {
     assert.equal(restored.lifecycle(project.id).state, 'archived')
     assert.equal(restored.read(project.id).models?.limit, 0)
+    // Nobody builds it there, although it was in development in the copy.
+    const recovered = restored.read(project.id)
+    assert.equal(releaseState(recovered, 1), 'idle')
+    assert.deepEqual(next(recovered, { state: 'unset', failed: false }).wait, { reason: 'unset' })
     assert.ok(await verifyPassword(password, restored.user(user).password))
     assert.throws(() => restored.read(removed.id))
     assert.throws(() => restored.save(removed))

@@ -46,19 +46,26 @@ You need Docker with Compose, a clone address of your product, and a product tha
 
 4. Write `~/baag.json`, with [this example](baag.example.json):
 
-   | Setting    | Meaning                                                                                                           |
-   | ---------- | ----------------------------------------------------------------------------------------------------------------- |
-   | `baag`     | The address of BAAG as the container sees it. If BAAG runs on the same computer, see below                        |
-   | `key`      | The token of the connection from step 1                                                                           |
-   | `folder`   | The clone of the product                                                                                          |
-   | `branch`   | Finished releases go to this branch                                                                               |
-   | `test`     | The command that tests the whole product, starting from a fresh checkout                                          |
-   | `manifest` | The file in the product that says which release it is, such as `public/version.json`                              |
-   | `publish`  | Only if a push does not publish the product: the command that does                                                |
-   | `minutes`  | How long one program may work on one step. 90 if you leave it out                                                 |
-   | `roles`    | Only to change the table above: for `techlead`, `developer` or `tester` a list of `program`, `model` and `effort` |
+   | Setting    | Meaning                                                                                                                |
+   | ---------- | ---------------------------------------------------------------------------------------------------------------------- |
+   | `baag`     | The address of BAAG as the container sees it. If BAAG runs on the same computer, see below                             |
+   | `key`      | The token of the connection from step 1                                                                                |
+   | `folder`   | The clone of the product                                                                                               |
+   | `branch`   | Finished releases go to this branch                                                                                    |
+   | `test`     | The command that tests the whole product, starting from a fresh checkout every time: nothing that Git ignores is there |
+   | `manifest` | The file in the product that says which release it is, such as `public/version.json`                                   |
+   | `publish`  | Only if a push does not publish the product: the command that does                                                     |
+   | `minutes`  | How long one program may work on one step. 90 if you leave it out                                                      |
+   | `roles`    | Only to change the table above: for `techlead`, `developer` or `tester` a list of `program`, `model` and `effort`      |
 
-   If BAAG runs on the same computer from `./baag up`, connect the two containers once with `docker network connect baag-local_default baag-pi-roam-pi-roam-1`. Its address is then `http://studio:7410`.
+   If BAAG runs on the same computer from `./baag up`, use `http://localhost:7410` here, the same address as in your browser. For that the container has to be started with the second file, which connects the two:
+
+   ```sh
+   echo COMPOSE_FILE=compose.yaml:compose.local.yaml > .env
+   docker compose up -d --build
+   ```
+
+   With another port or project name of BAAG also write `BAAG_PORT=…` or `BAAG_NETWORK=…_default` into `.env`.
 
    ```sh
    chmod 600 ~/baag.json

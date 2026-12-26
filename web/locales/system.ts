@@ -216,6 +216,9 @@ const messages: [en: string, ru: string][] = [
   ['This member has changed', 'Сведения об участнике изменились'],
   ['The new owner first registers a passkey in settings', 'Новый владелец сначала регистрирует ключ в настройках'],
   ['Another release is the latest one now. Refresh the page.', 'Последний релиз уже другой. Обновите страницу.'],
+  ['Set the version address first. Without it BAAG cannot learn which release the product runs.', 'Сначала укажите адрес версии. Без него BAAG не узнает, какой релиз работает в продукте.'],
+  ['There is no fresh answer from the version address yet. BAAG reads it about once a minute.', 'По адресу версии пока нет свежего ответа. BAAG читает его примерно раз в минуту.'],
+  ['The product already names this release or a later one. Correct its manifest, or approve a next edition.', 'Продукт уже называет этот релиз или более поздний. Исправьте его манифест или утвердите следующую редакцию.'],
   ['Only a blocked release, or one that was never sent, can be sent', 'Отправить можно только заблокированный релиз или тот, который ещё не отправляли'],
   ['This invitation has expired, was used, or names another person. Ask for a new one.', 'Приглашение истекло, уже использовано или выписано на другое имя. Попросите новое.'],
 ]

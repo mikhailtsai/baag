@@ -1,6 +1,7 @@
 import { backup, DatabaseSync } from 'node:sqlite'
 import { statSync, chmodSync, linkSync, mkdtempSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { halt } from './development.ts'
 import { ensure, consistent, uid } from './graph.ts'
 import { unpack } from './snapshots.ts'
 import { Store, passwordHash, type User } from './store.ts'
@@ -110,6 +111,7 @@ export function recover(source: string, authority: string, destination: string) 
           for (const c of p.candidates) if (!c.published) c.stale = true
           p.models = { revision: 1, disabled: [], limit: 0, mcpCompare: false }
           p.importedThrough = p.releases.length
+          halt(p)
           owners.forEach(copyOwner)
           fresh.save(p)
           for (const user of owners) fresh.run('INSERT INTO members VALUES(?,?,?)', id, user, 'owner')

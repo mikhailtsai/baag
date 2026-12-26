@@ -74,7 +74,7 @@ import { withIncoming, type Incoming } from '../src/fixes.ts'
 import { Process } from './process.tsx'
 import { Editor } from './editor.tsx'
 import { lookup } from '../src/search.ts'
-import { ProgressLine, ReleaseGate } from './work.tsx'
+import { Outcome, ProgressLine, ReleaseGate } from './work.tsx'
 import { editions, nameOf, releaseName } from '../src/development.ts'
 import { Library, largeGraph } from './library.tsx'
 import { RichText } from './text.tsx'
@@ -1699,6 +1699,7 @@ function App() {
                         {c.author} · {when(c.time)} {msg('· Review #')}
                         {c.review}
                       </small>
+                      {!!c.published && <Outcome p={p} num={c.published} />}
                       {!!c.published && write && c.published < p.releases.length && (
                         <button
                           className="subtle"

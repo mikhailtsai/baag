@@ -1,7 +1,7 @@
 import { z } from 'zod'
-import { ensure, equal, id, title, type Graph, type Item, type Kind } from './graph.ts'
+import { ensure, equal, id, Problem, title, type Graph, type Item, type Kind } from './graph.ts'
 import { logEvent, releaseGraph, type Agent, type Project, type Release } from './workflow.ts'
-import type { VersionManifest } from './version.ts'
+import type { runningVersion, VersionManifest } from './version.ts'
 
 // Releases are built strictly one after another. The latest one is in development
 // until the product names it, or it is blocked and reworked in itself.
@@ -50,6 +50,9 @@ export type Task = {
   state: (typeof taskStates)[number]
   note?: string
   version?: string
+  // Of the release, when the state was reported last. A task that was done for an earlier
+  // edition says nothing about what the owner corrected since.
+  edition?: number
   time: number
   author: string
 }
@@ -71,9 +74,12 @@ export type Block = {
   author: string
   time: number
 }
+export type Sent = { edition: number; time: number; author: string; note?: string }
 export type Development = {
   // When this edition was given to the executor. Without it nothing starts.
-  sent?: { edition: number; time: number; author: string; note?: string }
+  sent?: Sent
+  // The times before, with the notes of the owner.
+  earlier?: Sent[]
   blocked?: Block
   blocks: Block[]
   tasks: Task[]
@@ -99,8 +105,28 @@ export function releaseState(p: Project, release: number): State {
 const latest = (p: Project) => editions(p.releases).at(-1)
 
 // What an approval would do now, by rule DV1.
-export type Next = Edition & { wait?: { release: string; reason: 'development' | 'ahead' } }
-export function next(p: Project, seen?: Pick<VersionManifest, 'release' | 'edition'>): Next {
+export type Next = Edition & {
+  wait?:
+    | { reason: 'development' | 'ahead'; release: string }
+    // There is no version address, or no fresh answer from it.
+    | { reason: 'unset' | 'unread' }
+}
+// What the studio knows about the running product. Without it only the releases count.
+export type Reading = {
+  state: ReturnType<typeof runningVersion>['state']
+  failed: boolean
+  seen?: Pick<VersionManifest, 'release' | 'edition'>
+}
+// The product can already name a number that this project gives away only now, because the
+// project was restored or the address is new. Only a fresh answer rules that out.
+function unknown(p: Project, target: Edition, r: Reading) {
+  if (r.state === 'running' && !r.failed) return
+  // A new product has nothing to answer with before its first release is built.
+  const first = target.release === 1 && p.importedThrough === undefined && !r.seen
+  if (first && (r.state === 'unset' || r.failed)) return
+  return r.state === 'unset' ? ('unset' as const) : ('unread' as const)
+}
+export function next(p: Project, reading?: Reading): Next {
   const last = latest(p)
   const state = last && releaseState(p, last.release)
   const target: Edition =
@@ -109,6 +135,9 @@ export function next(p: Project, seen?: Pick<VersionManifest, 'release' | 'editi
       : { release: last.release, edition: last.edition + 1 }
   if (state === 'development')
     return { ...target, wait: { release: nameOf(last!), reason: 'development' } }
+  const reason = reading && unknown(p, target, reading)
+  if (reason) return { ...target, wait: { reason } }
+  const seen = reading?.seen
   // The product names a release that was never approved here, for example after a
   // restore from an old copy. The new one would look implemented at once.
   const named = seen?.release && { release: seen.release, edition: seen.edition ?? 1 }
@@ -120,26 +149,50 @@ export function next(p: Project, seen?: Pick<VersionManifest, 'release' | 'editi
     return { ...target, wait: { release: nameOf(named), reason: 'ahead' } }
   return target
 }
-export function mayApprove(p: Project, seen?: Pick<VersionManifest, 'release' | 'edition'>) {
-  const found = next(p, seen)
-  ensure(
-    found.wait?.reason !== 'development',
-    found.wait?.release + ' is in development. The next release waits until the product reports it.',
+function refuse({ wait }: Next) {
+  if (!wait) return
+  if (wait.reason === 'development')
+    throw new Problem(
+      wait.release + ' is in development. The next release waits until the product reports it.',
+      409,
+    )
+  if (wait.reason === 'ahead')
+    throw new Problem(
+      'The product already names ' +
+        wait.release +
+        ', which was not approved here. Correct its manifest or the version address first.',
+      409,
+    )
+  throw new Problem(
+    wait.reason === 'unset'
+      ? 'Set the version address first. Without it BAAG cannot learn which release the product runs.'
+      : 'There is no fresh answer from the version address yet. BAAG reads it about once a minute.',
     409,
   )
-  ensure(
-    !found.wait,
-    'The product already names ' +
-      found.wait?.release +
-      ', which was not approved here. Correct its manifest or the version address first.',
-    409,
-  )
+}
+export function mayApprove(p: Project, reading?: Reading) {
+  const found = next(p, reading)
+  refuse(found)
   return found
+}
+// Nobody builds the release any more, for example after a recovery. The owner decides anew.
+export function halt(p: Project) {
+  for (const d of Object.values(p.development ?? {})) {
+    if (d.implemented) continue
+    // A blocked one keeps its reason and also waits for the owner.
+    if (!d.blocked) keepSent(d)
+    delete d.active
+  }
+}
+function keepSent(d: Development) {
+  if (d.sent) d.earlier = [...(d.earlier ?? []), d.sent].slice(-limits.blocks)
+  delete d.sent
 }
 // An approved release goes into development at once.
 export function begin(p: Project, author: string, time: number) {
   const { release, edition } = latest(p)!
   const d = edit(p, release)
+  keepSent(d)
   d.sent = { edition, time, author }
   delete d.blocked
   delete d.active
@@ -153,7 +206,13 @@ export const sending = z
   .strict()
 // The owner sends the latest release as it is: a blocked one again, or one that was
 // approved before BAAG handed releases over by itself.
-export function send(p: Project, a: Agent, x: z.infer<typeof sending>, time = Date.now()) {
+export function send(
+  p: Project,
+  a: Agent,
+  x: z.infer<typeof sending>,
+  time = Date.now(),
+  reading?: Reading,
+) {
   ensure(a.channel === 'web' && a.role === 'owner', 'Owner only', 403)
   const last = latest(p)
   ensure(
@@ -165,6 +224,17 @@ export function send(p: Project, a: Agent, x: z.infer<typeof sending>, time = Da
   ensure(
     state === 'blocked' || (state === 'idle' && !p.releases.at(-1)!.imported),
     'Only a blocked release, or one that was never sent, can be sent',
+    409,
+  )
+  // It gets no new number, so a product that names an earlier one is fine.
+  const { wait } = next(p, reading)
+  if (wait?.reason !== 'ahead') refuse({ ...last, wait })
+  const seen = reading?.seen
+  ensure(
+    !seen?.release ||
+      seen.release < last.release ||
+      (seen.release === last.release && (seen.edition ?? 1) < last.edition),
+    'The product already names this release or a later one. Correct its manifest, or approve a next edition.',
     409,
   )
   begin(p, a.name, time)
@@ -200,26 +270,49 @@ export function builtBefore(p: Project, release: number) {
   for (let n = release - 1; n > 0; n--) if (releaseState(p, n) === 'implemented') return n
   return 0
 }
-export function difference(p: Project, release: number) {
+export type Rework = Pick<Item, 'id' | 'kind' | 'title'> & {
+  edition: number
+  change: Change['change']
+}
+export function reworked(p: Project, release: number) {
+  const all = editions(p.releases)
+  const found = new Map<string, Rework>()
+  for (const [i, e] of all.entries())
+    if (e.release === release && e.edition > 1)
+      for (const { change, item } of between(releaseGraph(p, i), releaseGraph(p, i + 1))) {
+        const { id, kind, title } = item
+        found.set(id, { id, kind, title, change, edition: e.edition })
+      }
+  return [...found.values()]
+}
+export function difference(p: Project, release: number, since = builtBefore(p, release)) {
   const num = approvalOf(p, release)
-  const { edition } = editionOf(p, num)
-  const since = builtBefore(p, release)
   const graph = releaseGraph(p, num)
   return {
     since: since || null,
     changes: between(since ? releaseGraph(p, approvalOf(p, since)) : [], graph),
-    // For a next edition also what is different from the one that was blocked.
-    reworked:
-      edition > 1 ? between(releaseGraph(p, num - 1), graph).map(({ item }) => item.id) : undefined,
+    // What the owner corrected in the next editions, and in which one last.
+    reworked: reworked(p, release),
     planned: graph.flatMap((n) => (n.later ? [n.id] : [])),
   }
 }
 // Examples, terms and actors explain. These have to exist in the product.
 const built: Kind[] = ['step', 'rule', 'constraint', 'screen', 'object', 'exchange']
-export function uncovered(changes: Change[], tasks: Task[]) {
-  const covered = new Set(tasks.flatMap((t) => (t.state === 'dropped' ? [] : t.items)))
-  return changes.flatMap(({ item }) =>
-    built.includes(item.kind) && !covered.has(item.id) ? [item.id] : [],
+export function uncovered(changes: Change[], tasks: Task[], reworked: Rework[] = []) {
+  // The edition whose text a task of the item knows. An open one is built from the latest.
+  const known = new Map<string, number>()
+  for (const t of tasks)
+    if (t.state !== 'dropped')
+      for (const i of t.items)
+        known.set(i, Math.max(known.get(i) ?? 0, t.state === 'done' ? (t.edition ?? 1) : Infinity))
+  const needed = new Map(
+    changes.map(({ item: { id, kind } }) => [id, { id, kind, edition: 1 as number }] as const),
+  )
+  // Also what a next edition took back, because an earlier task can have built it.
+  for (const { id, kind, edition } of reworked)
+    if (needed.has(id) || known.has(id)) needed.set(id, { id, kind, edition })
+  return [...needed.values()].flatMap(({ id, kind, edition }) =>
+    built.includes(kind) && (known.get(id) ?? 0) < edition ? [id] : [],
   )
 }
 
@@ -289,8 +382,12 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
   ensure(state !== 'implemented', nameOf(last) + ' is implemented', 409)
   const d = edit(p, x.release)
   const author = a.name + (a.label ? ' · ' + a.label : '')
-  const { changes } = difference(p, x.release)
-  const known = new Set([...releaseGraph(p).map((n) => n.id), ...changes.map(({ item }) => item.id)])
+  const { changes, reworked } = difference(p, x.release)
+  const known = new Set([
+    ...releaseGraph(p).map((n) => n.id),
+    ...changes.map(({ item }) => item.id),
+    ...reworked.map((r) => r.id),
+  ])
   const exist = (items: string[] = []) => {
     const lost = items.find((i) => !known.has(i))
     ensure(!lost, 'This release has no item ' + lost, 404)
@@ -311,6 +408,7 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
         text,
         items: [...new Set(items)],
         ...((careful ?? was) ? { careful: true as const } : {}),
+        ...(sent.state ? { edition: x.edition } : {}),
         time,
         author,
       })
@@ -391,6 +489,7 @@ export function developmentOf(p: Project, now: number, release?: number) {
     state,
     imported: !!p.releases[approvalOf(p, known.release) - 1].imported,
     sent: d.sent,
+    earlier: d.earlier ?? [],
     blocked: d.blocked,
     blocks: d.blocks,
     implemented: d.implemented,
@@ -401,10 +500,10 @@ export function developmentOf(p: Project, now: number, release?: number) {
       added: count('added'),
       changed: count('changed'),
       removed: count('removed'),
-      reworked: reworked?.length,
+      reworked: reworked.length,
       planned: planned.length,
     },
-    uncovered: state === 'implemented' ? [] : uncovered(changes, d.tasks),
+    uncovered: state === 'implemented' ? [] : uncovered(changes, d.tasks, reworked),
   }
 }
 export type DevelopmentView = NonNullable<ReturnType<typeof developmentOf>>

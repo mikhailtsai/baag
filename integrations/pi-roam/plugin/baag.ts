@@ -87,6 +87,7 @@ export type Change = {
   item: { id: string; kind: string; title: string; text: string }
   before?: object
 }
+export type Rework = { id: string; kind: string; title: string; change: string; edition: number }
 
 // Baag understood and says no. Asking again gives the same answer.
 export class Refused extends Error {}
@@ -149,9 +150,9 @@ export class Baag {
     this.call<{ uncovered: string[] }>('report', { intent: randomUUID(), report })
   async changes() {
     const changes: Change[] = []
-    let reworked: string[] = []
+    let reworked: Rework[] = []
     for (let next: object | undefined = { limit: 50 }; next;) {
-      const page: { changes: Change[]; reworked?: string[]; next?: object } = await this.call(
+      const page: { changes: Change[]; reworked?: Rework[]; next?: object } = await this.call(
         'changes',
         next,
       )

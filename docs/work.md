@@ -8,16 +8,18 @@ BAAG keeps what the owner has approved and shows how far its development is. Som
 
 An approved release goes into development at once. The next one can be approved only when this one is implemented. Until then it stays a draft that anybody can go on editing.
 
-| State              | Meaning                                                                   | What comes next                                                          |
-| ------------------ | ------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| **In development** | An executor builds it, or waits to take it                                | It becomes implemented or blocked                                        |
-| **Blocked**        | It cannot be built as described. The executor says why                    | The owner corrects it in itself, or sends it again as it is              |
-| **Implemented**    | The running product names exactly this release                            | The next release can be approved                                         |
-| **Not sent**       | It was approved before BAAG gave releases to executors, or came by import | The owner sends it, or approves a next edition. Nothing starts by itself |
+| State              | Meaning                                                                                 | What comes next                                                          |
+| ------------------ | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| **In development** | An executor builds it, or waits to take it                                              | It becomes implemented or blocked                                        |
+| **Blocked**        | It cannot be built as described. The executor says why                                  | The owner corrects it in itself, or sends it again as it is              |
+| **Implemented**    | The running product names exactly this release                                          | The next release can be approved                                         |
+| **Not sent**       | It was approved before BAAG gave releases to executors, was recovered or came by import | The owner sends it, or approves a next edition. Nothing starts by itself |
 
 A blocked release is never skipped. Correct its description in a draft and approve it: this is the next **edition** of the same release, `R2.2` after `R2`. The executor goes on in the same place, with its tasks and with everything that was accepted before. Its difference is still counted from the last implemented release, so nothing of the blocked edition gets lost.
 
 **Implemented has one meaning.** BAAG reads the [version address](running-version.md) of the product and compares the numbers of the release and of its edition. No report of an agent and no person can set this state. So without a version address the next release cannot be approved, and BAAG says so where the address is set.
+
+Before a release goes into development, BAAG has to know what the product runs now. Otherwise the product could already name the number that the release gets, for example after a restore. So an approval, or sending a release again, needs an answer from the version address that is less than five minutes old. Only a new project can approve its first release without one.
 
 ## Connect an executor
 
@@ -35,13 +37,13 @@ A connection for work cannot change the specification: BAAG does not offer it th
 
 Ask the MCP tool `development` every few seconds. Asking needs no model, and BAAG calls nobody, so this works from behind a firewall and after any break. While `state` is `development`, there is work for exactly this `release` and `edition`. `sent` says when the owner sent it, with a note if there is one. Once the owner sends it again, `sent.time` is new.
 
-`changes` lists all that has to be built: every item that was added, changed or removed since the last implemented release, page by page, a changed one also as it was `before`. For a next edition `reworked` names what the owner has corrected. Items marked as planned are named and must not be built. [`GET /mcp?release=2`](mcp.md#load-a-whole-version) loads the whole release as a file.
+`changes` lists all that has to be built: every item that was added, changed or removed since the last implemented release, page by page, a changed one also as it was `before`. `reworked` names what the owner has corrected in the next editions, and in which one last. It can name an item that `changes` does not have, if a correction took it back. Items marked as planned are named and must not be built. [`GET /mcp?release=2`](mcp.md#load-a-whole-version) loads the whole release as a file.
 
 ## Report
 
 The tool `report` takes an `intent`, a new one for each report, and one of three reports. Repeat the same `intent` only after a lost connection. Every report names the release and the edition. BAAG refuses one that is about anything but the release in development.
 
-**Tasks.** Use your own numbers from 1. A later report about a number changes only the fields that it has. The states are `planned`, `working`, `checking`, `done` with the `version` of the code, and `dropped`. `careful` marks a task that touches money, access or the deletion of data. `uncovered` in the answer lists the items that no task names yet.
+**Tasks.** Use your own numbers from 1. A later report about a number changes only the fields that it has. The states are `planned`, `working`, `checking`, `done` with the `version` of the code, and `dropped`. `careful` marks a task that touches money, access or the deletion of data. `uncovered` in the answer lists the items that no task names yet, also those that the owner corrected after their task was done for an earlier edition.
 
 ```json
 {
@@ -99,7 +101,7 @@ If the operator has set `BAAG_BLOCKED_OUTPUT`, a report that contains this text 
 
 ## What everybody sees
 
-**Release progress** in the studio and the tool `development` show the same: the state, who works at which step on which task and since when, all tasks, items without a task, the reasons of a block and what the product names. Every kind of connection can read this.
+**Release progress** in the studio and the tool `development` show the same: the state, who works at which step on which task and since when, all tasks, items without a task, the whole difference to build, the reasons of a block, the notes of the owner and what the product names. Every kind of connection can read this.
 
 ## Limits
 
@@ -120,7 +122,7 @@ The status is 429 for too many requests. Try again after a minute, or after the 
 
 ## Coming from an earlier version
 
-Nothing goes into development by an upgrade. Releases that were approved before show **Not sent**, and drafts stay as they are. If the product already names its release at the version address, the release becomes implemented with the next reading. Otherwise the next approval makes a next edition of the latest release.
+Nothing goes into development by an upgrade. Releases that were approved before show **Not sent**, and drafts stay as they are. If the product already names its release at the version address, the release becomes implemented with the next reading. Otherwise the next approval makes a next edition of the latest release. Set the version address first: BAAG waits for its answer.
 
 - `backlog`, `events`, `product`, `observe` and `GET /api/events` are gone, and so are questions from work. Use `development`, `changes` and `report`.
 - Earlier tasks and statements about the product stay in the database and are not shown.

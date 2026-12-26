@@ -10,8 +10,8 @@ import {
   next as nextRelease,
   releaseName,
   type Development,
+  type Reading,
 } from './development.ts'
-import type { VersionManifest } from './version.ts'
 import { readingPlan } from './reading.ts'
 import { z } from 'zod'
 import {
@@ -984,7 +984,7 @@ export function apply(p: Project, x: Action, a: Agent): string {
     p.candidates.push(c)
     return done(
       c.id,
-      local('Candidate for R', 'Кандидат на R') + (base + 1) + ' · RC-' + c.num + ' «' + x.name + '»',
+      local('Candidate for ', 'Кандидат на ') + nameOf(nextRelease(p)) + ' · RC-' + c.num + ' «' + x.name + '»',
     )
   }
   if (x.op === 'return' || x.op === 'recheck') {
@@ -1265,12 +1265,11 @@ export function publish(
   a: Agent,
   intent: string,
   time: number,
-  // What the product reported last.
-  seen?: Pick<VersionManifest, 'release' | 'edition'>,
+  reading?: Reading,
 ) {
   personal(a)
   ready(p, c)
-  const target = mayApprove(p, seen)
+  const target = mayApprove(p, reading)
   const num = p.releases.length + 1
   const questions = settle(p, c)
   c.published = num

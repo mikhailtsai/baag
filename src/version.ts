@@ -73,8 +73,6 @@ export function setVersionSource(
   // A reading belongs to its address. Never carry it over to another one.
   save(db, pid, { revision: revision + 1, owner, url })
 }
-// What the product said last, however long ago.
-export const lastSeen = (db: Store, pid: string) => read(db, pid).seen
 export function runningVersion(db: Store, p: Project, owner: boolean, now: number) {
   const { revision, url, seen, failed } = read(db, p.id)
   const last = editions(p.releases).at(-1)

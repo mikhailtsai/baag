@@ -1460,8 +1460,15 @@ export default {
   'Open the drafts': 'Открыть черновики',
   'This release came from another installation. Approve it here first.':
     'Этот релиз пришёл из другой установки. Сначала утвердите его здесь.',
-  'This release was approved before BAAG gave releases to an executor. Nothing starts by itself. Send it, or approve a next edition of it.':
-    'Этот релиз утверждён до того, как BAAG начал отдавать релизы исполнителю. Само ничего не начнётся. Отправьте его или утвердите его следующую редакцию.',
+  'Nobody is building this release, and nothing starts by itself. Send it, or approve a next edition of it.':
+    'Этот релиз сейчас никто не делает, и само ничего не начнётся. Отправьте его или утвердите его следующую редакцию.',
+  'Set the version address first': 'Сначала укажите адрес версии',
+  'There is no fresh answer from the version address yet': 'По адресу версии пока нет свежего ответа',
+  'BAAG first has to see which release the product runs. Otherwise the new release could look implemented although nobody has built it.':
+    'Сначала BAAG должен увидеть, какой релиз работает в продукте. Иначе новый релиз мог бы выглядеть реализованным, хотя его никто не делал.',
+  'Corrected after a block': 'Исправлено после блокировки',
+  'Replaced by a next edition': 'Заменён следующей редакцией',
+  'Earlier notes of the owner': 'Прежние пояснения владельца',
   'Note of the owner': 'Пояснение владельца',
   'To build': 'Нужно сделать',
   added: 'добавить',

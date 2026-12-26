@@ -48,7 +48,7 @@ import {
   releaseName,
   report,
 } from './development.ts'
-import { lastSeen, runningVersion } from './version.ts'
+import { runningVersion } from './version.ts'
 import { readingPlan } from './reading.ts'
 import { requirements } from './requirements.ts'
 import { maxAnswerBytes, maxProjectBytes } from './limits.ts'
@@ -209,7 +209,7 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
     'changes',
     {
       description:
-        'What a release adds, changes and removes in the product since the last implemented release, by default for the latest one. This is all that has to be built. Every entry has the whole item, and a changed one also has before. since is that earlier release, or null if nothing was implemented yet. reworked lists the items that a next edition changed after the block. planned items are described for later and must not be built. Pass next to continue.',
+        'What a release adds, changes and removes in the product since the last implemented release, by default for the latest one. This is all that has to be built. Every entry has the whole item, and a changed one also has before. since is that earlier release, or null if nothing was implemented yet. reworked lists what the owner corrected in the next editions and in which one last. A task that was done for an earlier edition does not cover it. planned items are described for later and must not be built. Pass next to continue.',
       inputSchema: z.strictObject({
         release: release.optional(),
         offset: z.number().int().min(0).default(0),
@@ -324,7 +324,7 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
           next: (({ release, edition, wait }) => ({
             name: nameOf({ release, edition }),
             ...(wait && { wait }),
-          }))(next(p, lastSeen(store, p.id))),
+          }))(next(p, runningVersion(store, p, false, Date.now()))),
           approval:
             'An approved release goes into development at once. The next one can be approved only when the product names the latest one. Until then prepare it as a draft. A blocked release gets a next edition instead.',
         },

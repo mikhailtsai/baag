@@ -54,7 +54,7 @@ import {
   policy,
 } from './integrations.ts'
 import { manage, ownerCommand } from './manage.ts'
-import { lastSeen, runningVersion } from './version.ts'
+import { runningVersion } from './version.ts'
 import { mcp, specFile } from './mcp.ts'
 import { receive, turns, type Place } from './turns.ts'
 import { maxProjectBytes, maxRequestBytes } from './limits.ts'
@@ -419,12 +419,13 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     const { pid, a } = access(req)
     const p = store.view(pid)
     const now = Date.now()
+    const running = runningVersion(store, p, a.role === 'owner', now)
     res.json({
       now,
       // What it is about now, and what an approval would do.
       latest: developmentOf(p, now) ?? null,
-      next: next(p, lastSeen(store, pid)),
-      running: runningVersion(store, p, a.role === 'owner', now),
+      next: next(p, running),
+      running,
       connections: workConnections(store, pid, now),
       earlier: earlierResults(store, pid),
     })
@@ -434,7 +435,8 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     const body = sending.parse(req.body)
     store.tx(() => {
       const p = store.read(pid)
-      send(p, a, body)
+      const now = Date.now()
+      send(p, a, body, now, runningVersion(store, p, true, now))
       // A decision of the owner works in a full project too.
       store.save(p)
     })
@@ -746,7 +748,7 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     const p = store.read(pid),
       c = find(p.candidates, body.candidate)
     ready(p, c)
-    const target = nameOf(mayApprove(p, lastSeen(store, pid)))
+    const target = nameOf(mayApprove(p, runningVersion(store, p, true, Date.now())))
     ensure(body.review === c.review, 'The review has changed', 409)
     const options = await confirmationOptions(u)
     res.json({
@@ -830,14 +832,15 @@ export function createApp(store: Store, origin: string, localPassword = false, l
       return store.once(pid, a, body.intent, request, () => {
         const p = store.read(pid),
           c = find(p.candidates, body.candidate)
-        const seen = lastSeen(store, pid)
+        const now = Date.now()
+        const reading = runningVersion(store, p, true, now)
         // A next edition can have become a next release meanwhile, or the other way.
         ensure(
-          c.review === body.review && nameOf(mayApprove(p, seen)) === proof.target,
+          c.review === body.review && nameOf(mayApprove(p, reading)) === proof.target,
           'Conditions changed',
           409,
         )
-        const result = publish(p, c, a, body.intent, Date.now(), seen)
+        const result = publish(p, c, a, body.intent, now, reading)
         commitProof()
         store.save(p)
         return result
