@@ -140,30 +140,14 @@ async function folder(from: string, path: string, ...rest: string[]) {
   await run('prune')
   await run('add', '--force', '--force', '--quiet', ...rest)
 }
-// An address in .gitmodules can begin at the one of the product, as Git reads it.
-function absolute(url: string, origin: string) {
-  if (!/^\.\.?\//.test(url)) return url
-  let base = origin.replace(/\/+$/, '')
-  let rest = url
-  for (let step; (step = /^\.\.?\/+/.exec(rest)?.[0]); rest = rest.slice(step.length))
-    if (step.startsWith('..')) base = base.replace(/\/[^/]*$/, '')
-  return base + '/' + rest
-}
 // Tests and checks work in a new folder that has nothing but the commit, as anybody gets it
 // who fetches the product. Answers with what is missing in it.
 async function checkout(commit: string): Promise<Finding | undefined> {
-  const again = () => folder(tree, fresh, '--detach', fresh, commit)
-  await again()
-  // Each entry is the name, a new line and the value. Both can have spaces.
-  const listed = async (what: string) => {
-    const list = ['config', '-z', '-f', join(fresh, '.gitmodules'), '--get-regexp', `\\.${what}$`]
-    const found = submodules(fresh) ? await git(...list).catch(() => '') : ''
-    return found
-      .split('\0')
-      .filter(Boolean)
-      .map((l) => [l.slice(0, l.indexOf('\n')), l.slice(l.indexOf('\n') + 1)])
-  }
-  const paths = new Set((await listed('path')).map(([, path]) => path))
+  await folder(tree, fresh, '--detach', fresh, commit)
+  const list = ['config', '-z', '-f', join(fresh, '.gitmodules'), '--get-regexp', '\\.path$']
+  const known = submodules(fresh) ? await git(...list).catch(() => '') : ''
+  // Each entry is the name, a new line and the path. Both can have spaces.
+  const paths = new Set(known.split('\0').map((l) => l.slice(l.indexOf('\n') + 1)))
   const inner = (await git('ls-tree', '-r', '-z', commit))
     .split('\0')
     .filter((l) => l.startsWith('160000 '))
@@ -174,25 +158,15 @@ async function checkout(commit: string): Promise<Finding | undefined> {
       text: `These folders have a Git repository of their own, so their files would not be published: ${inner.join(', ')}. Remove the .git inside of them and add the files to the product.`,
     }
   if (!submodules(fresh)) return
-  const fetched = (...settings: string[]) =>
-    execute('git', [...settings, ...update], { cwd: fresh, maxBuffer: 64 * 2 ** 20 })
-  // The addresses that the person has set in the clone come first. The commit can have a new
-  // one that the clone does not know yet. It counts only here and is never written there.
-  const moved = async () => {
-    const urls = await listed('url')
-    const origin = await git('remote', 'get-url', 'origin')
-    await again()
-    return fetched(...urls.flatMap(([name, url]) => ['-c', `${name}=${absolute(url, origin)}`]))
-  }
-  return fetched()
-    .catch(moved)
-    .then(
-      () => undefined,
-      (e: Error) => ({
-        text: 'The submodules of the commit cannot be fetched, so nobody else gets this product. A commit in a submodule has to be published there first.',
-        log: tail(e.message, 2000),
-      }),
-    )
+  // Only the addresses that the clone knows. They belong to the person, and every later
+  // task and release works with them too.
+  return execute('git', update, { cwd: fresh, maxBuffer: 64 * 2 ** 20 }).then(
+    () => undefined,
+    (e: Error) => ({
+      text: 'The submodules of the commit cannot be fetched, so nobody else gets this product. A commit in a submodule has to be published there first. If the address of a submodule has changed, only the person can set it in the clone of the product, with `git config submodule.NAME.url ADDRESS`.',
+      log: tail(e.message, 2000),
+    }),
+  )
 }
 const role = (name: string) => readFileSync(join(import.meta.dirname, 'roles', name + '.md'), 'utf8')
 const tail = (text: string, size = 6000) => (text.length > size ? '…' + text.slice(1 - size) : text)

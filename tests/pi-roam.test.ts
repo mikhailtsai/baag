@@ -771,32 +771,27 @@ test('a submodule can have a space in its path', { skip }, async (t) => {
   // The tests leave a folder behind that nobody may write to.
   c.settings({ test: 'test -e "Assets/My Part/app.txt" && mkdir -p left/in && chmod 500 left' })
   await c.runs(['plan'], [whole], /Next: baag do 1/)
-  // The part has another address from now on, and the first one is gone.
-  const moved = join(c.home, 'moved')
-  const move = `mv "${part}" "${moved}"; git config -f .gitmodules "submodule.Assets/My Part.url" "${moved}"`
   // The tests of a developer can do that in their own copy too.
   const locks = 'mkdir -p left/in && chmod 500 left'
-  await c.runs(['do'], [builds(move + '; ' + locks), accepts()], /Next: baag finish/)
-  // The clone of the person keeps its own address.
-  const url = (value?: string) =>
-    execFileSync('git', ['config', 'submodule.Assets/My Part.url', ...(value ? [value] : [])], {
-      cwd: c.folder,
-      encoding: 'utf8',
-    }).trim()
-  assert.equal(url(), part)
+  await c.runs(['do'], [builds('echo two > app.txt; ' + locks), accepts()], /Next: baag finish/)
 
-  // Only this address works for the person, whatever the commit says.
-  url(moved)
+  // The address in the clone belongs to the person. Neither a check nor a commit changes it.
+  const address = 'submodule.Assets/My Part.url'
+  const url = () => execFileSync('git', ['config', address], { cwd: c.folder, encoding: 'utf8' }).trim()
   await c.runs(['plan', 'More'], [plan({ number: 2, title: 'More', items: all })], /Next: baag do 2/)
-  const other = 'git config -f .gitmodules "submodule.Assets/My Part.url" /nowhere'
+  const other = `git config -f .gitmodules "${address}" /nowhere`
   await c.runs(['do'], [builds(other), accepts()], /Next: baag finish/)
-  assert.equal(url(), moved)
-  // An address that begins at the one of the product.
-  url('/nowhere')
-  await c.runs(['plan', 'More'], [plan({ number: 3, title: 'Near', items: all })], /Next: baag do 3/)
-  const near = 'git config -f .gitmodules "submodule.Assets/My Part.url" ../moved'
-  await c.runs(['do'], [builds(near), accepts()], /Next: baag finish/)
-  assert.equal(url(), '/nowhere')
+  assert.equal(url(), part)
+  // If the part has moved, the person hears what to do.
+  const moved = join(c.home, 'moved')
+  await c.runs(['plan', 'Move'], [plan({ number: 3, title: 'Move', items: all })], /Next: baag do 3/)
+  const move = builds(`mv "${part}" "${moved}"; git config -f .gitmodules "${address}" "${moved}"`)
+  const again = builds(`git config -f .gitmodules "${address}" "${moved}"`)
+  await c.runs(['do'], [move, again, again], /not accepted 3 times[^]*git config submodule\.NAME\.url/)
+  assert.equal(url(), part)
+  git(c.folder, 'config', address, moved)
+  await c.runs(['plan'], [plan({ number: 3, title: 'Move', items: all })], /Next: baag do 3/)
+  await c.runs(['do'], [again, accepts()], /Next: baag finish/)
 })
 
 test('a push that arrived without an answer is not paid for again', { skip }, async (t) => {
