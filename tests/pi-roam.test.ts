@@ -667,6 +667,23 @@ test('the finished release has an exact copy of its approved text', { skip }, as
   await c.runs(['finish'], [accepts()], /R1 is published/)
   assert.equal(c.git('show', 'main:spec/approved/R1.json'), approved(c))
 })
+test('the owner corrects in the product what a first plan has refused', { skip }, async (t) => {
+  const c = await container(t)
+  mkdirSync(join(c.folder, 'web'))
+  symlinkSync('web', join(c.folder, 'public'))
+  c.commit(c.folder, 'web/index.html', 'shop')
+  await c.runs(['plan'], [], /So public has to be an ordinary folder/)
+  rmSync(join(c.folder, 'public'))
+  mkdirSync(join(c.folder, 'public'))
+  c.commit(c.folder, 'public/version.json', 'no')
+  await c.runs(['plan'], [], /has to be a JSON object/)
+  c.commit(c.folder, 'public/version.json', '{"name":"shop"}')
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.deepEqual(JSON.parse(c.git('show', 'main:public/version.json')), { name: 'shop', release: 1 })
+  assert.equal(c.git('show', 'main:web/index.html'), 'shop')
+})
 const approved = (c: Awaited<ReturnType<typeof container>>) => {
   const releases: object[] = []
   c.change((q) => releases.push(released(q, 1)))

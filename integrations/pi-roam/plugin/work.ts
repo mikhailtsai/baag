@@ -956,6 +956,18 @@ async function finish(): Promise<string> {
 async function filesFit() {
   const wrong = (why: string, name: 'manifest' | 'spec' = 'manifest') =>
     new Stop(`The setting ${name} (${s[name]}) ${why}. Tell the person and end your turn.`)
+  const built = d.tasks.some((t) => t.state === 'done')
+  // Nothing is built yet, so the release starts from the product as it is now. The owner can
+  // have corrected there what was refused here before.
+  if (!built && !state.open) {
+    await git('fetch', '--quiet', 'origin', s.branch)
+    const now = await git('rev-parse', 'origin/' + s.branch)
+    if (await succeeds('merge-base', '--is-ancestor', state.accepted, now)) {
+      await back(now)
+      state.accepted = now
+      save()
+    }
+  }
   const files = [['manifest', s.manifest] as const, ...(s.spec ? [['spec', copied()] as const] : [])]
   for (const [name, file] of files) {
     const at = resolve(tree, file)
@@ -965,7 +977,7 @@ async function filesFit() {
       throw wrong('is ignored by Git, so it would not be published', name)
   }
   // Once something is built, a developer can correct this, and `finish` says it if nobody has.
-  const way = !d.tasks.some((t) => t.state === 'done') && (await ownFiles())
+  const way = !built && (await ownFiles())
   await back(await head())
   if (way) throw new Stop(full([way]) + '\nTell the person and end your turn.')
 }
