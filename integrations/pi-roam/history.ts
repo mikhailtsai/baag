@@ -8,7 +8,7 @@ export type Entry = {
   key: string
   at: number
   task: string
-  what: 'work' | 'check' | 'returned' | 'moved' | 'open' | 'merged' | 'false' | 'missed'
+  what: 'work' | 'check' | 'plan' | 'returned' | 'moved' | 'open' | 'merged' | 'false' | 'missed'
   minutes?: number
   note?: string
   // What did it, so that runs can be compared. The rules are the text of the role.
