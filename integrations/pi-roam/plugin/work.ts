@@ -68,6 +68,8 @@ type State = {
   wrong?: Finding[]
   // What a check has found, until Baag has it.
   untold?: { intent: string; task?: number; text: string }
+  // What the tests or Git printed last. Baag never gets it.
+  printed?: string
   // How a program failed last.
   failure?: string
   // Why the last plan could not be used.
@@ -191,6 +193,7 @@ const role = (name: string) => {
 const tail = (text: string, size = 6000) => (text.length > size ? '…' + text.slice(1 - size) : text)
 
 const lastFailure = 'The last program that failed: '
+const lastPrinted = '\nWhat the tests or Git printed last:\n\n'
 let d: Development
 let state: State
 const about = () => ({ release: d.release!, edition: d.edition })
@@ -212,8 +215,14 @@ async function open(works: boolean) {
   if (!d.release || d.state !== 'development') {
     const ended = `${d.release ? d.name + ' is ' + d.state : 'There is no release'}. Nothing is in development, so end your turn.`
     // The reason of a block sends the owner here for what the programs have printed.
-    const last = d.state === 'blocked' && known?.release === d.release && known.failure
-    throw new Stop(last ? `${ended}\n${lastFailure}${last}` : ended)
+    const last = d.state === 'blocked' && known?.release === d.release ? known : undefined
+    throw new Stop(
+      [
+        ended,
+        ...(last?.failure ? [lastFailure + last.failure] : []),
+        ...(last?.printed ? [lastPrinted + last.printed] : []),
+      ].join('\n'),
+    )
   }
   const key = `${d.edition}.${d.sent?.time}`
   const branch = 'baag/release-' + d.release
@@ -240,7 +249,7 @@ async function open(works: boolean) {
     save()
   }
   if (state.key !== key) {
-    const { release, accepted, authors, open, untold } = state
+    const { release, accepted, authors, open, untold, printed } = state
     const same = state.key.startsWith(d.edition + '.')
     // The same edition without a word of the owner: a task that is built and waits for its
     // check goes on there. Anything else is a matter for the tech lead.
@@ -251,6 +260,7 @@ async function open(works: boolean) {
       accepted,
       plans: 0,
       authors,
+      printed,
       ...(same && { untold }),
       ...(goesOn ? { open } : { replan: true }),
     }
@@ -304,6 +314,8 @@ async function settle() {
 // The owner reads in Baag what was wrong, also after it is corrected.
 async function found(findings: Finding[], task?: number) {
   const text = told(findings)
+  const log = findings.flatMap((f) => f.log ?? []).join('\n')
+  if (log) state.printed = log
   state.untold = {
     intent: randomUUID(),
     task,
@@ -535,15 +547,17 @@ async function plan(note: string) {
     ]
     // Nothing is left to do, if all is done and nobody has found anything.
     if (!list.length && (!finished.length || state.wrong)) {
-      unusable('There are no tasks')
+      unusable(say('There are no tasks', 'Нет ни одной задачи'))
       continue
     }
     try {
       const uncovered = list.length ? await tell(list) : d.uncovered
       if (uncovered.length) {
         unusable(
-          'No task covers these items, or the owner has corrected them since it was done: ' +
-            uncovered.join(', '),
+          say(
+            'No task covers these items, or the owner has corrected them since it was done: ',
+            'Эти пункты не входят ни в одну задачу, или владелец исправил их после того, как она была готова: ',
+          ) + uncovered.join(', '),
         )
         continue
       }
@@ -574,14 +588,23 @@ const trouble = () =>
 function check(tasks: Plan['tasks'], finished: Task[]) {
   const done = new Set(finished.map((t) => t.number))
   const numbers = tasks.map((t) => t.number)
-  if (new Set(numbers).size < numbers.length) return 'Two tasks have the same number'
+  if (new Set(numbers).size < numbers.length)
+    return say('Two tasks have the same number', 'У двух задач один номер')
   const taken = numbers.find((n) => done.has(n))
-  if (taken) return `Task ${taken} is done and stays as it is. Use a new number.`
+  if (taken)
+    return say(
+      `Task ${taken} is done and stays as it is. Use a new number.`,
+      `Задача ${taken} готова и остаётся как есть. Нужен новый номер.`,
+    )
   // Tasks go one after another, so the order of the list has to work.
   const ready = new Set(done)
   for (const t of tasks) {
     const early = t.after.find((n) => !ready.has(n))
-    if (early !== undefined) return `Task ${t.number} comes before task ${early}, on which it rests`
+    if (early !== undefined)
+      return say(
+        `Task ${t.number} comes before task ${early}, on which it rests`,
+        `Задача ${t.number} стоит раньше задачи ${early}, от которой зависит`,
+      )
     ready.add(t.number)
   }
   return ''
@@ -656,8 +679,8 @@ async function tests(commit: string) {
       ) +
       ' ' +
       say(
-        'Until this is corrected, `baag status` in the container shows what they printed.',
-        'Пока это не исправлено, их вывод показывает `baag status` в контейнере.',
+        '`baag status` in the container shows what they printed.',
+        'Их вывод показывает `baag status` в контейнере.',
       ),
     log: `${s.test}\n${tail(out + '\n' + err)}`,
   }
@@ -981,10 +1004,7 @@ function overview() {
   ].join('\n')
 }
 // With the output that Baag does not get.
-function status() {
-  const found = full(state.wrong ?? state.open?.findings ?? [])
-  return overview() + (found && '\n\nWhat was found last:\n\n' + tail(found))
-}
+const status = () => overview() + (state.printed ? '\n' + lastPrinted + state.printed : '')
 async function show(ids: string[]) {
   const { changes, reworked } = await baag.changes()
   const line = ({ change, item }: Change) =>

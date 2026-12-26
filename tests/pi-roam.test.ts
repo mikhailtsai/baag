@@ -84,7 +84,7 @@ const finds = (what: string) => ({
 })
 
 const testsFailed =
-  'The tests of the product failed. Until this is corrected, `baag status` in the container shows what they printed.'
+  'The tests of the product failed. `baag status` in the container shows what they printed.'
 
 async function container(t: TestContext) {
   const f = await fixture()
@@ -701,13 +701,14 @@ test('the output of the tests stays in the container', { skip }, async (t) => {
     c.state().findings.map((f) => f.text),
     Array(3).fill(testsFailed),
   )
-  assert.match(await c.baag('status'), /What was found last:[^]*password[^]*const secret/)
+  assert.match(await c.baag('status'), /printed last:[^]*password[^]*const secret/)
   // The tech lead gets all of it, and the reason of a block does not.
   const wrong = plan({ number: 1, title: 'X', items: ['x'] })
   await c.runs(['plan'], [wrong, wrong, wrong], /no usable plan/)
   assert.match(c.asked().at(-1)!.prompt, /password/)
   await c.runs(['plan'], [wrong, wrong], /planned R1 6 times[^]*password[^]*R1 is blocked/)
   assert.match(c.state().blocked!.reason, /The tests of the product failed/)
+  assert.match(await c.baag('status'), /R1 is blocked[^]*printed last:[^]*echo password[^]*const secret/)
   assert.doesNotMatch(JSON.stringify(c.state()), /password|secret/)
 })
 
