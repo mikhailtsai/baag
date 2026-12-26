@@ -55,7 +55,7 @@ export function history(file: string, task?: string) {
       )
       .join('\n')
   const count = (some: Entry[]) => {
-    const of = (what: Entry['what']) => some.filter((e) => e.what === what).length
+    const of = (what: Entry['what']) => some.filter((e) => e.what === what && e.note !== 'limit').length
     const minutes = some.reduce((sum, e) => sum + (e.minutes ?? 0), 0)
     return (
       `attempts ${of('work')} · checks ${of('check')} · returned ${of('returned')}, of them wrongly ${of('false')}` +
