@@ -30,6 +30,7 @@ type Status = {
   now: number
   latest: DevelopmentView | null
   next: Next
+  sending: 'unset' | 'unread' | 'named' | null
   running: ReturnType<typeof runningVersion>
   connections: ReturnType<typeof workConnections>
   earlier: number[]
@@ -160,6 +161,8 @@ function Version({
 const unread = {
   unset: 'Set the version address first',
   unread: 'There is no fresh answer from the version address yet',
+  named:
+    'The product already names this release, so it would look implemented at once. Correct the description and approve a next edition, or publish the product with an earlier number.',
 } as const satisfies Record<string, Message>
 // Why the next release cannot be approved yet, and what to do about it.
 export function ReleaseGate({
@@ -167,14 +170,20 @@ export function ReleaseGate({
   me,
   settings,
   open,
+  hold,
 }: {
   work: Workspace
   me: Me
   settings: () => void
   open: () => void
+  // The page keeps its button in step with this.
+  hold: (waits: boolean) => void
 }) {
   const { state, refresh } = useDevelopment(work.p.id)
   const wait = state?.next.wait
+  useEffect(() => {
+    if (state) hold(!!state.next.wait)
+  }, [state, hold])
   if (!wait) return null
   const { running } = state
   return (
@@ -377,7 +386,6 @@ export default function Work({
       <p>{msg('Please wait…')}</p>
     )
   const { latest, running } = state
-  const wait = state.next.wait?.reason
   const items = new Map(releaseGraph(work.p).map((n) => [n.id, n]))
   const title = (id: string) => items.get(id)?.title ?? id
   async function send(note: string) {
@@ -477,7 +485,7 @@ export default function Work({
               <Sending
                 key={latest.state}
                 blocked={latest.state === 'blocked'}
-                wait={wait === 'unset' || wait === 'unread' ? wait : undefined}
+                wait={state.sending ?? undefined}
                 send={send}
               />
             )}

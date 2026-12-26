@@ -42,7 +42,7 @@ import {
   type User,
   workConnections,
 } from './store.ts'
-import { developmentOf, mayApprove, nameOf, next, send, sending } from './development.ts'
+import { developmentOf, mayApprove, nameOf, next, send, sending, sendingWait } from './development.ts'
 import { configured } from './models.ts'
 import {
   evaluation,
@@ -425,6 +425,7 @@ export function createApp(store: Store, origin: string, localPassword = false, l
       // What it is about now, and what an approval would do.
       latest: developmentOf(p, now) ?? null,
       next: next(p, running),
+      sending: sendingWait(p, running) ?? null,
       running,
       connections: workConnections(store, pid, now),
       earlier: earlierResults(store, pid),

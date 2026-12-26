@@ -1463,6 +1463,8 @@ export default {
   'Nobody is building this release, and nothing starts by itself. Send it, or approve a next edition of it.':
     'Этот релиз сейчас никто не делает, и само ничего не начнётся. Отправьте его или утвердите его следующую редакцию.',
   'Set the version address first': 'Сначала укажите адрес версии',
+  'The product already names this release, so it would look implemented at once. Correct the description and approve a next edition, or publish the product with an earlier number.':
+    'Продукт уже называет этот релиз, поэтому он сразу выглядел бы реализованным. Исправьте описание и утвердите следующую редакцию или опубликуйте продукт с прежним номером.',
   'There is no fresh answer from the version address yet': 'По адресу версии пока нет свежего ответа',
   'BAAG first has to see which release the product runs. Otherwise the new release could look implemented although nobody has built it.':
     'Сначала BAAG должен увидеть, какой релиз работает в продукте. Иначе новый релиз мог бы выглядеть реализованным, хотя его никто не делал.',

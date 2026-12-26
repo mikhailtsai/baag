@@ -8,12 +8,12 @@ BAAG keeps what the owner has approved and shows how far its development is. Som
 
 An approved release goes into development at once. The next one can be approved only when this one is implemented. Until then it stays a draft that anybody can go on editing.
 
-| State              | Meaning                                                                                 | What comes next                                                          |
-| ------------------ | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| **In development** | An executor builds it, or waits to take it                                              | It becomes implemented or blocked                                        |
-| **Blocked**        | It cannot be built as described. The executor says why                                  | The owner corrects it in itself, or sends it again as it is              |
-| **Implemented**    | The running product names exactly this release                                          | The next release can be approved                                         |
-| **Not sent**       | It was approved before BAAG gave releases to executors, was recovered or came by import | The owner sends it, or approves a next edition. Nothing starts by itself |
+| State              | Meaning                                                                                 | What comes next                                                                                                    |
+| ------------------ | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| **In development** | An executor builds it, or waits to take it                                              | It becomes implemented or blocked                                                                                  |
+| **Blocked**        | It cannot be built as described. The executor says why                                  | The owner corrects it in itself, or sends it again as it is. Sending is refused while the product already names it |
+| **Implemented**    | The running product names exactly this release                                          | The next release can be approved                                                                                   |
+| **Not sent**       | It was approved before BAAG gave releases to executors, was recovered or came by import | The owner sends it, or approves a next edition. Nothing starts by itself                                           |
 
 A blocked release is never skipped. Correct its description in a draft and approve it: this is the next **edition** of the same release, `R2.2` after `R2`. The executor goes on in the same place, with its tasks and with everything that was accepted before. Its difference is still counted from the last implemented release, so nothing of the blocked edition gets lost.
 

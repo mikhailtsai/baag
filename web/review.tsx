@@ -480,7 +480,7 @@ export function Report({
   gate,
 }: {
   // Why this cannot be approved yet, and what to do about it.
-  gate?: ReactNode
+  gate?: (hold: (waits: boolean) => void) => ReactNode
   mark: (area: string, read: boolean) => Promise<boolean>
   busy: boolean
   c: Candidate
@@ -498,6 +498,8 @@ export function Report({
   copy: () => void
 }) {
   const needsReview = blocked(p, c)
+  // What this page has can be older than what the gate has just read.
+  const [held, hold] = useState(() => !!next(p).wait)
   const from = releaseGraph(p, c.base)
   const base = reviewBase(p, c)
   const report = useMemo(() => summary(base.graph, c.graph), [base.graph, c.graph])
@@ -939,7 +941,7 @@ export function Report({
           </small>
         </section>
       )}
-      {active && gate}
+      {active && gate?.(hold)}
       {active && owner && (
         <section id="owner-decision" tabIndex={-1} className="ownerAction">
           <h2>{msg('Your decision')}</h2>
@@ -967,7 +969,7 @@ export function Report({
             <button
               className="btn primary"
               onClick={publish}
-              disabled={!!issues.length || needsReview || !!next(p).wait}
+              disabled={!!issues.length || needsReview || held}
             >
               <ShieldCheck />
               {msg('Approve release')}{' '}

@@ -1299,7 +1299,7 @@ function App() {
                     owner={owner}
                     write={!!write}
                     busy={busy}
-                    gate={
+                    gate={(hold) =>
                       work && (
                         <ReleaseGate
                           key={p.id + '-' + p.releases.length}
@@ -1307,6 +1307,7 @@ function App() {
                           me={me}
                           settings={() => go('settings')}
                           open={() => go('work')}
+                          hold={hold}
                         />
                       )
                     }

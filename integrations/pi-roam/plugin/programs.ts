@@ -19,9 +19,17 @@ const end = (group: number) => {
 export function endAll() {
   for (const group of running) end(group)
 }
+// Pi Roam ends a command with SIGKILL, and only the command itself. So each program has a
+// watcher in its own group. It reads from a pipe that nobody writes to: the pipe ends
+// together with the command, however that ends, and the whole group goes with it.
+const watched = '(read -r _ <&3; kill -9 -$$) >/dev/null 2>&1 & exec "$@" 3<&-'
 export function shell(command: string[], cwd: string, minutes: number, input = '') {
   return new Promise<{ code: number | null; out: string; err: string; late: boolean }>((done, fail) => {
-    const child = spawn(command[0], command.slice(1), { cwd, detached: true })
+    const child = spawn('sh', ['-c', watched, 'sh', ...command], {
+      cwd,
+      detached: true,
+      stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
+    })
     const group = child.pid
     if (group) running.add(group)
     const parts = { out: '', err: '' }

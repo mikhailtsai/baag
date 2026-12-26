@@ -63,12 +63,13 @@ R10 builds releases strictly one after another and calls a release implemented o
 - Tasks are built one after another in one branch (EX2).
 - Statements about single items are gone, so BAAG no longer says item by item what was checked (J17).
 - Questions from work and the record of who worked on what are gone (WK1, J19).
-- After six plans of the tech lead for one edition the release is blocked (EX2).
+- After six plans of the tech lead for one edition, or too many runs of the programs, the release is blocked (EX2).
+- A blocked release that the product already names cannot be sent again as it is (DV2, DV3).
 - What touches money, access or the deletion of data is checked twice, without separate accounts and waiting rules (EX2).
 - Releases from before this rule do not go into development by themselves (DV1).
 
 - **Record.** Claude wrote the specification, approved it and prepared this record. A separate run of Claude without the context of the author reviews the text and the code before they are merged. No person did.
-- **Subject.** The graph equals [`r10.json`](../proposals/r10.json) item for item. SHA-256 of `R10.json`: `96a1bce577d6f033ba001d0d0eaec649621117fce2eab7403ca6533c3a4d17bf`.
+- **Subject.** The graph equals [`r10.json`](../proposals/r10.json) item for item. SHA-256 of `R10.json`: `9eaa54da8d9fae3300c2c9dd1bc54668f44a8276bec0cd32614240af1cf6a156`.
 - **What does not exist.** There was no candidate in a studio, no candidate number and no passkey receipt. In the product nothing changed: there only the owner approves a release, in person.
 
 ## Changes in R9

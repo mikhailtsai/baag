@@ -120,7 +120,7 @@ export type Reading = {
 // The product can already name a number that this project gives away only now, because the
 // project was restored or the address is new. Only a fresh answer rules that out.
 function unknown(p: Project, target: Edition, r: Reading) {
-  if (r.state === 'running' && !r.failed) return
+  if (r.state === 'running') return
   // A new product has nothing to answer with before its first release is built.
   const first = target.release === 1 && p.importedThrough === undefined && !r.seen
   if (first && (r.state === 'unset' || r.failed)) return
@@ -204,6 +204,17 @@ export const sending = z
     note: z.string().trim().min(1).max(4000).optional(),
   })
   .strict()
+// Why the latest release cannot be sent as it is, although its state allows it.
+export function sendingWait(p: Project, reading?: Reading) {
+  const last = latest(p)
+  if (!last) return
+  const { wait } = next(p, reading)
+  if (wait?.reason === 'unset' || wait?.reason === 'unread') return wait.reason
+  // The product names it already, so it would look implemented at once.
+  const { release, edition = 1 } = reading?.seen ?? {}
+  if (release && (release > last.release || (release === last.release && edition >= last.edition)))
+    return 'named' as const
+}
 // The owner sends the latest release as it is: a blocked one again, or one that was
 // approved before BAAG handed releases over by itself.
 export function send(
@@ -226,14 +237,10 @@ export function send(
     'Only a blocked release, or one that was never sent, can be sent',
     409,
   )
-  // It gets no new number, so a product that names an earlier one is fine.
-  const { wait } = next(p, reading)
-  if (wait?.reason !== 'ahead') refuse({ ...last, wait })
-  const seen = reading?.seen
+  const reason = sendingWait(p, reading)
+  if (reason && reason !== 'named') refuse({ ...last, wait: { reason } })
   ensure(
-    !seen?.release ||
-      seen.release < last.release ||
-      (seen.release === last.release && (seen.edition ?? 1) < last.edition),
+    !reason,
     'The product already names this release or a later one. Correct its manifest, or approve a next edition.',
     409,
   )

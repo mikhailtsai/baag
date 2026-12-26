@@ -10,7 +10,7 @@ This container builds the releases that you approve in BAAG. [Pi Roam](https://g
 4. The finished release is merged with your branch, checked once more as a whole and pushed. The container writes the number of the release into the product.
 5. BAAG reads that number in the running product. The release is implemented, and you can approve the next one.
 
-If something turns out to be impossible, the tech lead changes the tasks. If the description itself cannot be built, the release is blocked in BAAG with the reason. Correct it there and approve it again: the same session goes on, and what was accepted stays.
+If something turns out to be impossible, the tech lead changes the tasks. Work that gets nowhere does not go on forever: after six plans, ten runs of the programs in a row without an answer, or 30 runs and ten more for each task, the release is blocked with the reason, and you decide. If the description itself cannot be built, the release is blocked in BAAG with the reason. Correct it there and approve it again: the same session goes on, and what was accepted stays.
 
 **Release progress** in BAAG shows who works at which step. The conversations of the team lead are in Pi Roam. `docker compose exec pi-roam pi-roam login --link` prints a link that opens it on this computer.
 
@@ -54,11 +54,11 @@ You need Docker with Compose, a clone address of your product, and a product tha
    | `branch`   | Finished releases go to this branch                                                                                    |
    | `test`     | The command that tests the whole product, starting from a fresh checkout every time: nothing that Git ignores is there |
    | `manifest` | The file in the product that says which release it is, such as `public/version.json`                                   |
-   | `publish`  | Only if a push does not publish the product: the command that does                                                     |
+   | `publish`  | Only if a push does not publish the product: the command that does. It can run again after an interruption             |
    | `minutes`  | How long one program may work on one step. 90 if you leave it out                                                      |
    | `roles`    | Only to change the table above: for `techlead`, `developer` or `tester` a list of `program`, `model` and `effort`      |
 
-   If BAAG runs on the same computer from `./baag up`, use `http://localhost:7410` here, the same address as in your browser. For that the container has to be started with the second file, which connects the two:
+   If BAAG runs on the same computer from `./baag up`, use `http://localhost:7410` here, the same address as in your browser. Start BAAG first. Then start this container with the second file, which connects the two:
 
    ```sh
    echo COMPOSE_FILE=compose.yaml:compose.local.yaml > .env
@@ -92,7 +92,8 @@ Approve the next release, or send the latest one under **Release progress**. Eve
 | No program could do the step                     | Usually a sign-in has ended. Sign in again as in step 3. The team lead goes on by itself, at the latest after four hours, or write to it |
 | A program has reached its limit                  | Nothing. The other one takes over or the work waits. After you have bought more, delete `~/.baag/limits.json`                            |
 | Published, and BAAG does not say **Implemented** | Open the version address. It has to name this release and its edition                                                                    |
-| The push was refused                             | Give the container the right to push to the branch, then run `baag finish` or write to the team lead                                     |
+| The push was refused                             | The answer says why. Usually the container has no right to push to the branch, or a hook of the product refuses. Then run `baag finish`  |
+| Blocked, because programs gave no answer         | Sign in again or look at the reason. Then send the release again in BAAG                                                                 |
 
 You can run each `baag` command yourself in the container. Only one works at a time.
 

@@ -8,6 +8,7 @@ import {
   developmentOf,
   difference,
   halt,
+  sendingWait,
   implement,
   next,
   releaseName,
@@ -250,8 +251,6 @@ test('only a fresh answer of the product lets an approval or a sending pass', ()
   const unread: Reading[] = [
     { state: 'waiting', failed: false },
     { state: 'unknown', failed: true, seen: { release: 1 } },
-    // The last answer is young, but the address does not answer any more.
-    { ...fresh, failed: true },
   ]
   const unset: Reading = { state: 'unset', failed: false }
   const silent: Reading = { state: 'unknown', failed: true }
@@ -270,6 +269,8 @@ test('only a fresh answer of the product lets an approval or a sending pass', ()
   const to = (r: Reading) => publish(p, p.candidates.at(-1)!, owner, uid(), Date.now(), r)
   assert.throws(() => to(unset), /Set the version address first/)
   for (const r of [...unread, silent]) assert.throws(() => to(r), /no fresh answer/)
+  // One failed reading does not end the five minutes of the last good one.
+  assert.equal(says({ ...fresh, failed: true }), undefined)
   to(fresh)
   say(block(2))
   const again = (r: Reading) =>
@@ -279,6 +280,8 @@ test('only a fresh answer of the product lets an approval or a sending pass', ()
   // It would look implemented at once.
   for (const seen of [{ release: 2 }, { release: 3 }])
     assert.throws(() => again({ ...fresh, seen }), /already names this release or a later one/)
+  assert.equal(sendingWait(p, { ...fresh, seen: { release: 2 } }), 'named')
+  assert.equal(sendingWait(p, fresh), undefined)
   again(fresh)
   assert.equal(releaseState(p, 2), 'development')
 })

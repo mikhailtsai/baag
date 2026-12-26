@@ -6,6 +6,7 @@ import { manage } from '../src/manage.ts'
 import { accept, developmentOf, implement, report } from '../src/development.ts'
 import { uid } from '../src/graph.ts'
 import { apply, publish, ref, type Agent } from '../src/workflow.ts'
+import { readVersions } from '../src/version.ts'
 import { fixture } from './fixture.ts'
 
 // The owner sees who works, at which step, and why the next release has to wait.
@@ -205,6 +206,50 @@ export async function development(browser: Browser) {
     await page.getByText('The saved address has been removed meanwhile.').waitFor()
     await page.getByRole('button', { name: 'Discard what I typed' }).click()
     assert.equal(await address.inputValue(), '')
+
+    // The owner waits on the page of the next candidate. The button follows the reason.
+    const source = (revision: number) =>
+      f.store.tx(() => manage(f.store, f.store.read(id), owner, { ...set, revision }, Date.now()))
+    source(2)
+    p = f.store.read(id)
+    apply(p, { op: 'branch', name: 'Third', base: 2 }, owner)
+    edit('Cancel at once')
+    const third = build().id
+    f.store.save(p)
+    await page.goto('/?project=' + id + '&candidate=' + third + '&lang=en')
+    const approval = page.getByRole('button', { name: 'Approve release', exact: true })
+    await page.getByText('There is no fresh answer from the version address yet').waitFor()
+    assert.equal(await approval.isDisabled(), true)
+    const clock = Date.now()
+    const answers = (release: number, edition: number) =>
+      readVersions(
+        f.store,
+        () => clock,
+        async () => ({ release, edition }),
+      )
+    await answers(1, 2)
+    await page.waitForFunction(
+      () =>
+        [...document.querySelectorAll('button')].some(
+          (b) => b.textContent!.trim() === 'Approve release' && !b.disabled,
+        ),
+      undefined,
+      { timeout: 15000 },
+    )
+    assert.equal(await page.getByText('no fresh answer', { exact: false }).count(), 0)
+
+    // A blocked release that the product names anyway cannot be sent, and the page says so.
+    p = f.store.read(id)
+    publish(p, p.candidates.at(-1)!, owner, uid(), Date.now())
+    accept(p, roam, report.parse({ op: 'block', release: 2, edition: 1, reason: 'No' }))
+    f.store.save(p)
+    f.store.tx(() => manage(f.store, f.store.read(id), owner, { ...set, revision: 3, url: null }, clock))
+    source(4)
+    await answers(2, 1)
+    await show()
+    await page.getByText('The product already names this release', { exact: false }).waitFor()
+    assert.equal(await page.getByRole('button', { name: 'Send again as it is' }).isDisabled(), true)
+    await fits()
     assert.deepEqual(errors, [])
     console.log(
       'OK: development with a waiting draft, a block, a next edition and the product, EN/RU, phone',
