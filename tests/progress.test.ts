@@ -853,6 +853,33 @@ test('a key for work reads releases, reports and cannot touch a draft', async (t
   assert.ok((await author.raw('product')).text.includes('hidden-note'))
   const inBacklog = await author.call('backlog', { item: 'refund' })
   assert.deepEqual([inBacklog.state, inBacklog.statements[0].note], ['differs', 'hidden-note'])
+  assert.equal(inBacklog.statements[0].draft, true)
+  // Nor does a refusal tell what is in the draft.
+  const add = { id: 'only-draft', kind: 'rule', title: 'Only here', text: 'A rule.', links: [] }
+  await author.call('prepare', {
+    intent: 'add',
+    change: { op: 'save', branch: { id: draft, rev: 1 }, note: 'Add', items: [add] },
+  })
+  await author.call('prepare', {
+    intent: 'compare',
+    change: {
+      op: 'observe',
+      at: { branch: draft, revision: 2 },
+      version: 'hidden-version',
+      items: [{ item: 'only-draft', result: 'matches' }],
+    },
+  })
+  const about = (item: string) => ({
+    op: 'observe',
+    at: { release: 1 },
+    version: 'abc',
+    items: [{ item, result: 'unknown' }],
+  })
+  const [inDraftOnly, nowhere] = await Promise.all(
+    ['only-draft', 'nowhere'].map((x) => work.raw('report', { intent: 'ask-' + x, report: about(x) })),
+  )
+  assert.ok(inDraftOnly.failed)
+  assert.equal(inDraftOnly.text.replaceAll('only-draft', 'nowhere'), nowhere.text)
   for (const [name, args] of [
     ['backlog', {}],
     ['backlog', { item: 'refund' }],

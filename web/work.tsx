@@ -180,6 +180,13 @@ function Part({
             <small>
               {s.author} · {s.version} · {when(s.time)}
             </small>
+            {s.draft && (
+              <p>
+                {msg(
+                  'This was found in a draft. The executor does not see it and does not know about it until you pass it on.',
+                )}
+              </p>
+            )}
             {s.outdated && (
               <p>
                 {msg('The work was reported done for another version since. This one was not checked.')}

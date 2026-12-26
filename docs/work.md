@@ -157,6 +157,8 @@ A long list in an answer of `backlog` is cut to `total` and `latest`. Ask for on
 
 After a [recovery from a copy](operations.md#back-up-and-recover) no connection confirms anything until the owner allows it again on this page. The copy may not know that its key was stolen, or what it worked on. After a full restore [close every connection first](operations.md#back-up-and-recover).
 
+A difference that was found in a draft counts if its text is the same as in the release. A connection for work does not see it, because it reads no drafts, so the item can still be `confirmed` for the executor. **Release progress** marks such a difference. Pass it on if the executor has to change something.
+
 Reported done, confirmed and [running](running-version.md) are three different facts, and BAAG never turns one into another.
 
 ## Coming from 0.4 or earlier

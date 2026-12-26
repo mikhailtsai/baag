@@ -5,7 +5,7 @@ import { connectionId } from '../src/store.ts'
 import { manage } from '../src/manage.ts'
 import { accept, backlog, carryOver, report } from '../src/progress.ts'
 import { uid } from '../src/graph.ts'
-import { apply, publish, ref, type Agent } from '../src/workflow.ts'
+import { action, apply, publish, ref, type Agent } from '../src/workflow.ts'
 import { fixture } from './fixture.ts'
 
 // The owner sees where the work stands without reading a report of an agent.
@@ -107,6 +107,16 @@ export async function releaseProgress(browser: Browser) {
     seen(tester, a, 'matches')
     seen(roam, b, 'matches')
     seen(tester, c, 'differs', 'The credit is returned after 119 minutes too.')
+    // Another look at the same text, in a draft that the executor cannot read.
+    const editor: Agent = { ...owner, channel: 'mcp', label: 'Editor', connection: 'Editor' }
+    const send = (x: object) => apply(p, action.parse(x), editor)
+    send({ op: 'branch', name: 'Next', base: 1 })
+    send({
+      op: 'observe',
+      at: { branch: p.branches.at(-1)!.id, revision: 1 },
+      version: '3f9c2ab',
+      items: [{ item: d, result: 'differs', note: 'The credit goes to another card.' }],
+    })
     say(roam, { op: 'ask', release: 1, item: e, question: 'Which of the two rules is right?' })
     f.store.save(p)
     for (const lang of ['en', 'ru'])
@@ -118,8 +128,13 @@ export async function releaseProgress(browser: Browser) {
           .getByText(lang === 'en' ? 'Works differently' : 'Работает иначе')
           .first()
           .waitFor()
-        for (const s of await page.locator('main details:not([open]) > summary').all())
-          if (await s.isVisible()) await s.click()
+        const closed = page.locator('main details:not([open]) > summary').filter({ visible: true })
+        while (await closed.count()) await closed.first().click()
+        await page
+          .getByText(lang === 'en' ? 'This was found in a draft.' : 'Это нашли в черновике.', {
+            exact: false,
+          })
+          .waitFor()
         await fits()
         await shot(lang + '-' + width)
       }

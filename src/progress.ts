@@ -221,6 +221,8 @@ export type Obligation = {
     result: Observation['result']
     // The work was last reported done for another version or release.
     outdated?: true
+    // It was found in a draft that is not approved. A connection for work does not see it.
+    draft?: true
     // The difference that makes the item differ.
     holds?: true
     // The connection was reported as compromised after it said this.
@@ -325,6 +327,7 @@ export function backlog(p: Project, now: number) {
       version,
       ...(note ? { note } : {}),
       result,
+      ...(o.release ? {} : { draft: true as const }),
       ...(result === 'matches' && earlier(o) ? { outdated: true as const } : {}),
       ...(trusted(p, by, time) ? {} : { distrusted: true as const }),
       ...(suspended(p, by, time) ? { suspended: true as const } : {}),

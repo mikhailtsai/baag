@@ -254,9 +254,9 @@ export class Store {
   used(token: string) {
     this.run('UPDATE keys SET lastUsed=? WHERE token=?', Date.now(), hash(token.slice(7)))
   }
-  // For notes that nobody waits for. A full disk or another process that writes must
-  // neither change an answer, nor hold the studio up, nor end it.
-  private aside(what: string, act: () => void) {
+  // For what nobody waits for. A full disk or another process that writes must neither
+  // change an answer, nor hold the studio up, nor end it.
+  aside(what: string, act: () => void) {
     try {
       this.db.exec('PRAGMA busy_timeout=0')
       act()
