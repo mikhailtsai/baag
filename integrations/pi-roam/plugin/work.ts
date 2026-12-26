@@ -124,6 +124,8 @@ const keep = (...args: string[]) => git(...unhooked, 'commit', '--quiet', '--no-
 async function folder(from: string, path: string, ...rest: string[]) {
   const run = (...args: string[]) => execute('git', [...unhooked, 'worktree', ...args], { cwd: from })
   await run('unlock', path).catch(() => {})
+  // Tests can leave folders behind that nobody may write to, such as a cache of modules.
+  if (existsSync(path)) await execute('chmod', ['-R', 'u+rwX', path]).catch(() => {})
   rmSync(path, { recursive: true, force: true })
   await run('prune')
   await run('add', '--force', '--force', '--quiet', ...rest)
@@ -146,6 +148,8 @@ async function checkout(commit: string): Promise<Finding | undefined> {
       text: `These folders have a Git repository of their own, so their files would not be published: ${inner.join(', ')}. Remove the .git inside of them and add the files to the product.`,
     }
   if (!submodules(fresh)) return
+  // The address in the commit counts, as for anybody who fetches it for the first time.
+  await execute('git', ['submodule', '--quiet', 'sync', '--recursive'], { cwd: fresh }).catch(() => {})
   return execute('git', update, { cwd: fresh, maxBuffer: 64 * 2 ** 20 }).then(
     () => undefined,
     (e: Error) => ({
@@ -191,7 +195,13 @@ async function open(works: boolean) {
       rmSync(resolve(cwd, stdout.trim()), { force: true })
     }
   }
-  await unlock(s.folder, 'config', 'refs/heads/' + branch)
+  await unlock(
+    s.folder,
+    'config',
+    'packed-refs',
+    'refs/heads/' + branch,
+    'refs/remotes/origin/' + s.branch,
+  )
   if (known?.release === d.release && existsSync(join(tree, '.git'))) state = known
   else {
     await execute('git', ['fetch', '--quiet', 'origin', s.branch], { cwd: s.folder })
@@ -209,7 +219,7 @@ async function open(works: boolean) {
     save()
   }
   if (!works) return
-  await unlock(tree, 'index', 'HEAD')
+  await unlock(tree, 'index', 'HEAD', 'ORIG_HEAD')
   await settle()
   // A task is done only if its work is here. A new volume does not have it.
   const lost: Task[] = []
@@ -522,6 +532,13 @@ async function judge(programs: Program[], prompt: string, commit: string, task?:
     // Whatever a check changes counts for nothing.
     const begin = async () => void (await checkout(commit))
     const { answer } = await work<Verdict>('tester', programs, where, prompt, verdict, begin, fresh)
+    // The tester sees more than the plan knew. Baag keeps it, so that an interruption
+    // does not lose the second look.
+    if (task && answer.careful && !careful) {
+      looks = 2
+      careful = task.careful = true
+      await tell([{ number: task.number, careful }])
+    }
     if (!answer.accepted || answer.findings.length)
       return {
         careful,
@@ -529,8 +546,6 @@ async function judge(programs: Program[], prompt: string, commit: string, task?:
           ? answer.findings.map((f) => ({ text: `${f.what}\n  How to see it: ${f.how}` }))
           : [{ text: 'The tester did not accept it and named no reason.' }],
       }
-    // The tester sees more than the plan knew.
-    if (task && answer.careful) [looks, careful] = [2, true]
   }
   return { careful, findings: [] }
 }
@@ -771,7 +786,7 @@ async function manifestFits() {
   const path = resolve(tree, s.manifest)
   if (!path.startsWith(tree + sep) || path.startsWith(join(tree, '.git') + sep))
     throw wrong('has to be a file inside of the product')
-  if (await succeeds('check-ignore', '--quiet', '--no-index', s.manifest))
+  if (await succeeds('check-ignore', '--quiet', s.manifest))
     throw wrong('is ignored by Git, so it would not be published')
   let now: unknown
   try {

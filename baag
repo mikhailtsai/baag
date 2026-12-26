@@ -21,12 +21,12 @@ status() {
   docker compose exec -T studio node scripts/maintenance.ts doctor /app/.data/baag.sqlite
   docker compose exec -T studio node -e "console.log('Open '+process.env.BAAG_ORIGIN+'/?setup=mcp')"
 }
-# BAAG no longer executes work. The first start after an upgrade ends what was
-# still running, so say it before and let the operator decide.
+# The first start after an upgrade changes the database for good, and from 0.4 it also ends
+# work that was still running. So say it before and let the operator decide.
 ending() {
   [ "${BAAG_END_EXECUTION:-0}" != 1 ] || return 0
   docker compose run --rm -T --no-deps studio node scripts/maintenance.ts ending /app/.data/baag.sqlite || {
-    echo 'Nothing was changed. Back up first, then run BAAG_END_EXECUTION=1 ./baag up' >&2
+    echo 'Nothing was changed. Back up first with ./baag backup /path/new.tgz, then run BAAG_END_EXECUTION=1 ./baag up' >&2
     exit 1
   }
 }
@@ -42,8 +42,15 @@ case "$1" in
     [ ! -e "$2" ] && [ ! -L "$2" ] || { echo 'Use a new backup filename.' >&2; exit 1; }
     target=$(mktemp "$(dirname "$2")/.baag-copy.XXXXXXXX")
     trap 'unlink "$target"' EXIT
-    docker compose exec -T studio sh scripts/volume.sh backup > "$target"
-    docker compose exec -T studio sh scripts/volume.sh verify < "$target"
+    # Also a studio that is stopped can be copied. Only a start changes its database.
+    if [ -n "$(docker compose ps -q --status running studio)" ]; then
+      inside() { docker compose exec -T studio "$@"; }
+    else
+      docker compose build studio >&2
+      inside() { docker compose run --rm -T --no-deps studio "$@"; }
+    fi
+    inside sh scripts/volume.sh backup > "$target"
+    inside sh scripts/volume.sh verify < "$target"
     ln "$target" "$2"
     echo "Checked backup saved to $2"
     ;;

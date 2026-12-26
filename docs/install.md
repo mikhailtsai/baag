@@ -22,7 +22,7 @@ Docker builds the UI and runs the tests. A source build needs registry access. B
 
 ## From a blank database to a first release
 
-1. Run `./baag status`. Expect version `0.5.0`, schema `4` and `ownerConfigured: false` on a fresh local installation. There is no preset password. Open [MCP setup](http://localhost:7410/?setup=mcp&lang=en), choose **Create a project for an agent**, register the first administrator and name a project. Choose **Example · Forma Studio ** to try the cancellation scenario. Link a passkey in **Settings**.
+1. Run `./baag status`. Expect version `0.5.0`, schema `5` and `ownerConfigured: false` on a fresh local installation. There is no preset password. Open [MCP setup](http://localhost:7410/?setup=mcp&lang=en), choose **Create a project for an agent**, register the first administrator and name a project. Choose **Example · Forma Studio ** to try the cancellation scenario. Link a passkey in **Settings**.
 2. In **Connections** create a token for this project, save it in the MCP client and use the displayed configuration. Ask the agent to read `versions`, prepare a draft, check its candidate with `review` and send you the review link. Keep the token out of prompts. A browser-only workflow also works.
 3. Try both sides of a decision in **Scenarios**, review the changes and resolve blocking issues. The project owner approves with a passkey. The release goes into development at once, and [an executor](work.md) that you connect before or after takes it.
 4. Invite editors and viewers as needed. External model calls start disabled. The administrator can configure providers, assignments and daily limits under **Connections → Models**. Any model your key can use may be assigned.
@@ -33,7 +33,7 @@ Run `./baag` from the BAAG directory with the same Compose project and overlays 
 
 ## Backup and restore
 
-While the studio is running, use an absolute path on private storage outside the distribution. Leave temporary space for a database copy and compressed archive in the container and on the host.
+Use an absolute path on private storage outside the distribution. Leave temporary space for a database copy and compressed archive in the container and on the host.
 
 ```sh
 umask 077
@@ -60,6 +60,6 @@ Restore rejects a running or occupied database. First [disconnect every connecti
 ## Upgrade or roll back
 
 1. Back up the studio and verify the copy. Version 0.4 and earlier also did the work itself. First read [what an upgrade ends](work.md#coming-from-an-earlier-version). From 0.3 or earlier, also read [what happened to publishing](https://github.com/mikhailtsai/baag/blob/925c812/docs/automatic-delivery.md#if-you-used-publishing-in-03-or-earlier). For builds predating the helper, [archive the stopped volume](archive/ru/local.md#обновление-и-копия) with its key. A raw volume archive requires a manual restore into a fresh volume with the previous image. The helper accepts only its own format.
-2. Stop the old studio. Record its version, Compose project, port, origin, overlays and private configuration. Keep the old release offline. Unpack the verified new distribution in a separate directory and reapply those settings. Run `./baag up` on the same volume. Startup recognizes the previous BAAG schema and refuses unsupported databases.
+2. Stop the old studio. Record its version, Compose project, port, origin, overlays and private configuration. Keep the old release offline. Unpack the verified new distribution in a separate directory and reapply those settings. Run `./baag up` on the same volume. Startup recognizes the previous BAAG schema and refuses unsupported databases. If the database has to change, `up` stops before that and asks for `BAAG_END_EXECUTION=1`: make sure that you have the copy.
 3. Run `./baag status`. Check the owner, latest release and previous projects. Then connect your clients.
 4. If migration fails, stop the new build, preserve both volumes and investigate `./baag logs`. For a controlled rollback restore the matching snapshot into fresh storage using the prior version. Never run an older image against newer data. Avoid `docker compose down -v` on any installation you want to retain.

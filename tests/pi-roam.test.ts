@@ -645,8 +645,15 @@ test('settings and hooks are no surprise after the work is paid for', { skip }, 
     c.settings({ manifest })
     await c.runs(['plan'], [], why)
   }
-  c.settings()
+  // Git publishes a file that it knows, whatever is ignored.
+  mkdirSync(join(c.folder, 'out'))
+  writeFileSync(join(c.folder, 'out/version.json'), '{}')
+  execFileSync('git', ['add', '-f', 'out/version.json'], { cwd: c.folder })
+  c.commit(c.folder, 'known.txt', 'known')
+  rmSync(join(c.home, '.baag/work.json'))
+  c.settings({ manifest: 'out/version.json' })
   await c.runs(['plan'], [whole], /Next: baag do 1/)
+  c.settings()
   await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
   // The branch moves, and a hook dislikes the message of the merge.
   c.commit(c.folder, 'other.txt', 'other\n')
@@ -723,13 +730,19 @@ test('a container that stopped while Git made a folder goes on', { skip }, async
     rmSync(join(path, '.git'))
   }
   stopped('tree')
-  for (const name of ['config.lock', 'refs/heads/baag/release-1.lock']) {
+  for (const name of [
+    'config.lock',
+    'packed-refs.lock',
+    'refs/heads/baag/release-1.lock',
+    'refs/remotes/origin/main.lock',
+  ]) {
     mkdirSync(join(c.folder, '.git', name, '..'), { recursive: true })
     writeFileSync(join(c.folder, '.git', name), '')
   }
   await c.runs(['plan'], [whole], /Next: baag do 1/)
   stopped('check')
-  writeFileSync(join(c.folder, '.git/worktrees/tree/index.lock'), '')
+  for (const name of ['index', 'ORIG_HEAD'])
+    writeFileSync(join(c.folder, '.git/worktrees/tree', name + '.lock'), '')
   await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
   stopped('check')
   await c.runs(['finish'], [accepts()], /R1 is published/)
@@ -755,9 +768,13 @@ test('a submodule can have a space in its path', { skip }, async (t) => {
   git(c.home, 'clone', '--quiet', c.remote, part)
   git(c.folder, 'submodule', '--quiet', 'add', part, 'Assets/My Part')
   c.commit(c.folder, 'other.txt', 'other\n')
-  c.settings({ test: 'test -e "Assets/My Part/app.txt"' })
+  // The tests leave a folder behind that nobody may write to.
+  c.settings({ test: 'test -e "Assets/My Part/app.txt" && mkdir -p left/in && chmod 500 left' })
   await c.runs(['plan'], [whole], /Next: baag do 1/)
-  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  // The part has another address from now on, and the first one is gone.
+  const moved = join(c.home, 'moved')
+  const move = `mv "${part}" "${moved}"; git config -f .gitmodules "submodule.Assets/My Part.url" "${moved}"`
+  await c.runs(['do'], [builds(move), accepts()], /Next: baag finish/)
 })
 
 test('a push that arrived without an answer is not paid for again', { skip }, async (t) => {
@@ -786,6 +803,17 @@ test('a push that arrived without an answer is not paid for again', { skip }, as
     assert.equal(c.memory().pushed, published)
     assert.equal(c.state().active!.step, 'waiting')
   }
+})
+
+test('a tester who finds a task careful is heard, also after an interruption', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  const careful = { accepted: true, careful: true, findings: [] }
+  const signedOut = { role: 'tester', by: 'codex', fails: 'Please sign in' }
+  const first = { role: 'tester', answer: careful }
+  await c.runs(['do'], [builds('echo two > app.txt'), first, signedOut], /Please sign in/)
+  assert.equal(c.state().tasks[0].careful, true)
+  await c.runs(['do'], [accepts(), accepts()], /Next: baag finish/)
 })
 
 test('a check sees only what gets published', { skip }, async (t) => {

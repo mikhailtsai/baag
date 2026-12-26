@@ -30,7 +30,7 @@ A tester never checks what its own program has written. If the only other progra
 You need Docker with Compose, a clone address of your product, and a product that [shows its release](../../docs/running-version.md) at an address.
 
 1. In BAAG open **Connections → MCP agent** and create a connection with **Do the work**. Under **Release progress** set the version address.
-2. Start the container in this folder with `docker compose up -d --build`.
+2. Start the container in this folder with `docker compose up -d --build`. If port 8799 is taken, for example by a Pi Roam of your own, write `PI_ROAM_PORT=8798` or another free port into `.env` first.
 
 3. Open a shell in it with `docker compose exec pi-roam bash`. Sign in to both programs, store the key of DeepSeek and clone your product in the way you usually do:
 
@@ -46,22 +46,22 @@ You need Docker with Compose, a clone address of your product, and a product tha
 
 4. Write `~/baag.json`, with [this example](baag.example.json):
 
-   | Setting    | Meaning                                                                                                                |
-   | ---------- | ---------------------------------------------------------------------------------------------------------------------- |
-   | `baag`     | The address of BAAG as the container sees it. If BAAG runs on the same computer, see below                             |
-   | `key`      | The token of the connection from step 1                                                                                |
-   | `folder`   | The clone of the product                                                                                               |
-   | `branch`   | Finished releases go to this branch                                                                                    |
-   | `test`     | The command that tests the whole product, starting from a fresh checkout every time: nothing that Git ignores is there |
-   | `manifest` | The file in the product that says which release it is, such as `public/version.json`                                   |
-   | `publish`  | Only if a push does not publish the product: the command that does. It can run again after an interruption             |
-   | `minutes`  | How long one program may work on one step. 90 if you leave it out                                                      |
-   | `roles`    | Only to change the table above: for `techlead`, `developer` or `tester` a list of `program`, `model` and `effort`      |
+   | Setting    | Meaning                                                                                                                                                                          |
+   | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | `baag`     | The address of BAAG as the container sees it. If BAAG runs on the same computer, see below                                                                                       |
+   | `key`      | The token of the connection from step 1                                                                                                                                          |
+   | `folder`   | The clone of the product                                                                                                                                                         |
+   | `branch`   | Finished releases go to this branch                                                                                                                                              |
+   | `test`     | The command that tests the whole product, starting from a fresh checkout every time: nothing that Git ignores is there                                                           |
+   | `manifest` | The file in the product that says which release it is, such as `public/version.json`                                                                                             |
+   | `publish`  | Only if a push does not publish the product: the command that does. It starts in a fresh checkout too, so it also installs what it needs. It can run again after an interruption |
+   | `minutes`  | How long one program may work on one step. 90 if you leave it out                                                                                                                |
+   | `roles`    | Only to change the table above: for `techlead`, `developer` or `tester` a list of `program`, `model` and `effort`                                                                |
 
    If BAAG runs on the same computer from `./baag up`, use `http://localhost:7410` here, the same address as in your browser. Start BAAG first. Then start this container with the second file, which connects the two:
 
    ```sh
-   echo COMPOSE_FILE=compose.yaml:compose.local.yaml > .env
+   echo COMPOSE_FILE=compose.yaml:compose.local.yaml >> .env
    docker compose up -d --build
    ```
 
@@ -81,7 +81,7 @@ Approve the next release, or send the latest one under **Release progress**. Eve
 - **It cannot change the specification.** The key reads releases and reports about the work. The container refuses to work with any other kind of key, and BAAG refuses everything else to this one.
 - **The programs ask for no permission inside of the container.** They can do whatever the container can, with the sign-ins and keys that you put into it. So give it only this product, and a push right to nothing else.
 - The container has no rights on the computer: no root, no Docker, no folders of yours. Pi Roam answers only on this computer, to whoever has opened its link.
-- Everything lasting is in the volume `home`. `docker compose down` keeps it, `docker compose down --volumes` deletes it with the sign-ins.
+- Everything lasting is in the volume `home`. `docker compose down` keeps it, `docker compose down --volumes` deletes it with the sign-ins. Never use one volume in two containers at once.
 
 ## If it stands still
 

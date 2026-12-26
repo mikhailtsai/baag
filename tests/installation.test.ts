@@ -56,6 +56,24 @@ test('a studio refuses foreign storage, future formats and redirected database p
   store.db.close()
   assert.throws(() => new Store(future), /Unsupported studio schema/)
 })
+test('a studio of schema 4 moves on without ending anything, and its version refuses it then', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'studio-four-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const file = join(dir, 'studio.sqlite')
+  const four = new Store(file)
+  four.db.exec("PRAGMA user_version=4; INSERT INTO users VALUES('u','owner','',NULL)")
+  four.db.exec("INSERT INTO platform(singleton,owner) VALUES(1,'u')")
+  // Something that the move from an earlier schema would delete.
+  four.db.exec("INSERT INTO challenges VALUES('c','s','{}',9999999999999)")
+  four.db.close()
+  assert.deepEqual([checkInstallation(file).schema, checkInstallation(file).stops], [4, undefined])
+  const five = new Store(file)
+  assert.equal(five.all('SELECT * FROM challenges').length, 1)
+  assert.equal(five.all('SELECT * FROM delivery_log').length, 0)
+  five.db.close()
+  // Every version before this one opens 1 to 4 and nothing else.
+  assert.ok(checkInstallation(file).schema > 4)
+})
 test('recovery checks sealed provider keys offline and only accepts an empty unclaimed target', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'studio-restore-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
