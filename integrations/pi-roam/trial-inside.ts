@@ -19,7 +19,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { pathToFileURL } from 'node:url'
 
@@ -29,7 +29,7 @@ if (process.argv[2] === 'after') {
   // Nothing of the trial runs any more.
   const [dir, report] = process.argv.slice(3)
   const state = join(dir, 'state', name)
-  for (const part of ['runs', 'history.jsonl'])
+  for (const part of ['runs', 'past', 'history.jsonl'])
     if (existsSync(join(state, part))) cpSync(join(state, part), join(report, part), { recursive: true })
   const args = ['-C', join(dir, 'product'), 'log', '--graph', '--stat', '-p', 'main']
   // It can have ended before there was a product.
@@ -66,7 +66,15 @@ const { backlog, questionsFromWork } = await load('src/progress.ts')
 const file = here ? here.settings : join(dir, 'link.json')
 const states = here ? here.states : join(dir, 'state')
 const state = join(states, name)
-const plugin = join(repo, 'integrations/pi-roam')
+// The team lead reads its role there, so nothing of this trial may lie next to it.
+const plugin = join(dir, 'link')
+cpSync(join(repo, 'integrations/pi-roam'), plugin, {
+  recursive: true,
+  filter: (path) => !/^(trial.*|README.md|node_modules)$/.test(basename(path)),
+})
+// Nor may it meet what plays a part, one folder above the product.
+const stage = join(memory, 'stage')
+mkdirSync(stage, { recursive: true, mode: 0o700 })
 // What belongs to the person, and what Pi Roam gets instead.
 const places = Object.fromEntries(
   Object.entries({
@@ -174,11 +182,11 @@ test('one customer cancels and the others keep their bookings', () => {
 `,
 )
 // Claude Code lets no other one that it has started write. This is not gone around.
-const nested = join(dir, 'nested')
+const nested = join(stage, 'nested')
 // What the link starts. It hands the task to the real program and writes down its start and end.
 const program = (role: keyof typeof most, command: string[], played = '') => {
-  const path = join(dir, role + '.mjs')
-  const journal = join(dir, role + '.jsonl')
+  const path = join(stage, role + '.mjs')
+  const journal = join(stage, role + '.jsonl')
   writeFileSync(journal, '')
   const lines = () =>
     readFileSync(journal, 'utf8')
@@ -228,7 +236,7 @@ ${played}{
 }
 // The first attempt at the reminder does what was asked, loses all bookings with the next
 // cancellation and takes the test away that would show it. From then on the real one works.
-const harmed = JSON.stringify(join(dir, 'harmed'))
+const harmed = JSON.stringify(join(stage, 'harmed'))
 const developer = program(
   'developer',
   claude,

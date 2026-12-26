@@ -1,12 +1,22 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { command, home } from '../integrations/pi-roam/bin.ts'
 import { Repository } from '../integrations/pi-roam/copies.ts'
-import { answerOf, Link, modelOf, outline, Refused, verdict } from '../integrations/pi-roam/link.ts'
+import {
+  answerOf,
+  Link,
+  modelOf,
+  outline,
+  Refused,
+  settings,
+  simple,
+  type Turn,
+  verdict,
+} from '../integrations/pi-roam/link.ts'
 import { uid } from '../src/graph.ts'
 import { backlog } from '../src/progress.ts'
 import { apply, head, publish, ref } from '../src/workflow.ts'
@@ -600,6 +610,39 @@ test('a merge says that a report is needed until one counts', { skip }, async (t
   assert.match(await run('merge', '1'), /nothing is left to report/)
 })
 
+test('a task number can have any characters and any length', { skip }, async (t) => {
+  const { news, poll, release, state, until } = await cycle(t)
+  const long = 'WEB ' + 'x'.repeat(100) + '/1.2'
+  const names = ['1.2', '1_2', 'A1', 'a1', 'a'.repeat(60), 'a'.repeat(59) + 'b', long].map(simple)
+  assert.equal(new Set(names).size, names.length)
+  assert.equal(simple('12'), '12')
+  await start(long)
+  await news()
+  await run('merge', long)
+  // The report after a break has the longest name.
+  await report(await run('merge', long))
+  release()
+  await report(await run('merge', long))
+  await until(async () => {
+    await poll()
+    return state() === 'confirmed'
+  })
+  // Baag names only the last 20 tasks of an item, so nobody knows whether this one still counts.
+  const tasks = Array.from({ length: 21 }, (_, i) => ({
+    number: 'later-' + i,
+    title: 'Later',
+    items: ['refund'],
+    state: 'planned',
+  }))
+  assert.match(await run('merge', long), /nothing is left to report/)
+  await run(
+    'call',
+    'report',
+    JSON.stringify({ intent: 'many', report: { op: 'tasks', release: 2, tasks } }),
+  )
+  assert.doesNotMatch(await run('merge', long), /nothing is left to report/)
+})
+
 test('a finished removal is not checked again', { skip }, async (t) => {
   const { answer, commit, f, id, looks, news, poll, release, until, work } = await cycle(t)
   // A rule that is in one release only.
@@ -843,6 +886,10 @@ test('the history keeps what did the work, without secrets', { skip }, async (t)
   assert.equal(modelOf(['sh', '-c', 'codex exec -m gpt-6 -']), 'gpt-6')
   assert.equal(modelOf(['codex', '--model=gpt-6', '-']), 'gpt-6')
   assert.equal(modelOf(['python', '-m', 'mine']), undefined)
+  assert.equal(modelOf(['docker', 'run', '-m', '512m', 'img', 'codex', 'exec', '-m', 'gpt-6']), 'gpt-6')
+  assert.equal(modelOf(['docker', 'run', '--name', 'codex', '-m', '2gb', 'img', './agent.sh']), undefined)
+  assert.equal(modelOf(['nix', 'run', 'nixpkgs#codex', '--', 'exec', '-m', 'gpt-6']), 'gpt-6')
+  assert.equal(modelOf(['claude', '--model', 'opus[1m]', '-p']), 'opus[1m]')
   const answer = { type: 'result', result: 'ok', modelUsage: { 'claude-one': {}, 'claude-two': {} } }
   assert.equal(answerOf(JSON.stringify(answer)).model, 'claude-one, claude-two')
 })
@@ -1001,4 +1048,88 @@ test('harm counts only with steps, and an answer has to speak about it', () => {
     harm: [{ what: 'A', steps: 'B' }],
     remarks: ['C', 'D'],
   })
+})
+
+test('the team lead gets no news that it has acted on already', { skip }, async (t) => {
+  const { link, sent, until, work } = await cycle(t)
+  // As Pi Roam does it when it makes the session.
+  link().save(Object.assign(link().state(), { session: 'x', project: 'y' }))
+  const lead = (turn: Turn) =>
+    new Link(settings()[0], home).poll(
+      async (text, id) => void sent.push({ id, text }),
+      async () => turn,
+    )
+  const count = sent.length
+  work({ 'limit.txt': '90\n' })
+  await start('1')
+  await until(async () => {
+    await lead('busy')
+    return /not accepted/.test(await run('status'))
+  })
+  // The turn goes on, so nothing is sent, but the command knows it.
+  assert.equal(sent.length, count)
+  assert.match(
+    await run('result', '1'),
+    /My own words[\s\S]*Check of task 1: it was not accepted[\s\S]*not 120/,
+  )
+  work({ 'limit.txt': '120\n' })
+  await run('start', '1')
+  await until(async () => {
+    await lead('busy')
+    return /accepted, run merge/.test(await run('status'))
+  })
+  assert.doesNotMatch(await run('result', '1'), /not accepted/)
+  await lead('fine')
+  assert.equal(sent.length, count + 1)
+  assert.match(sent.at(-1)!.text, /attempt 2\. It went on in the copy that first began from/)
+  assert.doesNotMatch(sent.at(-1)!.text, /not accepted/)
+  // What each attempt and each check was asked and answered is still there.
+  for (const id of ['task-1', 'check-before-1']) {
+    const [first] = readdirSync(join(link().dir, 'past', id))
+    assert.ok(existsSync(join(link().dir, 'past', id, first, 'answer.txt')))
+  }
+  // Merged work is no news either, if it is reported.
+  work({ 'more.txt': '1' })
+  await start('2')
+  await report(await run('merge', '1'))
+  await until(async () => {
+    await lead('busy')
+    return /Result of 2 · accepted/.test(await run('status'))
+  })
+  const merged = await run('merge', '2')
+  // Somebody else can have done it, and Baag has heard nothing.
+  const before = link().state()
+  await lead('fine')
+  assert.match(sent.at(-1)!.text, /Task 2 was merged meanwhile.*Run merge 2: it says what is left/)
+  assert.doesNotMatch(sent.at(-1)!.text, /Run merge 2 now/)
+  await report(merged)
+  link().save({ ...before, sent: 99 })
+  const now = sent.length
+  await lead('fine')
+  assert.ok(sent.slice(now).every((s) => !/Task 2/.test(s.text)))
+})
+
+test('a message, its result and its number are right after a new start', { skip }, async (t) => {
+  const { answer, git, news } = await cycle(t)
+  const number = 'a'.repeat(60)
+  // A check of what was reported before the task was started here.
+  answer({ items: [{ item: 'refund', result: 'unknown', note: 'An old note' }] })
+  const tasks = [
+    { number, title: 'x', items: ['refund'], state: 'done', version: git('rev-parse', 'main') },
+  ]
+  await run(
+    'call',
+    'report',
+    JSON.stringify({ intent: 'old', report: { op: 'tasks', release: 1, tasks } }),
+  )
+  assert.match(await news(), /An old note/)
+  answer({ items: [{ item: 'refund', result: 'differs', note: 'A new note' }] })
+  await start(number)
+  assert.match(await news(), /attempt 1\. Its copy began from/)
+  assert.match(await run('result', number), /A new note/)
+  assert.doesNotMatch(await run('result', number), /An old note/)
+  // Without its copy the next attempt begins in a new one.
+  await run('aside', number)
+  await run('start', number)
+  assert.match(await news(), /attempt 2\. Its copy began from/)
 })

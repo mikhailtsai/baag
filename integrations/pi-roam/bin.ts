@@ -12,7 +12,7 @@ const usage = `bin.ts <project> <command>
   start <number> [json]  starts an executor: {"title", "items", "notes"?, "executor"?, "fresh"?}
                          What is left out stays as it was in the attempt before
   status                 what the executors do and which results wait for a check or a merge
-  result <number>        the whole answer of a finished task
+  result <number>        the whole answer of a finished task, and what its checks said
   stop <number>          stops the executor of a task, or the check of its result
   check <number> [json]  has the last result of a task checked again: {"notes"?}
   merge <number>         puts a result that was accepted into the product
@@ -59,10 +59,12 @@ export async function command([name, op, ...args]: string[]): Promise<string> {
     return [
       ...(broken ? [brokenOff(broken)] : []),
       ...link.unfinished().map((b) => `Result of ${b.task} · ${told[b.state]} · ${b.title}`),
-      ...(runs.length ? runs : ['No executor was started yet.']),
+      ...(runs.length
+        ? [...runs, 'result <number> shows the answer of a task and what its check said.']
+        : ['No executor was started yet.']),
     ].join('\n')
   }
-  if (op === 'result') return link.run(id).result?.text ?? link.run(id).state
+  if (op === 'result') return link.result(args[0] ?? '')
   if (op === 'stop') return link.stop(args[0])
   if (op === 'check') {
     await link.recheck(args[0] ?? '', json(args[1]).notes)

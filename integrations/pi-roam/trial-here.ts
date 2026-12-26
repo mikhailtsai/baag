@@ -27,8 +27,7 @@ import { Link, type Settings } from './link.ts'
 import { claude, codex, programs, run } from './trial-programs.ts'
 
 const name = 'roam-trial'
-const plugin = import.meta.dirname
-const repo = join(plugin, '../..')
+const repo = join(import.meta.dirname, '../..')
 const settings = join(homedir(), '.config/baag/link.json')
 const states = join(homedir(), '.local/state/baag')
 const state = join(states, name)
@@ -60,7 +59,8 @@ function wrong(): string | undefined {
 }
 async function clean() {
   if (!existsSync(mark)) return 'There is nothing to clean up.'
-  const { dir, memory, report } = JSON.parse(readFileSync(mark, 'utf8'))
+  // An earlier version of this trial did not make a copy of the link for the plugin.
+  const { dir, memory, report, plugin = import.meta.dirname } = JSON.parse(readFileSync(mark, 'utf8'))
   const link = new Link({ name } as Settings, plugin)
   const left: string[] = []
   const soon = async (done: () => boolean) => {
@@ -73,9 +73,11 @@ async function clean() {
   const there = installed()
   if (there === 'off') run('pi-roam', 'plugin', 'on', 'baag.link')
   if (there && existsSync(join(state, 'state.json')) && !(await soon(() => existsSync(link.left))))
-    left.push(`the team lead may still work. Open the project "Baag · ${name}" and press Stop there`)
+    left.push(
+      `the team lead may still work. Open the project "Baag · ${name}" and press Stop there, also for its subagents`,
+    )
   // Somebody has removed the plugin or the state, or the project was not made yet.
-  const alone = !existsSync(link.left)
+  const alone = !existsSync(link.left) || readFileSync(link.left, 'utf8') !== 'archived'
   const working = () => link.runs().filter((r) => r.state === 'working')
   for (const r of working()) writeFileSync(link.path(r.id, 'stop'), '')
   await soon(() => !working().length)
@@ -88,7 +90,7 @@ async function clean() {
   }
   // Without the record of what is left nobody could end it.
   if (left.length) return `NOT CLEAN: ${left.join(', ')}. Run this again with the word clean.`
-  for (const part of ['runs', 'history.jsonl'])
+  for (const part of ['runs', 'past', 'history.jsonl'])
     if (existsSync(join(state, part))) cpSync(join(state, part), join(report, part), { recursive: true })
   const { ok, said } = run('git', '-C', join(dir, 'product'), 'log', '--graph', '--stat', '-p', 'main')
   if (ok) writeFileSync(join(report, 'history.txt'), said)
@@ -101,7 +103,7 @@ async function clean() {
   const told = `What everybody was told and answered is in ${report}`
   return alone
     ? `The files and the plugin are removed, but nobody could stop a team lead. If the project "Baag · ${name}" is in Pi Roam, open it and press Stop there, also for its subagents. ${told}`
-    : `Everything is removed but the archived project "Baag · ${name}" in Pi Roam. ${told}`
+    : `Everything is removed but the archived project "Baag · ${name}" in Pi Roam. Delete it with the button in its row of the archive: a click on its name restores it. ${told}`
 }
 
 if (process.argv[2] === 'clean') {
@@ -118,14 +120,17 @@ const [dir, memory] = ['', 'own-'].map((n) => mkdtempSync(join(tmpdir(), 'baag-r
 const report = mkdtempSync(join(homedir(), 'baag-roam-trial-'))
 mkdirSync(dirname(mark), { recursive: true })
 try {
-  writeFileSync(mark, JSON.stringify({ dir, memory, report }), { mode: 0o600, flag: 'wx' })
+  writeFileSync(mark, JSON.stringify({ dir, memory, report, plugin: join(dir, 'link') }), {
+    mode: 0o600,
+    flag: 'wx',
+  })
 } catch (e) {
   for (const path of [dir, memory, report]) rmdirSync(path)
   console.error('Another trial has just begun: ' + (e as Error).message)
   process.exit(1)
 }
 for (const path of [settings, state]) mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
-const inside = spawn(process.execPath, ['--no-warnings', join(plugin, 'trial-inside.ts')], {
+const inside = spawn(process.execPath, ['--no-warnings', join(import.meta.dirname, 'trial-inside.ts')], {
   stdio: ['pipe', 'inherit', 'inherit'],
   detached: true,
   env: { ...process.env, RUNTIME_DIRECTORY: memory },

@@ -5,6 +5,7 @@
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import {
+  cpSync,
   closeSync,
   existsSync,
   fstatSync,
@@ -118,6 +119,8 @@ export type Run = {
   carried?: number
   // Where the copy of the attempt before is now, if something was only in it.
   place?: string
+  // It goes on in the copy of the attempt before.
+  on?: true
   // What the history keeps, so that later runs can be compared with this one.
   command?: string
   rules?: string
@@ -150,6 +153,8 @@ type State = {
   // News for the team lead that Pi Roam has not confirmed yet.
   sending?: { id: string; text: string }
   waiting: string[]
+  // Which run of a task a waiting message is about. Once that is history, nobody needs it.
+  about?: Record<string, { task: string; run: number }>
   told: Record<string, number>
   sent: number
   project?: string
@@ -429,6 +434,12 @@ export function runId(role: Role, number: string) {
       createHash('sha256').update(number).digest('hex').slice(0, 10)
   return (role === 'tester' ? 'check-' : 'task-') + name
 }
+// The number in the name of a report. Baag takes only simple characters there and not many.
+export function simple(number: string) {
+  const name = runId('developer', number).slice('task-'.length)
+  if (name.length <= 40) return name
+  return name.slice(0, 29) + '-' + createHash('sha256').update(number).digest('hex').slice(0, 10)
+}
 // A person has to look before this can go on.
 export class Stuck extends Error {
   // Stays the same while other programs come and go at the same place.
@@ -624,7 +635,10 @@ export class Link {
     if (this.runs().filter((r) => r.state === 'working').length >= (this.s.parallel ?? 2))
       throw Error('Enough executors are working. Wait for one of them.')
     const executor = task.executor ?? this.s[role]!
-    if (!this.s.executors[executor]) throw Error('No executor ' + executor + ' in the settings')
+    if (!this.s.executors[executor]) {
+      const names = Object.keys(this.s.executors).filter((e) => e !== this.s.tester || role === 'tester')
+      throw Error(`No executor ${executor} in the settings. There are: ${names.join(', ')}`)
+    }
     // Whoever goes on in the branch of this very task may have it open.
     const mine = 'baag/' + this.s.name + '/' + id
     const own = [mine, ...this.saved(before).map((s) => s.branch)]
@@ -736,12 +750,13 @@ export class Link {
       test,
       ...(carried ? { carried } : {}),
       ...(place ? { place } : {}),
+      ...(branch && !fresh ? { on: true } : {}),
       command: outline(this.s.executors[executor].command),
       rules: createHash('sha256').update(rules).digest('hex').slice(0, 12),
     }
     if (role === 'developer')
       await this.call('report', {
-        intent: ['start', id, release, attempt, run.started].join('-'),
+        intent: ['start', simple(number), release, attempt, run.started].join('-'),
         report: {
           op: 'tasks',
           release,
@@ -786,6 +801,7 @@ export class Link {
       related: related.text.length,
       ...(related.left ? { left: related.left } : {}),
     }
+    this.keepPast(id)
     writeAll(this.path(id), files)
     for (const old of ['stop', 'executor.json']) rmSync(this.path(id, old), { force: true })
     rmSync(this.path(id, 'result.json'), { force: true })
@@ -1344,13 +1360,16 @@ export class Link {
         if (!known) {
           this.wrote(run)
           if (await this.submit(run).catch(() => false)) continue
-          state.waiting.push(this.outcome(run))
+          this.tell(state, run, this.outcome(run))
         } else if (!check.over) continue
         state.told[run.id] = run.started
       }
     this.damagedRuns(state)
-    if (lead && state.session) this.wake(state, await lead(state).catch(() => 'busy' as const))
-    await this.deliver(state, send)
+    const turn = lead && state.session ? await lead(state).catch(() => undefined) : undefined
+    if (turn) this.wake(state, turn)
+    // Pi Roam would keep a message until the turn has ended, and it could be old by then.
+    if (turn === 'busy' && !state.sending) this.save(state)
+    else await this.deliver(state, send)
     if (trouble) throw trouble
     if (state.broken) throw Error(brokenOff(state.broken))
   }
@@ -1394,7 +1413,31 @@ export class Link {
       release()
     }
   }
+  // What the team lead has done itself meanwhile, with `status` for example, is no news.
+  private async news(state: State, text: string) {
+    const about = state.about?.[text]
+    if (!about) return text
+    const { task, run } = about
+    if (this.find(runId('developer', task))?.started !== run) return
+    const { before, over } = record<Check>(this.beforeFile(task)) ?? {}
+    if (before?.run !== run) return text
+    // It is checked once more, and the end of that is the news.
+    if (!over) return
+    if (before.state !== 'merged') return text
+    // Anybody can merge, but Baag may not have heard of it yet.
+    try {
+      const done = (await this.reported()).get(task)?.version ?? ''
+      if (/^[0-9a-f]{7,64}$/i.test(done) && (await this.product.holds(before.commit!, done))) return
+    } catch {
+      return text
+    }
+    return `Task ${task} was merged meanwhile, and Baag has no report about it. Run merge ${task}: it says what is left to report.`
+  }
   private async deliver(state: State, send: Send) {
+    if (!state.sending) {
+      const texts = await Promise.all(state.waiting.map((text) => this.news(state, text)))
+      state.waiting = texts.filter((text) => text !== undefined)
+    }
     if (!state.sending && state.waiting.length) {
       state.sent++
       state.sending = {
@@ -1402,6 +1445,7 @@ export class Link {
         text: this.intro() + state.waiting.join('\n\n'),
       }
       state.waiting = []
+      delete state.about
     }
     this.save(state)
     if (state.sending) {
@@ -1461,7 +1505,11 @@ export class Link {
     const command = [process.execPath, join(this.home, 'bin.ts'), this.s.name]
       .map((w) => (/^[\w./-]+$/.test(w) ? w : "'" + w.replaceAll("'", "'\\''") + "'"))
       .join(' ')
-    return `Your role is in ${join(this.home, 'roles/lead.md')}. Read it if you have not yet. The command: ${command}\n\n`
+    return `Your role is in ${join(this.home, 'roles/lead.md')}. Read it if you have not yet. The command: ${command}\nThe first step is always: ${command} call backlog\n\n`
+  }
+  private tell(state: State, { task, started }: Run, text: string) {
+    state.waiting.push(text)
+    state.about = { ...state.about, [text]: { task, run: started } }
   }
   // Said once. The number can be started again and goes on in the same copy.
   damagedRuns(state: State) {
@@ -1477,7 +1525,11 @@ export class Link {
   outcome(run: ReturnType<Link['run']>) {
     return (
       `Task ${run.task} "${run.title}" by ${run.executor}: ${run.state}, attempt ${run.attempt}.` +
-      (run.from ? ` Its copy began from ${run.from}.` : '') +
+      (run.from
+        ? run.on
+          ? ` It went on in the copy that first began from ${run.from}. The check puts the work together with the product as it is now.`
+          : ` Its copy began from ${run.from}.`
+        : '') +
       (run.result?.commit
         ? ` Branch ${run.result.branch}, commit ${run.result.commit}, folder ${run.folder}.`
         : ` Its files are only in ${run.folder}.`) +
@@ -1542,7 +1594,20 @@ export class Link {
     rmSync(join(this.dir, 'checks', e.num + '.json'), { force: true })
     await this.expect(e, true)
   }
+  // What an earlier run was asked and has answered, for a person who wants to understand it.
+  private keepPast(id: string) {
+    const run = record<Run>(this.path(id, 'run.json'))
+    if (!run) return
+    const past = join(this.dir, 'past', id)
+    const place = join(past, String(run.started))
+    mkdirSync(place, { recursive: true, mode: 0o700 })
+    for (const name of ['run.json', 'result.json', 'prompt.md', 'answer.txt', 'log.txt', 'tests.txt'])
+      if (existsSync(this.path(id, name))) cpSync(this.path(id, name), join(place, name))
+    for (const old of readdirSync(past).sort().slice(0, -10))
+      rmSync(join(past, old), { recursive: true, force: true })
+  }
   private async forget(id: string) {
+    this.keepPast(id)
     await this.remember(id)
     await this.clean(id)
     rmSync(this.path(id), { recursive: true, force: true })
@@ -1646,6 +1711,19 @@ export class Link {
     this.run(runId('developer', number))
     this.write(number, what, String(Date.now()), note)
   }
+  // Everything that is known about the last result of a task: the answer and what the checks said.
+  result(number: string) {
+    const run = this.run(runId('developer', number))
+    const dir = join(this.dir, 'checks')
+    const names = existsSync(dir) ? readdirSync(dir) : []
+    const checks = names
+      .flatMap((n) => {
+        const { event, said } = record<Check>(join(dir, n)) ?? {}
+        return event?.task === number && said && said.at >= run.started ? [said] : []
+      })
+      .sort((a, b) => a.at - b.at)
+    return [run.result?.text ?? run.state, ...checks.map((c) => c.text)].join('\n\n')
+  }
   // Results that are being checked or wait to be merged, for `status`.
   unfinished() {
     const dir = join(this.dir, 'checks')
@@ -1717,9 +1795,12 @@ export class Link {
     const end = async (now: Before['state'], text: string, more: Partial<Before> = {}) => {
       if (now === 'returned' || now === 'open')
         this.write(task, now, [b.run, run?.started].join('-'), cut(text, 500))
-      state.waiting.push((author ? this.outcome(author) + '\n\n' : '') + `Check of task ${task}: ${text}`)
+      const told = `Check of task ${task}: ${text}`
+      if (author) this.tell(state, author, this.outcome(author) + '\n\n' + told)
+      else state.waiting.push(told)
       this.save(state)
       Object.assign(b, { state: now, at: Date.now() }, more)
+      check.said = { at: Date.now(), text: told }
       check.over = true
       writeJson(file, check)
       if (now !== 'accepted') await this.product.drop(name)
@@ -1912,7 +1993,7 @@ export class Link {
         // Baag knows a word that it has seen and does nothing then.
         const intent = [
           'done',
-          number,
+          simple(number),
           release,
           version.slice(0, 12),
           ...(after ? [after.num] : []),
@@ -2104,7 +2185,8 @@ export class Link {
     const { num, task, items, version, commit, release } = check.event
     const id = runId('tester', String(num))
     const over = async (text?: string) => {
-      if (text) state.waiting.push(`Check of task ${task}: ${text}`)
+      if (text) check.said = { at: Date.now(), text: `Check of task ${task}: ${text}` }
+      if (check.said) state.waiting.push(check.said.text)
       this.save(state)
       check.over = true
       writeJson(file, check)
@@ -2163,6 +2245,8 @@ export const brokenOff = ({ why, since }: NonNullable<State['broken']>) =>
 export type Send = (text: string, id: string, state: State) => Promise<Partial<State> | void>
 // `since` is when it stopped because Baag or something on this computer is in its way.
 type Check = {
+  // What the team lead was told at the end.
+  said?: { at: number; text: string }
   event: Done
   over?: true
   tries?: number
@@ -2209,11 +2293,14 @@ export const outline = ([program = '', ...rest]: string[]) =>
     ),
   ].join(' ')
 // Which model the command names, also inside of a line for a shell.
+// With -m, a number such as 512m or 2gb is the memory of a container.
 export function modelOf(command: string[]) {
   const line = command.join(' ')
   const short = /\bcodex\b/.test(line) ? '|-m' : ''
   return line.match(
-    new RegExp(`(?:^|\\s)(?:--model${short})[ =]["']?([\\w.:/-]{1,80})(?=["']?(?:\\s|$))`),
+    new RegExp(
+      `(?:^|\\s)(?:--model${short})[ =]["']?(?!\\d+[bkmg]{0,2}(?:["'\\s]|$))(\\w[\\w.:/[\\]-]{0,79})(?=["']?(?:\\s|$))`,
+    ),
   )?.[1]
 }
 // The beginning or the end of a file that can be too long for one text.
