@@ -11,16 +11,22 @@ const states: Record<Reading['state'], Message> = {
   running: 'Reported by the project',
   unknown: 'Running version unknown',
 }
+// The product counts its own versions, so its number does not have to follow the releases.
 const describe = ({ name, seen }: Reading) =>
-  [name, seen!.version, seen!.commit?.slice(0, 12)].filter(Boolean).join(' · ')
+  [name, seen!.version && msg('version of the product') + ' ' + seen!.version, seen!.commit?.slice(0, 12)]
+    .filter(Boolean)
+    .join(' · ')
 
 // The project's own statement about what runs. It is never shown as a check.
 export function Running({
   running,
+  latest,
   owner,
   ask,
 }: {
   running: Reading
+  // The latest release and how far it is, such as R3 · In development.
+  latest?: string
   owner: boolean
   ask: (request: OwnerRequest) => void
 }) {
@@ -58,7 +64,11 @@ export function Running({
         </p>
       )}
       {current === true && <p>{msg('The current release is running.')}</p>}
-      {current === false && <p>{msg('Another release is running, not the current one.')}</p>}
+      {current === false && latest && (
+        <p>
+          {msg('Latest release')}: {latest}
+        </p>
+      )}
       {running.failed && state !== 'unset' && (
         <p className="notice warning">
           {msg('The last reading failed. Check the address and the format of the answer.')}

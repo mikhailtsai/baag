@@ -1352,7 +1352,8 @@ export default {
   'Read at': 'Прочитано',
   'Last read at': 'Последнее чтение',
   'The current release is running.': 'Работает текущий релиз.',
-  'Another release is running, not the current one.': 'Работает другой релиз, не текущий.',
+  'Latest release': 'Последний релиз',
+  'version of the product': 'версия продукта',
   'The last reading failed. Check the address and the format of the answer.':
     'Последнее чтение не удалось. Проверьте адрес и формат ответа.',
   'Set the version address': 'Задать адрес версии',

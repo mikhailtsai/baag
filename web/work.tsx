@@ -129,12 +129,14 @@ function Version({
   me,
   owner,
   running,
+  latest,
   settings,
   done,
 }: {
   project: string
   me: Me
   owner: boolean
+  latest?: string
   running: Status['running']
   settings: () => void
   done: () => void
@@ -142,7 +144,7 @@ function Version({
   const [pending, ask] = useState<OwnerRequest>()
   return (
     <>
-      <Running running={running} owner={owner} ask={ask} />
+      <Running running={running} latest={latest} owner={owner} ask={ask} />
       {pending && (
         <Confirmation
           project={project}
@@ -516,7 +518,12 @@ export default function Work({
               </div>
             )}
           </section>
-          <Version project={pid} done={() => void refresh()} {...{ me, owner, running, settings }} />
+          <Version
+            project={pid}
+            latest={latest.name + ' · ' + msg(states[latest.state])}
+            done={() => void refresh()}
+            {...{ me, owner, running, settings }}
+          />
           <ToBuild p={work.p} latest={latest} />
           {!!latest.tasks.length && (
             <section className="panel stack">
