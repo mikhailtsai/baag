@@ -708,18 +708,9 @@ export class Link {
       { executor, account },
     ]
   }
-  // Who checks a task. A tester with another account than the authors comes first. If there is
-  // none that can work, one of the others checks it in a new run, but not what is risky: that
-  // waits for the other account, or for a `person` if there is no such account.
-  private examiner(
-    task: string,
-    items: string[],
-  ): { executor: string; same?: Same } | 'person' | undefined {
-    const testers = list(this.s.tester)
-    const accounts = new Set(testers.map((n) => this.account(n)))
-    const all = new Set(
-      [...testers, ...list(this.s.developer), ...list(this.s.careful)].map((n) => this.account(n)),
-    )
+  // The testers whose accounts surely have written nothing of a task, and the other ones.
+  private testers(task: string) {
+    const all = list(this.s.tester)
     const known = Object.keys(this.s.executors)
     // The settings can have other names now, so the account of that time counts too.
     const authors = this.writers(task).map(({ executor, account }) => [
@@ -729,22 +720,56 @@ export class Link {
     const unknown = authors.some((a) => !a.length)
     const wrote = new Set(authors.flat())
     const last = authors.at(-1) ?? []
-    const free = (names: string[]) => names.find((n) => !this.rests(this.account(n)))
-    const foreign = unknown ? [] : testers.filter((n) => !wrote.has(this.account(n)))
+    const foreign = unknown ? [] : all.filter((n) => !wrote.has(this.account(n)))
+    const accounts = (names: string[]) => new Set(names.map((n) => this.account(n))).size
+    const one = accounts(all) === 1
     // Without another account in the settings the person wants it that way.
-    const stranger = unknown && accounts.size === 1 && !testers.some((n) => wrote.has(this.account(n)))
-    if (all.size === 1 || stranger) {
-      const executor = free(testers)
-      return executor ? { executor, ...(all.size > 1 ? { same: 'unsure' as const } : {}) } : undefined
-    }
-    const risky = this.risky(task, items)
-    if (risky && !foreign.length) return 'person'
+    const single = accounts([...all, ...list(this.s.developer), ...list(this.s.careful)]) === 1
+    const stranger = one && unknown && !all.some((n) => wrote.has(this.account(n)))
     const mine = (n: string) => last.includes(this.account(n))
-    const own = risky ? [] : [...testers.filter((n) => !mine(n)), ...testers.filter(mine)]
-    const executor = free([...foreign, ...own])
+    return {
+      foreign,
+      // Who wrote the last part comes last.
+      others: [
+        ...all.filter((n) => !foreign.includes(n) && !mine(n)),
+        ...all.filter((n) => !foreign.includes(n) && mine(n)),
+      ],
+      one,
+      // Its yes is enough, because nobody else is there to ask.
+      enough: single || stranger,
+      same: (n: string): Same | undefined =>
+        single || foreign.includes(n)
+          ? undefined
+          : stranger
+            ? 'unsure'
+            : unknown
+              ? 'unknown'
+              : mine(n)
+                ? 'all'
+                : 'part',
+    }
+  }
+  // Who checks a task now. Risky work needs an account that has written nothing of it, or two
+  // different ones if there is no such account, or a `person`. `first` has checked it already.
+  private examiner(
+    task: string,
+    items: string[],
+    first?: Before['first'],
+  ): { executor: string; same?: Same } | 'person' | undefined {
+    const { foreign, others, one, enough, same } = this.testers(task)
+    const again = (n: string) => n === first?.by || this.account(n) === first?.account
+    let all = [...foreign, ...others]
+    if (this.risky(task, items) && !enough) {
+      if (!foreign.length && one) return 'person'
+      if (!foreign.length) all = others.filter((n) => !again(n))
+      else if (!first || first.answer.same) all = foreign
+    }
+    const executor = [...all.filter((n) => !again(n)), ...all.filter(again)].find(
+      (n) => !this.rests(this.account(n)),
+    )
     if (!executor) return
-    if (foreign.includes(executor)) return { executor }
-    return { executor, same: unknown ? 'unknown' : mine(executor) ? 'all' : 'part' }
+    const which = same(executor)
+    return { executor, ...(which ? { same: which } : {}) }
   }
 
   // One executor for one task in a copy of its own. The same number goes on in the
@@ -978,7 +1003,7 @@ export class Link {
         (modules
           ? `\n\nThe repository has ${modules}. They are empty here, and a change inside of them is not kept. If the task needs one, stop and say so.`
           : '') +
-        (asked(given.same)
+        (asked(given.same) && !task.base
           ? '\n\nThis check may be made with the same model account that wrote the work, because no other one is left. So also say in the block whether that is enough: `"risky": true` if the work touches money, who may see or do what, or the deletion of data, or if you cannot tell. Otherwise `"risky": false`.'
           : '') +
         (halves
@@ -2110,9 +2135,10 @@ Developers started this task ${run.attempt} times, and it was not accepted. Your
   }
   // Baag has no news if the same version is reported done again, so a check that was not
   // made or not decided is asked for here.
-  async recheck(number: string, notes?: string) {
+  async recheck(number: string, notes?: string, risk?: boolean) {
     if (!this.s.tester) throw Error('There is no tester in ' + settingsFile())
     const work = this.find(runId('developer', number))
+    if (risk && work) this.mark(number, work.items)
     if (work?.state === 'working') throw Error(number + ' is being worked on')
     // A merge at the same moment needs the answer that this would replace.
     const queued = await this.between(runId('developer', number), async () => {
@@ -2397,14 +2423,17 @@ Developers started this task ${run.attempt} times, and it was not accepted. Your
             'open',
             `nothing was decided, because after the check ${changed}. The tester said: ${told(said.found)}. Run check ${task} to have it checked again.`,
           )
-        return this.decide(run!, b, said, end, back, async () => {
+        // The answer is kept already, and the link stopped before the next step.
+        const first = b.first?.answer.started === run!.started
+        const again = async () => {
           await this.forget(id)
-          // Without another account it ends at once, and that is the news.
-          if (this.examiner(task, items) === 'person') return true
-          state.waiting.push(
-            `Check of task ${task}: a tester with the account that wrote the work found nothing wrong, but it touches money, access or the deletion of data, or the tester cannot tell. So a tester with another account has to check it too. That happens by itself.`,
-          )
           return true
+        }
+        if (first) return again()
+        return this.decide(run!, b, said, !!this.risky(task, items), end, back, (answer) => {
+          b.first = answer
+          writeJson(file, check)
+          return again()
         })
       }
     }
@@ -2422,10 +2451,11 @@ Developers started this task ${run.attempt} times, and it was not accepted. Your
           `the product or the release has changed ${b.moved} times during the check, so nothing was decided. Run check ${task} when nobody else changes the product.`,
         )
       delete b.commit
+      delete b.first
       writeJson(file, check)
     }
     if (this.busy() || this.merging(now)) return false
-    const tester = this.examiner(task, items)
+    const tester = this.examiner(task, items, b.first)
     if (tester === 'person')
       return end(
         'open',
@@ -2480,19 +2510,23 @@ Developers started this task ${run.attempt} times, and it was not accepted. Your
     // Also an answer of a run that failed afterwards.
     const answer = run.result && answered(run.result.text, run.halves!.join(''))
     // Only a clear word says that nothing risky is in it, and only these runs are asked.
-    const doubt = !!answer && (answer.risky === true || (asked(run.same) && answer.risky !== false))
+    const doubt =
+      !!answer && (answer.risky === true || ((asked(run.same) || !!run.base) && answer.risky !== false))
     if (doubt) this.mark(task, items)
     return doubt
   }
   private decide(
     run: Run,
     b: Before,
-    { found, harm, remarks, safe }: NonNullable<ReturnType<typeof verdict>>,
+    { found, harm, remarks }: NonNullable<ReturnType<typeof verdict>>,
+    risk: boolean,
     end: (now: Before['state'], text: string, more?: Partial<Before>) => Promise<boolean>,
     back: (text: string) => Promise<boolean>,
-    another: () => Promise<boolean>,
+    another: (first: NonNullable<Before['first']>) => Promise<boolean>,
   ) {
     const { task, started, left = [], later = [], same } = run
+    const { first } = b
+    remarks = [...(first?.remarks ?? []), ...remarks]
     const number = task.slice('before-'.length)
     const wrong = found.flatMap(({ item, result, note = '' }) => {
       if (left.includes(item))
@@ -2517,21 +2551,29 @@ Developers started this task ${run.attempt} times, and it was not accepted. Your
         'open',
         `it could not be decided for ${open.map((f) => `${f.item} (${f.note ?? ''})`).join(', ')}, so do not merge it. Remove the reason and run check ${number}. With check ${number} '{"notes":"…"}' you can tell the tester how to find out. If that does not help, ask the person.${small}`,
       )
-    if (asked(same) && !safe) return another()
+    const answer: Answer = { task, started, left, later, found, ...(same ? { same } : {}) }
+    // Money, access and the deletion of data need two testers that know nothing of each other.
+    if (!first && risk)
+      return another({ answer, by: run.executor, account: this.account(run.executor), remarks })
+    // Baag gets the answer of the one that had the least to do with the work.
+    const best = first && same && (same === 'all' || !first.answer.same) ? first.answer : answer
     return end(
       'accepted',
       `it was accepted. ` +
-        (same
-          ? checkedBy[same] +
-            (asked(same)
-              ? ', and says that it touches neither money nor access nor the deletion of data. '
-              : '. ')
+        (first
+          ? `Two testers have checked it, ${first.by} and ${run.executor}, because it touches money, access or the deletion of data, or because that is not sure. `
+          : '') +
+        (best.same
+          ? checkedBy[best.same] +
+            (first
+              ? '. '
+              : ', and says that it touches neither money nor access nor the deletion of data. ')
           : '') +
         (run.test
           ? 'The tests passed, '
           : 'No `test` command is in the settings, so only the tester says how the tests went, ') +
         `every item was found as it should be and no harm was found in the work together with the product at ${b.base}. Run merge ${number} now, which puts it into the branch ${b.branch}, because other checks wait for it.${small}`,
-      { answer: { task, started, left, later, found, ...(same ? { same } : {}) } },
+      { answer: best },
     )
   }
   // Something was accepted for the product as it is now and is about to be merged.
@@ -2564,6 +2606,11 @@ Developers started this task ${run.attempt} times, and it was not accepted. Your
       const now = await this.product.commit('refs/heads/' + open)
       const before = await this.product.holds(b.commit!, now)
       if (!before) {
+        // It was accepted by an earlier version of the link, or somebody has called it risky since.
+        if (!b.first && this.risky(number, check.event.items)) {
+          this.queue({ ...this.run(runId('developer', number)), notes: b.notes })
+          return `Nothing was merged. The work is risky, and only one tester has checked it. It is checked again by two, and you get a message.`
+        }
         const { release } = await this.call('backlog', { limit: 1 })
         if (now !== b.base || release !== b.release) {
           this.write(number, 'moved', [b.run, b.answer!.started, b.base].join('-'))
@@ -2820,7 +2867,10 @@ Developers started this task ${run.attempt} times, and it was not accepted. Your
         `no usable answer after ${run!.attempt} attempts. The last one: ${run!.result?.text.slice(-600) || run!.state}. See ${this.path(id)}`,
       )
     if (this.busy()) return false
-    const tester = this.examiner(task, items)
+    const { foreign, enough } = this.testers(task)
+    // There is only one check now, so two accounts that both have written it are not enough.
+    const alone = !foreign.length && !enough && this.risky(task, items)
+    const tester = alone ? 'person' : this.examiner(task, items)
     if (tester === 'person')
       return over(
         `${byPerson} Then they say in Baag themselves whether its items are met. Another check says the same until a tester with another account is in the settings.`,
@@ -2892,6 +2942,8 @@ type Before = {
   base?: string
   commit?: string
   release?: number
+  // The answer of the first tester, if there has to be a second one.
+  first?: { answer: Answer; by: string; account: string; remarks: string[] }
   returned?: { text: string; conflict?: true }
   answer?: Answer
 }

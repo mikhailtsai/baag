@@ -146,23 +146,22 @@ test('the next executor goes on when an account is used up', { skip }, async (t)
 })
 
 test('risky work waits for a tester of another account', { skip }, async (t) => {
-  const { limit, link, news, order, poll, renew, sent } = await accounts(t)
+  const { answer, limit, link, news, order, poll, renew } = await accounts(t)
   limit('openai', codex + 'at 3:45 PM.')
+  answer({ risky: true })
   await start('1')
-  // The tester does not say that nothing risky is in it.
   const told = await news()
-  assert.match(told, /Check of task 1: a tester with the account that wrote the work found nothing/)
+  assert.match(told, /Check of task 1: it waits, because the accounts of the testers are used up/)
   await assert.rejects(run('merge', '1'), /not finished/)
   const looks = order()
   assert.equal(looks, 'opus judge-astra judge-opus')
   for (let i = 0; i < 3; i++) await poll()
   assert.equal(order(), looks)
-  assert.match(
-    sent.map((s) => s.text).join('\n'),
-    /it waits, because the accounts of the testers are used up/,
-  )
   renew('openai')
-  assert.match(await news(), /it was accepted\. The tests passed/)
+  assert.match(
+    await news(),
+    /it was accepted\. Two testers have checked it, judge-opus and judge-astra.*\. The tests/,
+  )
   assert.equal(order(), looks + ' judge-astra')
   assert.equal(link().run('check-before-1').same, undefined)
 })
@@ -170,8 +169,9 @@ test('risky work waits for a tester of another account', { skip }, async (t) => 
 test('work stays risky when the product moves on and in other tasks', { skip }, async (t) => {
   const { answer, commit, limit, link, news, order, poll, sent } = await accounts(t)
   limit('openai', codex + 'at 3:45 PM.')
+  answer({ risky: true })
   await start('1')
-  assert.match(await news(), /a tester with the account that wrote the work found nothing/)
+  assert.match(await news(), /it waits, because the accounts of the testers are used up/)
   const looks = order()
   // The same account would say something else now, and nobody asks it.
   answer({ risky: false })
@@ -300,7 +300,7 @@ test('the author stays the author with an old record or a new account name', { s
   const named = executors as Record<string, object>
   for (const name of ['opus', 'judge-opus']) named[name] = { ...named[name], account: 'renamed' }
   set({ developer: ['opus', 'astra'], tester: ['judge-astra', 'judge-opus'] })
-  assert.match(await news(), /a tester with the account that wrote the work found nothing/)
+  assert.match(await news(), /it waits, because the accounts of the testers are used up/)
   assert.equal(order(), 'opus judge-astra judge-opus')
 })
 
@@ -387,21 +387,24 @@ test('a tester that is not sure is remembered when the product moves', { skip },
 })
 
 test('who has another name in the settings or a damaged record is no stranger', { skip }, async (t) => {
-  const { answer, executors, limit, link, news, order, poll, set } = await accounts(t)
+  const { answer, executors, limit, link, news, order, poll, renew, set } = await accounts(t)
   limit('openai', codex)
   answer({ risky: true })
   await start('1')
-  assert.match(await news(), /found nothing wrong, but it touches money/)
+  assert.match(await news(), /it waits, because the accounts of the testers/)
   const { opus, ...others } = executors as Record<string, object>
   const names = { ...others, 'opus-new': opus }
   set({ executors: names, developer: ['opus-new', 'astra'], tester: ['judge-astra', 'judge-opus'] })
   const looks = order()
   for (let i = 0; i < 3; i++) await poll()
   assert.equal(order(), looks)
-  // Now nobody knows who wrote it, so no account can say yes.
+  // Now nobody knows who wrote it, so the other account still has to say yes.
   writeFileSync(link().path('task-1', 'run.json'), '{')
-  assert.match(await news(), /So the person has to look at it and decide/)
+  assert.match(await news(), /The record of task-1 cannot be read/)
+  for (let i = 0; i < 3; i++) await poll()
   assert.equal(order(), looks)
+  renew('openai')
+  assert.match(await news(), /Two testers have checked it, judge-opus and judge-astra/)
 })
 
 test('who changes nothing is no author', { skip }, async (t) => {
@@ -421,16 +424,26 @@ test('who changes nothing is no author', { skip }, async (t) => {
   assert.equal(order(), 'opus judge-astra')
 })
 
-test('a person decides about risky work that all accounts have written', { skip }, async (t) => {
-  const { limit, link, news, order, renew } = await accounts(t)
+test('both accounts check risky work that both have written', { skip }, async (t) => {
+  const { git, limit, link, news, order, renew } = await accounts(t)
   link().mark('0', ['refund'])
   limit('anthropic', claude + '3pm')
   await start('1')
   assert.match(await news(), /astra goes on with it/)
   renew('anthropic')
+  assert.match(await news(), /Two testers have checked it, judge-opus and judge-astra/)
+  assert.equal(order(), 'opus astra judge-opus judge-astra')
+  // After a merge another way there is only one check, and no account is left for it.
+  await run('stop', '1').catch(() => {})
+  git('merge', '-q', '--no-edit', link().run('task-1').result!.commit!)
+  const version = git('rev-parse', 'main')
+  const tasks = [{ number: '1', title: 'x', items: ['refund'], state: 'done', version }]
+  await run(
+    'call',
+    'report',
+    JSON.stringify({ intent: 'done', report: { op: 'tasks', release: 1, tasks } }),
+  )
   assert.match(await news(), /So the person has to look at it and decide/)
-  assert.equal(order(), 'opus astra')
-  await assert.rejects(run('merge', '1'), /was not accepted/)
 })
 
 test('one tester does not confirm the work of its own account', { skip }, async (t) => {
@@ -470,14 +483,17 @@ test('one tester is enough if an earlier version did not write down the authors'
   }
   old()
   // The first attempt is in `past`, so both authors are known.
-  assert.match(await news(), /it was accepted\. The tests passed/)
+  assert.match(
+    await news(),
+    /Two testers have checked it, judge-astra and judge-astra.* not sure\. The tests passed/,
+  )
   // With other names in the settings nobody knows, and the only tester checks as before.
   const { opus, ...others } = executors as Record<string, object>
   set({ ...plain, executors: { ...others, new: { ...opus, account: 'new' } }, developer: 'new' })
   await run('check', '1')
   assert.match(
     await news(),
-    /it was accepted\. Nobody knows which account wrote it, so .* the same\. The tests/,
+    /Two testers.* not sure\. Nobody knows which account wrote it, so .* the same\. The tests/,
   )
   await run('merge', '1')
 })
@@ -535,4 +551,103 @@ test('only a clear word says that nothing risky is in the work', () => {
     )!.safe
   assert.equal(say(false), true)
   for (const word of [undefined, true, 'false', null]) assert.equal(say(word), undefined)
+})
+
+test('risky work is checked by two testers that know nothing of each other', { skip }, async (t) => {
+  const { answer, commit, executors, limit, link, looking, news, order, program, set, task, work } =
+    await accounts(t)
+  // The team lead says it, and the tester does not have to agree.
+  await start('1', { risk: true })
+  assert.match(await news(), /Two testers have checked it, judge-astra and judge-opus/)
+  assert.equal(order(), 'opus judge-astra judge-opus')
+  assert.doesNotMatch(task(), /judge-astra|wo testers/)
+  const merged = await run('merge', '1')
+  await run('call', 'report', merged.match(/^call report '(.+)'$/m)![1])
+  assert.match(await run('history'), /1 · attempts 1 · checks 2 · returned 0/)
+
+  // The product moves while the second one looks, so both look again.
+  work({ 'more.txt': '1' })
+  answer({ risky: true, wait: 700 })
+  await start('2')
+  await looking()
+  while (link().run('check-before-2').executor === 'judge-astra') await looking()
+  commit('other.txt', 'x')
+  assert.match(await news(), /Two testers have checked it, judge-astra and judge-opus/)
+  assert.equal(
+    order().split(' ').slice(3).join(' '),
+    'opus judge-astra judge-opus judge-astra judge-opus',
+  )
+
+  await run('merge', '2')
+
+  // One of them is enough to send it back.
+  const strict = program(
+    'strict',
+    `const harm = [{ what: 'Everybody can refund', steps: 'Open it' }]
+console.log(JSON.stringify({ check, items: [{ item: 'refund', result: 'matches' }], harm, risky: false }))`,
+  )
+  Object.assign(executors, { strict })
+  set({ developer: 'opus', tester: ['judge-astra', 'strict'] })
+  answer({ remarks: ['A name is odd'] })
+  work({ 'third.txt': '1' })
+  await start('3', { risk: true })
+  assert.match(await news(), /it was not accepted[\s\S]*Everybody can refund[\s\S]*A name is odd/)
+
+  // If only one account is left, it looks twice.
+  limit('anthropic', claude + '3pm')
+  set({ developer: 'author', tester: ['judge-opus', 'judge-astra'] })
+  work({ 'fourth.txt': '1' })
+  await start('4', { risk: true })
+  assert.match(await news(), /Two testers have checked it, judge-astra and judge-astra/)
+})
+
+test('nothing takes back that a tester has called work risky', { skip }, async (t) => {
+  const { answer, commit, link, looking, news, order, work } = await accounts(t)
+  const checks = () => order().match(/judge-\w+/g)!.length
+  // The product moves while the second one looks, and then they say something else.
+  answer({ risky: true, wait: 700 })
+  await start('1')
+  await looking()
+  while (link().run('check-before-1').executor === 'judge-astra') await looking()
+  answer({ risky: false })
+  commit('other.txt', 'x')
+  assert.match(await news(), /Two testers have checked it/)
+  assert.equal(checks(), 4)
+
+  // It is not accepted, and the next attempt has the same mark.
+  answer({ risky: true })
+  work({ 'limit.txt': '90\n' })
+  await run('merge', '1')
+  await start('2', { items: ['balance'] })
+  answer({ risky: true, items: [{ item: 'balance', result: 'differs', note: 'Wrong' }] })
+  assert.match(await news(), /it was not accepted/)
+  answer({ risky: false, items: [{ item: 'balance', result: 'matches' }] })
+  work({ 'limit.txt': '120\n', 'more.txt': '1' })
+  await run('start', '2')
+  assert.match(await news(), /Two testers have checked it/)
+  assert.equal(checks(), 7)
+})
+
+test('merge asks for the second check of work that became risky', { skip }, async (t) => {
+  const { git, link, news, order } = await accounts(t)
+  await start('1')
+  assert.doesNotMatch(await news(), /Two testers/)
+  // Another task with the same item was called risky meanwhile.
+  link().mark('2', ['refund'])
+  const main = git('rev-parse', 'main')
+  assert.match(await run('merge', '1'), /Nothing was merged\. The work is risky, and only one tester/)
+  assert.equal(git('rev-parse', 'main'), main)
+  assert.match(await news(), /Two testers have checked it/)
+  assert.match(await run('merge', '1'), /Merged/)
+  assert.equal(order(), 'opus judge-astra judge-astra judge-opus')
+  // What is in the product already is not checked again for that.
+  assert.match(await run('merge', '1'), /Report it now/)
+})
+
+test('the team lead can call work risky that is done already', { skip }, async (t) => {
+  const { news } = await accounts(t)
+  await start('1')
+  assert.doesNotMatch(await news(), /Two testers/)
+  await run('check', '1', '{"risk":true}')
+  assert.match(await news(), /Two testers have checked it/)
 })

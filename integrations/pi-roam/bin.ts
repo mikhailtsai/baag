@@ -15,7 +15,7 @@ const usage = `bin.ts <project> <command>
   status                 what the executors do and which results wait for a check or a merge
   result <number>        the whole answer of a finished task, and what its checks said
   stop <number>          stops the executor of a task, or the check of its result; stop plan
-  check <number> [json]  has the last result of a task checked again: {"notes"?}
+  check <number> [json]  has the last result of a task checked again: {"notes"?, "risk"?}
   merge <number>         puts a result that was accepted into the product
   clean <number>         removes the copy of a task if your repository has everything in it
   aside <number>         moves the copy of a task away, with everything that is only there
@@ -74,7 +74,8 @@ export async function command([name, op, ...args]: string[]): Promise<string> {
   if (op === 'result') return link.result(args[0] ?? '')
   if (op === 'stop') return link.stop(args[0])
   if (op === 'check') {
-    await link.recheck(args[0] ?? '', json(args[1]).notes)
+    const { notes, risk } = json(args[1])
+    await link.recheck(args[0] ?? '', notes, risk)
     return 'The check begins within a few seconds, or as soon as nothing is in its way.'
   }
   if (op === 'merge') return link.merge(args[0] ?? '')

@@ -24,8 +24,9 @@ Finish with one JSON block that has every item exactly once. Only the last JSON 
       "steps": "Open an order from before, save it, open it again."
     }
   ],
+  "risky": false,
   "remarks": []
 }
 ```
 
-The results are `matches`, `differs` with a note, `gone` for something that should no longer be there and is not, and `unknown` with a note. If the task asks for `risky`, put `"risky": true` or `"risky": false` next to `harm`. Without harm `harm` is an empty list, but it has to be there if the version is not merged yet.
+The results are `matches`, `differs` with a note, `gone` for something that should no longer be there and is not, and `unknown` with a note. `risky` is about what the work touches, not about whether it is good: `true` if that is money, who may see or do what, or the deletion or move of data, and also if you cannot tell. A second tester then looks at it too. It has to be there if the version is not merged yet, or if the task asks for it. Without harm `harm` is an empty list, but it has to be there if the version is not merged yet.

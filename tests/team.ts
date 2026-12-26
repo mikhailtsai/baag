@@ -185,7 +185,7 @@ writeFileSync(${JSON.stringify(file('looks'))}, (existsSync(${JSON.stringify(fil
 const own = existsSync(${JSON.stringify(file('answer'))}) ? JSON.parse(readFileSync(${JSON.stringify(file('answer'))}, 'utf8')) : {}
 if (own.wait) await new Promise((r) => setTimeout(r, own.wait))
 const right = readFileSync('limit.txt', 'utf8') === '120\\n'
-console.log('\`\`\`json\\n' + JSON.stringify({ check, items: [{ item: 'refund', result: right ? 'matches' : 'differs', note: 'The limit is not 120' }], harm: [], ...own }) + '\\n\`\`\`')`,
+console.log('\`\`\`json\\n' + JSON.stringify({ check, items: [{ item: 'refund', result: right ? 'matches' : 'differs', note: 'The limit is not 120' }], harm: [], risky: false, ...own }) + '\\n\`\`\`')`,
     ),
     // Writes what the file `work` says.
     author: program(
