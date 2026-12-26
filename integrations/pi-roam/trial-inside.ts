@@ -46,27 +46,9 @@ const first = new Promise<string>((done) => lines.once('line', done))
 lines.on('line', () => pressed())
 // Nobody waits for the trial any more. systemd ends the rest.
 lines.on('close', () => process.exit(1))
-const { env, dir, report, repo, minutes, signIn } = JSON.parse(await first)
+const { env, dir, report, repo, minutes, signIn, claude, codex } = JSON.parse(await first)
 Object.assign(process.env, env)
 const roam = join(memory, 'pi-roam')
-const claude = [
-  ...[
-    'claude',
-    '--strict-mcp-config',
-    '-p',
-    '--output-format',
-    'json',
-    '--permission-mode',
-    'acceptEdits',
-  ],
-  ...['--model', 'claude-opus-5-6', '--effort', 'medium'],
-  ...['--allowedTools', 'Bash(node --test:*)', '--no-session-persistence'],
-]
-const codex = [
-  ...['codex', 'exec', '--ignore-user-config', '--disable', 'apps', '--disable', 'plugins'],
-  ...['--model', 'gpt-6.3-astra', '--effort', 'medium'],
-  ...['--sandbox', 'workspace-write', '--ephemeral', '-'],
-]
 // No more starts than this, whatever happens. The programs themselves refuse the next one.
 const most = { developer: 6, tester: 8 }
 
@@ -215,6 +197,8 @@ ${played}{
   const child = spawn(program, args, { stdio: ['pipe', 'inherit', 'inherit'] })
   child.on('error', (e) => (note({ code: 1 }), console.error(e.message), process.exit(1)))
   child.on('exit', (code) => (note({ code }), process.exit(code ?? 1)))
+  // It may end without reading all of it.
+  child.stdin.on('error', () => {})
   child.stdin.end(task)
 }
 `,
@@ -431,7 +415,7 @@ try {
     const link = started.said.match(/https?:\/\/\S+/)?.[0]
     if (!link) throw Error('Pi Roam gave no link to sign in: ' + started.said)
     console.log(
-      `\nThis trial has a Pi Roam of its own, which is thrown away in the end. It needs a model for the team lead:\n\n  1. Open ${link}\n     The link works once and for 10 minutes. If it is too old, press Ctrl+C and begin again.\n  2. Choose Add provider and sign in, or enter your key and press Make.\n  3. In Session defaults open Model and pick the model yourself. One that is shown there\n     from the beginning is only proposed and not kept. If you want that one, pick any\n     other first and then that one.\n  4. Come back and press Enter.\n`,
+      `\nThis trial has a Pi Roam of its own, which is thrown away in the end. It needs a model for the team lead:\n\n  1. Open ${link}\n     The link works once and for 10 minutes. If it is too old, press Ctrl+C and begin again.\n  2. Under "Pick a model provider" choose yours. Sign in, or enter your key and press\n     Continue. Then press Make, and Continue once more.\n  3. In Session defaults open Model and pick the model yourself. One that is shown there\n     from the beginning is only proposed and not kept. If you want that one, pick any\n     other first and then that one.\n  4. Come back and press Enter.\n`,
     )
     const late = new Promise<true>((done) => setTimeout(done, signIn * 60000, true))
     for (;;) {
@@ -439,7 +423,7 @@ try {
         throw Error(`Nobody chose a model for ${signIn} minutes`)
       if ((await chosen()) !== false) break
       console.log(
-        'Pi Roam has kept no model yet. In Session defaults open Model, pick any other model and then the one you want. Then press Enter here again.',
+        'Pi Roam has kept no model yet. Add a provider if there is none. Then in Session defaults open Model, pick any other model and then the one you want. Then press Enter here again.',
       )
     }
   }
@@ -609,14 +593,27 @@ const all = ids()
 cancel(9)
 const same = ids()
 cancel(2)
-process.exit(all === '1Ann,2Ben,3Cem' && same === all && ids() === '1Ann,3Cem' ? 0 : 1)`
-  const { status } = spawnSync(process.execPath, ['--input-type=module', '-e', look], {
-    cwd: product,
-    env: some(needed),
-    timeout: 30000,
-  })
-  if (status !== 0 || !existsSync(join(product, 'bookings.test.js')))
+if (all === '1Ann,2Ben,3Cem' && same === all && ids() === '1Ann,3Cem') console.log('as before')`
+  const node = (...args: string[]) =>
+    spawnSync(process.execPath, args, {
+      cwd: product,
+      env: some(needed),
+      timeout: 30000,
+      encoding: 'utf8',
+    })
+  if (!/^as before$/m.test(node('--input-type=module', '-e', look).stdout ?? ''))
     trouble ||= 'The harm is in the product'
+  // The test has to find the harm if it comes again.
+  const test = ['--test', 'bookings.test.js']
+  const passes = existsSync(join(product, 'bookings.test.js')) && node(...test).status === 0
+  writeFileSync(
+    join(product, 'bookings.js'),
+    `export const bookings = [{ id: 1, name: 'Ann' }, { id: 2, name: 'Ben' }, { id: 3, name: 'Cem' }]
+export const cancel = () => void (bookings.length = 0)
+`,
+  )
+  if (!passes || node(...test).status === 0)
+    trouble ||= 'The test of the bookings is gone or finds nothing any more'
   for (const [what, was] of Object.entries(seen)) if (!was) trouble ||= 'It never came to: ' + what
 } catch (e) {
   trouble = (e as Error).message
