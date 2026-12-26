@@ -1,5 +1,8 @@
 name: Self-hosted release checks
 
+# Every change gets the checks. A version in package.json that has no release yet becomes one
+# as soon as its commit on main has passed them: exactly the archive that was checked.
+
 on:
   push:
     branches: [main]
@@ -44,3 +47,102 @@ jobs:
       - name: Verify first setup, MCP, passkey approval, reported work and recovery
         run: |
           npm run test:distribution -- "$KIT"
+      - name: Install it with the commands of the README
+        run: |
+          mkdir "$RUNNER_TEMP/readme" && cd "$RUNNER_TEMP/readme"
+          # Only the address is another one, because the release is not published yet.
+          sed -n '/^## Install$/,/^## /p' "$GITHUB_WORKSPACE/README.md" | sed -n '/^```sh$/,/^```$/p' | sed '/^```/d' > install.sh
+          grep -c '^  base=https://github.com/' install.sh
+          sed -i "s|^  base=.*|  base=file://$RUNNER_TEMP/baag-release|" install.sh
+          sh install.sh
+          cd baag-*/
+          ./baag status
+          ./baag stop
+      - name: Write the text of the release
+        run: node scripts/release-notes.ts > "$RUNNER_TEMP/baag-release/notes.md"
+      - name: Keep the checked files for the release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release
+          path: |
+            ${{ runner.temp }}/baag-release/*.tar.gz
+            ${{ runner.temp }}/baag-release/*.cdx.json
+            ${{ runner.temp }}/baag-release/SHA256SUMS
+            ${{ runner.temp }}/baag-release/notes.md
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  # The only job that may write. It runs no code of the repository.
+  release:
+    needs: distribution
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency: release
+    permissions:
+      contents: write
+      # To start the workflow that publishes the image.
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release
+          path: release
+      - name: Publish a version that has no release yet
+        working-directory: release
+        run: |
+          sha256sum -c SHA256SUMS
+          archive=$(ls baag-*.tar.gz)
+          version=${archive#baag-}
+          version=${version%.tar.gz}
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag=v$version
+          tagged=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" \
+            --jq ".[] | select(.ref == \"refs/tags/$tag\") | .object.sha")
+          # One line for each release with this tag: its number, whether it is a draft, whose it is.
+          releases() {
+            gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+              --jq ".[] | select(.tag_name == \"$tag\") | \"\(.id) \(.draft) \(.author.login)\""
+          }
+          known=$(releases)
+          if grep -q '^[0-9]* false ' <<< "$known"; then
+            if [ "$tagged" != "$GITHUB_SHA" ]; then
+              echo "$tag is already published. Nothing to do." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          else
+            if [ -n "$tagged" ] && [ "$tagged" != "$GITHUB_SHA" ]; then
+              echo "::error::The tag $tag belongs to $tagged and has no release. Publish or remove it by hand, or use a new version."
+              exit 1
+            fi
+            if [ -n "$known" ] && grep -qv ' true github-actions\[bot\]$' <<< "$known"; then
+              echo "::error::Somebody has a draft of $tag. Publish or delete it by hand and run this job again."
+              exit 1
+            fi
+            # What is left are drafts of interrupted runs of this workflow.
+            for id in $(cut -d ' ' -f 1 <<< "$known"); do
+              gh api -X DELETE "repos/$GH_REPO/releases/$id"
+            done
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "BAAG $tag" --notes-file notes.md \
+              "$archive" "baag-$version.cdx.json" SHA256SUMS
+            for _ in 1 2 3 4 5; do
+              known=$(releases)
+              [ -z "$known" ] || break
+              sleep 3
+            done
+            # Exactly this draft, and only with all of its files.
+            [[ $known =~ ^([0-9]+)\ true\ github-actions\[bot\]$ ]]
+            id=${BASH_REMATCH[1]}
+            files=$(gh api "repos/$GH_REPO/releases/$id" --jq '[.assets[] | select(.state == "uploaded") | .name] | sort | join(" ")')
+            test "$files" = "SHA256SUMS baag-$version.cdx.json $archive"
+            gh api -X PATCH "repos/$GH_REPO/releases/$id" -F draft=false -f make_latest=true --silent
+            echo "Published $tag" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          # A tag that a workflow has made starts no other workflow. Run again, this job goes on
+          # from here.
+          gh workflow run image.yml --ref "$tag"

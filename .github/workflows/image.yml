@@ -1,7 +1,8 @@
 name: Studio image
 
 # Every pull request installs the image with deploy/k3s in a disposable k3s.
-# A version tag, or a manual run on main, also publishes the image.
+# A version tag, a run for that tag, which the release starts, or a manual run on main also
+# publishes the image.
 on:
   push:
     tags: ['v*']
