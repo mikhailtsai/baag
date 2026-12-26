@@ -3,13 +3,14 @@ import type { Browser } from 'playwright-core'
 import { studio } from '../src/studio.ts'
 import { connectionId } from '../src/store.ts'
 import { manage } from '../src/manage.ts'
-import { accept, backlog, carryOver, report } from '../src/progress.ts'
+import { accept, developmentOf, implement, report } from '../src/development.ts'
 import { uid } from '../src/graph.ts'
-import { action, apply, publish, ref, type Agent } from '../src/workflow.ts'
+import { apply, publish, ref, type Agent } from '../src/workflow.ts'
+import { readVersions } from '../src/version.ts'
 import { fixture } from './fixture.ts'
 
-// The owner sees where the work stands without reading a report of an agent.
-export async function releaseProgress(browser: Browser) {
+// The owner sees who works, at which step, and why the next release has to wait.
+export async function development(browser: Browser) {
   const f = await fixture()
   const context = await browser.newContext({
     viewport: { width: 1350, height: 950 },
@@ -48,140 +49,154 @@ export async function releaseProgress(browser: Browser) {
     }
     await show()
     await page.getByText('Approve the first release.', { exact: false }).waitFor()
-    const p = f.store.read(id)
-    const user = String(f.store.db.prepare('SELECT user FROM members WHERE project=?').get(id)!.user)
-    const owner: Agent = { user: user, name: 'founder', role: 'owner', channel: 'web' }
-    const release = () => {
-      const b = p.branches.at(-1)!
-      const build = { op: 'build' as const, name: 'V', base: p.releases.length, branches: [ref(b)] }
-      apply(p, build, owner)
-      assert.deepEqual(p.candidates.at(-1)!.issues, [])
-      publish(p, p.candidates.at(-1)!, owner, uid(), Date.now())
+    let p = f.store.read(id)
+    const url = 'https://shop.example.com/version.json'
+    const source = (revision: number, to: string | null = url) => {
+      const set = { op: 'versionSource' as const, revision, url: to }
+      f.store.tx(() => manage(f.store, f.store.read(id), owner, set, Date.now()))
     }
+    const user = String(f.store.db.prepare('SELECT user FROM members WHERE project=?').get(id)!.user)
+    const owner: Agent = { user, name: 'founder', role: 'owner', channel: 'web' }
+    const build = () => {
+      const branches = [ref(p.branches.at(-1)!)]
+      apply(p, { op: 'build', name: 'V', base: p.releases.length, branches }, owner)
+      assert.deepEqual(p.candidates.at(-1)!.issues, [])
+      return p.candidates.at(-1)!
+    }
+    const release = () => publish(p, build(), owner, uid(), Date.now())
     release()
     f.store.save(p)
     await show()
     await page.getByText('No executor is connected.', { exact: false }).waitFor()
+    await page.getByText('No version address is set.', { exact: false }).waitFor()
     await shot('start')
-    for (const label of ['Roam', 'Tester'])
-      await post('projects/' + id + '/connect', { op: 'key', scope: 'work', label })
-    const works = (label: string): Agent => ({
-      user: user,
+    await post('projects/' + id + '/connect', { op: 'key', scope: 'work', label: 'Roam' })
+    const roam: Agent = {
+      user,
       name: 'founder',
       role: 'viewer',
       channel: 'mcp',
       works: true,
-      label,
-      connection: connectionId(user, 'work', label),
-    })
-    const roam = works('Roam')
-    const tester = works('Tester')
-    let clock = Date.now()
-    const say = (a: Agent, x: object) => accept(p, report.parse(x), a, ++clock)
-    const items = backlog(p, clock).obligations.map((o) => o.id)
-    assert.ok(items.length >= 5)
-    const [a, b, c, d, e] = items
-    const task = (number: string, title: string, items: string[], state: string, more = {}) => ({
-      number,
-      title,
-      items,
-      state,
-      ...more,
-    })
+      label: 'Roam',
+      connection: connectionId(user, 'work', 'Roam'),
+    }
+    const about = { release: 1, edition: 1 }
+    const say = (x: object, time = Date.now()) => accept(p, roam, report.parse({ ...about, ...x }), time)
+    const [a, b, c, d] = developmentOf(p, Date.now())!.uncovered
+    const text = 'Write it and a test for it.'
     const tasks = [
-      task('41', 'Cancel a class', [a, b], 'done', { version: '3f9c2ab' }),
-      task('42', 'Return a credit', [c, d], 'done', {
-        version: '3f9c2ab',
-        link: 'https://example.org/tasks/42',
-      }),
-      task('43', 'Class card', [e], 'waiting', { reason: 'Two rules contradict each other' }),
+      { number: 1, title: 'Cancel a class', text, items: [a, b], state: 'done', version: '3f9c2ab' },
+      { number: 2, title: 'Return a credit', text, items: [c], state: 'checking', careful: true },
+      { number: 3, title: 'Class card', text, items: [d], after: [2] },
     ]
-    say(roam, { op: 'tasks', release: 1, tasks })
-    const seen = (who: Agent, item: string, result: string, note?: string) =>
-      say(who, {
-        op: 'observe',
-        at: { release: 1 },
-        version: '3f9c2ab',
-        items: [{ item, result, ...(note && { note }) }],
-      })
-    seen(tester, a, 'matches')
-    seen(roam, b, 'matches')
-    seen(tester, c, 'differs', 'The credit is returned after 119 minutes too.')
-    // Another look at the same text, in a draft that the executor cannot read.
-    const editor: Agent = { ...owner, channel: 'mcp', label: 'Editor', connection: 'Editor' }
-    const send = (x: object) => apply(p, action.parse(x), editor)
-    send({ op: 'branch', name: 'Next', base: 1 })
-    send({
-      op: 'observe',
-      at: { branch: p.branches.at(-1)!.id, revision: 1 },
-      version: '3f9c2ab',
-      items: [{ item: d, result: 'differs', note: 'The credit goes to another card.' }],
-    })
-    say(roam, { op: 'ask', release: 1, item: e, question: 'Which of the two rules is right?' })
+    say({ op: 'tasks', tasks })
+    say({ op: 'step', step: 'check', role: 'tester', program: 'gpt-astra-6.3', task: 2 })
+    // The next draft waits for this release.
+    const next = { op: 'branch' as const, name: 'Next', base: 1 }
+    apply(p, next, owner)
+    const edit = (title: string) =>
+      apply(
+        p,
+        {
+          op: 'patch',
+          branch: ref(p.branches.at(-1)!),
+          item: 'step',
+          fields: { title },
+          note: 'Edit',
+        },
+        owner,
+      )
+    edit('Cancel in one step')
+    const waiting = build().id
     f.store.save(p)
-    for (const lang of ['en', 'ru'])
-      for (const width of [1350, 390]) {
-        // The whole page at once, because its frame scrolls inside.
-        await page.setViewportSize({ width, height: 2300 })
-        await show(lang)
-        await page
-          .getByText(lang === 'en' ? 'Works differently' : 'Работает иначе')
-          .first()
-          .waitFor()
-        const closed = page.locator('main details:not([open]) > summary').filter({ visible: true })
-        while (await closed.count()) await closed.first().click()
-        await page
-          .getByText(lang === 'en' ? 'This was found in a draft.' : 'Это нашли в черновике.', {
-            exact: false,
-          })
-          .waitFor()
-        await fits()
-        await shot(lang + '-' + width)
-      }
-    // The work went on, so the earlier check no longer counts. Then the owner
-    // finds out that the connection of the tester was stolen.
-    const next = f.store.read(id)
-    const later = { op: 'tasks', release: 1, tasks: [{ ...tasks[0], version: '7a1b0de' }] }
-    accept(next, report.parse(later), roam, Date.now())
-    f.store.save(next)
+    const everywhere = async (name: string, en: string, ru: string, path?: string) => {
+      for (const lang of ['en', 'ru'])
+        for (const width of [1350, 390]) {
+          // The whole page at once, because its frame scrolls inside.
+          await page.setViewportSize({ width, height: 2300 })
+          if (path) await page.goto(path + '&lang=' + lang)
+          else await show(lang)
+          await page
+            .getByText(lang === 'en' ? en : ru, { exact: false })
+            .first()
+            .waitFor()
+          const closed = page.locator('main .work details:not([open]) > summary')
+          while (await closed.count()) await closed.first().click()
+          await fits()
+          await shot(name + '-' + lang + '-' + width)
+        }
+    }
+    await everywhere('development', 'Checks the task', 'Проверяет задачу')
+    const review = '/?project=' + id + '&candidate=' + waiting
+    await everywhere(
+      'gate',
+      'This release has to be implemented first',
+      'Сначала должен быть реализован',
+      review,
+    )
+    await page.goto(review + '&lang=en')
+    await page.getByText('it is not set yet', { exact: false }).waitFor()
+    await page.getByText('Set the version address').waitFor()
+
+    p = f.store.read(id)
+    say({ op: 'block', reason: 'The payment service cannot return a part.', items: [c] })
+    f.store.save(p)
+    await everywhere('blocked', 'Why it cannot be built', 'Почему его нельзя')
+    // The owner sends the same release again with an explanation.
     await page.setViewportSize({ width: 390, height: 1400 })
     await show()
-    const group = page.locator('details.workGroup', { has: page.locator('i.done') })
-    await group.locator(':scope > summary').click()
-    await group.locator('.workItem > summary').first().click()
-    await group.getByText('This one was not checked.', { exact: false }).first().waitFor()
-    await group.getByRole('button', { name: 'It was compromised' }).first().click()
-    await fits()
-    await shot('compromised')
-    await group.getByRole('button', { name: 'Close the connection' }).click()
-    await page.getByText('This connection was compromised.', { exact: false }).first().waitFor()
-    assert.ok(f.store.read(id).distrusted![tester.connection!])
-    assert.equal(f.store.all("SELECT 1 FROM keys WHERE label='Tester'").length, 0)
-    // The studio was restored from a copy. The connections wait for the owner.
-    const old = f.store.read(id)
-    carryOver(old, undefined, Date.now())
-    f.store.save(old)
+    await page.getByLabel('Note for the executor').fill('Use the second service')
+    // Without an address nobody would notice that the product runs it already.
+    await page.getByText('Set the version address first').waitFor()
+    const again = page.getByRole('button', { name: 'Send again as it is' })
+    assert.equal(await again.isDisabled(), true)
+    source(0)
+    // There is no product yet that could answer.
+    await readVersions(f.store, Date.now, () => Promise.reject(new Error('Nobody answers')))
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await again.click()
+    source(1, null)
+    await page.getByText('Waits for the executor to take it.').waitFor()
+    await page.getByText('Use the second service').waitFor()
+    assert.equal(f.store.read(id).development![1].sent!.note, 'Use the second service')
+    p = f.store.read(id)
+    say({ op: 'block', reason: 'Not possible either.' })
+    release()
+    f.store.save(p)
     await show()
-    const waiting = page.locator('section', { hasText: 'Restored from a copy' })
-    await waiting.getByRole('button', { name: 'Let it confirm' }).first().waitFor()
+    await page.getByRole('heading', { name: 'R1.2', exact: true }).waitFor()
+    await page.getByText('Earlier blocks').waitFor()
+    // The first note, and all that has to be built with its text.
+    await page.getByText('Earlier notes of the owner').click()
+    await page.getByText('Use the second service').waitFor()
+    await page.getByText('To build: added', { exact: false }).click()
+    await page.getByText('Changes ·', { exact: false }).first().waitFor()
+    await page.getByText('Corrected after a block').waitFor()
+    await page.getByRole('listitem').filter({ hasText: 'Cancel in one step · R1.2' }).waitFor()
+    await page.locator('main details summary').filter({ hasText: 'Cancel in one step' }).click()
+    await page.locator('.delta.after').filter({ hasText: 'After · Cancel in one step' }).waitFor()
     await fits()
-    await shot('restored')
-    const left = await waiting.getByRole('button').count()
-    await waiting.getByRole('button').first().click()
-    if (left > 1)
-      await waiting
-        .getByRole('button')
-        .nth(left - 1)
-        .waitFor({ state: 'detached' })
-    else await waiting.waitFor({ state: 'detached' })
+    await shot('difference')
+    p = f.store.read(id)
+    assert.ok(implement(p, { ...about, edition: 2, version: '1.4.0' }, Date.now()))
+    f.store.save(p)
+    await show()
+    await page.getByText('The product reported this release.', { exact: false }).waitFor()
+    await shot('implemented')
+    // Which releases are implemented is said next to every release.
+    await page.setViewportSize({ width: 1350, height: 900 })
+    await page.getByRole('button', { name: /^Releases/ }).click()
+    const row = (name: string) => page.locator('main section').filter({ hasText: name })
+    await row('R1.2 ·').getByText('Implemented ·', { exact: false }).waitFor()
+    await row('R1 ·').getByText('Replaced by a next edition').waitFor()
+    await fits()
+    await shot('releases')
+    await page.goto('/?project=' + id + '&view=work&lang=en')
     // Another owner changes the address while this one types.
     const address = page.getByLabel('Version address')
     await page.getByText('Set the version address').click()
     await address.fill('https://shop.example.com/half')
-    const url = 'https://shop.example.com/version.json'
-    const founder: Agent = { user, name: 'founder', role: 'owner', channel: 'web' }
-    const set = { op: 'versionSource' as const, revision: 0, url }
-    f.store.tx(() => manage(f.store, f.store.read(id), founder, set, Date.now()))
+    source(2)
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await page.getByText('Change the address').waitFor()
     assert.equal(await address.inputValue(), 'https://shop.example.com/half')
@@ -196,16 +211,76 @@ export async function releaseProgress(browser: Browser) {
     await other.waitFor({ state: 'detached' })
     assert.equal(await save.isDisabled(), false)
     assert.equal(await address.inputValue(), 'https://shop.example.com/half')
-    f.store.tx(() =>
-      manage(f.store, f.store.read(id), founder, { ...set, revision: 1, url: null }, Date.now()),
-    )
+    source(3, null)
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await page.getByText('The saved address has been removed meanwhile.').waitFor()
     await page.getByRole('button', { name: 'Discard what I typed' }).click()
     assert.equal(await address.inputValue(), '')
-    assert.equal(Object.keys(f.store.read(id).allowed!).length, 1)
+
+    // The owner waits on the page of the next candidate. The button follows the reason.
+    source(4)
+    p = f.store.read(id)
+    apply(p, { op: 'branch', name: 'Third', base: 2 }, owner)
+    edit('Cancel at once')
+    const third = build().id
+    f.store.save(p)
+    await page.goto('/?project=' + id + '&candidate=' + third + '&lang=en')
+    const approval = page.getByRole('button', { name: 'Approve release', exact: true })
+    await page.getByText('There is no fresh answer from the version address yet').waitFor()
+    assert.equal(await approval.isDisabled(), true)
+    const clock = Date.now()
+    const answers = (release: number, edition: number) =>
+      readVersions(
+        f.store,
+        () => clock,
+        async () => ({ release, edition }),
+      )
+    await answers(1, 2)
+    await page.waitForFunction(
+      () =>
+        [...document.querySelectorAll('button')].some(
+          (b) => b.textContent!.trim() === 'Approve release' && !b.disabled,
+        ),
+      undefined,
+      { timeout: 15000 },
+    )
+    assert.equal(await page.getByText('no fresh answer', { exact: false }).count(), 0)
+
+    // A blocked release that the product names anyway cannot be sent, and the page says so.
+    p = f.store.read(id)
+    publish(p, p.candidates.at(-1)!, owner, uid(), Date.now())
+    apply(p, { op: 'branch', name: 'Fourth', base: 3 }, owner)
+    edit('Cancel at any time')
+    const fourth = build().id
+    f.store.save(p)
+    // An open page has the new name of the release as soon as the button works again.
+    await page.goto('/?project=' + id + '&candidate=' + fourth + '&lang=en')
+    const decision = page.locator('#owner-decision')
+    await decision.getByText('R3', { exact: false }).first().waitFor()
+    p = f.store.read(id)
+    accept(p, roam, report.parse({ op: 'block', release: 2, edition: 1, reason: 'No' }))
+    f.store.save(p)
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await decision.getByText('R2.2', { exact: false }).first().waitFor({ timeout: 15000 })
+    // So has the dialog, before it has asked for anything.
+    source(5, null)
+    source(6)
+    await answers(1, 2)
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await approval.click()
+    await page.getByRole('dialog').getByText('R2.2', { exact: false }).first().waitFor()
+    assert.equal(await page.getByRole('dialog').getByText(/R3/).count(), 0)
+    source(7, null)
+    source(8)
+    await answers(2, 1)
+    await show()
+    await page.getByText('The product already names this release', { exact: false }).waitFor()
+    assert.equal(await page.getByRole('button', { name: 'Send again as it is' }).isDisabled(), true)
+    await fits()
     assert.deepEqual(errors, [])
-    console.log('OK: release progress with free, done, own, confirmed and different work, EN/RU, phone')
+    console.log(
+      'OK: development with a waiting draft, a block, a next edition and the product, EN/RU, phone',
+    )
   } catch (e) {
     await shot('failed')
     throw e

@@ -3,11 +3,12 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { approved, readArtifact, releaseDocument } from '../scripts/artifact.ts'
 import { acceptance } from '../src/acceptance.ts'
-import { newsAfter } from '../src/progress.ts'
+import { releaseState } from '../src/development.ts'
 import { uid } from '../src/graph.ts'
 import { Store } from '../src/store.ts'
 import { historyBundle, importHistory, packHistory, verifyHistory } from '../src/transfer.ts'
-import { apply, publish, ref, releaseGraph } from '../src/workflow.ts'
+import { apply, ref, releaseGraph } from '../src/workflow.ts'
+import { publish } from './released.ts'
 
 const latest = approved('spec/approved')!
 // Build a local transfer fixture from public snapshots. No private history
@@ -54,8 +55,8 @@ test('import preserves R5, creates no events and permits a single first local ap
   assert.ok(p.branches.every((b) => b.state === 'released'))
   assert.ok(p.releases.every((r) => r.imported))
   assert.deepEqual(historyBundle(p), initial)
-  // Imported releases are history. They are no news for an executor.
-  assert.deepEqual(newsAfter(p, 0).events, [])
+  // Imported releases are history. They are no work for an executor.
+  assert.equal(releaseState(p, 5), 'idle')
   const imported = releaseGraph(p)
   assert.deepEqual(imported, history.contents.releases[4].graph)
   const build = () =>
@@ -89,11 +90,8 @@ test('import preserves R5, creates no events and permits a single first local ap
   assert.equal(c.published, 6)
   assert.equal(p.importedThrough, 5)
   assert.deepEqual(releaseGraph(p), imported)
-  // The first approval of this installation is news.
-  assert.deepEqual(
-    newsAfter(p, 0).events.map((e) => e.kind),
-    ['release'],
-  )
+  // Only what was approved here goes to an executor.
+  assert.deepEqual([releaseState(p, 5), p.development![6].implemented !== undefined], ['idle', true])
   apply(p, { op: 'branch', name: 'Another unchanged branch', base: 6 }, owner)
   assert.throws(build, /No changes/)
   const extended = historyBundle(p)

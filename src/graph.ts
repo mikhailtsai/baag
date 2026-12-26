@@ -64,6 +64,7 @@ export const id = z
   .regex(/^[a-zA-Z0-9_-]+$/)
 export const uid = () => crypto.randomUUID()
 export const title = z.string().trim().min(1, 'Enter a name').max(160)
+export const comment = z.string().trim().min(1).max(1200)
 export const edge = z
   .object({
     type: z.enum(Object.keys(relations) as [Relation, ...Relation[]]),

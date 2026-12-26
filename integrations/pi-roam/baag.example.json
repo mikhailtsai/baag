@@ -1,0 +1,8 @@
+{
+  "baag": "https://baag.example.com",
+  "key": "token of the connection for work",
+  "folder": "/home/node/product",
+  "branch": "main",
+  "test": "npm ci && npm test",
+  "manifest": "public/version.json"
+}

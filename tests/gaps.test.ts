@@ -6,13 +6,14 @@ import { readArtifact, releaseDocument } from '../scripts/artifact.ts'
 import { answers, findFault, type Fault } from '../src/conditions.ts'
 import type { Conditions } from '../src/graph.ts'
 import { acceptance, built } from '../src/acceptance.ts'
-import { backlog } from '../src/progress.ts'
+import { difference } from '../src/development.ts'
 import { todo } from '../src/fixes.ts'
 import { gaps, openGaps } from '../src/gaps.ts'
 import { describeProcess, emptyAnswers, type Answers } from '../src/guide.ts'
 import { consistent, graphSchema, validate, type Graph, type Item } from '../src/graph.ts'
 import { checkSources, presentationSchema } from '../src/presentation.ts'
-import { initialize, apply, publish, ref, releaseGraph } from '../src/workflow.ts'
+import { initialize, apply, ref, releaseGraph } from '../src/workflow.ts'
+import { publish } from './released.ts'
 
 const n = (
   id: string,
@@ -343,9 +344,9 @@ test('planned items stay described, leave the backlog and the checks', () => {
   )
   at(g, 'patient').links.push({ type: 'acts', to: 'pick' })
   const p = released(g)
-  const work = backlog(p, 2)
-  assert.equal(work.planned, 1)
-  assert.ok(work.obligations.length && !work.obligations.some((o) => o.id === 'pick'))
+  const { changes, planned } = difference(p, 1)
+  assert.deepEqual(planned, ['move', 'pick', 'moved'])
+  assert.ok(changes.length && !changes.some((c) => c.item.id === 'pick'))
   assert.ok(acceptance(releaseGraph(p)).every((c) => c.item !== 'moved'))
   assert.ok(!built(releaseGraph(p)).some((x) => x.later))
   at(g, 'ask').links = [{ type: 'next', to: 'pick' }]
@@ -362,11 +363,17 @@ const removedInR8 =
   'B6 K6 Z6 B7 K7 Z7 W12 W13 W14 W15 W16 W17 W18 T9 T10 T11 T12 T13 T14 H6 H7 H8 H9 O13 O14 O15 O16 O17 O18 O20 O22 O30 S24 S25 S26 S27 S28 S29 S30 S31 S32 S33 S34 S35 S36 S37 S38 E14 E16 E17 X6 X7 J7 J8 P1 P2 P3 P4 P5 F1 F2 F3 F4 F5 D2 AC19 AC20 AC21 AC23 AC24 AC25 AC26 AC27 AC28 AC29 AC31 AC32 AC33 AC34 AC35 AC41 AC49 AC50 AC52 ME4 ON5 LP02 LT02 LP03 LT03 LP05 LT05 LP06 LT06 LP07 LT07 LP08 LT08 baag-agents baag-runners baag-orchestrator B11 K12 Z12 W28 S59 S60 W29 S61 W30 S62 XA1 XA2 XA3 AG2 AX2 BO2 BO3 BE2 BE3 BG01 BX01 BG02 BX02 BG03 BX03 BG04 BX04 BG05 BX05 BG06 BX06 BG07 BX07 BG08 BX08 BG09 BX09 BG10 BX10 BG12 BX12 SH02 ST02 SH03 ST03 SH04 ST04 SH05 ST05 AD01 AT01 AD02 AT02 AD03 AT03 AG4 AX4 T17 VS1 S63 W31 VS-1 VS-2 VS-3 VS-4 UP-1 P4-1 P4-2 P4-3 BG03-1 BG03-2 BG03-3 BG03-4 BG04-1 BG04-2 F5-1 F5-2 F5-3 LP06-1 LP06-2 LP07-1 LP07-2 P1-1 AR1 AR1-1'.split(
     ' ',
   )
+// Everything about statements on single items, events and questions from work.
+const removedInR10 =
+  'LP04 LT04 T21 O33 PC1 PC1-1 PC1-2 PC1-3 PC1-4 PC1-5 S68 W33 S69 T25 O35 S72 S73 J14 J15 BK1 BK1-1 BK1-2 BK1-3 BK1-4 BK1-5 BK1-6 BK2 BK2-1 TK1 TK1-1 TK1-2 TK1-3 TK2 TK2-1 TK2-2 TK2-3 TK2-4 EV1 EV1-1 BK1-7 BK1-8 BK1-9 BK1-10 BK1-11'.split(
+    ' ',
+  )
 for (const [release, left] of [
   [6, []],
   [7, removedInR7],
   [8, removedInR8],
   [9, []],
+  [10, removedInR10],
 ] as const)
   test(`BAAG R${release} is the proposal unchanged, has no defects and no unexplained gaps, and only planned work is left out`, () => {
     const proposal = JSON.parse(readFileSync(`spec/proposals/r${release}.json`, 'utf8'))
@@ -391,7 +398,7 @@ for (const [release, left] of [
     )
     for (const old of approved)
       if (ids.has(old.id)) assert.equal(at(graph, old.id).kind, old.kind, old.id)
-    const wanted = new Set(backlog(released(graph), 2).obligations.map((o) => o.id))
+    const wanted = new Set(difference(released(graph), 1).changes.map((c) => c.item.id))
     assert.ok(graph.every((x) => !x.later || !wanted.has(x.id)))
   })
 

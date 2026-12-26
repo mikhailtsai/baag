@@ -49,11 +49,10 @@ From a second computer open the exact origin. Sign in as `owner`, create the pro
 
 A reverse proxy can require its own sign-in before the studio. Agents have no browser and cannot follow a sign-in page. Exempt these exact paths and nothing else on the studio host:
 
-| Path              | Client                             | What protects it                                                                 |
-| ----------------- | ---------------------------------- | -------------------------------------------------------------------------------- |
-| `POST /mcp`       | MCP agents                         | A project token in `Authorization`. The proxy must pass this header through      |
-| `GET /mcp`        | Programs that load a whole version | The same token and header. It only reads, and without a token it returns nothing |
-| `GET /api/events` | Executors that wait for news       | The same kind of token                                                           |
+| Path        | Client                             | What protects it                                                                 |
+| ----------- | ---------------------------------- | -------------------------------------------------------------------------------- |
+| `POST /mcp` | MCP agents                         | A project token in `Authorization`. The proxy must pass this header through      |
+| `GET /mcp`  | Programs that load a whole version | The same token and header. It only reads, and without a token it returns nothing |
 
 `GET /api/health` returns only the version and can stay behind the sign-in. Check it from inside the container with `node src/health.ts`. Limit request rates or source addresses on the exempt paths where you can. The [k3s manifests](k3s.md#sign-in-in-front) have a working limit. The studio takes only these exact spellings.
 

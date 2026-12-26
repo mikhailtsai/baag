@@ -8,12 +8,10 @@ import { checks, gaps, openGaps } from '../src/gaps.ts'
 import { graphSchema, kinds, uid, validate, type Graph, type Item } from '../src/graph.ts'
 import { maxProjectMiB } from '../src/limits.ts'
 import { areaOutline, byKind, inOrder } from '../src/outline.ts'
-import { productStates, productTotals, touching } from '../src/product.ts'
 import { explainedMessages, requirements } from '../src/requirements.ts'
 import { checkSources, presentationSchema } from '../src/presentation.ts'
-import { pack, unpack } from '../src/snapshots.ts'
 import { studio } from '../src/studio.ts'
-import { apply, head, initialize, preparation, publish, ref, type Agent } from '../src/workflow.ts'
+import { apply, head, initialize, preparation, ref, type Agent } from '../src/workflow.ts'
 import { fixture } from './fixture.ts'
 
 const owner: Agent = { user: 'u', name: 'Owner', role: 'owner', channel: 'web' }
@@ -173,105 +171,6 @@ test('a refusal names every item that is in the way', () => {
       many.every((n) => e.message.includes(n.id + ' «') === (n.id !== 'own-1')) &&
       /none, nobody/.test(e.message),
   )
-})
-
-test('a statement about the product holds for the exact description and survives everything else', () => {
-  const { p, b, send, item } = start()
-  const at = { branch: b.id, revision: 1 }
-  const observe = (items: object[], a = agent, where: object = at) =>
-    apply(p, preparation.parse({ op: 'observe', at: where, version: 'commit-1', items }), a)
-  const state = (id: string) => productStates(p, head(b).graph).get(id)?.state
-  observe([
-    { item: 'refund', result: 'matches', places: ['src/refund.ts'] },
-    { item: 'step', result: 'differs', note: 'The server asks twice' },
-  ])
-  assert.equal(b.versions.length, 1)
-  assert.deepEqual([state('refund'), state('step'), state('goal')], ['matches', 'differs', undefined])
-  assert.equal(
-    productTotals(head(b).graph, productStates(p, head(b).graph)).unchecked,
-    studio().length - 2,
-  )
-
-  // Notes for the author are not a new requirement. A new text is.
-  const notes = [{ title: 'Call', text: 'Ask the desk', source: '' }]
-  send({ op: 'patch', item: 'refund', fields: { notes } })
-  assert.equal(state('refund'), 'matches')
-  send({ op: 'patch', item: 'refund', clear: ['notes'] })
-  send({ op: 'patch', item: 'refund', fields: { source: 'Letter' } })
-  assert.equal(state('refund'), 'matches')
-  const { text } = item('refund')
-  send({ op: 'patch', item: 'refund', fields: { text: text + ' New.' } })
-  assert.equal(state('refund'), 'changed')
-  observe([{ item: 'refund', result: 'differs', note: 'Not built' }], agent, {
-    branch: b.id,
-    revision: 5,
-  })
-  assert.equal(state('refund'), 'differs')
-  // Back to the earlier text, its own statement counts again.
-  send({ op: 'patch', item: 'refund', fields: { text } })
-  assert.equal(state('refund'), 'matches')
-  assert.equal(p.observations!.length, 3)
-
-  // A planned item is not compared. Its statement counts again without the mark.
-  const seen = p.observations!.length
-  send({ op: 'patch', item: 'refund', fields: { later: true } })
-  assert.equal(state('refund'), undefined)
-  assert.equal(productTotals(head(b).graph, productStates(p, head(b).graph)).planned, 1)
-  send({ op: 'patch', item: 'refund', clear: ['later'] })
-  assert.equal(state('refund'), 'matches')
-  assert.equal(p.observations!.length, seen)
-
-  // A release has the same descriptions, so the statements hold there too.
-  apply(p, { op: 'build', name: 'First', base: 0, branches: [ref(b)] }, owner)
-  const c = p.candidates[0]
-  observe([{ item: 'goal', result: 'matches' }])
-  assert.equal(c.stale, false)
-  assert.equal(c.review, 1)
-  publish(p, c, owner, uid(), Date.now())
-  assert.equal(productStates(p, c.graph).get('refund')?.state, 'matches')
-  observe([{ item: 'step', result: 'matches' }], agent, { release: 1 })
-  assert.equal(state('step'), 'matches')
-  assert.deepEqual(unpack(JSON.parse(JSON.stringify(pack(p)))).observations, p.observations)
-
-  observe([{ item: 'step', result: 'unknown' }], agent, { release: 1 })
-  assert.equal(state('step'), undefined)
-  const saved = structuredClone(p.observations)
-  assert.throws(() => observe([{ item: 'goal', result: 'differs' }]), /how the product differs/)
-  assert.throws(
-    () =>
-      observe([
-        { item: 'goal', result: 'matches' },
-        { item: 'no', result: 'matches' },
-      ]),
-    /not found/,
-  )
-  assert.throws(() => observe([{ item: 'goal', result: 'matches' }], agent, { release: 9 }), /not found/)
-  assert.throws(
-    () => observe([{ item: 'goal', result: 'matches' }], { ...agent, role: 'viewer' }),
-    /Read only/,
-  )
-  assert.deepEqual(p.observations, saved)
-})
-
-test('changed files select files, lines and folders, never a similar name', () => {
-  const touched = touching(['src/orders/limits.ts', './web/form.tsx', 'src/orders-old/a.ts'])
-  const at = (...places: string[]) => touched({ places })
-  assert.ok(at('src/orders/limits.ts:12-20'))
-  assert.ok(at('src/orders/') && at('src') && at('web/form.tsx') && at('.') && at('./'))
-  assert.ok(!at('src/order') && !at('src/orders/limits') && !at('form.tsx') && !at('zzz') && !at('a'))
-  assert.ok(at('zzz', 'web'))
-  assert.ok(touched({}))
-  assert.ok(!touching([])({ places: ['src'] }))
-})
-
-test('many statements and many changed files are compared quickly', () => {
-  const files = Array.from({ length: 10000 }, (_, i) => `src/part${i % 100}/file${i}.ts`)
-  const places = Array.from({ length: 50 }, (_, i) => `lib/none${i}.ts:${i + 1}`)
-  const start = performance.now()
-  const touched = touching(files)
-  for (let i = 0; i < 2000; i++) assert.ok(!touched({ places }))
-  // The first version needed about 25 seconds for this.
-  assert.ok(performance.now() - start < 3000)
 })
 
 test('every message of the blocking checks is explained in the requirements', () => {
@@ -535,7 +434,7 @@ test('the lists of an area page miss no kind of item', () => {
   assert.equal(byKind(all).length, all.length)
 })
 
-test('an agent tries, saves, compares and finds what to compare again over MCP', async (t) => {
+test('an agent tries, saves and finds what its edits changed over MCP', async (t) => {
   const f = await fixture(false)
   t.after(f.close)
   let cookie = ''
@@ -625,74 +524,10 @@ test('an agent tries, saves, compares and finds what to compare again over MCP',
   assert.equal((await call('prepare', { intent: 'same', change: unchanged })).head.rev, 3)
 
   const at = { branch, revision: 3 }
-  const observed = await call('prepare', {
-    intent: 'four',
-    change: {
-      op: 'observe',
-      at,
-      version: 'abc',
-      items: [
-        { item: 'refund', result: 'matches', places: ['src/refund.ts'] },
-        { item: 'step', result: 'differs', note: 'Asks twice', places: ['web/'] },
-        { item: 'goal', result: 'matches' },
-      ],
-    },
-  })
-  assert.deepEqual(observed.product, {
-    matches: 2,
-    differs: 1,
-    changed: 0,
-    unchecked: studio().length - 2,
-    planned: 0,
-  })
-  assert.equal(versions(), 3)
-  const ids = async (args: object) =>
-    (await call('product', { branch, ...args })).items.map((n: { id: string }) => n.id).sort()
-  assert.deepEqual(await ids({}), ['step'])
-  // Without a release nothing is read until the caller names the draft.
-  const nothing = await call('product', {})
-  assert.deepEqual([nothing.release, nothing.items], [null, undefined])
-  assert.deepEqual(await ids({ since: 'abc', files: ['src/refund.ts'] }), ['goal', 'refund'])
-  assert.deepEqual(await ids({ since: 'abc', files: ['web/form.tsx'] }), ['goal', 'step'])
-  assert.ok((await raw('product', { branch, since: 'other', files: ['a'] })).failed)
+  const { storage } = await call('review', at)
   const found = await call('read_spec', { ...at, query: 'refund', kind: 'rule' })
   const refund = found.items.find((n: { id: string }) => n.id === 'refund')
-  assert.deepEqual(
-    [refund.source, refund.product.state],
-    [studio().find((n) => n.id === 'refund')!.source, 'matches'],
-  )
-  assert.ok((await raw('product', { branch, since: 'abc' })).failed)
-  assert.equal((await ids({ state: 'unchecked', limit: 60 })).length, studio().length - 2)
-  assert.equal((await call('read_spec', { ...at, item: 'step' })).product.note, 'Asks twice')
-  assert.equal((await call('read_spec', { ...at, item: 'client' })).product.state, 'unchecked')
-  // The next page holds although the first one was compared again meanwhile.
-  const page = await call('product', { ...at, since: 'abc', files: ['x'], limit: 1 })
-  assert.equal(page.next, undefined)
-  const observe = (intent: string, items: object[], revision = 3, version = 'abc') =>
-    call('prepare', { intent, change: { op: 'observe', at: { branch, revision }, version, items } })
-  const differ = [
-    { item: 'client', result: 'differs', note: 'A' },
-    { item: 'desk', result: 'differs', note: 'B' },
-  ]
-  const recorded = await observe('p1', differ)
-  const first = await call('product', { ...at, state: 'differs', limit: 1 })
-  await observe('p2', [{ item: first.items[0].id, result: 'matches' }])
-  const second = await call('product', { ...first.next, limit: 60 })
-  assert.deepEqual([first.items[0].id, ...second.items.map((n: { id: string }) => n.id)].sort(), [
-    'client',
-    'desk',
-    'step',
-  ])
-  // A repeated statement answers as the first time and records nothing.
-  assert.deepEqual(await observe('p1', differ), recorded)
-  assert.equal((await call('read_spec', { ...at, item: first.items[0].id })).product.state, 'matches')
-  await observe('p3', [
-    { item: 'client', result: 'unknown' },
-    { item: 'desk', result: 'unknown' },
-  ])
-  assert.ok((await raw('product', { offset: 1 })).failed)
-  const { storage } = await call('review', at)
-  // A changed description needs a comparison, whatever files changed.
+  assert.equal(refund.source, studio().find((n) => n.id === 'refund')!.source)
   const edit = {
     op: 'patch',
     branch: { id: branch, rev: 3 },
@@ -701,16 +536,6 @@ test('an agent tries, saves, compares and finds what to compare again over MCP',
     note: 'N',
   }
   await call('prepare', { intent: 'five', change: edit })
-  const elsewhere = { op: 'observe', at: { branch, revision: 4 }, version: 'def' }
-  const client = [{ item: 'client', result: 'matches', places: ['a'] }]
-  await call('prepare', { intent: 'six', change: { ...elsewhere, items: client } })
-  assert.deepEqual(await ids({ since: 'abc', files: ['other'] }), ['goal', 'refund'])
-  const others = async (since: string) =>
-    (await call('product', { branch, since, files: ['other'] })).otherVersions
-  // The rule was compared with abc, also if its description changed since.
-  assert.deepEqual([await others('abc'), await others('def')], [1, 3])
-
-  // A planned item is called planned everywhere.
   const plan = {
     op: 'patch',
     branch: { id: branch, rev: 4 },
@@ -719,13 +544,6 @@ test('an agent tries, saves, compares and finds what to compare again over MCP',
     note: 'P',
   }
   await call('prepare', { intent: 'seven', change: plan })
-  const later = { branch, revision: 5 }
-  assert.equal((await call('read_spec', { ...later, item: 'desk' })).product.state, 'planned')
-  assert.deepEqual(await ids({ state: 'planned' }), ['desk'])
-  assert.ok(!(await ids({ state: 'unchecked', limit: 60 })).includes('desk'))
-  assert.equal((await call('product', later)).totals.planned, 1)
-  const search = await call('read_spec', { ...later, query: 'desk', kind: 'actor' })
-  assert.equal(search.items.find((n: { id: string }) => n.id === 'desk').product.state, 'planned')
 
   // An edit that opens a question again says so, before and after saving.
   const p = f.store.read(id)
@@ -757,7 +575,7 @@ test('an agent tries, saves, compares and finds what to compare again over MCP',
   const grouped = { op: 'save', branch: { id: branch, rev: 8 }, items: [domain], note: 'Area' }
   await call('prepare', { intent: 'nine', change: grouped })
   const area = await call('read_spec', { branch, revision: 9, area: 'people' })
-  assert.equal(area.product.desk.state, 'planned')
+  assert.ok(area.items.some((n: { id: string }) => n.id === 'desk'))
 
   // The author of an edit learns about a candidate that does not contain it.
   const build = { op: 'build', name: 'V', base: 0, branches: [{ id: branch, rev: 9 }] }

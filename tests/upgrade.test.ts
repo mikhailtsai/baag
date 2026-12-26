@@ -13,7 +13,7 @@ import { uid, validate, type Item } from '../src/graph.ts'
 import { checkInstallation } from '../src/installation.ts'
 import { purge } from '../src/lifecycle.ts'
 import { manage } from '../src/manage.ts'
-import { backlog, newsAfter } from '../src/progress.ts'
+import { developmentOf, editionOf, releaseState } from '../src/development.ts'
 import { recover, snapshot } from '../src/recovery.ts'
 import { schemaVersion, Store } from '../src/store.ts'
 import { historyBundle, importHistory, verifyHistory } from '../src/transfer.ts'
@@ -23,8 +23,8 @@ import {
   head,
   initialize,
   issuesOf,
-  publish,
   ready,
+  publish,
   ref,
   releaseGraph,
   stateOf,
@@ -128,10 +128,11 @@ for (const s of saved)
     }
     for (const { release, state } of runs(db, s.pid))
       if (state !== 'verified') assert.throws(() => earlierResult(db, s.pid, release), /No result/)
-    // An earlier result never counts as a confirmation.
+    // An earlier result never counts as implemented, and nothing goes into
+    // development by itself.
     if (p.releases.length) {
-      const { totals, obligations } = backlog(p, s.now)
-      assert.equal(totals.free, obligations.length)
+      const { state, tasks } = developmentOf(p, s.now)!
+      assert.deepEqual([state, tasks], ['idle', []])
     }
 
     // The specification goes on.
@@ -146,7 +147,7 @@ for (const s of saved)
     apply(p, { op: 'build', name: 'Lesson', base, branches }, s.owner)
     publish(p, p.candidates.at(-1)!, s.owner, uid(), s.now)
     db.save(p)
-    assert.equal(newsAfter(p, 0).events.at(-1)!.kind, 'release')
+    assert.equal(releaseState(p, editionOf(p, base + 1).release), 'development')
 
     // An older copy can still be recovered, and a project still be deleted.
     const report = await recover(old, file, join(dir, 'recovered.sqlite'))

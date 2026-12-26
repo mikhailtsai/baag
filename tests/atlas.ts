@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs'
 import type { Browser, Page } from 'playwright-core'
 import { fixture } from './fixture.ts'
 import { uid } from '../src/graph.ts'
-import { apply, publish, ref } from '../src/workflow.ts'
+import { apply, ref } from '../src/workflow.ts'
+import { publish } from './released.ts'
 
 export async function checkAtlas(page: Page) {
   const scene = page.locator('.atlasScene')

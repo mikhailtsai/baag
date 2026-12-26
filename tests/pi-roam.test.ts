@@ -1,0 +1,957 @@
+import assert from 'node:assert/strict'
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test, { type TestContext } from 'node:test'
+import { Baag, type Development } from '../integrations/pi-roam/plugin/baag.ts'
+import { longest, message, type Lead } from '../integrations/pi-roam/plugin/lead.ts'
+
+import { named, rest, usedUp } from '../integrations/pi-roam/plugin/limits.ts'
+import { developmentOf, implement, send } from '../src/development.ts'
+import { uid } from '../src/graph.ts'
+import { hash } from '../src/store.ts'
+import { studio } from '../src/studio.ts'
+import { apply, initialize, publish, ref, type Agent } from '../src/workflow.ts'
+import { fixture } from './fixture.ts'
+
+const missing = ['git', 'bash'].some((name) => spawnSync(name, ['--version']).error)
+const skip = missing && 'This needs git and bash'
+const owner: Agent = { user: 'u', name: 'Owner', role: 'owner', channel: 'web' }
+const command = join(import.meta.dirname, '../integrations/pi-roam/plugin/work.ts')
+
+// Both programs are played by this one. It writes down what it was asked, and answers with
+// the next line of the plan of the test for this role.
+const player = `#!/usr/bin/env node
+const { appendFileSync, readFileSync, writeFileSync } = require('node:fs')
+const { execSync } = require('node:child_process')
+const name = process.argv[1].split('/').at(-1)
+const args = process.argv.slice(2)
+const prompt = readFileSync(0, 'utf8')
+const role = /^You split/.test(prompt) ? 'techlead' : /^You do one/.test(prompt) ? 'developer' : 'tester'
+const home = process.env.HOME
+const plan = JSON.parse(readFileSync(home + '/plan.json', 'utf8'))
+const next = plan.shift()
+writeFileSync(home + '/plan.json', JSON.stringify(plan))
+appendFileSync(home + '/asked.jsonl', JSON.stringify({ name, role, args, prompt }) + '\\n')
+if (!next || next.role !== role || (next.by && next.by !== name)) {
+  console.error('Expected ' + JSON.stringify(next) + ', and got ' + name + ' as ' + role)
+  process.exit(9)
+}
+if (next.run) execSync(next.run, { stdio: 'ignore', shell: '/bin/bash' })
+if (next.fails) {
+  if (name === 'claude') console.log(JSON.stringify({ is_error: true, result: next.fails }))
+  else console.error('ERROR: ' + next.fails)
+  process.exit(1)
+}
+if (name === 'claude') console.log(JSON.stringify({ result: 'ok', structured_output: next.answer }))
+else writeFileSync(args[args.indexOf('-o') + 1], JSON.stringify(next.answer))
+`
+const plan = (...tasks: object[]) => ({
+  role: 'techlead',
+  answer: {
+    possible: true,
+    reason: '',
+    items: [],
+    tasks: tasks.map((t) => ({ text: 'Do it', after: [], careful: false, ...t })),
+  },
+})
+const builds = (run: string, more = {}) => ({
+  role: 'developer',
+  run,
+  answer: { done: true, answer: 'Done' },
+  ...more,
+})
+const accepts = (more = {}) => ({
+  role: 'tester',
+  answer: { accepted: true, careful: false, findings: [] },
+  ...more,
+})
+const finds = (what: string) => ({
+  role: 'tester',
+  answer: { accepted: false, careful: false, findings: [{ what, how: 'Look' }] },
+})
+
+async function container(t: TestContext) {
+  const f = await fixture()
+  t.after(f.close)
+  const p = initialize('Shop', studio(), owner, 'en')
+  const approve = (title?: string, item = 'step') => {
+    const q = title ? f.store.read(p.id) : p
+    const base = q.releases.length
+    if (title) {
+      apply(q, { op: 'branch', name: 'Next', base }, owner)
+      const branch = ref(q.branches.at(-1)!)
+      apply(q, { op: 'patch', branch, item, fields: { title }, note: 'Edit' }, owner)
+    }
+    const branches = [ref(q.branches.at(-1)!)]
+    apply(q, { op: 'build', name: 'V', base, branches }, owner)
+    publish(q, q.candidates.at(-1)!, owner, uid(), Date.now())
+    f.store.save(q)
+  }
+  approve()
+  f.store.run("INSERT INTO users VALUES('u','Owner','',NULL)")
+  f.store.run("INSERT INTO members VALUES(?,'u','owner')", p.id)
+  const key = (scope: string) => {
+    const token = uid()
+    const sql = 'INSERT INTO keys(token,project,user,scope,label,expires) VALUES(?,?,?,?,?,?)'
+    f.store.run(sql, hash(token), p.id, 'u', scope, scope, Date.now() + 600000)
+    return token
+  }
+
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'baag-container-')))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const bin = join(home, 'bin')
+  mkdirSync(bin)
+  // The image has the command under this name.
+  symlinkSync(command, join(bin, 'baag'))
+  for (const name of ['claude', 'codex']) {
+    writeFileSync(join(bin, name), player)
+    chmodSync(join(bin, name), 0o755)
+  }
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  const remote = join(home, 'remote.git')
+  const folder = join(home, 'product')
+  git(home, 'init', '--quiet', '--bare', '-b', 'main', remote)
+  git(home, 'clone', '--quiet', remote, folder)
+  git(folder, 'config', 'user.name', 'Roam')
+  git(folder, 'config', 'user.email', 'roam@example.com')
+  const commit = (cwd: string, name: string, text: string) => {
+    writeFileSync(join(cwd, name), text)
+    git(cwd, 'add', '-A')
+    git(cwd, 'commit', '--quiet', '-m', name)
+    git(cwd, 'push', '--quiet', 'origin', 'HEAD:main')
+  }
+  git(folder, 'checkout', '--quiet', '-B', 'main')
+  commit(folder, 'app.txt', 'one\n')
+  const settings = (more = {}) =>
+    writeFileSync(
+      join(home, 'baag.json'),
+      JSON.stringify({
+        baag: f.origin,
+        key: key('work'),
+        folder,
+        branch: 'main',
+        test: '! grep -rq broken --include=*.txt .',
+        manifest: 'public/version.json',
+        ...more,
+      }),
+    )
+  settings()
+  const env = { ...process.env, HOME: home, PATH: bin + ':' + process.env.PATH }
+  const baag = (...args: string[]) =>
+    new Promise<string>((done) =>
+      execFile(process.execPath, [join(bin, 'baag'), ...args], { env, encoding: 'utf8' }, (_, out, err) =>
+        done(out + err.replaceAll(/^.*Warning.*$|^\(Use .*$/gm, '').trim()),
+      ),
+    )
+  return {
+    ...f,
+    home,
+    folder,
+    remote,
+    git: (...args: string[]) => git(remote, ...args),
+    commit,
+    approve,
+    settings,
+    key,
+    baag,
+    env,
+    // Runs a command with exactly these answers of the programs.
+    async runs(args: string[], answers: object[], says: RegExp) {
+      writeFileSync(join(home, 'plan.json'), JSON.stringify(answers))
+      const text = await baag(...args)
+      assert.match(text, says)
+      assert.deepEqual(JSON.parse(readFileSync(join(home, 'plan.json'), 'utf8')), [], text)
+      return text
+    },
+    asked: () =>
+      readFileSync(join(home, 'asked.jsonl'), 'utf8')
+        .trim()
+        .split('\n')
+        .map((l) => JSON.parse(l) as { name: string; role: string; args: string[]; prompt: string }),
+    memory: () => JSON.parse(readFileSync(join(home, '.baag/work.json'), 'utf8')),
+    state: () => developmentOf(f.store.read(p.id), Date.now())!,
+    reads: (seen: object) => {
+      const q = f.store.read(p.id)
+      const done = implement(q, seen, Date.now())
+      f.store.save(q)
+      return done
+    },
+    change: (run: (q: ReturnType<typeof f.store.read>) => void) => {
+      const q = f.store.read(p.id)
+      run(q)
+      f.store.save(q)
+    },
+  }
+}
+const all = ['step', 'balance', 'refund', 'screen']
+
+test('a release goes from the approval to the published product', { skip }, async (t) => {
+  const c = await container(t)
+  assert.match(await c.baag('status'), /R1 of Shop, the first release\nNext: baag plan/)
+  assert.match(await c.baag('spec'), /added rule refund/)
+  assert.match(await c.baag('spec', 'refund'), /"kind": "rule"/)
+  await c.runs(
+    ['plan'],
+    [
+      // Its first answers cannot be used, and it hears why.
+      plan({ number: 1, title: 'Cancel', items: ['step'] }),
+      plan({ number: 1, title: 'Cancel', items: ['nothing'] }),
+      plan(
+        { number: 1, title: 'Cancel', items: ['step', 'balance', 'screen'] },
+        { number: 2, title: 'Refund', items: ['refund'], after: [1], careful: true },
+      ),
+    ],
+    /1\. \[planned\] Cancel\n2\. \[planned\] Refund \(after 1\) \(checked twice\)\nNext: baag do 1/,
+  )
+  const planning = c.asked()
+  assert.match(planning[1].prompt, /No task covers these items[^:]*: .*refund/)
+  assert.match(planning[2].prompt, /has no item nothing/)
+  assert.ok(planning.every((a) => a.name === 'claude' && a.args.includes('high')))
+  assert.match(await c.baag('finish'), /Not every task is done/)
+  assert.match(await c.baag('do', '2'), /comes after task 1/)
+
+  await c.runs(
+    ['do'],
+    [
+      builds('echo broken > app.txt; echo left > note.txt'),
+      builds('echo fixed > app.txt'),
+      // The tester changes something. It does not get into the product.
+      {
+        ...finds('The button is not there'),
+        run: 'echo hacked > app.txt; git commit -qam no',
+        by: 'codex',
+      },
+      builds('test "$(cat app.txt)" = fixed && echo two > app.txt'),
+      accepts({ by: 'codex' }),
+    ],
+    /Task 1 is accepted[^]*Next: baag do 2/,
+  )
+  const [first, second, , third, last] = c.asked().slice(3)
+  assert.match(first.prompt, /"id": "step"/)
+  assert.doesNotMatch(first.prompt, /"id": "refund"/)
+  assert.match(second.prompt, /The tests of the product failed/)
+  assert.match(third.prompt, /The button is not there\n *How to see it: Look/)
+  assert.match(last.prompt, /git diff [0-9a-f]{40} [0-9a-f]{40}/)
+  assert.doesNotMatch(last.prompt, /The button/)
+  assert.equal(c.state().active!.role, 'tester')
+
+  // The account of the developer is used up in the middle of the work, so the other program
+  // begins anew. Then nobody is left who may check it, and the command waits.
+  writeFileSync(
+    join(c.home, 'plan.json'),
+    JSON.stringify([
+      { role: 'developer', by: 'claude', run: 'echo half > half.txt', fails: "You've hit your limit" },
+      builds('test ! -e half.txt && echo refund > refund.txt', { by: 'codex' }),
+    ]),
+  )
+  const waits = spawn(process.execPath, [join(c.home, 'bin/baag'), 'do'], { env: c.env, stdio: 'ignore' })
+  const ended = once(waits, 'exit')
+  for (let i = 0; c.state().active!.step !== 'limit'; i++) {
+    assert.ok(i < 400, JSON.stringify(c.state().active))
+    await new Promise((done) => setTimeout(done, 25))
+  }
+  assert.equal(c.state().active!.role, 'tester')
+  assert.equal(c.state().tasks[1].state, 'checking')
+  assert.match(await c.baag('do'), /Another baag command is still working/)
+  // The container starts again in the meantime. A careful task is looked at twice.
+  waits.kill('SIGKILL')
+  await ended
+  rmSync(join(c.home, '.baag/limits.json'))
+  const before = c.asked().length
+  await c.runs(
+    ['do', '2'],
+    [accepts({ by: 'claude' }), accepts({ by: 'claude' })],
+    /Task 2 is accepted[^]*Next: baag finish/,
+  )
+  assert.equal(c.asked().length, before + 2)
+
+  // The product has moved on, and the manifest has more than the number.
+  mkdirSync(join(c.folder, 'public'))
+  c.commit(c.folder, 'public/version.json', '{"name":"shop","release":9,"edition":3}')
+  await c.runs(['finish'], [finds('Both parts together lose the credit')], /Run: baag plan/)
+  assert.match(await c.baag('status'), /Next: baag plan/)
+  await c.runs(
+    ['plan'],
+    [plan({ number: 3, title: 'Together', items: ['refund'], after: [2] })],
+    /Next: baag do 3/,
+  )
+  assert.match(c.asked().at(-1)!.prompt, /Both parts together lose the credit/)
+  // Nothing to change is also an answer that a tester can judge.
+  await c.runs(['do'], [builds('true'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  const file = JSON.parse(c.git('show', 'main:public/version.json'))
+  assert.deepEqual(file, { name: 'shop', release: 1 })
+  assert.equal(c.git('show', 'main:app.txt'), 'two')
+  assert.equal(c.git('show', 'main:refund.txt'), 'refund')
+  assert.throws(() => c.git('show', 'main:half.txt'))
+  assert.equal(c.state().active!.step, 'waiting')
+  // Repeating it publishes nothing twice.
+  const published = c.git('rev-parse', 'main')
+  await c.runs(['finish'], [], /R1 is published/)
+  assert.equal(c.git('rev-parse', 'main'), published)
+  assert.match(await c.baag('status'), /Next: nothing\. The product has to name the release/)
+  assert.ok(c.reads(file))
+  assert.match(await c.baag('do'), /R1 is implemented\. Nothing is in development, so end your turn/)
+
+  // The next one begins from the product, with its own tasks.
+  c.approve('Cancel at once')
+  assert.match(await c.baag('spec'), /^changed step step: Cancel at once\n\n/)
+  await c.runs(['plan'], [plan({ number: 1, title: 'Name', items: ['step'] })], /R2 of Shop, after R1/)
+  assert.equal(readFileSync(join(c.home, '.baag/tree/refund.txt'), 'utf8'), 'refund\n')
+})
+
+test(
+  'a release that cannot be built is blocked and goes on after the correction',
+  { skip },
+  async (t) => {
+    const c = await container(t)
+    const impossible = {
+      role: 'techlead',
+      answer: { possible: false, reason: 'The bank has no refunds.', items: ['refund', 'x'], tasks: [] },
+    }
+    const first = plan(
+      { number: 1, title: 'Screen', items: ['screen', 'step'] },
+      { number: 2, title: 'Refund', items: ['balance', 'refund'] },
+    )
+    await c.runs(['plan'], [first], /Next: baag do 1/)
+    await c.runs(['do'], [builds('echo screen > screen.txt'), accepts()], /Next: baag do 2/)
+    // It turns out while a developer is at work.
+    const stuck = { role: 'developer', answer: { done: false, answer: 'There is no such call.' } }
+    await c.runs(['do'], [stuck], /There is no such call[^]*Run: baag plan/)
+    assert.equal(c.state().tasks[1].note, 'There is no such call.')
+    await c.runs(['plan', 'Look', 'again'], [impossible], /The bank has no refunds[^]*baag block/)
+    assert.match(c.asked().at(-1)!.prompt, /There is no such call[^]*Look again/)
+    assert.match(await c.baag('block'), /R1 is blocked/)
+    const { blocked, state } = c.state()
+    assert.deepEqual(
+      [state, blocked!.reason, blocked!.items],
+      ['blocked', 'The bank has no refunds.', ['refund']],
+    )
+    assert.match(await c.baag('plan'), /R1 is blocked\. Nothing is in development/)
+
+    // The owner corrects the description. What was accepted stays, but it does not cover the
+    // correction, although its task has the item.
+    c.approve('Cancel by phone')
+    assert.match(await c.baag('status'), /R1\.2 of Shop[^]*1\. \[done\] Screen/)
+    assert.match(await c.baag('spec'), /step: Cancel by phone \(corrected after the block\)/)
+    const refund = { number: 2, title: 'Credit', items: ['refund', 'balance'] }
+    const phone = { number: 3, title: 'Phone', items: ['step'], after: [1] }
+    await c.runs(['plan'], [plan(refund), plan(phone, refund)], /Next: baag do 2/)
+    assert.match(c.asked().at(-1)!.prompt, /the owner has corrected them since it was done: step/)
+
+    // Three attempts are enough. The tech lead cuts it anew, and nothing of them stays.
+    const tries = [1, 2, 3].flatMap((n) => [builds(`echo ${n} > try${n}.txt`), finds('Wrong ' + n)])
+    await c.runs(['do', '3'], tries, /not accepted 3 times[^]*Wrong 3/)
+    assert.match(await c.baag('do', '3'), /not accepted 3 times/)
+    assert.match(await c.baag('status'), /Next: baag plan/)
+    const other = { number: 4, title: 'Call', items: ['step', 'refund', 'balance'] }
+    await c.runs(['plan'], [plan(other)], /4\. \[planned\] Call\nNext: baag do 4/)
+    assert.deepEqual(
+      c.state().tasks.map((t) => t.state),
+      ['done', 'dropped', 'dropped', 'planned'],
+    )
+    await c.runs(
+      ['do'],
+      [builds('test ! -e try3.txt && echo release > app.txt'), accepts()],
+      /baag finish/,
+    )
+
+    // The product has changed the same line meanwhile. A task makes the merge.
+    c.commit(c.folder, 'app.txt', 'product\n')
+    await c.runs(['finish'], [], /conflicts in: app\.txt[^]*Run: baag plan/)
+    await c.runs(['plan'], [plan({ number: 5, title: 'Merge', items: ['step'] })], /Next: baag do 5/)
+    assert.match(c.asked().at(-1)!.prompt, /merging origin\/main into the release conflicts/)
+    const merge = 'git merge origin/main; echo both > app.txt'
+    await c.runs(['do'], [builds(merge), accepts()], /Next: baag finish/)
+    await c.runs(['finish'], [accepts()], /R1\.2 is published/)
+    assert.deepEqual(JSON.parse(c.git('show', 'main:public/version.json')), { release: 1, edition: 2 })
+    assert.equal(c.git('show', 'main:app.txt'), 'both')
+    assert.equal(c.git('show', 'main:screen.txt'), 'screen')
+    assert.ok(!c.reads({ release: 1 }))
+    assert.ok(c.reads({ release: 1, edition: 2 }))
+  },
+)
+
+const whole = plan({ number: 1, title: 'All', items: all })
+const impossible = (reason: string) => ({
+  role: 'techlead',
+  answer: { possible: false, reason, items: [], tasks: [] },
+})
+
+test('two commands never work at the same time', { skip }, async (t) => {
+  const c = await container(t)
+  writeFileSync(join(c.home, 'plan.json'), JSON.stringify([{ ...whole, run: 'sleep 2' }]))
+  const first = c.baag('plan')
+  for (let i = 0; !existsSync(join(c.home, 'asked.jsonl')); i++) {
+    assert.ok(i < 400)
+    await new Promise((done) => setTimeout(done, 25))
+  }
+  const texts = await Promise.all([c.baag('plan'), c.baag('finish')])
+  assert.match(await first, /Next: baag do 1/)
+  assert.equal(texts.filter((x) => /Another baag command is still working/.test(x)).length, 2)
+  assert.equal(c.asked().length, 1)
+  // Looking is always possible, and afterwards the next one can begin.
+  assert.match(await c.baag('finish'), /Not every task is done/)
+})
+
+test('an interruption or a new volume never loses a task that is done', { skip }, async (t) => {
+  const c = await container(t)
+  const two = plan(
+    { number: 1, title: 'One', items: ['step', 'balance'] },
+    { number: 2, title: 'Two', items: ['refund', 'screen'] },
+  )
+  await c.runs(['plan'], [two], /Next: baag do 1/)
+  // The command ends exactly after it has written that the task is accepted.
+  const state = join(c.home, '.baag/work.json')
+  await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Task 1 is accepted/)
+  const memory = c.memory()
+  const { version } = c.state().tasks[0]
+  memory.open = { task: 1, author: 'claude', attempts: 0, findings: [], built: version, passed: {} }
+  writeFileSync(state, JSON.stringify(memory))
+  c.change((q) => (q.development![1].tasks[0].state = 'checking'))
+  await c.runs(['do'], [builds('test -e one.txt && echo 2 > two.txt'), accepts()], /Task 2 is accepted/)
+  assert.deepEqual(
+    c.state().tasks.map((x) => x.state),
+    ['done', 'done'],
+  )
+
+  // Baag says done, but nothing of it is here.
+  rmSync(join(c.home, '.baag'), { recursive: true })
+  c.commit(c.folder, 'other.txt', 'other\n')
+  await c.runs(['finish'], [], /not planned for this release yet/)
+  assert.deepEqual(
+    c.state().tasks.map((x) => x.state),
+    ['planned', 'planned'],
+  )
+  await c.runs(['plan'], [two], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Task 1 is accepted/)
+  await c.runs(['do'], [builds('echo 2 > two.txt'), accepts()], /baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.equal(c.git('show', 'main:one.txt') + c.git('show', 'main:two.txt'), '12')
+})
+
+test('what the owner corrected is built, also after two blocks in a row', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo one > app.txt'), accepts()], /Next: baag finish/)
+  assert.match(await c.baag('block', 'No bank'), /R1 is blocked/)
+  c.approve('Cancel by phone')
+  // Everything is done, and still the tech lead comes first.
+  assert.deepEqual(c.state().uncovered, ['step'])
+  assert.match(await c.baag('status'), /Next: baag plan/)
+  for (const name of ['do', 'finish'])
+    assert.match(await c.baag(name), /not planned for this release yet/)
+  assert.match(await c.baag('block', 'Still no bank'), /R1\.2 is blocked/)
+  // The correction of the edition that nobody built is still there.
+  c.approve('Whole refund', 'refund')
+  assert.deepEqual(c.state().uncovered.sort(), ['refund', 'step'])
+  const both = plan({ number: 2, title: 'Phone', items: ['step', 'refund'] })
+  await c.runs(
+    ['plan'],
+    [plan({ number: 2, title: 'Refund', items: ['refund'] }), both],
+    /Next: baag do 2/,
+  )
+  assert.match(c.asked().at(-1)!.prompt, /corrected them since it was done: step/)
+  await c.runs(['do'], [builds('echo phone > app.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1\.3 is published/)
+  assert.equal(c.git('show', 'main:app.txt'), 'phone')
+})
+
+test('a release that was sent again as it is can need no more tasks', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo one > app.txt'), accepts()], /Next: baag finish/)
+  assert.match(await c.baag('block', 'No right to publish'), /R1 is blocked/)
+  c.change((q) => send(q, owner, { release: 1, edition: 1, note: 'You have it now' }))
+  await c.runs(['plan'], [plan()], /Next: baag finish/)
+  assert.match(c.asked().at(-1)!.prompt, /You have it now/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+})
+
+test('a refused release is not published by asking again', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo one > app.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [finds('Money is lost')], /Run: baag plan/)
+  await c.runs(['finish'], [], /Money is lost[^]*Run: baag plan/)
+  assert.throws(() => c.git('show', 'main:public/version.json'))
+  await c.runs(['plan'], [plan(), plan(), plan()], /no usable plan/)
+  await c.runs(['finish'], [], /Run: baag plan/)
+})
+
+test('after six plans the release is blocked, whatever came of them', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  const stuck = { role: 'developer', answer: { done: false, answer: 'There is no such call.' } }
+  await c.runs(['do'], [stuck], /Run: baag plan/)
+  // Neither this task nor another one goes on without the tech lead.
+  for (const args of [['do'], ['do', '1']]) await c.runs(args, [], /no such call[^]*Run: baag plan/)
+  assert.match(await c.baag('status'), /Next: baag plan/)
+  await c.runs(['plan'], [impossible('  ')], /baag block/)
+  await c.runs(['do'], [], /cannot be built/)
+  // An answer that cannot be used counts like every other one.
+  const wrong = plan({ number: 1, title: 'X', items: ['x'] })
+  await c.runs(['plan'], [wrong, wrong, wrong], /no usable plan/)
+  assert.equal(c.memory().plans, 5)
+  await c.runs(['plan'], [wrong], /planned R1 6 times[^]*R1 is blocked/)
+  assert.match(c.state().blocked!.reason, /planned R1 6 times/)
+  // The decision of the owner starts the count anew.
+  c.change((q) => send(q, owner, { release: 1, edition: 1 }))
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+})
+
+test('programs that only fail or a branch that never rests block the release', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  const fails = (by: string) => ({ role: 'developer', by, fails: 'Broken pipe' })
+  for (let i = 0; i < 5; i++) await c.runs(['do'], [fails('claude'), fails('codex')], /could do the step/)
+  await c.runs(['do'], [], /10 times in a row[^]*Broken pipe[^]*R1 is blocked/)
+  // What a program prints can have keys and code in it. It stays here.
+  assert.match(c.state().blocked!.reason, /gave no answer/)
+  assert.doesNotMatch(JSON.stringify(c.state()), /Broken pipe/)
+  assert.match(await c.baag('status'), /R1 is blocked[^]*Broken pipe/)
+
+  // What Git cannot take is a finding, and three of them are enough.
+  c.change((q) => send(q, owner, { release: 1, edition: 1 }))
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  const empty = builds('mkdir -p lib; git init -q lib; echo x > lib/x')
+  await c.runs(['do'], [empty, empty, empty], /not accepted 3 times[^]*Git cannot take/)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  // Somebody pushes during every check.
+  const push = `cd "$HOME/product" && echo $RANDOM$RANDOM > other.txt && git add -A && git commit -qm x && git push -q origin HEAD:main`
+  const checks = Array.from({ length: 3 }, () => accepts({ run: push }))
+  writeFileSync(join(c.home, '.baag/work.json'), JSON.stringify({ ...c.memory(), runs: 37 }))
+  await c.runs(['finish'], checks, /already started 40 times[^]*R1 is blocked/)
+  assert.equal(c.state().state, 'blocked')
+  assert.throws(() => c.git('show', 'main:public/version.json'))
+})
+
+test('new work after a failed publication is checked and pushed again', { skip }, async (t) => {
+  const c = await container(t)
+  c.settings({ publish: 'test -e fix.txt' })
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /Publishing failed/)
+  await c.runs(['plan'], [plan({ number: 2, title: 'Fix', items: ['step'] })], /Next: baag do 2/)
+  await c.runs(['do'], [builds('echo fix > fix.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.equal(c.git('show', 'main:fix.txt'), 'fix')
+})
+
+test('a program ends with its command, however that ends', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  writeFileSync(
+    join(c.home, 'plan.json'),
+    JSON.stringify([builds('echo $$ > "$HOME/pid"; (sleep 1; echo late > "$HOME/late") & sleep 30')]),
+  )
+  const command = spawn(process.execPath, [join(c.home, 'bin/baag'), 'do'], {
+    env: c.env,
+    stdio: 'ignore',
+  })
+  const ended = once(command, 'exit')
+  for (let i = 0; !existsSync(join(c.home, 'pid')); i++) {
+    assert.ok(i < 400)
+    await new Promise((done) => setTimeout(done, 25))
+  }
+  command.kill('SIGKILL')
+  await ended
+  await new Promise((done) => setTimeout(done, 1500))
+  assert.ok(!existsSync(join(c.home, 'late')))
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+})
+
+test(
+  'a folder with a repository of its own and a submodule are checked as published',
+  { skip },
+  async (t) => {
+    const c = await container(t)
+    // Only the test takes a submodule from a folder.
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-c', 'protocol.file.allow=always', ...args], { stdio: 'pipe' })
+    writeFileSync(
+      join(c.home, '.gitconfig'),
+      '[protocol "file"]\n  allow = always\n[user]\n  name = Roam\n  email = roam@example.com\n',
+    )
+    const part = join(c.home, 'part.git')
+    git('init', '--quiet', '--bare', '-b', 'main', part)
+    const work = join(c.home, 'part')
+    git('clone', '--quiet', part, work)
+    writeFileSync(join(work, 'part.txt'), 'one\n')
+    const by = ['-c', 'user.name=Roam', '-c', 'user.email=roam@example.com']
+    git('-C', work, 'add', '-A')
+    git('-C', work, ...by, 'commit', '--quiet', '-m', 'one')
+    git('-C', work, 'push', '--quiet', 'origin', 'HEAD:main')
+    git('-C', c.folder, 'submodule', '--quiet', 'add', part, 'part')
+    c.commit(c.folder, 'use.txt', 'part\n')
+    c.settings({
+      test: 'test -e part/part.txt && ! grep -q wanted want.txt 2>/dev/null || grep -q two part/part.txt',
+    })
+
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    const inner = 'mkdir lib; cd lib; git init -q; echo pay > pay.js; git add -A; git commit -qm x'
+    await c.runs(
+      ['do'],
+      [
+        builds(inner),
+        // It is seen in the folder of the developer, and nobody else would get it.
+        builds(
+          'rm -rf lib/.git; git rm -q --cached lib; echo wanted > want.txt; echo two > part/part.txt',
+        ),
+        builds('cd part; echo two > part.txt; git commit -qam two'),
+      ],
+      /not accepted 3 times[^]*submodules of the commit cannot be fetched/,
+    )
+    const prompts = c.asked().slice(-2)
+    assert.match(prompts[0].prompt, /repository of their own[^]*: lib\./)
+    assert.match(prompts[1].prompt, /The tests of the product failed/)
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    const right =
+      'echo wanted > want.txt; mkdir lib; echo pay > lib/pay.js; cd part; echo two > part.txt; git commit -qam two; git push -q origin HEAD:main'
+    await c.runs(['do'], [builds(right), accepts()], /Next: baag finish/)
+    await c.runs(['finish'], [accepts()], /R1 is published/)
+    const all = join(c.home, 'all')
+    git('clone', '--quiet', '--recurse-submodules', c.remote, all)
+    assert.equal(readFileSync(join(all, 'part/part.txt'), 'utf8'), 'two\n')
+    assert.equal(readFileSync(join(all, 'lib/pay.js'), 'utf8'), 'pay\n')
+  },
+)
+
+test('settings and hooks are no surprise after the work is paid for', { skip }, async (t) => {
+  const c = await container(t)
+  c.commit(c.folder, 'list.json', '[]')
+  c.commit(c.folder, '.gitignore', 'out/\n')
+  for (const [manifest, why] of [
+    ['../version.json', /inside of the product/],
+    ['app.txt', /not a file with JSON/],
+    ['list.json', /no JSON object/],
+    ['out/version.json', /ignored by Git/],
+  ] as const) {
+    c.settings({ manifest })
+    await c.runs(['plan'], [], why)
+  }
+  c.settings()
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  // The branch moves, and a hook dislikes the message of the merge.
+  c.commit(c.folder, 'other.txt', 'other\n')
+  const hook = (name: string, text: string) => {
+    writeFileSync(join(c.folder, '.git/hooks', name), '#!/bin/sh\n' + text)
+    chmodSync(join(c.folder, '.git/hooks', name), 0o755)
+  }
+  hook('commit-msg', 'exit 1\n')
+  hook('pre-push', 'echo Not on a Friday >&2; exit 1\n')
+  await c.runs(['finish'], [accepts()], /was refused[^]*Not on a Friday/)
+  rmSync(join(c.folder, '.git/hooks/pre-push'))
+  // The same commit is published later, also after its second has passed.
+  await new Promise((done) => setTimeout(done, 1100))
+  // The product names the release before the command has ended.
+  c.settings({ publish: 'touch "$HOME/now"; sleep 1' })
+  const finish = c.runs(['finish'], [], /^R1 is implemented\./)
+  for (let i = 0; !existsSync(join(c.home, 'now')); i++) {
+    assert.ok(i < 400)
+    await new Promise((done) => setTimeout(done, 25))
+  }
+  assert.ok(c.reads({ release: 1 }))
+  await finish
+})
+
+test('the output of the tests stays in the container', { skip }, async (t) => {
+  const c = await container(t)
+  c.settings({ test: 'echo password; cat app.txt; exit 1' })
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  const work = builds('echo $RANDOM const secret > app.txt')
+  await c.runs(['do'], [work, work, work], /not accepted 3 times[^]*password[^]*const secret/)
+  assert.match(c.asked().at(-1)!.prompt, /password/)
+  assert.equal(c.state().tasks[0].note, 'The tests of the product failed.')
+  // The tech lead gets all of it, and the reason of a block does not.
+  const wrong = plan({ number: 1, title: 'X', items: ['x'] })
+  await c.runs(['plan'], [wrong, wrong, wrong], /no usable plan/)
+  assert.match(c.asked().at(-1)!.prompt, /password/)
+  await c.runs(['plan'], [wrong, wrong], /planned R1 6 times[^]*password[^]*R1 is blocked/)
+  assert.match(c.state().blocked!.reason, /The tests of the product failed/)
+  assert.doesNotMatch(JSON.stringify(c.state()), /password|secret/)
+})
+
+test('a commit that Git refuses costs nothing', { skip }, async (t) => {
+  const c = await container(t)
+  const set = (...args: string[]) => execFileSync('git', ['config', ...args], { cwd: c.folder })
+  set('commit.gpgSign', 'true')
+  set('gpg.program', 'false')
+  await c.runs(['plan'], [], /Git refuses to commit/)
+  set('commit.gpgSign', 'false')
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  set('commit.gpgSign', 'true')
+  await c.runs(['do'], [], /Git refuses to commit/)
+  set('commit.gpgSign', 'false')
+  // It breaks while the developer works. Each attempt counts, and there is a reason.
+  const breaks = builds('echo $RANDOM > app.txt; git config commit.gpgSign true')
+  await c.runs(['do'], [breaks], /Git refuses to commit/)
+  assert.equal(c.memory().open.attempts, 1)
+  assert.match(c.memory().open.findings[0].text, /Git cannot take the files/)
+  set('commit.gpgSign', 'false')
+  // A hook of the product is no reason.
+  const hook = join(c.folder, '.git/hooks/prepare-commit-msg')
+  writeFileSync(hook, '#!/bin/sh\nexit 1\n')
+  chmodSync(hook, 0o755)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+})
+
+test('a container that stopped while Git made a folder goes on', { skip }, async (t) => {
+  const c = await container(t)
+  // Git leaves such a folder locked, and there can be a lock of its own.
+  const stopped = (name: string) => {
+    const path = join(c.home, '.baag', name)
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: c.folder, stdio: 'ignore' })
+    if (!existsSync(path)) git('worktree', 'add', '--detach', path)
+    git('worktree', 'lock', '--reason', 'initializing', path)
+    rmSync(join(path, '.git'))
+  }
+  stopped('tree')
+  for (const name of ['config.lock', 'refs/heads/baag/release-1.lock']) {
+    mkdirSync(join(c.folder, '.git', name, '..'), { recursive: true })
+    writeFileSync(join(c.folder, '.git', name), '')
+  }
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  stopped('check')
+  writeFileSync(join(c.folder, '.git/worktrees/tree/index.lock'), '')
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  stopped('check')
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+})
+
+test('a task that waits for its check is not built again after a block', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  const signedOut = { role: 'tester', by: 'codex', fails: 'Please sign in' }
+  await c.runs(['do'], [builds('echo two > app.txt'), signedOut], /Please sign in/)
+  await c.baag('block', 'No tester')
+  c.change((q) => send(q, owner, { release: 1, edition: 1 }))
+  assert.match(await c.baag('status'), /Next: baag do 1/)
+  await c.runs(['do'], [accepts()], /Next: baag finish/)
+})
+
+test('a submodule can have a space in its path', { skip }, async (t) => {
+  const c = await container(t)
+  const part = join(c.home, 'part')
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync('git', args, { cwd, env: c.env, stdio: 'ignore' })
+  git(c.home, 'config', '--global', 'protocol.file.allow', 'always')
+  git(c.home, 'clone', '--quiet', c.remote, part)
+  git(c.folder, 'submodule', '--quiet', 'add', part, 'Assets/My Part')
+  c.commit(c.folder, 'other.txt', 'other\n')
+  c.settings({ test: 'test -e "Assets/My Part/app.txt"' })
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+})
+
+test('a push that arrived without an answer is not paid for again', { skip }, async (t) => {
+  const real = execFileSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+  // The connection ends, or the whole command does.
+  for (const end of ['exit 1', 'kill -9 $PPID']) {
+    const c = await container(t)
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+    const git = join(c.home, 'bin/git')
+    writeFileSync(
+      git,
+      `#!/bin/bash\n[ "$1" = push ] || exec ${real} "$@"\n${real} "$@"\nrm "$0"\n${end}\n`,
+    )
+    chmodSync(git, 0o755)
+    const killed = end.startsWith('kill')
+    await c.runs(['finish'], [accepts()], killed ? /^$/ : /^R1 is published/)
+    assert.equal(existsSync(git), false)
+    const published = c.git('rev-parse', 'main')
+    // Somebody has gone on in the meantime.
+    if (killed) {
+      execFileSync(real, ['pull', '--quiet', 'origin', 'main'], { cwd: c.folder })
+      c.commit(c.folder, 'other.txt', 'other\n')
+      await c.runs(['finish'], [], /^R1 is published/)
+    }
+    assert.equal(c.memory().pushed, published)
+    assert.equal(c.state().active!.step, 'waiting')
+  }
+})
+
+test('a check sees only what gets published', { skip }, async (t) => {
+  const c = await container(t)
+  c.commit(c.folder, '.gitignore', 'lib/\n')
+  c.settings({ test: 'test -e lib/pay.js' })
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(
+    ['do'],
+    [
+      builds('mkdir lib; echo pay > lib/pay.js'),
+      builds('mkdir -p lib; echo pay > lib/pay.js; git add -f lib/pay.js'),
+      // What the first look leaves behind is gone before the second one.
+      {
+        ...accepts(),
+        answer: { accepted: true, careful: true, findings: [] },
+        run: 'echo 1 > lib/left',
+      },
+      accepts({ run: 'test ! -e lib/left' }),
+    ],
+    /Next: baag finish/,
+  )
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.equal(c.git('show', 'main:lib/pay.js'), 'pay')
+})
+
+test('trouble of the programs is told and changes nothing', { skip }, async (t) => {
+  const c = await container(t)
+  const signedOut = (by: string) => ({ role: 'techlead', by, fails: 'Please sign in' })
+  await c.runs(
+    ['plan'],
+    [signedOut('claude'), signedOut('codex')],
+    /Tell the person what is wrong[^]*Please sign in[^]*Please sign in/,
+  )
+  assert.deepEqual(c.state().tasks, [])
+  await c.runs(['plan'], [plan({ number: 1, title: 'All', items: all })], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  // Publishing goes on where it stopped, without another check.
+  c.settings({ publish: 'test -e "$HOME/ready" && echo "$PWD" > "$HOME/published"' })
+  await c.runs(['finish'], [accepts()], /Publishing failed/)
+  assert.notEqual(c.state().active!.step, 'waiting')
+  writeFileSync(join(c.home, 'ready'), '')
+  await c.runs(['finish'], [], /R1 is published/)
+  assert.ok(existsSync(join(c.home, 'published')))
+
+  c.settings({ key: 'wrong' })
+  assert.match(await c.baag('status'), /It did not work: .*Baag answered 401/)
+  const baag = (scope: string) => new Baag({ baag: c.origin, key: c.key(scope) })
+  await baag('work').onlyWork()
+  for (const scope of ['write', 'read'])
+    await assert.rejects(baag(scope).onlyWork(), /connection with Do the work/)
+  await assert.rejects(baag('work').call('prepare', {}), /not found/)
+})
+
+test('the team lead gets one message for each approval and is reminded less and less', () => {
+  const d: Development = {
+    project: { name: 'Shop', language: 'en' },
+    release: 2,
+    edition: 1,
+    name: 'R2',
+    state: 'development',
+    sent: { time: 5, note: 'Before Monday' },
+    blocks: [],
+    tasks: [],
+    difference: { since: 1, added: 2, changed: 1, removed: 0 },
+    uncovered: [],
+  }
+  let lead: Lead = { sessions: {}, count: 0, at: 0, tries: 0 }
+  const say = (run: 'busy' | 'failed' | 'idle' | 'none', now: number, more = {}) => {
+    const next = message(lead, { ...d, ...more }, run, now)
+    if (next) lead = { ...next.lead, sessions: { 2: 's' } }
+    return next?.text
+  }
+  for (const state of ['idle', 'blocked', 'implemented'])
+    assert.equal(say('none', 0, { state }), undefined)
+  assert.equal(say('none', 0, { release: null }), undefined)
+  assert.match(say('none', 1000)!, /approved R2 of Shop[^]*since? ?|R1[^]*Before Monday/)
+  assert.deepEqual([lead.key, lead.count], ['2.1.5', 1])
+  assert.equal(say('idle', 2000), undefined)
+  assert.equal(say('busy', 10 ** 9), undefined)
+  let now = 1000
+  const gaps: number[] = []
+  for (let i = 0; i < 12; i++) {
+    const from = now
+    while (!say('idle', now)) now += 60000
+    gaps.push((now - from) / 60000)
+  }
+  assert.deepEqual(
+    gaps.slice(0, 5),
+    [1, 1, 2, 4, 8].map((n, i) => (i ? 2 ** i : n)),
+  )
+  assert.equal(gaps.at(-1), longest / 60000)
+  // Any progress makes it patient again.
+  const active = { step: 'check', task: 1 }
+  assert.match(say('failed', now + 60000, { active })!, /your last turn broke off/)
+  assert.equal(say('idle', now + 10 ** 9, { active: { step: 'waiting' } }), undefined)
+
+  // The same release again, and its next edition, in the same session.
+  const blocks = [{ edition: 1, reason: 'No bank' }]
+  const again = { blocks, sent: { time: 9 } }
+  assert.match(say('idle', now, again)!, /same description again[^]*No bank/)
+  const next = { ...again, edition: 2, name: 'R2.2', sent: { time: 12 } }
+  assert.match(say('idle', now, next)!, /R2\.2 is in development again\. The owner has corrected/)
+  assert.deepEqual([lead.key, lead.count], ['2.2.12', 1])
+})
+
+const claude = "You've hit your session limit · resets "
+const codex = 'ERROR: You’ve hit your usage limit. Upgrade to Pro, or try again '
+test('the words of a limit and the time in them', () => {
+  const now = new Date(2026, 11, 26, 14, 30).getTime()
+  const at = (text: string) => {
+    const until = named(text, now)
+    return until && new Date(until - 60000).toString().slice(0, 21)
+  }
+  assert.equal(at(claude + '3:45pm'), 'Sat Dec 26 2026 15:45')
+  assert.equal(at(claude + '3pm (America/Montevideo)'), 'Sat Dec 26 2026 15:00')
+  assert.equal(at(claude + '9am'), 'Sun Dec 27 2026 09:00')
+  assert.equal(at(claude + 'Mon 12:00am'), 'Mon Dec 28 2026 00:00')
+  assert.equal(at(claude + 'Sat 1pm'), 'Sat Jan 02 2027 13:00')
+  assert.equal(at(claude + 'Jan 2 at 12pm'), 'Sat Jan 02 2027 12:00')
+  assert.equal(at(codex + 'at 3:45 PM.'), 'Sat Dec 26 2026 15:45')
+  assert.equal(at(codex + 'at Jan 2nd, 2027 3:36 PM.'), 'Sat Jan 02 2027 15:36')
+  assert.equal(at(codex + 'at Mar 20th, 2028 3:36 PM.'), undefined)
+  assert.equal(at(codex + 'later.'), undefined)
+  assert.equal(at('5-hour limit reached ∙ resets 3pm'), 'Sat Dec 26 2026 15:00')
+  assert.equal(
+    at('ERROR: You’ve hit your usage limit. Try again in 2 hours 5 minutes.'),
+    'Sat Dec 26 2026 16:35',
+  )
+  assert.equal(at('Try again in 1 day, 1 hour'), 'Sun Dec 27 2026 15:30')
+  assert.equal(at('Claude AI usage limit reached|' + (now / 1000 + 3600)), 'Sat Dec 26 2026 15:30')
+  // Just over, so it is not the same time tomorrow.
+  assert.equal(at(claude + '2:29pm'), undefined)
+
+  for (const line of [
+    claude + '3pm',
+    // As Claude Code 2.1.358 says it for the window of five hours.
+    "You've hit your 5-hour limit · resets 8:15am (Europe/Berlin)",
+    '5-hour limit reached ∙ resets 3pm',
+    'Claude AI usage limit reached|1798300000',
+    'ERROR: Quota exceeded. Check your plan and billing details.',
+    'Your organization is out of usage credits',
+    'Your workspace is out of credits',
+    'You hit your spend cap',
+    'Credit balance is too low',
+    "You've hit your weekly limit",
+    "You've hit your Opus limit · resets 3:45pm",
+    "You've hit your monthly spend limit",
+    "You're out of usage credits",
+    codex,
+  ])
+    assert.equal(usedUp(['Something', line]), line.trim())
+  for (const line of [
+    'I read "You\'ve hit your session limit" in the text',
+    'Server is temporarily limiting requests (not your usage limit)',
+    'The limit of refunds is 120',
+    "Error: You've reached your limit of 3 refunds",
+  ])
+    assert.equal(usedUp([line]), undefined)
+
+  // Without a time the pause grows, and the next success ends it.
+  let last = rest('a', 'x', undefined, now)
+  const pauses = [last]
+  for (let i = 0; i < 6; i++) pauses.push((last = rest('a', 'x', last, last.until)))
+  assert.deepEqual(
+    pauses.map((p, i) => (p.until - (i ? pauses[i - 1].until : now)) / 60000),
+    [15, 30, 60, 120, 240, 360, 360],
+  )
+})

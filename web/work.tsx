@@ -1,67 +1,74 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { ArrowRight, CheckCircle2, CircleDashed, Clock3, TriangleAlert } from 'lucide-react'
+import {
+  approvalOf,
+  difference,
+  editionOf,
+  nameOf,
+  releaseState,
+  type Active,
+  type Block,
+  type DevelopmentView,
+  type Next,
+  type Sent,
+  type State,
+  type Task,
+} from '../src/development.ts'
 import type { EarlierResult } from '../src/earlier.ts'
-import type { Backlog, Obligation, Progress, TaskView } from '../src/progress.ts'
 import type { workConnections } from '../src/store.ts'
 import type { runningVersion } from '../src/version.ts'
+import { releaseGraph, type Project } from '../src/workflow.ts'
 import { api, when, type Me, type Workspace } from './api.ts'
 import { Confirmation, type OwnerRequest } from './confirm.tsx'
 import { msg, type Message } from './i18n.ts'
+import { Changes } from './review.tsx'
 import { Running } from './running.tsx'
 import { Empty, Rows, Tag } from './ui.tsx'
 import './work.css'
 
-type State = Backlog & {
+type Status = {
   now: number
+  latest: DevelopmentView | null
+  next: Next
+  sending: 'unset' | 'unread' | 'named' | null
   running: ReturnType<typeof runningVersion>
   connections: ReturnType<typeof workConnections>
   earlier: number[]
-  suspended: ReturnType<typeof workConnections>
 }
-// What works differently comes first, then what nobody has planned.
-const order: Progress[] = ['differs', 'free', 'remove', 'own', 'open', 'done', 'confirmed']
-const names: Record<Progress, Message> = {
-  differs: 'Works differently',
-  free: 'Not planned by anyone',
-  remove: 'To be removed from the product',
-  open: 'In work',
-  done: 'Reported done',
-  own: 'Checked only by its author',
-  confirmed: 'Confirmed',
+const states: Record<State, Message> = {
+  idle: 'Not sent to development',
+  development: 'In development',
+  blocked: 'Blocked',
+  implemented: 'Implemented',
 }
-const hints: Record<Progress, Message> = {
-  differs: 'A check found that the product does something else.',
-  free: 'No task covers this part of the release yet.',
-  remove: 'It left the specification and is still in the product.',
-  open: 'At least one task is not done.',
-  done: 'The author says it is done. Nobody has checked this version yet.',
-  own: 'The connection that checked it also reported a task about it. Another one has to confirm it.',
-  confirmed: 'Another connection found that the product works as described.',
-}
-const taskStates: Record<TaskView['state'], Message> = {
+const taskStates: Record<Task['state'], Message> = {
   planned: 'Planned',
   working: 'In work',
-  waiting: 'Waiting',
-  done: 'Reported done',
+  checking: 'Being checked',
+  done: 'Done',
   dropped: 'Dropped',
 }
-const results = {
-  matches: 'Works as described',
-  differs: 'Works differently',
-  gone: 'No longer in the product',
-} as const
-const looks = {
-  look: 'The description changed',
-  needless: 'No longer needed',
-  remove: 'To be removed from the product',
-} as const
+const steps: Record<Active['step'], Message> = {
+  plan: 'Studies the code and plans the tasks',
+  build: 'Builds the task',
+  check: 'Checks the task',
+  publish: 'Prepares the version',
+  waiting: 'Waits until the product reports the release',
+  limit: 'Waits, because a program has reached its limit',
+}
+const roles: Record<NonNullable<Active['role']>, Message> = {
+  lead: 'Team lead',
+  techlead: 'Tech lead',
+  developer: 'Developer',
+  tester: 'Tester',
+}
 
-function useProgress(project: string) {
-  const [state, show] = useState<State | null>()
+function useDevelopment(project: string) {
+  const [state, show] = useState<Status | null>()
   const [error, fail] = useState('')
   const refresh = useCallback(async () => {
     try {
-      show(await api<State>('projects/' + project + '/progress'))
+      show(await api<Status>('projects/' + project + '/development'))
       fail('')
     } catch (e) {
       fail((e as Error).message)
@@ -81,140 +88,273 @@ function useProgress(project: string) {
   }, [refresh])
   return { state, error, refresh }
 }
+const finished = (tasks: Task[]) => {
+  const counted = tasks.filter((t) => t.state !== 'dropped')
+  return counted.filter((t) => t.state === 'done').length + ' / ' + counted.length
+}
+// The tester, claude-opus-5-6, task 2: who works now, in one line.
+const worker = ({ role, program, task }: Active) =>
+  [role && msg(roles[role]), program, task && msg('task') + ' ' + task].filter(Boolean).join(' · ')
 
-// One line above the specification. It appears once somebody reports about it.
+// One line above the specification.
 export function ProgressLine({ project, open }: { project: string; open: () => void }) {
-  const { state } = useProgress(project)
-  if (!state || (!state.tasks.length && !state.totals.confirmed && !state.totals.differs)) return null
-  const waiting = state.questions.filter((q) => !q.answer).length
-  const trouble = waiting || state.totals.differs
-  const Icon = state.confirmed ? CheckCircle2 : trouble ? TriangleAlert : Clock3
+  const { state } = useDevelopment(project)
+  const latest = state?.latest
+  if (!latest || latest.imported) return null
+  const { state: at, active, tasks } = latest
+  const Icon = at === 'implemented' ? CheckCircle2 : at === 'development' ? Clock3 : TriangleAlert
   return (
     <button
-      className={'deliveryProgress ' + (trouble ? 'blocked' : state.confirmed ? 'passed' : '')}
+      className={
+        'deliveryProgress ' + ({ implemented: 'passed', blocked: 'blocked' }[at as string] ?? '')
+      }
       onClick={open}
     >
       <Icon />
-      <b>R{state.release}</b>
+      <b>{latest.name}</b>
       <span>
-        {msg('Confirmed')} {state.totals.confirmed} / {state.obligations.length}
-        {!!state.totals.differs && ' · ' + msg('Works differently') + ' ' + state.totals.differs}
-        {!!waiting && ' · ' + msg('Questions') + ' ' + waiting}
+        {msg(states[at])}
+        {at === 'development' && active && ' · ' + msg(steps[active.step])}
+        {at === 'development' && !!tasks.length && ' · ' + msg('Tasks') + ' ' + finished(tasks)}
       </span>
       <ArrowRight />
     </button>
   )
 }
 
-function TaskLine({ task, children }: { task: TaskView; children?: ReactNode }) {
-  return (
-    <div className="workTask">
-      <div className="spread">
-        <strong>
-          {task.number} · {task.title}
-        </strong>
-        <span className="pill">{msg(taskStates[task.state])}</span>
-      </div>
-      <small>
-        {task.author} · R{task.release} · {when(task.time)}
-        {task.version && ' · ' + task.version}
-      </small>
-      {task.reason && <p>{task.reason}</p>}
-      {task.silent && <p className="workAlert">{msg('No news for more than a day.')}</p>}
-      {task.link && (
-        <a href={task.link} target="_blank" rel="noopener noreferrer">
-          {task.link}
-        </a>
-      )}
-      {children}
-    </div>
-  )
-}
-// A key can be stolen and expire before anybody notices.
-function Compromised({ close }: { close: () => void }) {
-  const [sure, confirm] = useState(false)
-  if (!sure)
-    return (
-      <button type="button" className="subtle" onClick={() => confirm(true)}>
-        {msg('It was compromised')}
-      </button>
-    )
-  return (
-    <div className="flow wrap">
-      <small>{msg('All its keys are closed, and what it confirmed so far no longer counts.')}</small>
-      <button type="button" className="btn" onClick={() => confirm(false)}>
-        {msg('Cancel')}
-      </button>
-      <button type="button" className="btn red" onClick={close}>
-        {msg('Close the connection')}
-      </button>
-    </div>
-  )
-}
-function Part({
-  item,
-  tasks,
-  read,
-  revoke,
+// The address where the product names its release, with the personal confirmation.
+function Version({
+  project,
+  me,
+  owner,
+  running,
+  settings,
+  done,
 }: {
-  item: Obligation
-  tasks: TaskView[]
-  read: (id: string) => void
-  revoke?: (connection: string) => void
+  project: string
+  me: Me
+  owner: boolean
+  running: Status['running']
+  settings: () => void
+  done: () => void
 }) {
+  const [pending, ask] = useState<OwnerRequest>()
   return (
-    <details className="workItem">
-      <summary>
-        <Tag kind={item.kind} iconOnly />
-        <span>{item.title}</span>
-        <small>{item.tasks.map((t) => t.number).join(', ')}</small>
-      </summary>
+    <>
+      <Running running={running} owner={owner} ask={ask} />
+      {pending && (
+        <Confirmation
+          project={project}
+          request={pending}
+          me={me}
+          close={() => ask(undefined)}
+          done={() => {
+            ask(undefined)
+            done()
+          }}
+          settings={settings}
+        />
+      )}
+    </>
+  )
+}
+const unread = {
+  unset: 'Set the version address first',
+  unread: 'There is no fresh answer from the version address yet',
+  named:
+    'The product already names this release, so it would look implemented at once. Correct the description and approve a next edition, or publish the product with an earlier number.',
+} as const satisfies Record<string, Message>
+// Why the next release cannot be approved yet, and what to do about it.
+export function ReleaseGate({
+  work,
+  me,
+  settings,
+  open,
+  hold,
+}: {
+  work: Workspace
+  me: Me
+  settings: () => void
+  open: () => void
+  // The page keeps its button and the name of the release in step with this.
+  hold: (now: { waits: boolean; name: string }) => void
+}) {
+  const { state, refresh } = useDevelopment(work.p.id)
+  const wait = state?.next.wait
+  useEffect(() => {
+    if (state) hold({ waits: !!state.next.wait, name: nameOf(state.next) })
+  }, [state, hold])
+  if (!wait) return null
+  const { running } = state
+  return (
+    <section className="stack">
+      <div className="notice warning">
+        <TriangleAlert />
+        <div className="stack">
+          <strong>
+            {wait.reason === 'ahead'
+              ? msg('The product names a release that this project does not know') + ' · ' + wait.release
+              : wait.reason === 'development'
+                ? msg('This release has to be implemented first') + ' · ' + wait.release
+                : msg(unread[wait.reason])}
+          </strong>
+          <p>
+            {msg(
+              wait.reason === 'ahead'
+                ? 'The new release would look implemented at once. Correct the manifest of the product or the version address.'
+                : wait.reason !== 'development'
+                  ? 'BAAG first has to see which release the product runs. Otherwise the new release could look implemented although nobody has built it.'
+                  : running.state === 'unset'
+                    ? 'Releases go one after another. BAAG learns that a release is implemented only from the version address of the product, and it is not set yet. Until then this draft can be edited, but not approved.'
+                    : 'Releases go one after another. This draft can be approved as soon as the product reports that it runs this release. Until then it can be edited.',
+            )}
+          </p>
+          <p>
+            {msg('The product reports now')}: {running.name ?? msg('No release')}
+          </p>
+          <button className="textBtn" onClick={open}>
+            {msg('Open the development')} <ArrowRight />
+          </button>
+        </div>
+      </div>
+      <Version
+        project={work.p.id}
+        owner={work.role === 'owner'}
+        done={() => void refresh()}
+        {...{ me, running, settings }}
+      />
+    </section>
+  )
+}
+
+// All that has to be built, with the text of every item.
+function ToBuild({ p, latest }: { p: Project; latest: DevelopmentView }) {
+  const [open, show] = useState(false)
+  const { added, changed, removed, since } = latest.difference
+  // Another approval can be newer than the project that this page has.
+  const here = latest.release <= (editionOf(p, p.releases.length)?.release ?? 0)
+  function list() {
+    const { changes, reworked } = difference(p, latest.release, since ?? 0)
+    const kinds = { added: 'Added', changed: 'Changed', removed: 'Removed' } as const
+    const focused = changes.map(({ change, item, before }) => ({
+      id: item.id,
+      kind: kinds[change],
+      from: change === 'removed' ? item : before,
+      to: change === 'removed' ? undefined : item,
+    }))
+    return (
       <div className="stack">
-        {tasks.map((t) => (
-          <TaskLine key={t.number} task={t} />
-        ))}
-        {item.statements.toReversed().map((s, i) => (
-          <div className="workTask" key={i}>
-            <strong>{msg(results[s.result])}</strong>
-            {s.note && <p>{s.note}</p>}
+        {!!reworked.length && (
+          <div>
+            <b>{msg('Corrected after a block')}</b>
+            <ul>
+              {reworked.map((r) => (
+                <li key={r.id}>
+                  {r.title} · {nameOf({ release: latest.release, edition: r.edition })}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <Changes
+          before={since ? releaseGraph(p, approvalOf(p, since)) : []}
+          after={releaseGraph(p, approvalOf(p, latest.release))}
+          focused={focused}
+        />
+      </div>
+    )
+  }
+  return (
+    <details className="panel" onToggle={(e) => show(e.currentTarget.open)}>
+      <summary>
+        <span>
+          {msg('To build')}: {msg('added')} {added} · {msg('changed')} {changed} · {msg('removed')}{' '}
+          {removed} · {since ? msg('since') + ' R' + since : msg('nothing was implemented before')}
+        </span>
+      </summary>
+      {open && here && list()}
+    </details>
+  )
+}
+// When a release was implemented, for the list of all releases.
+export function Outcome({ p, num }: { p: Project; num: number }) {
+  const { release, edition } = editionOf(p, num)
+  const { implemented } = p.development?.[release] ?? {}
+  if (implemented?.edition === edition)
+    return (
+      <small>
+        {msg('Implemented')} · {when(implemented.time)}
+        {implemented.version && ' · ' + implemented.version}
+      </small>
+    )
+  const replaced = approvalOf(p, release) !== num
+  if (!replaced && p.releases[num - 1].imported) return null
+  return <small>{msg(replaced ? 'Replaced by a next edition' : states[releaseState(p, release)])}</small>
+}
+
+function Sendings({ sent }: { sent: Sent[] }) {
+  const noted = sent.filter((s) => s.note)
+  if (!noted.length) return null
+  return (
+    <details className="panel">
+      <summary>{msg('Earlier notes of the owner')}</summary>
+      <div className="stack">
+        {noted.toReversed().map((s) => (
+          <div className="workTask" key={s.time}>
+            <p className="workText">{s.note}</p>
             <small>
-              {s.author} · {s.version} · {when(s.time)}
+              {s.author} · {when(s.time)}
             </small>
-            {s.draft && (
-              <p>
-                {msg(
-                  'This was found in a draft. The executor does not see it and does not know about it until the owner passes it on.',
-                )}
-              </p>
-            )}
-            {s.outdated && (
-              <p>
-                {msg('The work was reported done for another version since. This one was not checked.')}
-              </p>
-            )}
-            {!s.distrusted && s.suspended && s.result !== 'differs' && (
-              <p>
-                {msg(
-                  'BAAG was restored from a copy since. This counts again only after you allow the connection and it repeats the check.',
-                )}
-              </p>
-            )}
-            {s.distrusted ? (
-              <p className="workAlert">
-                {msg('This connection was compromised. The statement does not count.')}
-              </p>
-            ) : (
-              s.by && revoke && <Compromised close={() => revoke(s.by!)} />
-            )}
           </div>
         ))}
-        {item.state !== 'remove' && (
-          <button type="button" className="textBtn" onClick={() => read(item.id)}>
-            {msg('Read the description')} <ArrowRight />
-          </button>
-        )}
       </div>
     </details>
+  )
+}
+function Reason({ block, title }: { block: Block; title: (id: string) => string }) {
+  return (
+    <div className="workTask">
+      <p className="workText">{block.reason}</p>
+      {block.items?.map((i) => (
+        <small key={i}>{title(i)}</small>
+      ))}
+      <small>
+        {block.author} · {when(block.time)}
+      </small>
+    </div>
+  )
+}
+function Sending({
+  blocked,
+  wait,
+  send,
+}: {
+  blocked: boolean
+  wait?: keyof typeof unread
+  send: (note: string) => Promise<void>
+}) {
+  const [note, write] = useState('')
+  const [busy, hold] = useState(false)
+  return (
+    <form
+      className="stack"
+      onSubmit={(e) => {
+        e.preventDefault()
+        hold(true)
+        void send(note.trim()).finally(() => hold(false))
+      }}
+    >
+      <label>
+        {msg('Note for the executor, if needed')}
+        <textarea maxLength={4000} rows={3} value={note} onChange={(e) => write(e.target.value)} />
+      </label>
+      {wait && <p className="notice warning">{msg(unread[wait])}</p>}
+      <div>
+        <button className="btn primary" disabled={busy || !!wait}>
+          {msg(blocked ? 'Send again as it is' : 'Send to development')}
+        </button>
+      </div>
+    </form>
   )
 }
 
@@ -224,20 +364,18 @@ export default function Work({
   settings,
   connect,
   read,
-  answer,
+  branches,
 }: {
   work: Workspace
   me: Me
   settings: () => void
   connect: () => void
   read: (id: string) => void
-  // Opens the branch with the question. Only an owner can answer.
-  answer: (branch: string, question: string) => void
+  branches: () => void
 }) {
   const pid = work.p.id
   const owner = work.role === 'owner'
-  const { state, error, refresh } = useProgress(pid)
-  const [pending, ask] = useState<OwnerRequest>()
+  const { state, error, refresh } = useDevelopment(pid)
   const [failure, fail] = useState('')
   if (!state)
     return error ? (
@@ -247,27 +385,14 @@ export default function Work({
     ) : (
       <p>{msg('Please wait…')}</p>
     )
-  const { totals, obligations, tasks, release } = state
-  const open = state.questions.filter((q) => !q.answer)
-  const attention = tasks.filter(
-    (t) =>
-      t.state === 'waiting' ||
-      t.silent ||
-      (t.state !== 'dropped' && t.items.some((i) => i.now !== 'same')),
-  )
-  const name = (id: string) => work.p.releases.length && obligations.find((o) => o.id === id)?.title
-  const working = new Set(state.connections.map((c) => c.id))
-  const left = [
-    ...new Map(
-      tasks
-        .filter((t) => !working.has(t.by) && !['done', 'dropped'].includes(t.state))
-        .map((t) => [t.by, t.author]),
-    ),
-  ]
-  async function change(body: { drop: string } | { compromised: string } | { allow: string }) {
+  const { latest, running } = state
+  const items = new Map(releaseGraph(work.p).map((n) => [n.id, n]))
+  const title = (id: string) => items.get(id)?.title ?? id
+  async function send(note: string) {
     fail('')
     try {
-      await api('projects/' + pid + '/tasks', body)
+      const { release, edition } = latest!
+      await api('projects/' + pid + '/development', { release, edition, ...(note ? { note } : {}) })
       await refresh()
     } catch (e) {
       fail((e as Error).message)
@@ -280,39 +405,96 @@ export default function Work({
           {failure || error}
         </p>
       )}
-      {!release ? (
+      {!latest ? (
         <Empty>
-          <p>{msg('Approve the first release. Then this page shows what is done and what is left.')}</p>
+          <p>
+            {msg('Approve the first release. It goes into development, and this page shows the work.')}
+          </p>
         </Empty>
       ) : (
         <>
           <section className="panel stack">
             <div className="spread">
-              <h2>
-                R{release} ·{' '}
-                {state.confirmed
-                  ? msg('Everything is confirmed')
-                  : msg('Confirmed') + ' ' + totals.confirmed + ' / ' + obligations.length}
-              </h2>
-              {!!state.planned && (
-                <small>
-                  {msg('Planned for later')} · {state.planned}
-                </small>
-              )}
+              <h2>{latest.name}</h2>
+              <span className={'pill ' + (latest.state === 'implemented' ? 'ready' : '')}>
+                {msg(states[latest.state])}
+              </span>
             </div>
-            <div className="workBar" aria-hidden>
-              {order
-                .toReversed()
-                .map(
-                  (s) => totals[s] > 0 && <span key={s} className={s} style={{ flexGrow: totals[s] }} />,
+            {latest.implemented && (
+              <p>
+                {msg('The product reported this release.')} {when(latest.implemented.time)}
+                {latest.implemented.version && ' · ' + latest.implemented.version}
+                {latest.implemented.commit && ' · ' + latest.implemented.commit.slice(0, 12)}
+              </p>
+            )}
+            {latest.state === 'development' &&
+              (latest.active ? (
+                <div className="workNow">
+                  <Clock3 />
+                  <div>
+                    <strong>{msg(steps[latest.active.step])}</strong>
+                    <small>
+                      {[worker(latest.active), msg('since') + ' ' + when(latest.active.since)]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </small>
+                    {latest.active.note && <p className="workText">{latest.active.note}</p>}
+                    {latest.active.silent && (
+                      <p className="workAlert">
+                        {msg('No news since')} {when(latest.active.time)}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <p>{msg('Waits for the executor to take it.')}</p>
+              ))}
+            {latest.state === 'development' && running.state === 'unset' && (
+              <p className="notice warning">
+                {msg(
+                  'No version address is set. BAAG cannot learn that this release is implemented, and the next one cannot be approved. Set the address below.',
                 )}
-            </div>
-            <p>
-              {msg(
-                'BAAG does not do the work or check it. It shows what connections and people reported about this release.',
-              )}
-            </p>
-            {!state.connections.length && (
+              </p>
+            )}
+            {latest.state === 'blocked' && latest.blocked && (
+              <>
+                <h3>{msg('Why it cannot be built')}</h3>
+                <Reason block={latest.blocked} title={title} />
+                <p>
+                  {msg(
+                    'Correct the description and approve it as the next edition of this release, or send it again as it is.',
+                  )}
+                </p>
+                {work.role !== 'viewer' && (
+                  <button className="textBtn" onClick={branches}>
+                    {msg('Open the drafts')} <ArrowRight />
+                  </button>
+                )}
+              </>
+            )}
+            {latest.state === 'idle' && (
+              <p>
+                {msg(
+                  latest.imported
+                    ? 'This release came from another installation. Approve it here first.'
+                    : 'Nobody is building this release, and nothing starts by itself. Send it, or approve a next edition of it.',
+                )}
+              </p>
+            )}
+            {owner && (latest.state === 'blocked' || (latest.state === 'idle' && !latest.imported)) && (
+              <Sending
+                key={latest.state}
+                blocked={latest.state === 'blocked'}
+                wait={state.sending ?? undefined}
+                send={send}
+              />
+            )}
+            {latest.sent?.note && (
+              <p className="workText">
+                <b>{msg('Note of the owner')}</b> · {latest.sent.note}
+              </p>
+            )}
+            {!state.connections.length && latest.state !== 'implemented' && (
               <div className="callout spread">
                 <span>{msg('No executor is connected. Create a connection for work.')}</span>
                 {work.role !== 'viewer' && (
@@ -323,109 +505,78 @@ export default function Work({
               </div>
             )}
           </section>
-          {owner && !!state.suspended.length && (
-            <section className="panel stack">
-              <h2>{msg('Restored from a copy')}</h2>
-              <p>
-                {msg(
-                  'The copy may not know which connection was compromised or who worked on what since it was made. Until you allow a connection again, it confirms nothing. Allow only one that you trust and that did no work after the copy.',
-                )}
-              </p>
-              {state.suspended.map((c) => (
-                <div className="spread" key={c.id}>
-                  <span>
-                    {c.label} · {c.person}
-                  </span>
-                  <button className="btn" onClick={() => void change({ allow: c.id })}>
-                    {msg('Let it confirm')}
-                  </button>
-                </div>
-              ))}
-            </section>
-          )}
-          {!!open.length && (
+          <Version project={pid} done={() => void refresh()} {...{ me, owner, running, settings }} />
+          <ToBuild p={work.p} latest={latest} />
+          {!!latest.tasks.length && (
             <section className="panel stack">
               <h2>
-                {msg('Work waits for an answer')} · {open.length}
+                {msg('Tasks')} · {finished(latest.tasks)}
               </h2>
-              <Rows items={open}>
-                {(q) => (
-                  <div className="workTask" key={q.id}>
-                    <p>{q.body}</p>
-                    <small>
-                      {name(q.item)} · {q.author}
-                    </small>
-                    {owner && q.branch && (
-                      <button className="btn" onClick={() => answer(q.branch!, q.id)}>
-                        {msg('Reply')}
-                      </button>
-                    )}
+              <Rows items={latest.tasks}>
+                {(t) => (
+                  <details className="workItem" key={t.number}>
+                    <summary>
+                      {t.state === 'done' ? <CheckCircle2 /> : <CircleDashed />}
+                      <span>
+                        {t.number} · {t.title}
+                      </span>
+                      <small>{msg(taskStates[t.state])}</small>
+                    </summary>
+                    <div className="stack">
+                      <p className="workText">{t.text}</p>
+                      {t.note && <p className="workText">{t.note}</p>}
+                      {t.careful && (
+                        <small>{msg('Touches money, access or deletion of data. Checked twice.')}</small>
+                      )}
+                      {t.items.map((id) =>
+                        items.has(id) ? (
+                          <button key={id} type="button" className="textBtn" onClick={() => read(id)}>
+                            <Tag kind={items.get(id)!.kind} iconOnly /> {title(id)}
+                          </button>
+                        ) : (
+                          <small key={id}>
+                            {id} · {msg('To be removed from the product')}
+                          </small>
+                        ),
+                      )}
+                      <small>
+                        {t.author} · {when(t.time)}
+                        {t.version && ' · ' + t.version}
+                      </small>
+                    </div>
+                  </details>
+                )}
+              </Rows>
+            </section>
+          )}
+          {!!latest.tasks.length && !!latest.uncovered.length && (
+            <details className="panel">
+              <summary>
+                {msg('Covered by no task')} · {latest.uncovered.length}
+              </summary>
+              <Rows items={latest.uncovered}>
+                {(id) => (
+                  <div className="workTask" key={id}>
+                    {title(id)}
                   </div>
                 )}
               </Rows>
-            </section>
+            </details>
           )}
-          {!!attention.length && (
-            <section className="panel stack">
-              <h2>
-                {msg('Tasks that need a look')} · {attention.length}
-              </h2>
-              <Rows items={attention}>
-                {(t) => (
-                  <TaskLine key={t.by + t.number} task={t}>
-                    {t.items.map(
-                      (i) =>
-                        i.now !== 'same' && (
-                          <small key={i.id}>
-                            {name(i.id) ?? i.id} · {msg(looks[i.now])}
-                          </small>
-                        ),
-                    )}
-                  </TaskLine>
-                )}
-              </Rows>
-            </section>
+          <Sendings sent={latest.earlier} />
+          {latest.blocks.length > (latest.blocked ? 1 : 0) && (
+            <details className="panel">
+              <summary>{msg('Earlier blocks')}</summary>
+              <div className="stack">
+                {latest.blocks
+                  .slice(0, latest.blocked ? -1 : undefined)
+                  .toReversed()
+                  .map((b) => (
+                    <Reason key={b.time} block={b} title={title} />
+                  ))}
+              </div>
+            </details>
           )}
-          {order.map((s) => {
-            const items = obligations.filter((o) => o.state === s)
-            return (
-              !!items.length && (
-                <details key={s} className="panel workGroup" open={s === 'differs'}>
-                  <summary>
-                    <i className={s} />
-                    <h2>
-                      {msg(names[s])} · {items.length}
-                    </h2>
-                  </summary>
-                  <p>{msg(hints[s])}</p>
-                  <Rows items={items}>
-                    {(o) => (
-                      <Part
-                        key={o.id}
-                        item={o}
-                        tasks={tasks.filter((t) => o.tasks.some((x) => x.number === t.number))}
-                        read={read}
-                        revoke={owner ? (compromised) => void change({ compromised }) : undefined}
-                      />
-                    )}
-                  </Rows>
-                </details>
-              )
-            )
-          })}
-          {owner &&
-            left.map(([by, author]) => (
-              <section className="panel spread" key={by}>
-                <span>
-                  {author} ·{' '}
-                  {msg('This connection no longer works. Its open tasks still count as in work.')}
-                </span>
-                <button className="btn" onClick={() => void change({ drop: by })}>
-                  {msg('Drop its tasks')}
-                </button>
-              </section>
-            ))}
-          <Running running={state.running} owner={owner} ask={ask} />
         </>
       )}
       {!!state.earlier.length && (
@@ -433,26 +584,13 @@ export default function Work({
           <h2>{msg('Results of earlier versions of BAAG')}</h2>
           <p>
             {msg(
-              'BAAG could once build and check a release itself. These results stay readable and do not count as a confirmation.',
+              'BAAG could once build and check a release itself. These results stay readable and do not make a release implemented.',
             )}
           </p>
           {state.earlier.map((num) => (
             <Earlier key={num} project={pid} release={num} owner={owner} />
           ))}
         </section>
-      )}
-      {pending && (
-        <Confirmation
-          project={pid}
-          request={pending}
-          me={me}
-          close={() => ask(undefined)}
-          done={() => {
-            ask(undefined)
-            void refresh()
-          }}
-          settings={settings}
-        />
       )}
     </div>
   )

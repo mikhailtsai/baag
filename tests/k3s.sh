@@ -80,45 +80,39 @@ until_ok expect '200 1' -u me:sso "https://$host/api/health"
 expect '401 ' "https://$host/"
 expect '401 ' "https://$host/api/health"
 expect '401 ' "https://$host/mcp/"
-expect '401 1' "https://$host/api/events"
 expect '401 1' "${json[@]}" -d '{}' "https://$host/mcp"
 expect '200 1' -u me:sso "${json[@]}" -d '{"name":"owner","password":"synthetic-password"}' "https://$host/api/login"
 # Another spelling of an open path is a page for people, not a way around the limit.
-for path in api/events/ API/events api/Events api/events/x MCP Mcp mcp/x; do
+for path in api/events MCP Mcp mcp/x; do
   expect '401 ' "${json[@]}" -d '{}' "https://$host/$path"
   # Without that sign-in the studio itself does not take it for a machine path either.
   got=$(web -u me:sso "${json[@]}" -d '{}' "https://$host/$path")
   case "$got" in '404 1' | '405 1') ;; *) echo "Answered '$got' at /$path" >&2; exit 1 ;; esac
 done
-# The limit in the manifest: a burst of 100, then 20 a second, for each path.
+# The limit in the manifest: a burst of 100, then 20 a second.
 burst() {
-  local call=()
-  [ "$1" != mcp ] || call=("${json[@]}" -d '{}')
-  web -Z --parallel-max 50 -w '%{http_code}\n' "${call[@]}" "https://$host/$1?n=[1-$2]" | sort | uniq -c
+  web -Z --parallel-max 50 -w '%{http_code}\n' "${json[@]}" -d '{}' "https://$host/mcp?n=[1-$1]" | sort | uniq -c
 }
 passed() { awk -v code="$1" '$2 == code { n = $1 } END { print n + 0 }' <<< "$2"; }
-for try in 'api/events 401' 'mcp 401'; do
-  read -r path answer <<< "$try"
-  sleep 6
-  calm=$(burst "$path" 95)
-  [ "$(passed "$answer" "$calm")" = 95 ] || { echo "Limited normal work at /$path: $calm" >&2; exit 1; }
-  sleep 6
-  # First spend the burst, then ask about twice as often as allowed. A harder flood
-  # makes Traefik let less through than the limit says.
-  started=$(date +%s%N) sent=0 through=0 refused=0 spent=0 size=300
-  while [ "$spent" -lt 8000 ]; do
-    flood=$(burst "$path" "$size")
-    sent=$((sent + size))
-    size=8
-    sleep 0.2
-    through=$((through + $(passed "$answer" "$flood")))
-    refused=$((refused + $(passed 429 "$flood")))
-    spent=$((($(date +%s%N) - started) / 1000000))
-  done
-  fair=$((100 + 20 * spent / 1000))
-  [ $((through + refused)) = "$sent" ] && [ "$through" -ge $((fair - 60)) ] && [ "$through" -le $((fair + 30)) ] ||
-    { echo "Wrong limit at /$path: $through of $sent passed in $spent ms, expected about $fair" >&2; exit 1; }
+sleep 6
+calm=$(burst 95)
+[ "$(passed 401 "$calm")" = 95 ] || { echo "Limited normal work at /mcp: $calm" >&2; exit 1; }
+sleep 6
+# First spend the burst, then ask about twice as often as allowed. A harder flood
+# makes Traefik let less through than the limit says.
+started=$(date +%s%N) sent=0 through=0 refused=0 spent=0 size=300
+while [ "$spent" -lt 8000 ]; do
+  flood=$(burst "$size")
+  sent=$((sent + size))
+  size=8
+  sleep 0.2
+  through=$((through + $(passed 401 "$flood")))
+  refused=$((refused + $(passed 429 "$flood")))
+  spent=$((($(date +%s%N) - started) / 1000000))
 done
+fair=$((100 + 20 * spent / 1000))
+[ $((through + refused)) = "$sent" ] && [ "$through" -ge $((fair - 60)) ] && [ "$through" -le $((fair + 30)) ] ||
+  { echo "Wrong limit at /mcp: $through of $sent passed in $spent ms, expected about $fair" >&2; exit 1; }
 until_ok expect '401 1' "${json[@]}" -d '{}' "https://$host/mcp"
 
 k -n baag exec -i deploy/studio -c studio -- sh scripts/volume.sh backup > "$work/copy.tgz"

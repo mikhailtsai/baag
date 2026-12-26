@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { consistent, graphSchema, title, ensure } from './graph.ts'
 import { mentioned } from './gaps.ts'
 import { releaseGraph, type Project } from './workflow.ts'
+import { editionOf } from './development.ts'
 import { languageSchema } from './languages.ts'
 
 // Public projection only. Exclude participants, provider settings, discussions,
@@ -11,6 +12,8 @@ export const artifactSchema = z
     format: z.literal('baag-release-1'),
     name: title,
     release: z.number().int().positive(),
+    // Only a release that was reworked after a block has another one than the first.
+    edition: z.number().int().positive().optional(),
     language: languageSchema.optional(),
     graph: graphSchema,
   })
@@ -32,13 +35,17 @@ export function readRelease(data: unknown): Artifact {
   ensure(!lost && !consistent(release.graph).length, 'File integrity check failed')
   return release
 }
+// By the number of the approval.
 export function released(p: Project, number: number): Artifact {
   ensure(Number.isSafeInteger(number) && number > 0, 'A release number is required')
+  const graph = releaseGraph(p, number)
+  const { release, edition } = editionOf(p, number)
   return {
     format: 'baag-release-1',
     name: p.name,
-    release: number,
+    release,
+    ...(edition > 1 ? { edition } : {}),
     language: p.language ?? 'ru',
-    graph: releaseGraph(p, number),
+    graph,
   }
 }

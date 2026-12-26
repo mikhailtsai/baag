@@ -13,11 +13,11 @@ import {
   head,
   ref,
   ready,
-  publish,
   preparation,
   semanticPlan,
   type Project,
 } from '../src/workflow.ts'
+import { publish } from './released.ts'
 import { routing } from '../src/providers.ts'
 import { allowance, evaluateModel, setPolicy } from '../src/integrations.ts'
 import { inspect } from '../src/inspect-api.ts'

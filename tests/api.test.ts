@@ -7,7 +7,8 @@ import { fixture } from './fixture.ts'
 import { studio } from '../src/studio.ts'
 import { uid } from '../src/graph.ts'
 import { purge, recoveryWindow } from '../src/lifecycle.ts'
-import { action, apply, head, publish, ref } from '../src/workflow.ts'
+import { action, apply, head, ref } from '../src/workflow.ts'
+import { publish } from './released.ts'
 
 function browser(origin: string) {
   let cookie = ''
@@ -106,16 +107,13 @@ test('the confirmation names who will learn about the release', async (t) => {
   const request = { ...identity, code: proof.code, password }
   const receipts = await Promise.all([owner(url + 'publish', request), owner(url + 'publish', request)])
   assert.deepEqual(receipts[0], receipts[1])
-  // An approval is one event and starts nothing.
+  // An approval puts the release into development and starts nothing here.
   const headers = { Authorization: 'Bearer ' + token }
-  const news = await (await fetch(f.origin + '/api/events', { headers })).json()
-  assert.deepEqual(
-    news.events.map((e: { kind: string; release: number }) => [e.kind, e.release]),
-    [['release', 1]],
-  )
+  const file = await (await fetch(f.origin + '/mcp?release=1', { headers })).json()
+  assert.equal(file.release, 1)
   assert.equal(f.store.all('SELECT * FROM delivery_runs WHERE project=?', id).length, 0)
-  const progress = await owner(url + 'progress')
-  assert.equal(progress.totals.free, progress.obligations.length)
+  const progress = await owner(url + 'development')
+  assert.deepEqual([progress.latest.state, progress.latest.tasks], ['development', []])
   assert.equal(progress.connections[0].label, 'Roam')
 })
 test('open paths answer only under their exact spelling, and old machines get a clear end', async (t) => {
@@ -130,9 +128,9 @@ test('open paths answer only under their exact spelling, and old machines get a 
       })
     ).status
   assert.equal(await ask('/mcp', 'POST'), 401)
-  assert.equal(await ask('/api/events', 'GET'), 401)
+  assert.equal(await ask('/mcp?release=1', 'GET'), 401)
+  assert.equal(await ask('/api/events', 'GET'), 404)
   for (const path of ['/MCP', '/mcp/', '/Mcp']) assert.equal(await ask(path, 'POST'), 405)
-  for (const path of ['/api/Events', '/api/events/']) assert.notEqual(await ask(path, 'GET'), 200)
   assert.equal(await ask('/api/runner', 'POST'), 410)
 })
 test('WebAuthn required if password confirmation is off', async (t) => {
@@ -161,7 +159,7 @@ test('a decision of the owner is bound to its proof and its exact terms', async 
   })
   const result = await owner(url + 'manage', { ...request, code, password })
   assert.deepEqual(await owner(url + 'manage', { ...request, code, password }), result)
-  assert.equal((await owner(url + 'progress')).running.url, cmd.url)
+  assert.equal((await owner(url + 'development')).running.url, cmd.url)
   // A failed confirmation leaves a trace that only the owner reads.
   assert.deepEqual(
     (await owner(url.slice(0, -1))).refusals.map((r: { action: string; subject: string }) => [
@@ -172,7 +170,7 @@ test('a decision of the owner is bound to its proof and its exact terms', async 
   )
   assert.deepEqual((await editor(url.slice(0, -1))).refusals, [])
   // The address is for the owner. Everybody else sees only what it answers.
-  assert.equal((await editor(url + 'progress')).running.url, undefined)
+  assert.equal((await editor(url + 'development')).running.url, undefined)
 })
 test('recheck invalidates a proof, a later edit invalidates the candidate', async (t) => {
   const f = await fixture()
@@ -240,13 +238,12 @@ test('MCP reads only released by default, allows explicit drafts, never approves
     assert.deepEqual(
       list.tools.map((i) => i.name).sort(),
       scope === 'read'
-        ? ['backlog', 'events', 'preview', 'product', 'read_spec', 'requirements', 'review', 'versions']
+        ? ['changes', 'development', 'preview', 'read_spec', 'requirements', 'review', 'versions']
         : [
-            'backlog',
-            'events',
+            'changes',
+            'development',
             'prepare',
             'preview',
-            'product',
             'read_spec',
             'requirements',
             'review',
@@ -272,8 +269,7 @@ test('MCP reads only released by default, allows explicit drafts, never approves
     assert.equal(rest.items.length, 4)
     assert.equal(rest.next, undefined)
     assert.equal((await call('versions')).id, id)
-    const work = await call('backlog')
-    assert.deepEqual([work.release, work.items.length], [0, 0])
+    assert.equal((await call('development')).release, null)
     const size = f.store.read(id).candidates.length
     const prototype = await call('preview', { base: 0, branches: cmd.branches })
     assert.equal(prototype.checks, 2)
@@ -992,8 +988,9 @@ test('history transfer is atomic, detects corruption and repeated imports and ne
   assert.notEqual(clone.p.releases[0].intent, identity.intent)
   assert.equal(clone.keys.length, 0)
   assert.equal(clone.members.length, 1)
-  const progress = await owner(target + '/progress')
-  assert.equal(progress.totals.free, progress.obligations.length)
+  // A transferred release is history here. Nobody builds it by itself.
+  const progress = await owner(target + '/development')
+  assert.equal(progress.latest.state, 'idle')
   assert.deepEqual(progress.connections, [])
   assert.equal((await owner(target + '/history')).digest, history.digest)
 })

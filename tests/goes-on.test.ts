@@ -10,7 +10,6 @@ import {
   head,
   initialize,
   laterWork,
-  publish,
   ref,
   releaseGraph,
   type Agent,
@@ -19,6 +18,7 @@ import {
   type Project,
   issuesOf,
 } from '../src/workflow.ts'
+import { publish } from './released.ts'
 import { Store } from '../src/store.ts'
 import { historyBundle, importHistory, packHistory, verifyHistory } from '../src/transfer.ts'
 

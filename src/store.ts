@@ -18,12 +18,10 @@ import {
   candidateReport,
   find,
   head,
-  snapshot,
 } from './workflow.ts'
-import { productStates, productTotals } from './product.ts'
 import { carryInto } from './carry.ts'
 import { routing } from './providers.ts'
-import { accept, contain, type WorkReport } from './progress.ts'
+import { accept, type WorkReport } from './development.ts'
 import type { WebAuthnCredential } from '@simplewebauthn/server'
 
 export const secret = () => randomBytes(32).toString('base64url')
@@ -323,9 +321,9 @@ export class Store {
     return this.tx(() => {
       const result = this.once(pid, a, intent, request, () => {
         const p = this.read(pid)
-        const result = accept(p, cmd, a)
+        accept(p, a, cmd)
         this.save(p, this.projectBytes)
-        return result
+        return {}
       })
       // Nobody repeats a request after thousands of others of the same connection.
       if (this.get<{ last: number }>('SELECT max(rowid) AS last FROM receipts')!.last % 200 === 0)
@@ -554,14 +552,7 @@ export class Store {
               return [{ ...v, model, rubric, label }]
             })
         }
-        // The statements of a key have a limit of their own, like its reports.
-        if (cmd.op === 'observe' && a.connection) contain(p, a.connection)
         this.save(p, max)
-        // Later statements must not change the answer to a repeated request.
-        if (cmd.op === 'observe') {
-          const graph = snapshot(p, cmd.at)
-          return { id, product: productTotals(graph, productStates(p, graph)) }
-        }
         const c = p.candidates.find((c) => c.id === id)
         if (c) return { id, report: candidateReport(p, c) }
         // A repeated request names the revision that it made, not the latest one.

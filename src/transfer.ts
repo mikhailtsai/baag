@@ -47,6 +47,7 @@ export function historyBundle(p: Project) {
         number: r.num,
         ...(candidate.num !== r.num ? { candidateNumber: candidate.num } : {}),
         name: candidate.name,
+        ...(r.rework ? { rework: true as const } : {}),
         time: r.time,
         graph: releaseGraph(p, r.num),
         ...(candidate.presentation ? { presentation: candidate.presentation } : {}),
@@ -146,6 +147,7 @@ export function importHistory(store: Store, user: string, input: unknown) {
       p.releases.push({
         num: r.number,
         imported: true,
+        ...(r.rework ? { rework: true as const } : {}),
         candidate: cid,
         mode: 'spec',
         time: r.time,

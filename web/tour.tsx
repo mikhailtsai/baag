@@ -28,6 +28,8 @@ type Props = {
   before: Graph
   graph: Graph
   at: Discussion['at']
+  // The name of a release, such as R2.
+  release?: string
   current: boolean
   role?: Role
   discussions: Discussion[]
@@ -77,8 +79,9 @@ function Feedback({ props, scene, selection }: { props: Props; scene: Scene; sel
         <article key={d.id}>
           <small>
             {d.author} ·{' '}
-            {d.at.type === 'release' ? 'R' : d.at.type === 'candidate' ? msg('Review #') : 'v'}
-            {d.at.rev}
+            {d.at.type === 'release'
+              ? props.release
+              : (d.at.type === 'candidate' ? msg('Review #') : 'v') + d.at.rev}
             {d.selection && ' · ' + d.selection}
           </small>
           <p>{d.body}</p>

@@ -30,7 +30,6 @@ import {
   publish,
   type Role,
   type Release,
-  type Project,
 } from './workflow.ts'
 import {
   credential,
@@ -41,10 +40,9 @@ import {
   secret,
   verifyPassword,
   type User,
-  connectionId,
   workConnections,
 } from './store.ts'
-import { allow, distrust, dropTasks, newsAfter, preparedBacklog, reported, waits } from './progress.ts'
+import { developmentOf, mayApprove, nameOf, next, send, sending, sendingWait } from './development.ts'
 import { configured } from './models.ts'
 import {
   evaluation,
@@ -417,30 +415,33 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     const from = sender(token)
     return turn(token, line.enter(from, res, true), () => specFile(req, res, store, limit))
   })
-  // For a small program that wakes an agent only when something is new.
-  open.get('/api/events', (req, res) => {
-    const { token, from } = counted(req)
-    const after = z.coerce.number().int().min(0).default(0).parse(req.query.after)
-    return turn(token, line.enter(from, res), () => {
-      store.used(token)
-      res.json(newsAfter(store.view(from.project), after))
-    })
-  })
-  app.get('/api/projects/:project/progress', (req, res) => {
+  app.get('/api/projects/:project/development', (req, res) => {
     const { pid, a } = access(req)
     const p = store.view(pid)
     const now = Date.now()
+    const running = runningVersion(store, p, a.role === 'owner', now)
     res.json({
       now,
-      ...preparedBacklog(p, now),
-      running: runningVersion(store, p, a.role === 'owner', now),
+      // What it is about now, and what an approval would do.
+      latest: developmentOf(p, now) ?? null,
+      next: next(p, running),
+      sending: sendingWait(p, running) ?? null,
+      running,
       connections: workConnections(store, pid, now),
-      // After a restore, the connections that the owner has not allowed again.
-      suspended: ['work', 'write'].flatMap((scope) =>
-        workConnections(store, pid, now, scope).filter((c) => waits(p, c.id)),
-      ),
       earlier: earlierResults(store, pid),
     })
+  })
+  app.post('/api/projects/:project/development', (req, res) => {
+    const { pid, a } = access(req)
+    const body = sending.parse(req.body)
+    store.tx(() => {
+      const p = store.read(pid)
+      const now = Date.now()
+      send(p, a, body, now, runningVersion(store, p, true, now))
+      // A decision of the owner works in a full project too.
+      store.save(p)
+    })
+    res.json({})
   })
   type UserSession = ReturnType<typeof requireUser>
   async function confirmationOptions(u: UserSession) {
@@ -613,16 +614,6 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     const result = store.act(pid, a, intent, cmd)
     res.json('rev' in result ? result : withLatest(store.read(pid), result))
   })
-  // Closes every key of a connection, also when the one it used is long gone.
-  function compromised(p: Project, connection: string) {
-    for (const k of store.all<{ token: string; user: string; scope: string; label: string }>(
-      'SELECT token,user,scope,label FROM keys WHERE project=?',
-      p.id,
-    ))
-      if (connectionId(k.user, k.scope, k.label) === connection)
-        store.run('DELETE FROM keys WHERE token=?', k.token)
-    distrust(p, connection)
-  }
   app.post('/api/projects/:project/connect', (req, res) => {
     const { pid, u, a } = access(req)
     const body = z
@@ -634,8 +625,7 @@ export function createApp(store: Store, origin: string, localPassword = false, l
           scope: z.enum(['read', 'write', 'work']),
           label: title.max(60).default('MCP'),
         }),
-        // compromised: what this connection confirmed so far no longer counts.
-        z.object({ op: z.literal('revoke'), key: id, compromised: z.boolean().optional() }),
+        z.object({ op: z.literal('revoke'), key: id }),
       ])
       .parse(req.body)
     const value = store.tx(() => {
@@ -681,11 +671,6 @@ export function createApp(store: Store, origin: string, localPassword = false, l
         )
         token = key
       } else {
-        const gone = store.get<{ user: string; scope: string; label: string }>(
-          'SELECT user,scope,label FROM keys WHERE project=? AND substr(token,1,16)=?',
-          pid,
-          body.key,
-        )
         const result = store.run(
           'DELETE FROM keys WHERE project=? AND (user=? OR ?=1) AND substr(token,1,16)=?',
           pid,
@@ -694,7 +679,6 @@ export function createApp(store: Store, origin: string, localPassword = false, l
           body.key,
         )
         ensure(result.changes === 1, 'Connection not found', 404)
-        if (body.compromised && gone) compromised(p, connectionId(gone.user, gone.scope, gone.label))
       }
       logEvent(
         p,
@@ -765,6 +749,7 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     const p = store.read(pid),
       c = find(p.candidates, body.candidate)
     ready(p, c)
+    const target = nameOf(mayApprove(p, runningVersion(store, p, true, Date.now())))
     ensure(body.review === c.review, 'The review has changed', 409)
     const options = await confirmationOptions(u)
     res.json({
@@ -772,9 +757,11 @@ export function createApp(store: Store, origin: string, localPassword = false, l
         op: 'publish',
         ...body,
         pid,
+        target,
         challenge: options?.challenge ?? null,
       }),
-      // An executor may be set up to begin as soon as a release appears.
+      target,
+      // The release goes into development at once, and these take it.
       connections: workConnections(store, pid, Date.now()),
       // The page can be older than the draft, so the owner sees what is true now.
       laterWork: laterWork(store.read(pid), c),
@@ -846,8 +833,15 @@ export function createApp(store: Store, origin: string, localPassword = false, l
       return store.once(pid, a, body.intent, request, () => {
         const p = store.read(pid),
           c = find(p.candidates, body.candidate)
-        ensure(c.review === body.review, 'Conditions changed', 409)
-        const result = publish(p, c, a, body.intent, Date.now())
+        const now = Date.now()
+        const reading = runningVersion(store, p, true, now)
+        // A next edition can have become a next release meanwhile, or the other way.
+        ensure(
+          c.review === body.review && nameOf(mayApprove(p, reading)) === proof.target,
+          'Conditions changed',
+          409,
+        )
+        const result = publish(p, c, a, body.intent, now, reading)
         commitProof()
         store.save(p)
         return result
@@ -878,52 +872,6 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     const result = await evaluateModel(store, pid, a, evaluation.parse(req.body))
     access(req)
     res.json(result)
-  })
-  app.post('/api/projects/:project/tasks', (req, res) => {
-    const { pid, a } = access(req)
-    const body = z
-      .union([
-        z.object({ drop: id }).strict(),
-        z.object({ compromised: id }).strict(),
-        z.object({ allow: id }).strict(),
-      ])
-      .parse(req.body)
-    ensure(a.role === 'owner', 'Owner only', 403)
-    store.tx(() => {
-      if ('compromised' in body) {
-        const p = store.read(pid)
-        ensure(reported(p, body.compromised), 'Connection not found', 404)
-        compromised(p, body.compromised)
-        logEvent(p, a.name, 'MCP disconnected')
-        store.save(p)
-        return
-      }
-      if ('allow' in body) {
-        const p = store.read(pid)
-        const known = ['work', 'write'].flatMap((s) => workConnections(store, pid, Date.now(), s))
-        const found = known.find((c) => c.id === body.allow)
-        ensure(found, 'Connection not found', 404)
-        allow(p, found.id)
-        logEvent(p, a.name, 'Connection may confirm again · ' + found.label)
-        store.save(p)
-        return
-      }
-      const { drop } = body
-      const keys = store.all<{ user: string; scope: string; label: string }>(
-        'SELECT user,scope,label FROM keys WHERE project=? AND expires>?',
-        pid,
-        Date.now(),
-      )
-      ensure(
-        !keys.some((k) => connectionId(k.user, k.scope, k.label) === drop),
-        'This connection still works. Disconnect it first.',
-        409,
-      )
-      const p = store.read(pid)
-      dropTasks(p, drop, a)
-      store.save(p)
-    })
-    res.json({})
   })
   app.use('/mcp', (_, res) => res.sendStatus(405))
   app.use(

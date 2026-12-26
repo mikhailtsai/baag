@@ -6,7 +6,7 @@ import { analyst, novice } from './novice.ts'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { chromium } from 'playwright-core'
-import { releaseProgress } from './work.ts'
+import { development } from './work.ts'
 import { fixture } from './fixture.ts'
 
 const site = process.env.BAAG_TEST_URL
@@ -28,7 +28,7 @@ try {
   await checkAll(browser)
   await tours(browser)
   await onboarding(browser)
-  await releaseProgress(browser)
+  await development(browser)
   await novice(browser)
   await analyst(browser)
   const session = await page.context().newCDPSession(page)
@@ -162,7 +162,7 @@ try {
     },
     { times: 1 },
   )
-  await click('Выпустить R1')
+  await click('Утвердить релиз R1')
   await click('Проверить статус')
   await page.locator('.document .notice.success').filter({ hasText: 'Выпущен R1' }).waitFor()
   await page.reload()

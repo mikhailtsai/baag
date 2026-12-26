@@ -3,6 +3,7 @@ import { request as http, type RequestOptions } from 'node:http'
 import { request as https } from 'node:https'
 import { BlockList, isIP, type LookupFunction } from 'node:net'
 import { z } from 'zod'
+import { editions, implement, namedBy, nameOf } from './development.ts'
 import { ensure } from './graph.ts'
 import type { Store } from './store.ts'
 import type { Project } from './workflow.ts'
@@ -39,6 +40,8 @@ export const versionManifest = z
       .regex(/^[^\p{C}]+$/u)
       .optional(),
     release: z.number().int().positive().safe().optional(),
+    // Without it, `release` means the first edition.
+    edition: z.number().int().positive().safe().optional(),
     // A short or another value says too little. The rest of the answer still counts.
     commit: fullCommit.optional().catch(undefined),
   })
@@ -72,6 +75,7 @@ export function setVersionSource(
 }
 export function runningVersion(db: Store, p: Project, owner: boolean, now: number) {
   const { revision, url, seen, failed } = read(db, p.id)
+  const last = editions(p.releases).at(-1)
   const recent = !!seen && seen.time <= now && now - seen.time < currentFor
   return {
     revision,
@@ -85,7 +89,14 @@ export function runningVersion(db: Store, p: Project, owner: boolean, now: numbe
           : ('waiting' as const),
     seen,
     failed: !!failed,
-    current: recent && seen.release !== undefined ? seen.release === p.releases.length : undefined,
+    name:
+      seen?.release === undefined
+        ? undefined
+        : nameOf({ release: seen.release, edition: seen.edition ?? 1 }),
+    current:
+      recent && seen.release !== undefined
+        ? !!last && seen.release === last.release && (seen.edition ?? 1) === last.edition
+        : undefined,
   }
 }
 
@@ -146,6 +157,16 @@ export function fetchVersion(address: string, timeout = 5000): Promise<VersionMa
     req.end()
   })
 }
+// The product names a release that waits for this, so it is implemented.
+function named(db: Store, pid: string, answer: VersionManifest, time: number) {
+  // Most readings change nothing.
+  if (!namedBy(db.view(pid), answer)) return
+  db.tx(() => {
+    if (db.lifecycle(pid).state !== 'active') return
+    const p = db.read(pid)
+    if (implement(p, answer, time)) db.save(p)
+  })
+}
 // A failed reading keeps the last good one. Its age decides what is shown.
 export async function readVersions(db: Store, now = Date.now, fetch = fetchVersion) {
   const due = db
@@ -170,6 +191,7 @@ export async function readVersions(db: Store, now = Date.now, fetch = fetchVersi
         delete latest.failed
       } else latest.failed = time
       save(db, project, latest)
+      if (answer) named(db, project, answer, time)
     }),
   )
 }

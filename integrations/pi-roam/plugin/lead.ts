@@ -1,0 +1,55 @@
+// When the team lead gets a message, and which one.
+import type { Development } from './baag.ts'
+
+export type Lead = {
+  project?: string
+  // A blocked release goes on in its own session.
+  sessions: Record<number, string>
+  // What was handed over last: the release, its edition and when the owner sent it.
+  key?: string
+  // How many messages there were about it. Pi Roam takes each number only once.
+  count: number
+  at: number
+  // How often in a row it was reminded without any progress.
+  tries: number
+  seen?: string
+}
+export type Run = 'busy' | 'failed' | 'idle' | 'none'
+const minute = 60000
+export const longest = 4 * 60 * minute
+
+export function message(
+  before: Lead,
+  d: Development,
+  run: Run,
+  now: number,
+): { lead: Lead; text: string } | undefined {
+  if (!d.release || d.state !== 'development') return
+  const key = `${d.release}.${d.edition}.${d.sent?.time}`
+  const seen = JSON.stringify([d.tasks.map((t) => [t.number, t.state]), d.active?.step, d.active?.task])
+  if (before.key !== key) {
+    const lead = { ...before, key, seen, count: 1, at: now, tries: 0 }
+    return { lead, text: opening(d, !!before.sessions[d.release]) }
+  }
+  // Only the product can say now that the release is done.
+  if (d.active?.step === 'waiting' || run === 'busy') return
+  const tries = before.seen === seen ? before.tries : 0
+  if (now - before.at < Math.min(longest, minute * 2 ** tries)) return
+  return {
+    lead: { ...before, seen, count: before.count + 1, at: now, tries: tries + 1 },
+    text: `${d.name} is not finished${run === 'failed' ? ', and your last turn broke off' : ''}. Run \`baag status\` and go on with what it says.`,
+  }
+}
+function opening(d: Development, again: boolean) {
+  const { since, added, changed, removed } = d.difference
+  const last = d.blocks.at(-1)
+  return [
+    again
+      ? `${d.name} is in development again. The owner ${last && last.edition < d.edition ? 'has corrected the description' : 'has sent the same description again'}.`
+      : `The owner has approved ${d.name} of ${d.project.name}. Lead its development.`,
+    `Compared with ${since ? 'R' + since + ', the last implemented release' : 'nothing, because no release was implemented yet'}: ${added} items added, ${changed} changed, ${removed} removed.`,
+    ...(last ? [`It was blocked because: ${last.reason}`] : []),
+    ...(d.sent?.note ? [`A note of the owner: ${d.sent.note}`] : []),
+    'Begin with `baag status`.',
+  ].join('\n\n')
+}

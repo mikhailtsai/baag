@@ -2,6 +2,18 @@
 
 A proposal is not approved. It becomes a release only when the owner approves it, in BAAG or in their own words that the [release record](../approved/README.md) quotes. For BAAG itself Claude may do it too, with the owner's permission that is quoted there.
 
+## R10 · One release after another
+
+[`r10.json`](r10.json) follows R9. 44 items leave, 30 come, and 422 remain. It is approved, by Claude with the owner's permission. The [release record](../approved/README.md#changes-in-r10) says how, and what the owner had asked for.
+
+The progress of every single item had needed records of who worked on what, waiting rules and many exceptions, and still did not say what runs. R10 replaces it with one line of releases and one exact comparison.
+
+- **Releases go one after another** (DV1, T28). An approved release goes into development at once. The next one stays a draft until this one is implemented, so the executor always builds one known difference.
+- **A blocked release is reworked in itself** (DV2, T27). The executor says why it cannot be built. The owner approves its next edition or sends it again.
+- **Implemented is one comparison** (DV3, RV1, J17): the product names the number of the release and its edition at its version address.
+- **Tasks are in one place** (BO1, BE1, WK1). Everybody sees the current step, the role, the program and the task.
+- **BAAG comes with an executor** (EX2, J19): one container with Pi Roam, Claude Code and Codex. It has no way to change a specification (A1).
+
 ## R9 · What the product says about itself
 
 [`r9.json`](r9.json) follows R8, adds one decision and removes nothing. It is approved, by Claude with the owner's permission. The [release record](../approved/README.md#changes-in-r9) says how.

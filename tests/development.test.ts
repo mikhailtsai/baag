@@ -1,0 +1,790 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test, { type TestContext } from 'node:test'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import {
+  accept,
+  developmentOf,
+  difference,
+  halt,
+  sendingWait,
+  implement,
+  next,
+  releaseName,
+  releaseState,
+  report,
+  send as sendRelease,
+  silentAfter,
+  type Reading,
+} from '../src/development.ts'
+import { answers } from '../src/conditions.ts'
+import { graphSchema, uid, type Item } from '../src/graph.ts'
+import { hash, Store } from '../src/store.ts'
+import { studio } from '../src/studio.ts'
+import { historyBundle, importHistory } from '../src/transfer.ts'
+import { setVersionSource, readVersions } from '../src/version.ts'
+import {
+  action,
+  apply,
+  initialize,
+  publish,
+  ref,
+  releaseGraph,
+  type Agent,
+  type Project,
+} from '../src/workflow.ts'
+import { fixture } from './fixture.ts'
+
+const owner: Agent = { user: 'u', name: 'Owner', role: 'owner', channel: 'web' }
+const executor: Agent = {
+  user: 'u',
+  name: 'Owner',
+  role: 'viewer',
+  channel: 'mcp',
+  works: true,
+  connection: 'Roam',
+  label: 'Roam',
+}
+type Seen = { release?: number; edition?: number; version?: string; commit?: string }
+const reading = (seen?: Seen): Reading | undefined => seen && { state: 'running', failed: false, seen }
+const start = () => {
+  const p = initialize('Test', studio(), owner, 'en')
+  const send = (x: object) => apply(p, action.parse(x), owner)
+  const approve = (seen?: Seen, b = p.branches.at(-1)!) => {
+    send({ op: 'build', name: 'V', base: p.releases.length, branches: [ref(b)] })
+    return publish(p, p.candidates.at(-1)!, owner, uid(), Date.now(), reading(seen))
+  }
+  const draft = (x: object = {}) => {
+    send({ op: 'branch', name: 'Next', base: p.releases.length })
+    send({
+      branch: ref(p.branches.at(-1)!),
+      note: 'Edit',
+      op: 'patch',
+      item: 'refund',
+      fields: { text: 'Refund ' + uid() },
+      ...x,
+    })
+  }
+  const say = (x: object, time?: number) => accept(p, executor, report.parse(x), time)
+  const reads = (seen: Seen) => implement(p, seen, Date.now())
+  const again = (release: number, edition: number, note?: string) =>
+    sendRelease(p, owner, { release, edition, ...(note ? { note } : {}) })
+  const names = () => p.releases.map((r) => releaseName(p, r.num))
+  return { p, send, approve, draft, say, reads, again, names }
+}
+const block = (release: number, edition = 1, more = {}) => ({
+  op: 'block',
+  release,
+  edition,
+  reason: 'The payment service needs three days.',
+  ...more,
+})
+const task = (number: number, more: object = {}) => ({
+  number,
+  title: 'Task ' + number,
+  text: 'Do it',
+  items: ['refund'],
+  ...more,
+})
+const spec = graphSchema.parse(JSON.parse(readFileSync('spec/proposals/r10.json', 'utf8')).items)
+const decide = (table: NonNullable<Item['conditions']>, values: Record<string, string>) => {
+  const found = answers(table, values)
+  assert.equal(found.length, 1, JSON.stringify(values))
+  return found[0].result
+}
+const rule = (id: string) => spec.find((n) => n.id === id)!.conditions!
+
+test('releases go one after another, and a blocked one is finished in itself', () => {
+  const { p, approve, draft, say, reads, again, names } = start()
+  assert.equal(developmentOf(p, 0), undefined)
+  approve()
+  assert.equal(releaseState(p, 1), 'development')
+  draft()
+  assert.throws(() => approve(), /R1 is in development/)
+  // Refused as a whole: the draft and its candidate stay as they were.
+  assert.deepEqual([p.releases.length, p.branches.at(-1)!.state], [1, 'open'])
+  assert.throws(() => approve({ version: '1' }), /R1 is in development/)
+
+  assert.equal(reads({ release: 2 }), false)
+  assert.equal(reads({ version: '1.0' }), false)
+  assert.equal(reads({ release: 1, version: '1.0', commit: 'c' }), true)
+  // It says when it became implemented, not when it was read last.
+  const { implemented } = p.development![1]
+  assert.deepEqual([implemented!.version, implemented!.commit], ['1.0', 'c'])
+  assert.equal(reads({ release: 1, version: '2.0' }), false)
+  assert.equal(p.development![1].implemented, implemented)
+
+  approve({ release: 1 })
+  assert.deepEqual(names(), ['R1', 'R2'])
+  say(block(2, 1, { items: ['refund'] }))
+  assert.equal(releaseState(p, 2), 'blocked')
+  // Neither the executor nor the product takes a block back.
+  assert.throws(() => say({ op: 'step', release: 2, edition: 1, step: 'build' }), /blocked/)
+  assert.equal(reads({ release: 2 }), false)
+
+  again(2, 1, 'Another service is available')
+  assert.equal(releaseState(p, 2), 'development')
+  assert.equal(p.development![2].sent!.note, 'Another service is available')
+  say(block(2))
+  draft()
+  approve({ release: 1 })
+  assert.deepEqual(names(), ['R1', 'R2', 'R2.2'])
+  assert.deepEqual(next(p), { release: 3, edition: 1, wait: { release: 'R2.2', reason: 'development' } })
+  assert.equal(p.development![2].blocks.length, 2)
+  assert.equal(p.development![2].sent!.note, undefined)
+
+  // Without an edition the product means the first one.
+  assert.equal(reads({ release: 2 }), false)
+  assert.equal(reads({ release: 2, edition: 3 }), false)
+  assert.equal(reads({ release: 2, edition: 2 }), true)
+  // An older version runs again. Nothing becomes unbuilt.
+  assert.equal(reads({ release: 1 }), false)
+  assert.equal(releaseState(p, 2), 'implemented')
+  draft()
+  approve({ release: 1 })
+  assert.deepEqual(names(), ['R1', 'R2', 'R2.2', 'R3'])
+})
+
+test('the table of rule DV1 is what an approval does', () => {
+  const { p, approve, draft, say, reads } = start()
+  const table = rule('DV1')
+  const says = (state: string) => decide(table, { state })
+  const now = () => {
+    const { edition, wait } = next(p)
+    return wait
+      ? 'Refused until the latest release is implemented'
+      : edition === 1
+        ? 'A new release, and it goes into development'
+        : 'The next edition of the latest release, and it goes into development'
+  }
+  assert.equal(now(), says('None yet'))
+  approve()
+  assert.equal(now(), says('In development'))
+  say(block(1))
+  assert.equal(now(), says('Blocked'))
+  draft()
+  approve()
+  reads({ release: 1, edition: 2 })
+  assert.equal(now(), says('Implemented'))
+  delete p.development
+  assert.equal(now(), says('Not sent'))
+  p.releases.at(-1)!.imported = true
+  assert.equal(now(), says('Transferred from elsewhere'))
+})
+
+test('the table of rule DV3 is what a reading does', () => {
+  for (const [read, seen] of [
+    ['This release and its latest edition', { release: 1, edition: 2 }],
+    ['This release and an earlier edition', { release: 1 }],
+    ['Another release or none', { release: 7 }],
+    ['Another release or none', { version: '1' }],
+  ] as const)
+    for (const state of ['In development or not sent', 'Blocked', 'Implemented']) {
+      const { p, approve, draft, say, reads } = start()
+      approve()
+      say(block(1))
+      draft()
+      approve()
+      if (state === 'Blocked') say(block(1, 2))
+      if (state === 'Implemented') reads({ release: 1, edition: 2 })
+      reads(seen)
+      assert.equal(
+        {
+          implemented: 'Implemented',
+          blocked: 'Blocked until the owner decides',
+          development: 'Not implemented yet',
+          idle: '',
+        }[releaseState(p, 1)],
+        decide(rule('DV3'), { read, state }),
+        read + ' / ' + state,
+      )
+    }
+})
+
+test('a release that was approved before does not start by itself, and only an owner sends it', () => {
+  const { p, approve, draft, again, say, reads } = start()
+  approve()
+  delete p.development
+  assert.equal(releaseState(p, 1), 'idle')
+  assert.throws(() => say({ op: 'step', release: 1, edition: 1, step: 'plan' }), /Nothing is in dev/)
+  for (const a of [
+    executor,
+    { ...owner, role: 'editor' as const },
+    { ...owner, channel: 'mcp' as const },
+  ])
+    assert.throws(() => sendRelease(p, a, { release: 1, edition: 1 }), /Owner only/)
+  assert.throws(() => again(1, 2), /Another release is the latest/)
+  const before = structuredClone(p)
+  // An approval gives it a next edition. Sending it hands it over as it is.
+  draft()
+  approve()
+  assert.equal(releaseName(p, 2), 'R1.2')
+  Object.assign(p, before)
+  delete p.development
+  again(1, 1)
+  assert.equal(releaseState(p, 1), 'development')
+  assert.throws(() => again(1, 1), /Only a blocked release/)
+
+  // The product already runs the older release: it counts, also without being sent.
+  delete p.development
+  assert.equal(reads({ release: 1 }), true)
+  assert.throws(() => again(1, 1), /Only a blocked release/)
+})
+
+test('a product that is ahead of a restored copy holds the next approval', () => {
+  const { p, approve, draft, reads } = start()
+  approve()
+  reads({ release: 1 })
+  draft()
+  for (const seen of [{ release: 2 }, { release: 5 }, { release: 2, edition: 3 }])
+    assert.throws(() => approve(seen), /The product already names R/)
+  assert.equal(p.releases.length, 1)
+  approve({ release: 1, edition: 4 })
+  assert.equal(releaseName(p, 2), 'R2')
+})
+
+test('only a fresh answer of the product lets an approval or a sending pass', () => {
+  const { p, approve, draft, say, reads, send } = start()
+  const says = (r: Reading) => next(p, r).wait?.reason
+  const fresh = { state: 'running', failed: false, seen: { release: 1 } } as const
+  const unread: Reading[] = [
+    { state: 'waiting', failed: false },
+    { state: 'unknown', failed: true, seen: { release: 1 } },
+  ]
+  const unset: Reading = { state: 'unset', failed: false }
+  const silent: Reading = { state: 'unknown', failed: true }
+  // A new product has nothing to answer with, or not even an address.
+  assert.deepEqual([says(unset), says(silent)], [undefined, undefined])
+  for (const r of unread) assert.equal(says(r), 'unread')
+  // A recovered project without releases can be anything but new.
+  p.importedThrough = 0
+  assert.deepEqual([says(unset), says(silent)], ['unset', 'unread'])
+  delete p.importedThrough
+
+  // The first one can be sent again before there is a product, but only with an address.
+  approve()
+  say(block(1))
+  const first = (r: Reading) => sendRelease(p, owner, { release: 1, edition: 1 }, Date.now(), r)
+  assert.throws(() => first(unset), /Set the version address first/)
+  for (const r of unread) assert.throws(() => first(r), /no fresh answer/)
+  assert.throws(() => first(fresh), /already names this release/)
+  // The next edition of it is a new number.
+  assert.deepEqual([says(unset), says(silent)], [undefined, undefined])
+  assert.equal(next(p, silent).edition, 2)
+  first(silent)
+  assert.equal(releaseState(p, 1), 'development')
+  reads({ release: 1 })
+  draft()
+  send({ op: 'build', name: 'V', base: 1, branches: [ref(p.branches.at(-1)!)] })
+  const to = (r: Reading) => publish(p, p.candidates.at(-1)!, owner, uid(), Date.now(), r)
+  assert.throws(() => to(unset), /Set the version address first/)
+  for (const r of [...unread, silent]) assert.throws(() => to(r), /no fresh answer/)
+  // One failed reading does not end the five minutes of the last good one.
+  assert.equal(says({ ...fresh, failed: true }), undefined)
+  to(fresh)
+  say(block(2))
+  const again = (r: Reading) =>
+    sendRelease(p, owner, { release: 2, edition: 1 }, Date.now(), { ...fresh, ...r })
+  assert.throws(() => again(unset), /Set the version address first/)
+  for (const r of unread) assert.throws(() => again(r), /no fresh answer/)
+  // It would look implemented at once.
+  for (const seen of [{ release: 2 }, { release: 3 }])
+    assert.throws(() => again({ ...fresh, seen }), /already names this release or a later one/)
+  assert.equal(sendingWait(p, { ...fresh, seen: { release: 2 } }), 'named')
+  assert.equal(sendingWait(p, fresh), undefined)
+  again(fresh)
+  assert.equal(releaseState(p, 2), 'development')
+})
+
+test('a recovered release waits for the owner, and its notes stay readable', () => {
+  const { p, approve, draft, say, again } = start()
+  approve()
+  say(block(1))
+  again(1, 1, 'First note')
+  say(block(1))
+  again(1, 1, 'Second note')
+  say(block(1))
+  draft()
+  approve()
+  const notes = () => developmentOf(p, 0)!.earlier.map((s) => s.note)
+  assert.deepEqual(notes(), [undefined, 'First note', 'Second note'])
+  say({ op: 'step', release: 1, edition: 2, step: 'build' })
+  halt(p)
+  assert.equal(releaseState(p, 1), 'idle')
+  assert.equal(p.development![1].active, undefined)
+  assert.throws(() => say({ op: 'step', release: 1, edition: 2, step: 'build' }), /Nothing is in dev/)
+  again(1, 2)
+  assert.equal(notes().length, 4)
+  // A block keeps its reason.
+  say(block(1, 2))
+  halt(p)
+  assert.equal(releaseState(p, 1), 'blocked')
+})
+
+test('a task that was done for an earlier edition does not cover a correction', () => {
+  const { p, approve, draft, say, send } = start()
+  approve()
+  const tasks = (edition: number, ...list: object[]) =>
+    say({ op: 'tasks', release: 1, edition, tasks: list })
+  const left = () => developmentOf(p, 0)!.uncovered.sort()
+  const items = left()
+  tasks(1, task(1, { items, state: 'done' }))
+  assert.deepEqual(left(), [])
+  say(block(1))
+  draft({ item: 'step', fields: { title: 'Ask once' } })
+  approve()
+  assert.deepEqual(left(), ['step'])
+  // What was corrected before another block does not get lost.
+  say(block(1, 2))
+  draft()
+  approve()
+  assert.deepEqual(left(), ['refund', 'step'])
+  assert.deepEqual(
+    difference(p, 1).reworked.map((r) => [r.id, r.edition, r.change]),
+    [
+      ['step', 2, 'changed'],
+      ['refund', 3, 'changed'],
+    ],
+  )
+  tasks(3, task(2, { items: ['step'] }), task(3, { state: 'done' }))
+  assert.deepEqual(left(), [])
+  // Another title of the task from before does not make it new.
+  tasks(3, { number: 2, state: 'dropped' }, { number: 1, title: 'Old' })
+  assert.deepEqual(left(), ['step'])
+
+  // An item that was built and then taken out again has to leave the product.
+  say(block(1, 3))
+  send({ op: 'branch', name: 'Next', base: 3 })
+  const gone = studio().find((n) => n.id === 'screen')!
+  const about = { branch: ref(p.branches.at(-1)!), note: 'N' }
+  send({ op: 'save', ...about, items: [{ ...gone, later: true }] })
+  approve()
+  assert.ok(difference(p, 1).changes.every((c) => c.item.id !== 'screen'))
+  assert.deepEqual(left(), ['screen', 'step'])
+  tasks(4, task(4, { items: ['screen', 'step'] }))
+  assert.deepEqual(left(), [])
+})
+
+test('the difference counts from the last implemented release and names what a rework changed', () => {
+  const { p, approve, draft, say, reads, send } = start()
+  const title = studio().find((n) => n.id === 'step')!.title
+  const about = () => ({ branch: ref(p.branches.at(-1)!), note: 'N' })
+  const patch = (item: string, fields: object) => send({ op: 'patch', ...about(), item, fields })
+  approve()
+  const all = difference(p, 1)
+  assert.deepEqual([all.since, all.changes.length, all.reworked], [null, studio().length, []])
+  assert.ok(all.changes.every((c) => c.change === 'added'))
+  reads({ release: 1 })
+
+  draft()
+  const balance = studio().find((n) => n.id === 'balance')!
+  send({
+    op: 'save',
+    ...about(),
+    items: [{ ...balance, id: 'waitlist', title: 'Waiting list', later: true }],
+  })
+  // Only a note for the author.
+  patch('goal', { source: 'Letter' })
+  patch('client', { title: 'Guest' })
+  approve({ release: 1 })
+  const second = difference(p, 2)
+  const list = (changes: typeof second.changes) => changes.map((c) => [c.change, c.item.id])
+  assert.equal(second.since, 1)
+  assert.deepEqual(list(second.changes).sort(), [
+    ['changed', 'client'],
+    ['changed', 'refund'],
+  ])
+  // A planned item is told apart, and nobody has to cover it with a task.
+  assert.deepEqual(second.planned, ['waitlist'])
+
+  say(block(2))
+  draft({ item: 'step', fields: { title: 'Ask once' } })
+  approve({ release: 1 })
+  const third = difference(p, 2)
+  // Nothing of the blocked edition gets lost.
+  assert.deepEqual(third.changes.map((c) => c.item.id).sort(), ['client', 'refund', 'step'])
+  assert.deepEqual([third.since, third.reworked.map((r) => r.id)], [1, ['step']])
+  assert.equal(third.changes.find((c) => c.item.id === 'step')!.before!.title, title)
+})
+
+test('tasks are kept in one place, say who works, and nothing else can write them', () => {
+  const { p, approve, say } = start()
+  approve()
+  const at = { release: 1, edition: 1 }
+  const tasks = (...list: object[]) => say({ op: 'tasks', ...at, tasks: list })
+  tasks(task(1, { careful: true }), task(2, { after: [1] }))
+  const view = () => developmentOf(p, Date.now())!
+  assert.deepEqual(
+    view().tasks.map((t) => [t.number, t.state, t.careful]),
+    [
+      [1, 'planned', true],
+      [2, 'planned', undefined],
+    ],
+  )
+  const left = view().uncovered
+  assert.ok(left.includes('step') && !left.includes('refund') && !left.includes('goal'))
+
+  // A change of one field keeps the others.
+  tasks({ number: 1, state: 'done', version: 'abc' })
+  const first = view().tasks[0]
+  assert.deepEqual(
+    [first.title, first.state, first.version, first.careful, first.items],
+    ['Task 1', 'done', 'abc', true, ['refund']],
+  )
+  tasks({ number: 1, careful: false }, { number: 2, state: 'dropped' })
+  assert.equal(view().tasks[0].careful, undefined)
+
+  const saved = structuredClone(p)
+  for (const [list, why] of [
+    [[{ number: 3, title: 'No text' }], /needs a title, a text and its items/],
+    [[task(3, { items: ['nowhere'] })], /no item nowhere/],
+    [[task(3, { after: [9] })], /comes after one that is not there/],
+    [[task(3), task(3)], /twice/],
+    [[task(4), task(3, { items: ['nowhere'] })], /no item/],
+  ] as const)
+    assert.throws(() => tasks(...list), why)
+  for (const about of [
+    { release: 2, edition: 1 },
+    { release: 1, edition: 2 },
+  ])
+    assert.throws(() => say({ op: 'tasks', ...about, tasks: [task(1)] }), /R1 is in development now/)
+  assert.throws(() => say({ op: 'step', ...at, step: 'build', task: 8 }), /no task 8/)
+  assert.throws(() => report.parse({ ...block(1), reason: ' ' }))
+  assert.throws(() => accept(p, owner, report.parse(block(1))), /connection for work/)
+  assert.deepEqual(p, saved)
+
+  // The time since when somebody works on something starts anew with every step only.
+  const step = { op: 'step', ...at, step: 'build', role: 'developer', program: 'opus', task: 1 }
+  say(step, 1000)
+  say({ ...step, note: 'Half done' }, 5000)
+  assert.deepEqual([p.development![1].active!.since, p.development![1].active!.time], [1000, 5000])
+  assert.equal(developmentOf(p, 5000 + silentAfter - 1)!.active!.silent, false)
+  assert.equal(developmentOf(p, 5000 + silentAfter)!.active!.silent, true)
+  assert.equal(releaseState(p, 1), 'development')
+  say({ ...step, step: 'check', role: 'tester' }, 6000)
+  assert.equal(p.development![1].active!.since, 6000)
+  say(block(1))
+  assert.equal(p.development![1].active, undefined)
+  // Tasks stay with the release through all its editions.
+  assert.equal(view().tasks.length, 2)
+})
+
+test('the table of rule WK1 says when there is no news', () => {
+  const table = spec.find((n) => n.id === 'WK1')!.table!
+  assert.equal(table.rows[0].max! * 3600000, silentAfter)
+})
+
+test('editions keep their numbers in a transferred history, and nothing starts there', (t) => {
+  const { p, approve, draft, say } = start()
+  approve()
+  say(block(1))
+  draft()
+  approve()
+  const store = new Store(':memory:')
+  t.after(() => store.db.close())
+  store.run("INSERT INTO users VALUES('u','Owner','',NULL)")
+  const bundle = historyBundle(p)
+  const { id } = importHistory(store, 'u', { name: 'Copy', history: bundle })
+  const copy = store.read(id)
+  assert.deepEqual(
+    copy.releases.map((r) => releaseName(copy, r.num)),
+    ['R1', 'R1.2'],
+  )
+  assert.equal(releaseState(copy, 1), 'idle')
+  assert.throws(() => sendRelease(copy, owner, { release: 1, edition: 2 }), /Only a blocked/)
+  assert.deepEqual(historyBundle(copy).contents.releases, bundle.contents.releases)
+  // An approval of the transferred base is a release of this project.
+  apply(copy, { op: 'branch', name: 'Adopt', base: 2 }, owner)
+  const branches = [ref(copy.branches.at(-1)!)]
+  apply(copy, { op: 'build', name: 'V', base: 2, branches }, owner)
+  publish(copy, copy.candidates.at(-1)!, owner, uid(), Date.now())
+  assert.deepEqual([releaseName(copy, 3), releaseState(copy, 2)], ['R2', 'development'])
+})
+
+async function team(t: TestContext) {
+  const f = await fixture(true)
+  t.after(f.close)
+  let cookie = ''
+  const password = uid()
+  const ask = async (method: string, path: string, body?: unknown, status = 200) => {
+    const r = await fetch(f.origin + '/api/' + path, {
+      method,
+      headers: { 'Content-Type': 'application/json', Origin: f.origin, Cookie: cookie },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    })
+    const text = await r.text()
+    assert.equal(r.status, status, text)
+    if (r.headers.has('Set-Cookie')) cookie = r.headers.getSetCookie()[0].split(';')[0]
+    return JSON.parse(text)
+  }
+  const web = (path: string, body: unknown, status?: number) => ask('POST', path, body, status)
+  await web('login', { name: 'user', password })
+  const { id } = await web('projects', { name: 'Test', graph: studio() })
+  const on = 'projects/' + id + '/'
+  const change = (cmd: object) => web(on + 'change', { intent: uid(), cmd })
+  const project = () => f.store.read(id)
+  const build = async () => {
+    const branches = [ref(project().branches.at(-1)!)]
+    const made = await change({ op: 'build', name: 'V', base: project().releases.length, branches })
+    return { candidate: made.id, review: 1, intent: uid() }
+  }
+  const approve = async (asked: object) => {
+    const { code, target } = await web(on + 'confirm', asked)
+    return { target, release: await web(on + 'publish', { ...asked, code, password }) }
+  }
+  const draft = async () => {
+    await change({ op: 'branch', name: 'Next', base: project().releases.length })
+    const patch = { op: 'patch', item: 'refund', fields: { text: 'Refund ' + uid() }, note: 'E' }
+    await change({ ...patch, branch: ref(project().branches.at(-1)!) })
+  }
+  const connect = async (scope: string, label: string) => {
+    const { token } = await web(on + 'connect', { op: 'key', scope, label })
+    const c = new Client({ name: 'test', version: '1' })
+    t.after(() => c.close())
+    await c.connect(
+      new StreamableHTTPClientTransport(new URL(f.origin + '/mcp'), {
+        requestInit: { headers: { authorization: 'Bearer ' + token } },
+      }),
+    )
+    const raw = async (name: string, args: Record<string, unknown> = {}) => {
+      const r = await c.callTool({ name, arguments: args })
+      return { failed: !!r.isError, text: (r.content as { text: string }[])[0].text }
+    }
+    const call = async (name: string, args: Record<string, unknown> = {}) => {
+      const r = await raw(name, args)
+      assert.ok(!r.failed, r.text)
+      return JSON.parse(r.text)
+    }
+    const tools = (await c.listTools()).tools.map((x) => x.name).sort()
+    return { token, raw, call, tools }
+  }
+  const status = () => ask('GET', on + 'development')
+  // The product answers at its address, a minute later each time.
+  let clock = Date.now() - 4.9 * 60000
+  setVersionSource(f.store, id, 'Owner', 0, 'https://shop.example.com/version.json')
+  const reports = (seen: Seen) => {
+    clock += 60000
+    return readVersions(
+      f.store,
+      () => clock,
+      async () => seen,
+    )
+  }
+  // Before its first release a new product has nothing to answer with.
+  await readVersions(
+    f.store,
+    () => clock,
+    () => Promise.reject(Error('404')),
+  )
+  return { ...f, id, on, web, project, build, approve, draft, connect, status, reports, change }
+}
+
+test('a release goes from the approval to the product through the studio and MCP', async (t) => {
+  const f = await team(t)
+  const work = await f.connect('work', 'Roam')
+  assert.deepEqual(work.tools, ['changes', 'development', 'read_spec', 'report', 'requirements'])
+  const author = await f.connect('write', 'Author')
+  const reader = await f.connect('read', 'Reader')
+  for (const c of [author, reader]) {
+    assert.ok(c.tools.includes('development') && c.tools.includes('changes'))
+    assert.ok(!c.tools.includes('report'))
+    assert.ok((await c.raw('report', { intent: 'x', report: block(1) })).failed)
+  }
+  assert.equal((await work.call('development')).release, null)
+  assert.equal((await f.status()).latest, null)
+
+  const asked = await f.build()
+  assert.equal((await f.approve(asked)).target, 'R1')
+  const found = await work.call('development')
+  assert.deepEqual([found.release, found.edition, found.state], [1, 1, 'development'])
+  const page = await work.call('changes', { limit: 5 })
+  const rest = await work.call('changes', { ...page.next, limit: 100 })
+  assert.equal(page.changes.length + rest.changes.length, studio().length)
+  assert.equal(rest.next, undefined)
+
+  const tasks = { op: 'tasks', release: 1, edition: 1, tasks: [task(1)] }
+  const said = await work.call('report', { intent: 'one', report: tasks })
+  assert.ok(said.saved && said.uncovered.includes('step'))
+  assert.deepEqual(await work.call('report', { intent: 'one', report: tasks }), said)
+  assert.ok((await work.raw('report', { intent: 'one', report: block(1) })).failed)
+  const step = {
+    op: 'step',
+    release: 1,
+    edition: 1,
+    step: 'check',
+    role: 'tester',
+    program: 'astra',
+    task: 1,
+  }
+  await work.call('report', { intent: 'two', report: step })
+  // Who works and at which step is the same in the studio and over MCP.
+  for (const seen of [(await f.status()).latest, await reader.call('development')]) {
+    assert.deepEqual(
+      [seen.active.step, seen.active.role, seen.active.program, seen.active.task],
+      ['check', 'tester', 'astra', 1],
+    )
+    assert.equal(seen.tasks[0].title, 'Task 1')
+  }
+
+  await f.draft()
+  const second = await f.build()
+  const { error } = await f.web(f.on + 'confirm', second, 409)
+  assert.match(error, /R1 is in development/)
+  assert.equal((await author.call('versions')).work.next.wait.release, 'R1')
+  await f.reports({ release: 1, version: '1.0' })
+  assert.equal((await f.status()).latest.state, 'implemented')
+  assert.equal((await f.status()).running.current, true)
+  assert.equal((await f.approve(second)).target, 'R2')
+
+  await work.call('report', { intent: 'three', report: block(2, 1, { items: ['refund'] }) })
+  const blocked = (await f.status()).latest
+  assert.deepEqual([blocked.state, blocked.blocked.items], ['blocked', ['refund']])
+  // The product runs it anyway. That does not take the block back.
+  await f.reports({ release: 2 })
+  assert.equal((await f.status()).latest.state, 'blocked')
+  await f.reports({ release: 1 })
+  await f.web(f.on + 'development', { release: 2, edition: 1, note: 'Try again' })
+  assert.equal((await work.call('development')).sent.note, 'Try again')
+  await f.web(f.on + 'development', { release: 2, edition: 1 }, 409)
+  await work.call('report', { intent: 'four', report: block(2) })
+  await f.draft()
+  const third = await f.build()
+  const review = await author.call('review', { candidate: third.candidate })
+  assert.equal(review.targetRelease, 'R2.2')
+  assert.equal((await f.approve(third)).target, 'R2.2')
+
+  // Everybody outside speaks of the release and its edition.
+  const read = async (args: object) => (await work.call('read_spec', { item: 'refund', ...args })) as any
+  const [now, before] = [await read({}), await read({ release: 2, edition: 1 })]
+  assert.deepEqual([now.release, now.edition, before.edition], [2, 2, 1])
+  assert.notEqual(now.item.text, before.item.text)
+  assert.deepEqual((await read({ release: 2 })).item, now.item)
+  const file = async (query: string) => {
+    const headers = { Authorization: 'Bearer ' + work.token }
+    const r = await fetch(f.origin + '/mcp?' + query, { headers })
+    return { status: r.status, body: (await r.json()) as any }
+  }
+  const { body } = await file('release=2')
+  assert.deepEqual([body.release, body.edition, body.graph.length], [2, 2, studio().length])
+  assert.equal((await file('release=2&edition=1')).body.edition, undefined)
+  assert.equal((await file('release=3')).status, 404)
+  const draft = f.project().branches.at(-1)!.id
+  assert.equal((await file('branch=' + draft + '&revision=1')).status, 403)
+  assert.match((await work.raw('read_spec', { branch: draft })).text, /releases only/)
+  assert.match((await work.raw('prepare', { intent: 'x' })).text, /not found/)
+  // Late reports about the first edition reach nothing.
+  assert.match((await work.raw('report', { intent: 'five', report: block(2) })).text, /R2\.2 is in dev/)
+  await f.reports({ release: 2, edition: 2, version: '2.0' })
+  assert.equal((await f.status()).latest.state, 'implemented')
+  const log = f.project().events.map((e) => e.what)
+  for (const what of ['Implemented · R2.2', 'Released R2.2 · RC-3', 'Blocked · R2'])
+    assert.ok(log.includes(what), what)
+})
+
+test('an approval is bound to the number that the owner confirmed', async (t) => {
+  const f = await team(t)
+  await f.approve(await f.build())
+  const block = (await f.connect('work', 'Roam')).call
+  await block('report', { intent: 'b', report: { op: 'block', release: 1, edition: 1, reason: 'No' } })
+  await f.draft()
+  const asked = await f.build()
+  const { code, target } = await f.web(f.on + 'confirm', asked)
+  assert.equal(target, 'R1.2')
+  // Another owner sends the release again, and the product reports it at once.
+  await f.web(f.on + 'development', { release: 1, edition: 1 })
+  await f.reports({ release: 1 })
+  const { error } = await f.web(f.on + 'publish', { ...asked, code, password: 'x'.repeat(12) }, 403)
+  assert.ok(error)
+  assert.equal(f.project().releases.length, 1)
+})
+
+test('a report repeated after thousands of others is known again and stays small', (t) => {
+  const store = new Store(':memory:')
+  t.after(() => store.db.close())
+  const { p, approve } = start()
+  approve()
+  store.run("INSERT INTO users VALUES('u','Owner','',NULL)")
+  store.save(p)
+  store.run("INSERT INTO members VALUES(?,'u','owner')", p.id)
+  const say = (intent: string, note: string, label = 'Roam') =>
+    store.report(
+      p.id,
+      { ...executor, connection: label, label },
+      intent,
+      report.parse({ op: 'tasks', release: 1, edition: 1, tasks: [task(1, { note })] }),
+    )
+  const first = say('first', 'one')
+  say('second', 'two')
+  const flood = store.db.prepare("INSERT INTO receipts VALUES(?,'u',?,?,'{}')")
+  const of = JSON.stringify({ type: 'report', by: 'Other', digest: '' })
+  for (let i = 0; i < 2300; i++) flood.run(p.id, 'o' + i, of)
+  for (let i = 0; i < 200; i++) say('t' + i, 'two', 'Other')
+  assert.ok(store.get<{ n: number }>('SELECT count(*) AS n FROM receipts')!.n < 2203)
+  assert.deepEqual(say('first', 'one'), first)
+  assert.equal(store.read(p.id).development![1].tasks[0].note, 'two')
+  assert.throws(() => say('first', 'other'), /already used/)
+})
+
+test('who only reads gets the project as it is now', (t) => {
+  const store = new Store(':memory:')
+  t.after(() => store.db.close())
+  const { p: made } = start()
+  store.save(made)
+  const before = store.view(made.id)
+  assert.equal(store.view(made.id), before)
+  const p = store.read(made.id)
+  p.name = 'New'
+  store.save(p)
+  assert.equal(store.view(p.id).name, 'New')
+  // A change that did not happen is not seen either.
+  assert.throws(() =>
+    store.tx(() => {
+      store.save({ ...p, name: 'Never' } as Project)
+      assert.equal(store.view(p.id).name, 'Never')
+      throw Error('No')
+    }),
+  )
+  assert.equal(store.view(p.id).name, 'New')
+})
+
+test('a key can write only so often in a minute', async (t) => {
+  const f = await team(t)
+  await f.approve(await f.build())
+  const { token } = await f.connect('work', 'Roam')
+  assert.ok(f.store.get('SELECT 1 FROM keys WHERE token=?', hash(token)))
+  const write = async (n: number) => {
+    const step = { op: 'step', release: 1, edition: 1, step: 'plan' }
+    const r = await fetch(f.origin + '/mcp', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + token,
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'report', arguments: { intent: 'n' + n, report: step } },
+      }),
+    })
+    return r.status
+  }
+  let status = 200
+  let n = 0
+  for (; n < 61 && status === 200; n++) status = await write(n)
+  assert.deepEqual([n, status], [61, 429])
+})
+
+test('stored work of earlier versions stays in the project and starts nothing', () => {
+  const { p, approve } = start()
+  approve()
+  delete p.development
+  const old = { observations: [{ item: 'refund' }], tasks: [{ number: '1' }], news: [{ num: 1 }] }
+  Object.assign(p, old)
+  assert.equal(releaseState(p, 1), 'idle')
+  assert.deepEqual(developmentOf(p, 0)!.tasks, [])
+  assert.equal(releaseGraph(p).length, studio().length)
+  assert.partialDeepStrictEqual(p, old)
+})

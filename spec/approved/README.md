@@ -1,9 +1,10 @@
 # Approved BAAG specifications
 
-BAAG describes itself in its own format. The owner approved R1 to R8. Claude approved R9 [with the owner's permission](#changes-in-r9). **R9** is current. It is written in plain English and has no gaps.
+BAAG describes itself in its own format. The owner approved R1 to R8. Claude approved R9 and R10 [with the owner's permission](#changes-in-r9). **R10** is current. It is written in plain English and has no gaps.
 
 | Release | Graph | Review copy | Scope |
 | --- | --- | --- | --- |
+| R10 | [JSON](R10.json) | [Markdown](R10.md) | 422 items, 2,201 links, 8 domains, 5 modules |
 | R9 | [JSON](R9.json) | [Markdown](R9.md) | 436 items, 2,181 links, 8 domains, 5 modules |
 | R8 | [JSON](R8.json) | [Markdown](R8.md) | 435 items, 2,178 links, 8 domains, 5 modules |
 | R7 | [JSON](R7.json) | [Markdown](R7.md) | 513 items, 3,051 links, 11 domains, 8 modules |
@@ -16,17 +17,60 @@ BAAG describes itself in its own format. The owner approved R1 to R8. Claude app
 
 ## Continue the BAAG project
 
-**Import [`spec/baag-project.json`](../baag-project.json).** It holds the approved releases R1 to R9. Numbering continues, so your next approval creates R10.
+**Import [`spec/baag-project.json`](../baag-project.json).** It holds the approved releases R1 to R10. They come as history, so nobody builds them, and your next approval creates R11.
 
 1. Run `./baag up` and open [the studio](http://localhost:7410). For a separate installation with its own data use `COMPOSE_PROJECT_NAME=baag-rehearsal BAAG_PORT=7412 ./baag up`.
-2. Register an owner or choose **New project**. Select **Start with → Import snapshot or history (JSON)** and open the file. Check nine releases, then choose **Create project**.
-3. Open R9. **Compare** shows every difference from R8.
-4. For MCP, create a token under **Connections**. A useful first request is “Read versions and the current release. Explain BK1 and QG1.”
-5. To change something, open a branch from R9, build a candidate, read its report and decide.
+2. Register an owner or choose **New project**. Select **Start with → Import snapshot or history (JSON)** and open the file. Check ten releases, then choose **Create project**.
+3. Open R10. **Compare** shows every difference from R9.
+4. For MCP, create a token under **Connections**. A useful first request is “Read versions and the current release. Explain DV1 and QG1.”
+5. To change something, open a branch from R10, build a candidate, read its report and decide.
 
-To start again at R1 from a single release, import [R9.json](R9.json) instead. [R9.md](R9.md) is its text copy.
+To start again at R1 from a single release, import [R10.json](R10.json) instead. [R10.md](R10.md) is its text copy.
 
 The snapshot contains the name, source number, language and authored graph. Account settings, discussions, release presentations, decisions made during approval, keys and runners stay outside it. The [private project transfer](../../docs/operations.md#move-a-project-or-retire-it) preserves release numbers, presentations and drafts. A [private backup](../../docs/install.md#backup-and-restore) restores the installation. Keep both outside Git.
+
+## Changes in R10
+
+R10 builds releases strictly one after another and calls a release implemented only when the product names its number. It adds 30 items, updates 95 and removes 44. [What it changes and why](../proposals/README.md).
+
+**Who approved it.** Claude, on 26 December 2026 (UTC), with [the permission of the owner that R9 records](#changes-in-r9). The owner described the process in their own words before, and did not read the text of R10.
+
+**What the owner had asked for**, on 26 December between 05:33 and 06:16. The words in quotation marks are translated, and the originals follow.
+
+- A release goes into development only when the one before it is ready. “Releases are never made in parallel. Only when the previous approved one is ready can a new one go into development. And the team lead gets only the specification of the release that it makes” (DV1, T28). To the question whether R3 stays a draft until R2 is ready the owner answered “Yes”.
+- “If the last one is blocked, it has to be unblocked by improving it itself” (DV2, T27). The owner can also send it again as it is.
+- “The status "implemented" is only an exact deterministic check of the release number in the manifest” (DV3, J17).
+- The team lead has one session for a release, the difference of the specification and a clear store of tasks. The tech lead splits the release and says whether it can be built. If it cannot, the release is blocked with an explanation. If this turns out during the work, the tech lead changes the tasks (EX2, WK1, BO1).
+- “Pi Roam physically must not have access to change the specification” (A1). It runs in Docker together with Codex and Claude Code, which the owner signs in. Which repositories somebody connects is not the business of this project (EX2, J19).
+- The tasks, and who works how, are to be seen (BE1, WK1).
+
+  > Доделывать обязательно. Релизы никогда параллельно не делаются. Только если предыдущий утвержденный готов, только тогда может новый пойти в разработку. И тимлид получает только спеку релиза который выпускает
+
+  > Если прошлый заблочен он обязан быть разблочен доработками в него. Потому что тимлид видит diff […]
+
+  > Статус "реализовано" только детерменизм точный с проверкой номера релиза в манифесте.
+
+  > У pi roam физически не должно быть доступа менять спеку
+
+**What Claude decided** in this frame. The owner was not asked about it and can change any of it in a next release:
+
+- A reworked release keeps its number and gets an edition, R2.2. The manifest names both numbers (T27, RV1).
+- The owner cannot stop a release that is in development. Only the executor can block it (DV1).
+- Without a version address the next release cannot be approved. The studio says why, and the address can be set right there (DV1).
+- A product that names a release which BAAG does not know holds the next approval (DV3).
+- An approval, and sending a release again, needs a fresh answer from the version address. Release 1 of a new project can be approved without one, also as a next edition, as long as nothing has ever answered. To send it again, the address has to be set (DV1, DV3).
+- A recovered release that was in development waits for the owner (I4).
+- Tasks are built one after another in one branch (EX2).
+- Statements about single items are gone, so BAAG no longer says item by item what was checked (J17).
+- Questions from work and the record of who worked on what are gone (WK1, J19).
+- After six plans of the tech lead for one edition, or too many runs of the programs, the release is blocked (EX2).
+- A blocked release that the product already names cannot be sent again as it is (DV2, DV3).
+- What touches money, access or the deletion of data is checked twice, without separate accounts and waiting rules (EX2).
+- Releases from before this rule do not go into development by themselves (DV1).
+
+- **Record.** Claude wrote the specification, approved it and prepared this record. A separate run of Claude without the context of the author reviews the text and the code before they are merged. No person did.
+- **Subject.** The graph equals [`r10.json`](../proposals/r10.json) item for item. SHA-256 of `R10.json`: `66bb77c694ef9402ea5d4721aa602f7ca1c3577b920903d64c2a99f08b7c7643`.
+- **What does not exist.** There was no candidate in a studio, no candidate number and no passkey receipt. In the product nothing changed: there only the owner approves a release, in person.
 
 ## Changes in R9
 

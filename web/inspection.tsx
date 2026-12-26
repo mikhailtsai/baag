@@ -299,7 +299,7 @@ export function Inspection({
   const place = (from: Origin) => {
     if (from.type === 'candidate') {
       const found = p.candidates.find((x) => x.id === from.id)
-      return found ? versionLabel(found) : ''
+      return found ? versionLabel(p, found) : ''
     }
     const name = p.branches.find((x) => x.id === from.id)?.name ?? ''
     return name + ' · ' + msg('draft revision') + ' ' + from.rev

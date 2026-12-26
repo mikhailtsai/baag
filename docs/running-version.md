@@ -1,44 +1,41 @@
-# Show which version runs
+# Say which release runs
 
 [Connect the work](work.md) · [MCP](mcp.md)
 
-BAAG ends at the project. Your project publishes it in its own way: a pipeline, a cluster, an app store. BAAG has no keys to that place and does not look into it. If you want the studio to show what really runs, let the project say so at one address.
+Your project publishes itself in its own way: a pipeline, a cluster, an app store. BAAG has no keys to that place and does not look into it. The product says at one address which release it is. This is the only way in which a release becomes **implemented**, and only then the next one can be approved.
 
 ## Publish a small file
 
-The answer is a JSON object with `version`, `release`, `commit` or several of them. Other fields are ignored.
+The answer is a JSON object with `release`. From the second edition of a release on it also needs `edition`. `version` and `commit` are for people. Other fields are ignored.
 
 ```json
-{ "version": "1.4.2", "release": 7, "commit": "3f9c2ab13f9c2ab13f9c2ab13f9c2ab13f9c2ab1" }
+{ "release": 2, "edition": 2, "version": "1.4.2", "commit": "3f9c2ab13f9c2ab13f9c2ab13f9c2ab13f9c2ab1" }
 ```
 
-- `release` is the number of the approved BAAG release this build contains. With it the studio can say whether the current release runs.
+- `release` is the number of the approved release that this build contains, `2` for R2.
+- `edition` is the second number of a name such as R2.2. Without it BAAG reads the first edition.
 - `version` is any text up to 90 characters, such as a build number. It is shown and compared with nothing.
-- `commit` is the full commit the build was made from. It tells two builds with one version number apart. The studio shows its first 12 characters. A short commit is ignored.
+- `commit` is the full commit the build was made from. The studio shows its first 12 characters. A short commit is ignored.
 
-Write the file where the build is deployed, not where it is built. A file that ships inside the product tells the truth after a rollback too.
-
-```sh
-printf '{"version":"%s","release":%s,"commit":"%s"}\n' \
-  "$VERSION" "$BAAG_RELEASE" "$(git rev-parse HEAD)" > public/version.json
-```
+Let the file ship inside the product, and change its number only in the commit that finishes the release. Then it also tells the truth after a rollback. The [container for Pi Roam](../integrations/pi-roam/README.md) writes the number itself, not one of its agents.
 
 ## Enter the address
 
 As the project owner open **Release progress → Set the version address**. BAAG reads the address at once and then about once a minute.
 
-| What was read                        | What the studio shows                                       |
-| ------------------------------------ | ----------------------------------------------------------- |
-| `release` equals the current release | The current release is running                              |
-| Another `release`                    | That release is running, next to the current one            |
-| Only `version` or `commit`           | The version or the commit                                   |
-| Nothing for five minutes             | Running version unknown, with the last reading and its time |
+| What was read                                 | What happens                                                                                                                                                                                             |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The release in development, with its edition  | It becomes implemented                                                                                                                                                                                   |
+| An earlier edition or another release         | It is shown as running. The state of the current release does not change                                                                                                                                 |
+| A release that this project does not know yet | It is shown, and no release can be approved, because it would count as built                                                                                                                             |
+| Only `version` or `commit`                    | It is shown                                                                                                                                                                                              |
+| Nothing for five minutes                      | Running version unknown, with the last reading and its time. No release goes into development until the product answers again. Only release 1 of a new project can, as long as nothing has ever answered |
 
-This is a statement of your project, not a check by BAAG. It starts no work, blocks no release and confirms no item. MCP agents see it as `work.running` in the `versions` tool.
+A blocked release stays blocked, whatever the product names. An implemented release stays implemented, also when an older version runs again after a rollback: the studio then shows both.
 
-## What BAAG does not say
+## What this says and what not
 
-BAAG does not say which items of the specification are in production. It could only conclude this from reports about tasks and builds, and such a conclusion can become wrong in silence: after a revert, a rule that was changed and changed back, or a report that never arrived. So it shows only what the product says about itself. To know whether an item works in production, let a tester [compare the product](work.md#report) and name the version.
+The number is a statement of your product. BAAG compares it exactly and checks nothing else, so it does not say whether every item works. That is the work of the [executor](work.md) before it writes the number.
 
 ## What the address must allow
 

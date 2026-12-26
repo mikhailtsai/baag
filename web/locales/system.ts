@@ -5,8 +5,6 @@ import { locale } from '../i18n.ts'
 // saved before 0.3 hold Russian messages, so the pairs work in both directions.
 const messages: [en: string, ru: string][] = [
   ['This needs a connection for work', 'Нужно подключение для работы'],
-  ['Compare the product with a release', 'Сравните продукт с релизом'],
-  ['Duplicate change to one task', 'Одна задача указана дважды'],
   ['BAAG no longer gives out work. Connect an executor with a connection for work.', 'BAAG больше не раздаёт работу. Подключите исполнителя.'],
   ['This connection still works. Disconnect it first.', 'Подключение ещё действует. Сначала отключите его.'],
   ['The report contains a secret and was not stored', 'В отчёте есть секрет, он не сохранён'],
@@ -217,6 +215,11 @@ const messages: [en: string, ru: string][] = [
   ['A project always keeps at least one owner', 'В проекте всегда остаётся хотя бы один владелец'],
   ['This member has changed', 'Сведения об участнике изменились'],
   ['The new owner first registers a passkey in settings', 'Новый владелец сначала регистрирует ключ в настройках'],
+  ['Another release is the latest one now. Refresh the page.', 'Последний релиз уже другой. Обновите страницу.'],
+  ['Set the version address first. Without it BAAG cannot learn which release the product runs.', 'Сначала укажите адрес версии. Без него BAAG не узнает, какой релиз работает в продукте.'],
+  ['There is no fresh answer from the version address yet. BAAG reads it about once a minute.', 'По адресу версии пока нет свежего ответа. BAAG читает его примерно раз в минуту.'],
+  ['The product already names this release or a later one. Correct its manifest, or approve a next edition.', 'Продукт уже называет этот релиз или более поздний. Исправьте его манифест или утвердите следующую редакцию.'],
+  ['Only a blocked release, or one that was never sent, can be sent', 'Отправить можно только заблокированный релиз или тот, который ещё не отправляли'],
   ['This invitation has expired, was used, or names another person. Ask for a new one.', 'Приглашение истекло, уже использовано или выписано на другое имя. Попросите новое.'],
 ]
 const openings: [en: string, ru: string][] = [
@@ -264,6 +267,18 @@ export function systemText(value: string) {
   const differs = value.match(/^(?:At|For) (.+) the example expects «(.+)», the rule answers (.+)$/)
   if (differs && locale === 'ru')
     return `${differs[1]}: пример ожидает «${differs[2]}», а правило отвечает ${differs[3].replace('no answer', '— нет ответа')}`
+  if (locale === 'ru') {
+    const waits = value.match(
+      /^(R[\d.]+) is in development\. The next release waits until the product reports it\.$/,
+    )
+    if (waits)
+      return `${waits[1]} в разработке. Следующий релиз ждёт, пока продукт не сообщит о нём.`
+    const ahead = value.match(
+      /^The product already names (R[\d.]+), which was not approved here\. Correct its manifest or the version address first\.$/,
+    )
+    if (ahead)
+      return `Продукт уже называет ${ahead[1]}, но здесь такой релиз не утверждали. Сначала исправьте манифест продукта или адрес версии.`
+  }
   for (const pair of openings)
     if (value.startsWith(pair[from])) return pair[to] + value.slice(pair[from].length)
   return value

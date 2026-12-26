@@ -24,7 +24,7 @@ Docker builds the UI and runs the tests. A source build needs registry access. B
 
 1. Run `./baag status`. Expect version `0.5.0`, schema `4` and `ownerConfigured: false` on a fresh local installation. There is no preset password. Open [MCP setup](http://localhost:7410/?setup=mcp&lang=en), choose **Create a project for an agent**, register the first administrator and name a project. Choose **Example · Forma Studio ** to try the cancellation scenario. Link a passkey in **Settings**.
 2. In **Connections** create a token for this project, save it in the MCP client and use the displayed configuration. Ask the agent to read `versions`, prepare a draft, check its candidate with `review` and send you the review link. Keep the token out of prompts. A browser-only workflow also works.
-3. Try both sides of a decision in **Scenarios**, review the changes and resolve blocking issues. The project owner approves with a passkey. If you want the work to start by itself, [connect an executor](work.md) before or after.
+3. Try both sides of a decision in **Scenarios**, review the changes and resolve blocking issues. The project owner approves with a passkey. The release goes into development at once, and [an executor](work.md) that you connect before or after takes it.
 4. Invite editors and viewers as needed. External model calls start disabled. The administrator can configure providers, assignments and daily limits under **Connections → Models**. Any model your key can use may be assigned.
 
 ## Routine operations
@@ -45,7 +45,7 @@ copy="$HOME/baag-backups/studio-$(date -u +%Y%m%d-%H%M%S).tgz"
 
 The tool checks a consistent SQLite snapshot and bundles the local model key when present. It checks the resulting archive before saving it under a new name. **The copy contains credentials and authority** including active sessions, tokens and access rules. Encrypt it for storage. Keep configuration, a matching release and external secrets separately. Your executor's own state and local environment variables are outside this copy.
 
-Use full restore only for a trusted, recent copy of this installation when owners, deletions, permissions and external work have not changed. It can reinstate old grants. If eligibility has changed, use [conservative specification recovery](operations.md#back-up-and-recover) with current ownership and deletion records. After a restore an executor may have seen events that the copy does not know. Compare its last event number with `lastEvent` in `backlog` before you connect it.
+Use full restore only for a trusted, recent copy of this installation when owners, deletions, permissions and external work have not changed. It can reinstate old grants. If eligibility has changed, use [conservative specification recovery](operations.md#back-up-and-recover) with current ownership and deletion records. Before you connect an executor again, compare the latest release with [what the product names](operations.md#back-up-and-recover).
 
 For a controlled restore, stop clients and executors, isolate external access and retain the original volume. Use the matching release, the original origin and a **new, unused** Compose project. Set `copy` to the absolute path of the trusted file.
 
@@ -55,11 +55,11 @@ export COMPOSE_PROJECT_NAME=baag-recovered
 ./baag restore "$copy" && ./baag up
 ```
 
-Restore rejects a running or occupied database. First [disconnect every connection and mark the compromised ones again](operations.md#back-up-and-recover), because the copy may not know who was compromised or worked on what since. Verify the account, release history and credentials before reconnecting clients or enabling access. Persist the new Compose project name in the operator environment. A separate directory alone will reuse the old default volume.
+Restore rejects a running or occupied database. First [disconnect every connection](operations.md#back-up-and-recover), because the copy may not know which one was closed since. Verify the account, release history and credentials before reconnecting clients or enabling access. Persist the new Compose project name in the operator environment. A separate directory alone will reuse the old default volume.
 
 ## Upgrade or roll back
 
-1. Back up the studio and verify the copy. Version 0.4 and earlier also did the work itself. First read [what an upgrade ends](work.md#coming-from-04-or-earlier). From 0.3 or earlier, also read [what happened to publishing](https://github.com/mikhailtsai/baag/blob/925c812/docs/automatic-delivery.md#if-you-used-publishing-in-03-or-earlier). For builds predating the helper, [archive the stopped volume](archive/ru/local.md#обновление-и-копия) with its key. A raw volume archive requires a manual restore into a fresh volume with the previous image. The helper accepts only its own format.
+1. Back up the studio and verify the copy. Version 0.4 and earlier also did the work itself. First read [what an upgrade ends](work.md#coming-from-an-earlier-version). From 0.3 or earlier, also read [what happened to publishing](https://github.com/mikhailtsai/baag/blob/925c812/docs/automatic-delivery.md#if-you-used-publishing-in-03-or-earlier). For builds predating the helper, [archive the stopped volume](archive/ru/local.md#обновление-и-копия) with its key. A raw volume archive requires a manual restore into a fresh volume with the previous image. The helper accepts only its own format.
 2. Stop the old studio. Record its version, Compose project, port, origin, overlays and private configuration. Keep the old release offline. Unpack the verified new distribution in a separate directory and reapply those settings. Run `./baag up` on the same volume. Startup recognizes the previous BAAG schema and refuses unsupported databases.
 3. Run `./baag status`. Check the owner, latest release and previous projects. Then connect your clients.
 4. If migration fails, stop the new build, preserve both volumes and investigate `./baag logs`. For a controlled rollback restore the matching snapshot into fresh storage using the prior version. Never run an older image against newer data. Avoid `docker compose down -v` on any installation you want to retain.

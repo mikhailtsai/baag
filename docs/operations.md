@@ -47,14 +47,12 @@ docker compose run --rm --no-deps -v "$BACKUP_DIR:/backup" studio \
 npm run maintenance -- recover /private/backup/content.sqlite /private/current.sqlite /private/new.sqlite
 ```
 
-The tool creates a new database with archived projects. It uses current owners and skips missing ownership, pending deletion and purged projects. Compare the counts for restored, skipped and missing projects with the operator's inventory. This procedure recovers specifications only. It discards other memberships, sessions, grants, model configuration, usage history and the entries about refusals, roles and connections. Keep the originals offline. Review the new database privately before restoring projects, inviting members and approving new releases. The tool takes the marks of compromised connections and the record of who worked on what from the current database too, if it can read them. Because the copy may miss some of both, no connection confirms anything until the owner allows it again under **Release progress**. A full-volume backup has no such safeguard, see the next paragraph. Use it for a controlled rollback where ownership and deletion state have not changed.
+The tool creates a new database with archived projects. It uses current owners and skips missing ownership, pending deletion and purged projects. Compare the counts for restored, skipped and missing projects with the operator's inventory. This procedure recovers specifications only. It discards other memberships, sessions, grants, model configuration, usage history and the entries about refusals, roles and connections. Keep the originals offline. Review the new database privately before restoring projects, inviting members and approving new releases. In a recovered project no release goes into development by itself: one that was in development waits until the owner sends it or approves a next edition. Set the version address first, because BAAG has to see what the product runs.
 
-**After a full restore.** `./baag restore` and `scripts/volume.sh restore` bring back the state of the day of the copy, and BAAG cannot see that anything is missing. It does not know which connection was closed as compromised since, or who worked on what. So do this first, before anybody goes on:
+**After a full restore.** `./baag restore` and `scripts/volume.sh restore` bring back the state of the day of the copy, and BAAG cannot see that anything is missing. So do this first, before anybody goes on:
 
-1. Disconnect every connection under **Connections**.
-2. Mark every connection as compromised again that was closed so after the copy was made, or that you no longer trust. You can do this when you disconnect it, or later under **Release progress** at any of its statements. Otherwise what it stated before the copy still confirms.
-3. Create the connections of those who do the work again, under their earlier names. They first report the tasks that they did after the copy was made. Now BAAG knows again who the author is.
-4. Create a connection for a tester again only if you trust it and it did none of that work. Let it repeat its checks of what changed since the copy.
+1. Disconnect every connection under **Connections**, because one that was closed since works again. Create those that you still trust anew.
+2. Compare the latest release with what the product names under **Release progress**. If the product names a release that the copy does not know, BAAG refuses every approval, because the new release would look implemented at once. Publish the product with the number of the latest release that the copy knows in its manifest. Then approve the lost release again: it gets its number back and goes into development. While the product does not answer, approvals wait.
 
 **Lost account access.** Verify the identity out of band and stop the service. On the trusted host, pipe a fresh password of 12–256 characters through stdin. Use a private Bash terminal with command tracing disabled. Set `BAAG_LOGIN` first.
 
@@ -65,4 +63,4 @@ printf '%s' "$new_password" | npm run maintenance -- reset-account .data/baag.sq
 unset new_password
 ```
 
-Restart and register a new passkey. The command clears the account's old passkey, sessions, open challenges, MCP tokens and invitations to its login. It leaves project membership intact. After a suspected compromise also mark the affected connections in **Release progress** and review provider access separately.
+Restart and register a new passkey. The command clears the account's old passkey, sessions, open challenges, MCP tokens and invitations to its login. It leaves project membership intact. After a suspected compromise also disconnect the affected connections and review provider access separately.

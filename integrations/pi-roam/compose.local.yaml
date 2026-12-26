@@ -1,0 +1,12 @@
+# For a BAAG that runs on the same computer from `./baag up`.
+services:
+  pi-roam:
+    environment:
+      # The port at which you open BAAG.
+      BAAG_PORT: ${BAAG_PORT:-7410}
+    networks: [default, baag]
+networks:
+  baag:
+    external: true
+    # The project name of BAAG, if you have set another one.
+    name: ${BAAG_NETWORK:-baag-local_default}

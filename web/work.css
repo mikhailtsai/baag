@@ -5,69 +5,31 @@
 .work h2 {
   font-size: 17px;
 }
-.workBar {
+.workNow {
   display: flex;
-  gap: 2px;
-  height: 10px;
-  border-radius: 5px;
-  overflow: hidden;
+  gap: 12px;
+  background: #eef1fd;
+  border-radius: 10px;
+  padding: 14px;
 }
-.workBar span {
-  min-width: 4px;
-}
-.workBar span,
-.workGroup > summary > i {
-  background: #cbd3e1;
-}
-.workBar .differs,
-.workGroup > summary > .differs {
-  background: #c8641b;
-}
-.workBar .remove,
-.workGroup > summary > .remove {
-  background: #a0527c;
-}
-.workBar .open,
-.workGroup > summary > .open {
-  background: #8d9aea;
-}
-.workBar .done,
-.workGroup > summary > .done {
-  background: #4555d9;
-}
-.workBar .own,
-.workGroup > summary > .own {
-  background: #7cbca2;
-}
-.workBar .confirmed,
-.workGroup > summary > .confirmed {
-  background: #23855f;
-}
-.workGroup > summary {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  cursor: pointer;
-}
-.workGroup > summary > i {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
+.workNow > svg {
+  width: 18px;
   flex-shrink: 0;
 }
-.workGroup > p {
-  color: var(--muted);
-  margin: 8px 0 12px;
+.workNow > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.workText {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 .work .workItem {
   border: 0;
   border-top: 1px solid var(--line);
   border-radius: 0;
   padding: 0;
-}
-.workTask > a {
-  color: inherit;
-  font-size: 14px;
 }
 .workItem > summary {
   display: flex;
