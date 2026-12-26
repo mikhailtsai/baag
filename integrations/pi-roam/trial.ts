@@ -8,36 +8,18 @@
 // executors, runs in one service of systemd, see trial-inside.ts. However it ends, also if
 // something hangs or this program is killed, systemd ends every process of it and removes the
 // Pi Roam with its sign-in. Nothing has to be cleaned up by programs that can fail themselves.
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { claude, codex, programs, run } from './trial-programs.ts'
 
 const unit = 'baag-trial'
 const minutes = Number(process.env.TRIAL_MINUTES ?? 25)
 const signIn = 15
 const repo = join(import.meta.dirname, '../..')
-const claude = [
-  ...['claude', '--strict-mcp-config', '-p', '--output-format', 'json'],
-  ...['--permission-mode', 'acceptEdits', '--model', 'claude-opus-5-6', '--effort', 'medium'],
-  ...['--allowedTools', 'Bash(node --test:*)', '--no-session-persistence'],
-]
-const codex = [
-  ...['codex', 'exec', '--ignore-user-config', '--disable', 'apps', '--disable', 'plugins'],
-  // Only the newest Codex has --effort.
-  ...['--model', 'gpt-6.3-astra', '-c', 'model_reasoning_effort=medium'],
-  ...['--sandbox', 'workspace-write', '--ephemeral', '-'],
-]
 
 function wrong(): string | undefined {
-  const run = (program: string, ...args: string[]) => {
-    const { status, stdout, stderr, error } = spawnSync(program, args, {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: 30000,
-    })
-    return { ok: status === 0, missing: !!error, said: `${stdout ?? ''}${stderr ?? ''}`.trim() }
-  }
   if (process.env.CLAUDECODE)
     return 'This runs inside of Claude Code, which does not let an executor write. Use an ordinary terminal.'
   if (!run('systemctl', '--user', 'show-environment').ok || run('systemd-run', '--version').missing)
@@ -45,31 +27,12 @@ function wrong(): string | undefined {
   if (!process.env.TRIAL_MODEL && !process.stdin.isTTY)
     return 'The trial needs a terminal, because you have to sign in to a model.'
   if (!existsSync(join(repo, 'node_modules'))) return `Run npm ci in ${repo} first.`
-  if (run('git', '--version').missing) return 'git is not installed.'
-  if (!run('ps', '-ww', '-axo', 'pid=,lstart=').ok) return 'The program ps is not installed (procps).'
   // Every Pi Roam on this computer reads these, also one with a home of its own.
   const shared = ['/etc/pi/mcp.json', '/etc/pi/mcp.d'].find((path) => existsSync(path))
   if (shared)
     return `The team lead of the trial would get your connections from ${shared}. Take it away for the trial, then run this again.`
-  const roam = run('pi-roam', '--version')
-  if (!roam.ok) return 'Pi Roam does not start: ' + (roam.said || 'pi-roam is not installed')
-  const help = run('claude', '--help')
-  if (help.missing) return 'Claude Code is not installed.'
-  // Claude Code takes options that it does not know if --help is there too.
-  const unknown = claude.find((w) => /^--/.test(w) && !help.said.includes(w))
-  if (unknown) return `Claude Code does not know ${unknown}. Update it.`
-  // An older one would take these words as a task.
-  if (/^\s+auth\b/m.test(help.said) && !run('claude', 'auth', 'status').ok)
-    return 'Claude Code is not signed in. Run claude and sign in.'
-  const version = run('codex', '--version')
-  if (version.missing) return 'Codex is not installed.'
-  const [, major, minor] = version.said.match(/(\d+)\.(\d+)\.\d+/) ?? []
-  if (major === '0' && Number(minor) < 178)
-    return `Codex ${major}.${minor} does not know the model gpt-6.3-astra. Update it to 0.178 or later.`
-  // This starts nothing, but it refuses what it does not know.
-  const options = run(codex[0], ...codex.slice(1, -1), '--help')
-  if (!options.ok) return 'Codex does not take the options of this trial: ' + options.said
-  if (!run('codex', 'login', 'status').ok) return 'Codex is not signed in. Run codex login.'
+  const missing = programs()
+  if (missing) return missing
   const { said } = run('systemctl', '--user', 'is-active', unit)
   if (/^(active|activating|deactivating|reloading)/.test(said))
     return `Another trial is running. Wait for it, or end it with: systemctl --user stop ${unit}`

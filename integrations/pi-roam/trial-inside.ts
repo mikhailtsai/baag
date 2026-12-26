@@ -1,5 +1,6 @@
 // The trial itself. trial.ts starts it as a service of systemd, which ends all its processes
-// and then runs this file once more with `after`.
+// and then runs this file once more with `after`. trial-here.ts starts it with `here`, for the
+// Pi Roam that works on this computer already, and removes everything itself.
 //
 // Pi Roam gets a home and a data folder of its own, in memory, so it knows neither your
 // connections nor your rules, and keeps no team lead of an earlier trial. Claude Code and Codex
@@ -45,8 +46,11 @@ let pressed = () => {}
 const first = new Promise<string>((done) => lines.once('line', done))
 lines.on('line', () => pressed())
 // Nobody waits for the trial any more. systemd ends the rest.
-lines.on('close', () => process.exit(1))
-const { env, dir, report, repo, minutes, signIn, claude, codex } = JSON.parse(await first)
+lines.on('close', () => {
+  if (here) spawnSync(process.execPath, [join(import.meta.dirname, 'trial-here.ts'), 'clean'])
+  process.exit(1)
+})
+const { env, dir, report, repo, minutes, signIn, claude, codex, here } = JSON.parse(await first)
 Object.assign(process.env, env)
 const roam = join(memory, 'pi-roam')
 // No more starts than this, whatever happens. The programs themselves refuse the next one.
@@ -59,8 +63,8 @@ const { uid } = await load('src/graph.ts')
 const { apply, publish, ref } = await load('src/workflow.ts')
 const { backlog, questionsFromWork } = await load('src/progress.ts')
 
-const file = join(dir, 'link.json')
-const states = join(dir, 'state')
+const file = here ? here.settings : join(dir, 'link.json')
+const states = here ? here.states : join(dir, 'state')
 const state = join(states, name)
 const plugin = join(repo, 'integrations/pi-roam')
 // What belongs to the person, and what Pi Roam gets instead.
@@ -93,15 +97,19 @@ const some = (which: RegExp) =>
 const own: NodeJS.ProcessEnv = { ...some(needed), ...places, BAAG_LINK: file, BAAG_LINK_STATE: states }
 // Claude Code and Codex get their own settings too. This file is in memory like the sign-in.
 const theirs = join(memory, 'executors.json')
-writeFileSync(theirs, JSON.stringify({ ...some(/^(CLAUDE|ANTHROPIC|CODEX|OPENAI)_/), ...real }), {
-  mode: 0o600,
-})
+writeFileSync(
+  theirs,
+  JSON.stringify(here ? {} : { ...some(/^(CLAUDE|ANTHROPIC|CODEX|OPENAI)_/), ...real }),
+  {
+    mode: 0o600,
+  },
+)
 const pi = (...args: string[]) =>
   new Promise<{ ok: boolean; said: string }>((done) => {
-    const child = spawn('pi-roam', ['--dir', roam, ...args], {
+    const child = spawn('pi-roam', [...(here ? [] : ['--dir', roam]), ...args], {
       stdio: ['ignore', 'pipe', 'pipe'],
       cwd: places.HOME,
-      env: own,
+      env: here ? process.env : own,
     })
     let said = ''
     for (const out of [child.stdout, child.stderr]) out.on('data', (d) => (said += d))
@@ -165,6 +173,8 @@ test('one customer cancels and the others keep their bookings', () => {
 })
 `,
 )
+// Claude Code lets no other one that it has started write. This is not gone around.
+const nested = join(dir, 'nested')
 // What the link starts. It hands the task to the real program and writes down its start and end.
 const program = (role: keyof typeof most, command: string[], played = '') => {
   const path = join(dir, role + '.mjs')
@@ -180,6 +190,11 @@ const program = (role: keyof typeof most, command: string[], played = '') => {
     `import { spawn } from 'node:child_process'
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 const task = readFileSync(0, 'utf8')
+if (process.env.CLAUDECODE) {
+  writeFileSync(${JSON.stringify(nested)}, '')
+  console.error('Pi Roam itself was started by Claude Code')
+  process.exit(1)
+}
 ${played}{
   const journal = ${JSON.stringify(journal)}
   const note = (more) => appendFileSync(journal, JSON.stringify({ folder: process.cwd(), ...more }) + '\\n')
@@ -406,7 +421,15 @@ const chosen = async (): Promise<boolean | undefined> => {
     }
   } catch {}
 }
-try {
+const again = here ? 'The link is turned off and on' : 'Pi Roam restarts'
+const restart = async () => {
+  if (!here) return pi('restart')
+  const off = await pi('plugin', 'off', 'baag.link')
+  if (!off.ok) return off
+  await new Promise((r) => setTimeout(r, 3000))
+  return pi('plugin', 'on', 'baag.link')
+}
+async function signedIn() {
   mkdirSync(roam, { mode: 0o700 })
   say('Pi Roam starts')
   const started = await pi('start')
@@ -427,6 +450,9 @@ try {
       )
     }
   }
+}
+try {
+  if (!here) await signedIn()
   // For a trial without real models: a file with the choice of a model.
   const model = process.env.TRIAL_MODEL && {
     lead: { model: JSON.parse(readFileSync(process.env.TRIAL_MODEL, 'utf8')) },
@@ -451,10 +477,11 @@ try {
     ],
   })
   // Only now, so that nothing begins before.
-  writeFileSync(file, settings, { mode: 0o600 })
+  writeFileSync(file, settings, { mode: 0o600, flag: 'wx' })
   const install = await pi('plugin', 'install', plugin, '--yes')
   if (!install.ok) throw Error('The plugin was not installed: ' + install.said)
-  await pi('plugin', 'on', 'baag.link')
+  const on = await pi('plugin', 'on', 'baag.link')
+  if (!on.ok) throw Error('The plugin was not turned on: ' + on.said)
   began = Date.now()
   say('Everything is connected. The team lead begins within ten seconds.')
   let last = ''
@@ -483,6 +510,8 @@ try {
       if (/^running/m.test(said)) gone = 0
       else if (++gone > 2) trouble = 'Pi Roam does not run any more: ' + said
     }
+    if (existsSync(nested))
+      trouble = 'Pi Roam was started by Claude Code, so no executor may write. Start it yourself'
     if (trouble) break
     const now = about()
     if (now.line !== last) say((last = now.line))
@@ -498,10 +527,10 @@ try {
         const reminder = run.id.startsWith('task-') && run.id !== 'task-1'
         if (seen.answered && !cut && reminder && developer.works(folder)) {
           cut = { run: run.id, attempt, ends: developer.ends(folder).length }
-          say('Pi Roam restarts while ' + run.id + ' works')
-          const again = await pi('restart')
-          if (!again.ok) trouble = 'Pi Roam did not start again: ' + again.said
-          else say('Pi Roam is back')
+          say(again + ' while ' + run.id + ' works')
+          const back = await restart()
+          if (!back.ok) trouble = 'It did not come back: ' + back.said
+          else say('It is back')
         }
       }
     // The very run that was there before has to come to its end.
@@ -513,10 +542,7 @@ try {
         if (ended !== 'late' && (code === undefined || code === null || code > 128))
           trouble = `The restart of Pi Roam ended the work on ${cut.run}`
         else {
-          say(
-            cut.run +
-              ' failed by itself after the restart, so Pi Roam restarts once more in the next attempt',
-          )
+          say(cut.run + ' failed by itself after that, so it is done once more in the next attempt')
           cut = undefined
         }
       } else if (ended) {
