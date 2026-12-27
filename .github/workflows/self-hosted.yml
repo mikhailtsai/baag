@@ -132,7 +132,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: .github/release.sh tell 'A release on main has not passed its checks'
+      - run: .github/release.sh tell 'A release on main has not passed its checks' "$GITHUB_SHA"
 
   # Publishes the version. It runs no code of the repository. Another build of a release publishes
   # nothing here, so that it cannot replace the image of a published version.

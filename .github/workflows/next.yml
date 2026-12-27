@@ -47,7 +47,7 @@ jobs:
     if: >-
       !cancelled() && github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
-      (needs.take.result == 'failure' || github.event.workflow_run.conclusion == 'failure')
+      (needs.take.result == 'failure' || contains(fromJSON('["failure", "timed_out"]'), github.event.workflow_run.conclusion))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     concurrency: tell
@@ -56,6 +56,7 @@ jobs:
       issues: write
     env:
       GH_TOKEN: ${{ github.token }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
       RUN: >-
         ${{ needs.take.result == 'failure' &&
         format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) ||
@@ -65,7 +66,7 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-      - run: .github/release.sh tell 'A finished release waits on next'
+      - run: .github/release.sh tell 'A finished release waits on next' "$SHA"
 
   sync:
     if: github.event_name == 'push'

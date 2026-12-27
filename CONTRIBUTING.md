@@ -51,6 +51,6 @@ The releases of BAAG's own specification, such as R13, have their own tags and g
 3. The checks run on `main`. The commit that has passed them gets the tag of its release: `R13`, or `R13.2` for its second edition.
 4. The studio at baag.tsai.tech follows these tags. Its own infrastructure looks for them, so this repository holds no access to it.
 
-Every merge to `main` also moves `next` up to it, unless `next` has a release that is not in `main` yet. A change that belongs to no new release gets no tag. To put it into the studio, run the workflow «Self-hosted release checks» on `main` with `again`. The tag is then `R13-1`. The same holds after you undo a release on `main`: the studio follows only tags, and it never goes back to an earlier commit.
+Every merge to `main` also moves `next` up to it, unless `next` has a release that is not in `main` yet. A change that belongs to no new release gets no tag. To put it into the studio, run the workflow «Self-hosted release checks» on `main` with `again`. The tag is then `R13-1`. The same holds after you undo a release on `main`: with R13 undone the tag is `R12-1`, and the studio follows the latest tagged commit.
 
 If the checks fail or a release cannot be merged, a workflow opens an issue for the owner. Run the failed jobs again when the reason is gone.
