@@ -888,7 +888,7 @@ function App() {
             if (modal === 'project' && draftText === defaultName) setText(msg('My project'))
             if (f)
               void run(async () => {
-                if (f.size > maxTransferBytes) throw new Error(msg('Choose a JSON file up to 255 MB.'))
+                if (f.size > maxTransferBytes) throw new Error(msg('This file is too large.'))
                 try {
                   const data = JSON.parse(await f.text())
                   if (historyFormats.includes(data?.contents?.format)) {

@@ -44,7 +44,7 @@ export default {
     'Импортированные релизы не запускают работу. Следующее утверждение создаст',
   'Choose a snapshot to start a draft or a history file to keep release numbers.':
     'Снимок создаст черновик. Файл истории сохранит номера релизов.',
-  'Choose a JSON file up to 255 MB.': 'Выберите JSON-файл до 255 МБ.',
+  'This file is too large.': 'Этот файл слишком большой.',
   'Cannot read this snapshot or history. Check the file and its integrity.':
     'Не удалось прочитать снимок или историю. Проверьте файл и его целостность.',
   Module: 'Модуль',
@@ -1343,6 +1343,8 @@ export default {
   'Removed from the project': 'Доступ к проекту закрыт',
   'Connection created': 'Создано подключение',
   'Connection closed': 'Подключение закрыто',
+  'One key of a connection revoked': 'Отозван один ключ подключения',
+  'Keys that still work': 'Ещё действует ключей',
   'Ownership granted': 'Права владельца выданы',
   'Version address changed': 'Изменён адрес версии',
   'The deletion stops and the project returns to the archive. Its members get no access until you restore it from there.':

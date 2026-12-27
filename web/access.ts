@@ -29,8 +29,10 @@ export function accessText({ action, subject }: AccessChange) {
   const role = (r?: string | null) => (r ? msg(roles[r] ?? 'Viewer') : '')
   const before = role(about.from)
   const after = role(about.to ?? about.role)
+  // How many keys of this connection still work.
+  const keys = action === 'revoked' && about.keys
   const parts = [
-    msg(titles[action]),
+    msg(keys ? 'One key of a connection revoked' : titles[action]),
     about.label ?? about.name,
     about.person,
     about.scope && msg(scopes[about.scope] ?? 'Read only'),
@@ -38,6 +40,7 @@ export function accessText({ action, subject }: AccessChange) {
     action === 'versionSource' && (about.url ?? (about.name ? '' : msg('No version address'))),
     // The start is enough to tell two connections with one name apart.
     about.connection?.slice(0, 8),
+    keys && msg('Keys that still work') + ': ' + keys,
   ]
   return parts.filter(Boolean).join(' · ')
 }

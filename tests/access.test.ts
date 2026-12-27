@@ -9,6 +9,7 @@ import { recover, resetAccount } from '../src/recovery.ts'
 import { manage } from '../src/manage.ts'
 import { hash, Store } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
+import { accessText } from '../web/access.ts'
 import { apply, initialize, ref, type Agent } from '../src/workflow.ts'
 import { fixture } from './fixture.ts'
 
@@ -247,18 +248,24 @@ test('a removed editor does not come back with an invitation, and the owner read
   await colleague('login', { ...form, invite: (await invite('viewer')).token })
 
   const { token } = await connect({ op: 'key', scope: 'work', label: 'Roam' })
+  // The same connection with a second key ends only with the last one.
+  await connect({ op: 'key', scope: 'work', label: 'Roam' })
   const { keys } = await owner(url)
   await connect({ op: 'revoke', key: keys[0].id })
+  const [one] = (await owner(url)).access
+  assert.equal(JSON.parse(one.subject).keys, 1)
+  assert.match(accessText(one), /^One key of a connection revoked .*Keys that still work: 1$/)
+  await connect({ op: 'revoke', key: keys[1].id })
   const { access } = await owner(url)
   const seen = access.map((a: { action: string; subject: string }) => [a.action, JSON.parse(a.subject)])
   const name = 'colleague'
   const connection = seen[0][1].connection
+  const roam = { connection, scope: 'work', label: 'Roam', person: 'owner' }
   assert.deepEqual(seen, [
-    ['revoked', { connection, scope: 'work', label: 'Roam', person: 'owner' }],
-    [
-      'connected',
-      { connection, scope: 'work', label: 'Roam', person: 'owner', expires: seen[1][1].expires },
-    ],
+    ['revoked', roam],
+    ['revoked', { ...roam, keys: 1 }],
+    ['connected', { ...roam, expires: seen[2][1].expires }],
+    ['connected', { ...roam, expires: seen[3][1].expires }],
     ['joined', { user, name, role: 'viewer' }],
     ['invited', { name, role: 'viewer' }],
     ['removed', { user, name, from: 'viewer' }],
@@ -302,11 +309,17 @@ test('a viewer gets no technical records of the checks', async (t) => {
     const person = browser(f.origin)
     await person('login', { name: role, password: uid(), invite: token })
     assert.equal((await person('projects/' + id)).evaluations.length, sees)
+    // They compare versions, and only who may run checks gets their outcome.
+    const branches = [ref(f.store.read(id).branches[0])]
+    const compared = await person('projects/' + id + '/preview', { base: 0, branches })
+    assert.ok(compared.afterUrl && compared.scopes)
+    for (const name of ['checks', 'issues', 'gaps', 'affected']) assert.equal(name in compared, !!sees)
   }
 })
 
 test('the text that the operator blocks is refused everywhere before it is stored', async (t) => {
-  const marker = 'synthetic-"marker"'
+  // A short one counts too.
+  const marker = 'MK-"07'
   process.env.BAAG_BLOCKED_OUTPUT = marker
   t.after(() => delete process.env.BAAG_BLOCKED_OUTPUT)
   const f = await fixture()
@@ -353,5 +366,5 @@ test('the text that the operator blocks is refused everywhere before it is store
   const other = initialize('Other', graph, agent, 'en')
   await owner('transfer', { name: 'Other', history: historyBundle(other) }, 422)
   assert.equal(f.store.all('SELECT id FROM projects').length, 1)
-  assert.ok(!f.store.get<{ body: string }>('SELECT body FROM projects')!.body.includes('synthetic'))
+  assert.ok(!f.store.get<{ body: string }>('SELECT body FROM projects')!.body.includes('MK-'))
 })

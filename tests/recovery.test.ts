@@ -54,6 +54,12 @@ test('cold recovery consults current owners and deletions, drops grants and quar
   assert.equal(db.get(row), undefined)
   await assert.rejects(snapshot(file, old), /no owner/)
   db.run("INSERT INTO members VALUES(?,?,'owner')", project.id, user)
+  // Also if the owner is nobody who could sign in.
+  db.db.exec('PRAGMA foreign_keys=OFF')
+  db.run('UPDATE members SET user=NULL WHERE project=?', project.id)
+  await assert.rejects(snapshot(file, old), /no owner/)
+  db.run('UPDATE members SET user=? WHERE project=?', user, project.id)
+  db.db.exec('PRAGMA foreign_keys=ON')
   const { body } = db.get<{ body: string }>('SELECT body FROM projects WHERE id=?', project.id)!
   const lost = JSON.parse(body)
   lost.branches[0].versions[0].base = 99

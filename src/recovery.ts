@@ -14,7 +14,9 @@ export function verify(db: DatabaseSync) {
     'Invalid database',
   )
   let releases = 0
-  const owners = db.prepare("SELECT 1 FROM members WHERE project=? AND role='owner'")
+  const owners = db.prepare(
+    "SELECT 1 FROM members JOIN users ON id=user WHERE project=? AND role='owner'",
+  )
   for (const { id, body } of db.prepare('SELECT id,body FROM projects').iterate()) {
     const p: Project = unpack(JSON.parse(String(body)))
     // Nobody could open it otherwise.

@@ -113,7 +113,14 @@ const packedContents = z
 type Contents = z.infer<typeof historyContents>
 export type PackedContents = z.infer<typeof packedContents>
 const file = <T extends z.ZodType>(contents: T) =>
-  z.object({ contents, digest: z.string().length(64), left: left.optional() }).strict()
+  z
+    .object({
+      contents,
+      digest: z.string().length(64),
+      left: left.optional(),
+      seal: z.string().length(64).optional(),
+    })
+    .strict()
 export const historySchema = file(historyContents)
 export const historyFormats = ['baag-history-1', 'baag-history-2']
 
@@ -133,7 +140,7 @@ export function packContents(c: Contents): PackedContents {
   return { ...c, ...packed, format: 'baag-history-2', bank, blocks } as unknown as PackedContents
 }
 // Reads a file of either format. `signed` is what its digest is about.
-type Opened = { contents: Contents; digest: string; left?: Left; signed: object }
+type Opened = { contents: Contents; digest: string; left?: Left; seal?: string; signed: object }
 export function openHistory(input: unknown): Opened {
   const format = (input as { contents?: { format?: unknown } } | undefined)?.contents?.format
   if (format !== 'baag-history-2') {

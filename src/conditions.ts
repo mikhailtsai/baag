@@ -59,8 +59,10 @@ function representatives(table: Conditions, fact: Fact, archived: boolean): (str
 // A readable number strictly between two boundaries, or any number that is there.
 function inner(a: number, b: number, step: number) {
   const near = b === Infinity ? a + step : b - step
-  const middle = b === Infinity ? a + Math.abs(a) : a === -Infinity ? b - Math.abs(b) : a + (b - a) / 2
-  return [Number(near.toFixed(6)), near, middle].find((n) => n > a && n < b)
+  // Between the largest numbers a step changes nothing, and their distance is no number.
+  const [low, high] = [Math.max(a, -Number.MAX_VALUE), Math.min(b, Number.MAX_VALUE)]
+  const middle = [low + (high - low) / 2, low / 2 + high / 2, low, high]
+  return [Number(near.toFixed(6)), near, ...middle].find((n) => n > a && n < b)
 }
 export type Fault =
   | { kind: 'large' }

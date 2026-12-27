@@ -223,7 +223,7 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
     'changes',
     {
       description:
-        'What a release adds, changes and removes in the product since the last implemented release, by default for the latest one. This is all that has to be built. Every entry has the whole item, and a changed one also has before. since is that earlier release, or null if nothing was implemented yet. reworked lists what the owner corrected in the next editions and in which one last. A task that was done for an earlier edition does not cover it. planned items are described for later and must not be built. Pass next to continue with the same edition. A page ends early if it would become too large.',
+        'What a release adds, changes and removes in the product since the last implemented release, by default for the latest one. This is all that has to be built. Every entry has the whole item, and a changed one also has before. since is that earlier release, or null if nothing was implemented yet. reworked lists what the owner corrected in the next editions, up to the one that you read, and in which one last. A task that was done for an earlier edition does not cover it. planned items are described for later and must not be built. Pass next to continue with the same edition. A page ends early if it would become too large.',
       inputSchema: z.strictObject({
         release: release.optional(),
         edition: release.optional(),

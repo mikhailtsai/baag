@@ -59,7 +59,7 @@ A reverse proxy can require its own sign-in before the studio. Agents have no br
 
 - In Traefik give the exempt route an explicit priority. By default the longer rule wins, and a rule for `/mcp` is shorter than one for the whole host. The [k3s manifests](k3s.md) do this.
 - Keep the public `Host` and `Origin` headers unchanged and connect to the studio over HTTPS. The studio refuses plain HTTP and any other host, even behind a proxy.
-- Allow request bodies of 3 MB for `/mcp`. Allow up to 256 MB for `/api/projects` and `/api/transfer` if you import large specifications or project history. The studio accepts these only from signed-in people.
+- Allow request bodies of 3 MB for `/mcp`. Allow up to 280 MB for `/api/projects` and `/api/transfer` if you import large specifications or project history. The studio accepts these only from signed-in people.
 - The proxy's sign-in does not replace the studio account or the owner's passkey. People sign in to both.
 - When the proxy session ends, an open studio page cannot load data until you refresh it.
 

@@ -5,7 +5,7 @@ import { inspect } from './inspect-api.ts'
 import { availableModels } from './catalog.ts'
 import { isAdmin, routing, updatePlatform } from './providers.ts'
 import { historyFile, importHistory } from './transfer.ts'
-import { prototype, draftReport, selection } from './prototype.ts'
+import { prototype, draftReport, reportFor, selection } from './prototype.ts'
 import { earlierFile, earlierImage, earlierResult, earlierResults } from './earlier.ts'
 import { released } from './artifact.ts'
 import { pack } from './snapshots.ts'
@@ -59,7 +59,7 @@ import { manage, ownerCommand } from './manage.ts'
 import { runningVersion } from './version.ts'
 import { mcp, specFile } from './mcp.ts'
 import { receive, turns, type Place } from './turns.ts'
-import { maxProjectBytes, maxRequestBytes } from './limits.ts'
+import { maxRequestBytes, maxUploadBytes } from './limits.ts'
 
 const loginName = z
   .string()
@@ -113,7 +113,7 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     requireUser(req)
     next()
   }
-  app.use(['/api/transfer', '/api/projects'], signedIn, express.json({ limit: maxProjectBytes }))
+  app.use(['/api/transfer', '/api/projects'], signedIn, express.json({ limit: maxUploadBytes }))
   app.post('/api/transfer', (req, res) => {
     res.json(importHistory(store, requireUser(req).id, req.body))
   })
@@ -585,9 +585,9 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     res.json(historyFile(store.read(pid)))
   })
   app.post('/api/projects/:project/preview', (req, res) => {
-    const { pid } = access(req)
+    const { pid, a } = access(req)
     const { base, branches, scope } = selection.parse(req.body)
-    res.json(draftReport(store.read(pid), base, branches, scope))
+    res.json(reportFor(a.role, draftReport(store.read(pid), base, branches, scope)))
   })
   app.get('/api/projects/:project/prototype', (req, res) => {
     const { pid } = access(req)
@@ -727,7 +727,16 @@ export function createApp(store: Store, origin: string, localPassword = false, l
         )
         ensure(result.changes === 1, 'Connection not found', 404)
         const { user, scope, label } = found!
-        store.access(pid, u.name, 'revoked', connected(user, scope, label))
+        // A connection can have several keys, and it ends with the last one.
+        const { keys } = store.get<{ keys: number }>(
+          'SELECT count(*) AS keys FROM keys WHERE project=? AND user=? AND scope=? AND label=? AND expires>?',
+          pid,
+          user,
+          scope,
+          label,
+          Date.now(),
+        )!
+        store.access(pid, u.name, 'revoked', { ...connected(user, scope, label), ...(keys && { keys }) })
       }
       logEvent(
         p,
