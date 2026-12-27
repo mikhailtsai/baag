@@ -624,7 +624,18 @@ test('a command ends with whoever asked the keeper for it', { skip: alone }, asy
       await new Promise((done) => setTimeout(done, 25))
     }
   }
-  await appears(socket)
+  // The file is there a moment before the keeper listens.
+  const listens = () =>
+    new Promise<boolean>((done) => {
+      const first = connect(socket, () => {
+        first.destroy()
+        done(true)
+      }).on('error', () => done(false))
+    })
+  for (let i = 0; !(await listens()); i++) {
+    assert.ok(i < 400)
+    await new Promise((done) => setTimeout(done, 25))
+  }
   // Nonsense does not end the keeper.
   const nonsense = connect(socket, () => nonsense.write('null\n'))
   await once(nonsense.resume(), 'close')
