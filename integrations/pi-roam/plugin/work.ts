@@ -940,7 +940,8 @@ async function arrived() {
 }
 async function finish(): Promise<string> {
   ready()
-  if (waiting().length || (!d.tasks.length && !state.nothing)) throw new Stop('Not every task is done. ' + overview())
+  if (waiting().length || (!d.tasks.length && !state.nothing))
+    throw new Stop('Not every task is done. ' + overview())
   if (d.uncovered.length) throw new Stop('No task covers ' + d.uncovered.join(', ') + '. Run: baag plan')
   write(changesFile, (await baag.changes()).changes, 0o644)
   for (let i = 0; i < 5 || state.pushed; i++) {

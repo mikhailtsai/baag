@@ -640,7 +640,8 @@ test('programs and tests reach neither the keys nor the results', { skip: alone 
 test('a token in the clone is named before anything is paid', { skip: alone }, async (t) => {
   const c = await container(t, true)
   const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'ignore' })
-  const part = join(c.folder, '.git/modules/part')
+  // A folder can have any name.
+  const part = join(c.folder, '.git/modules/logs/part')
   git(c.home, 'init', '--quiet', '--bare', part)
   // Usual settings and addresses are no secret.
   for (const [key, value] of [
@@ -658,6 +659,7 @@ test('a token in the clone is named before anything is paid', { skip: alone }, a
     [c.folder, 'http.extraHeader', 'Authorization: hidden-token'],
     [c.folder, 'remote.other.pushurl', 'https://hidden-token:@example.com/shop.git'],
     [c.folder, 'remote.other.proxy', 'me:hidden-token@proxy:80'],
+    [c.folder, 'http.proxy', 'me:hidden-token@proxy'],
     [c.folder, 'lfs.url', address],
     [c.folder, `url.${address}.insteadOf`, 'other:', 'url'],
     [c.folder, 'include.path', '/etc/gitconfig'],
@@ -673,10 +675,19 @@ test('a token in the clone is named before anything is paid', { skip: alone }, a
   }
   appendFileSync(join(c.folder, '.git/config'), `# url = ${address}\n`)
   assert.match(await c.baag('do'), /config: an address with a name in it/)
-  writeFileSync(
-    join(c.folder, '.git/config'),
-    readFileSync(join(c.folder, '.git/config'), 'utf8').replace(/^#.*\n/m, ''),
-  )
+  const config = join(c.folder, '.git/config')
+  const clean = readFileSync(config, 'utf8').replace(/^#.*\n/m, '')
+  writeFileSync(config, clean + '# extraHeader = hidden\n')
+  assert.match(await c.baag('do'), /config: http\.extraHeader/)
+  writeFileSync(config, clean)
+  // Other places for the same file.
+  const away = join(c.folder, '.git/settings')
+  writeFileSync(away, clean + `[lfs]\n\turl = ${address}\n`)
+  rmSync(config)
+  symlinkSync(away, config)
+  assert.match(await c.baag('do'), /config: lfs\.url/)
+  rmSync(config)
+  writeFileSync(config, clean)
   assert.equal(c.asked().length, asked)
   await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag finish/)
 })
