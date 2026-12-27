@@ -1848,7 +1848,14 @@ test('a finding reaches Baag once, also after an interruption', { skip }, async 
 
 test('only a high or medium risk sends the work back, and a low one is told', { skip }, async (t) => {
   const c = await container(t)
-  const found = () => c.state().findings.map((f) => [f.task, f.risk, f.text.split('\n')[0]])
+  const found = () =>
+    c
+      .state()
+      .findings.map((f) => [
+        f.task,
+        f.stops === false ? 'low' : f.level?.split(/[ ,]+/)[2],
+        f.text.split('\n')[0],
+      ])
   const mixed = (accepted: boolean, ...risks: string[]) => ({
     role: 'tester',
     answer: {
@@ -1985,7 +1992,8 @@ test('what a check has found stays together if the command ends', { skip }, asyn
   }
   const found = (...risks: string[]) =>
     risks.map((risk) => ({ what: 'It is ' + risk, how: 'Look', risk }))
-  const answer = { accepted: false, careful: false, findings: found('low', 'high') }
+  // It is also careful, which nobody knew. The next attempt says so.
+  const answer = { accepted: false, careful: true, findings: found('low', 'high') }
   await stops([builds('echo two > app.txt'), { role: 'tester', answer }])
   assert.equal(c.memory().open.attempts, 1)
   assert.match(c.memory().open.findings[0].text, /It is high/)
@@ -1993,12 +2001,13 @@ test('what a check has found stays together if the command ends', { skip }, asyn
   assert.match(await c.baag('finish'), /Not every task is done/)
   // The task is accepted, and the check is not paid for again.
   const accepted = { accepted: true, careful: false, findings: found('low') }
-  await stops([builds('echo three > app.txt'), { role: 'tester', answer: accepted }])
+  await stops([builds('echo three > app.txt'), accepts(), { role: 'tester', answer: accepted }])
   await c.runs(['do'], [], /No task is open\. Run: baag finish/)
   assert.deepEqual(
-    c.state().findings.map((f) => f.risk),
+    c.state().findings.map((f) => (f.stops === false ? 'low' : 'high')),
     ['low', 'high', 'low'],
   )
+  assert.equal(c.state().tasks[0].careful, true)
 })
 
 test(
@@ -2027,6 +2036,9 @@ test(
     await c.runs(['plan'], [plan(rest, again)], /Next: baag do 3/)
     await c.runs(['do'], [builds('true'), accepts()], /Next: baag do 4/)
     assert.equal(last(), 'No three')
+    // By now all of its items are accepted, so nobody has to look at it again.
+    await c.runs(['do'], [builds('true'), accepts()], /Next: baag finish/)
+    assert.equal(last(), undefined)
   },
 )
 

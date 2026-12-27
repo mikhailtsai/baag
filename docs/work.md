@@ -82,7 +82,7 @@ The tool `report` takes an `intent`, a new one for each report, and one of four 
 }
 ```
 
-**What a check has found.** In words and without the output of programs, because that can have code or keys in it. Without a `task` it is about the whole release. `risk` is optional and says what follows: `high` and `medium` send the work back, and `low` is something that real use does not reach. It stops nothing, and the owner reads it in the report of the release. Send one report for each risk. All of them stay readable after the task is done.
+**What a check has found.** In words and without the output of programs, because that can have code or keys in it. Without a `task` it is about the whole release. BAAG has no levels of its own. If you have some, say in `level` how serious it is, in your own words, and BAAG shows them as they are. If the work went on all the same, send `stops` with `false`: the owner then reads it in the report of the release. Without it the work was sent back. All findings stay readable after the task is done.
 
 ```json
 {
@@ -92,7 +92,7 @@ The tool `report` takes an `intent`, a new one for each report, and one of four 
     "release": 2,
     "edition": 1,
     "task": 1,
-    "risk": "medium",
+    "level": "Medium risk",
     "text": "A delivery can be moved to a day in the past. How to see it: choose yesterday."
   }
 }

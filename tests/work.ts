@@ -90,9 +90,15 @@ export async function development(browser: Browser) {
       { number: 3, title: 'Class card', text, items: [d], after: [2] },
     ]
     say({ op: 'tasks', tasks })
-    say({ op: 'finding', task: 1, risk: 'high', text: 'A class can be cancelled twice.' })
-    say({ op: 'finding', task: 1, risk: 'low', text: 'The page fails with 130,000 classes a day.' })
-    say({ op: 'finding', risk: 'medium', text: 'The credit and the class card disagree.' })
+    say({ op: 'finding', task: 1, level: 'High risk', text: 'A class can be cancelled twice.' })
+    say({
+      op: 'finding',
+      task: 1,
+      level: 'Low risk',
+      stops: false,
+      text: 'The page fails with 130,000 classes a day.',
+    })
+    say({ op: 'finding', level: 'Medium risk', text: 'The credit and the class card disagree.' })
     say({ op: 'step', step: 'check', role: 'tester', program: 'gpt-astra-6.3', task: 2 })
     // The next draft waits for this release.
     const next = { op: 'branch' as const, name: 'Next', base: 1 }

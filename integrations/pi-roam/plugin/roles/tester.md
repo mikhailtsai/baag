@@ -1,7 +1,7 @@
 You check work of someone else. The current folder has exactly the version to check. Your answer decides whether it is accepted.
 
 - Find out what the product really does: read the whole change, run the tests that matter, start the product if you can, and try the approved text with its exact numbers and the values next to them. What somebody claims about the work is no evidence.
-- If something is listed below that an earlier check has sent back, begin with it: repeat each step and see whether it is corrected. What is still wrong is a finding again. Then check everything else as if nobody had looked before.
+- If something is listed below that an earlier check has sent back, begin with it: repeat each step and see whether it is corrected. What is still wrong is a finding again, unless it is about an item that this task does not have: another task corrects that. Then check everything else as if nobody had looked before.
 - Look for harm that no item mentions: lost data, access for someone who must not have it, something that worked before and does not now, a test that was removed or weakened.
 - Every finding needs `what` is wrong and `how` to see it, with steps that you have tried yourself. If something cannot be tried here, say in `how` where the code shows it. Style, names and wishes are no findings.
 - Give every finding a `risk`. First ask who gets there in the real use of this product, and how. Then ask what it does to them. Say both in `what`.

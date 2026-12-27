@@ -38,7 +38,6 @@ export function approvalOf(p: Project, release: number, edition?: number) {
 const place = title.max(120)
 export const taskStates = ['planned', 'working', 'checking', 'done', 'dropped'] as const
 export const steps = ['plan', 'build', 'check', 'publish', 'waiting', 'limit'] as const
-export const risks = ['high', 'medium', 'low'] as const
 export const roles = ['lead', 'techlead', 'developer', 'tester'] as const
 export type Task = {
   number: number
@@ -80,8 +79,10 @@ export type Found = {
   edition: number
   // Without a task it is about the whole release.
   task?: number
-  // How the tester judged it. What has a low risk stopped nothing.
-  risk?: (typeof risks)[number]
+  // How serious it is, in the words of the executor. BAAG shows it and concludes nothing from it.
+  level?: string
+  // The executor went on although it was found. Without this the work was sent back.
+  stops?: false
   text: string
   author: string
   time: number
@@ -404,7 +405,8 @@ export const report = z.discriminatedUnion('op', [
       op: z.literal('finding'),
       ...about,
       task: number.optional(),
-      risk: z.enum(risks).optional(),
+      level: z.string().trim().min(1).max(90).optional(),
+      stops: z.boolean().optional(),
       text: z.string().trim().min(1).max(4000),
     })
     .strict(),
@@ -502,8 +504,16 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
     d.active = { ...now, since: same ? d.active!.since : time, time, author }
   } else if (x.op === 'finding') {
     has(x.task)
-    const { edition, task, risk, text } = x
-    const found = { edition, ...(task ? { task } : {}), ...(risk ? { risk } : {}), text, author, time }
+    const { edition, task, level, stops, text } = x
+    const found = {
+      edition,
+      ...(task ? { task } : {}),
+      ...(level ? { level } : {}),
+      ...(stops === false ? { stops } : {}),
+      text,
+      author,
+      time,
+    }
     d.findings = keep(d, 'findings', [...(d.findings ?? []), found])
   } else {
     exist(x.items)

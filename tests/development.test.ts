@@ -350,9 +350,11 @@ test('what a check has found stays after the task is done and in the next editio
       [1, undefined, 'Both together fail'],
     ],
   )
-  finding({ risk: 'low' }, 2)
-  assert.equal(all().at(-1)!.risk, 'low')
-  assert.throws(() => finding({ risk: 'none' }, 2))
+  // The level is whatever the executor calls it. Only what stopped nothing is marked.
+  finding({ level: 'Cosmetic', stops: false }, 2)
+  assert.deepEqual([all().at(-1)!.level, all().at(-1)!.stops], ['Cosmetic', false])
+  finding({ stops: true }, 2)
+  assert.ok(!('stops' in all().at(-1)!))
   for (let i = 0; i < 100; i++) finding({ text: 'Again ' + i }, 2)
   assert.deepEqual([all().length, all()[0].text], [100, 'Again 0'])
 })

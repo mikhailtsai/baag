@@ -327,18 +327,14 @@ function Sendings({ sent }: { sent: Sent[] }) {
     </details>
   )
 }
-const risks = {
-  high: 'Level 1, high risk',
-  medium: 'Level 2, medium risk',
-  low: 'Level 3, low risk',
-} as const
-const serious = (f: Found) => f.risk !== 'low'
+// The executor decides what sends the work back.
+const serious = (f: Found) => f.stops !== false
 function Finding({ found, release }: { found: Found; release: number }) {
   return (
     <div className="workTask">
       <p className="workText">{found.text}</p>
       <small>
-        {found.risk && msg(risks[found.risk]) + ' · '}
+        {found.level && found.level + ' · '}
         {!serious(found) && !!found.task && msg('task') + ' ' + found.task + ' · '}
         {nameOf({ release, edition: found.edition })} · {when(found.time)}
       </small>
@@ -580,13 +576,7 @@ export default function Work({
                         .map((f, i) => (
                           <Finding key={i} found={f} release={latest.release} />
                         ))}
-                      {t.careful && (
-                        <small>
-                          {msg(
-                            'High-risk task: it touches money, access or deletion of data. Checked twice.',
-                          )}
-                        </small>
-                      )}
+                      {t.careful && <small>{msg('High-risk task')}</small>}
                       {t.items.map((id) =>
                         items.has(id) ? (
                           <button key={id} type="button" className="textBtn" onClick={() => read(id)}>
@@ -641,11 +631,7 @@ export default function Work({
                 {msg('Report of the release')} · {latest.findings.filter((f) => !serious(f)).length}
               </summary>
               <div className="stack">
-                <p>
-                  {msg(
-                    'The checks have found this too. Real use does not reach it, so it stopped nothing.',
-                  )}
-                </p>
+                <p>{msg('The checks have found this too, and it stopped nothing.')}</p>
                 {latest.findings
                   .filter((f) => !serious(f))
                   .map((f, i) => (

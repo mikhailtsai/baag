@@ -6,7 +6,7 @@ Software versions identify the code that runs a BAAG installation. Each project 
 
 This version follows [R12](spec/approved/README.md#changes-in-r12).
 
-- **Extremes stop no release any more.** The tester gives every finding a high, medium or low risk, in the check of a task and of the whole release. High and medium send the work back. What real use does not reach is low, and the owner reads it in the report of the release. An executor of your own can send `risk` with a finding.
+- **Extremes stop no release any more.** The tester gives every finding a high, medium or low risk, in the check of a task and of the whole release. High and medium send the work back. What real use does not reach is low, and the owner reads it in the report of the release. An executor of your own decides this itself: it can send `level` in its own words and `stops` with a finding.
 - A new check of corrected work begins with what the last one sent back. The second look at a task still starts without it.
 - `baag setup` in the container asks for the settings, checks them and says what is missing.
 - With the new setting `spec` the container puts an exact copy of every finished release into the product.
