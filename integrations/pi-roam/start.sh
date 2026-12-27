@@ -1,19 +1,19 @@
 #!/bin/sh
-# Pi Roam listens only inside of the container. Compose offers this second port on the
-# computer that runs it, and nowhere else. The first has the number that you open there, so
-# that the links are right.
-port=${PI_ROAM_PORT:-8799}
-socat TCP-LISTEN:18800,fork,reuseaddr "TCP:127.0.0.1:$port" &
-# A BAAG on the same computer answers only under its own address, http://localhost and its
-# port. So this container has the same address and passes everything on.
-if [ -n "${BAAG_PORT:-}" ]; then
-  socat "TCP-LISTEN:$BAAG_PORT,bind=127.0.0.1,fork,reuseaddr" TCP:studio:7410 &
-fi
-# The model of the team lead. These files belong to whoever runs the container, so they are
-# only written if they are missing or empty.
-own="$HOME/.config/pi/server/default"
-mkdir -p "$own"
-for name in pi.json models.json; do
-  [ -s "$own/$name" ] || { cp "/opt/lead/$name" "$own/$name.new" && mv "$own/$name.new" "$own/$name"; }
-done
-exec pi-roam server --port "$port"
+# Puts everything in its place, starts the keeper and then Pi Roam as a user of its own.
+set -e
+chown root:root /keeper /work /run/baag
+chmod 711 /keeper /run/baag
+chmod 755 /work
+chown build:build /home/build && chmod 700 /home/build
+chown node:node /home/node && chmod 700 /home/node
+move.sh
+# The way to the clone is open for the programs, and the files next to it are not.
+find /keeper -mindepth 1 -maxdepth 1 -type f -exec chmod go= {} +
+setpriv --reuid node --regid node --clear-groups mkdir -p /home/node/product
+# The keeper comes back by itself. The team lead tries again until it answers.
+while :; do
+  baag keeper "$(id -g node)" || true
+  sleep 2
+done &
+cd /home/node
+HOME=/home/node exec setpriv --reuid node --regid node --clear-groups pi-roam.sh

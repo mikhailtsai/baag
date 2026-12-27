@@ -27,6 +27,8 @@ This version follows [R12](spec/approved/README.md#changes-in-r12).
 - The history names releases with their edition, and the file of a release keeps the language in which it was approved.
 - The container keeps the work of different projects and approvals apart, also if they have the same number, for example after a restore. After an update of the container a release goes on where it stopped, and one that is already published is not built again. Other commits stay in the clone.
 - The container finds out before the work that BAAG would not read the version file, and publishes nothing if the release changed during the last check.
+- **The programs and the tests in the container reach neither the key of BAAG nor the access to Git.** The container has a user for each part, and only its keeper commits and publishes. If the settings of Git in the clone hold a token, the container names the setting and starts nothing until you have moved it. The first start after the update moves what is there, and an earlier version cannot read it any more, so keep a copy of the volume first. [How to update and go back](integrations/pi-roam/README.md#update-it).
+- `baag setup` says that a rule of the server for the branch can still refuse a release.
 - The team lead is reminded until the release has really left the container, whatever step another connection has reported.
 
 ## [0.5.0](https://github.com/mikhailtsai/baag/releases/tag/v0.5.0) · 2026-12-26

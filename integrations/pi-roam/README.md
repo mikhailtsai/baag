@@ -35,44 +35,54 @@ You need Docker with Compose, a clone address of your product, and a product tha
 3. Open a shell in it with `docker compose exec pi-roam bash`. Sign in to both programs and store the key for the team lead:
 
    ```sh
-   (umask 077; read -rsp 'DeepSeek API key: ' key; echo "$key" > ~/deepseek.key)
+   (umask 077; read -rsp 'DeepSeek API key: ' key; echo "$key" > /home/node/deepseek.key)
+   chown node: /home/node/deepseek.key
    claude auth login
    codex login --device-auth
    ```
 
-   The team lead uses the API of DeepSeek. If you have its model through another provider, change `~/.config/pi/server/default/pi.json` and `models.json` in the container, and restart it. They stay as you write them. For OpenCode Go:
+   If a step of a release begins in the meantime, it ends an open sign-in. Then call it again.
+
+   The team lead uses the API of DeepSeek. If you have its model through another provider, change `/home/node/.config/pi/server/default/pi.json` and `models.json` in the container, and restart it. They stay as you write them. For OpenCode Go:
 
    ```sh
-   (umask 077; read -rsp 'OpenCode Go API key: ' key; echo "$key" > ~/opencode.key)
-   cd ~/.config/pi/server/default
+   (umask 077; read -rsp 'OpenCode Go API key: ' key; echo "$key" > /home/node/opencode.key)
+   cd /home/node/.config/pi/server/default
    sed -i 's/providers.deepseek:deepseek/providers.opencode-go:opencode-go/; s/deepseek-flash/deepseek-v4.1-flash/' pi.json
    sed -i 's/"deepseek"/"opencode-go"/; s/deepseek.key/opencode.key/' models.json
+   chown node: /home/node/opencode.key *.json
    ```
 
    `pi-roam config check` says whether the settings are used.
 
-4. Give Git in the container access to your product. It has to be able to push to the branch without a question. A deploy key without a password or a token for this one repository is enough. Then run:
+4. Give Git in the container access to your product. It has to be able to push to the branch without a question. A deploy key without a password or a token for this one repository is enough. Keep it in `~`, which is `/keeper` in this shell: only the keeper reads it there. The programs can read the clone with its settings of Git, so write no token into the clone address or into them. The container starts nothing as long as it finds one there, and names the setting. For a token run this first, and Git keeps what you type once:
+
+   ```sh
+   git config --global credential.helper store
+   ```
+
+   For several tokens on one server also set `credential.useHttpPath` to `true`. Then run:
 
    ```sh
    baag setup
    ```
 
-   It asks for the address of BAAG, the key from step 1, the clone address, the branch, the command that tests the product and the file that names its release. It clones the product into `~/product`, checks the key, the right to push and both sign-ins, and says what is still missing. It does not run the tests. You can run it again at any time: an empty line keeps what is set.
+   It asks for the address of BAAG, the key from step 1, the clone address, the branch, the command that tests the product and the file that names its release. It clones the product into `/keeper/product`, checks the key, the right to push and both sign-ins, and says what is still missing. It does not run the tests, and it cannot find out whether the server has a rule for the branch, such as a required review or a hook. Let such a rule accept the commits of this container, or name another branch and merge it yourself. You can run it again at any time: an empty line keeps what is set.
 
-   The answers are in `~/baag.json`, like in [this example](baag.example.json). Some settings are only there:
+   The answers are in `/keeper/baag.json`, like in [this example](baag.example.json). Some settings are only there:
 
-   | Setting    | Meaning                                                                                                                                                                          |
-   | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-   | `baag`     | The address of BAAG as the container sees it. If BAAG runs on the same computer, see below                                                                                       |
-   | `key`      | The token of the connection from step 1                                                                                                                                          |
-   | `folder`   | The clone of the product                                                                                                                                                         |
-   | `branch`   | Finished releases go to this branch                                                                                                                                              |
-   | `test`     | The command that tests the whole product, starting from a fresh checkout every time: nothing that Git ignores is there                                                           |
-   | `manifest` | The file in the product that says which release it is, such as `public/version.json`                                                                                             |
-   | `spec`     | Only if the approved text should lie next to the code: a folder in the product, such as `spec`. Every finished release puts an exact copy there, `R2.json` for R2                |
-   | `publish`  | Only if a push does not publish the product: the command that does. It starts in a fresh checkout too, so it also installs what it needs. It can run again after an interruption |
-   | `minutes`  | How long one program may work on one step. 90 if you leave it out                                                                                                                |
-   | `roles`    | Only to change the table above: for `techlead`, `developer` or `tester` a list of `program`, `model` and `effort`                                                                |
+   | Setting    | Meaning                                                                                                                                                                                                                                                          |
+   | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | `baag`     | The address of BAAG as the container sees it. If BAAG runs on the same computer, see below                                                                                                                                                                       |
+   | `key`      | The token of the connection from step 1                                                                                                                                                                                                                          |
+   | `folder`   | The clone of the product                                                                                                                                                                                                                                         |
+   | `branch`   | Finished releases go to this branch                                                                                                                                                                                                                              |
+   | `test`     | The command that tests the whole product, starting from a fresh checkout every time: nothing that Git ignores is there. It gets an empty home folder and none of your keys                                                                                       |
+   | `manifest` | The file in the product that says which release it is, such as `public/version.json`                                                                                                                                                                             |
+   | `spec`     | Only if the approved text should lie next to the code: a folder in the product, such as `spec`. Every finished release puts an exact copy there, `R2.json` for R2                                                                                                |
+   | `publish`  | Only if a push does not publish the product: the command that does. It starts in a fresh checkout too, so it also installs what it needs. It can run again after an interruption. It has the access of the keeper, so let it build nothing that you do not trust |
+   | `minutes`  | How long one program may work on one step. 90 if you leave it out                                                                                                                                                                                                |
+   | `roles`    | Only to change the table above: for `techlead`, `developer` or `tester` a list of `program`, `model` and `effort`                                                                                                                                                |
 
    If BAAG runs on the same computer from `./baag up`, do this before `baag setup`, on the computer itself: start BAAG first, then this container with the second file, which connects the two:
 
@@ -90,26 +100,60 @@ Approve the next release, or send the latest one under **Release progress**. Eve
 ## What it can and cannot do
 
 - **It cannot change the specification.** The key reads releases and reports about the work. The container refuses to work with any other kind of key, and BAAG refuses everything else to this one.
-- **The programs ask for no permission inside of the container.** They can do whatever the container can, with the sign-ins and keys that you put into it. So give it only this product, and a push right to nothing else.
-- The container has no rights on the computer: no root, no Docker, no folders of yours. Pi Roam answers only on this computer, to whoever has opened its link.
-- Everything lasting is in the volume `home`. `docker compose down` keeps it, `docker compose down --volumes` deletes it with the sign-ins. Never use one volume in two containers at once.
+- **The programs and the tests reach neither the key of BAAG nor your access to Git.** Four users share the container:
+
+  | User     | What it runs                                       | What only it has                                                                       |
+  | -------- | -------------------------------------------------- | -------------------------------------------------------------------------------------- |
+  | `keeper` | `baag` and Git. Your shell is this user too        | `/keeper`: the key of BAAG, the access to Git, the clone and the results of the checks |
+  | `node`   | Pi Roam with the team lead                         | `/home/node`: its key and the conversations                                            |
+  | `build`  | Claude Code and Codex, which ask for no permission | `/home/build`: their sign-ins                                                          |
+  | `check`  | The tests of the product, with a new empty home    | Nothing                                                                                |
+
+  A program changes files in one copy of the product, and the keeper commits them. It publishes exactly the commit that was checked. The programs can read the history of the product, and everybody in the container can use the network. So put nothing secret into the product itself, and give the container a push right to nothing else.
+
+- The keeper is `root` inside of the container, with six rights that it needs to start the others and to take over their files. It has no rights on the computer: no Docker, no folders of yours. Pi Roam answers only on this computer, to whoever has opened its link.
+- The tests get no settings of the container. What they need, such as the address of a test database, belongs into the product or into the setting `test`.
+- Everything lasting is in the volumes `keeper`, `home`, `build` and `work`. `docker compose down` keeps them, `docker compose down --volumes` deletes them with the sign-ins. Never use one volume in two containers at once.
 
 ## If it stands still
 
 `docker compose logs pi-roam` names trouble of the connection to BAAG once. `baag status` says what comes next.
 
-| What you see                                     | What to do                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No program could do the step                     | Usually a sign-in has ended. Sign in again as in step 3. The team lead goes on by itself, at the latest after four hours, or write to it                                                                                                                                                                                                                                                                                        |
-| A program has reached its limit                  | Nothing. The other one takes over or the work waits. After you have bought more, delete `~/.baag/limits.json`                                                                                                                                                                                                                                                                                                                   |
-| Published, and BAAG does not say **Implemented** | Open the version address. It has to name this release and its edition                                                                                                                                                                                                                                                                                                                                                           |
-| The push was refused                             | The answer says why. Usually the container has no right to push to the branch, or a hook of the product refuses. Then run `baag finish`                                                                                                                                                                                                                                                                                         |
-| Blocked, because programs gave no answer         | Sign in again or look at the reason. Then send the release again in BAAG                                                                                                                                                                                                                                                                                                                                                        |
-| Submodules cannot be fetched                     | Publish the commit in the submodule. If its address has changed, set it in `~/product`: `git config 'submodule.NAME.url' ADDRESS`. If the container has fetched it before, go to its folder inside of `~/.baag/tree`. Only if `git --git-dir=.git remote get-url origin` names the earlier address of the submodule, run `git --git-dir=.git remote set-url origin ADDRESS` there. Then send the release again if it is blocked |
+| What you see                                     | What to do                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No program could do the step                     | Usually a sign-in has ended. Sign in again as in step 3. The team lead goes on by itself, at the latest after four hours, or write to it                                                                                                                                                                                                                                                                                            |
+| A program has reached its limit                  | Nothing. The other one takes over or the work waits. After you have bought more, delete `/keeper/.baag/limits.json`                                                                                                                                                                                                                                                                                                                 |
+| Published, and BAAG does not say **Implemented** | Open the version address. It has to name this release and its edition                                                                                                                                                                                                                                                                                                                                                               |
+| The push was refused                             | The answer says why. Usually the container has no right to push to the branch, or a hook of the product refuses. Then run `baag finish`                                                                                                                                                                                                                                                                                             |
+| Blocked, because programs gave no answer         | Sign in again or look at the reason. Then send the release again in BAAG                                                                                                                                                                                                                                                                                                                                                            |
+| Submodules cannot be fetched                     | Publish the commit in the submodule. If its address has changed, set it in `/keeper/product`: `git config 'submodule.NAME.url' ADDRESS`. If the container has fetched it before, go to its folder inside of `/work/tree`. Only if `git --git-dir=.git remote get-url origin` names the earlier address of the submodule, run `git --git-dir=.git remote set-url origin ADDRESS` there. Then send the release again if it is blocked |
 
-If the container gets another project, another clone, or a studio that was put back from a copy and gave the number to another text, it begins the release anew. After an update of the container the work goes on where it stopped. A release that is already published is not built again. The earlier commits stay in `~/product` on a branch such as `baag/earlier-2-…`.
+If the container gets another project, another clone, or a studio that was put back from a copy and gave the number to another text, it begins the release anew. After an update of the container the work goes on where it stopped. A release that is already published is not built again. The earlier commits stay in `/keeper/product` on a branch such as `baag/earlier-2-…`.
 
 You can run each `baag` command yourself in the container. Only one works at a time.
+
+## Update it
+
+`docker compose up -d --build` in the folder of the new version. A container up to BAAG 0.5.0 had one user and one volume. The first start gives each part to its new user and keeps the sign-ins, the settings, the clone and the release that is under way. If the clone lay outside of the home folder, or you changed `test` or `publish` so that they read something from it, look at `/keeper/baag.json` afterwards. If the settings of Git in the clone hold a token, the work stops until you have moved it as in step 4. `baag setup` names the setting.
+
+An earlier version cannot read the new volumes. So before the first start of the new version stop the container in the old folder and keep a copy of its volume:
+
+```sh
+docker compose stop
+docker run --rm -v baag-pi-roam_home:/from:ro -v baag-pi-roam_before:/to node:26-bookworm cp -a /from/. /to
+```
+
+To go back, stop the new version in its folder and put the copy in its place:
+
+```sh
+docker compose down
+docker run --rm -v baag-pi-roam_before:/from:ro -v baag-pi-roam_home:/to node:26-bookworm \
+  sh -c 'test -f /from/baag.json && find /to -mindepth 1 -delete && cp -a /from/. /to'
+```
+
+Then start the earlier version in its own folder with `docker compose up -d --build`. It has everything as it was before the update. A sign-in can have ended since, and tasks that were accepted after the update are built again. A release that is already published is not.
+
+What was done after the update stays in the volume `baag-pi-roam_keeper`, with its commits. The new version goes on with it if you start it again. If the earlier version has worked in between and should pass its work on, delete the volumes `baag-pi-roam_keeper`, `baag-pi-roam_build` and `baag-pi-roam_work` with `docker volume rm` before you update again. This also deletes what only they have.
 
 ## Development
 

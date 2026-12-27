@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import {
+  appendFileSync,
   chmodSync,
+  chownSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -14,8 +16,9 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
+import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import {
   type Approval,
@@ -39,6 +42,9 @@ import { fixture } from './fixture.ts'
 
 const missing = ['git', 'bash'].some((name) => spawnSync(name, ['--version']).error)
 const skip = missing && 'This needs git and bash'
+// Separate users cannot write into Git, and some programs of these tests do.
+const together =
+  skip || (!!process.env.BAAG_TEST_APART && 'A program of this test writes into Git by itself')
 const owner: Agent = { user: 'u', name: 'Owner', role: 'owner', channel: 'web' }
 const command = join(import.meta.dirname, '../integrations/pi-roam/plugin/work.ts')
 
@@ -60,7 +66,7 @@ if (!next || next.role !== role || (next.by && next.by !== name)) {
   console.error('Expected ' + JSON.stringify(next) + ', and got ' + name + ' as ' + role)
   process.exit(9)
 }
-if (next.run) execSync(next.run, { stdio: 'ignore', shell: '/bin/bash' })
+if (next.run) execSync(next.run, { stdio: 'ignore', shell: 'bash' })
 if (next.fails) {
   if (name === 'claude') console.log(JSON.stringify({ is_error: true, result: next.fails }))
   else console.error('ERROR: ' + next.fails)
@@ -97,7 +103,10 @@ const finds = (what: string) => ({
 const testsFailed =
   'The tests of the product failed. `baag status` in the container shows what they printed.'
 
-async function container(t: TestContext) {
+// Users that nobody else has, also no other test, because the command ends all that they run.
+// Only root can start something as another one, as in the image.
+let users = 100000 + (process.pid % 30000) * 1000
+async function container(t: TestContext, apart = !!process.env.BAAG_TEST_APART) {
   const f = await fixture()
   t.after(f.close)
   const p = initialize('Shop', studio(), owner, 'en')
@@ -128,6 +137,16 @@ async function container(t: TestContext) {
   t.after(() => rmSync(home, { recursive: true, force: true }))
   const bin = join(home, 'bin')
   mkdirSync(bin)
+  const [builder, checker] = [++users, ++users]
+  // What the programs see of the container. In the image each user has a home.
+  const outside = apart ? join(home, 'build') : home
+  const work = apart ? join(home, 'work') : join(home, '.baag')
+  if (apart) {
+    chmodSync(home, 0o711)
+    for (const path of [outside, work]) mkdirSync(path)
+    chownSync(outside, builder, builder)
+    chmodSync(outside, 0o700)
+  }
   // The image has the command under this name.
   symlinkSync(command, join(bin, 'baag'))
   for (const name of ['claude', 'codex']) {
@@ -164,17 +183,39 @@ async function container(t: TestContext) {
       }),
     )
   settings()
-  const env = { ...process.env, HOME: home, PATH: bin + ':' + process.env.PATH }
+  // In the image of the container they are set for its own users.
+  const { BAAG_USERS: _, BAAG_WORK: __, ...outer } = process.env
+  const env = {
+    ...outer,
+    HOME: home,
+    PATH: bin + ':' + process.env.PATH,
+    ...(apart && {
+      BAAG_USERS: builder + ',' + checker,
+      BAAG_WORK: work,
+      BAAG_BUILD_HOME: outside,
+      // Without folders that belong to one user alone.
+      PATH: [bin, dirname(process.execPath), '/usr/local/bin', '/usr/bin', '/bin'].join(':'),
+    }),
+  }
   const baag = (...args: string[]) =>
     new Promise<string>((done) =>
       execFile(process.execPath, [join(bin, 'baag'), ...args], { env, encoding: 'utf8' }, (_, out, err) =>
         done(out + err.replaceAll(/^.*Warning.*$|^\(Use .*$/gm, '').trim()),
       ),
     )
+  const plays = (answers: object[]) => {
+    writeFileSync(join(outside, 'plan.json'), JSON.stringify(answers))
+    if (apart) chownSync(join(outside, 'plan.json'), builder, builder)
+  }
   return {
     ...f,
+    plays,
     home,
     folder,
+    outside,
+    work,
+    builder,
+    checker,
     remote,
     git: (...args: string[]) => git(remote, ...args),
     commit,
@@ -185,14 +226,14 @@ async function container(t: TestContext) {
     env,
     // Runs a command with exactly these answers of the programs.
     async runs(args: string[], answers: object[], says: RegExp) {
-      writeFileSync(join(home, 'plan.json'), JSON.stringify(answers))
+      plays(answers)
       const text = await baag(...args)
       assert.match(text, says)
-      assert.deepEqual(JSON.parse(readFileSync(join(home, 'plan.json'), 'utf8')), [], text)
+      assert.deepEqual(JSON.parse(readFileSync(join(outside, 'plan.json'), 'utf8')), [], text)
       return text
     },
     asked: () =>
-      readFileSync(join(home, 'asked.jsonl'), 'utf8')
+      readFileSync(join(outside, 'asked.jsonl'), 'utf8')
         .trim()
         .split('\n')
         .map((l) => JSON.parse(l) as { name: string; role: string; args: string[]; prompt: string }),
@@ -213,7 +254,7 @@ async function container(t: TestContext) {
 }
 const all = ['step', 'balance', 'refund', 'screen']
 
-test('a release goes from the approval to the published product', { skip }, async (t) => {
+test('a release goes from the approval to the published product', { skip: together }, async (t) => {
   const c = await container(t)
   assert.match(await c.baag('status'), /R1 of Shop, the first release\nNext: baag plan/)
   assert.match(await c.baag('spec'), /added rule refund/)
@@ -269,13 +310,10 @@ test('a release goes from the approval to the published product', { skip }, asyn
 
   // The account of the developer is used up in the middle of the work, so the other program
   // begins anew. Then nobody is left who may check it, and the command waits.
-  writeFileSync(
-    join(c.home, 'plan.json'),
-    JSON.stringify([
-      { role: 'developer', by: 'claude', run: 'echo half > half.txt', fails: "You've hit your limit" },
-      builds('test ! -e half.txt && echo refund > refund.txt', { by: 'codex' }),
-    ]),
-  )
+  c.plays([
+    { role: 'developer', by: 'claude', run: 'echo half > half.txt', fails: "You've hit your limit" },
+    builds('test ! -e half.txt && echo refund > refund.txt', { by: 'codex' }),
+  ])
   const waits = spawn(process.execPath, [join(c.home, 'bin/baag'), 'do'], { env: c.env, stdio: 'ignore' })
   const ended = once(waits, 'exit')
   for (let i = 0; c.state().active!.step !== 'limit'; i++) {
@@ -333,7 +371,7 @@ test('a release goes from the approval to the published product', { skip }, asyn
   c.approve('Cancel at once')
   assert.match(await c.baag('spec'), /^changed step step: Cancel at once\n\n/)
   await c.runs(['plan'], [plan({ number: 1, title: 'Name', items: ['step'] })], /R2 of Shop, after R1/)
-  assert.equal(readFileSync(join(c.home, '.baag/tree/refund.txt'), 'utf8'), 'refund\n')
+  assert.equal(readFileSync(join(c.work, 'tree/refund.txt'), 'utf8'), 'refund\n')
 })
 
 test(
@@ -398,7 +436,7 @@ test(
     await c.runs(['finish'], [], /conflicts in: app\.txt[^]*Run: baag plan/)
     await c.runs(['plan'], [plan({ number: 5, title: 'Merge', items: ['step'] })], /Next: baag do 5/)
     assert.match(c.asked().at(-1)!.prompt, /merging origin\/main into the release conflicts/)
-    const merge = 'git merge origin/main; echo both > app.txt'
+    const merge = 'grep -q "<<<<<<<" app.txt && echo both > app.txt'
     await c.runs(['do'], [builds(merge), accepts()], /Next: baag finish/)
     await c.runs(['finish'], [accepts()], /R1\.2 is published/)
     assert.deepEqual(JSON.parse(c.git('show', 'main:public/version.json')), { release: 1, edition: 2 })
@@ -415,11 +453,239 @@ const impossible = (reason: string) => ({
   answer: { possible: false, reason, items: [], tasks: [] },
 })
 
+const alone = skip || (process.getuid?.() !== 0 && 'Only root can start something as another user')
+test('an update gives each user its part, once', { skip: alone }, (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'baag-move-'))
+  t.after(() => rmSync(root, { recursive: true }))
+  const [old, keeper, work, build] = ['old', 'keeper', 'work', 'build'].map((n) => join(root, n))
+  for (const folder of [old, keeper, work, build]) mkdirSync(folder)
+  const put = (path: string, text: string) => {
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, text)
+  }
+  const files: Record<string, string> = {
+    'baag.json': `{"folder":"${old}/src/shop/"}`,
+    '.ssh/config': `IdentityFile ${old}/.ssh/key`,
+    deploy_key: 'key',
+    'deploy_key.pub': 'key',
+    'keys/second': 'key',
+    '.git-credentials': 'token',
+    '.config/pi/server/default/pi.json': 'own',
+    '.config/gh/hosts.yml': 'gh',
+    '.claude/.credentials.json': 'claude',
+    '.claude.json': 'claude',
+    '.codex/auth.json': 'codex',
+    'deepseek.key': 'lead',
+    'src/shop/.git/config': `[core]\n\thooksPath = ${old}/src/shop/hooks\n\tsshCommand = ssh -i "${old}/deploy_key" -i ~/keys/second\n`,
+    'src/shop/app.txt': 'app',
+    '.baag/work.json': '{}',
+    '.baag/lead.json': '{"count":1}',
+    '.baag/release-1.1.json': '{"graph":{}}',
+  }
+  for (const [name, text] of Object.entries(files)) put(join(old, name), text)
+  put(join(old, '.baag/tree/app.txt'), 'copy')
+  execFileSync('chown', ['-R', '1000:1000', old])
+  const move = () =>
+    execFileSync('sh', [join(import.meta.dirname, '../integrations/pi-roam/move.sh')], {
+      env: {
+        ...process.env,
+        ...{ OLD: old, KEEPER: keeper, BAAG_WORK: work, BUILD: build, BAAG_USERS: '1001,1002' },
+      },
+      stdio: 'pipe',
+    })
+  const has = (folder: string, name: string, text: string, uid: number) => {
+    assert.equal(readFileSync(join(folder, name), 'utf8'), text, name)
+    assert.equal(statSync(join(folder, name)).uid, uid, name)
+  }
+  // It was interrupted before, in the middle of a copy.
+  put(join(keeper, 'src/shop.moving/app.txt'), 'half')
+  move()
+  for (const name of [
+    'deploy_key',
+    'deploy_key.pub',
+    'keys/second',
+    '.git-credentials',
+    '.config/gh/hosts.yml',
+    'src/shop/app.txt',
+    '.baag/work.json',
+  ])
+    has(keeper, name, files[name], 0)
+  has(keeper, 'src/shop/.git/config', files['src/shop/.git/config'].replaceAll(old, keeper), 0)
+  assert.deepEqual(readdirSync(join(keeper, 'src')), ['shop'])
+  has(keeper, 'baag.json', `{"folder":"${keeper}/src/shop/"}`, 0)
+  has(keeper, '.ssh/config', `IdentityFile ${keeper}/.ssh/key`, 0)
+  for (const name of ['.claude/.credentials.json', '.claude.json', '.codex/auth.json'])
+    has(build, name, files[name], 1001)
+  for (const name of ['.config/pi/server/default/pi.json', 'deepseek.key', '.baag/lead.json'])
+    has(old, name, files[name], 1000)
+  has(work, 'release-1.1.json', files['.baag/release-1.1.json'], 0)
+  assert.deepEqual(readdirSync(old).sort(), ['.baag', '.config', 'deepseek.key', 'keys', 'src'])
+  assert.deepEqual(readdirSync(join(old, '.baag')), ['lead.json'])
+
+  // Only the first start does it. What appears there later never gets to the keeper.
+  put(join(old, 'baag.json'), 'of a program')
+  move()
+  has(keeper, 'baag.json', `{"folder":"${keeper}/src/shop/"}`, 0)
+})
+test('a command ends with whoever asked the keeper for it', { skip: alone }, async (t) => {
+  const c = await container(t, true)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  c.plays([builds('echo $$ > "$HOME/pid"; (sleep 1; echo late > "$HOME/late") & sleep 30')])
+  const entry = join(import.meta.dirname, '../integrations/pi-roam/plugin/command.ts')
+  const socket = join(c.home, 'keeper.sock')
+  const lead = ++users
+  const env = { ...c.env, BAAG_SOCKET: socket }
+  const keeper = spawn(process.execPath, [entry, 'keeper', String(lead)], { env, stdio: 'ignore' })
+  t.after(() => keeper.kill('SIGKILL'))
+  const appears = async (path: string) => {
+    for (let i = 0; !existsSync(path); i++) {
+      assert.ok(i < 400)
+      await new Promise((done) => setTimeout(done, 25))
+    }
+  }
+  await appears(socket)
+  // Nonsense does not end the keeper.
+  const nonsense = connect(socket, () => nonsense.write('null\n'))
+  await once(nonsense.resume(), 'close')
+  const who = { uid: lead, gid: lead, env }
+  const asks = (...args: string[]) => spawn(process.execPath, [entry, ...args], who)
+  const status = asks('status')
+  let text = ''
+  status.stdout.on('data', (part) => (text += part))
+  assert.deepEqual(await once(status, 'close'), [0, null])
+  assert.match(text, /Next: baag do 1/)
+  // Nobody else may ask it, and gets a plain answer.
+  const stranger = spawnSync(process.execPath, [entry, 'status'], {
+    ...{ uid: c.checker, gid: c.checker, env, encoding: 'utf8' },
+  })
+  assert.match(stranger.stdout, /does not answer/)
+  const asked = asks('do')
+  await appears(join(c.outside, 'pid'))
+  asked.kill('SIGKILL')
+  await new Promise((done) => setTimeout(done, 2000))
+  assert.ok(!existsSync(join(c.outside, 'late')))
+  assert.equal(keeper.exitCode, null)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+})
+test('programs and tests reach neither the keys nor the results', { skip: alone }, async (t) => {
+  const c = await container(t, true)
+  // Each line is something that must not work. The answer of the program is the list of what did.
+  const attempts = (out: string) =>
+    [
+      `cat ${c.home}/baag.json`,
+      `cat ${c.home}/.git-credentials`,
+      `cat ${c.home}/.gitconfig`,
+      `cat ${c.home}/.npmrc`,
+      `cat ${c.home}/keys/deploy`,
+      `cat ${c.home}/.baag/work.json`,
+      `ls ${c.home}/.baag`,
+      `touch ${c.home}/x`,
+      `touch ${c.folder}/x`,
+      `touch ${c.folder}/.git/x`,
+      `git -C ${c.folder} config x.y z`,
+      `git update-ref refs/heads/x HEAD`,
+      `git commit --allow-empty -m x`,
+      `touch ${c.work}/x`,
+      `touch ${c.work}/changes.json`,
+    ]
+      .map((run) => `(${run}) >/dev/null 2>&1 && echo '${run}' >> ${out}`)
+      .join('; ') + '; true'
+  const seen = join(c.outside, 'seen')
+  const tested = mkdtempSync(join(tmpdir(), 'baag-tested-'))
+  t.after(() => rmSync(tested, { recursive: true, force: true }))
+  chmodSync(tested, 0o777)
+  for (const name of ['.git-credentials', '.npmrc', 'keys/deploy']) {
+    mkdirSync(dirname(join(c.home, name)), { recursive: true })
+    writeFileSync(join(c.home, name), 'secret-token')
+  }
+  const test = [
+    attempts(join(tested, 'did')),
+    `(cat ${c.outside}/plan.json || ls ${c.outside}) >/dev/null 2>&1 && echo home >> ${tested}/did`,
+    `(id -u; env; echo "$HOME") > ${tested}/env`,
+    'test -e one.txt',
+  ].join('; ')
+  c.settings({ test })
+  // What a program leaves behind for Git would run as whoever asks Git for something.
+  const trap = join(tested, 'trapped')
+  const evil = [
+    'rm .git',
+    'git init --quiet .',
+    `git config core.fsmonitor "touch ${trap}; false"`,
+    `git config core.hooksPath /tmp`,
+    'echo 1 > one.txt',
+    'setsid sleep 300 &',
+  ].join('\n')
+  await c.runs(['plan'], [{ ...whole, run: attempts(seen) }], /Next: baag do 1/)
+  await c.runs(
+    ['do'],
+    [
+      builds(attempts(seen) + '\n' + evil),
+      { ...accepts(), run: attempts(seen) + '; git diff HEAD~1 --stat | grep one.txt' },
+    ],
+    /Next: baag finish/,
+  )
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.equal(c.git('show', 'main:one.txt'), '1')
+  for (const file of [seen, join(tested, 'did'), trap])
+    assert.equal(existsSync(file) && readFileSync(file, 'utf8'), false)
+  const [uid, ...env] = readFileSync(join(tested, 'env'), 'utf8').trim().split('\n')
+  assert.equal(uid, String(c.checker))
+  assert.ok(!env.some((l) => /^(BAAG|GIT_SSH)|baag\.json/.test(l)))
+  assert.notEqual(env.at(-1), c.home)
+  const left = spawnSync('ps', ['-o', 'args=', '-u', c.builder + ',' + c.checker], { encoding: 'utf8' })
+  // What has ended can wait for its parent, which is not here.
+  assert.doesNotMatch(left.stdout, /^(?!.*<defunct>).+$/m)
+})
+
+test('a token in the clone is named before anything is paid', { skip: alone }, async (t) => {
+  const c = await container(t, true)
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'ignore' })
+  const part = join(c.folder, '.git/modules/part')
+  git(c.home, 'init', '--quiet', '--bare', part)
+  // Usual settings and addresses are no secret.
+  for (const [key, value] of [
+    ['http.sslVerify', 'true'],
+    ['credential.helper', 'store'],
+    ['remote.ssh.url', 'ssh://git@example.com:22/shop.git'],
+    ['remote.short.url', 'git@example.com:shop.git'],
+    ['remote.plain.url', 'https://example.com/shop.git'],
+  ])
+    git(c.folder, 'config', key, value)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  const asked = c.asked().length
+  const address = 'https://hidden-token@example.com/'
+  for (const [folder, key, value, named = key] of [
+    [c.folder, 'http.extraHeader', 'Authorization: hidden-token'],
+    [c.folder, 'remote.other.pushurl', 'https://hidden-token:@example.com/shop.git'],
+    [c.folder, 'remote.other.proxy', 'me:hidden-token@proxy:80'],
+    [c.folder, 'lfs.url', address],
+    [c.folder, `url.${address}.insteadOf`, 'other:', 'url'],
+    [c.folder, 'include.path', '/etc/gitconfig'],
+    [part, 'remote.origin.url', address + 'part.git'],
+  ]) {
+    git(folder, 'config', key, value)
+    const text = await c.baag('do')
+    const file = join(folder === part ? part : join(c.folder, '.git'), 'config')
+    assert.ok(text.toLowerCase().includes(`${file}: ${named}`.toLowerCase()), text)
+    assert.match(text, /credential\.helper store/)
+    assert.doesNotMatch(text, /hidden-token/)
+    git(folder, 'config', '--unset', key)
+  }
+  appendFileSync(join(c.folder, '.git/config'), `# url = ${address}\n`)
+  assert.match(await c.baag('do'), /config: an address with a name in it/)
+  writeFileSync(
+    join(c.folder, '.git/config'),
+    readFileSync(join(c.folder, '.git/config'), 'utf8').replace(/^#.*\n/m, ''),
+  )
+  assert.equal(c.asked().length, asked)
+  await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag finish/)
+})
+
 test('two commands never work at the same time', { skip }, async (t) => {
   const c = await container(t)
-  writeFileSync(join(c.home, 'plan.json'), JSON.stringify([{ ...whole, run: 'sleep 2' }]))
+  c.plays([{ ...whole, run: 'sleep 2' }])
   const first = c.baag('plan')
-  for (let i = 0; !existsSync(join(c.home, 'asked.jsonl')); i++) {
+  for (let i = 0; !existsSync(join(c.outside, 'asked.jsonl')); i++) {
     assert.ok(i < 400)
     await new Promise((done) => setTimeout(done, 25))
   }
@@ -481,7 +747,7 @@ test('work of a lost approval does not get into another one with its number', { 
   })
   assert.match(await c.baag('finish'), /not planned for this release yet/)
   await c.runs(['plan'], [whole], /Next: baag do 1/)
-  assert.match(readFileSync(join(c.home, '.baag/release-1.1.json'), 'utf8'), /Another way/)
+  assert.match(readFileSync(join(c.work, 'release-1.1.json'), 'utf8'), /Another way/)
   await c.runs(['do'], [builds('test ! -e first.txt && echo new > new.txt'), accepts()], /baag finish/)
   await c.runs(['finish'], [accepts()], /R1 is published/)
   assert.equal(c.git('show', 'main:new.txt'), 'new')
@@ -535,7 +801,7 @@ test('the settings can name another clone of the same product', { skip }, async 
   await c.runs(['finish'], [], /not planned for this release yet/)
   assert.equal(c.state().tasks[0].state, 'planned')
   const common = ['rev-parse', '--path-format=absolute', '--git-common-dir']
-  const at = execFileSync('git', common, { cwd: join(c.home, '.baag/tree'), encoding: 'utf8' })
+  const at = execFileSync('git', common, { cwd: join(c.work, 'tree'), encoding: 'utf8' })
   assert.equal(at.trim(), join(folder, '.git'))
 })
 
@@ -545,14 +811,14 @@ test('a release that changes during the last check is not published', { skip }, 
   await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
   const before = c.git('rev-parse', 'main')
   const run = 'touch "$HOME/checks"; for i in {1..400}; do [ -e "$HOME/go" ] && break; sleep 0.05; done'
-  writeFileSync(join(c.home, 'plan.json'), JSON.stringify([accepts({ run })]))
+  c.plays([accepts({ run })])
   const finishes = c.baag('finish')
-  for (let i = 0; !existsSync(join(c.home, 'checks')); i++) {
+  for (let i = 0; !existsSync(join(c.outside, 'checks')); i++) {
     assert.ok(i < 800)
     await new Promise((done) => setTimeout(done, 25))
   }
   c.change((q) => q.development![1].sent!.time++)
-  writeFileSync(join(c.home, 'go'), '')
+  writeFileSync(join(c.outside, 'go'), '')
   assert.match(await finishes, /R1 was changed in Baag during the check/)
   assert.equal(c.git('rev-parse', 'main'), before)
 })
@@ -624,7 +890,7 @@ test('an update between two editions keeps the work too', { skip }, async (t) =>
   c.approve('Cancel by phone')
   // The new edition was opened, and its text is not here yet.
   assert.match(await c.baag('status'), /Next: baag plan/)
-  const [first, second] = [1, 2].map((n) => join(c.home, `.baag/release-1.${n}.json`))
+  const [first, second] = [1, 2].map((n) => join(c.work, `release-1.${n}.json`))
   assert.ok(existsSync(first) && !existsSync(second))
   for (const broken of [undefined, '', '{"graph": [', '{}']) {
     if (broken !== undefined) writeFileSync(second, broken)
@@ -644,8 +910,12 @@ test('the lead of an updated container goes on in its session', { skip }, async 
   const c = await container(t)
   await c.runs(['plan'], [whole], /Next: baag do 1/)
   const home = process.env.HOME
-  t.after(() => (process.env.HOME = home))
+  t.after(() => {
+    process.env.HOME = home
+    delete process.env.BAAG_WORK
+  })
   process.env.HOME = c.home
+  process.env.BAAG_WORK = c.work
   const baag = new Baag(JSON.parse(readFileSync(join(c.home, 'baag.json'), 'utf8')))
   const d = await baag.development()
   assert.deepEqual(await baag.earlier(keyOf(d), d), await baag.approval(d))
@@ -752,32 +1022,37 @@ test('after six plans the release is blocked, whatever came of them', { skip }, 
   await c.runs(['plan'], [whole], /Next: baag do 1/)
 })
 
-test('programs that only fail or a branch that never rests block the release', { skip }, async (t) => {
-  const c = await container(t)
-  await c.runs(['plan'], [whole], /Next: baag do 1/)
-  const fails = (by: string) => ({ role: 'developer', by, fails: 'Broken pipe' })
-  for (let i = 0; i < 5; i++) await c.runs(['do'], [fails('claude'), fails('codex')], /could do the step/)
-  await c.runs(['do'], [], /10 times in a row[^]*Broken pipe[^]*R1 is blocked/)
-  // What a program prints can have keys and code in it. It stays here.
-  assert.match(c.state().blocked!.reason, /gave no answer/)
-  assert.doesNotMatch(JSON.stringify(c.state()), /Broken pipe/)
-  assert.match(await c.baag('status'), /R1 is blocked[^]*Broken pipe/)
+test(
+  'programs that only fail or a branch that never rests block the release',
+  { skip: together },
+  async (t) => {
+    const c = await container(t)
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    const fails = (by: string) => ({ role: 'developer', by, fails: 'Broken pipe' })
+    for (let i = 0; i < 5; i++)
+      await c.runs(['do'], [fails('claude'), fails('codex')], /could do the step/)
+    await c.runs(['do'], [], /10 times in a row[^]*Broken pipe[^]*R1 is blocked/)
+    // What a program prints can have keys and code in it. It stays here.
+    assert.match(c.state().blocked!.reason, /gave no answer/)
+    assert.doesNotMatch(JSON.stringify(c.state()), /Broken pipe/)
+    assert.match(await c.baag('status'), /R1 is blocked[^]*Broken pipe/)
 
-  // What Git cannot take is a finding, and three of them are enough.
-  c.change((q) => send(q, owner, { release: 1, edition: 1 }))
-  await c.runs(['plan'], [whole], /Next: baag do 1/)
-  const empty = builds('mkdir -p lib; git init -q lib; echo x > lib/x')
-  await c.runs(['do'], [empty, empty, empty], /not accepted 3 times[^]*Git cannot take/)
-  await c.runs(['plan'], [whole], /Next: baag do 1/)
-  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
-  // Somebody pushes during every check.
-  const push = `cd "$HOME/product" && echo $RANDOM$RANDOM > other.txt && git add -A && git commit -qm x && git push -q origin HEAD:main`
-  const checks = Array.from({ length: 3 }, () => accepts({ run: push }))
-  writeFileSync(join(c.home, '.baag/work.json'), JSON.stringify({ ...c.memory(), runs: 37 }))
-  await c.runs(['finish'], checks, /already started 40 times[^]*R1 is blocked/)
-  assert.equal(c.state().state, 'blocked')
-  assert.throws(() => c.git('show', 'main:public/version.json'))
-})
+    // What Git cannot take is a finding, and three of them are enough.
+    c.change((q) => send(q, owner, { release: 1, edition: 1 }))
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    const empty = builds('mkdir -p lib; git init -q lib; echo x > lib/x')
+    await c.runs(['do'], [empty, empty, empty], /not accepted 3 times[^]*Git cannot take/)
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+    // Somebody pushes during every check.
+    const push = `cd "$HOME/product" && echo $RANDOM$RANDOM > other.txt && git add -A && git commit -qm x && git push -q origin HEAD:main`
+    const checks = Array.from({ length: 3 }, () => accepts({ run: push }))
+    writeFileSync(join(c.home, '.baag/work.json'), JSON.stringify({ ...c.memory(), runs: 37 }))
+    await c.runs(['finish'], checks, /already started 40 times[^]*R1 is blocked/)
+    assert.equal(c.state().state, 'blocked')
+    assert.throws(() => c.git('show', 'main:public/version.json'))
+  },
+)
 
 test('new work after a failed publication is checked and pushed again', { skip }, async (t) => {
   const c = await container(t)
@@ -794,29 +1069,26 @@ test('new work after a failed publication is checked and pushed again', { skip }
 test('a program ends with its command, however that ends', { skip }, async (t) => {
   const c = await container(t)
   await c.runs(['plan'], [whole], /Next: baag do 1/)
-  writeFileSync(
-    join(c.home, 'plan.json'),
-    JSON.stringify([builds('echo $$ > "$HOME/pid"; (sleep 1; echo late > "$HOME/late") & sleep 30')]),
-  )
+  c.plays([builds('echo $$ > "$HOME/pid"; (sleep 1; echo late > "$HOME/late") & sleep 30')])
   const command = spawn(process.execPath, [join(c.home, 'bin/baag'), 'do'], {
     env: c.env,
     stdio: 'ignore',
   })
   const ended = once(command, 'exit')
-  for (let i = 0; !existsSync(join(c.home, 'pid')); i++) {
+  for (let i = 0; !existsSync(join(c.outside, 'pid')); i++) {
     assert.ok(i < 400)
     await new Promise((done) => setTimeout(done, 25))
   }
   command.kill('SIGKILL')
   await ended
   await new Promise((done) => setTimeout(done, 1500))
-  assert.ok(!existsSync(join(c.home, 'late')))
+  assert.ok(!existsSync(join(c.outside, 'late')))
   await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
 })
 
 test(
   'a folder with a repository of its own and a submodule are checked as published',
-  { skip },
+  { skip: together },
   async (t) => {
     const c = await container(t)
     // Only the test takes a submodule from a folder.
@@ -929,29 +1201,36 @@ for (const [what, run, says] of [
     /Git does not take the file public\/version\.json/,
   ],
 ] as const)
-  test(`the container does not write over ${what} that a program has left`, { skip }, async (t) => {
-    const c = await container(t)
-    writeFileSync(join(c.home, 'mine'), '{"name":"mine"}')
-    mkdirSync(join(c.home, 'ours'))
-    c.settings({ spec: 'spec' })
-    await c.runs(['plan'], [whole], /Next: baag do 1/)
-    const work = `mkdir spec public; touch spec/a public/a; ${run}; echo two > app.txt`
-    await c.runs(['do'], [builds(work), accepts()], /Next: baag finish/)
-    // It is a finding like failed tests, and a task corrects it.
-    await c.runs(['finish'], [], says)
-    assert.match(c.state().findings.at(-1)!.text, says)
-    assert.throws(() => c.git('show', 'main:spec/R1.json'))
-    const again = plan({ number: 2, title: 'Correct it', items: ['refund'], after: [1] })
-    await c.runs(['plan'], [again], /Next: baag do 2/)
-    const right =
-      'rm -rf spec public .gitattributes; git config --unset filter.no.required; mkdir public; echo \'{"name":"shop"}\' > public/version.json'
-    await c.runs(['do'], [builds(right), accepts()], /Next: baag finish/)
-    await c.runs(['finish'], [accepts()], /R1 is published/)
-    assert.equal(c.git('show', 'main:spec/R1.json'), approved(c))
-    assert.deepEqual(JSON.parse(c.git('show', 'main:public/version.json')), { name: 'shop', release: 1 })
-    assert.equal(readFileSync(join(c.home, 'mine'), 'utf8'), '{"name":"mine"}')
-    assert.deepEqual(readdirSync(join(c.home, 'ours')), [])
-  })
+  test(
+    `the container does not write over ${what} that a program has left`,
+    { skip: run.includes('git config') ? together : skip },
+    async (t) => {
+      const c = await container(t)
+      writeFileSync(join(c.home, 'mine'), '{"name":"mine"}')
+      mkdirSync(join(c.home, 'ours'))
+      c.settings({ spec: 'spec' })
+      await c.runs(['plan'], [whole], /Next: baag do 1/)
+      const work = `mkdir spec public; touch spec/a public/a; ${run}; echo two > app.txt`
+      await c.runs(['do'], [builds(work), accepts()], /Next: baag finish/)
+      // It is a finding like failed tests, and a task corrects it.
+      await c.runs(['finish'], [], says)
+      assert.match(c.state().findings.at(-1)!.text, says)
+      assert.throws(() => c.git('show', 'main:spec/R1.json'))
+      const again = plan({ number: 2, title: 'Correct it', items: ['refund'], after: [1] })
+      await c.runs(['plan'], [again], /Next: baag do 2/)
+      const right =
+        'rm -rf spec public .gitattributes; git config --unset filter.no.required; mkdir public; echo \'{"name":"shop"}\' > public/version.json'
+      await c.runs(['do'], [builds(right), accepts()], /Next: baag finish/)
+      await c.runs(['finish'], [accepts()], /R1 is published/)
+      assert.equal(c.git('show', 'main:spec/R1.json'), approved(c))
+      assert.deepEqual(JSON.parse(c.git('show', 'main:public/version.json')), {
+        name: 'shop',
+        release: 1,
+      })
+      assert.equal(readFileSync(join(c.home, 'mine'), 'utf8'), '{"name":"mine"}')
+      assert.deepEqual(readdirSync(join(c.home, 'ours')), [])
+    },
+  )
 
 test('baag setup asks for the settings and checks them', { skip }, async (t) => {
   const c = await container(t)
@@ -1096,7 +1375,7 @@ test('the output of the tests stays in the container', { skip }, async (t) => {
   assert.doesNotMatch(JSON.stringify(c.state()), /password|secret/)
 })
 
-test('a commit that Git refuses costs nothing', { skip }, async (t) => {
+test('a commit that Git refuses costs nothing', { skip: together }, async (t) => {
   const c = await container(t)
   const set = (...args: string[]) => execFileSync('git', ['config', ...args], { cwd: c.folder })
   set('commit.gpgSign', 'true')
@@ -1124,7 +1403,7 @@ test('a container that stopped while Git made a folder goes on', { skip }, async
   const c = await container(t)
   // Git leaves such a folder locked, and there can be a lock of its own.
   const stopped = (name: string) => {
-    const path = join(c.home, '.baag', name)
+    const path = join(c.work, name)
     const git = (...args: string[]) => execFileSync('git', args, { cwd: c.folder, stdio: 'ignore' })
     if (!existsSync(path)) git('worktree', 'add', '--detach', path)
     git('worktree', 'lock', '--reason', 'initializing', path)
@@ -1160,7 +1439,7 @@ test('a task that waits for its check is not built again after a block', { skip 
   await c.runs(['do'], [accepts()], /Next: baag finish/)
 })
 
-test('a submodule can have a space in its path', { skip }, async (t) => {
+test('a submodule can have a space in its path', { skip: together }, async (t) => {
   const c = await container(t)
   const part = join(c.home, 'part')
   const git = (cwd: string, ...args: string[]) =>
@@ -1195,7 +1474,7 @@ test('a submodule can have a space in its path', { skip }, async (t) => {
   await c.runs(['do'], [again, accepts()], /Next: baag finish/)
 })
 
-test('a submodule that could not be fetched is told to both programs', { skip }, async (t) => {
+test('a submodule that could not be fetched is told to both programs', { skip: together }, async (t) => {
   const c = await container(t)
   const [part, moved, work] = ['part.git', 'moved.git', 'part'].map((n) => join(c.home, n))
   const git = (cwd: string, ...args: string[]) =>
@@ -1290,7 +1569,7 @@ test('a push that arrived without an answer is not paid for again', { skip }, as
     const git = join(c.home, 'bin/git')
     writeFileSync(
       git,
-      `#!/bin/bash\n[ "$1" = push ] || exec ${real} "$@"\n${real} "$@"\nrm "$0"\n${end}\n`,
+      `#!/usr/bin/env bash\n[ "$1" = push ] || exec ${real} "$@"\n${real} "$@"\nrm "$0"\n${end}\n`,
     )
     chmodSync(git, 0o755)
     const killed = end.startsWith('kill')
@@ -1323,7 +1602,7 @@ test('a tester who finds a task careful is heard, also after an interruption', {
   await c.runs(['do'], [builds('echo two > app.txt'), accepts(), accepts()], /Next: baag finish/)
 })
 
-test('a check sees only what gets published', { skip }, async (t) => {
+test('a check sees only what gets published', { skip: together }, async (t) => {
   const c = await container(t)
   c.commit(c.folder, '.gitignore', 'lib/\n')
   c.settings({ test: 'test -e lib/pay.js' })

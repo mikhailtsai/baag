@@ -39,6 +39,9 @@ export const team: Settings['roles'] = {
 }
 
 export const stateFile = (name: string) => join(homedir(), '.baag', name)
+// What the programs may read. Nothing secret goes there.
+export const openFile = (name: string) =>
+  process.env.BAAG_WORK ? join(process.env.BAAG_WORK, name) : stateFile(name)
 export const settingsFile = () => join(homedir(), 'baag.json')
 export function read<T>(file: string): T | undefined {
   try {
@@ -49,9 +52,9 @@ export function read<T>(file: string): T | undefined {
   }
 }
 // A crash leaves either the old file or the new one.
-export function write(file: string, value: unknown) {
-  mkdirSync(dirname(file), { recursive: true })
-  writeFileSync(file + '.new', JSON.stringify(value, null, 2), { mode: 0o600 })
+export function write(file: string, value: unknown, mode = 0o600) {
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+  writeFileSync(file + '.new', JSON.stringify(value, null, 2), { mode })
   renameSync(file + '.new', file)
 }
 export function settings(): Settings {
@@ -98,7 +101,7 @@ const execute = promisify(execFile)
 const textOf = (graph: object) => createHash('sha256').update(JSON.stringify(graph)).digest('hex')
 const saved = (release: number, edition: number) => {
   try {
-    const file = read<{ graph?: object }>(stateFile(`release-${release}.${edition}.json`))
+    const file = read<{ graph?: object }>(openFile(`release-${release}.${edition}.json`))
     return file?.graph && textOf(file.graph)
   } catch {
     return

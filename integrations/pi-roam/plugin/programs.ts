@@ -1,9 +1,10 @@
 // Runs Claude Code and Codex, each time in a new conversation, and reads their answer.
-import { spawn } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { spawn, type SpawnOptions } from 'node:child_process'
+import { lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type Name, type Program, read, stateFile, write } from './baag.ts'
+import { apart, as, calm, give, homeFor, type User } from './users.ts'
 import { type Limit, rest, usedUp } from './limits.ts'
 
 const most = 64 * 2 ** 20
@@ -23,9 +24,23 @@ export function endAll() {
 // watcher in its own group. It reads from a pipe that nobody writes to: the pipe ends
 // together with the command, however that ends, and the whole group goes with it.
 const watched = '(read -r _ <&3; kill -9 -$$) >/dev/null 2>&1 & exec "$@" 3<&-'
-export function shell(command: string[], cwd: string, minutes: number, input = '') {
+export async function shell(command: string[], cwd: string, minutes: number, input = '', user?: User) {
+  if (!user || !apart) return run(command, cwd, minutes, input)
+  // One that was left behind by a command that was killed must not meet the new one.
+  calm(user)
+  const home = user === 'check' ? homeFor(user) : undefined
+  give(cwd, user)
+  try {
+    return await run(command, cwd, minutes, input, as(user, home))
+  } finally {
+    calm(user)
+    if (home) rmSync(home, { recursive: true, force: true })
+  }
+}
+function run(command: string[], cwd: string, minutes: number, input: string, who: SpawnOptions = {}) {
   return new Promise<{ code: number | null; out: string; err: string; late: boolean }>((done, fail) => {
     const child = spawn('sh', ['-c', watched, 'sh', ...command], {
+      ...who,
       cwd,
       detached: true,
       stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
@@ -90,7 +105,8 @@ export async function ask<T>(
             ...['--dangerously-bypass-approvals-and-sandbox', '--model', p.model, '--effort', p.effort],
             ...['--output-schema', file('schema.json'), '-o', file('answer.json'), '-'],
           ]
-    const { code, out, err, late } = await shell(command, cwd, minutes, prompt)
+    give(dir, 'build')
+    const { code, out, err, late } = await shell(command, cwd, minutes, prompt, 'build')
     if (late) return { failed: `${p.model} did not finish within ${minutes} minutes` }
     let words = (err + '\n' + out).slice(-4000)
     if (p.program === 'claude') {
@@ -98,7 +114,9 @@ export async function ask<T>(
       if (last?.structured_output && !last.is_error) return { answer: last.structured_output }
       words = last?.result ?? words
     } else if (code === 0) {
-      const answer = parsed<T>(readFileSync(file('answer.json'), 'utf8'))
+      // The program has written it, and it must not name a file of the keeper.
+      const plain = lstatSync(file('answer.json')).isFile()
+      const answer = plain ? parsed<T>(readFileSync(file('answer.json'), 'utf8')) : undefined
       if (answer) return { answer }
     }
     const limit = usedUp(words.split('\n'))
