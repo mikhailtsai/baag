@@ -442,6 +442,7 @@ export function createApp(store: Store, origin: string, localPassword = false, l
   app.post('/api/projects/:project/development', (req, res) => {
     const { pid, a } = access(req)
     const body = sending.parse(req.body)
+    refuseSecret(body)
     store.tx(() => {
       const p = store.read(pid)
       const now = Date.now()
@@ -521,6 +522,7 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     personal(a)
     limit('manage:' + u.id)
     const { intent, cmd } = ownerAction.parse(req.body)
+    refuseSecret(cmd)
     const options = await confirmationOptions(u)
     res.json({
       ...store.challenge(u.sid, {
@@ -538,6 +540,7 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     personal(a)
     ensure(!req.get('authorization'), 'Personal session required', 403)
     const { intent, cmd } = ownerAction.parse(req.body)
+    refuseSecret(cmd)
     const digest = hash(JSON.stringify(cmd))
     const request = { manage: digest }
     const prior = store.get<{ request: string; result: string }>(

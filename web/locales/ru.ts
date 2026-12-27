@@ -1360,6 +1360,7 @@ export default {
   'BAAG reads this address about once a minute. It never writes there and sends no key.':
     'BAAG читает этот адрес примерно раз в минуту. Он ничего туда не пишет и не отправляет ключей.',
   'Read at': 'Прочитано',
+  'Read before the restore': 'Прочитано до восстановления',
   'Last read at': 'Последнее чтение',
   'The current release is running.': 'Работает текущий релиз.',
   'Latest release': 'Последний релиз',

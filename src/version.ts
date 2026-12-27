@@ -54,7 +54,8 @@ type Source = {
   tried?: number
   failed?: number
   seen?: VersionManifest & { time: number }
-  // Something has answered before, here or at an earlier address. So this is no new product.
+  // A release was named before, here or at an earlier address. So this is no new product. An
+  // answer without one, such as of another site, says nothing about that.
   answered?: true
 }
 function read(db: Store, pid: string): Source {
@@ -73,9 +74,11 @@ export function setVersionSource(
 ) {
   ensure(read(db, pid).revision === revision, 'The version address changed. Refresh the page.', 409)
   const { answered, seen, ...before } = read(db, pid)
-  const known = answered || seen ? { answered: true as const } : {}
+  const known = answered || seen?.release !== undefined ? { answered: true as const } : {}
   // A reading belongs to its address. Never carry it over to another one.
   if (url !== before.url) return save(db, pid, { ...known, revision: revision + 1, owner, url })
+  // It is read again at once.
+  delete before.tried
   save(db, pid, { ...before, ...known, ...(seen && { seen }), revision: revision + 1, owner })
 }
 export function runningVersion(db: Store, p: Project, owner: boolean, now: number) {
@@ -92,9 +95,10 @@ export function runningVersion(db: Store, p: Project, owner: boolean, now: numbe
         : seen || failed
           ? ('unknown' as const)
           : ('waiting' as const),
-    seen,
+    // A restored copy does not say when this was.
+    seen: seen && { ...seen, time: seen.time || undefined },
     failed: !!failed,
-    answered: !!(answered || seen),
+    answered: !!answered || seen?.release !== undefined,
     name:
       seen?.release === undefined
         ? undefined
@@ -202,6 +206,7 @@ export async function readVersions(db: Store, now = Date.now, fetch = fetchVersi
       const time = now()
       if (answer) {
         latest.seen = { ...answer, time }
+        if (answer.release !== undefined) latest.answered = true
         delete latest.failed
       } else latest.failed = time
       save(db, project, latest)

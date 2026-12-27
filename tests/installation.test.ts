@@ -236,7 +236,7 @@ test('a full restore lets nobody in and trusts no earlier reading', async (t) =>
     for (const table of ['keys', 'sessions', 'invites', 'challenges'])
       assert.equal(next.all('SELECT * FROM ' + table).length, 0, table)
     const { state, seen, answered } = runningVersion(next, next.read(p.id), true, Date.now())
-    assert.deepEqual([state, seen?.release, answered], ['unknown', 1, true])
+    assert.deepEqual([state, seen?.release, seen?.time, answered], ['unknown', 1, undefined, true])
     assert.throws(
       () => mayApprove(next.read(p.id), runningVersion(next, next.read(p.id), true, Date.now())),
       /no fresh answer/,

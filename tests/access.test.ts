@@ -328,6 +328,18 @@ test('the text that the operator blocks is refused everywhere before it is store
   assert.throws(() => f.store.rehearse(id, agent, cmd), /contains a secret/)
   const connect = { op: 'key', scope: 'read', label: marker }
   await owner('projects/' + id + '/connect', connect, 422)
+  // Before anything else is looked at, so neither a release nor a confirmation is needed.
+  const again = { release: 1, edition: 1, note: 'Use ' + marker }
+  const url = 'https://shop.example.com/version.json?key=' + marker
+  const manage = { intent: uid(), cmd: { op: 'versionSource', revision: 0, url } }
+  for (const [path, body] of [
+    ['development', again],
+    ['manage/confirm', manage],
+    ['manage', manage],
+  ] as const) {
+    const { error } = await owner('projects/' + id + '/' + path, body, 422)
+    assert.match(error, /contains a secret/)
+  }
   const graph = studio()
   graph[0].text = marker
   await owner('projects', { name: 'Other', graph }, 422)

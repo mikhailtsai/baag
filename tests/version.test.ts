@@ -142,6 +142,45 @@ test('saving the address again forgets nothing, and a new address is no new prod
   f.set(null)
   assert.deepEqual(next(p, f.running()).wait, { reason: 'unset' })
 })
+test('an answer without a release does not keep a new project from its first one', async (t) => {
+  const f = fixture(t)
+  const p = f.store.read(f.p.id)
+  p.releases = []
+  p.development = {}
+  f.set(url)
+  await f.read({ version: '7.1' })
+  assert.equal(f.running().answered, false)
+  // Taken away, or changed for one that is not there yet.
+  f.set(null)
+  assert.equal(next(p, f.running()).wait, undefined)
+  f.set('https://shop.example.com/other.json')
+  await f.read(undefined)
+  assert.equal(next(p, f.running()).wait, undefined)
+  // A release that was named once counts, also if a later answer has none.
+  f.tick(readEvery)
+  await f.read({ release: 1 })
+  f.tick(readEvery)
+  await f.read({ version: '7.2' })
+  f.set(null)
+  assert.deepEqual(next(p, f.running()).wait, { reason: 'unset' })
+})
+test('an address that is saved again is read at once', async (t) => {
+  const f = fixture(t)
+  f.set(url)
+  let asked = 0
+  const read = () =>
+    readVersions(
+      f.store,
+      () => 5000,
+      async () => (asked++, { release: 1 }),
+    )
+  await read()
+  await read()
+  assert.equal(asked, 1)
+  f.set(url)
+  await read()
+  assert.equal(asked, 2)
+})
 test('an answer that is older than the release does not make it implemented', async (t) => {
   const f = fixture(t)
   const again = (time: number) => {

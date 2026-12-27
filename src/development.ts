@@ -125,7 +125,7 @@ export type Next = Edition & {
 export type Reading = {
   state: ReturnType<typeof runningVersion>['state']
   failed: boolean
-  // Something has ever answered, also at an earlier address.
+  // A release was ever named, also at an earlier address.
   answered?: boolean
   seen?: Pick<VersionManifest, 'release' | 'edition'>
 }
