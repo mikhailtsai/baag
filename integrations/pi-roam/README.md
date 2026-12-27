@@ -7,12 +7,15 @@ This container builds the releases that you approve in BAAG. [Pi Roam](https://g
 1. You approve a release in BAAG. Within ten seconds the team lead has it, in a session of its own.
 2. The tech lead reads the code and what the release changes. It splits the release into tasks, or says that it cannot be built as described.
 3. A developer does one task after another. After each one the tests run, and a tester of the other program checks it. A high-risk task, one that touches money, access or the deletion of data, is checked twice. The tester gives everything it finds a level. Level 1, a high risk, and level 2, a medium one, send the task back. Level 3, a low risk, is what real use does not reach: it stops nothing and goes into the report of the release. The next check begins with what was sent back, and the second look at a task gets no hint of it.
-4. The finished release is merged with your branch, checked once more as a whole, with the same three levels, and pushed. The container writes the number of the release into the product. It refuses a file that BAAG would not read, and leaves out the full `commit` of an earlier build.
-5. BAAG reads that number in the running product. The release is implemented, and you can approve the next one.
+4. After the last task the tech lead compares the whole release with every change of the description, and looks whether the tests of the product cover them. If something is missing, it writes new tasks, and you read why among the findings.
+5. The accepted release is merged with your branch, checked once more as a whole, with the same three levels, and pushed. The container writes the number of the release into the product. It refuses a file that BAAG would not read, and leaves out the full `commit` of an earlier build.
+6. BAAG reads that number in the running product. The release is implemented, and you can approve the next one.
 
-If something turns out to be impossible, the tech lead changes the tasks. Work that gets nowhere does not go on forever: after six plans, ten runs of the programs in a row without an answer, or 30 runs and ten more for each task, the release is blocked with the reason, and you decide. If the description itself cannot be built, the release is blocked in BAAG with the reason. Correct it there and approve it again: the same session goes on, and what was accepted stays.
+If something turns out to be impossible, the tech lead changes the tasks. Work that gets nowhere does not go on forever: after six plans, new tasks of the last look included, ten runs of the programs in a row without an answer, or 30 runs and ten more for each task, the release is blocked with the reason, and you decide. If the description itself cannot be built, the release is blocked in BAAG with the reason. Correct it there and approve it again: the same session goes on, and what was accepted stays.
 
-**Release progress** in BAAG shows who works at which step. The conversations of the team lead are in Pi Roam. `docker compose exec pi-roam pi-roam login --link` prints a link that opens it on this computer.
+**Release progress** in BAAG shows this as a scheme: who works now, on which task, and how often the work went back. Open a step to read its runs with their program, time, tokens and result. The scheme is made from `plugin/flow.ts`. The container notes each step that it takes in the same description, and the tests go through every link of its own part. What BAAG, you and the team lead do is only described there.
+
+The whole record of each run, with everything that a program or your tests have printed, stays in `/keeper/.baag/runs` for 30 days. BAAG does not get it, because it can have code or keys in it. `zcat` shows one. The conversations of the team lead are in Pi Roam. `docker compose exec pi-roam pi-roam login --link` prints a link that opens it on this computer.
 
 ## Who does what
 
@@ -82,7 +85,19 @@ You need Docker with Compose, a clone address of your product, and a product tha
    | `spec`     | Only if the approved text should lie next to the code: a folder in the product, such as `spec`. Every finished release puts an exact copy there, `R2.json` for R2                                                                                                |
    | `publish`  | Only if a push does not publish the product: the command that does. It starts in a fresh checkout too, so it also installs what it needs. It can run again after an interruption. It has the access of the keeper, so let it build nothing that you do not trust |
    | `minutes`  | How long one program may work on one step. 90 if you leave it out                                                                                                                                                                                                |
+   | `after`    | Only if your product goes through more steps after the push, such as a rollout: a file that describes them for the scheme. See below                                                                                                                             |
    | `roles`    | Only to change the table above: for `techlead`, `developer` or `tester` a list of `program`, `model` and `effort`                                                                                                                                                |
+
+   With `after` the scheme goes on behind the push. The container does not take these steps and reports nothing about them. It only shows them. The file has the parts of a [scheme](../../docs/work.md#report), and `first` names the node that comes after the publishing. A title or a text can also be `{ "en": "…", "ru": "…" }`. The node `reads` is where BAAG reads the running product:
+
+   ```json
+   {
+     "first": "roll",
+     "groups": [{ "id": "rollout", "title": "Rollout" }],
+     "nodes": [{ "id": "roll", "group": "rollout", "kind": "program", "title": "Rolls the version out" }],
+     "links": [{ "id": "roll-reads", "from": "roll", "to": "reads" }]
+   }
+   ```
 
    If BAAG runs on the same computer from `./baag up`, do this before `baag setup`, on the computer itself: start BAAG first, then this container with the second file, which connects the two:
 

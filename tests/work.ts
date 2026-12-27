@@ -7,6 +7,7 @@ import { accept, developmentOf, implement, report } from '../src/development.ts'
 import { uid } from '../src/graph.ts'
 import { apply, publish, ref, type Agent } from '../src/workflow.ts'
 import { readVersions } from '../src/version.ts'
+import { scheme } from '../integrations/pi-roam/plugin/flow.ts'
 import { fixture } from './fixture.ts'
 
 // The owner sees who works, at which step, and why the next release has to wait.
@@ -99,7 +100,7 @@ export async function development(browser: Browser) {
       text: 'The page fails with 130,000 classes a day.',
     })
     say({ op: 'finding', level: 'Medium risk', text: 'The credit and the class card disagree.' })
-    say({ op: 'step', step: 'check', role: 'tester', program: 'gpt-astra-6.3', task: 2 })
+    say({ op: 'step', step: 'Looks at the refund', program: 'gpt-6.3-astra', task: 2 })
     // The next draft waits for this release.
     const next = { op: 'branch' as const, name: 'Next', base: 1 }
     apply(p, next, owner)
@@ -135,7 +136,31 @@ export async function development(browser: Browser) {
           await shot(name + '-' + lang + '-' + width)
         }
     }
-    await everywhere('development', 'Checks the task', 'Проверяет задачу')
+    // The executor says only this line in its own words, so the page has no place for a scheme.
+    await everywhere('development', 'Looks at the refund', 'Looks at the refund')
+    assert.equal(await page.locator('.scheme').count(), 0)
+    // Runs without a scheme are a list.
+    p = f.store.read(id)
+    const program = 'gpt-6.3-astra'
+    const ran = { run: 'a', state: 'done', who: 'Tester', task: 1, program, result: 'Accepted at once' }
+    say({ op: 'runs', runs: [ran] })
+    f.store.save(p)
+    await everywhere('runs', 'Accepted at once', 'Accepted at once')
+    assert.equal(await page.locator('.scheme').count(), 0)
+    // The scheme of the container is the largest one that BAAG draws here.
+    p = f.store.read(id)
+    say({ op: 'scheme', ...scheme('en', { branch: 'main', minutes: 90 }) })
+    const went = ['check-risk', 'risk-yes']
+    const back = { run: 'b', state: 'failed', node: 'check', task: 2, result: 'Findings: 1', went }
+    const now = { run: 'c', state: 'open', node: 'build', task: 2, program: 'claude-opus-5-6' }
+    say({ op: 'runs', runs: [back, now] })
+    f.store.save(p)
+    await everywhere('scheme', 'How the executor works', 'Как работает исполнитель')
+    await page.locator('#scheme-node-build.open').waitFor()
+    await page.locator('#scheme-node-check').click()
+    await page.getByRole('dialog').getByText('Findings: 1').waitFor()
+    await shot('scheme-step')
+    await page.keyboard.press('Escape')
     const review = '/?project=' + id + '&candidate=' + waiting
     await everywhere(
       'gate',

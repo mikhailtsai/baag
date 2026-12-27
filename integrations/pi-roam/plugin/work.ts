@@ -1338,7 +1338,8 @@ async function accept(): Promise<string | undefined> {
   let wrong = ''
   for (let i = 0; i < rounds; i++) {
     const commit = state.accepted
-    const from = await git('merge-base', commit, 'origin/' + s.branch)
+    // Without a common beginning the merge says what is wrong.
+    const from = await git('merge-base', commit, 'origin/' + s.branch).catch(() => 'origin/' + s.branch)
     const { answer } = await work<Acceptance>(
       'accept',
       s.roles.techlead,

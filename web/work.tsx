@@ -421,6 +421,11 @@ export default function Work({
       <p>{msg('Please wait…')}</p>
     )
   const { latest, running, shown } = state
+  // Since the owner sent the release. What is older says nothing about who has it now.
+  const sent = latest?.sent?.time ?? 0
+  const heard =
+    (shown?.schemeTime ?? 0) >= sent ||
+    [...(latest?.tasks ?? []), ...(shown?.runs ?? [])].some((x) => x.time >= sent)
   const items = new Map(releaseGraph(work.p).map((n) => [n.id, n]))
   const title = (id: string) => items.get(id)?.title ?? id
   async function send(note: string) {
@@ -477,9 +482,7 @@ export default function Work({
                   </div>
                 </div>
               ) : (
-                !latest.tasks.length &&
-                !shown?.runs.length &&
-                !shown?.scheme && <p>{msg('Waits for the executor to take it.')}</p>
+                !heard && <p>{msg('Waits for the executor to take it.')}</p>
               ))}
             {latest.silentSince && (
               <p className="workAlert">

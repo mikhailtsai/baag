@@ -25,11 +25,11 @@ Before a release goes into development, BAAG has to know what the product runs n
 
 Create a connection under **Connections → MCP agent** with **Do the work** and a name such as `Team`.
 
-| Access              | For whom               | What it can do                                                                                       |
-| ------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------- |
-| **Read only**       | A reader or an analyst | Read everything, including drafts and the state of the work                                          |
-| **Prepare changes** | An author's agent      | Also prepare branches and candidates                                                                 |
-| **Do the work**     | An executor            | Read releases and report tasks, steps, findings and a block. No drafts and no changes of any version |
+| Access              | For whom               | What it can do                                                                                                |
+| ------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------- |
+| **Read only**       | A reader or an analyst | Read everything, including drafts and the state of the work                                                   |
+| **Prepare changes** | An author's agent      | Also prepare branches and candidates                                                                          |
+| **Do the work**     | An executor            | Read releases and report tasks, a scheme, runs, findings and a block. No drafts and no changes of any version |
 
 A connection for work cannot change the specification: BAAG does not offer it the tools, and refuses such a request. Which agents, models and repositories an executor uses is its own business.
 
@@ -41,7 +41,7 @@ Ask the MCP tool `development` every few seconds. Asking needs no model, and BAA
 
 ## Report
 
-The tool `report` takes an `intent`, a new one for each report, and one of four reports. Repeat the same `intent` only after a lost connection. BAAG then applies nothing again and answers with `repeated` and what the report led to at that time. It knows an `intent` as long as the project is there. Beyond the latest 2000 reports of a connection the answer only says that the report was there, and for tasks what is `uncovered` now. Every report names the release and the edition, and best also the `attempt` from `development`. BAAG refuses one that is about anything but the release in development. With an `attempt` it also refuses one that was written before the owner sent the same edition again.
+The tool `report` takes an `intent`, a new one for each report, and one report. Repeat the same `intent` only after a lost connection. BAAG then applies nothing again and answers with `repeated` and what the report led to at that time. It knows an `intent` as long as the project is there. Beyond the latest 2000 reports of a connection the answer only says that the report was there, and for tasks what is `uncovered` now. Every report names the release and the edition, and best also the `attempt` from `development`. BAAG refuses one that is about anything but the release in development. With an `attempt` it also refuses one that was written before the owner sent the same edition again.
 
 **Tasks.** Use your own numbers from 1. A later report about a number changes only the fields that it has. The states are `planned`, `working`, `checking`, `done`, and `dropped`. `done` needs the `version` of the code, such as its commit. A task that is opened again loses it. `careful` marks a high-risk task, one that touches money, access or the deletion of data. `uncovered` in the answer lists the items that no task names yet, also those that the owner corrected after their task was done for an earlier edition. If you repeat a report with so many tasks that the answer would be long, it has `taskCount` instead of `tasks`.
 
@@ -65,22 +65,63 @@ The tool `report` takes an `intent`, a new one for each report, and one of four 
 }
 ```
 
-**Who works now.** `step` is `plan`, `build`, `check`, `publish`, `waiting` for the product to name the release, or `limit` while a program has reached its limit. `role` is `lead`, `techlead`, `developer` or `tester`. Repeat it during long work: after six hours without news the studio says so.
+**How you work.** You decide what the owner sees of your work: a scheme with your runs, the runs alone, one line, or only the tasks. BAAG has no roles and no steps of its own. It expects nothing here, draws what you send in your words, and does not mark what you leave out.
+
+`scheme` sends the scheme. Its `nodes` are steps, each with a `group` and one of the kinds `agent`, `program`, `person`, `condition` and `end`. A node can say `who` does it, explain itself in `text`, refer with `uses` to a group that shows it in detail, and be marked with `later` if it is not in use yet. A link has a `word` such as “yes” if you give it one, and `back` if the work returns by it. Name no positions: BAAG arranges every scheme by the same rules, in the order of its nodes. Send it again when it changes. The latest one is shown.
 
 ```json
 {
-  "intent": "step-001",
+  "intent": "scheme-001",
   "report": {
-    "op": "step",
+    "op": "scheme",
     "release": 2,
     "edition": 1,
-    "step": "check",
-    "role": "tester",
-    "program": "gpt-6.3-astra",
-    "task": 1
+    "groups": [{ "id": "task", "title": "One task" }],
+    "nodes": [
+      { "id": "build", "group": "task", "kind": "agent", "title": "Builds the task", "who": "Developer" },
+      { "id": "check", "group": "task", "kind": "agent", "title": "Checks it", "who": "Tester" },
+      { "id": "good", "group": "task", "kind": "condition", "title": "Is it accepted?" },
+      { "id": "done", "group": "task", "kind": "end", "title": "The task is done" }
+    ],
+    "links": [
+      { "id": "built", "from": "build", "to": "check" },
+      { "id": "checked", "from": "check", "to": "good" },
+      { "id": "yes", "from": "good", "to": "done", "word": "yes" },
+      { "id": "no", "from": "good", "to": "build", "word": "no", "back": true }
+    ]
   }
 }
 ```
+
+`runs` says what works now and what has ended. A run has a name of your own in `run` and the state `open`, `waiting`, `done` or `failed`. It can name its `node`, `who` works, the `task`, the `program`, the `tokens` and a `result` in a few words, without the output of programs. When it ends, `went` can list the links by which the work went on, and BAAG counts them. Several runs can be open at once. The next report about a run changes only the fields that it has, a new state without a `result` clears the earlier one, and a run that has ended stays as it is. BAAG sets the times itself. A run that names a node or a link that the scheme does not have is refused. Without a scheme leave both out.
+
+```json
+{
+  "intent": "runs-001",
+  "report": {
+    "op": "runs",
+    "release": 2,
+    "edition": 1,
+    "runs": [
+      {
+        "run": "check-7",
+        "state": "done",
+        "node": "check",
+        "task": 1,
+        "program": "gpt-6.3-astra",
+        "tokens": 48200,
+        "result": "Findings: 1",
+        "went": ["checked", "no"]
+      },
+      { "run": "build-8", "state": "open", "node": "build", "task": 1 }
+    ]
+  }
+}
+```
+
+`step` says in one line what you do now, with a `role`, a `program` and a `task` if you like, all in your own words. It holds until the next one or until a new run begins.
+
+If you have shown one of these, repeat it during long work: after six hours without news the studio says so. When the release is blocked, implemented or sent again, BAAG closes the runs that are still open.
 
 **What a check has found.** In words and without the output of programs, because that can have code or keys in it. Without a `task` it is about the whole release. BAAG has no levels of its own. If you have some, say in `level` how serious it is, in your own words, and BAAG shows them as they are. If the work went on all the same, send `stops` with `false`: the owner then reads it in the report of the release. Without it the work was sent back. All findings stay readable after the task is done.
 
@@ -117,11 +158,11 @@ If the operator has set `BAAG_BLOCKED_OUTPUT`, a report, an edit or an import th
 
 ## What everybody sees
 
-**Release progress** in the studio and the tool `development` show the same: the state, who works at which step on which task and since when, all tasks, what checks have found, items without a task, the whole difference to build, the reasons of a block, the notes of the owner and what the product names. Every kind of connection can read this.
+**Release progress** in the studio and the tool `development` show the same: the state, what the executor shows of its work, all tasks, what checks have found, items without a task, the whole difference to build, the reasons of a block, the notes of the owner and what the product names. In MCP `development` has the open runs, and with `show` the scheme or all runs. Every kind of connection can read this.
 
 ## Limits
 
-One key must not stop the studio for the others or quickly fill the project. Over a limit BAAG refuses and says why. A full project takes no new content from anybody, except the work on its release: steps and a block always, tasks and findings for another 8 MiB. The owner can still approve a release with its semantic check, return a candidate, archive a branch, close a connection, archive or delete the project and restore a copy.
+One key must not stop the studio for the others or quickly fill the project. Over a limit BAAG refuses and says why. A full project takes no new content from anybody, except the work on its release: a step and a block always, tasks, findings, a scheme and runs for another 8 MiB. The owner can still approve a release with its semantic check, return a candidate, archive a branch, close a connection, archive or delete the project and restore a copy.
 
 | What                                            | Limit                                                                                                                                                                                                                                                        |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -133,6 +174,8 @@ One key must not stop the studio for the others or quickly fill the project. Ove
 | What one connection adds with `prepare`         | 32 MiB an hour. A refused request counts too, a repeated one does not                                                                                                                                                                                        |
 | What one key writes with `report` and `prepare` | 60 a minute                                                                                                                                                                                                                                                  |
 | Tasks of one release                            | 500 with 4 MiB of text. The last 100 blocks and the last 100 findings are kept, and `older` counts those before                                                                                                                                              |
+| Scheme of one release                           | 100 groups, 500 nodes and 1000 links in 512 KiB                                                                                                                                                                                                              |
+| Runs of one release                             | 50 in one report, 100 open at once, a result of 600 characters. The last 1000 are kept, and `older` counts those before                                                                                                                                      |
 
 The status is 429 for too many requests. Try again after a minute, or after the next answer if too many of yours wait. `prepare` names the hourly limit in its answer. The [k3s manifests](k3s.md) also limit one address to 20 requests a second.
 

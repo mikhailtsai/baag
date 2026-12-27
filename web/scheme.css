@@ -219,7 +219,7 @@
   gap: 6px 16px;
   font-size: 12.5px;
 }
-.schemeKey span:not(.hot)::before {
+.schemeKey span::before {
   content: '';
   display: inline-block;
   width: 18px;
@@ -252,6 +252,9 @@
 }
 .schemeKey .later::before {
   border-style: dashed;
+}
+.schemeKey .hot::before {
+  content: none;
 }
 .schemeKey .hot {
   color: #a84d10;
