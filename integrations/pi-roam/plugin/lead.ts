@@ -1,8 +1,10 @@
 // When the team lead gets a message, and which one.
-import type { Development } from './baag.ts'
+import { type Approval, type Development, keyOf } from './baag.ts'
 
 export type Lead = {
   project?: string
+  // What the sessions were opened for.
+  approval?: Approval
   // A blocked release goes on in its own session.
   sessions: Record<number, string>
   // What was handed over last: the release, its edition and when the owner sent it.
@@ -18,6 +20,15 @@ export type Run = 'busy' | 'failed' | 'idle' | 'none'
 const minute = 60000
 export const longest = 4 * 60 * minute
 
+// What stays of the memory for an approval. The same release goes on in its session. Any other
+// one begins anew, also under the same number, because the session knows another text.
+export function begins(before: Lead, approval: Approval, follows: boolean): Lead {
+  if (follows) return { ...before, approval }
+  const { key: _, project, ...rest } = before
+  const same = before.approval?.project === approval.project
+  return { ...rest, ...(same && project ? { project } : {}), approval, sessions: {} }
+}
+
 export function message(
   before: Lead,
   d: Development,
@@ -25,14 +36,13 @@ export function message(
   now: number,
 ): { lead: Lead; text: string } | undefined {
   if (!d.release || d.state !== 'development') return
-  const key = `${d.release}.${d.edition}.${d.sent?.time}`
+  const key = keyOf(d)
   const seen = JSON.stringify([d.tasks.map((t) => [t.number, t.state]), d.active?.step, d.active?.task])
   if (before.key !== key) {
     const lead = { ...before, key, seen, count: 1, at: now, tries: 0 }
     return { lead, text: opening(d, !!before.sessions[d.release]) }
   }
-  // Only the product can say now that the release is done.
-  if (d.active?.step === 'waiting' || run === 'busy') return
+  if (run === 'busy') return
   const tries = before.seen === seen ? before.tries : 0
   if (now - before.at < Math.min(longest, minute * 2 ** tries)) return
   return {

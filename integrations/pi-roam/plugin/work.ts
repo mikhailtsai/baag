@@ -4,17 +4,29 @@
 // Every command can be repeated after an interruption and goes on where it was.
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import {
+  type Approval,
   Baag,
   type Change,
   type Development,
+  keyOf,
+  left,
   type Name,
   type Program,
+  published,
   read,
   Refused,
   type Role,
@@ -24,6 +36,7 @@ import {
   type Task,
   write,
 } from './baag.ts'
+import { isCommit, unreadable } from './manifest.ts'
 import { ask, endAll, rests, restsUntil, shell } from './programs.ts'
 import { setup } from './setup.ts'
 
@@ -51,8 +64,9 @@ const file = stateFile('work.json')
 const changesFile = stateFile('changes.json')
 
 type State = {
-  release: number
-  // The edition, and when the owner sent it.
+  // The approval that the work here belongs to.
+  approval: Approval
+  // The release, its edition, and when the owner sent it.
   key: string
   // The last commit of the release whose work was accepted.
   accepted: string
@@ -215,6 +229,8 @@ const lastFailure = 'The last program that failed: '
 const lastPrinted = '\nWhat the tests or Git printed last:\n\n'
 let d: Development
 let state: State
+// The finished release has left the container, and only the product can say that it is done.
+let away = false
 const about = () => ({ release: d.release!, edition: d.edition })
 const save = () => write(file, state)
 const step = (
@@ -227,14 +243,54 @@ async function tell(tasks: (Partial<Omit<Task, 'careful'>> & { number: number; c
   return uncovered
 }
 
+// Whether the copy belongs to the clone in the settings. They can name another one now.
+async function copyOf(clone: string) {
+  if (!existsSync(join(tree, '.git'))) return false
+  const common = async (cwd: string) => {
+    const args = ['rev-parse', '--path-format=absolute', '--git-common-dir']
+    return realpathSync((await execute('git', args, { cwd })).stdout.trim())
+  }
+  // A copy whose clone is gone answers nothing.
+  return (await common(tree).catch(() => '')) === (await common(clone))
+}
+// The branch of the release gets a new start. Its commits stay in the clone.
+async function aside(branch: string) {
+  const run = (...args: string[]) => execute('git', args, { cwd: s.folder })
+  const found = await run('rev-parse', '--verify', '--quiet', 'refs/heads/' + branch).catch(() => {})
+  const commit = found?.stdout.trim()
+  if (!commit) return
+  const kept = `baag/earlier-${d.release}-${commit.slice(0, 12)}`
+  // It can be there already, and a person can have it open.
+  await run('rev-parse', '--verify', '--quiet', 'refs/heads/' + kept).catch(() =>
+    run('branch', kept, commit),
+  )
+}
+
+async function remembered() {
+  const known = read<State>(file)
+  const before = known as { release?: number } | undefined
+  if (!known || known.approval || before?.release !== d.release) return known
+  const { release, ...rest } = known as State & { release: number }
+  const key = release + '.' + known.key
+  const approval = await baag.earlier(key, d)
+  if (!approval) return known
+  const now = { ...rest, approval, key }
+  write(file, now)
+  return now
+}
 // Reads the release and prepares the copy of the product for it.
 async function open(works: boolean) {
   d = await baag.development()
-  const known = read<State>(file)
+  const known = await remembered()
   if (!d.release || d.state !== 'development') {
     const ended = `${d.release ? d.name + ' is ' + d.state : 'There is no release'}. Nothing is in development, so end your turn.`
     // The reason of a block sends the owner here for what the programs have printed.
-    const last = d.state === 'blocked' && known?.release === d.release ? known : undefined
+    const last =
+      d.state === 'blocked' &&
+      known?.approval?.release === d.release &&
+      known.approval.project === d.project.id
+        ? known
+        : undefined
     throw new Stop(
       [
         ended,
@@ -243,7 +299,7 @@ async function open(works: boolean) {
       ].join('\n'),
     )
   }
-  const key = `${d.edition}.${d.sent?.time}`
+  const key = keyOf(d)
   const branch = 'baag/release-' + d.release
   // Only one command works, so a lock of Git is left over from one that was killed.
   const unlock = async (cwd: string, ...names: string[]) => {
@@ -259,22 +315,27 @@ async function open(works: boolean) {
     'refs/heads/' + branch,
     'refs/remotes/origin/' + s.branch,
   )
-  if (known?.release === d.release && existsSync(join(tree, '.git'))) state = known
+  // The work of another project, or of a lost approval with the same number, must not get
+  // into this release. It stays in the clone under a name of its own.
+  const same = known?.key === key && known.approval?.project === d.project.id
+  if (known && (await copyOf(s.folder)) && (same || (await baag.follows(known.approval, d))))
+    state = known
   else {
+    const approval = await baag.approval(d)
     await execute('git', ['fetch', '--quiet', 'origin', s.branch], { cwd: s.folder })
-    // The commits of an earlier release stay on its branch.
+    await aside(branch)
     await folder(s.folder, tree, '-B', branch, tree, 'origin/' + s.branch)
-    state = { release: d.release, key, accepted: await head(), replan: true, plans: 0, authors: [] }
+    state = { approval, key, accepted: await head(), replan: true, plans: 0, authors: [] }
     save()
   }
   if (state.key !== key) {
-    const { release, accepted, authors, open, untold, printed } = state
-    const same = state.key.startsWith(d.edition + '.')
+    const { accepted, authors, open, untold, printed } = state
+    const same = state.approval.edition === d.edition
     // The same edition without a word of the owner: a task that is built and waits for its
     // check goes on there. Anything else is a matter for the tech lead.
     const goesOn = same && !d.sent?.note && !state.replan && open?.built
     state = {
-      release,
+      approval: same ? state.approval : await baag.approval(d),
       key,
       accepted,
       plans: 0,
@@ -285,6 +346,7 @@ async function open(works: boolean) {
     }
     save()
   }
+  away = left(state, d, s) || (await published(d, s, true))
   if (!works) return
   await unlock(tree, 'index', 'HEAD', 'ORIG_HEAD')
   await settle()
@@ -443,8 +505,9 @@ const data = (title: string, value: unknown) =>
   `\n\n## ${title}\n\n` + (typeof value === 'string' ? value : JSON.stringify(value, null, 1))
 // The whole description lies next to the copy, so that a program can look up what an item means.
 async function description() {
+  // Always from Baag: an earlier file can be of another project, or changed by a program.
   const path = stateFile(`release-${d.release}.${d.edition}.json`)
-  if (!existsSync(path)) write(path, await baag.file(d.release!, d.edition))
+  write(path, await baag.file(d.release!, d.edition))
   return data(
     'The whole description',
     `All items of ${d.name}, also those that did not change, are in the file ${path}. Items marked \`later\` are only planned.`,
@@ -919,6 +982,10 @@ async function finish(): Promise<string> {
         delete state.wrong
         save()
       }
+      // The check can take hours. Only what the owner still wants to have is published.
+      const now = await baag.development()
+      if (now.state !== 'development' || now.project.id !== d.project.id || keyOf(now) !== state.key)
+        throw new Stop(`${d.name} was changed in Baag during the check. Run: baag status`)
       await step('publish')
       const refused = await git('push', '--quiet', 'origin', `${commit}:refs/heads/${s.branch}`).then(
         () => undefined,
@@ -998,10 +1065,7 @@ async function commitWorks() {
 }
 // Writes a file of the container into the product. A program or the owner can have put a link
 // or something else there. Nothing is written through that and nothing of it is replaced.
-function put(
-  file: string,
-  text: (before: string | undefined) => string | undefined,
-): Finding | undefined {
+function put(file: string, text: (before: string | undefined) => string | Finding): Finding | undefined {
   const parts = relative(tree, resolve(tree, file)).split(sep)
   const path = join(tree, ...parts)
   for (let n = 1; n <= parts.length; n++) {
@@ -1017,30 +1081,49 @@ function put(
     }
   }
   const now = text(existsSync(path) ? readFileSync(path, 'utf8') : undefined)
-  if (now === undefined)
-    return {
-      text: say(
-        `The container writes the number of the release into ${file}. So this file has to be a JSON object.`,
-        `Контейнер записывает в ${file} номер релиза. Поэтому в этом файле должен быть объект JSON.`,
-      ),
-    }
+  if (typeof now !== 'string') return now
   mkdirSync(dirname(path), { recursive: true })
   // A new file, because the old one can be the same as one outside of the product.
   const mode = lstatSync(path, { throwIfNoEntry: false })?.mode
   rmSync(path, { force: true })
   writeFileSync(path, now, { flag: 'wx', mode })
 }
-// The number is written here and by nobody else, exactly as Baag compares it.
+// The number is written here and by nobody else, exactly as Baag compares it. Baag would not
+// read a file with another mistake in it, and the release would wait for ever.
 const manifest = () =>
   put(s.manifest, (text = '{}') => {
     let known
     try {
       known = JSON.parse(text)
     } catch {}
-    if (typeof known !== 'object' || !known || Array.isArray(known)) return
+    if (typeof known !== 'object' || !known || Array.isArray(known))
+      return {
+        text: say(
+          `The container writes the number of the release into ${s.manifest}. So this file has to be a JSON object.`,
+          `Контейнер записывает в ${s.manifest} номер релиза. Поэтому в этом файле должен быть объект JSON.`,
+        ),
+      }
     const { edition: _, ...before } = known
+    // It names an earlier build. No file can name the commit that it is in.
+    if (isCommit(before.commit)) delete before.commit
     const now = { ...before, release: d.release, ...(d.edition > 1 ? { edition: d.edition } : {}) }
-    return JSON.stringify(now, null, 2) + '\n'
+    const finished = JSON.stringify(now, null, 2) + '\n'
+    const wrong = unreadable(finished)
+    if (wrong === 'version')
+      return {
+        text: say(
+          `Baag does not read ${s.manifest} as it is: \`version\` has to be a text of 1 to 90 characters without control characters, or not be there.`,
+          `Baag не прочитает ${s.manifest} в таком виде: \`version\` должно быть текстом от 1 до 90 символов без управляющих символов, или этого поля не должно быть.`,
+        ),
+      }
+    if (wrong)
+      return {
+        text: say(
+          `Baag does not read ${s.manifest} as it is: it reads up to 16 KiB, and this file is larger.`,
+          `Baag не прочитает ${s.manifest} в таком виде: он читает до 16 КиБ, а этот файл больше.`,
+        ),
+      }
+    return finished
   })
 // The approved text goes into the product with the release that was built from it. It comes
 // from Baag and not from the file that the programs read, which they could have changed.
@@ -1101,7 +1184,7 @@ function overview() {
     `${d.name} of ${d.project.name}, ${d.difference.since ? 'after R' + d.difference.since : 'the first release'}`,
     ...d.tasks.filter((t) => t.state !== 'dropped').map(mark),
     ...(state.failure ? [lastFailure + state.failure] : []),
-    `Next: ${d.active?.step === 'waiting' ? 'nothing. The product has to name the release. End your turn.' : next}`,
+    `Next: ${away && d.active?.step === 'waiting' ? 'nothing. The product has to name the release. End your turn.' : next}`,
   ].join('\n')
 }
 // With the output that Baag does not get.
