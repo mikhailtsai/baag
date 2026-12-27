@@ -47,8 +47,10 @@ If it was interrupted, run the failed job again. The links of the README work on
 The releases of BAAG's own specification, such as R13, have their own tags and go out by themselves:
 
 1. The container for Pi Roam pushes a finished release to `next`, where the checks run.
-2. When they have passed, [a workflow](.github/workflows/next.yml) merges `next` into `main` if `static/version.json` names a later release than `main`. It refuses a release that changes `.github`, because what decides about a release must not come with it. Look at such a release and merge it by hand.
+2. When they have passed, [a workflow](.github/workflows/next.yml) merges `next` into `main` if `static/version.json` names a later release than `main`. It refuses a release that changes `.github`, because what decides about a release must not come with it. Look at such a release and merge it by hand with a merge commit.
 3. The checks run on `main`. The commit that has passed them gets the tag of its release: `R13`, or `R13.2` for its second edition.
 4. The studio at baag.tsai.tech follows these tags. Its own infrastructure looks for them, so this repository holds no access to it.
 
-Every merge to `main` also moves `next` up to it, unless `next` has a release that is not in `main` yet. A change that belongs to no new release gets no tag. To put it into the studio, run the workflow «Self-hosted release checks» on `main` with `again`. The tag is then `R13-1`.
+Every merge to `main` also moves `next` up to it, unless `next` has a release that is not in `main` yet. A change that belongs to no new release gets no tag. To put it into the studio, run the workflow «Self-hosted release checks» on `main` with `again`. The tag is then `R13-1`. The same holds after you undo a release on `main`: the studio follows only tags, and it never goes back to an earlier commit.
+
+If the checks fail or a release cannot be merged, a workflow opens an issue for the owner. Run the failed jobs again when the reason is gone.

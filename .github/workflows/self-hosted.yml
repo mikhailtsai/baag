@@ -103,7 +103,7 @@ jobs:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    concurrency: tag
+    concurrency: tag-${{ github.sha }}
     permissions:
       contents: write
     env:
@@ -116,10 +116,29 @@ jobs:
           persist-credentials: false
       - run: .github/release.sh tag "$GITHUB_SHA" "$AGAIN"
 
-  # Publishes the version. It runs no code of the repository.
+  # Only for a run that a workflow or a person has started: a push tells its author.
+  tell:
+    needs: [distribution, executor, tag]
+    if: failure() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: .github/release.sh tell 'A release on main has not passed its checks'
+
+  # Publishes the version. It runs no code of the repository. Another build of a release publishes
+  # nothing here, so that it cannot replace the image of a published version.
   release:
     needs: [distribution, executor]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !inputs.again
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency: release
