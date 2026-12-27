@@ -168,7 +168,11 @@ async function container(
   const remote = join(home, 'remote.git')
   const folder = join(home, 'product')
   git(home, 'init', '--quiet', '--bare', '-b', 'main', '--object-format=' + format, remote)
-  git(home, 'clone', '--quiet', remote, folder)
+  // Git before 2.41 does not ask an empty remote for its format.
+  execFileSync('git', ['clone', '--quiet', remote, folder], {
+    env: { ...process.env, GIT_DEFAULT_HASH: format },
+    stdio: 'pipe',
+  })
   git(folder, 'config', 'user.name', 'Roam')
   git(folder, 'config', 'user.email', 'roam@example.com')
   const commit = (cwd: string, name: string, text: string) => {
