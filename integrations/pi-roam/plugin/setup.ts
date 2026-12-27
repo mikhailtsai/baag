@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
 import { Baag, read, settingsFile, type Settings, write } from './baag.ts'
-import { as, hide, type User } from './users.ts'
+import { as, close, exposed, keepSecrets, secretAddress, type User } from './users.ts'
 
 const execute = promisify(execFile)
 // The container works alone, so neither Git nor SSH may ask anybody here, such as for the
@@ -85,11 +85,17 @@ export async function setup() {
   const git = (...args: string[]) => execute('git', args, { cwd: folder, env: alone, timeout: 120000 })
   if (!existsSync(join(folder, '.git')))
     await ask('Clone address of the product', undefined, (from) => {
+      if (secretAddress.test(from)) throw Error(keepSecrets)
       // Here somebody is present and can answer a question of Git.
       if (spawnSync('git', ['clone', '--', from, folder], { stdio: 'inherit' }).status !== 0)
         throw Error('Git could not clone it')
     })
-  hide(folder)
+  close(folder)
+  const open = exposed(folder)
+  if (open.length)
+    missing.push(
+      `The programs could read a secret in the settings of Git:\n  ${open.join('\n  ')}\n  ${keepSecrets}`,
+    )
   const ssh =
     (await works('git', ['config', 'core.sshCommand'], folder)) ||
     (process.env.GIT_SSH ? `'${process.env.GIT_SSH}'` : 'ssh')

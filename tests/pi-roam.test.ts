@@ -577,7 +577,6 @@ test('programs and tests reach neither the keys nor the results', { skip: alone 
       `cat ${c.home}/.gitconfig`,
       `cat ${c.home}/.npmrc`,
       `cat ${c.home}/keys/deploy`,
-      `cat ${c.home}/.baag-git/*`,
       `cat ${c.home}/.baag/work.json`,
       `ls ${c.home}/.baag`,
       `touch ${c.home}/x`,
@@ -588,7 +587,6 @@ test('programs and tests reach neither the keys nor the results', { skip: alone 
       `git commit --allow-empty -m x`,
       `touch ${c.work}/x`,
       `touch ${c.work}/changes.json`,
-      `grep -r secret-token ${c.folder}/.git`,
     ]
       .map((run) => `(${run}) >/dev/null 2>&1 && echo '${run}' >> ${out}`)
       .join('; ') + '; true'
@@ -600,42 +598,6 @@ test('programs and tests reach neither the keys nor the results', { skip: alone 
     mkdirSync(dirname(join(c.home, name)), { recursive: true })
     writeFileSync(join(c.home, name), 'secret-token')
   }
-  // All ways to keep a token in the settings of a clone. The same host can have several.
-  const part = join(c.folder, '.git/modules/part')
-  const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'ignore' })
-  git(c.home, 'init', '--quiet', '--bare', part)
-  const address = 'https://me:secret-token@example.com/'
-  writeFileSync(
-    join(c.folder, '.git/more'),
-    `[http]\n\tproxy = secret-token\n[lfs]\n\turl = ${address}\n`,
-  )
-  for (const [folder, key, value] of [
-    [c.folder, 'http.sslVerify', 'true'],
-    [c.folder, 'http.extraHeader', 'secret-token'],
-    [c.folder, 'remote.origin.pushurl', c.remote],
-    [c.folder, 'remote.other.url', address + 'shop.git'],
-    [c.folder, 'remote.other.pushurl', 'https://secret-token:@example.com/shop.git'],
-    [c.folder, 'remote.other.pushurl', address + 'copy.git'],
-    [c.folder, 'remote.other.proxy', 'me:secret-token@proxy:80'],
-    [c.folder, 'submodule.part.url', 'https://me:other-secret-token@example.com/part.git'],
-    [c.folder, `url.${address}.insteadOf`, 'other:'],
-    [c.folder, 'include.path', 'more'],
-    [part, 'remote.origin.url', 'https://me:other-secret-token@example.com/part.git'],
-  ])
-    git(folder, 'config', '--add', key, value)
-  appendFileSync(join(c.folder, '.git/config'), `# url = ${address}\n`)
-  // What Git knows there, as the keeper sees it.
-  const known = (cwd: string) => {
-    const all: Record<string, string[]> = {}
-    const env = { ...c.env, GIT_CONFIG_NOSYSTEM: '1' }
-    const text = execFileSync('git', ['config', '--null', '--list'], { cwd, env, encoding: 'utf8' })
-    for (const line of text.split('\0').filter(Boolean)) {
-      const [key, value] = line.split('\n')
-      if (!/^(include|branch)/.test(key)) (all[key] ??= []).push(value)
-    }
-    return all
-  }
-  const before = [known(c.folder), known(part)]
   const test = [
     attempts(join(tested, 'did')),
     `(cat ${c.outside}/plan.json || ls ${c.outside}) >/dev/null 2>&1 && echo home >> ${tested}/did`,
@@ -664,12 +626,6 @@ test('programs and tests reach neither the keys nor the results', { skip: alone 
   )
   await c.runs(['finish'], [accepts()], /R1 is published/)
   assert.equal(c.git('show', 'main:one.txt'), '1')
-  // The keeper still has them.
-  assert.deepEqual([known(c.folder), known(part)], before)
-  // An address that the person has changed since counts.
-  git(c.folder, 'config', 'submodule.part.url', address + 'new.git')
-  assert.match(await c.baag('finish'), /R1/)
-  assert.deepEqual(known(c.folder)['submodule.part.url'], [address + 'new.git'])
   for (const file of [seen, join(tested, 'did'), trap])
     assert.equal(existsSync(file) && readFileSync(file, 'utf8'), false)
   const [uid, ...env] = readFileSync(join(tested, 'env'), 'utf8').trim().split('\n')
@@ -679,6 +635,50 @@ test('programs and tests reach neither the keys nor the results', { skip: alone 
   const left = spawnSync('ps', ['-o', 'args=', '-u', c.builder + ',' + c.checker], { encoding: 'utf8' })
   // What has ended can wait for its parent, which is not here.
   assert.doesNotMatch(left.stdout, /^(?!.*<defunct>).+$/m)
+})
+
+test('a token in the clone is named before anything is paid', { skip: alone }, async (t) => {
+  const c = await container(t, true)
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'ignore' })
+  const part = join(c.folder, '.git/modules/part')
+  git(c.home, 'init', '--quiet', '--bare', part)
+  // Usual settings and addresses are no secret.
+  for (const [key, value] of [
+    ['http.sslVerify', 'true'],
+    ['credential.helper', 'store'],
+    ['remote.ssh.url', 'ssh://git@example.com:22/shop.git'],
+    ['remote.short.url', 'git@example.com:shop.git'],
+    ['remote.plain.url', 'https://example.com/shop.git'],
+  ])
+    git(c.folder, 'config', key, value)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  const asked = c.asked().length
+  const address = 'https://hidden-token@example.com/'
+  for (const [folder, key, value, named = key] of [
+    [c.folder, 'http.extraHeader', 'Authorization: hidden-token'],
+    [c.folder, 'remote.other.pushurl', 'https://hidden-token:@example.com/shop.git'],
+    [c.folder, 'remote.other.proxy', 'me:hidden-token@proxy:80'],
+    [c.folder, 'lfs.url', address],
+    [c.folder, `url.${address}.insteadOf`, 'other:', 'url'],
+    [c.folder, 'include.path', '/etc/gitconfig'],
+    [part, 'remote.origin.url', address + 'part.git'],
+  ]) {
+    git(folder, 'config', key, value)
+    const text = await c.baag('do')
+    const file = join(folder === part ? part : join(c.folder, '.git'), 'config')
+    assert.ok(text.toLowerCase().includes(`${file}: ${named}`.toLowerCase()), text)
+    assert.match(text, /credential\.helper store/)
+    assert.doesNotMatch(text, /hidden-token/)
+    git(folder, 'config', '--unset', key)
+  }
+  appendFileSync(join(c.folder, '.git/config'), `# url = ${address}\n`)
+  assert.match(await c.baag('do'), /config: an address with a name in it/)
+  writeFileSync(
+    join(c.folder, '.git/config'),
+    readFileSync(join(c.folder, '.git/config'), 'utf8').replace(/^#.*\n/m, ''),
+  )
+  assert.equal(c.asked().length, asked)
+  await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag finish/)
 })
 
 test('two commands never work at the same time', { skip }, async (t) => {

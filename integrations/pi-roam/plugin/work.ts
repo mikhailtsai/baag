@@ -32,7 +32,7 @@ import {
 import { isCommit, unreadable } from './manifest.ts'
 import { ask, endAll, rests, restsUntil, shell } from './programs.ts'
 import { setup } from './setup.ts'
-import { calm, gitFolder, hide, take } from './users.ts'
+import { calm, close, exposed, gitFolder, keepSecrets, take } from './users.ts'
 
 // The programs read the clone, and what is secret has a mode of its own.
 process.umask(0o022)
@@ -164,7 +164,6 @@ async function back(commit: string) {
   if (!submodules(tree)) return
   // One that cannot be fetched is found by the next check.
   await succeeds(...update)
-  hide(s.folder)
   await succeeds('submodule', '--quiet', 'foreach', '--recursive', 'git clean -ffdxq')
 }
 // The hooks of the product are for people. The tests run in any case.
@@ -179,7 +178,6 @@ async function folder(from: string, path: string, ...rest: string[]) {
   rmSync(path, { recursive: true, force: true })
   await run('prune')
   await run('add', '--force', '--force', '--quiet', ...rest)
-  hide(s.folder)
 }
 // Tests and checks work in a new folder that has nothing but the commit, as anybody gets it
 // who fetches the product. Answers with what is missing in it.
@@ -203,19 +201,16 @@ async function checkout(commit: string): Promise<Finding | undefined> {
     }
   if (!submodules(fresh)) return
   // Only the addresses that the clone knows. They belong to the person.
-  const fetched = execute('git', update, { cwd: fresh, maxBuffer: 64 * 2 ** 20 })
-  return fetched
-    .finally(() => hide(s.folder))
-    .then(
-      () => undefined,
-      (e: Error) => ({
-        text: say(
-          "The submodules of the commit cannot be fetched, so nobody else gets this product. A commit in a submodule has to be published there first. If the address of a submodule has changed, only the person can set it in the clone of the product, with `git config 'submodule.NAME.url' ADDRESS`.",
-          "Вложенные репозитории не удаётся получить, поэтому никто другой не соберёт этот продукт. Коммит вложенного репозитория сначала нужно опубликовать в нём самом. Если его адрес изменился, задать новый в копии продукта может только человек: `git config 'submodule.NAME.url' ADDRESS`.",
-        ),
-        log: tail(e.message, 2000),
-      }),
-    )
+  return execute('git', update, { cwd: fresh, maxBuffer: 64 * 2 ** 20 }).then(
+    () => undefined,
+    (e: Error) => ({
+      text: say(
+        "The submodules of the commit cannot be fetched, so nobody else gets this product. A commit in a submodule has to be published there first. If the address of a submodule has changed, only the person can set it in the clone of the product, with `git config 'submodule.NAME.url' ADDRESS`.",
+        "Вложенные репозитории не удаётся получить, поэтому никто другой не соберёт этот продукт. Коммит вложенного репозитория сначала нужно опубликовать в нём самом. Если его адрес изменился, задать новый в копии продукта может только человек: `git config 'submodule.NAME.url' ADDRESS`.",
+      ),
+      log: tail(e.message, 2000),
+    }),
+  )
 }
 // The owner reads in Baag what the programs and this command say, so it is in their language.
 const say = (en: string, ru: string) => (d.project.language === 'ru' ? ru : en)
@@ -1266,7 +1261,12 @@ else
     const works = name !== 'status' && name !== 'spec'
     if (works) await alone()
     process.chdir(homedir())
-    if (works) hide(s.folder)
+    if (works) close(s.folder)
+    const secrets = works && name !== 'block' ? exposed(s.folder) : []
+    if (secrets.length)
+      throw new Stop(
+        `The programs could read a secret in the settings of Git, so nothing was started:\n${secrets.join('\n')}\nOnly the person can change that. ${keepSecrets}`,
+      )
     await open(works)
     console.log(await commands[name]())
   } catch (e) {

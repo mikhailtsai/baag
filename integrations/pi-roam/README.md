@@ -55,7 +55,13 @@ You need Docker with Compose, a clone address of your product, and a product tha
 
    `pi-roam config check` says whether the settings are used.
 
-4. Give Git in the container access to your product. It has to be able to push to the branch without a question. A deploy key without a password or a token for this one repository is enough. Keep it in `~`, which is `/keeper` in this shell: only the keeper reads it there. Then run:
+4. Give Git in the container access to your product. It has to be able to push to the branch without a question. A deploy key without a password or a token for this one repository is enough. Keep it in `~`, which is `/keeper` in this shell: only the keeper reads it there. The programs can read the clone with its settings of Git, so write no token into the clone address or into them. The container starts nothing as long as it finds one there, and names the setting. For a token run this first, and Git keeps what you type once:
+
+   ```sh
+   git config --global credential.helper store
+   ```
+
+   For several tokens on one server also set `credential.useHttpPath` to `true`. Then run:
 
    ```sh
    baag setup
@@ -128,7 +134,7 @@ You can run each `baag` command yourself in the container. Only one works at a t
 
 ## Update it
 
-`docker compose up -d --build` in the folder of the new version. A container up to BAAG 0.5.0 had one user and one volume. The first start gives each part to its new user and keeps the sign-ins, the settings, the clone and the release that is under way. If the clone lay outside of the home folder, or you changed `test` or `publish` so that they read something from it, look at `/keeper/baag.json` afterwards.
+`docker compose up -d --build` in the folder of the new version. A container up to BAAG 0.5.0 had one user and one volume. The first start gives each part to its new user and keeps the sign-ins, the settings, the clone and the release that is under way. If the clone lay outside of the home folder, or you changed `test` or `publish` so that they read something from it, look at `/keeper/baag.json` afterwards. If the settings of Git in the clone hold a token, the work stops until you have moved it as in step 4. `baag setup` names the setting.
 
 An earlier version cannot read the new volumes. So before the first start of the new version stop the container in the old folder and keep a copy of its volume:
 
