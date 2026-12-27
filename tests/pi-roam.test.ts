@@ -800,9 +800,12 @@ test('files that disappear meanwhile do not stop the keeper', { skip: alone }, a
   mkdirSync(busy)
   for (let i = 0; i < 3000; i++) writeFileSync(join(busy, String(i)), '')
   execFileSync('chmod', ['-R', 'a+w', busy])
-  const files = `umask 022; for i in $(seq 0 2999); do rm ${busy}/$i; echo > ${busy}/new; rm ${busy}/new; done`
-  const other = spawn('bash', ['-c', files], { stdio: 'ignore' })
-  t.after(() => other.kill('SIGKILL'))
+  // So many come and go that each look at the folder meets some that are gone already.
+  for (const name of 'abcd') {
+    const files = `umask 022; cd ${busy}; while touch ${name}{1..300}; do rm ${name}[1-9]*; done`
+    const other = spawn('bash', ['-c', files], { stdio: 'ignore' })
+    t.after(() => other.kill('SIGKILL'))
+  }
   for (let i = 0; i < 4; i++) assert.match(await c.baag('finish'), /no plan|not planned|Not every task/i)
 })
 
