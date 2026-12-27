@@ -42,7 +42,8 @@ import {
 import '@fontsource-variable/inter/index.css'
 import './style.css'
 import { type Item, type Graph, uid, graphSchema, Problem } from '../src/graph.ts'
-import { historySchema, checkHistory, type HistoryBundle } from '../src/history.ts'
+import { checkHistory, historyFormats, type HistoryBundle, openHistory } from '../src/history.ts'
+import { maxTransferBytes } from '../src/limits.ts'
 import { stableJson } from '../src/stable.ts'
 import { readRelease, type Artifact } from '../src/artifact.ts'
 import { systemText } from './locales/system.ts'
@@ -223,7 +224,7 @@ function App() {
   const [branchChoice, choose] = useState<string[]>([])
   const [draftText, setText] = useState('')
   const [imported, loadGraph] = useState<Graph>()
-  const [bundle, loadHistory] = useState<HistoryBundle>()
+  const [bundle, loadHistory] = useState<{ file: unknown; contents: HistoryBundle['contents'] }>()
   const [snapshot, setSnapshot] = useState<Artifact>()
   const [template, setTemplate] = useState('empty')
   const defaultName = template === 'studio' ? studioName : (snapshot?.name ?? msg('My project'))
@@ -686,7 +687,7 @@ function App() {
   async function create(name: string, graph: Graph) {
     const r =
       template === 'import' && bundle
-        ? await api('transfer', { name, history: bundle })
+        ? await api('transfer', { name, history: bundle.file })
         : await api('projects', { name, graph, language: projectLanguage })
     await refresh()
     await enter(r.id)
@@ -887,19 +888,19 @@ function App() {
             if (modal === 'project' && draftText === defaultName) setText(msg('My project'))
             if (f)
               void run(async () => {
-                if (f.size > 32 * 1024 * 1024) throw new Error(msg('Choose a JSON file up to 32 MB.'))
+                if (f.size > maxTransferBytes) throw new Error(msg('Choose a JSON file up to 255 MB.'))
                 try {
                   const data = JSON.parse(await f.text())
-                  if (data?.contents?.format === 'baag-history-1') {
-                    const archive = historySchema.parse(data)
-                    const raw = new TextEncoder().encode(stableJson(archive.contents))
+                  if (historyFormats.includes(data?.contents?.format)) {
+                    const archive = openHistory(data)
+                    const raw = new TextEncoder().encode(stableJson(archive.signed))
                     const digest = await crypto.subtle.digest('SHA-256', raw)
                     const hex = Array.from(new Uint8Array(digest), (b) =>
                       b.toString(16).padStart(2, '0'),
                     ).join('')
                     if (hex !== archive.digest) throw new Error()
                     checkHistory(archive.contents)
-                    loadHistory(archive)
+                    loadHistory({ file: data, contents: archive.contents })
                     setProjectLanguage(archive.contents.language)
                     loadGraph([])
                   } else if (data?.format === 'baag-release-1') {

@@ -69,6 +69,8 @@ type State = {
   accepted: string
   // The tech lead has not planned yet since the release was sent.
   replan?: boolean
+  // The tech lead has looked and there is nothing to build, such as after a transfer.
+  nothing?: boolean
   plans: number
   // Programs that were started, and those since the last answer.
   runs?: number
@@ -230,7 +232,12 @@ let d: Development
 let state: State
 // The finished release has left the container, and only the product can say that it is done.
 let away = false
-const about = () => ({ release: d.release!, edition: d.edition })
+// The attempt is the one that this command began with, whatever happened in Baag since.
+const about = () => ({
+  release: d.release!,
+  edition: d.edition,
+  ...(d.attempt ? { attempt: Number(state.key.split('.')[2]) } : {}),
+})
 const save = () => write(file, state)
 const step = (
   step: string,
@@ -632,7 +639,8 @@ async function plan(note: string) {
       ...dropped.map(({ number }) => ({ number, state: 'dropped' as const })),
     ]
     // Nothing is left to do, if all is done and nobody has found anything.
-    if (!list.length && (!finished.length || state.wrong)) {
+    const nothing = !list.length && !finished.length && !d.uncovered.length
+    if (!list.length && ((!finished.length && !nothing) || state.wrong)) {
       unusable(say('There are no tasks', 'Нет ни одной задачи'))
       continue
     }
@@ -656,6 +664,8 @@ async function plan(note: string) {
     delete state.wrong
     delete state.replan
     delete state.unusable
+    if (nothing) state.nothing = true
+    else delete state.nothing
     // New work has to be checked, pushed and published like the first.
     if (answer.tasks.length)
       for (const name of ['pushed', 'published', 'checked'] as const) delete state[name]
@@ -930,7 +940,7 @@ async function arrived() {
 }
 async function finish(): Promise<string> {
   ready()
-  if (waiting().length || !d.tasks.length) throw new Stop('Not every task is done. ' + overview())
+  if (waiting().length || (!d.tasks.length && !state.nothing)) throw new Stop('Not every task is done. ' + overview())
   if (d.uncovered.length) throw new Stop('No task covers ' + d.uncovered.join(', ') + '. Run: baag plan')
   write(changesFile, (await baag.changes()).changes, 0o644)
   for (let i = 0; i < 5 || state.pushed; i++) {
@@ -1189,7 +1199,7 @@ function overview() {
     `${t.number}. [${t.state}] ${t.title}${t.after?.length ? ' (after ' + t.after.join(', ') + ')' : ''}${t.careful ? ' (checked twice)' : ''}`
   const next = state.impossible
     ? 'baag block, or baag plan "what the tech lead did not know"'
-    : state.replan || !d.tasks.length || d.uncovered.length || state.wrong
+    : state.replan || (!d.tasks.length && !state.nothing) || d.uncovered.length || state.wrong
       ? 'baag plan'
       : state.open?.stuck || (state.open?.attempts ?? 0) >= attempts
         ? 'baag plan'

@@ -17,10 +17,12 @@ import {
   send as sendRelease,
   silentAfter,
   type Reading,
+  type WorkReport,
 } from '../src/development.ts'
 import { released } from '../src/artifact.ts'
 import { answers } from '../src/conditions.ts'
 import { graphSchema, uid, type Item } from '../src/graph.ts'
+import { reservedBytes } from '../src/limits.ts'
 import { hash, passwordHash, Store } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
 import { historyBundle, importHistory } from '../src/transfer.ts'
@@ -359,7 +361,7 @@ test('a task that was done for an earlier edition does not cover a correction', 
     say({ op: 'tasks', release: 1, edition, tasks: list })
   const left = () => developmentOf(p, 0)!.uncovered.sort()
   const items = left()
-  tasks(1, task(1, { items, state: 'done' }))
+  tasks(1, task(1, { items, state: 'done', version: 'a' }))
   assert.deepEqual(left(), [])
   say(block(1))
   draft({ item: 'step', fields: { title: 'Ask once' } })
@@ -377,7 +379,7 @@ test('a task that was done for an earlier edition does not cover a correction', 
       ['refund', 3, 'changed'],
     ],
   )
-  tasks(3, task(2, { items: ['step'] }), task(3, { state: 'done' }))
+  tasks(3, task(2, { items: ['step'] }), task(3, { state: 'done', version: 'c' }))
   assert.deepEqual(left(), [])
   // Another title of the task from before does not make it new.
   tasks(3, { number: 2, state: 'dropped' }, { number: 1, title: 'Old' })
@@ -630,7 +632,9 @@ test('a release goes from the approval to the product through the studio and MCP
   // The answer has what was written, as it is now, and not everything there is.
   assert.deepEqual([said.tasks.length, said.tasks[0].number, said.tasks[0].state], [1, 1, 'planned'])
   assert.equal(said.tasks[0].text, undefined)
-  assert.deepEqual(await work.call('report', { intent: 'one', report: tasks }), said)
+  const { at, guidance, ...again } = await work.call('report', { intent: 'one', report: tasks })
+  assert.ok(at && guidance)
+  assert.deepEqual(again, { ...said, repeated: true })
   assert.ok((await work.raw('report', { intent: 'one', report: block(1) })).failed)
   const step = {
     op: 'step',
@@ -854,7 +858,103 @@ test('a connection for work gets no transferred text before the owner approves h
   assert.equal((await work.call('changes')).release, 2)
 })
 
+test('a report from before the release was sent again changes nothing', () => {
+  const { p, approve, say, again } = start()
+  approve()
+  const first = developmentOf(p, 0)!.attempt
+  say(block(1))
+  again(1, 1)
+  const now = developmentOf(p, 0)!.attempt
+  assert.notEqual(now, first)
+  const late = { ...block(1), attempt: first } as WorkReport
+  assert.throws(() => say(late), /was sent again since/)
+  assert.equal(releaseState(p, 1), 'development')
+  say({ ...block(1), attempt: now } as WorkReport)
+  assert.equal(releaseState(p, 1), 'blocked')
+})
+
+test('a task is done only with the version of its code, and an open one has none', () => {
+  const { p, approve, say } = start()
+  approve()
+  const tasks = (...tasks: object[]) => say({ op: 'tasks', release: 1, edition: 1, tasks } as WorkReport)
+  assert.throws(() => tasks(task(1, { state: 'done', version: undefined })), /needs the version/)
+  assert.ok(developmentOf(p, 0)!.uncovered.length)
+  tasks(task(1))
+  assert.throws(() => tasks({ number: 1, state: 'done' }), /needs the version/)
+  tasks({ number: 1, state: 'done', version: 'abc' })
+  tasks({ number: 1, note: 'Fine' })
+  assert.equal(developmentOf(p, 0)!.tasks[0].version, 'abc')
+  tasks({ number: 1, state: 'working' })
+  assert.equal(developmentOf(p, 0)!.tasks[0].version, undefined)
+})
+
+test('what is no longer kept is counted', () => {
+  const { p, approve, say } = start()
+  approve()
+  for (let i = 1; i <= 103; i++) say({ op: 'finding', release: 1, edition: 1, text: 'No ' + i })
+  const { findings, older } = developmentOf(p, 0)!
+  assert.deepEqual([findings.length, findings[0].text, older], [100, 'No 4', { findings: 3 }])
+})
+
+test('a repeated report gets the answer of its own time and is not applied again', async (t) => {
+  const f = await team(t)
+  await f.approve(await f.build())
+  const work = await f.connect('work', 'Roam')
+  const tasks = (...tasks: object[]) => ({ op: 'tasks', release: 1, edition: 1, tasks })
+  const checking = { intent: 'i', report: tasks(task(1, { state: 'checking' })) }
+  const first = await work.call('report', checking)
+  assert.ok(!first.repeated)
+  await work.call('report', { intent: 'j', report: tasks({ number: 1, state: 'planned' }) })
+  const again = await work.call('report', checking)
+  assert.deepEqual([again.repeated, again.tasks, again.uncovered], [true, first.tasks, first.uncovered])
+  assert.equal(f.project().development![1].tasks[0].state, 'planned')
+
+  // Many tasks are only counted, and what is still uncovered is always there.
+  const many = Array.from({ length: 60 }, (_, i) =>
+    task(i + 1, { title: 'A long title '.repeat(8), items: [], state: 'planned', version: undefined }),
+  )
+  const plan = { intent: 'k', report: tasks(...many) }
+  const { uncovered } = await work.call('report', plan)
+  assert.ok(uncovered.length)
+  const repeated = await work.call('report', plan)
+  assert.deepEqual([repeated.repeated, repeated.taskCount, repeated.uncovered], [true, 60, uncovered])
+  // An earlier version kept no answer.
+  f.store.run("UPDATE receipts SET result='{}'")
+  const bare = await work.call('report', plan)
+  assert.deepEqual([bare.repeated, bare.uncovered], [true, uncovered])
+})
+
+test('the executor can report in a project that is full', async (t) => {
+  const f = await team(t)
+  await f.approve(await f.build())
+  const work = await f.connect('work', 'Roam')
+  f.store.projectBytes = f.store.bytes(f.id)
+  await work.call('report', {
+    intent: 'a',
+    report: { op: 'step', release: 1, edition: 1, step: 'plan' },
+  })
+  const long = 'x'.repeat(19000)
+  const tasks = Array.from({ length: 100 }, (_, i) => task(i + 1, { text: long }))
+  const report = (n: number) => ({
+    op: 'tasks',
+    release: 1,
+    edition: 1,
+    tasks: n ? tasks.slice(0, n) : tasks,
+  })
+  await work.call('report', { intent: 'b', report: report(100) })
+  // Beyond the reserve only what ends or shows the work is stored.
+  f.store.projectBytes -= reservedBytes
+  const { failed, text } = await work.raw('report', {
+    intent: 'c',
+    report: { op: 'finding', release: 1, edition: 1, text: 'No' },
+  })
+  assert.ok(failed && /256 MiB/.test(text))
+  await work.call('report', { intent: 'd', report: block(1) })
+  assert.equal(releaseState(f.project(), 1), 'blocked')
+})
+
 test('a report repeated after thousands of others is known again and stays small', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 })
   const store = new Store(':memory:')
   t.after(() => store.db.close())
   const { p, approve } = start()
@@ -876,9 +976,27 @@ test('a report repeated after thousands of others is known again and stays small
   for (let i = 0; i < 2300; i++) flood.run(p.id, 'o' + i, of)
   for (let i = 0; i < 200; i++) say('t' + i, 'two', 'Other')
   assert.ok(store.get<{ n: number }>('SELECT count(*) AS n FROM receipts')!.n < 2203)
-  assert.deepEqual(say('first', 'one'), first)
+  assert.deepEqual(say('first', 'one'), { ...first, repeated: true })
   assert.equal(store.read(p.id).development![1].tasks[0].note, 'two')
   assert.throws(() => say('first', 'other'), /already used/)
+
+  // Also behind thousands of its own reports it is known for a day, without its answer.
+  const now = Date.now()
+  const own = JSON.stringify({ type: 'report', by: 'Roam', digest: '' })
+  for (let i = 0; i < 2100; i++) flood.run(p.id, 'r' + i, own)
+  store.run(
+    "UPDATE receipts SET result=? WHERE intent LIKE 'r%'",
+    JSON.stringify({ at: now, state: 'x' }),
+  )
+  const others = (n: string) => {
+    for (let i = 0; i < 200; i++) say(n + i, 'two', 'Other')
+  }
+  others('u')
+  assert.deepEqual(say('first', 'one'), { at: now, repeated: true })
+  assert.equal(store.read(p.id).development![1].tasks[0].note, 'two')
+  t.mock.timers.tick(25 * 3600000)
+  others('v')
+  assert.ok(!store.get("SELECT 1 FROM receipts WHERE intent='first'"))
 })
 
 test('who only reads gets the project as it is now', (t) => {

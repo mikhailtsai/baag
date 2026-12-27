@@ -973,7 +973,7 @@ test('history transfer is atomic, detects corruption and repeated imports and ne
   assert.ok(!JSON.stringify(history).includes(token))
   assert.ok(!JSON.stringify(history).includes(identity.intent))
   const broken = structuredClone(history)
-  broken.contents.releases[0].graph[0].title = 'Modified in transit'
+  broken.contents.bank[0].title = 'Modified in transit'
   await owner('transfer', { name: 'Other', history: broken }, 400)
   assert.equal((await owner('me')).projects.length, 1)
   const copy = await owner('transfer', { name: 'Copy', history })

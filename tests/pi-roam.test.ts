@@ -1001,6 +1001,28 @@ test('a refused release is not published by asking again', { skip }, async (t) =
   await c.runs(['finish'], [], /Run: baag plan/)
 })
 
+test('a release that changes nothing to build is checked and published', { skip }, async (t) => {
+  const c = await container(t)
+  // An empty plan is no answer as long as there is something to build.
+  const none = { role: 'techlead', answer: { possible: true, reason: '', items: [], tasks: [] } }
+  await c.runs(['plan'], [none, whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  c.change((q) => implement(q, { release: 1 } as never, Date.now()))
+  c.change((q) => {
+    apply(q, { op: 'branch', name: 'Next', base: 1 }, owner)
+    const branch = ref(q.branches.at(-1)!)
+    const fields = { source: 'Talk with the bank' }
+    apply(q, { op: 'patch', branch, item: 'step', fields, note: 'Source' }, owner)
+    apply(q, { op: 'build', name: 'V', base: 1, branches: [ref(q.branches.at(-1)!)] }, owner)
+    publish(q, q.candidates.at(-1)!, owner, uid(), Date.now())
+  })
+  await c.runs(['plan'], [none], /Next: baag finish/)
+  assert.match(await c.baag('status'), /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R2 is published/)
+  assert.equal(JSON.parse(c.git('show', 'main:public/version.json')).release, 2)
+})
+
 test('after six plans the release is blocked, whatever came of them', { skip }, async (t) => {
   const c = await container(t)
   await c.runs(['plan'], [whole], /Next: baag do 1/)

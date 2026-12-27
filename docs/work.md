@@ -35,15 +35,15 @@ A connection for work cannot change the specification: BAAG does not offer it th
 
 ## Take a release
 
-Ask the MCP tool `development` every few seconds. Asking needs no model, and BAAG calls nobody, so this works from behind a firewall and after any break. While `state` is `development`, there is work for exactly this `release` and `edition`. `sent` says when the owner sent it, with a note if there is one. Once the owner sends it again, `sent.time` is new.
+Ask the MCP tool `development` every few seconds. Asking needs no model, and BAAG calls nobody, so this works from behind a firewall and after any break. While `state` is `development`, there is work for exactly this `release` and `edition`. `sent` says when the owner sent it, with a note if there is one. Once the owner sends it again, `sent.time` and `attempt` are new. The same edition can come a second time after a block, so name the `attempt` in every report.
 
 `changes` lists all that has to be built: every item that was added, changed or removed since the last implemented release, page by page, a changed one also as it was `before`. `reworked` names what the owner has corrected in the next editions, and in which one last. It can name an item that `changes` does not have, if a correction took it back. Items marked as planned are named and must not be built. `next` continues with the same edition and comparison, whatever is approved meanwhile. If an item with its text `before` is too large for one answer, `before` is left out. [`GET /mcp?release=2`](mcp.md#load-a-whole-version) loads the whole release as a file.
 
 ## Report
 
-The tool `report` takes an `intent`, a new one for each report, and one of four reports. Repeat the same `intent` only after a lost connection. Every report names the release and the edition. BAAG refuses one that is about anything but the release in development.
+The tool `report` takes an `intent`, a new one for each report, and one of four reports. Repeat the same `intent` only after a lost connection. BAAG then applies nothing again and answers with `repeated` and what the report led to at that time. It knows an `intent` again for at least a day. Beyond the latest 2000 reports of a connection the answer only says that the report was there, and for tasks what is `uncovered` now. Every report names the release and the edition, and best also the `attempt` from `development`. BAAG refuses one that is about anything but the release in development. With an `attempt` it also refuses one that was written before the owner sent the same edition again.
 
-**Tasks.** Use your own numbers from 1. A later report about a number changes only the fields that it has. The states are `planned`, `working`, `checking`, `done` with the `version` of the code, and `dropped`. `careful` marks a task that touches money, access or the deletion of data. `uncovered` in the answer lists the items that no task names yet, also those that the owner corrected after their task was done for an earlier edition.
+**Tasks.** Use your own numbers from 1. A later report about a number changes only the fields that it has. The states are `planned`, `working`, `checking`, `done`, and `dropped`. `done` needs the `version` of the code, such as its commit. A task that is opened again loses it. `careful` marks a task that touches money, access or the deletion of data. `uncovered` in the answer lists the items that no task names yet, also those that the owner corrected after their task was done for an earlier edition. If you repeat a report with so many tasks that the answer would be long, it has `taskCount` instead of `tasks`.
 
 ```json
 {
@@ -120,7 +120,7 @@ If the operator has set `BAAG_BLOCKED_OUTPUT`, a report, an edit or an import th
 
 ## Limits
 
-One key must not stop the studio for the others or quickly fill the project. Over a limit BAAG refuses and says why. A full project takes no new content from anybody, but the owner can still approve a release with its semantic check, return a candidate, archive a branch, close a connection, archive or delete the project and restore a copy.
+One key must not stop the studio for the others or quickly fill the project. Over a limit BAAG refuses and says why. A full project takes no new content from anybody, except the work on its release: steps and a block always, tasks and findings for another 8 MiB. The owner can still approve a release with its semantic check, return a candidate, archive a branch, close a connection, archive or delete the project and restore a copy.
 
 | What                                            | Limit                                                                                                                                                                                                                                                        |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -131,7 +131,7 @@ One key must not stop the studio for the others or quickly fill the project. Ove
 | Compressed requests                             | None. `POST /mcp` answers 415                                                                                                                                                                                                                                |
 | What one connection adds with `prepare`         | 32 MiB an hour. A refused request counts too, a repeated one does not                                                                                                                                                                                        |
 | What one key writes with `report` and `prepare` | 60 a minute                                                                                                                                                                                                                                                  |
-| Tasks of one release                            | 500 with 4 MiB of text. The last 100 blocks and the last 100 findings are kept                                                                                                                                                                               |
+| Tasks of one release                            | 500 with 4 MiB of text. The last 100 blocks and the last 100 findings are kept, and `older` counts those before                                                                                                                                              |
 
 The status is 429 for too many requests. Try again after a minute, or after the next answer if too many of yours wait. `prepare` names the hourly limit in its answer. The [k3s manifests](k3s.md) also limit one address to 20 requests a second.
 

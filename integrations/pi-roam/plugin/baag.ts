@@ -83,6 +83,8 @@ export type Development = {
   name: string
   state: 'idle' | 'development' | 'blocked' | 'implemented'
   sent?: { time: number; note?: string }
+  // An earlier BAAG does not know it.
+  attempt?: number
   earlier?: { edition: number; time: number }[]
   active?: { step: string; task?: number }
   blocks: { edition: number; reason: string; items?: string[] }[]

@@ -6,7 +6,7 @@ import { promisify } from 'node:util'
 import { lstatSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { ensure, uid, equal, Problem } from './graph.ts'
-import { maxHourlyBytes, maxProjectBytes } from './limits.ts'
+import { maxHourlyBytes, maxProjectBytes, reservedBytes } from './limits.ts'
 import { stableJson } from './stable.ts'
 import {
   type Action,
@@ -21,7 +21,7 @@ import {
 } from './workflow.ts'
 import { carryInto } from './carry.ts'
 import { routing } from './providers.ts'
-import { accept, type WorkReport } from './development.ts'
+import { accept, written, type WorkReport } from './development.ts'
 import type { WebAuthnCredential } from '@simplewebauthn/server'
 
 export const secret = () => randomBytes(32).toString('base64url')
@@ -94,6 +94,8 @@ export function refuseSecret(sent: unknown, message = 'The change contains a sec
 }
 export const connectionId = (user: string, scope: string, label: string) =>
   hash([user, scope, label].join('\n')).slice(0, 16)
+// Without `at` it is from an earlier version, and beyond the latest ones it has only `at`.
+type Written = { at?: number } & Partial<ReturnType<typeof written>>
 export class Store {
   db: DatabaseSync
   file: string
@@ -355,22 +357,38 @@ export class Store {
     // The project has the report itself. A digest is enough to know it again.
     const request = { type: 'report', by: a.connection!, digest: hash(stableJson(cmd)) }
     return this.tx(() => {
-      const result = this.once(pid, a, intent, request, () => {
+      let fresh = false
+      const result: Written = this.once(pid, a, intent, request, () => {
+        fresh = true
         const p = this.read(pid)
         accept(p, a, cmd)
-        this.save(p, this.projectBytes)
-        return {}
+        // The owner can approve a release in a full project, so its executor has to be able to
+        // say who works, that it is blocked and, within a reserve, what the tasks are.
+        const small = cmd.op === 'step' || cmd.op === 'block'
+        this.save(p, small ? Infinity : this.projectBytes + reservedBytes)
+        return { at: Date.now(), ...written(p, cmd) }
       })
-      // Nobody repeats a request after thousands of others of the same connection.
+      // A request is known again for at least a day, and beyond the latest 2000 of a
+      // connection only that it was there.
       if (this.get<{ last: number }>('SELECT max(rowid) AS last FROM receipts')!.last % 200 === 0)
-        this.run(
-          `DELETE FROM receipts WHERE rowid IN (SELECT rowid FROM (SELECT rowid,
-          row_number() OVER (PARTITION BY user,json_extract(request,'$.by') ORDER BY rowid DESC) AS n
-          FROM receipts WHERE project=? AND json_extract(request,'$.type')='report') WHERE n>2000)`,
-          pid,
-        )
-      return result
+        this.prune(pid, Date.now())
+      return { ...result, ...(fresh ? {} : { repeated: true as const }) }
     })
+  }
+  private prune(pid: string, now: number) {
+    const old = `rowid IN (SELECT rowid FROM (SELECT rowid,
+      row_number() OVER (PARTITION BY user,json_extract(request,'$.by') ORDER BY rowid DESC) AS n
+      FROM receipts WHERE project=? AND json_extract(request,'$.type')='report') WHERE n>2000)`
+    this.run(
+      `DELETE FROM receipts WHERE coalesce(json_extract(result,'$.at'),0)<? AND ${old}`,
+      now - 86400000,
+      pid,
+    )
+    this.run(
+      `UPDATE receipts SET result=json_object('at',json_extract(result,'$.at'))
+      WHERE json_extract(result,'$.state') IS NOT NULL AND ${old}`,
+      pid,
+    )
   }
   agent(project: string, user: string, channel: Agent['channel'] = 'web', write = true): Agent {
     const m = this.get<{ name: string; role: Role }>(

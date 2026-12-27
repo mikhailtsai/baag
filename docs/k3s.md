@@ -11,9 +11,13 @@ You need a DNS name that points to the server, a TLS certificate for it, `kubect
 Versioned images are at `ghcr.io/mikhailtsai/baag`. If the version you need is not there, build it from a checkout and copy it to the server. No registry is involved.
 
 ```sh
-docker build -t ghcr.io/mikhailtsai/baag:0.5.0 .
-docker save ghcr.io/mikhailtsai/baag:0.5.0 | ssh root@server k3s ctr images import -
+tag=0.5.0-$(git rev-parse --short=12 HEAD)
+docker build -t ghcr.io/mikhailtsai/baag:$tag .
+docker save ghcr.io/mikhailtsai/baag:$tag | ssh root@server k3s ctr images import -
+echo "newTag: $tag"
 ```
+
+Put this tag into `kustomization.yaml`. The commit in it keeps your build apart from the published image of the same version, also when you roll back.
 
 A maintainer publishes an image with the **Studio image** workflow: by a version tag, or by a manual run on `main`. A new GitHub package is private at first. Make it public, or give the cluster a pull secret.
 
