@@ -206,7 +206,7 @@ export async function readVersions(db: Store, now = Date.now, fetch = fetchVersi
       const time = now()
       if (answer) {
         latest.seen = { ...answer, time }
-        if (answer.release !== undefined) latest.answered = true
+        if (answer.release !== undefined || source.seen?.release !== undefined) latest.answered = true
         delete latest.failed
       } else latest.failed = time
       save(db, project, latest)

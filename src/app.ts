@@ -522,7 +522,8 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     personal(a)
     limit('manage:' + u.id)
     const { intent, cmd } = ownerAction.parse(req.body)
-    refuseSecret(cmd)
+    // Archiving and deleting name the project, which could hold the blocked text for long.
+    if (cmd.op === 'versionSource') refuseSecret(cmd.url)
     const options = await confirmationOptions(u)
     res.json({
       ...store.challenge(u.sid, {
@@ -540,7 +541,8 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     personal(a)
     ensure(!req.get('authorization'), 'Personal session required', 403)
     const { intent, cmd } = ownerAction.parse(req.body)
-    refuseSecret(cmd)
+    // Archiving and deleting name the project, which could hold the blocked text for long.
+    if (cmd.op === 'versionSource') refuseSecret(cmd.url)
     const digest = hash(JSON.stringify(cmd))
     const request = { manage: digest }
     const prior = store.get<{ request: string; result: string }>(

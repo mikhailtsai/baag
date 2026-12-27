@@ -8,6 +8,7 @@ import { checks, gaps, openGaps } from '../src/gaps.ts'
 import { graphSchema, kinds, uid, validate, type Graph, type Item } from '../src/graph.ts'
 import { maxProjectMiB } from '../src/limits.ts'
 import { areaOutline, byKind, inOrder } from '../src/outline.ts'
+import { unmixed } from './released.ts'
 import { explainedMessages, requirements } from '../src/requirements.ts'
 import { checkSources, presentationSchema } from '../src/presentation.ts'
 import { studio } from '../src/studio.ts'
@@ -616,7 +617,7 @@ test('the specification of BAAG describes these rules without defects', () => {
   const proposal = JSON.parse(readFileSync('spec/proposals/r8.json', 'utf8'))
   const graph = graphSchema.parse(proposal.items)
   assert.equal(proposal.base, 7)
-  assert.deepEqual(validate(graph), [])
+  assert.deepEqual(validate(unmixed(graph)), [])
   assert.deepEqual(openGaps(graph), [])
   checkSources(presentationSchema.parse(proposal.presentation), graph)
   assert.doesNotMatch(JSON.stringify(proposal), /\p{Script=Cyrillic}/u)

@@ -4,6 +4,7 @@ import {
   approvalOf,
   difference,
   editionOf,
+  editions,
   nameOf,
   releaseState,
   type Active,
@@ -232,12 +233,14 @@ export function ReleaseGate({
   )
 }
 
+// Whether the page has the text of exactly this approval.
+const holds = (p: Project, { release, edition }: DevelopmentView) =>
+  editions(p.releases).findLast((e) => e.release === release)?.edition === edition
 // All that has to be built, with the text of every item.
 function ToBuild({ p, latest }: { p: Project; latest: DevelopmentView }) {
   const [open, show] = useState(false)
   const { added, changed, removed, since } = latest.difference
-  // Another approval can be newer than the project that this page has.
-  const here = latest.release <= (editionOf(p, p.releases.length)?.release ?? 0)
+  const here = holds(p, latest)
   function list() {
     const { changes, reworked } = difference(p, latest.release, since ?? 0)
     const kinds = { added: 'Added', changed: 'Changed', removed: 'Removed' } as const
@@ -277,7 +280,7 @@ function ToBuild({ p, latest }: { p: Project; latest: DevelopmentView }) {
           {removed} · {since ? msg('since') + ' R' + since : msg('nothing was implemented before')}
         </span>
       </summary>
-      {open && here && list()}
+      {open && (here ? list() : <p>{msg('Please wait…')}</p>)}
     </details>
   )
 }
@@ -380,6 +383,7 @@ export default function Work({
   connect,
   read,
   branches,
+  reload,
 }: {
   work: Workspace
   me: Me
@@ -387,11 +391,18 @@ export default function Work({
   connect: () => void
   read: (id: string) => void
   branches: () => void
+  reload: () => Promise<void>
 }) {
   const pid = work.p.id
   const owner = work.role === 'owner'
   const { state, error, refresh } = useDevelopment(pid)
   const [failure, fail] = useState('')
+  // The progress is read all the time. If the owner has approved meanwhile, the texts of
+  // the page are still of the earlier release or edition.
+  const behind = !!state?.latest && !holds(work.p, state.latest)
+  useEffect(() => {
+    if (behind) void reload().catch(() => {})
+  }, [state, behind])
   if (!state)
     return error ? (
       <p role="alert" className="notice warning">

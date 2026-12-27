@@ -102,6 +102,12 @@ export function structure(g: Graph): Issue[] {
         fix: links,
       })
   }
+  return [...issues, ...endless(g)]
+}
+// Processes that somebody can never leave.
+export function endless(g: Graph): Issue[] {
+  const context = connect(g)
+  const issues: Issue[] = []
   for (const process of g) {
     if (process.kind !== 'process') continue
     const steps = stepsOf(process, context)
@@ -119,7 +125,7 @@ export function structure(g: Graph): Issue[] {
         id: stuck.id,
         other: process.id,
         message: 'The process never ends after the step «' + stuck.title + '»',
-        fix: links,
+        fix: { do: 'edit', field: 'links' },
       })
   }
   return issues
@@ -220,7 +226,8 @@ export function gaps(g: Graph): Gap[] {
     if (twin && n.kind !== 'term') add('duplicate', n, twin.id)
     else names.set(name, n)
     if (n.kind === 'rule' || n.kind === 'constraint') {
-      if (!into(n, 'applies').length) add('unused', n)
+      // What is built now cannot apply a planned rule yet.
+      if (!n.later && !into(n, 'applies').length) add('unused', n)
       const edges = new Map<string, { value: number; unit: string; tried: boolean }>()
       if (n.table)
         for (const edge of new Set(n.table.rows.flatMap((r) => [r.min, r.max])))

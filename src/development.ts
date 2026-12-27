@@ -308,8 +308,13 @@ export function reworked(p: Project, release: number) {
       }
   return [...found.values()]
 }
-export function difference(p: Project, release: number, since = builtBefore(p, release)) {
-  const num = approvalOf(p, release)
+export function difference(
+  p: Project,
+  release: number,
+  since = builtBefore(p, release),
+  edition?: number,
+) {
+  const num = approvalOf(p, release, edition)
   const graph = releaseGraph(p, num)
   return {
     since: since || null,

@@ -71,7 +71,7 @@ import { useRun, active as underWay, loaded } from './checks-run.ts'
 import { Changes, Report, ReleaseDialog } from './review.tsx'
 import { Missing, useMissing } from './missing.tsx'
 import { Details, Planned } from './table.tsx'
-import { withIncoming, type Incoming } from '../src/fixes.ts'
+import { incoming, rebased, rebasedList, withIncoming, type Incoming } from '../src/fixes.ts'
 import { Process } from './process.tsx'
 import { Editor } from './editor.tsx'
 import { lookup } from '../src/search.ts'
@@ -228,6 +228,8 @@ function App() {
   const [template, setTemplate] = useState('empty')
   const defaultName = template === 'studio' ? studioName : (snapshot?.name ?? msg('My project'))
   const [question, ask] = useState('')
+  // The item and the links to it when the author began to edit.
+  const based = useRef<{ item?: Item; links: Incoming[] }>(undefined)
   const [conflict, setConflict] = useState<{
     theirs: Graph
     ours: Item
@@ -715,6 +717,10 @@ function App() {
     }
     setEditing(n)
     relink(links)
+    based.current = {
+      item: graph.find((x) => x.id === n?.id),
+      links: n ? incoming(graph, n.id) : [],
+    }
     open('edit')
   }
   async function saveItem(n: Item, links: Incoming[], b = branch!) {
@@ -743,7 +749,21 @@ function App() {
       if (e.status !== 409) throw e
       const w = await fetchWorkspace(base)
       const other = w.p.branches.find((x) => x.id === b.id)!
-      setConflict({ branch: other, theirs: head(other).graph, ours: n, linked: links })
+      const theirs = head(other).graph
+      const mine = based.current ?? { links: [] }
+      setConflict({
+        branch: other,
+        theirs,
+        ours: rebased(
+          mine.item,
+          n,
+          theirs.find((x) => x.id === n.id),
+        ),
+        linked: rebasedList(mine.links, links, incoming(theirs, n.id)),
+      })
+      // From here on the page and the next save rest on what is there now.
+      saved()
+      setWork(w)
       open('conflict')
     }
   }
@@ -1612,8 +1632,8 @@ function App() {
                         </span>
                       </div>
                       <small>
-                        {msg('Based on R')}
-                        {b.base} · v{b.versions.length} · {head(b).author} · {when(head(b).time)}
+                        {msg('Based on')} {releaseName(p, b.base)} · v{b.versions.length} ·{' '}
+                        {head(b).author} · {when(head(b).time)}
                       </small>
                       {head(b)
                         .questions.filter((q) => !q.answer && head(b).graph.some((n) => n.id === q.item))
@@ -1670,6 +1690,7 @@ function App() {
                     connect={() => go('connect', 'mcp')}
                     read={readReleased}
                     branches={() => go('branches')}
+                    reload={async () => setWork(await fetchWorkspace('projects/' + p.id))}
                   />
                 </Suspense>
               )}
@@ -2319,7 +2340,11 @@ function App() {
       {modal === 'conflict' && conflict && (
         <Dialog title={msg('Branch changed')} close={close}>
           <div className="stack">
-            <p>{msg('Save paused. Compare versions before applying your changes.')}</p>
+            <p>
+              {msg(
+                'Somebody else saved this branch, so yours was not saved. Their other changes stay. This is what your version would change now.',
+              )}
+            </p>
             <Changes
               before={conflict.theirs.filter((n) => n.id === conflict.ours.id)}
               after={[conflict.ours]}

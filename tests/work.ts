@@ -165,7 +165,8 @@ export async function development(browser: Browser) {
     say({ op: 'block', reason: 'Not possible either.' })
     release()
     f.store.save(p)
-    await show()
+    // The page was open all the time and has the project of R1.
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await page.getByRole('heading', { name: 'R1.2', exact: true }).waitFor()
     await page.getByText('Earlier blocks').waitFor()
     // The first note, and all that has to be built with its text.

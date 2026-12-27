@@ -138,6 +138,18 @@ export function specFile(req: Request, res: Response, store: Store, limit: (key:
     graph: version.graph,
   })
 }
+// The size of a value inside of an answer, which is text inside of JSON.
+const sizeOf = (value: unknown) => Buffer.byteLength(JSON.stringify(JSON.stringify(value)))
+// As many entries as one answer can carry next to the rest of it. There is always one,
+// so that whoever reads page by page gets to the end.
+function fitting<T extends { before?: unknown }>(entries: T[], rest: unknown): T[] {
+  let room = maxAnswerBytes - 2 ** 16 - sizeOf(rest)
+  const n = entries.findIndex((e) => (room -= sizeOf(e)) < 0)
+  if (n > 0) return entries.slice(0, n)
+  if (n < 0) return entries
+  const { before: _, ...alone } = entries[0]
+  return [sizeOf(entries[0]) > maxAnswerBytes - 2 ** 16 - sizeOf(rest) ? (alone as T) : entries[0]]
+}
 const tooLarge =
   'The answer would be too large. Ask for less at once, such as fewer items or a smaller limit.'
 export async function mcp(req: Request, res: Response, body: unknown, store: Store, origin: string) {
@@ -211,29 +223,36 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
     'changes',
     {
       description:
-        'What a release adds, changes and removes in the product since the last implemented release, by default for the latest one. This is all that has to be built. Every entry has the whole item, and a changed one also has before. since is that earlier release, or null if nothing was implemented yet. reworked lists what the owner corrected in the next editions and in which one last. A task that was done for an earlier edition does not cover it. planned items are described for later and must not be built. Pass next to continue.',
+        'What a release adds, changes and removes in the product since the last implemented release, by default for the latest one. This is all that has to be built. Every entry has the whole item, and a changed one also has before. since is that earlier release, or null if nothing was implemented yet. reworked lists what the owner corrected in the next editions and in which one last. A task that was done for an earlier edition does not cover it. planned items are described for later and must not be built. Pass next to continue with the same edition. A page ends early if it would become too large.',
       inputSchema: z.strictObject({
         release: release.optional(),
+        edition: release.optional(),
+        since: z.number().int().min(0).optional(),
         offset: z.number().int().min(0).default(0),
         limit: z.number().int().min(1).max(100).default(30),
       }),
     },
-    ({ release, offset, limit }) => {
+    ({ release, edition, since: from, offset, limit }) => {
       const p = project()
       const at = release ?? editions(p.releases).at(-1)?.release
       if (!at) return reply({ release: null, message: 'No releases yet' })
       handedOver(p, works)
-      const { since, changes, reworked, planned } = difference(p, at)
+      ensure(!edition || release, 'Choose one version')
+      ensure(!from || from < at, 'since is an earlier release')
+      const of = editionOf(p, approvalOf(p, at, edition))
+      const { since, changes, reworked, planned } = difference(p, at, from, of.edition)
+      const first = !offset && { reworked, planned }
+      const page = fitting(changes.slice(offset, offset + limit), first)
+      const end = offset + page.length
       return reply({
-        ...editionOf(p, approvalOf(p, at)),
+        ...of,
         since,
         total: changes.length,
         offset,
-        changes: changes.slice(offset, offset + limit),
-        ...(offset + limit < changes.length && {
-          next: { release: at, offset: offset + limit, limit },
-        }),
-        ...(!offset && { reworked, planned }),
+        changes: page,
+        // The next page is about the same approval, whatever was approved or built meanwhile.
+        ...(end < changes.length && { next: { ...of, since: since ?? 0, offset: end, limit } }),
+        ...first,
       })
     },
   )

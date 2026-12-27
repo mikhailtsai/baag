@@ -31,7 +31,7 @@ As the project owner open **Release progress → Set the version address**. BAAG
 | An earlier edition or another release         | It is shown as running. The state of the current release does not change                                                                                                                                             |
 | A release that this project does not know yet | It is shown, and no release can be approved, because it would count as built                                                                                                                                         |
 | Only `version` or `commit`                    | It is shown                                                                                                                                                                                                          |
-| Nothing for five minutes                      | Running version unknown, with the last reading and its time. No release goes into development until the product answers again. Only release 1 of a new project can, as long as the product has never named a release |
+| Nothing for five minutes                      | Running version unknown, with the last reading and its time. No release goes into development until the product answers again. Only release 1 of a new project can, as long as the address has never answered. If it has answered without a release, remove or change the address first |
 
 A blocked release stays blocked, whatever the product names. An implemented release stays implemented, also when an older version runs again after a rollback: the studio then shows both.
 

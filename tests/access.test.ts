@@ -340,6 +340,13 @@ test('the text that the operator blocks is refused everywhere before it is store
     const { error } = await owner('projects/' + id + '/' + path, body, 422)
     assert.match(error, /contains a secret/)
   }
+  // A project that already has it in its name can still be archived.
+  const renamed = structuredClone(p)
+  renamed.name = marker
+  f.store.save(renamed)
+  const archive = { intent: uid(), cmd: { op: 'archiveProject', name: marker, revision: 0 } }
+  await owner('projects/' + id + '/manage/confirm', archive)
+  f.store.save(p)
   const graph = studio()
   graph[0].text = marker
   await owner('projects', { name: 'Other', graph }, 422)

@@ -649,7 +649,7 @@ export default {
   'Draft edits leave the current release unchanged.':
     'Изменения в черновике не затрагивают действующий релиз.',
   Released: 'Выпущена',
-  'Based on R': 'Основа R',
+  'Based on': 'Основа',
   'Archive|action': 'В архив',
   Reopen: 'Открыть снова',
   'Each release preserves a snapshot of the specification. Restoring creates a branch that requires review and approval.':
@@ -726,8 +726,8 @@ export default {
   '». Store history and access rights separately.': '». Отдельно храните историю и права доступа.',
   'Download JSON': 'Скачать JSON',
   'Branch changed': 'Ветка изменилась',
-  'Save paused. Compare versions before applying your changes.':
-    'Сохранение остановлено. Сравните версии, прежде чем перенести свои правки.',
+  'Somebody else saved this branch, so yours was not saved. Their other changes stay. This is what your version would change now.':
+    'Ветку успел сохранить кто-то другой, поэтому ваша правка не сохранена. Остальные чужие изменения останутся. Вот что ваш вариант поменяет теперь.',
   'Keep current version': 'Оставить текущую версию',
   'Continue with my version': 'Продолжить с моим вариантом',
   'Fit to view': 'Вместить',

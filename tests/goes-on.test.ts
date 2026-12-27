@@ -23,8 +23,10 @@ import { Store } from '../src/store.ts'
 import { historyBundle, importHistory, packHistory, verifyHistory } from '../src/transfer.ts'
 
 const owner: Agent = { user: 'u', name: 'Owner', role: 'owner', channel: 'web' }
+// With a term that nothing else needs, so it can be planned alone.
+const graph = () => [...studio(), term('idea')]
 const start = () => {
-  const p = initialize('Test', studio(), owner)
+  const p = initialize('Test', graph(), owner)
   const send = (x: object) => apply(p, action.parse(x), owner)
   const edit = (id: string, fields: object, b = p.branches[0]) =>
     send({ op: 'patch', branch: ref(b), item: id, fields, note: 'Edit' })
@@ -429,14 +431,14 @@ test('random work of three branches never releases an open question and keeps ex
 
 const plan = (later: true | undefined) => ({
   op: 'save',
-  items: [{ ...studio().find((n) => n.id === 'refund')!, ...(later && { later }) }],
-  replace: ['refund'],
+  items: [{ ...graph().find((n) => n.id === 'idea')!, ...(later && { later }) }],
+  replace: ['idea'],
   note: 'Plan',
 })
 const waiting = () => {
   const s = start()
   const { p, b, send, build, release } = s
-  send({ op: 'question', branch: ref(b), item: 'refund', body: 'Later?' })
+  send({ op: 'question', branch: ref(b), item: 'idea', body: 'Later?' })
   assert.equal(build().issues[0].message, 'Question for owner · Later?')
   send({ ...plan(true), branch: ref(b) })
   const c = build()
@@ -508,7 +510,7 @@ test('a question or an answer about a planned item leaves the candidate ready', 
   const b = branch('C')
   edit('goal', { title: 'Other goal' }, b)
   const d = build([b])
-  send({ op: 'question', branch: ref(b), item: 'refund', body: 'And this?' })
+  send({ op: 'question', branch: ref(b), item: 'idea', body: 'And this?' })
   assert.equal(d.stale, false)
   release()
   // It goes along with the release, like one that was there before.
@@ -516,7 +518,7 @@ test('a question or an answer about a planned item leaves the candidate ready', 
 })
 test('a question and its answer about an old wording while the owner reads are not lost', () => {
   const { p, send, edit, build, release, open } = pair()
-  edit('refund', { later: true }, p.branches[1])
+  edit('idea', { later: true }, p.branches[1])
   build([p.branches[1]])
   release()
   const [a, b] = ['C', 'D'].map((name) => {
@@ -524,9 +526,9 @@ test('a question and its answer about an old wording while the owner reads are n
     return p.branches.at(-1)!
   })
   edit('goal', { title: 'New goal' }, a)
-  edit('refund', { title: 'New wording' }, b)
+  edit('idea', { title: 'New wording' }, b)
   const c = build([a, b])
-  send({ op: 'question', branch: ref(a), item: 'refund', body: 'Which one?' })
+  send({ op: 'question', branch: ref(a), item: 'idea', body: 'Which one?' })
   send({ op: 'answer', branch: ref(a), question: open(a)[0].id, answer: 'For the old wording' })
   assert.equal(c.stale, false)
   // The owner sees it before the approval, as the release will keep it.
@@ -537,20 +539,20 @@ test('a question and its answer about an old wording while the owner reads are n
   release()
   send({ op: 'branch', base: 3, name: 'E' })
   const next = p.branches.at(-1)!
-  send({ op: 'patch', branch: ref(next), item: 'refund', clear: ['later'], fields: {}, note: 'Now' })
+  send({ op: 'patch', branch: ref(next), item: 'idea', clear: ['later'], fields: {}, note: 'Now' })
   assert.equal(build([next]).issues[0].message, 'Question for owner · Which one?')
 })
 test('an answer that came while the owner was reading stays in the report, the release and its file', () => {
   for (const early of [true, false]) {
     const { p, a, send, edit, build, release, open } = pair()
-    edit('refund', { later: true }, a)
-    const ask = () => send({ op: 'question', branch: ref(a), item: 'refund', body: 'Who pays?' })
+    edit('idea', { later: true }, a)
+    const ask = () => send({ op: 'question', branch: ref(a), item: 'idea', body: 'Who pays?' })
     if (early) ask()
     const c = build([a])
     if (!early) ask()
     send({ op: 'answer', branch: ref(a), question: open(a)[0].id, answer: 'The studio' })
     // A later edit asks again in the draft, and the answer holds for the candidate.
-    edit('refund', { title: 'Other' }, a)
+    edit('idea', { title: 'Other' }, a)
     const report = () => questionsIn(p, c).map((q) => [q.body, q.answer])
     assert.deepEqual(report(), [['Who pays?', 'The studio']])
     release()
@@ -566,10 +568,10 @@ test('an answer that came while the owner was reading stays in the report, the r
 })
 test('a release approved under earlier rules shows the answer that counted then', () => {
   const { p, a, b, send, edit, build, release, open } = pair()
-  edit('refund', { later: true }, a)
-  send({ op: 'question', branch: ref(a), item: 'refund', body: 'Who pays?' })
+  edit('idea', { later: true }, a)
+  send({ op: 'question', branch: ref(a), item: 'idea', body: 'Who pays?' })
   send({ op: 'answer', branch: ref(a), question: open(a)[0].id, answer: 'The studio' })
-  edit('refund', { text: 'Other text' }, b)
+  edit('idea', { text: 'Other text' }, b)
   const c = build([a, b])
   release()
   const shown = () => questionsIn(p, c).map((q) => q.answer)
@@ -580,20 +582,20 @@ test('a release approved under earlier rules shows the answer that counted then'
 })
 test('the remark is right also if a draft has the item but not its question', () => {
   const { a, b, send, edit, build, open } = pair()
-  send({ op: 'question', branch: ref(a), item: 'refund', body: 'Who pays?' })
+  send({ op: 'question', branch: ref(a), item: 'idea', body: 'Who pays?' })
   send({ op: 'answer', branch: ref(a), question: open(a)[0].id, answer: 'The studio' })
   edit('goal', { title: 'New goal' }, a)
-  edit('refund', { title: 'New title' }, b)
+  edit('idea', { title: 'New title' }, b)
   assert.match(build([a, b]).issues[0].message, /one draft with this question/)
-  edit('refund', { title: 'New title' }, a)
+  edit('idea', { title: 'New title' }, a)
   send({ op: 'answer', branch: ref(a), question: open(a)[0].id, answer: 'The studio' })
   assert.deepEqual(build([a, b]).issues, [])
 })
 test('a draft that goes on shows an older question about a wording that is back', () => {
   const { p, send, edit, build, release, branch, answer } = waiting()
-  const old = releaseGraph(p).find((n) => n.id === 'refund')!.title
+  const old = releaseGraph(p).find((n) => n.id === 'idea')!.title
   const a = branch('A')
-  edit('refund', { title: 'New wording' }, a)
+  edit('idea', { title: 'New wording' }, a)
   answer(a)
   build([a])
   release()
@@ -601,7 +603,7 @@ test('a draft that goes on shows an older question about a wording that is back'
   assert.equal(head(b).questions.length, 0)
   edit('goal', { title: 'New goal' }, b)
   const c = branch('C')
-  edit('refund', { title: old }, c)
+  edit('idea', { title: old }, c)
   build([b, c])
   edit('client', { title: 'Later' }, b)
   release()
@@ -612,8 +614,8 @@ test('a draft that goes on shows an older question about a wording that is back'
   )
   // Built again with edits of two drafts, it says how to answer.
   const [d, e] = [branch('D'), branch('E')]
-  send({ op: 'patch', branch: ref(d), item: 'refund', clear: ['later'], fields: {}, note: 'Now' })
-  edit('refund', { text: 'Other text' }, e)
+  send({ op: 'patch', branch: ref(d), item: 'idea', clear: ['later'], fields: {}, note: 'Now' })
+  edit('idea', { text: 'Other text' }, e)
   assert.match(
     build([d, e]).issues[0].message,
     /^No answer to this question is about the item as it is here/,
@@ -623,7 +625,7 @@ test('a waiting question moves with the history of a project', () => {
   const { p } = waiting()
   const history = historyBundle(p)
   const { releases, drafts } = history.contents
-  assert.deepEqual(releases[0].questions, [{ item: 'refund', body: 'Later?' }])
+  assert.deepEqual(releases[0].questions, [{ item: 'idea', body: 'Later?' }])
   assert.equal(drafts.length, 0)
   const store = new Store(':memory:')
   store.run("INSERT INTO users VALUES('u','owner','none',NULL)")
@@ -638,8 +640,8 @@ test('a waiting question moves with the history of a project', () => {
 
 test('a question about a planned item stays one question in a copy of the history', () => {
   const { p, a, b, send, edit, build, release } = pair()
-  send({ op: 'patch', branch: ref(a), item: 'refund', fields: { later: true }, note: 'Later' })
-  for (let i = 0; i < 2; i++) send({ op: 'question', branch: ref(a), item: 'refund', body: 'Sure?' })
+  send({ op: 'patch', branch: ref(a), item: 'idea', fields: { later: true }, note: 'Later' })
+  for (let i = 0; i < 2; i++) send({ op: 'question', branch: ref(a), item: 'idea', body: 'Sure?' })
   build([a])
   release()
   send({ op: 'rebase', branch: ref(b), base: 2 })
@@ -658,12 +660,12 @@ test('an answer about an old wording leaves the waiting question open', () => {
   const { p, send, edit, build, release, branch, open, answer } = waiting()
   const [a, b] = [branch('A'), branch('B')]
   answer(a)
-  edit('refund', { title: 'Another refund' }, b)
+  edit('idea', { title: 'Another refund' }, b)
   assert.deepEqual(build([a, b]).issues, [])
   release()
   assert.equal(open(branch('C')), 1)
   const c = p.branches.at(-1)!
-  send({ op: 'patch', branch: ref(c), item: 'refund', clear: ['later'], fields: {}, note: 'Now' })
+  send({ op: 'patch', branch: ref(c), item: 'idea', clear: ['later'], fields: {}, note: 'Now' })
   assert.equal(build([c]).issues.length, 1)
 })
 test('a draft that goes on does not change what the release left open', () => {
@@ -676,7 +678,7 @@ test('a draft that goes on does not change what the release left open', () => {
   const kept = structuredClone(p.releases[1].questions)
   const file = JSON.stringify(historyBundle(p).contents.releases)
   assert.equal(a.state, 'open')
-  edit('refund', { title: 'Another refund' }, a)
+  edit('idea', { title: 'Another refund' }, a)
   answer(a)
   assert.equal(open(a), 0)
   assert.deepEqual(p.releases[1].questions, kept)
@@ -807,7 +809,7 @@ test('different answers of two branches to one question are all shown', () => {
 })
 test('the same text in two branches stays two questions in a copy of the history', () => {
   const { p, a, b, send, edit, build } = pair()
-  for (const x of [a, b]) send({ op: 'question', branch: ref(x), item: 'refund', body: 'Sure?' })
+  for (const x of [a, b]) send({ op: 'question', branch: ref(x), item: 'idea', body: 'Sure?' })
   send({ op: 'answer', branch: ref(a), question: head(a).questions[0].id, answer: 'Yes' })
   edit('goal', { title: 'From A' }, a)
   edit('client', { title: 'From B' }, b)

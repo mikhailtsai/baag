@@ -119,7 +119,12 @@ export function Running({
             <div className="flow wrap">
               <button
                 className="btn primary"
-                disabled={changed || !/^https?:\/\/[^\s]+$/.test(url) || url === running.url}
+                disabled={
+                  changed ||
+                  !/^https?:\/\/[^\s]+$/.test(url) ||
+                  // The same one is read again at once, which helps if it did not answer.
+                  (url === running.url && state !== 'unknown')
+                }
                 onClick={() => set(url)}
               >
                 {msg('Save the address')}
