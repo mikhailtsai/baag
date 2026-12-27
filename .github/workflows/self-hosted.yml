@@ -2,13 +2,20 @@ name: Self-hosted release checks
 
 # Every change gets the checks. A version in package.json that has no release yet becomes one
 # as soon as its commit on main has passed them: exactly the archive that was checked.
+# The commit also gets the tag of the release of BAAG's own specification that it contains, such
+# as R13. The studio at baag.tsai.tech follows these tags.
 
 on:
   push:
-    branches: [main]
+    branches: [main, next]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      again:
+        description: 'On main: another build of a release that has its tag already, such as R13-1'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -61,7 +68,7 @@ jobs:
       - name: Write the text of the release
         run: node scripts/release-notes.ts > "$RUNNER_TEMP/baag-release/notes.md"
       - name: Keep the checked files for the release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: release
@@ -90,10 +97,48 @@ jobs:
       - name: Run the container for Pi Roam and its tests
         run: tests/pi-roam.sh
 
-  # The only job that may write. It runs no code of the repository.
+  # Only a commit of main that has passed the checks.
+  tag:
+    needs: [distribution, executor]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency: tag-${{ github.sha }}
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      AGAIN: ${{ inputs.again }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: .github/release.sh tag "$GITHUB_SHA" "$AGAIN"
+
+  # Only for a run that a workflow or a person has started: a push tells its author.
+  tell:
+    needs: [distribution, executor, tag]
+    if: failure() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: .github/release.sh tell 'A release on main has not passed its checks'
+
+  # Publishes the version. It runs no code of the repository. Another build of a release publishes
+  # nothing here, so that it cannot replace the image of a published version.
   release:
     needs: [distribution, executor]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !inputs.again
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency: release
