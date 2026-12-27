@@ -9,12 +9,16 @@ import {
   read,
   settings,
   stateFile,
+  withdrawn,
 } from './baag.ts'
 import { begins, type Lead } from './lead.ts'
 import { apart } from './users.ts'
 
 export type News = { d: Development; lead: Lead; folder: string }
 let checked = ''
+// How often the server of the product is asked while nothing else happens.
+const often = 10 * 60000
+let looked = 0
 async function latest() {
   const s = settings()
   const baag = new Baag(s)
@@ -30,7 +34,16 @@ export async function news(lead: Lead): Promise<News | undefined> {
   if (!d.release || d.state !== 'development') return
   // Only the product can say now that the release is done.
   if (d.active?.step === 'waiting')
-    if (left(read<Memory>(stateFile('work.json')), d, s) || (await published(d, s))) return
+    if (left(read<Memory>(stateFile('work.json')), d, s) || (await published(d, s))) {
+      if (Date.now() - looked < often) return
+      looked = Date.now()
+      if (await withdrawn(d, s)) {
+        const { release, edition, attempt } = d
+        const about = { release, edition, ...(attempt && { attempt }) }
+        await baag.report({ op: 'block', ...about, reason: reasonOf(d, s) })
+      }
+      return
+    }
   // The team lead writes no code. In the container it does not see the clone either.
   const folder = apart ? '/home/node/product' : s.folder
   if (lead.key === keyOf(d) && lead.approval?.project === d.project.id) return { d, lead, folder }
@@ -38,6 +51,10 @@ export async function news(lead: Lead): Promise<News | undefined> {
   const follows = await baag.follows(approval, d)
   return { d, lead: begins({ ...lead, approval }, await baag.approval(d), follows), folder }
 }
+const reasonOf = (d: Development, s: { branch: string }) =>
+  d.project.language === 'ru'
+    ? `${d.name} опубликован, но ветка ${s.branch} продукта больше не называет этот релиз. Кто-то отменил публикацию или изменил файл версии. Решите, нужен ли этот релиз в продукте, и отправьте его ещё раз.`
+    : `${d.name} was published, but the branch ${s.branch} of the product does not name this release any more. Somebody has undone it or changed the version file. Decide whether the product should have it, and send it again.`
 // Asked once more before a message, now also of the server of the product.
 export async function gone() {
   const { s, d } = await latest()

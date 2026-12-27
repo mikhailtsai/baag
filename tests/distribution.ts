@@ -235,6 +235,13 @@ try {
   cmd('up')
   assert.equal(schema(), schemaVersion)
   assert.equal((await call('versions')).current, 1)
+  // The way back: this version restores the copy and leaves it to the earlier one.
+  clean()
+  cmd('restore', before)
+  assert.equal(schema(), 4)
+  const open = `for (const t of ['keys','sessions','invites','challenges'])
+    if (new (require('node:sqlite').DatabaseSync)('/app/.data/baag.sqlite').prepare('SELECT 1 FROM ' + t).get()) throw t`
+  compose('run', '--rm', '-T', '--no-deps', 'studio', 'node', '-e', open)
   console.log(
     'OK: a database of an earlier version changes only after a warning, a stopped one can be copied',
   )

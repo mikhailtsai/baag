@@ -134,10 +134,67 @@ export async function published(
       return false
     }
   }
-  if (await names()) return true
-  if (!refresh) return false
-  await git('fetch', '--quiet', 'origin', s.branch).catch(() => {})
+  // Without an answer of the server the last one counts.
+  if (refresh) await git('fetch', '--quiet', 'origin', s.branch).catch(() => {})
   return names()
+}
+const inGit = (folder: string) => {
+  const git = async (...args: string[]) =>
+    (await execute('git', args, { cwd: folder, timeout: 60000 })).stdout.trim()
+  // The edition of the release that the version file of a commit names, or 0.
+  const named = async (commit: string, manifest: string, wanted: number | null) => {
+    try {
+      const { release, edition = 1 } = JSON.parse(await git('show', `${commit}:${manifest}`))
+      return release === wanted && Number.isInteger(edition) ? (edition as number) : 0
+    } catch {
+      return 0
+    }
+  }
+  const commits = async (branch: string, manifest: string, time: number) => {
+    // Another clock can have written an earlier time into a commit. The others still count.
+    const since = `--since-as-filter=${new Date(time).toISOString()}`
+    const found = await git('log', '--full-history', '--format=%H', since, branch, '--', manifest)
+    return found ? found.split('\n') : []
+  }
+  return { git, named, commits }
+}
+// Whether the branch has named the release that Baag waits for, and does not any more.
+// Then the product never reports it, and only a person knows if that was meant.
+export async function withdrawn(
+  d: Development,
+  s: Pick<Settings, 'folder' | 'branch' | 'manifest'>,
+): Promise<boolean> {
+  if (d.active?.step !== 'waiting') return false
+  const { git, named, commits } = inGit(s.folder)
+  const names = async (commit: string) => (await named(commit, s.manifest, d.release)) === d.edition
+  const branch = 'origin/' + s.branch
+  const before = await git('rev-parse', branch).catch(() => '')
+  try {
+    await git('fetch', '--quiet', 'origin', s.branch)
+  } catch {
+    return false
+  }
+  if (await names(branch)) return false
+  // The branch can also have been put back, and then only the earlier commit names it.
+  for (const commit of [before, ...(await commits(branch, s.manifest, d.sent?.time ?? 0))])
+    if (commit && (await names(commit))) return true
+  return false
+}
+// The last commit of the branch, as it was fetched last, that named a later edition of the
+// release than the branch names now, since the owner first sent the release. Its commits are
+// still in the branch then, but what they did is not. The copy of the work can also name it.
+export async function undone(
+  d: Development,
+  s: Pick<Settings, 'folder' | 'branch' | 'manifest'>,
+  accepted: string,
+): Promise<{ commit: string; stale: boolean } | undefined> {
+  const { named, commits } = inGit(s.folder)
+  const branch = 'origin/' + s.branch
+  const first = Math.min(...[...(d.earlier ?? []), ...(d.sent ? [d.sent] : [])].map((e) => e.time))
+  const now = await named(branch, s.manifest, d.release)
+  for (const commit of await commits(branch, s.manifest, Number.isFinite(first) ? first : 0))
+    if ((await named(commit, s.manifest, d.release)) > now)
+      return { commit, stale: (await named(accepted, s.manifest, d.release)) > now }
 }
 
 export type Change = {

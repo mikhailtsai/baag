@@ -118,7 +118,8 @@ function inside(copy: string, path: string): boolean {
 
 // Where the clone keeps its history. It can be another place than the clone.
 function historyOf(clone: string) {
-  const args = ['rev-parse', '--path-format=absolute', '--git-common-dir']
+  // Git does not answer for a history of somebody else, and that is what has to be found.
+  const args = ['-c', 'safe.directory=*', 'rev-parse', '--path-format=absolute', '--git-common-dir']
   const { stdout } = spawnSync('git', args, { cwd: clone, encoding: 'utf8' })
   return stdout?.trim() || join(clone, '.git')
 }
@@ -126,7 +127,9 @@ function historyOf(clone: string) {
 // when Git tidies up, so only what is left at the end counts.
 function own(folder: string) {
   const uid = String(process.getuid!())
-  const all = ['-H', folder, '-ignore_readdir_race']
+  // A file that has just disappeared has no owner, so `find` would name it as somebody else's.
+  // It has no links either, and with that it is left out.
+  const all = ['-H', folder, '-ignore_readdir_race', '-links', '+0']
   const open = ['!', '-type', 'l', '-perm', '/022']
   for (let i = 0; ; i++) {
     spawnSync('find', [...all, '!', '-uid', uid, '-exec', 'chown', '-h', `${uid}:${uid}`, '{}', '+'])

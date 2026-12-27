@@ -149,6 +149,8 @@ test('read-only checks and restore accept a v1 backup, first startup upgrades it
   old.db.close()
   assert.equal(checkInstallation(file).schema, 1)
   restoreEmpty(file, target)
+  // So the earlier version can still run on it, with every access closed.
+  assert.equal(checkInstallation(target).schema, 1)
   for (let i = 0; i < 2; i++) {
     const next = new Store(target, true)
     next.db.close()
@@ -223,18 +225,28 @@ test('a full restore lets nobody in and trusts no earlier reading', async (t) =>
   setVersionSource(db, p.id, 'owner', 0, 'https://shop.example.com/version.json')
   await readVersions(db, Date.now, async () => ({ release: 1 }))
   assert.equal(runningVersion(db, db.read(p.id), true, Date.now()).state, 'running')
+  // A machine of version 0.4 and an invitation for another one.
+  db.run("INSERT INTO runner_keys VALUES('m',?,?)", p.id, '{"phase":"online"}')
+  db.db.exec(
+    'CREATE TABLE runner_invitations(project TEXT,slug TEXT,digest TEXT,expires INTEGER,runner TEXT)',
+  )
+  db.run("INSERT INTO runner_invitations VALUES(?,'two','d',?,NULL)", p.id, later)
   const copy = join(dir, 'copy.sqlite')
   await snapshot(file, copy)
   db.db.close()
   const target = join(dir, 'new.sqlite')
   const { closed } = restoreEmpty(copy, target)
-  assert.deepEqual(closed, { connections: 1, sessions: 1, invitations: 1 })
+  assert.deepEqual(closed, { connections: 2, sessions: 1, invitations: 2 })
   const next = new Store(target)
   try {
     assert.equal(next.session(session), undefined)
     assert.throws(() => next.client('Bearer k'), /expired or was revoked/)
-    for (const table of ['keys', 'sessions', 'invites', 'challenges'])
+    for (const table of ['keys', 'sessions', 'invites', 'challenges', 'runner_invitations'])
       assert.equal(next.all('SELECT * FROM ' + table).length, 0, table)
+    assert.deepEqual(
+      next.all<{ body: string }>('SELECT body FROM runner_keys').map((k) => JSON.parse(k.body)),
+      [{ phase: 'revoked' }],
+    )
     const { state, seen, answered } = runningVersion(next, next.read(p.id), true, Date.now())
     assert.deepEqual([state, seen?.release, seen?.time, answered], ['unknown', 1, undefined, true])
     assert.throws(

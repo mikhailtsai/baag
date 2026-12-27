@@ -28,6 +28,7 @@ import {
   stateFile,
   type Task,
   write,
+  undone,
 } from './baag.ts'
 import { isCommit, unreadable } from './manifest.ts'
 import { ask, endAll, rests, restsUntil, shell } from './programs.ts'
@@ -69,6 +70,8 @@ type State = {
   accepted: string
   // The tech lead has not planned yet since the release was sent.
   replan?: boolean
+  // The release was sent, and nobody has looked yet at what the branch has done to it since.
+  look?: boolean
   // The tech lead has looked and there is nothing to build, such as after a transfer.
   nothing?: boolean
   plans: number
@@ -274,8 +277,10 @@ async function remembered() {
   write(file, now)
   return now
 }
-// Reads the release and prepares the copy of the product for it.
-async function open(works: boolean) {
+// Reads the release and prepares the copy of the product for it. Only a command that goes on
+// with the work needs the branch of the product for that. A block has to reach the owner also
+// if the server does not answer, and the next command looks then.
+async function open(works: boolean, goes: boolean) {
   d = await baag.development()
   const known = await remembered()
   if (!d.release || d.state !== 'development') {
@@ -335,7 +340,7 @@ async function open(works: boolean) {
     await execute('git', ['fetch', '--quiet', 'origin', s.branch], { cwd: s.folder })
     await aside(branch)
     await folder(s.folder, tree, '-B', branch, tree, 'origin/' + s.branch)
-    state = { approval, key, accepted: await head(), replan: true, plans: 0, authors: [] }
+    state = { approval, key, accepted: await head(), look: true, replan: true, plans: 0, authors: [] }
     save()
   }
   if (state.key !== key) {
@@ -348,6 +353,7 @@ async function open(works: boolean) {
       approval: same ? state.approval : await baag.approval(d),
       key,
       accepted,
+      look: true,
       plans: 0,
       authors,
       printed,
@@ -360,15 +366,20 @@ async function open(works: boolean) {
   if (!works) return
   await unlock(tree, 'index', 'HEAD', 'ORIG_HEAD')
   await settle()
+  const look = goes && state.look
+  const undid = look && (await startsAgain())
+  const undoes = async (t: Task) =>
+    !!undid && isCommit(t.version) && (await succeeds('merge-base', '--is-ancestor', t.version!, undid))
   // A task is done only if its work is here. A new volume does not have it.
   const lost: Task[] = []
   for (const t of d.tasks)
     if (
       t.state === 'done' &&
-      !(
-        /^[0-9a-f]{40}$/.test(t.version ?? '') &&
-        (await succeeds('merge-base', '--is-ancestor', t.version!, state.accepted))
-      )
+      ((await undoes(t)) ||
+        !(
+          isCommit(t.version) &&
+          (await succeeds('merge-base', '--is-ancestor', t.version!, state.accepted))
+        ))
     )
       lost.push(t)
   if (lost.length)
@@ -376,12 +387,44 @@ async function open(works: boolean) {
       lost.map(({ number }) => ({
         number,
         state: 'planned',
-        note: say(
-          'Its work is not in this copy of the product any more.',
-          'Её результата больше нет в этой копии продукта.',
-        ),
+        note: undid
+          ? say(
+              `The branch ${s.branch} has undone the published release, so its work can be missing in the product.`,
+              `В ветке ${s.branch} опубликованный релиз отменили, поэтому её результата может не быть в продукте.`,
+            )
+          : say(
+              'Its work is not in this copy of the product any more.',
+              'Её результата больше нет в этой копии продукта.',
+            ),
       })),
     )
+  if (look) {
+    delete state.look
+    save()
+  }
+}
+// The release was sent, so it goes on from what the branch has now. Work that was published
+// and then undone there would look as if it was still in the product, until the branch is
+// merged at the end and takes it out. Answers with the commit that was undone, if there is one.
+async function startsAgain() {
+  // Git looks for the history of this file.
+  inside('manifest', s.manifest)
+  await git('fetch', '--quiet', 'origin', s.branch)
+  const now = await git('rev-parse', 'origin/' + s.branch)
+  const within = (commit: string) => succeeds('merge-base', '--is-ancestor', state.accepted, commit)
+  const undid = await undone(d, s, state.accepted)
+  const stale = !!undid && (undid.stale || (await within(undid.commit)))
+  if (state.accepted !== now && (stale || (!state.open && (await within(now))))) {
+    await aside('baag/release-' + d.release)
+    await back(now)
+    state.accepted = now
+  }
+  if (stale) {
+    delete state.open
+    state.replan = true
+  }
+  save()
+  return undid?.commit
 }
 // The copy is told first and Baag second, so an interruption never leaves a task that is
 // done there and missing here.
@@ -1048,10 +1091,15 @@ async function finish(): Promise<string> {
   }
   throw new Stop(`The branch ${s.branch} moves on faster than it can be checked. End your turn.`)
 }
+const wrong = (why: string, name: 'manifest' | 'spec' = 'manifest') =>
+  new Stop(`The setting ${name} (${s[name]}) ${why}. Tell the person and end your turn.`)
+function inside(name: 'manifest' | 'spec', file: string) {
+  const at = resolve(tree, file)
+  if (!at.startsWith(tree + sep) || at.startsWith(join(tree, '.git') + sep))
+    throw wrong('has to be inside of the product', name)
+}
 // Known before anything is paid for.
 async function filesFit() {
-  const wrong = (why: string, name: 'manifest' | 'spec' = 'manifest') =>
-    new Stop(`The setting ${name} (${s[name]}) ${why}. Tell the person and end your turn.`)
   const built = d.tasks.some((t) => t.state === 'done')
   // Nothing is built yet, so the release starts from the product as it is now. The owner can
   // have corrected there what was refused here before.
@@ -1066,9 +1114,7 @@ async function filesFit() {
   }
   const files = [['manifest', s.manifest] as const, ...(s.spec ? [['spec', copied()] as const] : [])]
   for (const [name, file] of files) {
-    const at = resolve(tree, file)
-    if (!at.startsWith(tree + sep) || at.startsWith(join(tree, '.git') + sep))
-      throw wrong('has to be inside of the product', name)
+    inside(name, file)
     if (await succeeds('check-ignore', '--quiet', file))
       throw wrong('is ignored by Git, so it would not be published', name)
   }
@@ -1278,7 +1324,7 @@ else
       throw new Stop(
         `The programs could read a secret in the settings of Git, so nothing was started:\n${secrets.join('\n')}\nOnly the person can change that. ${keepSecrets}`,
       )
-    await open(works)
+    await open(works, name !== 'block')
     console.log(await commands[name]())
   } catch (e) {
     process.exitCode = 1
