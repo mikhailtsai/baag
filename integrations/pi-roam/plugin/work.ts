@@ -109,8 +109,6 @@ type State = {
     careful?: boolean
     // What the developer ran to see that it works. It stays in the container.
     proof?: Proof[]
-    // All attempts are used up, and that is counted.
-    over?: boolean
     // The developer could not do it.
     stuck?: boolean
     // It is accepted and lies in `accepted`. Baag may not know yet.
@@ -499,10 +497,17 @@ function queue(findings: Finding[], task?: number) {
   if (log) state.printed = log
   // One report for each level, so that the owner sees which it was and what it stopped.
   const kind = (f: Finding) => `${f.risk} ${f.stops}`
-  const kinds = [...new Set(findings.map(kind))].map((k) => findings.filter((f) => kind(f) === k))
+  const reports: Finding[][] = []
+  for (const k of new Set(findings.map(kind)))
+    for (const [i, f] of findings.filter((f) => kind(f) === k).entries()) {
+      const last = reports.at(-1)
+      // Baag takes 4000 characters, and nothing of what stops nothing is kept elsewhere.
+      if (i && told([...last!, f]).length <= 4000) last!.push(f)
+      else reports.push([f])
+    }
   state.untold = [
     ...untold(),
-    ...kinds.map((list) => {
+    ...reports.map((list) => {
       const text = told(list)
       return {
         intent: randomUUID(),
@@ -765,8 +770,14 @@ async function plan(note: string) {
     const list = [
       ...answer.tasks.map((t) => ({
         ...t,
-        // A tester can have found it careful, and that stays.
-        careful: t.careful || !!d.tasks.find((o) => o.number === t.number)?.careful,
+        // A tester can have found it careful, and that stays, also if another task has the items now.
+        careful:
+          t.careful ||
+          d.tasks.some(
+            (o) =>
+              o.careful &&
+              (o.number === t.number || (o.state !== 'done' && o.items.some((i) => t.items.includes(i)))),
+          ),
         state: 'planned' as const,
         note: '',
       })),
@@ -905,11 +916,12 @@ const known = (task?: Task) =>
     )
     .map(([, one]) => one)
 const seenOf = (task?: Task) => {
-  // An earlier version of the container kept only what the last attempt was sent back for.
+  // An earlier version of the container kept only what the last attempt was sent back for, and not
+  // whether somebody had looked at all of it.
   const before = task && state.open?.task === task.number ? state.open.findings.filter((f) => !f.log) : []
   const one = ((state.seen ??= {})[task?.number ?? 0] ??= {
     items: [],
-    looked: before.length ? 1 : 0,
+    looked: 0,
     findings: before,
     past: before.length ? [told(before)] : [],
     failed: 0,
@@ -943,7 +955,7 @@ function corrected(task?: Task) {
 // twice if it is careful. The first look knows what was sent back before, the second does not.
 // Every other check only asks whether the findings are corrected and whether that broke
 // something, so the work cannot be sent back for a new rare case each time.
-async function judge(programs: Program[], input: string, commit: string, task?: Task) {
+async function judge(programs: Program[], input: string, commit: string, task?: Task, proof?: Proof[]) {
   const one = seenOf(task)
   let careful = !!task?.careful
   for (;;) {
@@ -956,6 +968,13 @@ async function judge(programs: Program[], input: string, commit: string, task?: 
     const prompt =
       role(narrow ? 'recheck' : 'tester') +
       input +
+      // It names what was corrected, so a fresh look does not get it.
+      data(
+        'The proof of the developer',
+        proof?.length && (narrow || !one.looked)
+          ? proof
+          : 'There is none for you. Try every part of the description yourself.',
+      ) +
       (before.length ? data('What an earlier check has sent back', full(before)) : '') +
       (narrow && one.at ? data('What has changed since that check', `git diff ${one.at} ${commit}`) : '')
     const { answer } = await work<Verdict>(
@@ -969,8 +988,11 @@ async function judge(programs: Program[], input: string, commit: string, task?: 
     )
     // Two things that hardly ever happen do not come together in real use, whatever harm it is.
     const findings = answer.findings.map((f): Finding => {
-      const risk = f.unusual > 1 ? 'low' : f.risk
-      const stops = risk === 'high' || (risk === 'medium' && (!narrow || f.again))
+      // What was serious enough to be sent back stays so until it is corrected.
+      const still = narrow && f.again
+      const rare = f.unusual > 1 || f.risk === 'low'
+      const risk = !rare ? f.risk : still ? 'medium' : 'low'
+      const stops = still || risk === 'high' || (risk === 'medium' && !narrow)
       const text = `${f.what}\n  ${say('How a user gets there', 'Как до этого доходит')}: ${f.way}\n  ${say('How to see it', 'Как увидеть')}: ${f.how}`
       return { text, risk, ...(!stops && { stops: false }) }
     })
@@ -997,7 +1019,7 @@ async function judge(programs: Program[], input: string, commit: string, task?: 
     // The tester sees more than the plan knew. Baag keeps it, so that an interruption
     // does not lose the second look.
     const found = !!task && answer.careful && !careful
-    if (found) careful = task.careful = true
+    if (found) careful = task.careful = state.open!.careful = true
     save()
     if (found) await tell([{ number: task.number, careful }])
   }
@@ -1052,6 +1074,8 @@ async function build(number?: number) {
   if (early) throw new Stop(`Task ${task.number} comes after task ${early}`)
   const now = (state.open ??= { task: task.number, attempts: 0, findings: [] })
   if (now.careful) task.careful = true
+  const within = (commit: string) => succeeds('merge-base', '--is-ancestor', state.conflict!, commit)
+  if (state.conflict && (await within(state.accepted))) delete state.conflict
   save()
   const { changes } = await baag.changes()
   const items = changes.filter(({ item }) => task.items.includes(item.id))
@@ -1070,7 +1094,13 @@ async function build(number?: number) {
   const rejected = async (findings: Finding[]) => {
     now.attempts++
     now.findings = findings
-    seenOf(task).past.push(told(findings))
+    const one = seenOf(task)
+    one.past.push(told(findings))
+    // One new plan can make it simpler. After that only the owner can go on.
+    if (now.attempts === attempts) {
+      if (known(task).some((k) => k.failed)) state.ask = true
+      one.failed++
+    }
     delete now.built
     await found(findings, task.number)
   }
@@ -1133,6 +1163,7 @@ async function build(number?: number) {
           },
         ]
         now.stuck = true
+        seenOf(task).past.push(told(now.findings))
         await found(now.findings, task.number)
         await tell([{ number: task.number, state: 'planned', note: answer.answer.slice(0, 4000) }])
         return `Task ${task.number} is not done. The developer says:\n\n${answer.answer}\n\nThe tech lead has to change the tasks. Run: baag plan`
@@ -1154,6 +1185,8 @@ async function build(number?: number) {
       save()
     }
     await tell([{ number: task.number, state: 'checking' }])
+    // Work that was built before the branch has moved on does not have it. The next task merges it.
+    const merged = !!state.conflict && (await within(now.built))
     const failure = await tests(now.built)
     const result = failure
       ? { careful: !!task.careful, findings: [failure] }
@@ -1164,39 +1197,29 @@ async function build(number?: number) {
               'The change',
               `git diff ${state.accepted} ${now.built}\n\nAll tests have just passed on exactly this version, so do not run all of them again: ${s.test}`,
             ) +
-            (state.conflict
+            (merged
               ? data(
                   'Merged from the branch',
                   `The change also has what others did in ${s.branch}: \`git diff ${state.accepted}...${state.conflict}\`. Look there only whether both work together and whether it does what the items of the task say.`,
                 )
               : '') +
-            data(
-              'The proof of the developer',
-              now.proof?.length ? now.proof : 'There is none. Try every part of the items yourself.',
-            ) +
             old() +
             rest,
           now.built,
           task,
+          now.proof,
         )
     if (result.careful) now.careful = task.careful = true
     if (!result.findings.length) {
       now.passed = { careful: !!task.careful }
       state.accepted = now.built
-      delete state.conflict
+      if (merged) delete state.conflict
       if (!state.authors.includes(now.author!)) state.authors.push(now.author!)
       save()
       await settle()
       return `Task ${task.number} is accepted.\n\n${overview()}`
     }
     await rejected(result.findings)
-  }
-  // One new plan can make it simpler. After that only the owner can go on.
-  if (!now.over) {
-    if (known(task).some((k) => k.failed)) state.ask = true
-    seenOf(task).failed++
-    now.over = true
-    save()
   }
   const note = full(now.findings)
   await tell([
@@ -1479,6 +1502,8 @@ async function block(reason: string) {
   const known = state.impossible
   if (!reason && !known)
     throw new Stop('Say why: baag block "what cannot be built and what it would take"')
+  // Baag takes no findings about a release that is blocked.
+  await tellFindings()
   await baag.report({
     op: 'block',
     ...about(),

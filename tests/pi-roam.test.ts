@@ -2092,6 +2092,8 @@ test('a tester who finds a task careful is heard, also after an interruption', {
   const first = { role: 'tester', answer: careful }
   await c.runs(['do'], [builds('echo two > app.txt'), first, signedOut], /Please sign in/)
   assert.equal(c.state().tasks[0].careful, true)
+  // The container knows it itself, if it ends before Baag has heard it.
+  assert.equal(c.memory().open.careful, true)
   // A new plan does not take it back, and its work is looked at twice from the start.
   await c.runs(['plan'], [whole], /checked twice/)
   await c.runs(['do'], [builds('echo two > app.txt'), accepts(), signedOut], /Please sign in/)
@@ -2177,6 +2179,85 @@ test('work that fails again after a new plan goes to the owner', { skip }, async
   c.approve('Cancel at once')
   await c.runs(['plan'], [whole], /Next: baag do 1/)
   await c.runs(['do'], [builds('echo done > app.txt'), accepts()], /Next: baag finish/)
+})
+
+test('what a check has found is neither lost nor made harmless', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  const finding = { way: 'Every day', how: 'x'.repeat(500), unusual: 0, risk: 'low' }
+  const findings = Array.from({ length: 12 }, (_, i) => ({ what: `Wish ${i}.`, ...finding }))
+  const careful = (what: string) => {
+    const { role, answer } = finds(what)
+    return { role, answer: { ...answer, careful: true } }
+  }
+  c.plays([
+    builds('echo two > app.txt'),
+    {
+      role: 'tester',
+      answer: {
+        accepted: false,
+        careful: false,
+        findings: [...findings, ...finds('Lost').answer.findings],
+      },
+    },
+    builds('true'),
+    // Whoever checks it again cannot call it rare as long as it is not corrected.
+    finds('Lost', 'high', { unusual: 2 }),
+    builds('true'),
+    careful('Lost'),
+  ])
+  assert.match(await c.baag('do'), /was not accepted 3 times/)
+  const told = () =>
+    c
+      .state()
+      .findings.map((f) => f.text)
+      .join('\n')
+  for (const { what } of findings) assert.ok(told().includes(what), what)
+  assert.equal(c.state().findings.filter((f) => f.text.startsWith('Lost') && f.stops !== false).length, 3)
+  // A tester has called it careful, and another number does not change that.
+  await c.runs(
+    ['plan'],
+    [plan({ number: 2, title: 'All', items: ['step', 'balance', 'screen', 'refund'] })],
+    /checked twice/,
+  )
+  // The release is blocked before the second look, and the first one is told all the same.
+  const memory = c.memory()
+  writeFileSync(join(c.home, '.baag/work.json'), JSON.stringify({ ...memory, runs: 38 }))
+  const proof = [{ claim: 'Lost is corrected', command: 'cat app.txt', output: 'three' }]
+  const built = builds('echo three > app.txt', { answer: { done: true, answer: 'Done', proof } })
+  await c.runs(['do'], [built, finds('A last wish', 'low')], /is blocked/)
+  assert.match(c.asked().at(-1)!.prompt, /Lost is corrected/)
+  assert.match(told(), /A last wish/)
+  // The second look does not get what the proof says about the findings.
+  c.approve('Cancel at once')
+  await c.runs(
+    ['plan'],
+    [plan({ number: 2, title: 'All', items: ['step', 'balance', 'screen', 'refund'] })],
+    /do 2/,
+  )
+  await c.runs(['do'], [built, accepts(), accepts()], /Next: baag finish/)
+  assert.match(c.asked().at(-2)!.prompt, /Lost is corrected/)
+  assert.doesNotMatch(c.asked().at(-1)!.prompt, /Lost/)
+})
+
+test('work that waits for its check is not taken for merged', { skip }, async (t) => {
+  const c = await container(t)
+  const one = { number: 1, title: 'One', items: ['step', 'balance'] }
+  await c.runs(['plan'], [plan(one, { number: 2, title: 'Two', items: ['refund', 'screen'] })], /do 1/)
+  const signedOut = { role: 'tester', by: 'codex', fails: 'Please sign in' }
+  await c.runs(['do'], [builds('echo two > one.txt'), signedOut], /Please sign in/)
+  c.commit(c.folder, 'other.txt', 'other\n')
+  await c.baag('block', 'No tester')
+  c.change((q) => send(q, owner, { release: 1, edition: 1 }))
+  await c.runs(['do'], [accepts()], /Next: baag do 2/)
+  assert.doesNotMatch(c.asked().at(-1)!.prompt, /Merged from the branch/)
+  // The next task has it.
+  await c.runs(
+    ['do'],
+    [builds('test -e other.txt && echo two > two.txt'), accepts()],
+    /Next: baag finish/,
+  )
+  assert.match(c.asked().at(-1)!.prompt, /Merged from the branch/)
 })
 
 test('a new edition begins with what came into the branch meanwhile', { skip }, async (t) => {
