@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { DatabaseSync } from 'node:sqlite'
 import {
   existsSync,
@@ -14,7 +15,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { claimServer } from '../src/process-lock.ts'
 import { checkInstallation, restoreEmpty } from '../src/installation.ts'
-import { schemaVersion, Store } from '../src/store.ts'
+import { mayApprove } from '../src/development.ts'
+import { hash, schemaVersion, Store } from '../src/store.ts'
+import { studio } from '../src/studio.ts'
+import { readVersions, runningVersion, setVersionSource } from '../src/version.ts'
+import { apply, initialize, publish, ref } from '../src/workflow.ts'
 import { provision, snapshot } from '../src/recovery.ts'
 import { updatePlatform } from '../src/providers.ts'
 import { uid } from '../src/graph.ts'
@@ -67,7 +72,11 @@ test('a studio of schema 4 moves on without ending anything, and its version ref
   four.db.exec("INSERT INTO challenges VALUES('c','s','{}',9999999999999)")
   four.db.close()
   assert.deepEqual([checkInstallation(file).schema, checkInstallation(file).stops], [4, undefined])
-  const five = new Store(file)
+  // Nothing changes before the operator has agreed to it.
+  const same = readFileSync(file)
+  assert.throws(() => new Store(file, false), /from schema 4 to 5[^]*Nothing was changed/)
+  assert.deepEqual(readFileSync(file), same)
+  const five = new Store(file, true)
   assert.equal(five.all('SELECT * FROM challenges').length, 1)
   assert.equal(five.all('SELECT * FROM delivery_log').length, 0)
   five.db.close()
@@ -113,7 +122,9 @@ test('recovery checks sealed provider keys offline and only accepts an empty unc
   } finally {
     unlock()
   }
-  assert.deepEqual(restoreEmpty(copy, target), summary)
+  const { closed, ...restored } = restoreEmpty(copy, target)
+  assert.deepEqual(restored, summary)
+  assert.deepEqual(closed, { connections: 0, sessions: 0, invitations: 0 })
   assert.deepEqual(checkInstallation(target), summary)
   assert.throws(() => restoreEmpty(copy, target), /empty volume/)
   assert.deepEqual(checkInstallation(target), summary)
@@ -139,10 +150,98 @@ test('read-only checks and restore accept a v1 backup, first startup upgrades it
   assert.equal(checkInstallation(file).schema, 1)
   restoreEmpty(file, target)
   for (let i = 0; i < 2; i++) {
-    const next = new Store(target)
+    const next = new Store(target, true)
     next.db.close()
     assert.equal(checkInstallation(target).schema, schemaVersion)
     assert.ok(checkInstallation(target).ownerConfigured)
   }
   assert.equal(checkInstallation(file).schema, 1)
+})
+
+test('no maintenance command and no failed start changes the database of an earlier version', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'baag-unasked-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const file = join(dir, 'studio.sqlite')
+  const old = new Store(file)
+  await provision(old, 'operator', uid())
+  old.db.exec('PRAGMA user_version=2; PRAGMA journal_mode=DELETE')
+  old.db.close()
+  const before = readFileSync(file)
+  const env = { ...process.env, BAAG_END_EXECUTION: '0', BAAG_FILE: file, PORT: '0' }
+  const run = (args: string[], more = {}) =>
+    spawnSync(process.execPath, args, {
+      input: 'x'.repeat(16),
+      encoding: 'utf8',
+      env: { ...env, ...more },
+      timeout: 20000,
+    })
+  for (const [args, more, says] of [
+    [['scripts/maintenance.ts', 'reset-account', file, 'nobody'], {}, /BAAG_END_EXECUTION=1/],
+    [['scripts/maintenance.ts', 'init-owner', file, 'somebody'], {}, /BAAG_END_EXECUTION=1/],
+    [['src/server.ts'], {}, /BAAG_END_EXECUTION=1/],
+    // Also if the operator has agreed, a start that cannot succeed changes nothing.
+    [
+      ['src/server.ts'],
+      {
+        BAAG_END_EXECUTION: '1',
+        BAAG_ORIGIN: 'https://studio.example.com',
+        BAAG_TLS_CERT: join(dir, 'no.crt'),
+        BAAG_TLS_KEY: join(dir, 'no.key'),
+      },
+      /ENOENT/,
+    ],
+  ] as const) {
+    const { status, stderr } = run([...args], more)
+    assert.equal(status, 1, stderr)
+    assert.match(stderr, says)
+    assert.deepEqual(readFileSync(file), before)
+  }
+})
+test('a full restore lets nobody in and trusts no earlier reading', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'baag-closed-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const file = join(dir, 'studio.sqlite')
+  const db = new Store(file)
+  db.run("INSERT INTO users VALUES('u','owner','',NULL)")
+  db.run("INSERT INTO platform(singleton,owner) VALUES(1,'u')")
+  const owner = { user: 'u', name: 'owner', role: 'owner', channel: 'web' } as const
+  const p = initialize('Shop', studio(), owner, 'en')
+  apply(p, { op: 'build', base: 0, name: 'V', branches: [ref(p.branches[0])] }, owner)
+  publish(p, p.candidates[0], owner, uid(), Date.now())
+  db.save(p)
+  db.run("INSERT INTO members VALUES(?,'u','owner')", p.id)
+  const session = db.createSession('u')
+  db.challenge(db.session(session)!.sid, { pid: p.id })
+  const later = Date.now() + 600000
+  db.run(
+    "INSERT INTO keys(token,project,user,scope,expires) VALUES(?,?,'u','work',?)",
+    hash('k'),
+    p.id,
+    later,
+  )
+  db.run("INSERT INTO invites VALUES('i',?,'new','editor',?)", p.id, later)
+  setVersionSource(db, p.id, 'owner', 0, 'https://shop.example.com/version.json')
+  await readVersions(db, Date.now, async () => ({ release: 1 }))
+  assert.equal(runningVersion(db, db.read(p.id), true, Date.now()).state, 'running')
+  const copy = join(dir, 'copy.sqlite')
+  await snapshot(file, copy)
+  db.db.close()
+  const target = join(dir, 'new.sqlite')
+  const { closed } = restoreEmpty(copy, target)
+  assert.deepEqual(closed, { connections: 1, sessions: 1, invitations: 1 })
+  const next = new Store(target)
+  try {
+    assert.equal(next.session(session), undefined)
+    assert.throws(() => next.client('Bearer k'), /expired or was revoked/)
+    for (const table of ['keys', 'sessions', 'invites', 'challenges'])
+      assert.equal(next.all('SELECT * FROM ' + table).length, 0, table)
+    const { state, seen, answered } = runningVersion(next, next.read(p.id), true, Date.now())
+    assert.deepEqual([state, seen?.release, answered], ['unknown', 1, true])
+    assert.throws(
+      () => mayApprove(next.read(p.id), runningVersion(next, next.read(p.id), true, Date.now())),
+      /no fresh answer/,
+    )
+  } finally {
+    next.db.close()
+  }
 })

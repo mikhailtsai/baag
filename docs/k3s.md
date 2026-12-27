@@ -66,11 +66,13 @@ The work runs on your own computer, not in the cluster. Create a connection with
 
 ```sh
 umask 077
-kubectl -n baag exec deploy/studio -c studio -- sh scripts/volume.sh backup > studio.tgz
-kubectl -n baag exec -i deploy/studio -c studio -- sh scripts/volume.sh verify < studio.tgz
+copy="studio-$(date -u +%Y%m%d-%H%M%S).tgz"
+kubectl -n baag exec deploy/studio -c studio -- sh scripts/volume.sh backup > "$copy.part" &&
+  kubectl -n baag exec -i deploy/studio -c studio -- sh scripts/volume.sh verify < "$copy.part" &&
+  mv -n "$copy.part" "$copy"
 ```
 
-The copy contains credentials. Encrypt it and keep it off the server. The `local-path` volume lives on one node, and deleting the claim `data` or the namespace deletes the database.
+Every copy gets a name of its own, and it has that name only after it was checked. A file that ends in `.part` is no backup. The copy contains credentials. Encrypt it and keep it off the server. The `local-path` volume lives on one node, and deleting the claim `data` or the namespace deletes the database.
 
 ## Move an existing installation, or restore
 
@@ -96,11 +98,11 @@ unset baag_password
 kubectl -n baag delete pod maintenance
 ```
 
-5. Remove the `replicas` line and apply again. Create new tokens.
+5. Remove the `replicas` line and apply again. The restore has closed all sessions and connections, so sign in and create new tokens.
 
 ## Upgrade
 
-Back up first. Change `newTag` and run `kubectl apply -k deploy/k3s`. The studio stops for a few seconds, because two of them cannot share one database. To go back, restore the copy with the previous image. Never start an older image on newer data.
+Back up first. Change `newTag` and run `kubectl apply -k deploy/k3s`. The studio stops for a few seconds, because two of them cannot share one database. If the new version has to change the database, the studio stops with a message that says so and changes nothing. Then put `BAAG_END_EXECUTION=1` into the Secret `studio-env`, restart the deployment, and take it out again. To go back, restore the copy with the previous image. Never start an older image on newer data.
 
 ## If it does not start
 

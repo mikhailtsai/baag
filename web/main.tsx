@@ -1,5 +1,6 @@
 import { version as studioVersion } from '../package.json'
 import { msg, languages, switchLanguage, locale, type Language } from './i18n.ts'
+import { accessText } from './access.ts'
 import { DraftPrototype } from './prototype.tsx'
 import { Tour } from './tour.tsx'
 import { ProjectSwitch } from './projects.tsx'
@@ -1737,6 +1738,7 @@ function App() {
                     ...r,
                     what: msg(refusals[action]) + ' · ' + systemText(subject),
                   })),
+                  ...(work?.access ?? []).map((a) => ({ ...a, what: accessText(a) })),
                 ]
                   .sort((a, b) => b.time - a.time)
                   .map((e, i) => (

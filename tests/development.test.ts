@@ -20,7 +20,7 @@ import {
 } from '../src/development.ts'
 import { answers } from '../src/conditions.ts'
 import { graphSchema, uid, type Item } from '../src/graph.ts'
-import { hash, Store } from '../src/store.ts'
+import { hash, passwordHash, Store } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
 import { historyBundle, importHistory } from '../src/transfer.ts'
 import { setVersionSource, readVersions } from '../src/version.ts'
@@ -720,6 +720,61 @@ test('an approval is bound to the number that the owner confirmed', async (t) =>
   const { error } = await f.web(f.on + 'publish', { ...asked, code, password: 'x'.repeat(12) }, 403)
   assert.ok(error)
   assert.equal(f.project().releases.length, 1)
+})
+
+test('an approval is bound to the connections that the owner saw', async (t) => {
+  const f = await team(t)
+  const asked = await f.build()
+  const password = 'x'.repeat(12)
+  const seen = async () => {
+    const { code, connections } = await f.web(f.on + 'confirm', asked)
+    return { code, labels: connections.map((c: { label: string }) => c.label) }
+  }
+  const first = await seen()
+  assert.deepEqual(first.labels, [])
+  f.store.run('UPDATE users SET password=?', await passwordHash(password))
+  await f.connect('work', 'Blue')
+  const send = (code: string, status?: number) =>
+    f.web(f.on + 'publish', { ...asked, code, password }, status)
+  assert.match((await send(first.code, 409)).error, /connections that take the release have changed/)
+  const second = await seen()
+  assert.deepEqual(second.labels, ['Blue'])
+  // One that ends in the meantime counts too. A connection that only reads does not.
+  f.store.run('DELETE FROM keys')
+  assert.match((await send(second.code, 409)).error, /have changed/)
+  const third = await seen()
+  await f.connect('read', 'Reader')
+  await send(third.code)
+  assert.equal(f.project().releases.length, 1)
+})
+
+test('a connection for work gets no transferred text before the owner approves here', async (t) => {
+  const f = await team(t)
+  await f.approve(await f.build())
+  const { id } = importHistory(f.store, f.store.get<{ id: string }>('SELECT id FROM users')!.id, {
+    name: 'Copy',
+    history: historyBundle(f.project()),
+  })
+  f.store.run('DELETE FROM keys')
+  const work = await f.connect('work', 'Roam')
+  f.store.run('UPDATE keys SET project=?', id)
+  const { state, release } = await work.call('development')
+  assert.deepEqual([state, release], ['idle', 1])
+  const headers = { authorization: 'Bearer ' + work.token }
+  const file = () => fetch(f.origin + '/mcp?release=1', { headers })
+  assert.equal((await file()).status, 409)
+  for (const name of ['changes', 'read_spec'])
+    assert.match((await work.raw(name)).text, /has not approved a release here yet/)
+  f.store.run("UPDATE keys SET scope='read'")
+  assert.equal((await file()).status, 200)
+  f.store.run("UPDATE keys SET scope='work'")
+  const p = f.store.read(id)
+  apply(p, { op: 'branch', name: 'Here', base: 1 }, owner)
+  apply(p, { op: 'build', name: 'V', base: 1, branches: [ref(p.branches.at(-1)!)] }, owner)
+  publish(p, p.candidates.at(-1)!, owner, uid(), Date.now())
+  f.store.save(p)
+  assert.equal((await file()).status, 200)
+  assert.equal((await work.call('changes')).release, 2)
 })
 
 test('a report repeated after thousands of others is known again and stays small', (t) => {

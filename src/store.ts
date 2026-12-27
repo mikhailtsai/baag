@@ -62,6 +62,15 @@ export type Refusal = {
   action: 'refused' | 'confirmationFailed'
   subject: string
 }
+// Who may do what, and where the version is read. Kept outside of the project, like refusals.
+export type AccessChange = {
+  time: number
+  actor: string
+  action:
+    'invited' | 'joined' | 'role' | 'removed' | 'connected' | 'revoked' | 'grantOwner' | 'versionSource'
+  // A person or a connection by name and ID, and what changed. Never a key.
+  subject: string
+}
 export type Session = { id: string; sid: string; name: string }
 const busyTimeout = 5000
 export const refusalsKept = 90 * 24 * 3600000
@@ -73,13 +82,13 @@ export const executesNothing = 4
 export const schemaVersion = 5
 export const readableSchema = (version: unknown) => [1, 2, 3, 4, schemaVersion].includes(Number(version))
 
-// The operator can name one text that must never reach the studio.
-function refuseSecret(sent: unknown) {
+// The operator can name one text that must never reach the studio, whoever sends it.
+export function refuseSecret(sent: unknown, message = 'The change contains a secret and was not stored') {
   const marker = process.env.BAAG_BLOCKED_OUTPUT
   ensure(
     // Written as it looks inside of the text that is searched.
     !(marker && marker.length >= 8 && JSON.stringify(sent).includes(JSON.stringify(marker).slice(1, -1))),
-    'The report contains a secret and was not stored',
+    message,
     422,
   )
 }
@@ -93,7 +102,8 @@ export class Store {
   // Projects as they are stored now, the latest used last.
   private known = new Map<string, { version: string; size: number; p: Project }>()
   private saves = 0
-  constructor(file: string) {
+  // A database of an earlier version changes for good, so nothing here does that unasked.
+  constructor(file: string, upgrade = process.env.BAAG_END_EXECUTION === '1') {
     this.file = file
     if (file === ':memory:') this.memoryKey = randomBytes(32)
     if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
@@ -121,6 +131,11 @@ export class Store {
       ensure(
         version === 0 || readableSchema(version),
         'Unsupported studio schema. Use a matching release.',
+      )
+      ensure(
+        !legacy || version === schemaVersion || upgrade,
+        `This version changes the database from schema ${version} to ${schemaVersion}, and no earlier version can open it then. Nothing was changed. Make a backup and start with BAAG_END_EXECUTION=1.`,
+        409,
       )
       this.db.exec(`
  PRAGMA journal_mode=WAL;
@@ -302,6 +317,25 @@ export class Store {
       ),
     )
   }
+  // In the transaction of the change itself, so that neither is there without the other.
+  access(pid: string, actor: string, action: AccessChange['action'], subject: object) {
+    this.run(
+      'INSERT INTO delivery_log VALUES(?,?,?,?,?)',
+      pid,
+      Date.now(),
+      actor,
+      action,
+      JSON.stringify(subject),
+    )
+  }
+  accessChanges(pid: string) {
+    return this.all<AccessChange>(
+      `SELECT time,actor,action,subject FROM delivery_log WHERE project=? AND action IN
+       ('invited','joined','role','removed','connected','revoked','grantOwner','versionSource')
+       ORDER BY time DESC,rowid DESC LIMIT 500`,
+      pid,
+    )
+  }
   private audited<T>(pid: string, a: Agent, act: () => T): T {
     try {
       return act()
@@ -317,7 +351,7 @@ export class Store {
   private accept(pid: string, a: Agent, intent: string, cmd: WorkReport) {
     this.active(pid)
     ensure(a.works, 'This needs a connection for work', 403)
-    refuseSecret(cmd)
+    refuseSecret(cmd, 'The report contains a secret and was not stored')
     // The project has the report itself. A digest is enough to know it again.
     const request = { type: 'report', by: a.connection!, digest: hash(stableJson(cmd)) }
     return this.tx(() => {
@@ -442,6 +476,7 @@ export class Store {
   rehearse(pid: string, a: Agent, cmd: Extract<Action, { op: 'save' | 'patch' }>) {
     this.active(pid)
     ensure(a.role !== 'viewer', 'Read only', 403)
+    refuseSecret(cmd)
     const p = this.read(pid)
     const b = find(p.branches, apply(p, cmd, a))
     this.body(p)
@@ -465,7 +500,7 @@ export class Store {
       ensure(a.channel === 'web', 'Agents cannot make personal decisions', 403)
       ensure(a.role === 'owner', 'Owner only', 403)
     }
-    if (a.channel === 'mcp') refuseSecret(cmd)
+    refuseSecret(cmd)
     if (!a.connection) {
       // Decisions of the owner have to work in a full project too.
       const decides =
@@ -569,7 +604,7 @@ export class Store {
 export const workConnections = (store: Store, pid: string, now: number, scope = 'work') =>
   store
     .all<{ user: string; name: string; scope: string; label: string; lastUsed: number | null }>(
-      'SELECT user,name,scope,label,max(lastUsed) AS lastUsed FROM keys JOIN users ON id=user WHERE project=? AND scope=? AND expires>? GROUP BY user,scope,label',
+      'SELECT user,name,scope,label,max(lastUsed) AS lastUsed FROM keys JOIN users ON id=user WHERE project=? AND scope=? AND expires>? GROUP BY user,scope,label ORDER BY name,label',
       pid,
       scope,
       now,

@@ -38,7 +38,9 @@ function place(t: TestContext, data: Uint8Array) {
   // The saved studios name their owner only in the project.
   const db = new DatabaseSync(file)
   db.exec(`INSERT OR IGNORE INTO users SELECT DISTINCT user,'owner','',NULL FROM members;
- INSERT OR IGNORE INTO platform(singleton,owner) SELECT 1,id FROM users LIMIT 1`)
+ INSERT OR IGNORE INTO platform(singleton,owner) SELECT 1,id FROM users LIMIT 1;
+ INSERT OR IGNORE INTO members SELECT id,(SELECT owner FROM platform),'owner' FROM projects
+  WHERE id NOT IN (SELECT project FROM members WHERE role='owner')`)
   db.close()
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   return { dir, file }
@@ -97,7 +99,7 @@ for (const s of saved)
     const old = join(dir, 'old.sqlite')
     await snapshot(file, old)
 
-    let db = new Store(file)
+    let db = new Store(file, true)
     const open = before.stops!.work
     assert.equal(
       db.all("SELECT * FROM delivery_log WHERE action='workStopped'").length,
@@ -108,7 +110,7 @@ for (const s of saved)
     const first = db.all('SELECT * FROM delivery_log').length
     // Opening it again changes nothing.
     db.db.close()
-    db = new Store(file)
+    db = new Store(file, true)
     t.after(() => db.db.close())
     stopped(db)
     assert.equal(db.all('SELECT * FROM delivery_log').length, first)
@@ -169,7 +171,7 @@ for (const s of saved)
 test('a practice copy of 0.2.0 closes, and its bookings stay stored', (t) => {
   const { file } = place(t, gunzipSync(readFileSync('tests/fixtures/studio-0.2.0.db.gz')))
   assert.equal(checkInstallation(file).stops!.copies, 1)
-  const db = new Store(file)
+  const db = new Store(file, true)
   t.after(() => db.db.close())
   stopped(db)
   assert.equal(db.all("SELECT * FROM delivery_log WHERE action='copyClosed'").length, 1)
@@ -216,7 +218,7 @@ test('automatic work and unused plans are named before an upgrade and stay reada
   db.prepare('INSERT INTO backlogs VALUES(?,99,1,?)').run(pid, '{}')
   assert.equal(before()!.plans, known ? known : 1)
   db.close()
-  const store = new Store(file)
+  const store = new Store(file, true)
   t.after(() => store.db.close())
   const log = store.all("SELECT * FROM delivery_log WHERE action='automationStopped'")
   assert.equal(log.length, 1)
@@ -240,7 +242,7 @@ test('a table whose facts are named like parts of every object stays valid after
   const dir = mkdtempSync(join(tmpdir(), 'baag-names-'))
   const file = join(dir, 'studio.sqlite')
   writeFileSync(file, gunzipSync(readFileSync('tests/fixtures/names-0.4.0.db.gz')), { mode: 0o600 })
-  const store = new Store(file)
+  const store = new Store(file, true)
   t.after(() => {
     store.db.close()
     rmSync(dir, { recursive: true })
@@ -278,7 +280,7 @@ test('a release that a newer check would refuse stays whole, and new work follow
   const dir = mkdtempSync(join(tmpdir(), 'baag-goal-'))
   const file = join(dir, 'studio.sqlite')
   writeFileSync(file, gunzipSync(readFileSync('tests/fixtures/goal-0.4.0.db.gz')), { mode: 0o600 })
-  const store = new Store(file)
+  const store = new Store(file, true)
   t.after(() => {
     store.db.close()
     rmSync(dir, { recursive: true })

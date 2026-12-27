@@ -23,7 +23,6 @@ export function manage(store: Store, p: Project, a: Agent, cmd: OwnerCommand, no
   personal(a)
   if ('name' in cmd) return transition(store, p, a.name, cmd, now)
   store.active(p.id)
-  let subject = ''
   if (cmd.op === 'grantOwner') {
     // A second owner must be able to confirm decisions in person at once.
     const member = store.agent(p.id, cmd.user)
@@ -32,11 +31,12 @@ export function manage(store: Store, p: Project, a: Agent, cmd: OwnerCommand, no
     store.run("UPDATE members SET role='owner' WHERE project=? AND user=?", p.id, cmd.user)
     logEvent(p, a.name, 'Ownership granted · ' + member.name)
     store.save(p)
-    subject = cmd.user
+    store.access(p.id, a.name, 'grantOwner', { user: cmd.user, name: member.name, from: member.role })
   } else {
     setVersionSource(store, p.id, a.name, cmd.revision, cmd.url)
-    subject = cmd.url ?? ''
+    // What comes after the path can be a key.
+    const url = cmd.url && new URL(cmd.url)
+    store.access(p.id, a.name, 'versionSource', { url: url ? url.origin + url.pathname : null })
   }
-  store.run('INSERT INTO delivery_log VALUES(?,?,?,?,?)', p.id, now, a.name, cmd.op, subject)
   return { id: p.id }
 }

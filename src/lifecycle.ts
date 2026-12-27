@@ -59,7 +59,8 @@ export function transition(
       store.save(p)
     }
   }
-  const next = closing ? 'closing' : restore ? 'active' : 'archived'
+  // Whoever stops a deletion gets the archive back. Opening it is a decision of its own.
+  const next = closing ? 'closing' : restore && current.state === 'archived' ? 'active' : 'archived'
   store.run(
     'INSERT OR REPLACE INTO lifecycle VALUES(?,?,?,?)',
     pid,

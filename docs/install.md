@@ -43,9 +43,9 @@ copy="$HOME/baag-backups/studio-$(date -u +%Y%m%d-%H%M%S).tgz"
 ./baag verify "$copy"
 ```
 
-The tool checks a consistent SQLite snapshot and bundles the local model key when present. It checks the resulting archive before saving it under a new name. **The copy contains credentials and authority** including active sessions, tokens and access rules. Encrypt it for storage. Keep configuration, a matching release and external secrets separately. Your executor's own state and local environment variables are outside this copy.
+The tool checks a consistent SQLite snapshot and bundles the local model key when present. It checks the resulting archive before saving it under a new name. **The copy contains credentials and authority** including access rules. Encrypt it for storage. Keep configuration, a matching release and external secrets separately. Your executor's own state and local environment variables are outside this copy.
 
-Use full restore only for a trusted, recent copy of this installation when owners, deletions, permissions and external work have not changed. It can reinstate old grants. If eligibility has changed, use [conservative specification recovery](operations.md#back-up-and-recover) with current ownership and deletion records. Before you connect an executor again, compare the latest release with [what the product names](operations.md#back-up-and-recover).
+Use full restore only for a trusted, recent copy of this installation when owners, deletions, permissions and external work have not changed. It closes sessions, connections and invitations, but it can reinstate a member or an owner whom you have removed since. If eligibility has changed, use [conservative specification recovery](operations.md#back-up-and-recover) with current ownership and deletion records. Before you connect an executor again, compare the latest release with [what the product names](operations.md#back-up-and-recover).
 
 For a controlled restore, stop clients and executors, isolate external access and retain the original volume. Use the matching release, the original origin and a **new, unused** Compose project. Set `copy` to the absolute path of the trusted file.
 
@@ -55,11 +55,11 @@ export COMPOSE_PROJECT_NAME=baag-recovered
 ./baag restore "$copy" && ./baag up
 ```
 
-Restore rejects a running or occupied database. First [disconnect every connection](operations.md#back-up-and-recover), because the copy may not know which one was closed since. Verify the account, release history and credentials before reconnecting clients or enabling access. Persist the new Compose project name in the operator environment. A separate directory alone will reuse the old default volume.
+Restore rejects a running or occupied database. It closes every session, connection and invitation, so sign in again. Verify the [members](operations.md#back-up-and-recover) and the release history before you connect clients or enable access. Persist the new Compose project name in the operator environment. A separate directory alone will reuse the old default volume.
 
 ## Upgrade or roll back
 
 1. Back up the studio and verify the copy. Version 0.4 and earlier also did the work itself. First read [what an upgrade ends](work.md#coming-from-an-earlier-version). From 0.3 or earlier, also read [what happened to publishing](https://github.com/mikhailtsai/baag/blob/925c812/docs/automatic-delivery.md#if-you-used-publishing-in-03-or-earlier). For builds predating the helper, [archive the stopped volume](archive/ru/local.md#обновление-и-копия) with its key. A raw volume archive requires a manual restore into a fresh volume with the previous image. The helper accepts only its own format.
-2. Stop the old studio. Record its version, Compose project, port, origin, overlays and private configuration. Keep the old release offline. Unpack the verified new distribution in a separate directory and reapply those settings. Run `./baag up` on the same volume. Startup recognizes the previous BAAG schema and refuses unsupported databases. If the database has to change, `up` stops before that and asks for `BAAG_END_EXECUTION=1`: make sure that you have the copy.
+2. Stop the old studio. Record its version, Compose project, port, origin, overlays and private configuration. Keep the old release offline. Unpack the verified new distribution in a separate directory and reapply those settings. Run `./baag up` on the same volume. Startup recognizes the previous BAAG schema and refuses unsupported databases. If the database has to change, `up` stops before that and asks for `BAAG_END_EXECUTION=1`: make sure that you have the copy. The studio itself and the maintenance commands also refuse such a database without it, however you start them.
 3. Run `./baag status`. Check the owner, latest release and previous projects. Then connect your clients.
 4. If migration fails, stop the new build, preserve both volumes and investigate `./baag logs`. For a controlled rollback restore the matching snapshot into fresh storage using the prior version. Never run an older image against newer data. Avoid `docker compose down -v` on any installation you want to retain.

@@ -1,6 +1,7 @@
 import { checkInstallation, restoreEmpty } from '../src/installation.ts'
 import { schemaVersion, Store } from '../src/store.ts'
 import { snapshot, recover, resetAccount, provision } from '../src/recovery.ts'
+import { Problem } from '../src/graph.ts'
 import { existsSync } from 'node:fs'
 process.umask(0o077)
 const [op, ...args] = process.argv.slice(2)
@@ -51,7 +52,9 @@ try {
         : 'Account reset. Register a new passkey.',
     )
   } else throw Error()
-} catch {
+} catch (e) {
+  // Only this one says what to do. Any other could repeat what was typed.
+  if (e instanceof Problem && e.status === 409) console.error(e.message)
   console.error(
     'Maintenance failed. Check credentials, database paths and initial state. See docs/operations.md.',
   )

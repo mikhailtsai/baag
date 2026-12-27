@@ -40,6 +40,7 @@ import { feedback } from './feedback.ts'
 import {
   approvalOf,
   developmentOf,
+  handedOver,
   difference,
   editionOf,
   editions,
@@ -119,6 +120,7 @@ export function specFile(req: Request, res: Response, store: Store, limit: (key:
   limit('file:' + hash(token))
   const p = store.view(project)
   if ('release' in at) {
+    handedOver(p, a.works)
     const num = approvalOf(p, at.release, at.edition)
     store.used(token)
     return res.json(released(p, num))
@@ -220,6 +222,7 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
       const p = project()
       const at = release ?? editions(p.releases).at(-1)?.release
       if (!at) return reply({ release: null, message: 'No releases yet' })
+      handedOver(p, works)
       const { since, changes, reworked, planned } = difference(p, at)
       return reply({
         ...editionOf(p, approvalOf(p, at)),
@@ -527,6 +530,7 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
         )
       }
       if (!p.releases.length) return reply({ release: null, message: 'No releases yet' })
+      handedOver(p, works)
       const num = args.release ? approvalOf(p, args.release, args.edition) : p.releases.length
       const at = editionOf(p, num)
       return select(releaseGraph(p, num), at, at)

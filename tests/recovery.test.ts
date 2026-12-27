@@ -48,6 +48,18 @@ test('cold recovery consults current owners and deletions, drops grants and quar
     JSON.stringify({ state: 'running' }),
   )
   const old = join(root, 'old.sqlite')
+  // A copy that nobody could open is no copy.
+  const row = "SELECT role FROM members WHERE project='" + project.id + "'"
+  db.run('DELETE FROM members WHERE project=?', project.id)
+  assert.equal(db.get(row), undefined)
+  await assert.rejects(snapshot(file, old), /no owner/)
+  db.run("INSERT INTO members VALUES(?,?,'owner')", project.id, user)
+  const { body } = db.get<{ body: string }>('SELECT body FROM projects WHERE id=?', project.id)!
+  const lost = JSON.parse(body)
+  lost.branches[0].versions[0].base = 99
+  db.run('UPDATE projects SET body=? WHERE id=?', JSON.stringify(lost), project.id)
+  await assert.rejects(snapshot(file, old), /base that is not there/)
+  db.run('UPDATE projects SET body=? WHERE id=?', body, project.id)
   assert.deepEqual(await snapshot(file, old), { releases: 2 })
   await assert.rejects(snapshot(file, old))
   assert.equal(statSync(old).mode & 0o077, 0)

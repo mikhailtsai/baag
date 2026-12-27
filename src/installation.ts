@@ -82,6 +82,38 @@ function unfinished(db: DatabaseSync) {
   }
 }
 
+// A copy knows nothing of what was closed since. So nobody comes in with it: people sign in
+// again, and the owner connects clients anew. The product has to answer once more, because
+// what it said that day proves nothing about today.
+function closeAccess(file: string) {
+  const db = new DatabaseSync(file)
+  try {
+    const count = (table: string) => Number(db.prepare(`DELETE FROM ${table}`).run().changes)
+    const present = new Set(
+      db
+        .prepare("SELECT name FROM sqlite_schema WHERE type='table'")
+        .all()
+        .map((t) => String(t.name)),
+    )
+    db.exec('BEGIN IMMEDIATE')
+    const closed = {
+      connections: count('keys'),
+      sessions: count('sessions'),
+      invitations: count('invites'),
+    }
+    count('challenges')
+    if (present.has('version_sources'))
+      db.exec(
+        "UPDATE version_sources SET body=json_remove(json_set(body,'$.seen.time',0),'$.tried') WHERE json_extract(body,'$.seen') IS NOT NULL",
+      )
+    db.exec('COMMIT')
+    db.exec('PRAGMA journal_mode=DELETE')
+    return closed
+  } finally {
+    db.close()
+  }
+}
+
 // Only the operator can import a full trusted snapshot into an empty volume.
 // The lock prevents startup until the key and database have both been restored.
 export function restoreEmpty(source: string, target: string) {
@@ -110,10 +142,11 @@ export function restoreEmpty(source: string, target: string) {
     copyFileSync(source, staged, constants.COPYFILE_EXCL)
     chmodSync(staged, 0o600)
     if (created.length) copyFileSync(target + '.model-key', staged + '.model-key')
+    const closed = closeAccess(staged)
     checkInstallation(staged)
     linkSync(staged, target)
     created.push(target)
-    return summary
+    return { ...summary, closed }
   } catch (e) {
     for (const path of created.reverse()) unlinkSync(path)
     throw e

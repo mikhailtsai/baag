@@ -17,7 +17,7 @@ import {
   verifyRegistrationResponse,
   verifyAuthenticationResponse,
 } from '@simplewebauthn/server'
-import { id, ensure, uid, title, Problem, graphSchema } from './graph.ts'
+import { id, ensure, equal, uid, title, Problem, graphSchema } from './graph.ts'
 import {
   action,
   initialize,
@@ -32,11 +32,13 @@ import {
   type Release,
 } from './workflow.ts'
 import {
+  connectionId,
   credential,
   deviceDays,
   Store,
   hash,
   passwordHash,
+  refuseSecret,
   secret,
   verifyPassword,
   type User,
@@ -246,6 +248,8 @@ export function createApp(store: Store, origin: string, localPassword = false, l
         )
         store.run('INSERT INTO members VALUES(?,?,?)', invite.project, userId, invite.role)
         store.run('DELETE FROM invites WHERE token=?', hash(body.invite!))
+        const { name, role } = invite
+        store.access(invite.project, name, 'joined', { user: userId, name, role })
       }
       const device = cookieValue(req, deviceCookie)
       return {
@@ -267,6 +271,7 @@ export function createApp(store: Store, origin: string, localPassword = false, l
   })
   app.post('/api/projects', (req, res) => {
     const s = requireUser(req)
+    refuseSecret(req.body)
     const body = z
       .object({ name: title, graph: graphSchema.default([]), language: languageSchema.default('en') })
       .strict()
@@ -288,6 +293,8 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     })
     res.json({ id: p.id })
   })
+  const technical = (pid: string) =>
+    store.all('SELECT * FROM evaluations WHERE project=? ORDER BY time DESC LIMIT 100', pid)
   app.get('/api/projects/:project', (req, res) => {
     const { pid, a, u } = access(req)
     const lifecycle = store.lifecycle(pid)
@@ -298,6 +305,7 @@ export function createApp(store: Store, origin: string, localPassword = false, l
         lifecycle,
         role: a.role,
         refusals: [],
+        access: [],
         members: [],
         keys: [],
         evaluations: [],
@@ -317,13 +325,12 @@ export function createApp(store: Store, origin: string, localPassword = false, l
       Number(a.role === 'owner'),
       Date.now(),
     )
-    const evaluations = store
-      .all('SELECT * FROM evaluations WHERE project=? ORDER BY time DESC LIMIT 100', pid)
-      .map((v: any) => ({
-        ...v,
-        result: v.result ? JSON.parse(v.result) : null,
-        assignment: v.assignment ? JSON.parse(v.assignment) : null,
-      }))
+    // Technical records of the checks. A viewer reads their outcome in the version itself.
+    const evaluations = (a.role === 'viewer' ? [] : technical(pid)).map((v: any) => ({
+      ...v,
+      result: v.result ? JSON.parse(v.result) : null,
+      assignment: v.assignment ? JSON.parse(v.assignment) : null,
+    }))
     const owner = a.role === 'owner'
     const models = routes(store, p)
     const admin = owner && isAdmin(store, u.id)
@@ -360,6 +367,7 @@ export function createApp(store: Store, origin: string, localPassword = false, l
       p: req.query.compact === '1' ? pack(p) : p,
       role: a.role,
       refusals: owner ? store.refusals(pid) : [],
+      access: owner ? store.accessChanges(pid) : [],
       members,
       keys,
       evaluations,
@@ -628,12 +636,29 @@ export function createApp(store: Store, origin: string, localPassword = false, l
         z.object({ op: z.literal('revoke'), key: id }),
       ])
       .parse(req.body)
+    refuseSecret(body)
+    // Without the key. The ID is the one that the reports of the connection have.
+    const connected = (user: string, scope: string, label: string) => ({
+      connection: connectionId(user, scope, label),
+      scope,
+      label,
+      person: store.user(user).name,
+    })
     const value = store.tx(() => {
       const p = store.read(pid),
         key = secret()
       let token = ''
       if (body.op === 'invite') {
         personal(a)
+        ensure(
+          !store.get(
+            'SELECT 1 FROM members JOIN users ON id=user WHERE project=? AND name=?',
+            pid,
+            body.name,
+          ),
+          'This person is already a member',
+          409,
+        )
         store.run('DELETE FROM invites WHERE project=? AND name=?', pid, body.name)
         store.run(
           'INSERT INTO invites VALUES(?,?,?,?,?)',
@@ -643,6 +668,7 @@ export function createApp(store: Store, origin: string, localPassword = false, l
           body.role,
           Date.now() + 172800000,
         )
+        store.access(pid, u.name, 'invited', { name: body.name, role: body.role })
         token = key
       } else if (body.op === 'role') {
         personal(a)
@@ -658,7 +684,14 @@ export function createApp(store: Store, origin: string, localPassword = false, l
           store.run('DELETE FROM members WHERE user=? AND project=?', body.user, pid)
         else store.run('UPDATE members SET role=? WHERE user=? AND project=?', body.role, body.user, pid)
         store.run('DELETE FROM keys WHERE user=? AND project=?', body.user, pid)
+        // An invitation that is still open would undo this.
+        store.run('DELETE FROM invites WHERE project=? AND name=?', pid, old.name)
+        const { name, role } = old
+        if (body.role === 'remove')
+          store.access(pid, u.name, 'removed', { user: body.user, name, from: role })
+        else store.access(pid, u.name, 'role', { user: body.user, name, from: role, to: body.role })
       } else if (body.op === 'key') {
+        const expires = Date.now() + 2592000000
         ensure(body.scope === 'read' || a.role !== 'viewer', 'Insufficient permissions', 403)
         store.run(
           'INSERT INTO keys(token,project,user,scope,expires,label) VALUES(?,?,?,?,?,?)',
@@ -666,11 +699,18 @@ export function createApp(store: Store, origin: string, localPassword = false, l
           pid,
           u.id,
           body.scope,
-          Date.now() + 2592000000,
+          expires,
           body.label,
         )
         token = key
+        const { scope, label } = body
+        store.access(pid, u.name, 'connected', { ...connected(u.id, scope, label), expires })
       } else {
+        const found = store.get<{ user: string; scope: string; label: string }>(
+          'SELECT user,scope,label FROM keys WHERE project=? AND substr(token,1,16)=?',
+          pid,
+          body.key,
+        )
         const result = store.run(
           'DELETE FROM keys WHERE project=? AND (user=? OR ?=1) AND substr(token,1,16)=?',
           pid,
@@ -679,6 +719,8 @@ export function createApp(store: Store, origin: string, localPassword = false, l
           body.key,
         )
         ensure(result.changes === 1, 'Connection not found', 404)
+        const { user, scope, label } = found!
+        store.access(pid, u.name, 'revoked', connected(user, scope, label))
       }
       logEvent(
         p,
@@ -751,6 +793,7 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     ready(p, c)
     const target = nameOf(mayApprove(p, runningVersion(store, p, true, Date.now())))
     ensure(body.review === c.review, 'The review has changed', 409)
+    const connections = workConnections(store, pid, Date.now())
     const options = await confirmationOptions(u)
     res.json({
       ...store.challenge(u.sid, {
@@ -758,11 +801,12 @@ export function createApp(store: Store, origin: string, localPassword = false, l
         ...body,
         pid,
         target,
+        takers: connections.map((k) => k.id),
         challenge: options?.challenge ?? null,
       }),
       target,
       // The release goes into development at once, and these take it.
-      connections: workConnections(store, pid, Date.now()),
+      connections,
       // The page can be older than the draft, so the owner sees what is true now.
       laterWork: laterWork(store.read(pid), c),
       options,
@@ -839,6 +883,15 @@ export function createApp(store: Store, origin: string, localPassword = false, l
         ensure(
           c.review === body.review && nameOf(mayApprove(p, reading)) === proof.target,
           'Conditions changed',
+          409,
+        )
+        // The owner has confirmed who takes the release, and saw exactly these.
+        ensure(
+          equal(
+            workConnections(store, pid, now).map((k) => k.id),
+            proof.takers,
+          ),
+          'The connections that take the release have changed. Look at them and confirm again.',
           409,
         )
         const result = publish(p, c, a, body.intent, now, reading)

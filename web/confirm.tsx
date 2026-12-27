@@ -214,9 +214,13 @@ export function ProjectMaintenance({
             onClick={() =>
               request(
                 'restoreProject',
-                msg(
-                  'A restored project keeps its history. You must reconnect clients. External model calls start with a zero budget.',
-                ),
+                state === 'closing'
+                  ? msg(
+                      'The deletion stops and the project returns to the archive. Its members get no access until you restore it from there.',
+                    )
+                  : msg(
+                      'A restored project keeps its history. You must reconnect clients. External model calls start with a zero budget.',
+                    ),
               )
             }
           >
