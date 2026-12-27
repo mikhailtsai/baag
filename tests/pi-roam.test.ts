@@ -103,9 +103,9 @@ const accepts = (more = {}) => ({
   answer: { accepted: true, careful: false, findings: [] },
   ...more,
 })
-const finds = (what: string) => ({
+const finds = (what: string, risk = 'medium') => ({
   role: 'tester',
-  answer: { accepted: false, careful: false, findings: [{ what, how: 'Look' }] },
+  answer: { accepted: false, careful: false, findings: [{ what, how: 'Look', risk }] },
 })
 
 const testsFailed =
@@ -316,7 +316,7 @@ test('a release goes from the approval to the published product', { skip: togeth
   assert.match(second.prompt, /The tests of the product failed/)
   assert.match(third.prompt, /The button is not there\n *How to see it: Look/)
   assert.match(last.prompt, /git diff [0-9a-f]{40} [0-9a-f]{40}/)
-  assert.doesNotMatch(last.prompt, /The button/)
+  assert.match(last.prompt, /What an earlier check has sent back[^]*The button is not there/)
   assert.equal(c.state().active!.role, 'tester')
   // Baag keeps what was wrong also now that the task is done.
   const findings = () => c.state().findings.map((f) => [f.task, f.text])
@@ -1843,6 +1843,104 @@ test('a finding reaches Baag once, also after an interruption', { skip }, async 
     assert.deepEqual(texts().slice(1), ['No label'])
     assert.equal(c.memory().untold, undefined)
   }
+})
+
+test('only a high or medium risk sends the work back, and a low one is told', { skip }, async (t) => {
+  const c = await container(t)
+  const found = () => c.state().findings.map((f) => [f.task, f.risk, f.text.split('\n')[0]])
+  const mixed = (accepted: boolean, ...risks: string[]) => ({
+    role: 'tester',
+    answer: {
+      accepted,
+      careful: false,
+      findings: risks.map((risk) => ({ what: 'It is ' + risk, how: 'Look', risk })),
+    },
+  })
+  const careful = {
+    number: 1,
+    title: 'All',
+    items: ['step', 'balance', 'screen', 'refund'],
+    careful: true,
+  }
+  await c.runs(['plan'], [plan(careful)], /Next: baag do 1/)
+  await c.runs(
+    ['do'],
+    [
+      builds('echo two > app.txt'),
+      mixed(false, 'low', 'high', 'medium'),
+      builds('echo three > app.txt'),
+      // A low risk does not replace the second look, and `accepted` cannot make more of it.
+      mixed(true, 'low'),
+      mixed(false, 'low'),
+    ],
+    /Task 1 is accepted[^]*Next: baag finish/,
+  )
+  const again = c.asked().findLast((a) => a.role === 'developer')!.prompt
+  assert.match(again, /It is high[^]*It is medium/)
+  assert.doesNotMatch(again, /It is low/)
+  assert.deepEqual(found(), [
+    [1, 'low', 'It is low'],
+    [1, 'high', 'It is high'],
+    [1, 'medium', 'It is medium'],
+    [1, 'low', 'It is low'],
+    [1, 'low', 'It is low'],
+  ])
+  // The same holds for the whole release. A risk counts also if the tester has accepted.
+  await c.runs(['finish'], [mixed(true, 'high')], /was not accepted[^]*Run: baag plan/)
+  const more = plan({ number: 2, title: 'More', items: ['refund'], after: [1] })
+  await c.runs(['plan'], [more], /Next: baag do 2/)
+  await c.runs(['do'], [builds('echo four > app.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [mixed(true, 'low')], /R1 is published/)
+  assert.deepEqual(found().slice(5), [
+    [undefined, 'high', 'It is high'],
+    [undefined, 'low', 'It is low'],
+  ])
+})
+
+test('the first look knows what was sent back, and the second one does not', { skip }, async (t) => {
+  const c = await container(t)
+  const looks = (from: number) =>
+    c
+      .asked()
+      .slice(from)
+      .filter((a) => a.role === 'tester')
+      .map((a) => /sent back\n\n(.*)/.exec(a.prompt)?.[1])
+  const careful = {
+    number: 1,
+    title: 'All',
+    items: ['step', 'balance', 'screen', 'refund'],
+    careful: true,
+  }
+  await c.runs(['plan'], [plan(careful)], /Next: baag do 1/)
+  await c.runs(
+    ['do'],
+    [
+      builds('echo two > app.txt'),
+      finds('No button'),
+      // Failed tests in between do not take it away.
+      builds('echo broken > app.txt'),
+      builds('echo three > app.txt'),
+      accepts(),
+      finds('No label'),
+    ],
+    /was not accepted 3 times/,
+  )
+  assert.deepEqual(looks(0), [undefined, 'No button', undefined])
+  // It also stays over a new plan.
+  await c.runs(['plan'], [plan(careful)], /Next: baag do 1/)
+  let from = c.asked().length
+  await c.runs(['do'], [builds('true'), accepts(), accepts()], /Next: baag finish/)
+  assert.deepEqual(looks(from), ['No label', undefined])
+  from = c.asked().length
+  await c.runs(['finish'], [finds('Both fail')], /Run: baag plan/)
+  await c.runs(
+    ['plan'],
+    [plan({ number: 2, title: 'Both', items: ['refund'], after: [1] })],
+    /Next: baag do 2/,
+  )
+  await c.runs(['do'], [builds('echo four > app.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.deepEqual(looks(from), [undefined, undefined, 'Both fail'])
 })
 
 test('a push that arrived without an answer is not paid for again', { skip }, async (t) => {

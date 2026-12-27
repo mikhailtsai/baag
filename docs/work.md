@@ -43,7 +43,7 @@ Ask the MCP tool `development` every few seconds. Asking needs no model, and BAA
 
 The tool `report` takes an `intent`, a new one for each report, and one of four reports. Repeat the same `intent` only after a lost connection. BAAG then applies nothing again and answers with `repeated` and what the report led to at that time. It knows an `intent` as long as the project is there. Beyond the latest 2000 reports of a connection the answer only says that the report was there, and for tasks what is `uncovered` now. Every report names the release and the edition, and best also the `attempt` from `development`. BAAG refuses one that is about anything but the release in development. With an `attempt` it also refuses one that was written before the owner sent the same edition again.
 
-**Tasks.** Use your own numbers from 1. A later report about a number changes only the fields that it has. The states are `planned`, `working`, `checking`, `done`, and `dropped`. `done` needs the `version` of the code, such as its commit. A task that is opened again loses it. `careful` marks a task that touches money, access or the deletion of data. `uncovered` in the answer lists the items that no task names yet, also those that the owner corrected after their task was done for an earlier edition. If you repeat a report with so many tasks that the answer would be long, it has `taskCount` instead of `tasks`.
+**Tasks.** Use your own numbers from 1. A later report about a number changes only the fields that it has. The states are `planned`, `working`, `checking`, `done`, and `dropped`. `done` needs the `version` of the code, such as its commit. A task that is opened again loses it. `careful` marks a high-risk task, one that touches money, access or the deletion of data. `uncovered` in the answer lists the items that no task names yet, also those that the owner corrected after their task was done for an earlier edition. If you repeat a report with so many tasks that the answer would be long, it has `taskCount` instead of `tasks`.
 
 ```json
 {
@@ -82,7 +82,7 @@ The tool `report` takes an `intent`, a new one for each report, and one of four 
 }
 ```
 
-**What a check has found.** One report for each check that did not accept the work, in words and without the output of programs, because that can have code or keys in it. Without a `task` it is about the whole release. It stays readable after the task is done.
+**What a check has found.** What a check has found, in words and without the output of programs, because that can have code or keys in it. Without a `task` it is about the whole release. `risk` is optional and says what follows: `high` and `medium` send the work back, and `low` is something that real use does not reach. It stops nothing, and the owner reads it in the report of the release. Send one report for each risk. All of them stay readable after the task is done.
 
 ```json
 {
@@ -92,6 +92,7 @@ The tool `report` takes an `intent`, a new one for each report, and one of four 
     "release": 2,
     "edition": 1,
     "task": 1,
+    "risk": "medium",
     "text": "A delivery can be moved to a day in the past. How to see it: choose yesterday."
   }
 }

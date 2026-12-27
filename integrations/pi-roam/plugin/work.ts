@@ -61,6 +61,7 @@ const fresh = openFile('check')
 const file = stateFile('work.json')
 const changesFile = openFile('changes.json')
 
+type Untold = { intent: string; task?: number; risk?: Risk; text: string }
 type State = {
   // The approval that the work here belongs to.
   approval: Approval
@@ -95,10 +96,13 @@ type State = {
   }
   // What was wrong with all of them together.
   wrong?: Finding[]
+  // What a tester sent back last, by the number of the task, or 0 for the whole release. It
+  // stays until that is accepted, also over a new plan.
+  returned?: Record<number, Finding[]>
   // A commit of the product that conflicts with the release. The next task resolves it.
   conflict?: string
   // What a check has found, until Baag has it.
-  untold?: { intent: string; task?: number; text: string }
+  untold?: Untold | Untold[]
   // What the tests or Git printed last. Baag never gets it.
   printed?: string
   // How a program failed last.
@@ -124,7 +128,9 @@ class Spent extends Error {
 }
 // What is wrong, in words for everybody, and the output that belongs to it. That can have
 // code, names or keys in it, so Baag never gets it.
-type Finding = { text: string; log?: string }
+// Only a tester names a risk.
+type Risk = 'high' | 'medium' | 'low'
+type Finding = { text: string; log?: string; risk?: Risk }
 const full = (list: Finding[]) => list.map((f) => f.text + (f.log ? '\n' + f.log : '')).join('\n')
 const told = (list: Finding[]) => list.map((f) => f.text).join('\n')
 
@@ -344,7 +350,7 @@ async function open(works: boolean, goes: boolean) {
     save()
   }
   if (state.key !== key) {
-    const { accepted, authors, open, untold, printed } = state
+    const { accepted, authors, open, untold, printed, returned } = state
     const same = state.approval.edition === d.edition
     // The same edition without a word of the owner: a task that is built and waits for its
     // check goes on there. Anything else is a matter for the tech lead.
@@ -357,7 +363,7 @@ async function open(works: boolean, goes: boolean) {
       plans: 0,
       authors,
       printed,
-      ...(same && { untold }),
+      ...(same && { untold, returned }),
       ...(goesOn ? { open } : { replan: true }),
     }
     save()
@@ -447,29 +453,53 @@ async function settle() {
 
 // The owner reads in Baag what was wrong, also after it is corrected.
 async function found(findings: Finding[], task?: number) {
-  const text = told(findings)
   const log = findings.flatMap((f) => f.log ?? []).join('\n')
   if (log) state.printed = log
-  state.untold = {
-    intent: randomUUID(),
-    task,
-    text: text.length > 4000 ? text.slice(0, 3999) + '…' : text,
-  }
+  // One report for each risk, so that the owner sees which it was.
+  const risks = [...new Set(findings.map((f) => f.risk))]
+  state.untold = [
+    ...untold(),
+    ...risks.map((risk) => {
+      const text = told(findings.filter((f) => f.risk === risk))
+      return {
+        intent: randomUUID(),
+        task,
+        risk,
+        text: text.length > 4000 ? text.slice(0, 3999) + '…' : text,
+      }
+    }),
+  ]
   save()
   await tellFindings()
 }
+// An earlier version of the container kept only one.
+const untold = () => [state.untold ?? []].flat()
 async function tellFindings() {
-  if (!state.untold) return
-  const { intent, ...finding } = state.untold
-  try {
-    await baag.report({ op: 'finding', ...about(), ...finding }, intent)
-  } catch (e) {
-    // An older Baag does not know findings. The work does not depend on them.
-    if (!(e instanceof Refused)) throw e
+  for (let left = untold(); left.length; left = untold()) {
+    const [{ intent, risk, ...finding }, ...rest] = left
+    const report = { op: 'finding', ...about(), ...finding }
+    try {
+      await baag.report({ ...report, risk }, intent).catch((e) => {
+        if (!(e instanceof Refused) || !risk) throw e
+        // An older Baag does not know the risk, so the words say it.
+        const text = `${riskIn(risk)}: ${finding.text}`.slice(0, 4000)
+        return baag.report({ ...report, text }, intent)
+      })
+    } catch (e) {
+      // An even older one does not know findings. The work does not depend on them.
+      if (!(e instanceof Refused)) throw e
+    }
+    state.untold = rest
+    if (!rest.length) delete state.untold
+    save()
   }
-  delete state.untold
-  save()
 }
+const riskIn = (risk: Risk) =>
+  ({
+    high: say('Level 1, high risk', 'Уровень 1, высокий риск'),
+    medium: say('Level 2, medium risk', 'Уровень 2, средний риск'),
+    low: say('Level 3, low risk, stops nothing', 'Уровень 3, низкий риск, ничего не блокирует'),
+  })[risk]
 
 // One role does one step. If a program has reached its limit or fails, the next one takes
 // over. If all of them rest, the command waits here.
@@ -763,11 +793,17 @@ const nextTask = () =>
   waiting().find((t) =>
     (t.after ?? []).every((n) => d.tasks.find((o) => o.number === n)?.state === 'done'),
   )
-type Verdict = { accepted: boolean; careful: boolean; findings: { what: string; how: string }[] }
+type Verdict = {
+  accepted: boolean
+  careful: boolean
+  findings: { what: string; how: string; risk: Risk }[]
+}
 const verdict = object({
   accepted: { type: 'boolean' },
   careful: { type: 'boolean' },
-  findings: list(object({ what: text, how: text })),
+  findings: list(
+    object({ what: text, how: text, risk: { type: 'string', enum: ['high', 'medium', 'low'] } }),
+  ),
 })
 // A tester never judges what its own program has written.
 async function judge(programs: Program[], prompt: string, commit: string, task?: Task) {
@@ -777,7 +813,10 @@ async function judge(programs: Program[], prompt: string, commit: string, task?:
     const where = { step: 'check', task: task?.number }
     // Whatever a check changes counts for nothing.
     const begin = async () => void (await checkout(commit))
-    const { answer } = await work<Verdict>('tester', programs, where, prompt, verdict, begin, fresh)
+    // The first look begins with what was sent back before. The second one knows nothing of it.
+    const before = i === 0 && state.returned?.[task?.number ?? 0]
+    const asks = before ? prompt + data('What an earlier check has sent back', full(before)) : prompt
+    const { answer } = await work<Verdict>('tester', programs, where, asks, verdict, begin, fresh)
     // The tester sees more than the plan knew. Baag keeps it, so that an interruption
     // does not lose the second look.
     if (task && answer.careful && !careful) {
@@ -785,23 +824,32 @@ async function judge(programs: Program[], prompt: string, commit: string, task?:
       careful = task.careful = true
       await tell([{ number: task.number, careful }])
     }
-    if (!answer.accepted || answer.findings.length)
-      return {
-        careful,
-        findings: answer.findings.length
-          ? answer.findings.map((f) => ({
-              text: `${f.what}\n  ${say('How to see it', 'Как увидеть')}: ${f.how}`,
-            }))
-          : [
-              {
-                text: say(
-                  'The tester did not accept it and named no reason.',
-                  'Проверяющий не принял работу и не назвал причину.',
-                ),
-              },
-            ],
-      }
+    const findings = answer.findings.map((f) => ({
+      text: `${f.what}\n  ${say('How to see it', 'Как увидеть')}: ${f.how}`,
+      risk: f.risk,
+    }))
+    // What real use does not reach goes to the owner at once and to nobody else. It stops
+    // nothing, whatever the tester says in `accepted`.
+    const low = findings.filter((f) => f.risk === 'low')
+    if (low.length) await found(low, task?.number)
+    const serious = findings.filter((f) => f.risk !== 'low')
+    if (serious.length || (!answer.accepted && !low.length)) {
+      const reasons = serious.length
+        ? serious
+        : [
+            {
+              text: say(
+                'The tester did not accept it and named no reason.',
+                'Проверяющий не принял работу и не назвал причину.',
+              ),
+            },
+          ]
+      state.returned = { ...state.returned, [task?.number ?? 0]: reasons }
+      save()
+      return { careful, findings: reasons }
+    }
   }
+  delete state.returned?.[task?.number ?? 0]
   return { careful, findings: [] }
 }
 async function tests(commit: string) {
