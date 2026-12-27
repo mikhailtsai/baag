@@ -1878,6 +1878,53 @@ test('the container joins the pages of a long state, and begins again after a ch
   assert.equal(firsts, 5)
 })
 
+test('the container never takes a part of a long state for the whole', async (t) => {
+  const c = await container(t)
+  long(c)
+  const baag = new Baag({ baag: c.origin, key: c.key('work') })
+  type Page = {
+    total?: Record<string, number>
+    next?: object
+    tasks: Development['tasks']
+    findings?: object[]
+  }
+  let damage = (_page: Page, _last: boolean) => {}
+  const real = globalThis.fetch
+  t.mock.method(globalThis, 'fetch', async (...args: Parameters<typeof fetch>) => {
+    const answer = await (await real(...args)).json()
+    const [content] = answer.result.content
+    const page = JSON.parse(content.text)
+    damage(page, !page.next)
+    content.text = JSON.stringify(page)
+    return Response.json(answer)
+  })
+  // The open task is in the first page only, and the last one has findings.
+  const pages: Page[] = []
+  damage = (page) => void pages.push(page)
+  const { tasks } = await baag.development()
+  assert.deepEqual([tasks.length, tasks.at(-1)!.state], [104, 'planned'])
+  assert.deepEqual(
+    pages.map((page) => page.tasks.some((task) => task.state === 'planned')),
+    pages.map((_, i) => i === 0),
+  )
+  assert.ok(pages.length > 1 && pages.at(-1)!.findings!.length)
+  const uncounted = /did not give the same full number of \w+ of the release in every page/
+  const cases: [typeof damage, RegExp][] = [
+    [(page, last) => void (last && delete page.total), uncounted],
+    [(page, last) => void (last || delete page.total), uncounted],
+    [(page) => void delete page.total, uncounted],
+    [(page) => void delete page.total!.tasks, uncounted],
+    [(page, last) => void (last && page.total!.tasks--), uncounted],
+    [(page, last) => void (last && delete page.findings), /gave \d+ of 20 entries of findings/],
+    // The first page does not say how to go on.
+    [(page) => void delete page.next, /gave \d+ of 20 entries of findings/],
+  ]
+  for (const [of, reason] of cases) {
+    damage = of
+    await assert.rejects(baag.development(), reason, String(of))
+  }
+})
+
 test('a release whose state comes in pages is not taken for finished', { skip }, async (t) => {
   const c = await container(t)
   await c.runs(['plan'], [plan({ number: 1, title: 'All', items: all })], /Next: baag do 1/)

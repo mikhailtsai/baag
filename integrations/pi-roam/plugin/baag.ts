@@ -95,6 +95,7 @@ export type Development = {
 // A state that is too long for one answer comes in pages, each with a part of the lists that
 // `total` names. An earlier BAAG does not know them.
 type Page = Development & { total?: Record<string, number>; next?: object }
+const listNames = ['uncovered', 'tasks', 'earlier', 'blocks', 'findings']
 // Which approval something here was made for. The number of a release alone does not say it:
 // the container can get another project, and a studio that was put back from an old copy gives
 // the same number to another text.
@@ -266,7 +267,7 @@ export class Baag {
   async development(): Promise<Development> {
     for (let i = 1; ; i++) {
       const first = await this.call<Page>('development')
-      if (!first.next) return first
+      if (!first.next && !first.total) return first
       try {
         return await this.#rest(first)
       } catch (e) {
@@ -281,9 +282,13 @@ export class Baag {
     for (let next = first.next; next; next = pages.at(-1)!.next)
       pages.push(await this.call<Page>('development', next))
     // The last one knows best who works now.
-    const { total = {}, next: _, ...head } = pages.at(-1)!
-    const lists = Object.entries(total).map(([name, count]) => {
-      const all = pages.flatMap((page) => (page as unknown as Record<string, unknown[]>)[name])
+    const { total: _, next: __, ...head } = pages.at(-1)!
+    const lists = listNames.map((name) => {
+      // Every page has to say how much there is. Without it a part would pass for the whole.
+      const count = first.total?.[name]
+      if (!Number.isInteger(count) || pages.some((page) => page.total?.[name] !== count))
+        throw Error(`BAAG did not give the same full number of ${name} of the release in every page`)
+      const all = pages.flatMap((page) => (page as unknown as Record<string, unknown[]>)[name] ?? [])
       if (all.length !== count)
         throw Error(`BAAG gave ${all.length} of ${count} entries of ${name} of the release`)
       return [name, all]
