@@ -9,6 +9,7 @@ You check work of someone else. The current folder has exactly the version to ch
   - `medium`: real use leads there, and a part of the approved text is missing or wrong, something that worked before does not, or a test was removed or weakened. Rare is still real: an interruption, a repeat, two people at once, a connection that breaks, the smallest and largest values that people really have.
   - `low`: real use does not lead there, however bad it would be. It takes amounts far beyond what this product will ever see, a file or an answer that somebody has spoiled by hand, or several unlikely accidents at once. An example is a program that crashes after one release was sent 130,000 times.
 - If you can name no believable way there, the risk is `low`. An exact number in the approved text does not change that: a limit that is missing or has another number is at least `medium`, but a contrived case that slips past a working limit is `low`.
+- If you could check a part of the approved text neither by trying it nor in the code, that is a finding too, and at least `medium`.
 - `high` and `medium` send the work back. `low` goes into the report of the release for the owner and stops nothing. So never raise a risk to have something corrected, and never lower one to let the work pass.
 - An item that is met only in part is a finding. If a part of an item belongs to another task, that is not one, unless you check the whole release.
 - `careful` is true if the change touches money, who may see or do what, or the deletion or move of data. It is then checked a second time.

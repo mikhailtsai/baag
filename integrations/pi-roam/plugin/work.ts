@@ -97,8 +97,8 @@ type State = {
   // What was wrong with all of them together.
   wrong?: Finding[]
   // What a tester sent back last, by the number of the task, or 0 for the whole release. It
-  // stays until that is accepted, also over a new plan.
-  returned?: Record<number, Finding[]>
+  // stays until that is accepted, also over a new plan and a new edition.
+  returned?: Record<number, { items: string[]; findings: Finding[] }>
   // A commit of the product that conflicts with the release. The next task resolves it.
   conflict?: string
   // What a check has found, until Baag has it.
@@ -363,7 +363,8 @@ async function open(works: boolean, goes: boolean) {
       plans: 0,
       authors,
       printed,
-      ...(same && { untold, returned }),
+      returned,
+      ...(same && { untold }),
       ...(goesOn ? { open } : { replan: true }),
     }
     save()
@@ -453,6 +454,13 @@ async function settle() {
 
 // The owner reads in Baag what was wrong, also after it is corrected.
 async function found(findings: Finding[], task?: number) {
+  queue(findings, task)
+  save()
+  await tellFindings()
+}
+// Only remembered. Whoever saves next keeps it together with what follows from the check, so
+// that an interruption cannot leave one without the other.
+function queue(findings: Finding[], task?: number) {
   const log = findings.flatMap((f) => f.log ?? []).join('\n')
   if (log) state.printed = log
   // One report for each risk, so that the owner sees which it was.
@@ -469,8 +477,6 @@ async function found(findings: Finding[], task?: number) {
       }
     }),
   ]
-  save()
-  await tellFindings()
 }
 // An earlier version of the container kept only one.
 const untold = () => [state.untold ?? []].flat()
@@ -805,6 +811,17 @@ const verdict = object({
     object({ what: text, how: text, risk: { type: 'string', enum: ['high', 'medium', 'low'] } }),
   ),
 })
+// What was sent back before and belongs to this check. If the tech lead has dropped the task
+// since, its findings go to the tasks that have its items now.
+const sentBack = (task?: Task) =>
+  Object.entries(state.returned ?? {})
+    .filter(([key, { items }]) => {
+      const number = Number(key)
+      if (number === (task?.number ?? 0)) return true
+      const dropped = d.tasks.some((t) => t.number === number && t.state === 'dropped')
+      return dropped && !!task?.items.some((i) => items.includes(i))
+    })
+    .flatMap(([, { findings }]) => findings)
 // A tester never judges what its own program has written.
 async function judge(programs: Program[], prompt: string, commit: string, task?: Task) {
   let looks = task?.careful ? 2 : 1
@@ -814,8 +831,10 @@ async function judge(programs: Program[], prompt: string, commit: string, task?:
     // Whatever a check changes counts for nothing.
     const begin = async () => void (await checkout(commit))
     // The first look begins with what was sent back before. The second one knows nothing of it.
-    const before = i === 0 && state.returned?.[task?.number ?? 0]
-    const asks = before ? prompt + data('What an earlier check has sent back', full(before)) : prompt
+    const before = i === 0 ? sentBack(task) : []
+    const asks = before.length
+      ? prompt + data('What an earlier check has sent back', full(before))
+      : prompt
     const { answer } = await work<Verdict>('tester', programs, where, asks, verdict, begin, fresh)
     // The tester sees more than the plan knew. Baag keeps it, so that an interruption
     // does not lose the second look.
@@ -828,10 +847,10 @@ async function judge(programs: Program[], prompt: string, commit: string, task?:
       text: `${f.what}\n  ${say('How to see it', 'Как увидеть')}: ${f.how}`,
       risk: f.risk,
     }))
-    // What real use does not reach goes to the owner at once and to nobody else. It stops
-    // nothing, whatever the tester says in `accepted`.
+    // What real use does not reach goes to the owner and to nobody else. It stops nothing,
+    // whatever the tester says in `accepted`.
     const low = findings.filter((f) => f.risk === 'low')
-    if (low.length) await found(low, task?.number)
+    if (low.length) queue(low, task?.number)
     const serious = findings.filter((f) => f.risk !== 'low')
     if (serious.length || (!answer.accepted && !low.length)) {
       const reasons = serious.length
@@ -844,8 +863,12 @@ async function judge(programs: Program[], prompt: string, commit: string, task?:
               ),
             },
           ]
-      state.returned = { ...state.returned, [task?.number ?? 0]: reasons }
-      save()
+      // A refusal without a reason does not replace what was found before.
+      if (serious.length)
+        state.returned = {
+          ...state.returned,
+          [task?.number ?? 0]: { items: task?.items ?? [], findings: serious },
+        }
       return { careful, findings: reasons }
     }
   }
@@ -1101,6 +1124,7 @@ async function finish(): Promise<string> {
         state.checked = { commit, base }
         delete state.wrong
         save()
+        await tellFindings()
       }
       // The check can take hours. Only what the owner still wants to have is published.
       const now = await baag.development()

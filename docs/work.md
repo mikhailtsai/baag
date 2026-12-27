@@ -82,7 +82,7 @@ The tool `report` takes an `intent`, a new one for each report, and one of four 
 }
 ```
 
-**What a check has found.** What a check has found, in words and without the output of programs, because that can have code or keys in it. Without a `task` it is about the whole release. `risk` is optional and says what follows: `high` and `medium` send the work back, and `low` is something that real use does not reach. It stops nothing, and the owner reads it in the report of the release. Send one report for each risk. All of them stay readable after the task is done.
+**What a check has found.** In words and without the output of programs, because that can have code or keys in it. Without a `task` it is about the whole release. `risk` is optional and says what follows: `high` and `medium` send the work back, and `low` is something that real use does not reach. It stops nothing, and the owner reads it in the report of the release. Send one report for each risk. All of them stay readable after the task is done.
 
 ```json
 {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
+import { createServer as createHttp } from 'node:http'
 import {
   appendFileSync,
   chmodSync,
@@ -1942,6 +1943,92 @@ test('the first look knows what was sent back, and the second one does not', { s
   await c.runs(['finish'], [accepts()], /R1 is published/)
   assert.deepEqual(looks(from), [undefined, undefined, 'Both fail'])
 })
+
+test('what a check has found stays together if the command ends', { skip }, async (t) => {
+  const c = await container(t)
+  // The studio goes away when the first finding arrives.
+  let arrived = () => {}
+  let away = true
+  const between = createHttp(async (q, r) => {
+    let body = ''
+    for await (const part of q) body += part
+    if (away && body.includes('"op":"finding"')) {
+      arrived()
+      return void q.socket.destroy()
+    }
+    const { authorization = '', accept = '' } = q.headers
+    const headers = { authorization, accept, 'content-type': 'application/json' }
+    const answer = await fetch(c.origin + q.url, {
+      method: q.method,
+      headers,
+      ...(body && { body }),
+    })
+    r.writeHead(answer.status, { 'content-type': 'application/json' }).end(await answer.text())
+  })
+  await new Promise<void>((done) => between.listen(0, '127.0.0.1', done))
+  t.after(() => between.close())
+  c.settings({ baag: 'http://127.0.0.1:' + (between.address() as { port: number }).port })
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  const stops = async (answers: object[]) => {
+    away = true
+    const seen = new Promise<void>((done) => (arrived = done))
+    c.plays(answers)
+    const command = spawn(process.execPath, [join(c.home, 'bin/baag'), 'do'], {
+      env: c.env,
+      stdio: 'ignore',
+    })
+    const ended = once(command, 'exit')
+    await seen
+    command.kill('SIGKILL')
+    await ended
+    away = false
+  }
+  const found = (...risks: string[]) =>
+    risks.map((risk) => ({ what: 'It is ' + risk, how: 'Look', risk }))
+  const answer = { accepted: false, careful: false, findings: found('low', 'high') }
+  await stops([builds('echo two > app.txt'), { role: 'tester', answer }])
+  assert.equal(c.memory().open.attempts, 1)
+  assert.match(c.memory().open.findings[0].text, /It is high/)
+  // The next command tells what is left.
+  assert.match(await c.baag('finish'), /Not every task is done/)
+  // The task is accepted, and the check is not paid for again.
+  const accepted = { accepted: true, careful: false, findings: found('low') }
+  await stops([builds('echo three > app.txt'), { role: 'tester', answer: accepted }])
+  await c.runs(['do'], [], /No task is open\. Run: baag finish/)
+  assert.deepEqual(
+    c.state().findings.map((f) => f.risk),
+    ['low', 'high', 'low'],
+  )
+})
+
+test(
+  'what was sent back goes to the tasks that took over, and to the next edition',
+  { skip },
+  async (t) => {
+    const c = await container(t)
+    const last = () => /sent back\n\n(.*)/.exec(c.asked().at(-1)!.prompt)?.[1]
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    const tries = ['two', 'three', 'four'].flatMap((x) => [
+      builds(`echo ${x} > app.txt`),
+      // A refusal without a reason does not replace the one before.
+      x === 'four'
+        ? { role: 'tester', answer: { accepted: false, careful: false, findings: [] } }
+        : finds('No ' + x),
+    ])
+    await c.runs(['do'], tries, /was not accepted 3 times/)
+    const other = { number: 2, title: 'Step', items: ['step'] }
+    const rest = { number: 3, title: 'Rest', items: ['balance', 'screen', 'refund'] }
+    await c.runs(['plan'], [plan(other, rest)], /Next: baag do 2/)
+    await c.runs(['do'], [builds('true'), accepts()], /Next: baag do 3/)
+    assert.equal(last(), 'No three')
+    assert.match(await c.baag('block', 'It cannot be'), /is blocked/)
+    c.approve('Cancel at once')
+    const again = { number: 4, title: 'Step', items: ['step'] }
+    await c.runs(['plan'], [plan(rest, again)], /Next: baag do 3/)
+    await c.runs(['do'], [builds('true'), accepts()], /Next: baag do 4/)
+    assert.equal(last(), 'No three')
+  },
+)
 
 test('a push that arrived without an answer is not paid for again', { skip }, async (t) => {
   const real = execFileSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
