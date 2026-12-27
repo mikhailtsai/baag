@@ -1,10 +1,11 @@
 name: Studio image
 
-# Every pull request installs the image with deploy/k3s in a disposable k3s.
+# Every pull request and every push to next installs the image with deploy/k3s in a disposable k3s.
 # A version tag, a run for that tag, which the release starts, or a manual run on main also
 # publishes the image.
 on:
   push:
+    branches: [next]
     tags: ['v*']
   pull_request:
   workflow_dispatch:

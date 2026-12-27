@@ -1,0 +1,59 @@
+name: Finished release
+
+# The container for Pi Roam pushes finished releases to next. This takes them to main without
+# anybody. It runs as it is on main, whatever next contains: a run of another workflow starts it.
+
+on:
+  workflow_run:
+    workflows: [Self-hosted release checks, Studio image]
+    types: [completed]
+    branches: [next]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  take:
+    if: >-
+      github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Both workflows may end at once. The last run sees all checks.
+    concurrency: take-${{ github.event.workflow_run.head_sha }}
+    permissions:
+      contents: write
+      pull-requests: write
+      checks: read
+      # To start the checks of main.
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - run: .github/release.sh take "$SHA"
+
+  sync:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency: sync
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - run: .github/release.sh sync
