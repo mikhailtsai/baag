@@ -151,7 +151,8 @@ const inGit = (folder: string) => {
     }
   }
   const commits = async (branch: string, manifest: string, time: number) => {
-    const since = `--since=${new Date(time).toISOString()}`
+    // Another clock can have written an earlier time into a commit. The others still count.
+    const since = `--since-as-filter=${new Date(time).toISOString()}`
     const found = await git('log', '--full-history', '--format=%H', since, branch, '--', manifest)
     return found ? found.split('\n') : []
   }

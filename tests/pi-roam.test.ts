@@ -9,6 +9,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   readdirSync,
   realpathSync,
   rmSync,
@@ -1105,7 +1106,16 @@ test('the owner decides if somebody undoes a published release', { skip }, async
   const published = execFileSync('git', ['rev-parse', 'HEAD~1'], { cwd: other, encoding: 'utf8' })
   c.commit(other, 'public/version.json', '{"version":"0.9"}')
   assert.equal(await withdrawn(await d(), s), true)
-  // The branch was fetched already, and still its history tells it.
+  // The branch was fetched already, and still its history tells it, whatever clock the
+  // latest commit was written by.
+  writeFileSync(join(other, 'late.txt'), 'late')
+  execFileSync('git', ['add', '.'], { cwd: other })
+  const past = '2001-01-01T00:00:00Z'
+  execFileSync('git', ['commit', '--quiet', '-m', 'Late'], {
+    cwd: other,
+    env: { ...process.env, GIT_COMMITTER_DATE: past, GIT_AUTHOR_DATE: past },
+  })
+  execFileSync('git', ['push', '--quiet', 'origin', 'HEAD:main'], { cwd: other })
   assert.equal(await withdrawn(await d(), s), true)
   assert.equal(await news(lead), undefined)
   assert.equal(c.state().state, 'blocked')
@@ -1165,6 +1175,25 @@ test('code that somebody undid is built again and not only named', { skip }, asy
   sendAgain()
   rmSync(join(c.home, '.baag'), { recursive: true })
   await c.runs(['plan'], [plan({ number: 3, title: 'Third', items: all })], /Next: baag do 3/)
+})
+
+test('a release can be blocked while the server of the code does not answer', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.match(await c.baag('block', 'First'), /R1 is blocked/)
+  c.change((q) => send(q, owner, { release: 1, edition: 1 }))
+  const away = c.remote + '-away'
+  renameSync(c.remote, away)
+  t.after(() => rmSync(away, { recursive: true, force: true }))
+  assert.match(await c.baag('plan'), /git fetch/)
+  assert.match(await c.baag('block', 'No server'), /R1 is blocked/)
+  assert.equal(c.state().blocked!.reason, 'No server')
+  // What was left out then is done by the next command.
+  renameSync(away, c.remote)
+  c.change((q) => send(q, owner, { release: 1, edition: 1 }))
+  await c.runs(['plan'], [plan()], /Next: baag finish/)
 })
 
 test('a step that somebody else has reported does not end the work', { skip }, async (t) => {

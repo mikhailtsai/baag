@@ -277,8 +277,10 @@ async function remembered() {
   write(file, now)
   return now
 }
-// Reads the release and prepares the copy of the product for it.
-async function open(works: boolean) {
+// Reads the release and prepares the copy of the product for it. Only a command that goes on
+// with the work needs the branch of the product for that. A block has to reach the owner also
+// if the server does not answer, and the next command looks then.
+async function open(works: boolean, goes: boolean) {
   d = await baag.development()
   const known = await remembered()
   if (!d.release || d.state !== 'development') {
@@ -364,7 +366,8 @@ async function open(works: boolean) {
   if (!works) return
   await unlock(tree, 'index', 'HEAD', 'ORIG_HEAD')
   await settle()
-  const undid = state.look && (await startsAgain())
+  const look = goes && state.look
+  const undid = look && (await startsAgain())
   const undoes = async (t: Task) =>
     !!undid && isCommit(t.version) && (await succeeds('merge-base', '--is-ancestor', t.version!, undid))
   // A task is done only if its work is here. A new volume does not have it.
@@ -395,7 +398,7 @@ async function open(works: boolean) {
             ),
       })),
     )
-  if (state.look) {
+  if (look) {
     delete state.look
     save()
   }
@@ -1321,7 +1324,7 @@ else
       throw new Stop(
         `The programs could read a secret in the settings of Git, so nothing was started:\n${secrets.join('\n')}\nOnly the person can change that. ${keepSecrets}`,
       )
-    await open(works)
+    await open(works, name !== 'block')
     console.log(await commands[name]())
   } catch (e) {
     process.exitCode = 1
