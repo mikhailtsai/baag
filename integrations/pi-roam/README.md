@@ -7,7 +7,7 @@ This container builds the releases that you approve in BAAG. [Pi Roam](https://g
 1. You approve a release in BAAG. Within ten seconds the team lead has it, in a session of its own.
 2. The tech lead reads the code and what the release changes. It splits the release into tasks, or says that it cannot be built as described.
 3. A developer does one task after another. After each one the tests run, and a tester of the other program checks it. A task that touches money, access or the deletion of data is checked twice.
-4. The finished release is merged with your branch, checked once more as a whole and pushed. The container writes the number of the release into the product.
+4. The finished release is merged with your branch, checked once more as a whole and pushed. The container writes the number of the release into the product. It refuses a file that BAAG would not read, and leaves out the full `commit` of an earlier build.
 5. BAAG reads that number in the running product. The release is implemented, and you can approve the next one.
 
 If something turns out to be impossible, the tech lead changes the tasks. Work that gets nowhere does not go on forever: after six plans, ten runs of the programs in a row without an answer, or 30 runs and ten more for each task, the release is blocked with the reason, and you decide. If the description itself cannot be built, the release is blocked in BAAG with the reason. Correct it there and approve it again: the same session goes on, and what was accepted stays.
@@ -106,6 +106,8 @@ Approve the next release, or send the latest one under **Release progress**. Eve
 | The push was refused                             | The answer says why. Usually the container has no right to push to the branch, or a hook of the product refuses. Then run `baag finish`                                                                                                                                                                                                                                                                                         |
 | Blocked, because programs gave no answer         | Sign in again or look at the reason. Then send the release again in BAAG                                                                                                                                                                                                                                                                                                                                                        |
 | Submodules cannot be fetched                     | Publish the commit in the submodule. If its address has changed, set it in `~/product`: `git config 'submodule.NAME.url' ADDRESS`. If the container has fetched it before, go to its folder inside of `~/.baag/tree`. Only if `git --git-dir=.git remote get-url origin` names the earlier address of the submodule, run `git --git-dir=.git remote set-url origin ADDRESS` there. Then send the release again if it is blocked |
+
+If the container gets another project, another clone, or a studio that was put back from a copy and gave the number to another text, it begins the release anew. The earlier commits stay in `~/product` on a branch such as `baag/earlier-2-…`.
 
 You can run each `baag` command yourself in the container. Only one works at a time.
 

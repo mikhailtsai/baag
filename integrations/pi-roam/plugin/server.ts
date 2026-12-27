@@ -12,8 +12,8 @@ import {
 import { nearestDefaults } from '@earendil-works/pi-roam/v1/server/sessions'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { Baag, read, settings, stateFile, write } from './baag.ts'
-import { type Lead, message, type Run } from './lead.ts'
+import { Baag, keyOf, left, type Memory, read, settings, stateFile, write } from './baag.ts'
+import { begins, type Lead, message, type Run } from './lead.ts'
 import { leadPlugin } from './plugin.ts'
 
 const every = 10000
@@ -42,9 +42,13 @@ export default defineFacet((host) =>
       const d = await baag.development()
       if (!d.release || d.state !== 'development') return
       const release = d.release
+      let lead = read<Lead>(file) ?? { sessions: {}, count: 0, at: 0, tries: 0 }
+      if (lead.key !== keyOf(d) || lead.approval?.project !== d.project.id) {
+        const follows = await baag.follows(lead.approval, d)
+        lead = begins(lead, await baag.approval(d), follows)
+      }
       await runtime.value.host.root(async (root) => {
         const things = await root.get(Things, {})
-        const lead = read<Lead>(file) ?? { sessions: {}, count: 0, at: 0, tries: 0 }
         const summary = async (session: string) => {
           const [row] = await things.factsOf({ rows: [sessionOf(session as never)] }, root)
           return row && ((row.summary ?? {}) as Partial<SessionSummary>)
@@ -60,7 +64,7 @@ export default defineFacet((host) =>
           : known.run === 'busy' || known.run === 'failed'
             ? known.run
             : 'idle'
-        const next = message(lead, d, run, Date.now())
+        const next = message(lead, d, run, Date.now(), left(read<Memory>(stateFile('work.json')), d, s))
         if (!next) return
         const pi = await things.pi({}, root)
         // A session that begins without a model never gets one by itself. Right after the
