@@ -615,6 +615,31 @@ test('an update of the container keeps the work that was under way', { skip }, a
   assert.deepEqual(c.memory().authors, [])
 })
 
+test('an update between two editions keeps the work too', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  const { accepted } = c.memory()
+  await c.baag('block', 'No bank')
+  c.approve('Cancel by phone')
+  // The new edition was opened, and its text is not here yet.
+  assert.match(await c.baag('status'), /Next: baag plan/)
+  const [first, second] = [1, 2].map((n) => join(c.home, `.baag/release-1.${n}.json`))
+  assert.ok(existsSync(first) && !existsSync(second))
+  for (const broken of [undefined, '', '{"graph": [', '{}']) {
+    if (broken !== undefined) writeFileSync(second, broken)
+    older(c)
+    assert.match(await c.baag('status'), /Next: baag plan/)
+    assert.equal(c.memory().accepted, accepted)
+    assert.equal(c.memory().approval.edition, 2)
+  }
+  // Without any text nobody can say what this work belongs to.
+  writeFileSync(first, '')
+  older(c)
+  assert.match(await c.baag('status'), /Next: baag plan/)
+  assert.notEqual(c.memory().accepted, accepted)
+})
+
 test('the lead of an updated container goes on in its session', { skip }, async (t) => {
   const c = await container(t)
   await c.runs(['plan'], [whole], /Next: baag do 1/)

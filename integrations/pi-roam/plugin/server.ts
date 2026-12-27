@@ -50,6 +50,8 @@ export default defineFacet((host) =>
         lead.approval ??= await baag.earlier(lead.key, d)
         const follows = await baag.follows(lead.approval, d)
         lead = begins(lead, await baag.approval(d), follows)
+        // The next message can be hours away, and until then this is not asked again.
+        write(file, lead)
       }
       await runtime.value.host.root(async (root) => {
         const things = await root.get(Things, {})

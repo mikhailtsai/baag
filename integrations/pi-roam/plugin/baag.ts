@@ -96,6 +96,14 @@ export const keyOf = (d: Development) => `${d.release}.${d.edition}.${d.sent?.ti
 export type Memory = { approval?: Approval; key: string; pushed?: string; published?: boolean }
 const execute = promisify(execFile)
 const textOf = (graph: object) => createHash('sha256').update(JSON.stringify(graph)).digest('hex')
+const saved = (release: number, edition: number) => {
+  try {
+    const file = read<{ graph?: object }>(stateFile(`release-${release}.${edition}.json`))
+    return file?.graph && textOf(file.graph)
+  } catch {
+    return
+  }
+}
 // Whether the finished release left this container. A step in Baag is no evidence of it,
 // because every connection for work can write one.
 export const left = (m: Memory | undefined, d: Development, s: Pick<Settings, 'publish'>) =>
@@ -111,7 +119,7 @@ export async function published(
   refresh = false,
 ) {
   if (d.active?.step !== 'waiting') return false
-  const git = (...args: string[]) => execute('git', args, { cwd: s.folder })
+  const git = (...args: string[]) => execute('git', args, { cwd: s.folder, timeout: 60000 })
   const names = async () => {
     try {
       const { stdout } = await git('show', `origin/${s.branch}:${s.manifest}`)
@@ -227,10 +235,15 @@ export class Baag {
     const of = sent.find((x) => key === `${d.release}.${x.edition}.${x.time}`)
     if (!of) return
     const [release, { edition }] = [d.release!, of]
-    const file = read<{ graph?: object }>(stateFile(`release-${release}.${edition}.json`))
-    const text = file?.graph && textOf(file.graph)
-    if (text && text === (await this.#text(release, edition)))
+    // An edition that was opened and not yet planned has no text here, and neither has one
+    // whose file broke off. Then the edition before it says whether this is the same project.
+    for (let at = edition; at > 0; at--) {
+      const known = saved(release, at)
+      if (!known) continue
+      if (known !== (await this.#text(release, at))) return
+      const text = at === edition ? known : await this.#text(release, edition)
       return { project: d.project.id, release, edition, text }
+    }
   }
   #text = async (release: number, edition: number) => textOf((await this.file(release, edition)).graph)
 }
