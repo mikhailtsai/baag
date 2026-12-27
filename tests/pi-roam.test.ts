@@ -497,8 +497,10 @@ test('an update gives each user its part, once', { skip: alone }, (t) => {
     assert.equal(readFileSync(join(folder, name), 'utf8'), text, name)
     assert.equal(statSync(join(folder, name)).uid, uid, name)
   }
+  execFileSync('chmod', ['-R', 'a+rwX', old])
   // It was interrupted before, in the middle of a copy.
   put(join(keeper, 'src/shop.moving/app.txt'), 'half')
+  chmodSync(join(keeper, 'src'), 0o755)
   move()
   for (const name of [
     'deploy_key',
@@ -521,6 +523,12 @@ test('an update gives each user its part, once', { skip: alone }, (t) => {
   has(work, 'release-1.1.json', files['.baag/release-1.1.json'], 0)
   assert.deepEqual(readdirSync(old).sort(), ['.baag', '.config', 'deepseek.key', 'keys', 'src'])
   assert.deepEqual(readdirSync(join(old, '.baag')), ['lead.json'])
+
+  for (const folder of [keeper, build])
+    assert.equal(
+      execFileSync('find', [folder, '-mindepth', '1', '-perm', '/022'], { encoding: 'utf8' }),
+      '',
+    )
 
   // Only the first start does it. What appears there later never gets to the keeper.
   put(join(old, 'baag.json'), 'of a program')
@@ -690,6 +698,25 @@ test('a token in the clone is named before anything is paid', { skip: alone }, a
   writeFileSync(config, clean)
   assert.equal(c.asked().length, asked)
   await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag finish/)
+})
+
+test('nobody else writes into the clone, whatever rights it had', { skip: alone }, async (t) => {
+  const before = process.umask(0)
+  t.after(() => process.umask(before))
+  const c = await container(t, true)
+  const git = join(c.folder, '.git')
+  execFileSync('chmod', ['-R', 'a+rwX', c.folder])
+  const open = (path: string) =>
+    execFileSync('find', [path, '!', '-type', 'l', '-perm', '/022'], { encoding: 'utf8' })
+  assert.notEqual(open(git), '')
+  const seen = join(c.outside, 'seen')
+  const writes = [c.folder, git, git + '/config', git + '/hooks', git + '/HEAD']
+  const run = writes.map((path) => `test -w ${path} && echo ${path} >> ${seen}`).join('; ') + '; true'
+  await c.runs(['plan'], [{ ...whole, run }], /Next: baag do 1/)
+  await c.runs(['do'], [builds(run + '; echo 1 > one.txt'), { ...accepts(), run }], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.equal(existsSync(seen) && readFileSync(seen, 'utf8'), false)
+  assert.equal(open(c.folder), '')
 })
 
 test('two commands never work at the same time', { skip }, async (t) => {

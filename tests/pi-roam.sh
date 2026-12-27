@@ -50,6 +50,10 @@ in_it pi-roam config check
 for program in claude codex; do in_it "$program" --version; done
 test "$(in_it sh -c 'eval echo ~root')" = /keeper
 
+# Only root writes to what the others run, whatever umask the service of Docker has.
+test -z "$(in_it find /etc /opt /usr/local /keeper ! -type l -perm /022)"
+test "$(in_it bash -ic umask 2>/dev/null)" = 0022
+
 # Each user has its own part.
 in_it sh -c 'umask 077; echo "{\"key\":\"synthetic\"}" > /keeper/baag.json'
 in_it sh -c 'install -o build -m 600 /dev/null /home/build/signin; install -o node -m 600 /dev/null /home/node/lead'

@@ -1,6 +1,8 @@
 #!/bin/sh
 # Puts everything in its place, starts the keeper and then Pi Roam as a user of its own.
 set -e
+# Docker can start this with any umask, and the same is true for `docker compose exec`.
+umask 022
 chown root:root /keeper /work /run/baag
 chmod 711 /keeper /run/baag
 chmod 755 /work

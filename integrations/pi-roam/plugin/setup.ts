@@ -131,6 +131,7 @@ export async function setup() {
   )
 
   write(settingsFile(), { ...old, baag, key, folder, branch, test, manifest })
+  close(folder)
   if (!(await works('claude', ['auth', 'status'], '/', 'build')))
     missing.push('Sign in: claude auth login')
   if (!(await works('codex', ['login', 'status'], '/', 'build')))
