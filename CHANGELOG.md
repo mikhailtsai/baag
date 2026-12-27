@@ -6,11 +6,13 @@ Software versions identify the code that runs a BAAG installation. Each project 
 
 This version follows [R12](spec/approved/README.md#changes-in-r12).
 
-- **Extremes stop no release any more.** The tester gives every finding a high, medium or low risk, in the check of a task and of the whole release. High and medium send the work back. What real use does not reach is low, and the owner reads it in the report of the release. An executor of your own decides this itself: it can send `level` in its own words and `stops` with a finding.
+- **A check comes to an end.** The tester looks at all of a task once, and a second tester does the same for a high-risk one. After that only the corrections are checked. If the same work still fails after another plan, the owner gets one question instead of more attempts. [How a check comes to an end](integrations/pi-roam/README.md#how-a-check-comes-to-an-end).
+- **Extremes stop no release any more.** Every finding of the container has a level. What real use does not reach goes into the report of the release, which the owner reads in the studio. An executor of your own decides this itself: it can send `level` in its own words and `stops` with a finding.
+- The developer in the container proves every part of its work with a command before it is done, and the check begins with this proof.
+- The tech lead in the container gives a task one result and at most 5000 characters. When it plans again, it reads everything that was sent back so far and not only the last finding.
 - **See how a release is built.** An executor can send a scheme of its work and its runs, and **Release progress** draws them: who works now, on which task, and how often the work went back. BAAG has no roles and no steps of its own. What an executor does not send is not missed.
 - The container shows its whole process this way. The full record of each run stays with it for 30 days.
 - **The tech lead accepts the whole release.** After the last task it compares the release with every change and with the tests that cover them, and writes tasks for what is missing.
-- A new check of corrected work begins with what the last one sent back. The second look at a task still starts without it.
 - `baag setup` in the container asks for the settings, checks them and says what is missing.
 - With the new setting `spec` the container puts an exact copy of every finished release into the product.
 - A studio names the release of BAAG that it contains at `/version.json`. The k3s manifests open this path next to `/mcp`.

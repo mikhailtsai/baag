@@ -139,24 +139,32 @@ export const parts: Part[] = [
           'До первой готовой задачи контейнер берёт свежую ветку. Файл версии и копия описания должны попадать в продукт, а Git должен принимать коммиты.',
         ],
       ),
+      asks('six', [`Were there ${plans} plans already?`, `Уже было ${plans} планов?`], 'owner', 'ask', [
+        'Counted since the release was sent last. Then it is blocked with the reason.',
+        'Счёт идёт с последней отправки релиза. Тогда он блокируется с причиной.',
+      ]),
       asks(
-        'six',
-        [`Were there ${plans} plans already?`, `Уже было ${plans} планов?`],
-        'owner',
+        'ask',
+        ['Did it fail again after another plan?', 'Не вышло и после нового плана?'],
+        'question',
         'planning',
         [
-          'Counted since the release was sent last. Then it is blocked with the reason.',
-          'Счёт идёт с последней отправки релиза. Тогда он блокируется с причиной.',
+          `Yes: ${attempts} attempts of the same work failed again, or the whole release was sent back ${attempts} times. Then only the owner can go on.`,
+          `Да: та же работа снова не прошла ${attempts} раза или весь релиз вернули ${attempts} раза. Дальше решает только владелец.`,
         ],
       ),
+      agent('question', techlead, ['asks the owner one question', 'готовит вопрос владельцу'], 'can', [
+        'Says in plain words what keeps failing, and names two or three ways to go on. Another plan is refused here.',
+        'Простыми словами пишет, что не получается, и предлагает два или три выхода. Новый план здесь не принимается.',
+      ]),
       agent(
         'planning',
         techlead,
         ['reads the code and splits the release', 'изучает код и делит релиз'],
         'can',
         [
-          'Splits the release into tasks or changes the earlier ones. Sees the findings, the reasons of blocks and the note of the team lead.',
-          'Делит релиз на задачи или меняет прежние. Видит замечания, причины блокировок и пояснение тимлида.',
+          'Splits the release into tasks or changes the earlier ones. Sees all findings so far, the reasons of blocks and the note of the team lead.',
+          'Делит релиз на задачи или меняет прежние. Видит все прежние замечания, причины блокировок и пояснение тимлида.',
         ],
       ),
       asks('can', ['Can the release be built?', 'Релиз можно построить?'], 'usable', 'agree', [
@@ -221,8 +229,8 @@ export const parts: Part[] = [
         'Пробный коммит перед каждой работой разработчика, чтобы не платить за неё зря.',
       ]),
       agent('build', developer, ['writes the code', 'пишет код'], 'able', [
-        'Corrects what the last check has found. If {branch} has moved on, also resolves the conflicts. Whoever has begun a task goes on with it, and the other program begins it anew.',
-        'Исправляет замечания прошлой проверки. Если {branch} разошлась с релизом, разрешает и конфликт слияния. Задачу продолжает тот, кто начал, а запасной начинает её заново.',
+        'Corrects what the last check has found, and proves every part with a command. If {branch} has moved on, also resolves the conflicts. Whoever has begun a task goes on with it, and the other program begins it anew.',
+        'Исправляет замечания прошлой проверки и доказывает каждую часть командой. Если {branch} разошлась с релизом, разрешает и конфликт слияния. Задачу продолжает тот, кто начал, а запасной начинает её заново.',
       ]),
       asks('able', ['Could the developer do it?', 'Разработчик справился?'], 'took', 'leadplan', [
         'No: the developer says that the task cannot be done like this.',
@@ -236,10 +244,23 @@ export const parts: Part[] = [
         'Takes only what is in the commit. A copy that cannot be put together, and tests that do not end in time, count as failed.',
         'Берёт только то, что попало в коммит. Копия, которую нельзя собрать, и тесты дольше предела считаются непрошедшими.',
       ]),
-      asks('pass', ['Did the tests pass?', 'Тесты прошли?'], 'check', 'third'),
+      asks('pass', ['Did the tests pass?', 'Тесты прошли?'], 'narrow', 'third'),
+      asks('narrow', ['Did a check send it back?', 'Проверка уже возвращала?'], 'recheck', 'first', [
+        'Then only the corrections are checked, so that the work cannot be sent back for a new rare case each time.',
+        'Тогда смотрят только исправления, чтобы работу не возвращали каждый раз за новый редкий случай.',
+      ]),
+      agent('recheck', tester, ['checks the corrections', 'смотрит исправления'], 'fixed', [
+        'Repeats the steps of each finding and looks what the correction has changed. What is new there sends the work back only at level 1.',
+        'Повторяет шаги каждого замечания и смотрит, что изменило исправление. Новое возвращает работу только с 1 уровнем.',
+      ]),
+      asks('fixed', ['Is it corrected?', 'Исправлено?'], 'big', 'third'),
+      asks('first', ['Has somebody looked at all of it?', 'Всю задачу уже смотрели?'], 'big', 'check', [
+        'After an interruption the same look is not paid for twice. After a new plan everything is looked at again.',
+        'После перерыва ту же проверку не делают дважды. После нового плана задачу смотрят заново целиком.',
+      ]),
       agent('check', tester, ['checks the task', 'смотрит задачу'], 'risk', [
-        'Never the program that wrote the code. Begins with what was sent back before, and gives every finding a level. Level 3 goes into the report of the release.',
-        'Код проверяет не та программа, которая его писала. Начинает с прошлых замечаний к задаче и ставит каждому новому уровень. Замечания 3 уровня идут в отчёт по релизу.',
+        'Never the program that wrote the code. Looks at all of it once, begins with the proof of the developer, and gives every finding a level. Level 3 goes into the report of the release.',
+        'Код проверяет не та программа, которая его писала. Смотрит всю задачу один раз, начинает с доказательств разработчика и ставит каждому замечанию уровень. Замечания 3 уровня идут в отчёт по релизу.',
       ]),
       asks(
         'risk',
@@ -252,8 +273,8 @@ export const parts: Part[] = [
         ],
       ),
       asks('big', ['Is it a high-risk task?', 'Задача высоко\u00adрискованная?'], 'second', 'ok', [
-        'The tech lead has marked it, or the tester just did.',
-        'Так её отметил техлид или только что сам проверяющий.',
+        'The tech lead has marked it, or a tester. It gets a second look at everything once, and not after each correction.',
+        'Так её отметил техлид или проверяющий. Вторая полная проверка бывает один раз, а не после каждого исправления.',
       ]),
       agent(
         'second',
@@ -281,8 +302,8 @@ export const parts: Part[] = [
         '<leadplan',
         '<git',
         [
-          'No: the developer corrects it. Yes: the tech lead changes the plan.',
-          'Нет: разработчик исправляет. Да: техлид меняет план.',
+          'No: the developer corrects it. Yes: the tech lead chooses another way once. If it fails again, the owner is asked.',
+          'Нет: разработчик исправляет. Да: техлид один раз выбирает другой путь. Если снова не выйдет, спросят владельца.',
         ],
       ),
     ],
@@ -309,10 +330,22 @@ export const parts: Part[] = [
         'Compares the whole release with the description and looks whether integration tests cover its cases. Writes what is missing as new tasks.',
         'Сверяет весь релиз с описанием и смотрит, покрывают ли его случаи интеграционные тесты. Чего не хватает, записывает новыми задачами.',
       ]),
-      asks('fit', ['Is the tech lead content?', 'Техлид принял?'], 'there', '<leaddo', [
-        'No: the new tasks are built and checked like the others.',
-        'Нет: новые задачи делают и проверяют так же, как остальные.',
+      asks('fit', ['Is the tech lead content?', 'Техлид принял?'], 'there', 'enough', [
+        'No: it writes tasks for what is missing.',
+        'Нет: он записывает новые задачи на то, чего не хватает.',
       ]),
+      asks(
+        'enough',
+        attempts === 3
+          ? ['Was the release sent back three times?', 'Третий возврат релиза?']
+          : [`Was the release sent back ${attempts} times?`, `Уже ${attempts} возвратов релиза?`],
+        'leadplan',
+        '<leaddo',
+        [
+          'Returns by the tester count too. No: the new tasks are built and checked like the others. Yes: the owner is asked.',
+          'Возвраты проверяющего тоже считаются. Нет: новые задачи делают и проверяют, как остальные. Да: спросят владельца.',
+        ],
+      ),
       asks(
         'there',
         ['Does {branch} have the finished release?', '{branch} уже содержит готовый релиз?'],
@@ -353,7 +386,16 @@ export const parts: Part[] = [
         'In a clean copy together with {branch}.',
         'На чистой копии вместе со свежей {branch}.',
       ]),
-      asks('repass', ['Did the tests pass?', 'Тесты прошли?'], 'checkall', 'leadplan'),
+      asks('repass', ['Did the tests pass?', 'Тесты прошли?'], 'back', 'leadplan'),
+      asks('back', ['Did a check send it back?', 'Проверка уже возвращала?'], 'recheckall', 'checkall', [
+        'Then only the corrections are checked.',
+        'Тогда смотрят только исправления.',
+      ]),
+      agent('recheckall', tester, ['checks the corrections', 'смотрит исправления'], 'mended', [
+        'Like in a task: what is new sends the release back only at level 1.',
+        'Как и в задаче: новое возвращает релиз только с 1 уровнем.',
+      ]),
+      asks('mended', ['Is it corrected?', 'Исправлено?'], 'still', 'leadplan'),
       agent('checkall', tester, ['checks the whole release', 'смотрит весь релиз'], 'good', [
         'Do the tasks work together, does everything that worked before still work, is all of the description there? If one program wrote all of the code, the other one checks it.',
         'Работают ли задачи вместе, цело ли прежнее, всё ли из описания есть. Если весь код писала одна программа, проверяет другая.',
