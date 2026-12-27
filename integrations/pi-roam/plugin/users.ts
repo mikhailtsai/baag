@@ -137,7 +137,8 @@ function own(folder: string) {
       { encoding: 'utf8' },
     )
     if (status === 0 && !stdout) return
-    if (i === 9) throw Error(`Others can write to ${stdout.trim() || folder}, and that cannot be changed`)
+    if (i === 19)
+      throw Error(`Others can write to ${stdout.trim() || folder}, and that cannot be changed`)
     // A list can miss files as long as others are deleted next to them.
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100 * (i + 1))
   }

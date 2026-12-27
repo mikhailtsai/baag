@@ -37,6 +37,10 @@ sync() {
   if within origin/next origin/main; then
     api git/refs/heads/next -X PATCH -f sha="$(git rev-parse origin/main)" -F force=false --silent
     say 'next is up to date with main'
+  elif [ "$(git merge-tree --write-tree origin/main origin/next 2> /dev/null)" = "$(git rev-parse 'origin/main^{tree}')" ]; then
+    # Somebody has merged it by hand as one new commit. Without this the next release conflicts with it.
+    api merges -f base=next -f head=main --silent
+    say 'main has all of next, and next has got main'
   else
     say 'next has a release that is not in main yet, so it stays as it is'
   fi
@@ -137,9 +141,10 @@ tag() {
   say "$found is $1"
 }
 
-# $1 is the title. An open issue with it says it already.
+# $1 says what, $2 is the commit. An open issue with this title says it already.
 tell() {
   local known
+  set -- "$1 (${2::12})"
   known=$(api 'issues?state=open&creator=github-actions%5Bbot%5D&per_page=100' --jq '.[].title')
   if grep -Fqx "$1" <<< "$known"; then return; fi
   api issues -f title="$1" -f "assignees[]=${GITHUB_REPOSITORY%%/*}" --silent \
