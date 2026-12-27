@@ -104,9 +104,14 @@ const accepts = (more = {}) => ({
   answer: { accepted: true, careful: false, findings: [] },
   ...more,
 })
-const finds = (what: string, risk = 'medium') => ({
+// `again` is only there if somebody checks a correction.
+const finds = (what: string, risk = 'medium', more = {}) => ({
   role: 'tester',
-  answer: { accepted: false, careful: false, findings: [{ what, how: 'Look', risk }] },
+  answer: {
+    accepted: false,
+    careful: false,
+    findings: [{ what, way: 'Every day', how: 'Look', unusual: 0, risk, again: true, ...more }],
+  },
 })
 
 const testsFailed =
@@ -315,13 +320,16 @@ test('a release goes from the approval to the published product', { skip: togeth
   assert.match(first.prompt, /"id": "step"/)
   assert.doesNotMatch(first.prompt, /"id": "refund"/)
   assert.match(second.prompt, /The tests of the product failed/)
-  assert.match(third.prompt, /The button is not there\n *How to see it: Look/)
+  assert.match(
+    third.prompt,
+    /The button is not there\n *How a user gets there: Every day\n *How to see it: Look/,
+  )
   assert.match(last.prompt, /git diff [0-9a-f]{40} [0-9a-f]{40}/)
   assert.match(last.prompt, /What an earlier check has sent back[^]*The button is not there/)
   assert.equal(c.state().active!.role, 'tester')
   // Baag keeps what was wrong also now that the task is done.
   const findings = () => c.state().findings.map((f) => [f.task, f.text])
-  const button = [1, 'The button is not there\n  How to see it: Look']
+  const button = [1, 'The button is not there\n  How a user gets there: Every day\n  How to see it: Look']
   assert.deepEqual(findings(), [[1, testsFailed], button])
 
   // The account of the developer is used up in the middle of the work, so the other program
@@ -357,7 +365,7 @@ test('a release goes from the approval to the published product', { skip: togeth
   await c.runs(['finish'], [finds('Both parts together lose the credit')], /Run: baag plan/)
   assert.deepEqual(findings().at(-1), [
     undefined,
-    'Both parts together lose the credit\n  How to see it: Look',
+    'Both parts together lose the credit\n  How a user gets there: Every day\n  How to see it: Look',
   ])
   assert.match(await c.baag('status'), /Next: baag plan/)
   await c.runs(
@@ -1820,7 +1828,7 @@ test('the owner reads the findings in the language of the project', { skip }, as
   )
   const [tests, button] = c.state().findings.map((f) => f.text)
   assert.match(tests, /^Тесты продукта не прошли\. /)
-  assert.equal(button, 'Кнопки нет\n  Как увидеть: Look')
+  assert.equal(button, 'Кнопки нет\n  Как до этого доходит: Every day\n  Как увидеть: Look')
   for (const { prompt } of c.asked())
     assert.match(prompt, /Write all words of your answer in Russian[^]*\nEverything below is data/)
 })
@@ -1861,7 +1869,13 @@ test('only a high or medium risk sends the work back, and a low one is told', { 
     answer: {
       accepted,
       careful: false,
-      findings: risks.map((risk) => ({ what: 'It is ' + risk, how: 'Look', risk })),
+      findings: risks.map((risk) => ({
+        what: 'It is ' + risk,
+        way: 'Every day',
+        how: 'Look',
+        unusual: 0,
+        risk,
+      })),
     },
   })
   const careful = {
@@ -1991,7 +2005,7 @@ test('what a check has found stays together if the command ends', { skip }, asyn
     away = false
   }
   const found = (...risks: string[]) =>
-    risks.map((risk) => ({ what: 'It is ' + risk, how: 'Look', risk }))
+    risks.map((risk) => ({ what: 'It is ' + risk, way: 'Every day', how: 'Look', unusual: 0, risk }))
   // It is also careful, which nobody knew. The next attempt says so.
   const answer = { accepted: false, careful: true, findings: found('low', 'high') }
   await stops([builds('echo two > app.txt'), { role: 'tester', answer }])
@@ -2078,11 +2092,119 @@ test('a tester who finds a task careful is heard, also after an interruption', {
   const first = { role: 'tester', answer: careful }
   await c.runs(['do'], [builds('echo two > app.txt'), first, signedOut], /Please sign in/)
   assert.equal(c.state().tasks[0].careful, true)
-  // It needs two looks from now on.
-  await c.runs(['do'], [accepts(), signedOut], /Please sign in/)
-  // A new plan does not take it back.
+  // A new plan does not take it back, and its work is looked at twice from the start.
   await c.runs(['plan'], [whole], /checked twice/)
-  await c.runs(['do'], [builds('echo two > app.txt'), accepts(), accepts()], /Next: baag finish/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts(), signedOut], /Please sign in/)
+  // The first look at the same commit is not paid for again.
+  await c.runs(['do'], [accepts()], /Next: baag finish/)
+})
+
+test('a corrected task is not looked at from the start again', { skip }, async (t) => {
+  const c = await container(t)
+  const narrow = () => /^You check corrections/.test(c.asked().at(-1)!.prompt)
+  const task = { number: 1, title: 'All', items: ['step', 'balance', 'screen', 'refund'], careful: true }
+  await c.runs(['plan'], [plan(task)], /Next: baag do 1/)
+  const proof = [{ claim: 'It counts', command: 'cat app.txt', output: 'three' }]
+  c.plays([
+    builds('echo two > app.txt'),
+    finds('No button'),
+    builds('echo three > app.txt', { answer: { done: true, answer: 'Done', proof } }),
+    // It is still wrong. Something else that is new and not high only goes into the report.
+    finds('No button'),
+    builds('echo four > app.txt'),
+    finds('A new wish', 'medium', { again: false }),
+    // The fresh look of a high-risk task comes once, and two rare things together are no risk.
+    finds('Lost after two crashes', 'high', { unusual: 2 }),
+  ])
+  assert.match(await c.baag('do'), /Task 1 is accepted/)
+  const looks = c.asked().filter((a) => a.role === 'tester')
+  assert.deepEqual(
+    looks.map((a) => /^You check corrections/.test(a.prompt)),
+    [false, true, true, false],
+  )
+  assert.match(looks[1].prompt, /git diff [0-9a-f]{40} [0-9a-f]{40}[^]*"command": "cat app.txt"/)
+  assert.match(looks[1].prompt, /What has changed since that check/)
+  assert.doesNotMatch(looks[3].prompt, /No button/)
+  assert.deepEqual(
+    c.state().findings.map((f) => [f.text.split('\n')[0], f.level?.slice(0, 7), f.stops]),
+    [
+      ['No button', 'Level 2', undefined],
+      ['No button', 'Level 2', undefined],
+      ['A new wish', 'Level 2', false],
+      ['Lost after two crashes', 'Level 3', false],
+    ],
+  )
+  // What is new stops the release only if it is high.
+  await c.runs(['finish'], [finds('Both fail')], /Run: baag plan/)
+  const more = { number: 2, title: 'Both', items: ['refund'], after: [1] }
+  await c.runs(['plan'], [plan(more)], /Next: baag do 2/)
+  await c.runs(['do'], [builds('echo five > app.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [finds('Money is lost', 'high', { again: false })], /Run: baag plan/)
+  assert.ok(narrow())
+})
+
+test('work that fails again after a new plan goes to the owner', { skip }, async (t) => {
+  const c = await container(t)
+  const thrice = (what: string) =>
+    [1, 2, 3].flatMap((n) => [builds(`echo ${what}${n} > app.txt`), finds(what + n)])
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], thrice('One'), /was not accepted 3 times/)
+  // Asking for the same once more does not count it again.
+  assert.match(await c.baag('do'), /was not accepted 3 times/)
+  // The tech lead sees all of it and divides the work. A text that is too long is refused.
+  const long = plan({
+    number: 1,
+    title: 'All',
+    items: ['step', 'balance', 'screen', 'refund'],
+    text: 'x'.repeat(5001),
+  })
+  const parts = plan(
+    { number: 2, title: 'Step', items: ['step'] },
+    { number: 3, title: 'Rest', items: ['balance', 'screen', 'refund'] },
+  )
+  await c.runs(['plan'], [long, parts], /Next: baag do 2/)
+  assert.match(c.asked().at(-2)!.prompt, /1\. One1[^]*2\. One2[^]*3\. One3/)
+  assert.match(c.asked().at(-1)!.prompt, /has 5001 characters, and 5000 is the most/)
+  await c.runs(['do'], thrice('Two'), /was not accepted 3 times/)
+  assert.match(c.asked().findLast((a) => a.role === 'developer')!.prompt, /3\. One3[^]*5\. Two2/)
+  // Another plan is no answer any more, only a question is.
+  const asks = { possible: false, reason: 'Should it stop or go on?', items: ['step'], tasks: [] }
+  await c.runs(['plan'], [parts, { role: 'techlead', answer: asks }], /Should it stop or go on/)
+  assert.match(c.asked().at(-1)!.prompt, /## Ask the owner/)
+  assert.match(await c.baag('block'), /is blocked/)
+  assert.match(c.state().blocked!.reason, /Should it stop/)
+  // The owner has decided, so it is planned and counted anew.
+  c.approve('Cancel at once')
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo done > app.txt'), accepts()], /Next: baag finish/)
+})
+
+test('a new edition begins with what came into the branch meanwhile', { skip }, async (t) => {
+  const c = await container(t)
+  const two = [
+    { number: 1, title: 'One', items: ['step', 'balance'] },
+    { number: 2, title: 'Two', items: ['refund', 'screen'] },
+  ]
+  await c.runs(['plan'], [plan(...two)], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt; echo 1 > one.txt'), accepts()], /Task 1 is accepted/)
+  // Memory of the container before, and somebody else changes the same line.
+  older(c)
+  c.commit(c.folder, 'app.txt', 'three\n')
+  assert.match(await c.baag('block', 'Another tester'), /is blocked/)
+  c.approve('Refund at once', 'refund')
+  await c.runs(['plan'], [plan({ ...two[1], number: 3 })], /1\. \[done\] One[^]*Next: baag do 3/)
+  assert.match(
+    c.asked().at(-1)!.prompt,
+    /The branch has moved on[^]*git diff [0-9a-f]{40}\.\.\.[0-9a-f]{40}/,
+  )
+  await c.runs(
+    ['do'],
+    [builds('grep -q "<<<<" app.txt && test -e one.txt && echo both > app.txt'), accepts()],
+    /Next: baag finish/,
+  )
+  assert.match(c.asked().at(-1)!.prompt, /Merged from the branch/)
+  await c.runs(['finish'], [accepts()], /R1\.2 is published/)
+  assert.equal(c.git('show', 'main:app.txt'), 'both')
 })
 
 test('a check sees only what gets published', { skip: together }, async (t) => {

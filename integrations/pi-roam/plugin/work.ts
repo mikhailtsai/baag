@@ -52,6 +52,8 @@ if (process.argv[2] === 'setup')
 
 const attempts = 3
 const plans = 6
+// Characters in the text of one task.
+const longest = 5000
 // How often programs may start for one edition, and how often in a row without an answer.
 const most = () => 30 + 10 * d.tasks.filter((t) => t.state !== 'dropped').length
 const fruitless = 10
@@ -61,7 +63,21 @@ const fresh = openFile('check')
 const file = stateFile('work.json')
 const changesFile = openFile('changes.json')
 
-type Untold = { intent: string; task?: number; risk?: Risk; text: string }
+type Untold = { intent: string; task?: number; risk?: Risk; stops?: false; text: string }
+type Proof = { claim: string; command: string; output: string }
+type Seen = {
+  items: string[]
+  // How often somebody has looked at all of it, and the commit of the last check.
+  looked: number
+  at?: string
+  // What was sent back last and is not corrected yet.
+  findings: Finding[]
+  // All that was ever sent back, in its order. Whoever plans or builds it again sees the pattern
+  // and not only the last case.
+  past: string[]
+  // How often the tech lead has planned it again, or the whole release was sent back.
+  failed: number
+}
 type State = {
   // The approval that the work here belongs to.
   approval: Approval
@@ -91,6 +107,10 @@ type State = {
     outdated?: string
     // A tester found that it is careful, and Baag may not know yet.
     careful?: boolean
+    // What the developer ran to see that it works. It stays in the container.
+    proof?: Proof[]
+    // All attempts are used up, and that is counted.
+    over?: boolean
     // The developer could not do it.
     stuck?: boolean
     // It is accepted and lies in `accepted`. Baag may not know yet.
@@ -98,9 +118,11 @@ type State = {
   }
   // What was wrong with all of them together.
   wrong?: Finding[]
-  // What a tester sent back last, by the number of the task, or 0 for the whole release. It
-  // stays until that is accepted, also over a new plan and a new edition.
-  returned?: Record<number, { items: string[]; findings: Finding[] }>
+  // How far the checks are, by the number of the task, or 0 for the whole release, until that
+  // is accepted.
+  seen?: Record<number, Seen>
+  // The way was made simpler once and it still fails. Only the owner can go on from here.
+  ask?: boolean
   // A commit of the product that conflicts with the release. The next task resolves it.
   conflict?: string
   // What a check has found, until Baag has it.
@@ -132,7 +154,7 @@ class Spent extends Error {
 // code, names or keys in it, so Baag never gets it.
 // Only a tester names a risk.
 type Risk = 'high' | 'medium' | 'low'
-type Finding = { text: string; log?: string; risk?: Risk }
+type Finding = { text: string; log?: string; risk?: Risk; stops?: false }
 const full = (list: Finding[]) => list.map((f) => f.text + (f.log ? '\n' + f.log : '')).join('\n')
 const told = (list: Finding[]) => list.map((f) => f.text).join('\n')
 
@@ -352,7 +374,7 @@ async function open(works: boolean, goes: boolean) {
     save()
   }
   if (state.key !== key) {
-    const { accepted, authors, open, untold, printed, returned } = state
+    const { accepted, authors, open, untold, printed, seen } = state
     const same = state.approval.edition === d.edition
     // The same edition without a word of the owner: a task that is built and waits for its
     // check goes on there. Anything else is a matter for the tech lead.
@@ -365,7 +387,13 @@ async function open(works: boolean, goes: boolean) {
       plans: 0,
       authors,
       printed,
-      returned,
+      // The owner has decided, so everything is counted anew. What was wrong is still known.
+      seen: Object.fromEntries(
+        Object.entries(seen ?? {}).map(([n, one]) => [
+          n,
+          { ...one, looked: 0, at: undefined, failed: 0 },
+        ]),
+      ),
       ...(same && { untold }),
       ...(goesOn ? { open } : { replan: true }),
     }
@@ -428,6 +456,10 @@ async function startsAgain() {
     await back(now)
     state.accepted = now
   }
+  // Something else came into the branch meanwhile. The next task merges it, so that nobody
+  // builds it once more or builds on something that is no longer so.
+  if (!undid && !(await succeeds('merge-base', '--is-ancestor', now, state.accepted)))
+    state.conflict = now
   if (stale) {
     delete state.open
     state.replan = true
@@ -465,16 +497,18 @@ async function found(findings: Finding[], task?: number) {
 function queue(findings: Finding[], task?: number) {
   const log = findings.flatMap((f) => f.log ?? []).join('\n')
   if (log) state.printed = log
-  // One report for each risk, so that the owner sees which it was.
-  const risks = [...new Set(findings.map((f) => f.risk))]
+  // One report for each level, so that the owner sees which it was and what it stopped.
+  const kind = (f: Finding) => `${f.risk} ${f.stops}`
+  const kinds = [...new Set(findings.map(kind))].map((k) => findings.filter((f) => kind(f) === k))
   state.untold = [
     ...untold(),
-    ...risks.map((risk) => {
-      const text = told(findings.filter((f) => f.risk === risk))
+    ...kinds.map((list) => {
+      const text = told(list)
       return {
         intent: randomUUID(),
         task,
-        risk,
+        risk: list[0].risk,
+        stops: list[0].stops,
         text: text.length > 4000 ? text.slice(0, 3999) + '…' : text,
       }
     }),
@@ -484,14 +518,14 @@ function queue(findings: Finding[], task?: number) {
 const untold = () => [state.untold ?? []].flat()
 async function tellFindings() {
   for (let left = untold(); left.length; left = untold()) {
-    const [{ intent, risk, ...finding }, ...rest] = left
+    const [{ intent, risk, stops, ...finding }, ...rest] = left
     const report = { op: 'finding', ...about(), ...finding }
     try {
-      const own = risk && { level: riskIn(risk), stops: risk !== 'low' }
+      const own = risk && { level: riskIn(risk), stops }
       await baag.report({ ...report, ...own }, intent).catch((e) => {
         if (!(e instanceof Refused) || !risk) throw e
         // An older Baag knows no levels, so the words say it.
-        const nothing = risk === 'low' ? say(', stops nothing', ', ничего не блокирует') : ''
+        const nothing = stops === false ? say(', stops nothing', ', ничего не блокирует') : ''
         const text = `${riskIn(risk)}${nothing}: ${finding.text}`.slice(0, 4000)
         return baag.report({ ...report, text }, intent)
       })
@@ -664,7 +698,17 @@ async function plan(note: string) {
       ? data(`What was found wrong with task ${state.open.task}`, full(state.open.findings))
       : '') +
     (state.wrong ? data('What was found wrong with the whole release', full(state.wrong)) : '') +
+    pastOf(Object.values(state.seen ?? {})) +
+    (state.conflict
+      ? data(
+          'The branch has moved on',
+          `${s.branch} has commits that are not in this folder yet: \`git diff ${state.accepted}...${state.conflict}\`. The first task that is built now merges them. What they already do does not have to be built again: give its items to that task, which only checks it and makes both work together.`,
+        )
+      : '') +
     (note ? data('A note of the team lead', note) : '') +
+    (state.ask
+      ? data('Ask the owner', 'This was sent back again after a new plan. Do not plan it once more.')
+      : '') +
     (await description())
   // The rest of the unfinished task goes. The tech lead has its findings.
   let wrong = ''
@@ -705,7 +749,14 @@ async function plan(note: string) {
       state.unusable = wrong = why
       save()
     }
-    unusable(check(answer.tasks, finished))
+    unusable(
+      state.ask
+        ? say(
+            'The owner has to decide this. Answer with possible: false and one question.',
+            'Это должен решить владелец. Нужен ответ possible: false и один вопрос.',
+          )
+        : check(answer.tasks, finished),
+    )
     if (wrong) continue
     const listed = new Set(answer.tasks.map((t) => t.number))
     const dropped = d.tasks.filter(
@@ -743,6 +794,9 @@ async function plan(note: string) {
       continue
     }
     delete state.open
+    // The open tasks are built from the start, so somebody has to look at all of it again.
+    for (const [number, one] of Object.entries(state.seen ?? {}))
+      if (Number(number)) Object.assign(one, { looked: 0, at: undefined })
     delete state.impossible
     delete state.wrong
     delete state.replan
@@ -775,6 +829,13 @@ function check(tasks: Plan['tasks'], finished: Task[]) {
       `Task ${taken} is done and stays as it is. Use a new number.`,
       `Задача ${taken} готова и остаётся как есть. Нужен новый номер.`,
     )
+  // A task that needs more words is several tasks, and each round of it takes hours.
+  const long = tasks.find((t) => t.text.length > longest)
+  if (long)
+    return say(
+      `The text of task ${long.number} has ${long.text.length} characters, and ${longest} is the most. Divide it into smaller tasks, or say less about how to build it.`,
+      `В тексте задачи ${long.number} ${long.text.length} знаков, а можно не больше ${longest}. Её нужно разделить на меньшие или меньше описывать, как строить.`,
+    )
   // Tasks go one after another, so the order of the list has to work.
   const ready = new Set(done)
   for (const t of tasks) {
@@ -806,33 +867,65 @@ const nextTask = () =>
 type Verdict = {
   accepted: boolean
   careful: boolean
-  findings: { what: string; how: string; risk: Risk }[]
+  findings: {
+    what: string
+    way: string
+    how: string
+    unusual: number
+    risk: Risk
+    again?: boolean
+  }[]
 }
-const verdict = object({
-  accepted: { type: 'boolean' },
-  careful: { type: 'boolean' },
-  findings: list(
-    object({ what: text, how: text, risk: { type: 'string', enum: ['high', 'medium', 'low'] } }),
-  ),
-})
-// The items of a finding that its own task does not have any more, because the tech lead has
-// dropped or changed it. The finding goes along with them.
+const finding = {
+  what: text,
+  way: text,
+  how: text,
+  unusual: { type: 'integer' },
+  risk: { type: 'string', enum: ['high', 'medium', 'low'] },
+}
+const verdict = (more = {}) =>
+  object({
+    accepted: { type: 'boolean' },
+    careful: { type: 'boolean' },
+    findings: list(object({ ...finding, ...more })),
+  })
+// The items that the task does not have any more, because the tech lead has dropped or changed
+// it. What is known about them goes along with them.
 const moved = (number: number, items: string[]) => {
   const own = d.tasks.find((t) => t.number === number && t.state !== 'dropped')?.items ?? []
   return items.filter((i) => !own.includes(i))
 }
-// What was sent back before and belongs to this check.
-const sentBack = (task?: Task) =>
-  Object.entries(state.returned ?? {})
+// What is known about this task, also from others that had its items before.
+const known = (task?: Task) =>
+  Object.entries(state.seen ?? {})
     .filter(
       ([key, { items }]) =>
         Number(key) === (task?.number ?? 0) ||
         (task && moved(Number(key), items).some((i) => task.items.includes(i))),
     )
-    .flatMap(([, { findings }]) => findings)
+    .map(([, one]) => one)
+const seenOf = (task?: Task) => {
+  // An earlier version of the container kept only what the last attempt was sent back for.
+  const before = task && state.open?.task === task.number ? state.open.findings.filter((f) => !f.log) : []
+  const one = ((state.seen ??= {})[task?.number ?? 0] ??= {
+    items: [],
+    looked: before.length ? 1 : 0,
+    findings: before,
+    past: before.length ? [told(before)] : [],
+    failed: 0,
+  })
+  if (task) one.items = [...new Set([...one.items, ...task.items])]
+  return one
+}
+const pastOf = (seen: Seen[]) => {
+  const past = seen.flatMap((one) => one.past)
+  return past.length
+    ? data('All that was sent back so far, in its order', past.map((p, i) => `${i + 1}. ${p}`).join('\n'))
+    : ''
+}
 // Accepted, so nobody has to look at it again, except for items that others still have to build.
 function corrected(task?: Task) {
-  const all = state.returned ?? {}
+  const all = state.seen ?? {}
   if (!task) delete all[0]
   else
     for (const [key, entry] of Object.entries(all)) {
@@ -846,57 +939,67 @@ function corrected(task?: Task) {
       if (!entry.items.length) delete all[number]
     }
 }
-// A tester never judges what its own program has written.
-async function judge(programs: Program[], prompt: string, commit: string, task?: Task) {
-  let looks = task?.careful ? 2 : 1
+// A tester never judges what its own program has written. All of the work is looked at once, and
+// twice if it is careful. The first look knows what was sent back before, the second does not.
+// Every other check only asks whether the findings are corrected and whether that broke
+// something, so the work cannot be sent back for a new rare case each time.
+async function judge(programs: Program[], input: string, commit: string, task?: Task) {
+  const one = seenOf(task)
   let careful = !!task?.careful
-  for (let i = 0; i < looks; i++) {
+  for (;;) {
+    const narrow = one.looked > 0 && one.findings.length > 0
+    if (!narrow && one.looked >= (careful ? 2 : 1)) break
+    const before = narrow ? one.findings : one.looked ? [] : known(task).flatMap((k) => k.findings)
     const where = { step: 'check', task: task?.number }
     // Whatever a check changes counts for nothing.
     const begin = async () => void (await checkout(commit))
-    // The first look begins with what was sent back before. The second one knows nothing of it.
-    const before = i === 0 ? sentBack(task) : []
-    const asks = before.length
-      ? prompt + data('What an earlier check has sent back', full(before))
-      : prompt
-    const { answer } = await work<Verdict>('tester', programs, where, asks, verdict, begin, fresh)
-    const findings = answer.findings.map((f) => ({
-      text: `${f.what}\n  ${say('How to see it', 'Как увидеть')}: ${f.how}`,
-      risk: f.risk,
-    }))
-    // What real use does not reach goes to the owner and to nobody else. It stops nothing,
-    // whatever the tester says in `accepted`.
-    const low = findings.filter((f) => f.risk === 'low')
-    if (low.length) queue(low, task?.number)
-    const serious = findings.filter((f) => f.risk !== 'low')
-    if (serious.length || (!answer.accepted && !low.length)) {
-      const reasons = serious.length
-        ? serious
-        : [
-            {
-              text: say(
-                'The tester did not accept it and named no reason.',
-                'Проверяющий не принял работу и не назвал причину.',
-              ),
-            },
-          ]
+    const prompt =
+      role(narrow ? 'recheck' : 'tester') +
+      input +
+      (before.length ? data('What an earlier check has sent back', full(before)) : '') +
+      (narrow && one.at ? data('What has changed since that check', `git diff ${one.at} ${commit}`) : '')
+    const { answer } = await work<Verdict>(
+      'tester',
+      programs,
+      where,
+      prompt,
+      verdict(narrow ? { again: { type: 'boolean' } } : {}),
+      begin,
+      fresh,
+    )
+    // Two things that hardly ever happen do not come together in real use, whatever harm it is.
+    const findings = answer.findings.map((f): Finding => {
+      const risk = f.unusual > 1 ? 'low' : f.risk
+      const stops = risk === 'high' || (risk === 'medium' && (!narrow || f.again))
+      const text = `${f.what}\n  ${say('How a user gets there', 'Как до этого доходит')}: ${f.way}\n  ${say('How to see it', 'Как увидеть')}: ${f.how}`
+      return { text, risk, ...(!stops && { stops: false }) }
+    })
+    // The caller keeps all of this at once.
+    const rest = findings.filter((f) => f.stops === false)
+    if (rest.length) queue(rest, task?.number)
+    const serious = findings.filter((f) => f.stops !== false)
+    one.at = commit
+    if (!narrow) one.looked++
+    if (serious.length || (!answer.accepted && !rest.length)) {
       // A refusal without a reason does not replace what was found before.
-      if (serious.length)
-        state.returned = {
-          ...state.returned,
-          [task?.number ?? 0]: { items: task?.items ?? [], findings: serious },
-        }
-      // The caller keeps all of it at once.
-      return { careful: careful || (!!task && answer.careful), findings: reasons }
+      if (serious.length) one.findings = serious
+      else if (!narrow) one.looked--
+      const unnamed = say(
+        'The tester did not accept it and named no reason.',
+        'Проверяющий не принял работу и не назвал причину.',
+      )
+      return {
+        careful: careful || (!!task && answer.careful),
+        findings: serious.length ? serious : [{ text: unnamed }],
+      }
     }
+    one.findings = []
     // The tester sees more than the plan knew. Baag keeps it, so that an interruption
     // does not lose the second look.
-    if (task && answer.careful && !careful) {
-      looks = 2
-      careful = task.careful = true
-      save()
-      await tell([{ number: task.number, careful }])
-    }
+    const found = !!task && answer.careful && !careful
+    if (found) careful = task.careful = true
+    save()
+    if (found) await tell([{ number: task.number, careful }])
   }
   corrected(task)
   return { careful, findings: [] }
@@ -967,6 +1070,7 @@ async function build(number?: number) {
   const rejected = async (findings: Finding[]) => {
     now.attempts++
     now.findings = findings
+    seenOf(task).past.push(told(findings))
     delete now.built
     await found(findings, task.number)
   }
@@ -982,6 +1086,7 @@ async function build(number?: number) {
         // One task has one author, so that the other program can check it.
         const same = now.author === p.program
         await back(same ? 'HEAD' : state.accepted)
+        if (!same) Object.assign(seenOf(task), { looked: 0, at: undefined })
         await conflicts()
         now.author = p.program
         save()
@@ -996,18 +1101,27 @@ async function build(number?: number) {
             )
           : '') +
         (now.findings.length ? data('What a check has found', full(now.findings)) : '') +
+        pastOf(known(task)) +
+        data(
+          'The tests of the product',
+          `${s.test}\n\nAll of them run after your answer. If they fail, the task comes back.`,
+        ) +
         old() +
         rest
       // Whoever has begun the task goes on with it.
       const order = s.roles.developer.toSorted(
         (a, b) => Number(b.program === now.author) - Number(a.program === now.author),
       )
-      const { answer } = await work<{ done: boolean; answer: string }>(
+      const { answer } = await work<{ done: boolean; answer: string; proof?: Proof[] }>(
         'developer',
         order,
         { step: 'build', task: task.number },
         prompt,
-        object({ done: { type: 'boolean' }, answer: text }),
+        object({
+          done: { type: 'boolean' },
+          answer: text,
+          proof: list(object({ claim: text, command: text, output: text })),
+        }),
         begin,
       )
       if (!answer.done) {
@@ -1036,6 +1150,7 @@ async function build(number?: number) {
         continue
       }
       now.built = await head()
+      now.proof = answer.proof?.map((p) => ({ ...p, output: tail(p.output, 2000) }))
       save()
     }
     await tell([{ number: task.number, state: 'checking' }])
@@ -1044,9 +1159,21 @@ async function build(number?: number) {
       ? { careful: !!task.careful, findings: [failure] }
       : await judge(
           s.roles.tester.filter((p) => p.program !== now.author),
-          role('tester') +
-            input +
-            data('The change', `git diff ${state.accepted} ${now.built}\n\nThe tests pass: ${s.test}`) +
+          input +
+            data(
+              'The change',
+              `git diff ${state.accepted} ${now.built}\n\nAll tests have just passed on exactly this version, so do not run all of them again: ${s.test}`,
+            ) +
+            (state.conflict
+              ? data(
+                  'Merged from the branch',
+                  `The change also has what others did in ${s.branch}: \`git diff ${state.accepted}...${state.conflict}\`. Look there only whether both work together and whether it does what the items of the task say.`,
+                )
+              : '') +
+            data(
+              'The proof of the developer',
+              now.proof?.length ? now.proof : 'There is none. Try every part of the items yourself.',
+            ) +
             old() +
             rest,
           now.built,
@@ -1063,6 +1190,13 @@ async function build(number?: number) {
       return `Task ${task.number} is accepted.\n\n${overview()}`
     }
     await rejected(result.findings)
+  }
+  // One new plan can make it simpler. After that only the owner can go on.
+  if (!now.over) {
+    if (known(task).some((k) => k.failed)) state.ask = true
+    seenOf(task).failed++
+    now.over = true
+    save()
   }
   const note = full(now.findings)
   await tell([
@@ -1140,17 +1274,22 @@ async function finish(): Promise<string> {
           ? { findings: [failure] }
           : await judge(
               s.roles.tester.filter((p) => p.program !== only),
-              role('tester') +
+              data(
+                'The whole release',
+                `Every task of ${d.name} was checked on its own. Check now that they work together, that nothing that worked before is broken, and that every change of the description is in the product. The changes with their approved text are in the file ${changesFile}.`,
+              ) +
                 data(
-                  'The whole release',
-                  `Every task of ${d.name} was checked on its own. Check now that they work together, that nothing that worked before is broken, and that every change of the description is in the product. The changes with their approved text are in the file ${changesFile}.`,
+                  'The change',
+                  `git diff ${base} ${commit}\n\nAll tests have just passed on exactly this version, so do not run all of them again: ${s.test}`,
                 ) +
-                data('The change', `git diff ${base} ${commit}\n\nThe tests pass: ${s.test}`) +
                 (await description()),
               commit,
             )
         if (findings.length) {
           state.wrong = findings
+          const one = seenOf()
+          one.past.push(told(findings))
+          if (++one.failed >= attempts) state.ask = true
           queue(findings)
           save()
           await back(state.accepted)
