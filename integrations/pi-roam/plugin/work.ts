@@ -528,7 +528,7 @@ async function tellFindings() {
     try {
       const own = risk && { level: riskIn(risk), stops }
       await baag.report({ ...report, ...own }, intent).catch((e) => {
-        if (!(e instanceof Refused) || !risk) throw e
+        if (!(e instanceof Refused) || e.closed || !risk) throw e
         // An older Baag knows no levels, so the words say it.
         const nothing = stops === false ? say(', stops nothing', ', ничего не блокирует') : ''
         const text = `${riskIn(risk)}${nothing}: ${finding.text}`.slice(0, 4000)
@@ -536,7 +536,8 @@ async function tellFindings() {
       })
     } catch (e) {
       // An even older one does not know findings. The work does not depend on them.
-      if (!(e instanceof Refused)) throw e
+      // Without a valid key it stays here until there is one.
+      if (!(e instanceof Refused) || e.closed) throw e
     }
     state.untold = rest
     if (!rest.length) delete state.untold
@@ -681,6 +682,11 @@ async function plan(note: string) {
   const { changes, reworked } = await baag.changes()
   write(changesFile, changes, 0o644)
   const finished = d.tasks.filter((t) => t.state === 'done')
+  // As it was before a plan that cannot be used changes them. Baag can miss what the last check said.
+  const before = d.tasks.map((t) => ({
+    ...t,
+    careful: t.careful || (state.open?.task === t.number && state.open.careful),
+  }))
   const prompt =
     role('techlead') +
     data('The release', { name: d.name, product: d.project.name, 'note of the owner': d.sent?.note }) +
@@ -773,7 +779,7 @@ async function plan(note: string) {
         // A tester can have found it careful, and that stays, also if another task has the items now.
         careful:
           t.careful ||
-          d.tasks.some(
+          before.some(
             (o) =>
               o.careful &&
               (o.number === t.number || (o.state !== 'done' && o.items.some((i) => t.items.includes(i)))),
@@ -973,7 +979,9 @@ async function judge(programs: Program[], input: string, commit: string, task?: 
         'The proof of the developer',
         proof?.length && (narrow || !one.looked)
           ? proof
-          : 'There is none for you. Try every part of the description yourself.',
+          : narrow
+            ? 'There is none. Repeat the steps of each finding yourself.'
+            : 'There is none for you. Try every part of the description yourself.',
       ) +
       (before.length ? data('What an earlier check has sent back', full(before)) : '') +
       (narrow && one.at ? data('What has changed since that check', `git diff ${one.at} ${commit}`) : '')

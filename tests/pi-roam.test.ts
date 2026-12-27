@@ -2215,6 +2215,15 @@ test('what a check has found is neither lost nor made harmless', { skip }, async
   for (const { what } of findings) assert.ok(told().includes(what), what)
   assert.equal(c.state().findings.filter((f) => f.text.startsWith('Lost') && f.stops !== false).length, 3)
   // A tester has called it careful, and another number does not change that.
+  // This also holds if Baag has not heard it and a first plan forgets half of the items.
+  c.change((q) => delete q.development![1].tasks[0].careful)
+  const half = { number: 1, title: 'Half', items: ['step', 'balance'] }
+  const other = { number: 2, title: 'Rest', items: ['refund', 'screen'] }
+  await c.runs(
+    ['plan'],
+    [plan(half), plan(half, other)],
+    /Half \(checked twice\)\n2.*Rest \(checked twice\)/,
+  )
   await c.runs(
     ['plan'],
     [plan({ number: 2, title: 'All', items: ['step', 'balance', 'screen', 'refund'] })],
@@ -2238,6 +2247,39 @@ test('what a check has found is neither lost nor made harmless', { skip }, async
   await c.runs(['do'], [built, accepts(), accepts()], /Next: baag finish/)
   assert.match(c.asked().at(-2)!.prompt, /Lost is corrected/)
   assert.doesNotMatch(c.asked().at(-1)!.prompt, /Lost/)
+})
+
+test('findings wait for a new key if the old one ends during a check', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  let ended = true
+  const server = createHttp(async (q, r) => {
+    let body = ''
+    for await (const part of q) body += part
+    if (ended && body.includes('"op":"finding"')) return void r.writeHead(401).end('The key has ended')
+    const { authorization = '', accept = '' } = q.headers
+    const a = await fetch(c.origin + q.url, {
+      method: q.method,
+      headers: { authorization, accept, 'content-type': 'application/json' },
+      ...(body && { body }),
+    })
+    r.writeHead(a.status, { 'content-type': 'application/json' }).end(await a.text())
+  })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  t.after(() => void server.close().closeAllConnections())
+  c.settings({ baag: 'http://127.0.0.1:' + (server.address() as { port: number }).port })
+  c.plays([builds('echo two > app.txt'), finds('A wish', 'low')])
+  assert.match(await c.baag('do'), /Baag answered 401/)
+  assert.equal(c.state().findings.length, 0)
+  ended = false
+  await c.runs(['do'], [], /Run: baag finish/)
+  assert.match(c.state().findings[0].text, /A wish/)
+  // A later check of the whole release is not told to try everything.
+  await c.runs(['finish'], [finds('Both fail')], /Run: baag plan/)
+  await c.runs(['plan'], [plan({ number: 2, title: 'Both', items: ['refund'] })], /Next: baag do 2/)
+  await c.runs(['do'], [builds('echo three > app.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /is published/)
+  assert.match(c.asked().at(-1)!.prompt, /There is none\. Repeat the steps/)
 })
 
 test('work that waits for its check is not taken for merged', { skip }, async (t) => {
