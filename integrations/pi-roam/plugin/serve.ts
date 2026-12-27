@@ -11,7 +11,10 @@ function serve(socket: Socket) {
   const say = (reply: Reply) => socket.writable && socket.write(JSON.stringify(reply) + '\n')
   socket.on('error', () => {})
   let asked = false
-  createInterface({ input: socket }).on('line', (line) => {
+  const lines = createInterface({ input: socket })
+  // It repeats an error of the socket.
+  lines.on('error', () => {})
+  lines.on('line', (line) => {
     if (asked) return
     asked = true
     let q: Question

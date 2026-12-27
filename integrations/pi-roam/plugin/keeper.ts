@@ -20,7 +20,10 @@ function reach(q: Question, on: (reply: Reply) => void) {
   return new Promise<void>((done, fail) => {
     const socket = connect(path, () => socket.write(JSON.stringify(q) + '\n'))
     socket.on('error', fail)
-    createInterface({ input: socket }).on('line', (line) => on(JSON.parse(line)))
+    // It repeats an error of the socket, and without a listener that would end the program.
+    createInterface({ input: socket })
+      .on('error', () => {})
+      .on('line', (line) => on(JSON.parse(line)))
     socket.on('close', () => done())
   })
 }

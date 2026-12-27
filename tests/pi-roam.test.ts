@@ -542,6 +542,11 @@ test('a command ends with whoever asked the keeper for it', { skip: alone }, asy
   status.stdout.on('data', (part) => (text += part))
   assert.deepEqual(await once(status, 'close'), [0, null])
   assert.match(text, /Next: baag do 1/)
+  // Nobody else may ask it, and gets a plain answer.
+  const stranger = spawnSync(process.execPath, [entry, 'status'], {
+    ...{ uid: c.checker, gid: c.checker, env, encoding: 'utf8' },
+  })
+  assert.match(stranger.stdout, /does not answer/)
   const asked = asks('do')
   await appears(join(c.outside, 'pid'))
   asked.kill('SIGKILL')
