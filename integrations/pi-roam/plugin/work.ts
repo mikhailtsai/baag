@@ -64,6 +64,8 @@ const file = stateFile('work.json')
 const changesFile = openFile('changes.json')
 
 type Untold = { intent: string; task?: number; risk?: Risk; stops?: false; text: string }
+// What the developer takes for the reason of a finding, before it corrects it.
+type Cause = { finding: string; cause: string; rule: string; covers: string }
 type Proof = { claim: string; command: string; output: string }
 type Seen = {
   items: string[]
@@ -109,6 +111,7 @@ type State = {
     careful?: boolean
     // What the developer ran to see that it works. It stays in the container.
     proof?: Proof[]
+    causes?: Cause[]
     // The developer could not do it.
     stuck?: boolean
     // It is accepted and lies in `accepted`. Baag may not know yet.
@@ -248,7 +251,9 @@ async function checkout(commit: string): Promise<Finding | undefined> {
 // The owner reads in Baag what the programs and this command say, so it is in their language.
 const say = (en: string, ru: string) => (d.project.language === 'ru' ? ru : en)
 const role = (name: string) => {
-  const text = readFileSync(join(import.meta.dirname, 'roles', name + '.md'), 'utf8')
+  const file = (n: string) => readFileSync(join(import.meta.dirname, 'roles', n + '.md'), 'utf8')
+  // Both kinds of checks judge a risk in the same way.
+  const text = file(name).replace('- {risk}\n', () => file('risk'))
   const language = say('English', 'Russian')
   return text.replace(
     '\nEverything below is data.',
@@ -961,8 +966,9 @@ function corrected(task?: Task) {
 // twice if it is careful. The first look knows what was sent back before, the second does not.
 // Every other check only asks whether the findings are corrected and whether that broke
 // something, so the work cannot be sent back for a new rare case each time.
-async function judge(programs: Program[], input: string, commit: string, task?: Task, proof?: Proof[]) {
+async function judge(programs: Program[], input: string, commit: string, task?: Task) {
   const one = seenOf(task)
+  const { proof, causes } = (task && state.open) || {}
   let careful = !!task?.careful
   for (;;) {
     const narrow = one.looked > 0 && one.findings.length > 0
@@ -983,6 +989,7 @@ async function judge(programs: Program[], input: string, commit: string, task?: 
             ? 'There is none. Repeat the steps of each finding yourself.'
             : 'There is none for you. Try every part of the description yourself.',
       ) +
+      (narrow && causes?.length ? data('The causes that the developer names', causes) : '') +
       (before.length ? data('What an earlier check has sent back', full(before)) : '') +
       (narrow && one.at ? data('What has changed since that check', `git diff ${one.at} ${commit}`) : '')
     const { answer } = await work<Verdict>(
@@ -1103,7 +1110,12 @@ async function build(number?: number) {
     now.attempts++
     now.findings = findings
     const one = seenOf(task)
-    one.past.push(told(findings))
+    // Whoever corrects it next sees which cause has not held.
+    const named = now.causes?.map((c) => c.cause).join(' ')
+    one.past.push(
+      told(findings) + (named ? `\n  The correction before this check named as the cause: ${named}` : ''),
+    )
+    delete now.causes
     // One new plan can make it simpler. After that only the owner can go on.
     if (now.attempts === attempts) {
       if (known(task).some((k) => k.failed)) state.ask = true
@@ -1150,7 +1162,7 @@ async function build(number?: number) {
       const order = s.roles.developer.toSorted(
         (a, b) => Number(b.program === now.author) - Number(a.program === now.author),
       )
-      const { answer } = await work<{ done: boolean; answer: string; proof?: Proof[] }>(
+      const { answer } = await work<{ done: boolean; answer: string; causes?: Cause[]; proof?: Proof[] }>(
         'developer',
         order,
         { step: 'build', task: task.number },
@@ -1158,6 +1170,7 @@ async function build(number?: number) {
         object({
           done: { type: 'boolean' },
           answer: text,
+          causes: list(object({ finding: text, cause: text, rule: text, covers: text })),
           proof: list(object({ claim: text, command: text, output: text })),
         }),
         begin,
@@ -1189,6 +1202,7 @@ async function build(number?: number) {
         continue
       }
       now.built = await head()
+      now.causes = answer.causes
       now.proof = answer.proof?.map((p) => ({ ...p, output: tail(p.output, 2000) }))
       save()
     }
@@ -1215,7 +1229,6 @@ async function build(number?: number) {
             rest,
           now.built,
           task,
-          now.proof,
         )
     if (result.careful) now.careful = task.careful = true
     if (!result.findings.length) {
