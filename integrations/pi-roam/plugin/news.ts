@@ -38,8 +38,8 @@ export async function news(lead: Lead): Promise<News | undefined> {
       if (Date.now() - looked < often) return
       looked = Date.now()
       if (await withdrawn(d, s)) {
-        const { release, edition, attempt } = d
-        const about = { release, edition, ...(attempt && { attempt }) }
+        const { release, edition, mark, attempt } = d
+        const about = { release, edition, ...(mark ? { mark } : attempt && { attempt }) }
         await baag.report({ op: 'block', ...about, reason: reasonOf(d, s) })
       }
       return

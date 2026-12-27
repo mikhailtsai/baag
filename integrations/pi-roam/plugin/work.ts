@@ -66,6 +66,8 @@ type State = {
   approval: Approval
   // The release, its edition, and when the owner sent it.
   key: string
+  // The mark of that sending. One from before marks existed has none.
+  mark?: string
   // The last commit of the release whose work was accepted.
   accepted: string
   // The tech lead has not planned yet since the release was sent.
@@ -235,11 +237,12 @@ let d: Development
 let state: State
 // The finished release has left the container, and only the product can say that it is done.
 let away = false
-// The attempt is the one that this command began with, whatever happened in Baag since.
+// The mark or the attempt is the one that this command began with, whatever happened in Baag
+// since.
 const about = () => ({
   release: d.release!,
   edition: d.edition,
-  ...(d.attempt ? { attempt: Number(state.key.split('.')[2]) } : {}),
+  ...(state.mark ? { mark: state.mark } : d.attempt ? { attempt: Number(state.key.split('.')[2]) } : {}),
 })
 const save = () => write(file, state)
 const step = (
@@ -341,7 +344,16 @@ async function open(works: boolean, goes: boolean) {
     await execute('git', ['fetch', '--quiet', 'origin', s.branch], { cwd: s.folder })
     await aside(branch)
     await folder(s.folder, tree, '-B', branch, tree, 'origin/' + s.branch)
-    state = { approval, key, accepted: await head(), look: true, replan: true, plans: 0, authors: [] }
+    state = {
+      approval,
+      key,
+      mark: d.mark,
+      accepted: await head(),
+      look: true,
+      replan: true,
+      plans: 0,
+      authors: [],
+    }
     save()
   }
   if (state.key !== key) {
@@ -353,6 +365,7 @@ async function open(works: boolean, goes: boolean) {
     state = {
       approval: same ? state.approval : await baag.approval(d),
       key,
+      mark: d.mark,
       accepted,
       look: true,
       plans: 0,
@@ -361,6 +374,11 @@ async function open(works: boolean, goes: boolean) {
       ...(same && { untold }),
       ...(goesOn ? { open } : { replan: true }),
     }
+    save()
+  }
+  // The memory of an earlier container does not have the mark of the same sending yet.
+  if (!state.mark && d.mark) {
+    state.mark = d.mark
     save()
   }
   away = left(state, d, s) || (await published(d, s, true))

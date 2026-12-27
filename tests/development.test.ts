@@ -69,7 +69,9 @@ const start = () => {
       ...x,
     })
   }
-  const say = (x: object, time?: number) => accept(p, executor, report.parse(x), time)
+  // It names the present mark unless the test gives another one.
+  const say = (x: object, time?: number) =>
+    accept(p, executor, report.parse({ mark: developmentOf(p, 0)?.mark, ...x }), time)
   const reads = (seen: Seen) => implement(p, seen, Date.now())
   const again = (release: number, edition: number, note?: string) =>
     sendRelease(p, owner, { release, edition, ...(note ? { note } : {}) })
@@ -313,7 +315,12 @@ test('a recovered release waits for the owner, and its notes stay readable', () 
   const notes = () => developmentOf(p, 0)!.earlier.map((s) => s.note)
   assert.deepEqual(notes(), [undefined, 'First note', 'Second note'])
   say({ op: 'step', release: 1, edition: 2, step: 'build' })
+  const marks = () => developmentOf(p, 0)!.earlier.map((s) => s.mark)
+  const before = [...marks(), developmentOf(p, 0)!.mark]
   halt(p)
+  assert.equal(new Set(before.filter(Boolean)).size, 4)
+  assert.deepEqual(marks(), before)
+  assert.ok(!('mark' in developmentOf(p, 0)!))
   assert.equal(releaseState(p, 1), 'idle')
   assert.equal(p.development![1].active, undefined)
   assert.throws(() => say({ op: 'step', release: 1, edition: 2, step: 'build' }), /Nothing is in dev/)
@@ -582,6 +589,12 @@ async function team(t: TestContext) {
       }),
     )
     const raw = async (name: string, args: Record<string, unknown> = {}) => {
+      // A report names the present mark unless the test gives another one.
+      if (name === 'report')
+        args = {
+          ...args,
+          report: { mark: developmentOf(project(), 0)?.mark, ...(args.report as object) },
+        }
       const r = await c.callTool({ name, arguments: args })
       return { failed: !!r.isError, text: (r.content as { text: string }[])[0].text }
     }
@@ -913,19 +926,27 @@ test('a state that is too long for one answer is read in pages', async (t) => {
   const note = '再'.repeat(4000)
   await f.web(f.on + 'development', { ...about, note })
   const ask = asking(f, work.token)
-  let attempt: number | undefined
+  const before = f.project().development![1].earlier![0].mark
+  let mark: string | undefined
   for (const args of [{}, { release: 1 }]) {
     const pages = await wholly(ask, f.project(), args)
     assert.ok(pages.length > 1)
     const [first] = pages
     assert.deepEqual([first.state, first.sent.note], ['development', note])
-    assert.equal(first.attempt, first.sent.time)
+    // The mark is new, and every page names it.
+    assert.ok(first.mark && first.mark !== before)
+    assert.ok(pages.every((x) => x.mark === first.mark && x.sent.mark === first.mark))
+    assert.ok(!('attempt' in first))
     assert.deepEqual(Object.keys(first.next).sort(), ['digest', 'offset', 'release'])
-    attempt = first.attempt
+    mark = first.mark
   }
   // The studio itself is not cut.
   assert.equal((await f.status()).latest.tasks.length, 104)
-  await say('step', { op: 'step', step: 'build', task: 1, attempt })
+  const step = { op: 'step', step: 'build', task: 1 }
+  const late = await work.raw('report', { intent: 'late', report: { ...about, ...step, mark: before } })
+  assert.ok(late.failed)
+  assert.match(late.text, /names another mark than R1\. Read the release again with development\.$/)
+  await say('step', { ...step, mark })
   assert.equal(f.project().development![1].active!.step, 'build')
 })
 
@@ -935,7 +956,8 @@ test('pages of a release never mix two states, and a step does not disturb them'
   const work = await f.connect('work', 'Roam')
   const p = f.store.read(f.id)
   const say = (x: object) => {
-    accept(p, executor, report.parse({ release: 1, edition: 1, ...x }))
+    const { mark } = p.development![1].sent!
+    accept(p, executor, report.parse({ release: 1, edition: 1, mark, ...x }))
     f.store.save(p)
   }
   const text = '"'.repeat(20000)
@@ -978,7 +1000,8 @@ test('a state is given whole up to the last byte of an answer, and in pages afte
   const work = await f.connect('work', 'Roam')
   const p = f.store.read(f.id)
   const say = (x: object) => {
-    accept(p, executor, report.parse({ release: 1, edition: 1, ...x }))
+    const { mark } = p.development![1].sent!
+    accept(p, executor, report.parse({ release: 1, edition: 1, mark, ...x }))
     f.store.save(p)
   }
   const tasks = Array.from({ length: 103 }, (_, i) => task(i + 1, { text: '"'.repeat(20000) }))
@@ -1012,7 +1035,10 @@ test('the largest tasks, findings, blocks and notes together can be read', async
   await f.approve(await f.build())
   const work = await f.connect('work', 'Roam')
   const p = f.store.read(f.id)
-  const say = (x: object) => accept(p, executor, report.parse({ release: 1, edition: 1, ...x }))
+  const say = (x: object) => {
+    const { mark } = p.development![1].sent!
+    accept(p, executor, report.parse({ release: 1, edition: 1, mark, ...x }))
+  }
   const tasks = Array.from({ length: 104 }, (_, i) => task(i + 1, { text: '"'.repeat(20000) }))
   say({ op: 'tasks', tasks })
   // One byte of these takes seven in an answer.
@@ -1026,7 +1052,11 @@ test('the largest tasks, findings, blocks and notes together can be read', async
   f.store.save(p)
   const pages = await wholly(asking(f, work.token), p)
   assert.deepEqual([pages[0].total.findings, pages[0].total.blocks], [100, 100])
-  assert.ok(pages[0].older.earlier)
+  // All sendings stay, with the note and the mark of each.
+  assert.deepEqual([pages[0].total.earlier, pages[0].older.earlier], [102, undefined])
+  const sent = pages.flatMap((x) => x.earlier)
+  assert.equal(new Set(sent.map((x) => x.mark)).size, 102)
+  assert.ok(sent.slice(1).every((x) => x.note === long))
   assert.ok(pages.length > 2)
 })
 
@@ -1053,7 +1083,7 @@ test('a state that fits is answered whole, as ever', async (t) => {
   same((await reader.raw('development')).text)
   same(
     (await work.raw('development')).text,
-    'Read what to build with changes and items with read_spec. Write the tasks with report before you begin, say at each step who works on what, and block the release with a reason if it cannot be built as described. Never change or skip a requirement in silence. It is implemented only when the product names this release and edition in its version manifest.',
+    'Read what to build with changes and items with read_spec. Name the mark that you begin with in every report, or none if there is no mark here. If a report is refused with 409, read the release again with development. Write the tasks with report before you begin, say at each step who works on what, and block the release with a reason if it cannot be built as described. Never change or skip a requirement in silence. It is implemented only when the product names this release and edition in its version manifest.',
   )
 })
 
@@ -1101,19 +1131,178 @@ test('a connection for work gets no transferred text before the owner approves h
   assert.equal((await work.call('changes')).release, 2)
 })
 
+const readAgain = 'Read the release again with development.'
+// A refusal says what is the case now, and always to read the release again.
+const refusal = (first: string) => ({ status: 409, message: first + '. ' + readAgain })
+
 test('a report from before the release was sent again changes nothing', () => {
   const { p, approve, say, again } = start()
   approve()
-  const first = developmentOf(p, 0)!.attempt
+  const first = developmentOf(p, 0)!
   say(block(1))
   again(1, 1)
-  const now = developmentOf(p, 0)!.attempt
-  assert.notEqual(now, first)
-  const late = { ...block(1), attempt: first } as WorkReport
-  assert.throws(() => say(late), /was sent again since/)
+  const now = developmentOf(p, 0)!
+  // The same edition, and still another handover.
+  assert.deepEqual([first.edition, now.edition], [1, 1])
+  assert.ok(first.mark && now.mark && first.mark !== now.mark)
+  assert.deepEqual([now.sent!.mark, now.earlier.map((s) => s.mark)], [now.mark, [first.mark]])
+  // Whoever reads it sees exactly one of the two.
+  assert.ok(!('attempt' in now))
+
+  const saved = structuredClone(p)
+  const attempt = now.sent!.time
+  const at = { release: 1, edition: 1 }
+  const reports = [
+    block(1),
+    { op: 'tasks', ...at, tasks: [task(1)] },
+    { op: 'step', ...at, step: 'build' },
+    { op: 'finding', ...at, text: 'No button' },
+  ]
+  const other = refusal('The report names another mark than R1')
+  const none = refusal('The report does not name the mark of R1')
+  for (const x of reports)
+    for (const [wrong, why] of [
+      [{ mark: first.mark }, other],
+      [{ mark: first.mark, attempt }, other],
+      [{ mark: undefined }, none],
+      [{ mark: undefined, attempt }, none],
+    ] as const)
+      assert.throws(() => say({ ...x, ...wrong }), why)
+  assert.deepEqual(p, saved)
   assert.equal(releaseState(p, 1), 'development')
-  say({ ...block(1), attempt: now } as WorkReport)
+  // With the right mark nobody looks at the attempt, and the mark is stored with nothing.
+  for (const x of reports.slice(1)) say({ ...x, attempt: 1 })
+  const { active, tasks, findings } = p.development![1]
+  say(block(1))
   assert.equal(releaseState(p, 1), 'blocked')
+  const kept = [active!, ...tasks, ...findings!, ...p.development![1].blocks]
+  assert.equal(kept.length, 5)
+  assert.ok(kept.every((x) => !('mark' in x) && !('attempt' in x)))
+})
+
+test('a release that was sent before marks existed goes on without one', () => {
+  const { p, approve, say, again } = start()
+  approve()
+  say(block(1))
+  again(1, 1)
+  const d = p.development![1]
+  delete d.sent!.mark
+  delete d.earlier![0].mark
+  const view = developmentOf(p, 0)!
+  assert.equal(view.attempt, d.sent!.time)
+  assert.ok(!('mark' in view))
+  const step = { op: 'step', release: 1, edition: 1, step: 'build' }
+  say(step)
+  say({ ...step, attempt: view.attempt })
+  const named = refusal('R1 has no mark, but the report names one')
+  for (const mark of [uid(), '', 'x'.repeat(100000)]) {
+    assert.throws(() => say({ ...step, mark }), named)
+    assert.throws(() => say({ ...step, mark, attempt: view.attempt }), named)
+  }
+  const late = { ...block(1), attempt: d.earlier![0].time }
+  assert.throws(() => say(late), refusal('R1 was sent again since'))
+  // Nothing gets a mark afterwards. The next sending has one.
+  say(block(1))
+  again(1, 1)
+  assert.deepEqual(
+    d.earlier!.map((s) => s.mark),
+    [undefined, undefined],
+  )
+  assert.ok(developmentOf(p, 0)!.mark)
+  assert.throws(
+    () => say({ ...step, mark: undefined }),
+    refusal('The report does not name the mark of R1'),
+  )
+})
+
+test('all sendings stay with their marks and notes', () => {
+  const { p, approve, say, again } = start()
+  approve()
+  // An earlier version has left some out, and their number stays readable.
+  p.development![1].older = { earlier: 2 }
+  for (let i = 1; i <= 104; i++) {
+    say(block(1))
+    again(1, 1, 'Note ' + i)
+  }
+  const { earlier, sent, blocks, older } = developmentOf(p, 0)!
+  assert.deepEqual([earlier.length, earlier[1].note, sent!.note], [104, 'Note 1', 'Note 104'])
+  const all = [...earlier, sent!]
+  assert.equal(new Set(all.map((s) => s.mark)).size, 105)
+  assert.ok(
+    all.every((s, i) => s.mark && s.author && s.edition === 1 && (!i || s.time > all[i - 1].time)),
+  )
+  assert.deepEqual([blocks.length, older], [100, { earlier: 2, blocks: 4 }])
+})
+
+test('every late report is told to read the release again', async (t) => {
+  const f = await team(t)
+  const work = await f.connect('work', 'Roam')
+  let n = 0
+  const says = async (x: object) => {
+    const before = f.project().development
+    const { failed, text } = await work.raw('report', { intent: 'late' + n++, report: x })
+    assert.ok(failed, text)
+    assert.deepEqual(f.project().development, before)
+    return text
+  }
+  const told = async (x: object, first: string) => {
+    // Neither the right words nor the length of the mark change the advice.
+    for (const mark of [undefined, '', 'x'.repeat(100000), uid()])
+      assert.equal(await says({ ...x, mark }), first + '. ' + readAgain)
+    assert.equal(await says(x), first + '. ' + readAgain)
+  }
+  const report = async (x: object) => work.call('report', { intent: uid(), report: x })
+  await f.approve(await f.build())
+  await f.reports({ release: 1 })
+  const one = { ...block(1), mark: f.project().development![1].sent!.mark }
+  await told(one, 'R1 is implemented')
+
+  await f.draft()
+  await f.approve(await f.build())
+  const first = { ...block(2), mark: (await work.call('development')).mark }
+  await told(one, 'R2 is in development now')
+  await report(first)
+  await told(first, 'R2 is blocked until the owner decides')
+  await f.web(f.on + 'development', { release: 2, edition: 1 })
+  assert.equal(await says(first), 'The report names another mark than R2. ' + readAgain)
+  const none = { ...first, mark: undefined }
+  assert.equal(await says(none), 'The report does not name the mark of R2. ' + readAgain)
+  for (const mark of ['', ' ', 'x'.repeat(100000)])
+    assert.equal(await says({ ...first, mark }), 'The report names another mark than R2. ' + readAgain)
+  await report(block(2))
+  await f.draft()
+  await f.approve(await f.build())
+  // The case that was found: the first block of R2 comes with a new intent.
+  await told(first, 'R2.2 is in development now')
+  assert.equal(releaseState(f.project(), 2), 'development')
+
+  // After a recovery nobody builds it until the owner decides.
+  const second = { ...block(2, 2), mark: (await work.call('development')).mark }
+  const p = f.store.read(f.id)
+  halt(p)
+  f.store.save(p)
+  await told(second, 'Nothing is in development')
+  await told(first, 'Nothing is in development')
+})
+
+test('a repeated report with an earlier mark gets its earlier answer', async (t) => {
+  const f = await team(t)
+  await f.approve(await f.build())
+  const work = await f.connect('work', 'Roam')
+  const { mark } = await work.call('development')
+  const late = { intent: 'late', report: { ...block(1), mark } }
+  const first = await work.call('report', late)
+  await f.web(f.on + 'development', { release: 1, edition: 1 })
+  // The studio shows the marks too.
+  const now = (await f.status()).latest
+  assert.ok(now.mark && now.mark !== mark)
+  assert.deepEqual([now.sent.mark, now.earlier[0].mark], [now.mark, mark])
+  const again = await work.call('report', late)
+  assert.deepEqual([again.repeated, again.state], [true, first.state])
+  assert.equal(releaseState(f.project(), 1), 'development')
+  // The same words in a new report are too late.
+  assert.match((await work.raw('report', { ...late, intent: 'new' })).text, /names another mark/)
+  assert.equal(releaseState(f.project(), 1), 'development')
 })
 
 test('a task is done only with the version of its code, and an open one has none', () => {
@@ -1210,7 +1399,13 @@ test('a report repeated after thousands of others is known again and stays small
       p.id,
       { ...executor, connection: label, label },
       intent,
-      report.parse({ op: 'tasks', release: 1, edition: 1, tasks: [task(1, { note })] }),
+      report.parse({
+        op: 'tasks',
+        release: 1,
+        edition: 1,
+        mark: p.development![1].sent!.mark,
+        tasks: [task(1, { note })],
+      }),
     )
   const first = say('first', 'one')
   say('second', 'two')
@@ -1284,8 +1479,9 @@ test('a key can write only so often in a minute', async (t) => {
   await f.approve(await f.build())
   const { token } = await f.connect('work', 'Roam')
   assert.ok(f.store.get('SELECT 1 FROM keys WHERE token=?', hash(token)))
+  const { mark } = f.project().development![1].sent!
   const write = async (n: number) => {
-    const step = { op: 'step', release: 1, edition: 1, step: 'plan' }
+    const step = { op: 'step', release: 1, edition: 1, mark, step: 'plan' }
     const r = await fetch(f.origin + '/mcp', {
       method: 'POST',
       headers: {

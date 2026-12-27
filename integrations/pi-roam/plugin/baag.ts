@@ -83,7 +83,9 @@ export type Development = {
   name: string
   state: 'idle' | 'development' | 'blocked' | 'implemented'
   sent?: { time: number; note?: string }
-  // An earlier BAAG does not know it.
+  // Every report names it. A release that was sent before marks existed has none.
+  mark?: string
+  // Only without a mark. An earlier BAAG does not know it either.
   attempt?: number
   earlier?: { edition: number; time: number }[]
   active?: { step: string; task?: number }

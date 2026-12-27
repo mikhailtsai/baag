@@ -35,15 +35,48 @@ A connection for work cannot change the specification: BAAG does not offer it th
 
 ## Take a release
 
-Ask the MCP tool `development` every few seconds. Asking needs no model, and BAAG calls nobody, so this works from behind a firewall and after any break. While `state` is `development`, there is work for exactly this `release` and `edition`. `sent` says when the owner sent it, with a note if there is one. Once the owner sends it again, `sent.time` and `attempt` are new. The same edition can come a second time after a block, so name the `attempt` in every report.
+Ask the MCP tool `development` every few seconds. Asking needs no model, and BAAG calls nobody, so this works from behind a firewall and after any break. While `state` is `development`, there is work for exactly this `release` and `edition`. `sent` says when the owner sent it, with a note if there is one. `earlier` has all sendings before, with their notes.
 
-If the state is too large for one answer, `development` gives it in pages. Each page has everything except the lists `uncovered`, `tasks`, `earlier`, `blocks` and `findings`, so the first one already names all that a report needs. Of the lists it has a part, in this order, with the tasks that are done or dropped after the others. `total` has the full number of entries of each list. Pass `next` as it is, with its `release`, `offset` and `digest`, until an answer has no `next`, and put the lists together before you decide what is left. All pages show the same state: if it has changed, the next page is refused with a message that begins with 409, and you read `development` again from the beginning. A step that somebody reports meanwhile changes nothing here. Without `total` and `next` the answer is whole.
+`mark` tells this handover from every other one. BAAG makes a new random one each time the release is approved or sent again, also if the same edition comes a second time after a block. Keep it with your work and name it in every report. It is no secret and gives no rights. By the marks in `earlier` you know whether work that you already have belongs to this release.
+
+```json
+{
+  "release": 2,
+  "edition": 1,
+  "name": "R2",
+  "state": "development",
+  "sent": {
+    "edition": 1,
+    "time": 1798362000000,
+    "author": "founder",
+    "mark": "0b0e7f5c-2f0e-4d53-9f0c-6a4f5a3f1c27",
+    "note": "Use the second service"
+  },
+  "mark": "0b0e7f5c-2f0e-4d53-9f0c-6a4f5a3f1c27",
+  "earlier": [
+    {
+      "edition": 1,
+      "time": 1798275600000,
+      "author": "founder",
+      "mark": "c7a4b1de-93c5-4b1e-8a57-1f2d0e6b7a90"
+    }
+  ]
+}
+```
+
+These are only some of the fields. A release that was last sent before marks existed has no `mark` until it is sent again. It has `attempt` instead, so you always see exactly one of the two while it is in development.
+
+If the state is too large for one answer, `development` gives it in pages. Each page has everything except the lists `uncovered`, `tasks`, `earlier`, `blocks` and `findings`, so the first one and every further one name the `mark`. Of the lists it has a part, in this order, with the tasks that are done or dropped after the others. `total` has the full number of entries of each list. Pass `next` as it is, with its `release`, `offset` and `digest`, until an answer has no `next`, and put the lists together before you decide what is left. All pages show the same state: if it has changed, the next page is refused with a message that begins with 409, and you read `development` again from the beginning. A step that somebody reports meanwhile changes nothing here. Without `total` and `next` the answer is whole.
 
 `changes` lists all that has to be built: every item that was added, changed or removed since the last implemented release, page by page, a changed one also as it was `before`. `reworked` names what the owner has corrected in the next editions, and in which one last. It can name an item that `changes` does not have, if a correction took it back. Items marked as planned are named and must not be built. `next` continues with the same edition and comparison, whatever is approved meanwhile. If an item with its text `before` is too large for one answer, `before` is left out. [`GET /mcp?release=2`](mcp.md#load-a-whole-version) loads the whole release as a file.
 
 ## Report
 
-The tool `report` takes an `intent`, a new one for each report, and one of four reports. Repeat the same `intent` only after a lost connection. BAAG then applies nothing again and answers with `repeated` and what the report led to at that time. It knows an `intent` as long as the project is there. Beyond the latest 2000 reports of a connection the answer only says that the report was there, and for tasks what is `uncovered` now. Every report names the release and the edition, and best also the `attempt` from `development`. BAAG refuses one that is about anything but the release in development. With an `attempt` it also refuses one that was written before the owner sent the same edition again.
+The tool `report` takes an `intent`, a new one for each report, and one of four reports. Repeat the same `intent` only after a lost connection. BAAG then applies nothing again and answers with `repeated` and what the report led to at that time. It knows an `intent` as long as the project is there. Beyond the latest 2000 reports of a connection the answer only says that the report was there, and for tasks what is `uncovered` now. Every report names the release, the edition and the `mark` from `development`.
+
+BAAG refuses a report that is about anything but the release in development. It also refuses one without the mark or with any other one, even with the right `attempt`. Each of these refusals says to read the release again: call `development` before you go on. Always send the mark that you began the work with, not one that you have read just for the report. Only so a late report cannot stop a release that the owner has sent again since.
+
+If `development` names no `mark`, send none, because a report with one is refused. Such a report may name the `attempt`, and is refused if that is an earlier one.
 
 **Tasks.** Use your own numbers from 1. A later report about a number changes only the fields that it has. The states are `planned`, `working`, `checking`, `done`, and `dropped`. `done` needs the `version` of the code, such as its commit. A task that is opened again loses it. `careful` marks a task that touches money, access or the deletion of data. `uncovered` in the answer lists the items that no task names yet, also those that the owner corrected after their task was done for an earlier edition. If you repeat a report with so many tasks that the answer would be long, it has `taskCount` instead of `tasks`.
 
@@ -54,6 +87,7 @@ The tool `report` takes an `intent`, a new one for each report, and one of four 
     "op": "tasks",
     "release": 2,
     "edition": 1,
+    "mark": "0b0e7f5c-2f0e-4d53-9f0c-6a4f5a3f1c27",
     "tasks": [
       {
         "number": 1,
@@ -76,6 +110,7 @@ The tool `report` takes an `intent`, a new one for each report, and one of four 
     "op": "step",
     "release": 2,
     "edition": 1,
+    "mark": "0b0e7f5c-2f0e-4d53-9f0c-6a4f5a3f1c27",
     "step": "check",
     "role": "tester",
     "program": "gpt-6.3-astra",
@@ -93,6 +128,7 @@ The tool `report` takes an `intent`, a new one for each report, and one of four 
     "op": "finding",
     "release": 2,
     "edition": 1,
+    "mark": "0b0e7f5c-2f0e-4d53-9f0c-6a4f5a3f1c27",
     "task": 1,
     "text": "A delivery can be moved to a day in the past. How to see it: choose yesterday."
   }
@@ -108,6 +144,7 @@ The tool `report` takes an `intent`, a new one for each report, and one of four 
     "op": "block",
     "release": 2,
     "edition": 1,
+    "mark": "0b0e7f5c-2f0e-4d53-9f0c-6a4f5a3f1c27",
     "reason": "The payment service cannot return a part of a payment.",
     "items": ["R12"]
   }

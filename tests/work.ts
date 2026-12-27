@@ -81,7 +81,8 @@ export async function development(browser: Browser) {
       connection: connectionId(user, 'work', 'Roam'),
     }
     const about = { release: 1, edition: 1 }
-    const say = (x: object, time = Date.now()) => accept(p, roam, report.parse({ ...about, ...x }), time)
+    const say = (x: object, time = Date.now()) =>
+      accept(p, roam, report.parse({ ...about, mark: p.development![1].sent!.mark, ...x }), time)
     const [a, b, c, d] = developmentOf(p, Date.now())!.uncovered
     const text = 'Write it and a test for it.'
     const tasks = [
@@ -267,7 +268,8 @@ export async function development(browser: Browser) {
     const decision = page.locator('#owner-decision')
     await decision.getByText('R3', { exact: false }).first().waitFor()
     p = f.store.read(id)
-    accept(p, roam, report.parse({ op: 'block', release: 2, edition: 1, reason: 'No' }))
+    const { mark } = p.development![2].sent!
+    accept(p, roam, report.parse({ op: 'block', release: 2, edition: 1, mark, reason: 'No' }))
     f.store.save(p)
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await decision.getByText('R2.2', { exact: false }).first().waitFor({ timeout: 15000 })

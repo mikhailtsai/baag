@@ -344,6 +344,7 @@ test('a key that is revoked gets no answer to what still waits', async (t) => {
     op: 'tasks',
     release: 1,
     edition: 1,
+    mark: p.development![1].sent!.mark,
     tasks: [{ number: 1, title: 'T', text: 'Do it', items: ['refund'] }],
   }
   const waiting = [

@@ -985,7 +985,7 @@ test('a manifest that Baag would not read costs nothing', { skip }, async (t) =>
 
 // As BAAG 0.5.0 has written it.
 const older = (c: Awaited<ReturnType<typeof container>>) => {
-  const { approval, key, ...rest } = c.memory()
+  const { approval, key, mark: _, ...rest } = c.memory()
   const memory = { release: approval.release, key: key.slice(key.indexOf('.') + 1), ...rest }
   writeFileSync(join(c.home, '.baag/work.json'), JSON.stringify(memory))
 }
@@ -999,6 +999,9 @@ test('an update of the container keeps the work that was under way', { skip }, a
   await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Task 1 is accepted/)
   older(c)
   await c.runs(['do'], [builds('test -e one.txt && echo 2 > two.txt'), accepts()], /Next: baag finish/)
+  // It has taken over the mark of the same sending.
+  assert.ok(c.memory().mark)
+  assert.equal(c.memory().mark, c.state().mark)
   older(c)
   await c.runs(['finish'], [accepts()], /R1 is published/)
   older(c)
@@ -1020,6 +1023,47 @@ test('an update of the container keeps the work that was under way', { skip }, a
   c.change((q) => (q.candidates.at(-1)!.graph.find((n) => n.id === 'step')!.title = 'Another way'))
   await c.baag('status')
   assert.deepEqual(c.memory().authors, [])
+})
+
+test('the container names the mark that its command began with', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  const first = c.memory().mark
+  assert.ok(first && first === c.state().mark)
+  // Another connection blocks the release, and the owner sends it again while the developer
+  // still works.
+  const run =
+    'touch "$HOME/builds"; for i in {1..400}; do [ -e "$HOME/go" ] && break; sleep 0.05; done; echo 1 > a.txt'
+  c.plays([builds(run), accepts()])
+  const works = c.baag('do')
+  for (let i = 0; !existsSync(join(c.outside, 'builds')); i++) {
+    assert.ok(i < 800)
+    await new Promise((done) => setTimeout(done, 25))
+  }
+  c.change((q) => {
+    const d = q.development![1]
+    d.blocked = { edition: 1, reason: 'Wait', author: 'Other', time: 1 }
+    send(q, owner, { release: 1, edition: 1 })
+  })
+  const second = c.state().mark
+  assert.notEqual(second, first)
+  writeFileSync(join(c.outside, 'go'), '')
+  assert.match(await works, /names another mark than R1/)
+  assert.equal(c.memory().mark, first)
+  assert.equal(c.state().state, 'development')
+  assert.equal(c.state().active, undefined)
+  // The next command begins with the new one.
+  await c.baag('status')
+  assert.equal(c.memory().mark, second)
+})
+
+test('the container goes on with a release that has no mark', { skip }, async (t) => {
+  const c = await container(t)
+  c.change((q) => delete q.development![1].sent!.mark)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  assert.equal(c.memory().mark, undefined)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
 })
 
 test('an update between two editions keeps the work too', { skip }, async (t) => {
@@ -1829,7 +1873,10 @@ test('the owner reads the findings in the language of the project', { skip }, as
 const long = (c: Awaited<ReturnType<typeof container>>) => {
   const worker = { ...owner, role: 'viewer', channel: 'mcp', works: true } as const
   const say = (x: object) =>
-    c.change((q) => accept(q, worker, report.parse({ release: 1, edition: 1, ...x })))
+    c.change((q) => {
+      const { mark } = q.development![1].sent!
+      accept(q, worker, report.parse({ release: 1, edition: 1, mark, ...x }))
+    })
   const text = '"'.repeat(20000)
   const version = c.git('rev-parse', 'main')
   const tasks = Array.from({ length: 104 }, (_, i) => ({

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { ensure, equal, id, Problem, title, type Graph, type Item, type Kind } from './graph.ts'
+import { ensure, equal, id, Problem, title, uid, type Graph, type Item, type Kind } from './graph.ts'
 import { logEvent, releaseGraph, type Agent, type Project, type Release } from './workflow.ts'
 import type { runningVersion, VersionManifest } from './version.ts'
 
@@ -83,16 +83,25 @@ export type Found = {
   author: string
   time: number
 }
-export type Sent = { edition: number; time: number; author: string; note?: string }
+export type Sent = {
+  edition: number
+  time: number
+  author: string
+  note?: string
+  // Tells this handover from every other one, in any project and after any restore. One from
+  // before marks existed has none and never gets one.
+  mark?: string
+}
 export type Development = {
   // When this edition was given to the executor. Without it nothing starts.
   sent?: Sent
-  // The times before, with the notes of the owner.
+  // All the times before, with the notes of the owner and their marks.
   earlier?: Sent[]
   blocked?: Block
   blocks: Block[]
   findings?: Found[]
-  // How many of each were left out, because only the latest are kept.
+  // How many of each were left out, because only the latest are kept. Earlier versions left out
+  // sendings too.
   older?: { blocks?: number; findings?: number; earlier?: number }
   tasks: Task[]
   active?: Active
@@ -199,13 +208,13 @@ export function halt(p: Project) {
   }
 }
 // Keeps the latest ones and counts the others, so that nobody takes the list for all of them.
-function keep<T>(d: Development, name: 'blocks' | 'findings' | 'earlier', all: T[]) {
-  const max = name === 'findings' ? limits.findings : limits.blocks
+function keep<T>(d: Development, name: 'blocks' | 'findings', all: T[]) {
+  const max = limits[name]
   if (all.length > max) d.older = { ...d.older, [name]: (d.older?.[name] ?? 0) + all.length - max }
   return all.slice(-max)
 }
 function keepSent(d: Development) {
-  if (d.sent) d.earlier = keep(d, 'earlier', [...(d.earlier ?? []), d.sent])
+  if (d.sent) d.earlier = [...(d.earlier ?? []), d.sent]
   delete d.sent
 }
 // An approved release goes into development at once.
@@ -213,8 +222,13 @@ export function begin(p: Project, author: string, time: number) {
   const { release, edition } = latest(p)!
   const d = edit(p, release)
   keepSent(d)
-  // Each sending has a time of its own, because reports name it.
-  d.sent = { edition, time: Math.max(time, (d.earlier?.at(-1)?.time ?? 0) + 1), author }
+  // Each sending has a time of its own. Only here it gets its mark, which reports name.
+  d.sent = {
+    edition,
+    time: Math.max(time, (d.earlier?.at(-1)?.time ?? 0) + 1),
+    author,
+    mark: uid(),
+  }
   delete d.blocked
   delete d.active
 }
@@ -357,7 +371,10 @@ const number = z.number().int().min(1).max(limits.tasks)
 const about = {
   release: z.number().int().positive(),
   edition: z.number().int().positive(),
-  // Which sending of this edition the report belongs to, as `development` names it.
+  // Which sending the report was written for, as `development` names it: by its mark, or by its
+  // attempt if it was sent before marks existed. The mark has no rule of its own, so that every
+  // wrong one is refused by accept(), which says to read the release again.
+  mark: z.string().optional(),
   attempt: z.number().int().positive().optional(),
 }
 export const report = z.discriminatedUnion('op', [
@@ -415,25 +432,33 @@ export const report = z.discriminatedUnion('op', [
 ])
 export type WorkReport = z.infer<typeof report>
 
+// Why a report is not about the release as it is in development now.
+function outdated(p: Project, x: WorkReport) {
+  const last = latest(p)
+  if (!last) return 'No releases yet'
+  const name = nameOf(last)
+  const state = releaseState(p, last.release)
+  if (last.release !== x.release || last.edition !== x.edition || state === 'idle')
+    return state === 'development' ? name + ' is in development now' : 'Nothing is in development'
+  if (state === 'blocked') return name + ' is blocked until the owner decides'
+  if (state === 'implemented') return name + ' is implemented'
+  // The same edition can be sent again after a block, and a restored studio can give its number
+  // to another text. A report that was written for another sending says nothing about this one.
+  const { mark, time } = recordOf(p, last.release).sent!
+  if (x.mark !== mark)
+    return !mark
+      ? name + ' has no mark, but the report names one'
+      : x.mark === undefined
+        ? 'The report does not name the mark of ' + name
+        : 'The report names another mark than ' + name
+  if (!mark && x.attempt && x.attempt !== time) return name + ' was sent again since'
+}
 export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
   ensure(a.works, 'This needs a connection for work', 403)
-  const last = latest(p)
-  ensure(last, 'No releases yet', 409)
-  const state = releaseState(p, last.release)
-  ensure(
-    last.release === x.release && last.edition === x.edition && state !== 'idle',
-    state === 'development' ? nameOf(last) + ' is in development now' : 'Nothing is in development',
-    409,
-  )
-  ensure(state !== 'blocked', nameOf(last) + ' is blocked until the owner decides', 409)
-  ensure(state !== 'implemented', nameOf(last) + ' is implemented', 409)
+  // Whoever is refused here works from an old answer. So each of these says what to do.
+  const why = outdated(p, x)
+  ensure(!why, why + '. Read the release again with development.', 409)
   const d = edit(p, x.release)
-  // The same edition can be sent again after a block. A report from before says nothing about it.
-  ensure(
-    !x.attempt || x.attempt === d.sent?.time,
-    nameOf(last) + ' was sent again since. Read development and report about the attempt it names.',
-    409,
-  )
   const author = a.name + (a.label ? ' · ' + a.label : '')
   const { changes, reworked } = difference(p, x.release)
   const known = new Set([
@@ -487,7 +512,7 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
     )
     d.tasks = all
   } else if (x.op === 'step') {
-    const { op: _, release: __, edition: ___, attempt: ____, ...now } = x
+    const { op: _, release: __, edition: ___, attempt: ____, mark: _____, ...now } = x
     has(now.task)
     const same =
       d.active &&
@@ -512,7 +537,7 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
     }
     d.blocks = keep(d, 'blocks', [...d.blocks, d.blocked])
     delete d.active
-    logEvent(p, author, local(p, 'Blocked', 'Заблокирован') + ' · ' + nameOf(last))
+    logEvent(p, author, local(p, 'Blocked', 'Заблокирован') + ' · ' + nameOf(x))
   }
 }
 
@@ -575,14 +600,20 @@ export function developmentOf(p: Project, now: number, release?: number) {
   const { since, changes, reworked, planned } = difference(p, known.release)
   const count = (change: Change['change']) => changes.filter((c) => c.change === change).length
   const state = releaseState(p, known.release)
+  // A report names it, so that one from before the release was sent again changes nothing.
+  // There is only one of the two, so nobody has to choose.
+  const named: { mark?: string; attempt?: number } = d.sent?.mark
+    ? { mark: d.sent.mark }
+    : d.sent
+      ? { attempt: d.sent.time }
+      : {}
   return {
     ...known,
     name: nameOf(known),
     state,
     imported: !!p.releases[approvalOf(p, known.release) - 1].imported,
     sent: d.sent,
-    // A report names it, so that one from before the release was sent again changes nothing.
-    ...(d.sent ? { attempt: d.sent.time } : {}),
+    ...named,
     earlier: d.earlier ?? [],
     blocked: d.blocked,
     blocks: d.blocks,
