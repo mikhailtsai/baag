@@ -179,4 +179,4 @@ Call `versions` again. Tell the owner what `work.approval` says: a connected exe
 | 401, or a request to sign in with OAuth | The Bearer header, the variable, the token's end date and whether it was revoked |
 | 403 | The host, the user and the role. After a change of role create a new token |
 | No `prepare` | The token is read only or for work |
-| 409 | Read the message. Either the branch changed, so read the latest version and compare, or an ID already belongs to another item |
+| 409 | Read the message. Either the branch changed, so read the latest version and compare, or an ID already belongs to another item. If it is a further page of `development`, read it again from the beginning |

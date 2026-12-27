@@ -820,7 +820,7 @@ const lists = ['uncovered', 'tasks', 'earlier', 'blocks', 'findings'] as const
 // Asks as a program without the SDK does, to see how large the answer is on its way.
 const asking =
   (f: { origin: string }, token: string) =>
-  async (args: object = {}) => {
+  async (args: object = {}, id: number | string = 1) => {
     const r = await fetch(f.origin + '/mcp', {
       method: 'POST',
       headers: {
@@ -830,24 +830,45 @@ const asking =
       },
       body: JSON.stringify({
         jsonrpc: '2.0',
-        id: 1,
+        id,
         method: 'tools/call',
         params: { name: 'development', arguments: args },
       }),
     })
     const whole = await r.text()
-    assert.ok(Buffer.byteLength(whole) <= maxAnswerBytes, `${Buffer.byteLength(whole)} bytes`)
+    const bytes = Buffer.byteLength(whole)
+    assert.ok(bytes <= maxAnswerBytes, `${bytes} bytes`)
     const { result } = JSON.parse(whole)
     const { text } = result.content[0]
-    return { failed: !!result.isError, text, page: result.isError ? undefined : JSON.parse(text) }
+    const page = result.isError ? undefined : JSON.parse(text)
+    return { failed: !!result.isError, text, page, bytes }
   }
+// How large the whole answer to the request 1 would be with this page.
+const bytesOf = (page: object) => {
+  const result = { content: [{ type: 'text', text: JSON.stringify(page) }] }
+  return Buffer.byteLength(JSON.stringify({ result, jsonrpc: '2.0', id: 1 }))
+}
 // Follows `next` to the end. Every entry has to be there once, as the studio has it.
 async function wholly(ask: ReturnType<typeof asking>, p: Project, args: object = {}) {
   const pages: any[] = []
   for (let next: object | undefined = args; next; next = pages.at(-1).next) {
-    const { page, text } = await ask(next)
+    const { page, text, bytes } = await ask(next)
     assert.ok(page, text)
+    assert.equal(bytes, bytesOf(page))
     pages.push(page)
+  }
+  // The first entry of the next page would not have fitted any more.
+  for (const [i, after] of pages.slice(1).entries()) {
+    const { next, ...page } = pages[i]
+    const name = lists.find((name) => after[name].length)!
+    const offset = next.offset + 1
+    const count = Object.values<number>(page.total).reduce((a, b) => a + b)
+    const more = {
+      ...page,
+      [name]: [...page[name], after[name][0]],
+      ...(offset < count && { next: { ...next, offset } }),
+    }
+    assert.ok(bytesOf(more) > maxAnswerBytes, `${bytesOf(more)} bytes with one entry more`)
   }
   const there = JSON.parse(JSON.stringify(developmentOf(p, pages[0].now)))
   const ended = (x: { state: string }) => ['done', 'dropped'].includes(x.state)
@@ -939,7 +960,7 @@ test('pages of a release never mix two states, and a step does not disturb them'
   say({ op: 'tasks', tasks: [{ number: 101, state: 'working' }] })
   const refused = await ask(first.next)
   assert.ok(refused.failed)
-  assert.match(refused.text, /has changed.*Read development again from the beginning/)
+  assert.match(refused.text, /^409: .*has changed.*Read development again from the beginning/)
   const { page: again } = await ask()
   assert.ok(!(await ask(again.next)).failed)
   assert.ok((await ask({ ...again.next, offset: 100000 })).failed)
@@ -949,6 +970,41 @@ test('pages of a release never mix two states, and a step does not disturb them'
   // The owner decided meanwhile.
   say({ op: 'block', reason: 'No' })
   assert.ok((await ask(again.next)).failed)
+})
+
+test('a state is given whole up to the last byte of an answer, and in pages after it', async (t) => {
+  const f = await team(t)
+  await f.approve(await f.build())
+  const work = await f.connect('work', 'Roam')
+  const p = f.store.read(f.id)
+  const say = (x: object) => {
+    accept(p, executor, report.parse({ release: 1, edition: 1, ...x }))
+    f.store.save(p)
+  }
+  const tasks = Array.from({ length: 103 }, (_, i) => task(i + 1, { text: '"'.repeat(20000) }))
+  say({ op: 'tasks', tasks })
+  const ask = asking(f, work.token)
+  const left = async () => {
+    const { bytes, page } = await ask()
+    assert.ok(!page.next)
+    return maxAnswerBytes - bytes
+  }
+  // A quote takes four bytes of an answer, and an x takes one.
+  while ((await left()) > 15000) say({ op: 'finding', text: '"'.repeat(3000) })
+  say({ op: 'finding', text: 'x' })
+  const room = await left()
+  const last = p.development![1].findings!.at(-1)!
+  last.text = 'x' + '"'.repeat(room / 4) + 'x'.repeat(room % 4)
+  f.store.save(p)
+  const full = await ask()
+  assert.equal(full.bytes, maxAnswerBytes)
+  assert.ok(!('next' in full.page) && !('total' in full.page))
+  // A longer id leaves less for the state.
+  const { page: cut } = await ask({}, 'long'.repeat(1000))
+  assert.ok(cut.next && cut.total)
+  last.text += 'x'
+  f.store.save(p)
+  assert.equal((await wholly(ask, p)).length, 2)
 })
 
 test('the largest tasks, findings, blocks and notes together can be read', async (t) => {
