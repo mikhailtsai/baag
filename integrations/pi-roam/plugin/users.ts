@@ -10,6 +10,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -129,6 +130,7 @@ export function close(clone: string) {
 }
 
 export const secretAddress = /:\/\/[^/\s@]*:[^/\s@]*@|https?:\/\/[^/\s]*@/i
+const written = /extraheader\s*=/i
 const secretKey = /(token|secret|password|passwd|apikey|extraheader)$/i
 const secretValue = /sshpass|(password|token|secret)=|authorization:|^[^/\s@]+:[^/\s@]+@[^/\s]+:\d+$/i
 
@@ -155,19 +157,42 @@ export function exposed(clone: string) {
         const path = resolve(dirname(file), value.replace(/^~(?=\/)/, homedir()))
         if (!path.startsWith(clone + '/')) found.add(`${file}: ${name}, a file outside of the clone`)
         else if (existsSync(path)) look(path)
-      } else if (secretKey.test(key) || secretValue.test(value) || secretAddress.test(entry))
+      } else if (
+        secretKey.test(key) ||
+        secretValue.test(value) ||
+        secretAddress.test(entry) ||
+        (/proxy$/i.test(key) && value.includes('@'))
+      )
         found.add(`${file}: ${name}`)
     }
-    // An old address can also stand in a comment or in a copy that somebody has made.
-    if (found.size === before && secretAddress.test(readFileSync(file, 'utf8')))
-      found.add(`${file}: an address with a name in it`)
+    // An old one can also stand in a comment, or in a file that Git cannot read.
+    const text = found.size === before ? readFileSync(file, 'utf8') : ''
+    if (secretAddress.test(text)) found.add(`${file}: an address with a name in it`)
+    else if (written.test(text)) found.add(`${file}: http.extraHeader`)
   }
-  const { stdout } = spawnSync('find', [join(clone, '.git'), '-name', 'config*', '-type', 'f'], {
-    encoding: 'utf8',
-  })
+  // Also if the clone keeps its history in another place.
+  const git = ['rev-parse', '--path-format=absolute', '--git-common-dir']
+  const history = spawnSync('git', git, { cwd: clone, encoding: 'utf8' }).stdout?.trim()
+  const { stdout } = spawnSync(
+    'find',
+    [
+      '-H',
+      history || join(clone, '.git'),
+      '-name',
+      'config*',
+      '(',
+      '-type',
+      'f',
+      '-o',
+      '-type',
+      'l',
+      ')',
+    ],
+    { encoding: 'utf8' },
+  )
   for (const file of (stdout ?? '').split('\n'))
-    // A branch can have this name too.
-    if (file && existsSync(join(dirname(file), 'HEAD')) && !/\/(refs|logs)\//.test(file)) look(file)
+    if (file && existsSync(join(dirname(file), 'HEAD')) && existsSync(file) && statSync(file).isFile())
+      look(file)
   return [...found]
 }
 export const keepSecrets =
