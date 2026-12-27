@@ -15,7 +15,9 @@ import {
   releaseState,
   report,
   send as sendRelease,
+  shownOf,
   silentAfter,
+  withoutShown,
   type Reading,
   type WorkReport,
 } from '../src/development.ts'
@@ -509,6 +511,139 @@ test('tasks are kept in one place, say who works, and nothing else can write the
   assert.equal(view().tasks.length, 2)
 })
 
+// Two executors that work in different ways. BAAG knows neither of them.
+const scheme = (more: object = {}) => ({
+  op: 'scheme',
+  release: 1,
+  edition: 1,
+  groups: [
+    { id: 'each', title: 'Each task' },
+    { id: 'try', title: 'One try' },
+  ],
+  nodes: [
+    { id: 'write', group: 'each', kind: 'agent', title: 'writes', who: 'Smith', uses: 'try' },
+    { id: 'good', group: 'each', kind: 'condition', title: 'Good enough?' },
+    { id: 'done', group: 'each', kind: 'end', title: 'Done' },
+    { id: 'ask', group: 'try', kind: 'person', title: 'asks around', later: true },
+  ],
+  links: [
+    { id: 'l1', from: 'write', to: 'good' },
+    { id: 'l2', from: 'good', to: 'done', word: 'yes' },
+    { id: 'l3', from: 'good', to: 'write', word: 'no', back: true },
+  ],
+  ...more,
+})
+test('the executor decides what it shows of its work', () => {
+  const { p, approve, draft, say, reads, again } = start()
+  approve()
+  const at = { release: 1, edition: 1 }
+  const runs = (list: object[], time?: number) => say({ op: 'runs', ...at, runs: list }, time)
+  const shown = () => shownOf(p, 1)
+  const now = 1000 + Date.now()
+  // Without a word of it there is nothing, and nothing is missing.
+  assert.deepEqual(shown(), { scheme: undefined, runs: [], taken: {}, older: 0 })
+  say({ op: 'tasks', ...at, tasks: [task(1), task(2)] })
+  // Runs need no scheme and no field but a name and a state.
+  runs([{ run: 'a', state: 'open' }], now)
+  assert.throws(() => runs([{ run: 'b', state: 'open', node: 'write' }]), /no node write/)
+  say(scheme(), now)
+  const saved = structuredClone(p)
+  const { nodes, links, groups } = scheme() as any
+  for (const [wrong, why] of [
+    [{ nodes: [...nodes, nodes[0]] }, /node write is there twice/],
+    [{ groups: [...groups, groups[0]] }, /group each is there twice/],
+    [{ links: [...links, links[0]] }, /link l1 is there twice/],
+    [{ links: [{ id: 'l9', from: 'good', to: 'gone' }] }, /link l9 names the node gone/],
+    [{ nodes: [{ ...nodes[0], uses: 'gone' }], links: [] }, /node write names the group gone/],
+    [{ nodes: [{ ...nodes[0], group: 'gone' }], links: [] }, /node write names the group gone/],
+    [
+      {
+        nodes: Array.from({ length: 400 }, (_, i) => ({
+          ...nodes[1],
+          id: 'n' + i,
+          text: 'ж'.repeat(900),
+        })),
+        links: [],
+      },
+      /512 KiB/,
+    ],
+  ] as const)
+    assert.throws(() => say(scheme(wrong)), why)
+  assert.throws(() => report.parse(scheme({ nodes: [{ ...nodes[0], x: 5 }] })))
+  // One wrong run refuses all of the report.
+  const fits = { run: 'b', state: 'open', node: 'write', task: 1 }
+  for (const [wrong, why] of [
+    [{ node: 'gone' }, /no node gone/],
+    [{ state: 'done', went: ['l1', 'l9'] }, /no link l9/],
+    [{ went: ['l1'] }, /Only a run that ends/],
+    [{ task: 9 }, /no task 9/],
+  ] as const)
+    assert.throws(() => runs([fits, { run: 'c', state: 'open', ...wrong }]), why)
+  assert.deepEqual(p, saved)
+
+  // Several are open at once. A waiting one goes on, and one that has ended does not.
+  runs([fits, { ...fits, run: 'c', task: 2, who: 'Smith', program: 'opus' }], now + 1)
+  runs([{ run: 'b', state: 'waiting', result: 'Until noon' }], now + 2)
+  const of = (run: string) => shown().runs.find((r) => r.run === run)!
+  assert.deepEqual([of('b').state, of('b').result, of('b').node], ['waiting', 'Until noon', 'write'])
+  runs([{ run: 'b', state: 'open' }], now + 3)
+  assert.equal(of('b').result, undefined)
+  assert.deepEqual(
+    developmentOf(p, now)!.open.map((r) => r.run),
+    ['a', 'b', 'c'],
+  )
+  runs([{ run: 'b', state: 'done', tokens: 5, result: 'Written', went: ['l1', 'l3'] }], now + 4)
+  assert.deepEqual([of('b').began, of('b').ended, of('b').task], [now + 1, now + 4, 1])
+  assert.deepEqual(shown().taken, { l1: 1, l3: 1 })
+  assert.throws(() => runs([{ run: 'b', state: 'open' }]), /b has ended/)
+
+  // Another scheme replaces the first. Runs of a node that is gone stay, and so do counts of
+  // the links that are still there.
+  say(scheme({ nodes: nodes.slice(0, 2), links: links.slice(0, 1) }), now + 5)
+  assert.deepEqual([shown().taken, of('b').node], [{ l1: 1 }, 'write'])
+
+  // An open run is a word of the executor too.
+  assert.equal(developmentOf(p, now + 4 + silentAfter)!.silentSince, now + 4)
+  assert.equal(developmentOf(p, now + 3 + silentAfter)!.silentSince, undefined)
+
+  // Nobody ends the runs of a release that is not in the work any more.
+  const states = () => shown().runs.map((r) => r.state)
+  say(block(1), now + 6)
+  assert.deepEqual(states(), ['broken', 'done', 'broken'])
+  assert.throws(() => runs([{ run: 'd', state: 'open' }]), /blocked/)
+  again(1, 1)
+  runs([{ run: 'd', state: 'open' }])
+  halt(p, now + 7)
+  assert.equal(of('d').state, 'broken')
+  again(1, 1)
+  runs([{ run: 'e', state: 'open' }])
+  assert.ok(reads({ release: 1 }))
+  assert.equal(of('e').state, 'broken')
+  // The next release has a scheme of its own, or none.
+  draft()
+  approve({ release: 1 })
+  assert.equal(shownOf(p, 2).scheme, undefined)
+  assert.ok(shown().scheme)
+  assert.equal(withoutShown(p).development![1].scheme, undefined)
+  assert.ok(p.development![1].scheme)
+})
+
+test('the last runs are kept, and an open one always', () => {
+  const { p, approve, say } = start()
+  approve()
+  say(scheme())
+  const runs = (list: object[]) => say({ op: 'runs', release: 1, edition: 1, runs: list })
+  runs([{ run: 'first', state: 'open' }])
+  for (let i = 0; i < 21; i++)
+    runs(Array.from({ length: 50 }, (_, k) => ({ run: `r${i}-${k}`, state: 'done', went: ['l1', 'l3'] })))
+  const { runs: kept, older, taken } = shownOf(p, 1)
+  assert.deepEqual([kept.length, older, kept[0].run, kept[1].run], [1000, 51, 'first', 'r1-1'])
+  assert.deepEqual(taken, { l1: 1050, l3: 1050 })
+  const many = (name: string) => Array.from({ length: 50 }, (_, k) => ({ run: name + k, state: 'open' }))
+  runs(many('a'))
+  assert.throws(() => runs(many('b')), /Up to 100 runs/)
+})
+
 test('the table of rule WK1 says when there is no news', () => {
   const table = spec.find((n) => n.id === 'WK1')!.table!
   assert.equal(table.rows[0].max! * 3600000, silentAfter)
@@ -598,7 +733,8 @@ async function team(t: TestContext) {
     const tools = (await c.listTools()).tools.map((x) => x.name).sort()
     return { token, raw, call, tools }
   }
-  const status = () => ask('GET', on + 'development')
+  const get = (path: string) => ask('GET', path)
+  const status = () => get(on + 'development')
   // The product answers at its address, as if a minute had passed each time.
   setVersionSource(f.store, id, 'Owner', 0, 'https://shop.example.com/version.json')
   const reports = (seen: Seen) => {
@@ -607,7 +743,7 @@ async function team(t: TestContext) {
   }
   // Before its first release a new product has nothing to answer with.
   await readVersions(f.store, Date.now, () => Promise.reject(Error('404')))
-  return { ...f, id, on, web, project, build, approve, draft, connect, status, reports, change }
+  return { ...f, id, on, web, get, project, build, approve, draft, connect, status, reports, change }
 }
 
 test('a release goes from the approval to the product through the studio and MCP', async (t) => {
@@ -661,6 +797,21 @@ test('a release goes from the approval to the product through the studio and MCP
     )
     assert.equal(seen.tasks[0].title, 'Task 1')
   }
+
+  // The scheme and the runs are the same in both too. Other pages do not load them.
+  await work.call('report', { intent: 'scheme', report: scheme() })
+  const { shown } = await f.get(f.on + 'development?shown=')
+  assert.deepEqual((await reader.call('development', { show: 'scheme' })).scheme, shown.scheme)
+  const goes = { op: 'runs', release: 1, edition: 1, runs: [{ run: 'x', state: 'open', node: 'write' }] }
+  await work.call('report', { intent: 'run', report: goes })
+  const later = await f.get(f.on + 'development?shown=' + shown.scheme.time)
+  assert.equal(later.shown.scheme, undefined)
+  assert.deepEqual((await reader.call('development', { show: 'runs' })).runs, later.shown.runs)
+  assert.equal((await reader.call('development')).open[0].run, 'x')
+  const none = { op: 'runs', release: 1, edition: 1, runs: [{ run: 'y', state: 'open', node: 'none' }] }
+  assert.match((await work.raw('report', { intent: 'none', report: none })).text, /no node none/)
+  assert.equal((await f.status()).shown, undefined)
+  assert.equal((await f.get('projects/' + f.id)).p.development[1].scheme, undefined)
 
   await f.draft()
   const second = await f.build()
