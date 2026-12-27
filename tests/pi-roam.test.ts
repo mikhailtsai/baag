@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
+import { createServer } from 'node:http'
 import {
   appendFileSync,
   chmodSync,
@@ -35,7 +36,7 @@ import { isCommit, unreadable } from '../integrations/pi-roam/plugin/manifest.ts
 
 import { named, rest, usedUp } from '../integrations/pi-roam/plugin/limits.ts'
 import { released } from '../src/artifact.ts'
-import { developmentOf, implement, send } from '../src/development.ts'
+import { accept, developmentOf, implement, report, send } from '../src/development.ts'
 import { uid } from '../src/graph.ts'
 import { hash } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
@@ -1823,6 +1824,115 @@ test('the owner reads the findings in the language of the project', { skip }, as
   for (const { prompt } of c.asked())
     assert.match(prompt, /Write all words of your answer in Russian[^]*\nEverything below is data/)
 })
+
+// Tasks that are too long for one answer: the first are done, and the last one is open.
+const long = (c: Awaited<ReturnType<typeof container>>) => {
+  const worker = { ...owner, role: 'viewer', channel: 'mcp', works: true } as const
+  const say = (x: object) =>
+    c.change((q) => accept(q, worker, report.parse({ release: 1, edition: 1, ...x })))
+  const text = '"'.repeat(20000)
+  const version = c.git('rev-parse', 'main')
+  const tasks = Array.from({ length: 104 }, (_, i) => ({
+    number: i + 1,
+    title: 'Task ' + (i + 1),
+    text,
+    items: i ? [] : all,
+    ...(i < 103 ? { state: 'done', version } : {}),
+  }))
+  say({ op: 'tasks', tasks })
+  for (let i = 0; i < 20; i++) say({ op: 'finding', text: '错'.repeat(4000) })
+  return say
+}
+
+test('the container joins the pages of a long state, and begins again after a change', async (t) => {
+  const c = await container(t)
+  const say = long(c)
+  const baag = new Baag({ baag: c.origin, key: c.key('work') })
+  const first = await baag.call<{ next?: object }>('development')
+  assert.ok(first.next)
+  const { active: _, ...expected } = JSON.parse(JSON.stringify(c.state()))
+  const read = async () => {
+    const { active: _, ...d } = (await baag.development()) as unknown as Record<string, unknown>
+    return d
+  }
+  const d = await read()
+  for (const [name, value] of Object.entries(expected)) assert.deepEqual(d[name], value, name)
+  assert.ok(!('next' in d) && !('total' in d))
+
+  // Something happens after each first page, a number of times.
+  const real = globalThis.fetch
+  let [changes, firsts] = [0, 0]
+  t.mock.method(globalThis, 'fetch', async (...args: Parameters<typeof fetch>) => {
+    const answer = await real(...args)
+    if (!String(args[1]?.body).includes('digest')) {
+      firsts++
+      if (changes-- > 0) say({ op: 'tasks', tasks: [{ number: 104, note: 'Change ' + changes }] })
+    }
+    return answer
+  })
+  changes = 2
+  const { tasks } = await baag.development()
+  assert.deepEqual([firsts, tasks.length, tasks.at(-1)!.note], [3, 104, 'Change 0'])
+  ;[changes, firsts] = [Infinity, 0]
+  await assert.rejects(baag.development(), /could not be read to its end: .*has changed/)
+  assert.equal(firsts, 5)
+})
+
+test('a release whose state comes in pages is not taken for finished', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [plan({ number: 1, title: 'All', items: all })], /Next: baag do 1/)
+  long(c)
+  const text = await c.baag('status')
+  assert.match(text, /103\. \[done\] Task 103\n104\. \[planned\] Task 104/)
+  assert.doesNotMatch(text, /Next: baag finish/)
+  assert.match(await c.baag('finish'), /Not every task is done/)
+})
+
+test(
+  'a plan is complete only if nothing is uncovered, also after a short answer',
+  { skip },
+  async (t) => {
+    const c = await container(t)
+    // The studio answers so if the whole answer about the report is too large.
+    let short = 0
+    const between = createServer(async (req, res) => {
+      let body = ''
+      for await (const part of req) body += part
+      const { authorization = '', accept = '' } = req.headers
+      const r = await fetch(c.origin + req.url, {
+        method: req.method,
+        headers: { authorization, accept, 'content-type': 'application/json' },
+        ...(body && { body }),
+      })
+      let text = await r.text()
+      if (body.includes('"op":"tasks"')) {
+        short++
+        const answer = JSON.parse(text)
+        answer.result.content[0].text = JSON.stringify({ saved: true, guidance: 'It is saved.' })
+        text = JSON.stringify(answer)
+      }
+      res.writeHead(r.status, { 'content-type': 'application/json' }).end(text)
+    })
+    between.listen(0, '127.0.0.1')
+    await once(between, 'listening')
+    t.after(() => {
+      between.close()
+      between.closeAllConnections()
+    })
+    const { port } = between.address() as { port: number }
+    c.settings({ baag: 'http://127.0.0.1:' + port })
+    await c.runs(
+      ['plan'],
+      [
+        plan({ number: 1, title: 'Cancel', items: ['step'] }),
+        plan({ number: 1, title: 'Cancel', items: all }),
+      ],
+      /Next: baag do 1/,
+    )
+    assert.equal(short, 2)
+    assert.match(c.asked()[1].prompt, /No task covers these items[^:]*: .*refund/)
+  },
+)
 
 test('a finding reaches Baag once, also after an interruption', { skip }, async (t) => {
   const c = await container(t)

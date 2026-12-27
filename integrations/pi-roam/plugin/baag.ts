@@ -92,6 +92,9 @@ export type Development = {
   difference: { since: number | null; added: number; changed: number; removed: number }
   uncovered: string[]
 }
+// A state that is too long for one answer comes in pages, each with a part of the lists that
+// `total` names. An earlier BAAG does not know them.
+type Page = Development & { total?: Record<string, number>; next?: object }
 // Which approval something here was made for. The number of a release alone does not say it:
 // the container can get another project, and a studio that was put back from an old copy gives
 // the same number to another text.
@@ -259,10 +262,38 @@ export class Baag {
     if (names.includes('prepare') || !names.includes('report'))
       throw Error('The key in ' + settingsFile() + ' has to be of a connection with Do the work')
   }
-  development = () => this.call<Development>('development')
+  // All of it or an error. A part would look as if the rest of the work was finished.
+  async development(): Promise<Development> {
+    for (let i = 1; ; i++) {
+      const first = await this.call<Page>('development')
+      if (!first.next) return first
+      try {
+        return await this.#rest(first)
+      } catch (e) {
+        // The release has changed between two pages.
+        if (!(e instanceof Refused)) throw e
+        if (i >= 5) throw Error('The state of the release could not be read to its end: ' + e.message)
+      }
+    }
+  }
+  async #rest(first: Page): Promise<Development> {
+    const pages = [first]
+    for (let next = first.next; next; next = pages.at(-1)!.next)
+      pages.push(await this.call<Page>('development', next))
+    // The last one knows best who works now.
+    const { total = {}, next: _, ...head } = pages.at(-1)!
+    const lists = Object.entries(total).map(([name, count]) => {
+      const all = pages.flatMap((page) => (page as unknown as Record<string, unknown[]>)[name])
+      if (all.length !== count)
+        throw Error(`BAAG gave ${all.length} of ${count} entries of ${name} of the release`)
+      return [name, all]
+    })
+    const whole: Development = { ...head, ...Object.fromEntries(lists) }
+    return { ...whole, tasks: whole.tasks.toSorted((a, b) => a.number - b.number) }
+  }
   // The same intent on every try, so that a lost answer writes nothing twice.
   report = (report: object, intent: string = randomUUID()) =>
-    this.call<{ uncovered: string[] }>('report', { intent, report })
+    this.call<{ uncovered?: string[] }>('report', { intent, report })
   async changes() {
     const changes: Change[] = []
     let reworked: Rework[] = []

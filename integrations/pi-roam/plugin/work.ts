@@ -249,7 +249,8 @@ const step = (
 async function tell(tasks: (Partial<Omit<Task, 'careful'>> & { number: number; careful?: boolean })[]) {
   const { uncovered } = await baag.report({ op: 'tasks', ...about(), tasks })
   d = await baag.development()
-  return uncovered
+  // An answer that was too large only says that the report is saved.
+  return uncovered ?? d.uncovered
 }
 
 // The branch of the release gets a new start. Its commits stay in the clone.

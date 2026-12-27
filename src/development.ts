@@ -603,3 +603,15 @@ export function developmentOf(p: Project, now: number, release?: number) {
   }
 }
 export type DevelopmentView = NonNullable<ReturnType<typeof developmentOf>>
+
+// The parts that grow with the work, as one sequence for an answer in pages. What is still open
+// comes first, so that whoever reads only the first page never takes the release for finished.
+export const listNames = ['uncovered', 'tasks', 'earlier', 'blocks', 'findings'] as const
+export type Entry = { list: (typeof listNames)[number]; value: unknown }
+export function entriesOf(d: Pick<DevelopmentView, (typeof listNames)[number]>): Entry[] {
+  const ended = (t: Task) => t.state === 'done' || t.state === 'dropped'
+  const tasks = [...d.tasks.filter((t) => !ended(t)), ...d.tasks.filter(ended)]
+  return listNames.flatMap((list) =>
+    (list === 'tasks' ? tasks : d[list]).map((value) => ({ list, value })),
+  )
+}

@@ -22,11 +22,11 @@ import {
 import { released } from '../src/artifact.ts'
 import { answers } from '../src/conditions.ts'
 import { graphSchema, uid, type Item } from '../src/graph.ts'
-import { maxProjectBytes, maxTransferBytes, reservedBytes } from '../src/limits.ts'
+import { maxAnswerBytes, maxProjectBytes, maxTransferBytes, reservedBytes } from '../src/limits.ts'
 import { hash, passwordHash, Store } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
 import { historyBundle, historyFile, importHistory } from '../src/transfer.ts'
-import { setVersionSource, readVersions } from '../src/version.ts'
+import { runningVersion, setVersionSource, readVersions } from '../src/version.ts'
 import {
   action,
   apply,
@@ -814,6 +814,191 @@ test('pages of changes stay with one approval and fit into an answer', async (t)
   const { found } = await all({})
   assert.equal(found.length, 1)
   assert.equal(found[0].before, undefined)
+})
+
+const lists = ['uncovered', 'tasks', 'earlier', 'blocks', 'findings'] as const
+// Asks as a program without the SDK does, to see how large the answer is on its way.
+const asking =
+  (f: { origin: string }, token: string) =>
+  async (args: object = {}) => {
+    const r = await fetch(f.origin + '/mcp', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + token,
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'development', arguments: args },
+      }),
+    })
+    const whole = await r.text()
+    assert.ok(Buffer.byteLength(whole) <= maxAnswerBytes, `${Buffer.byteLength(whole)} bytes`)
+    const { result } = JSON.parse(whole)
+    const { text } = result.content[0]
+    return { failed: !!result.isError, text, page: result.isError ? undefined : JSON.parse(text) }
+  }
+// Follows `next` to the end. Every entry has to be there once, as the studio has it.
+async function wholly(ask: ReturnType<typeof asking>, p: Project, args: object = {}) {
+  const pages: any[] = []
+  for (let next: object | undefined = args; next; next = pages.at(-1).next) {
+    const { page, text } = await ask(next)
+    assert.ok(page, text)
+    pages.push(page)
+  }
+  const there = JSON.parse(JSON.stringify(developmentOf(p, pages[0].now)))
+  const ended = (x: { state: string }) => ['done', 'dropped'].includes(x.state)
+  const { uncovered, tasks, earlier, blocks, findings, ...head } = there
+  const order = [...tasks.filter((x: any) => !ended(x)), ...tasks.filter(ended)]
+  const wanted: Record<string, unknown[]> = { uncovered, tasks: order, earlier, blocks, findings }
+  for (const name of lists)
+    assert.deepEqual(
+      pages.flatMap((x) => x[name]),
+      wanted[name],
+      name,
+    )
+  // They are one sequence, so a list begins only after the one before it has ended.
+  const sequence = pages.flatMap((x) => lists.flatMap((name) => x[name].map(() => name)))
+  assert.deepEqual(
+    sequence,
+    lists.flatMap((name) => wanted[name].map(() => name)),
+  )
+  for (const page of pages) {
+    const { active: _, ...lasting } = head
+    for (const [name, value] of Object.entries(lasting)) assert.deepEqual(page[name], value, name)
+    assert.deepEqual(page.total, Object.fromEntries(lists.map((name) => [name, wanted[name].length])))
+    assert.match(page.guidance, /Pass next/)
+  }
+  return pages
+}
+
+test('a state that is too long for one answer is read in pages', async (t) => {
+  const f = await team(t)
+  await f.approve(await f.build())
+  const work = await f.connect('work', 'Roam')
+  const about = { release: 1, edition: 1 }
+  const quotes = '"'.repeat(20000)
+  const say = (intent: string, report: object) =>
+    work.call('report', { intent, report: { ...about, ...report } })
+  for (const from of [0, 52]) {
+    const tasks = Array.from({ length: 52 }, (_, i) => task(from + i + 1, { text: quotes }))
+    await say('tasks' + from, { op: 'tasks', tasks })
+  }
+  for (let i = 0; i < 4; i++) await say('f' + i, { op: 'finding', text: '错'.repeat(4000) })
+  await say('b', { op: 'block', reason: 'No' })
+  const note = '再'.repeat(4000)
+  await f.web(f.on + 'development', { ...about, note })
+  const ask = asking(f, work.token)
+  let attempt: number | undefined
+  for (const args of [{}, { release: 1 }]) {
+    const pages = await wholly(ask, f.project(), args)
+    assert.ok(pages.length > 1)
+    const [first] = pages
+    assert.deepEqual([first.state, first.sent.note], ['development', note])
+    assert.equal(first.attempt, first.sent.time)
+    assert.deepEqual(Object.keys(first.next).sort(), ['digest', 'offset', 'release'])
+    attempt = first.attempt
+  }
+  // The studio itself is not cut.
+  assert.equal((await f.status()).latest.tasks.length, 104)
+  await say('step', { op: 'step', step: 'build', task: 1, attempt })
+  assert.equal(f.project().development![1].active!.step, 'build')
+})
+
+test('pages of a release never mix two states, and a step does not disturb them', async (t) => {
+  const f = await team(t)
+  await f.approve(await f.build())
+  const work = await f.connect('work', 'Roam')
+  const p = f.store.read(f.id)
+  const say = (x: object) => {
+    accept(p, executor, report.parse({ release: 1, edition: 1, ...x }))
+    f.store.save(p)
+  }
+  const text = '"'.repeat(20000)
+  const done = { text, state: 'done', version: 'abc' }
+  say({
+    op: 'tasks',
+    tasks: Array.from({ length: 104 }, (_, i) => task(i + 1, i < 100 ? done : { text })),
+  })
+  for (let i = 0; i < 20; i++) say({ op: 'finding', text: '错'.repeat(4000) })
+  const ask = asking(f, work.token)
+  const { page: first } = await ask()
+  // Whoever overlooks next sees what is open and not only what is done.
+  assert.deepEqual(
+    first.tasks.slice(0, 5).map((x: any) => x.number),
+    [101, 102, 103, 104, 1],
+  )
+  assert.ok(first.uncovered.includes('step'))
+  say({ op: 'step', step: 'check', task: 101 })
+  const second = await ask(first.next)
+  assert.ok(!second.failed, second.text)
+  assert.equal(second.page.active.step, 'check')
+  say({ op: 'tasks', tasks: [{ number: 101, state: 'working' }] })
+  const refused = await ask(first.next)
+  assert.ok(refused.failed)
+  assert.match(refused.text, /has changed.*Read development again from the beginning/)
+  const { page: again } = await ask()
+  assert.ok(!(await ask(again.next)).failed)
+  assert.ok((await ask({ ...again.next, offset: 100000 })).failed)
+  const { digest, offset } = again.next
+  for (const part of [{ digest }, { offset }])
+    assert.match((await ask(part)).text, /offset and digest together/)
+  // The owner decided meanwhile.
+  say({ op: 'block', reason: 'No' })
+  assert.ok((await ask(again.next)).failed)
+})
+
+test('the largest tasks, findings, blocks and notes together can be read', async (t) => {
+  const f = await team(t)
+  await f.approve(await f.build())
+  const work = await f.connect('work', 'Roam')
+  const p = f.store.read(f.id)
+  const say = (x: object) => accept(p, executor, report.parse({ release: 1, edition: 1, ...x }))
+  const tasks = Array.from({ length: 104 }, (_, i) => task(i + 1, { text: '"'.repeat(20000) }))
+  say({ op: 'tasks', tasks })
+  // One byte of these takes seven in an answer.
+  const long = '\u0001'.repeat(4000)
+  const items = releaseGraph(p).map((n) => n.id)
+  for (let i = 0; i < 102; i++) {
+    say({ op: 'finding', text: long, task: 1 })
+    say({ op: 'block', reason: long, items })
+    sendRelease(p, owner, { release: 1, edition: 1, note: long })
+  }
+  f.store.save(p)
+  const pages = await wholly(asking(f, work.token), p)
+  assert.deepEqual([pages[0].total.findings, pages[0].total.blocks], [100, 100])
+  assert.ok(pages[0].older.earlier)
+  assert.ok(pages.length > 2)
+})
+
+test('a state that fits is answered whole, as ever', async (t) => {
+  const f = await team(t)
+  const work = await f.connect('work', 'Roam')
+  const reader = await f.connect('read', 'Reader')
+  const project = { id: f.id, name: f.project().name, language: f.project().language }
+  const same = (text: string, guidance?: string) => {
+    const { now } = JSON.parse(text)
+    const { state, seen, name } = runningVersion(f.store, f.project(), false, now)
+    const found = developmentOf(f.project(), now) ?? { release: null, message: 'No releases yet' }
+    const running = { state, name, ...seen }
+    const rest = { running, ...(guidance && { guidance }) }
+    assert.equal(text, JSON.stringify({ project, now, ...found, ...rest }))
+  }
+  const nothing =
+    'Nothing is in development. There is nothing to do until the owner approves or sends a release.'
+  same((await work.raw('development')).text, nothing)
+  await f.approve(await f.build())
+  const tasks = [task(1, { state: 'done', version: 'a' }), task(2)]
+  const told = { op: 'tasks', release: 1, edition: 1, tasks }
+  await work.call('report', { intent: 'a', report: told })
+  same((await reader.raw('development')).text)
+  same(
+    (await work.raw('development')).text,
+    'Read what to build with changes and items with read_spec. Write the tasks with report before you begin, say at each step who works on what, and block the release with a reason if it cannot be built as described. Never change or skip a requirement in silence. It is implemented only when the product names this release and edition in its version manifest.',
+  )
 })
 
 test('a file of a release and the history do not change with the settings', () => {

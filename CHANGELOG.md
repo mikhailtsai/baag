@@ -31,6 +31,7 @@ This version follows [R12](spec/approved/README.md#changes-in-r12).
 - `baag setup` says that a rule of the server for the branch can still refuse a release.
 - **The downloaded history is not larger than the project.** Before, a small project with many edits could not be moved any more. The new format `baag-history-2` says what it leaves out and keeps apart who wrote what, without names. Files of the earlier format can still be imported.
 - A repeated report gets the answer of its own time and `repeated`, however late it comes.
+- **`development` over MCP can always be read.** If tasks, findings, blocks and earlier sendings are together too large for one answer, it comes in pages. Each names the release and the `attempt`, `total` counts all entries, and `next` goes on in the same state or is refused if that has changed. Before, the whole answer was refused. The container reads all pages before it decides anything. An executor of your own has to follow `next`.
 - `development` names the `attempt`. A report that names it cannot block a release that the owner has sent again since.
 - A task is done only with the version of its code, and loses it when it is opened again. An executor of your own that left it out has to send it.
 - Work on a release can be reported in a full project too.
