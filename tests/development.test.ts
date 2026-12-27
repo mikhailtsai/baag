@@ -541,10 +541,16 @@ test('the executor decides what it shows of its work', () => {
   const shown = () => shownOf(p, 1)
   const now = 1000 + Date.now()
   // Without a word of it there is nothing, and nothing is missing.
-  assert.deepEqual(shown(), { scheme: undefined, runs: [], taken: {}, older: 0 })
+  assert.deepEqual(JSON.parse(JSON.stringify(shown())), { runs: [], taken: {}, older: 0 })
   say({ op: 'tasks', ...at, tasks: [task(1), task(2)] })
   // Runs need no scheme and no field but a name and a state.
+  // One line of what it does now holds until a new run begins.
+  say({ op: 'step', ...at, step: 'Reads the code' })
   runs([{ run: 'a', state: 'open' }], now)
+  assert.equal(developmentOf(p, now)!.active, undefined)
+  say({ op: 'step', ...at, step: 'Published' }, now)
+  runs([{ run: 'a', state: 'open' }], now)
+  assert.equal(developmentOf(p, now)!.active!.step, 'Published')
   assert.throws(() => runs([{ run: 'b', state: 'open', node: 'write' }]), /no node write/)
   say(scheme(), now)
   const saved = structuredClone(p)

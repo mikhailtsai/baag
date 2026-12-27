@@ -164,10 +164,12 @@ async function container(
   approve()
   f.store.run("INSERT INTO users VALUES('u','Owner','',NULL)")
   f.store.run("INSERT INTO members VALUES(?,'u','owner')", p.id)
+  const keys = new Set<string>()
   const key = (scope: string, project = p.id) => {
     const token = uid()
     const sql = 'INSERT INTO keys(token,project,user,scope,label,expires) VALUES(?,?,?,?,?,?)'
     f.store.run(sql, hash(token), project, 'u', scope, scope, Date.now() + 600000)
+    if (scope === 'work' && project === p.id) keys.add(token)
     return token
   }
 
@@ -271,6 +273,10 @@ async function container(
     // Runs a command with exactly these answers of the programs.
     async runs(args: string[], answers: object[], says: RegExp) {
       plays(answers)
+      // Baag takes 60 reports in a minute from one key. Real programs need longer for that many.
+      const file = join(home, 'baag.json')
+      const now = JSON.parse(readFileSync(file, 'utf8'))
+      if (keys.has(now.key)) writeFileSync(file, JSON.stringify({ ...now, key: key('work') }))
       const text = await baag(...args)
       assert.match(text, says)
       assert.deepEqual(JSON.parse(readFileSync(join(outside, 'plan.json'), 'utf8')), [], text)
@@ -1370,8 +1376,6 @@ test(
     const push = `cd "$HOME/product" && echo $RANDOM$RANDOM > other.txt && git add -A && git commit -qm x && git push -q origin HEAD:main`
     const checks = Array.from({ length: 3 }, () => accepts({ run: push }))
     writeFileSync(join(c.home, '.baag/work.json'), JSON.stringify({ ...c.memory(), runs: 36 }))
-    // Baag takes 60 reports in a minute from one key. Real programs are slower.
-    c.settings()
     await c.runs(['finish'], checks, /already started 40 times[^]*R1 is blocked/)
     assert.equal(c.state().state, 'blocked')
     assert.throws(() => c.git('show', 'main:public/version.json'))
@@ -2563,7 +2567,6 @@ test('what moves in the branch meanwhile is put together and checked again', { s
   const push = `cd "$HOME/product" && echo $RANDOM$RANDOM > other.txt && git add -A && git commit -qm x && git push -q origin HEAD:main`
   if (!process.env.BAAG_TEST_APART) {
     const checks = Array.from({ length: 5 }, () => accepts({ run: push }))
-    c.settings()
     await c.runs(['finish'], checks, /moves on faster than it can be checked/)
   }
   await c.runs(['finish'], [accepts()], /R1 is published/)
