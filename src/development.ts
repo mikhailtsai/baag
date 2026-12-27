@@ -523,7 +523,10 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
   } else if (x.op === 'scheme') {
     keepScheme(d, x, author, time)
   } else if (x.op === 'runs') {
+    const before = d.runs?.length ? new Set(d.runs.map((r) => r.run)) : undefined
     keepRuns(d, x.runs, { edition: x.edition, author, time })
+    // The work has gone on since the single step that was told before.
+    if (x.runs.some((r) => !before?.has(r.run))) delete d.active
   } else if (x.op === 'finding') {
     has(x.task)
     const { edition, task, level, stops, text } = x

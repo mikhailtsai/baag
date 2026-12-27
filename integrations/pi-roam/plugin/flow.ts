@@ -1,0 +1,705 @@
+// How the container works, in one description. The scheme that Baag draws is made from it, and
+// the command follows it with every step: `Walk` knows a step only if the description has it.
+// So the scheme cannot tell something else than what happens. The tests go through every link.
+
+// What stops the work, in one place for the code and for the words about it.
+export const attempts = 3
+export const plans = 6
+// How often programs may start for one edition: a number, and more for each task.
+export const most = { all: 30, each: 10 }
+// And how often in a row without an answer.
+export const fruitless = 10
+export const tries = 5
+export const rounds = 3
+
+type Text = readonly [en: string, ru: string]
+type Kind = 'agent' | 'program' | 'person' | 'condition' | 'end'
+// Where it goes on: one goal, several, or an answer to the question. `<` marks a way back.
+type Next = string | readonly string[] | { yes: string; no: string }
+export type Step = {
+  id: string
+  kind: Kind
+  title: Text
+  who?: Text
+  text?: Text
+  // The part that shows it in detail.
+  uses?: string
+  next?: Next
+}
+type Part = { id: string; title: Text; steps: Step[] }
+
+const lead: Text = ['Team lead', 'Тимлид']
+const techlead: Text = ['Tech lead', 'Техлид']
+const developer: Text = ['Developer', 'Разработчик']
+const tester: Text = ['Tester', 'Проверяющий']
+const owner: Text = ['Owner', 'Владелец']
+const container: Text = ['container', 'контейнер']
+const studio: Text = ['BAAG', 'BAAG']
+const agent = (id: string, who: Text, title: Text, next: Next, text?: Text): Step => ({
+  ...{ id, kind: 'agent', who, title, text, next },
+  uses: who === lead ? 'turn' : 'run',
+})
+const program = (id: string, title: Text, next: Next, text?: Text, who = container): Step => ({
+  ...{ id, kind: 'program', who, title, text, next },
+})
+const person = (id: string, who: Text, title: Text, next: Next, text?: Text): Step => ({
+  ...{ id, kind: 'person', who, title, text, next },
+})
+const asks = (id: string, title: Text, yes: string, no: string, text?: Text): Step => ({
+  ...{ id, kind: 'condition', title, text, next: { yes, no } },
+})
+const end = (id: string, title: Text, text?: Text): Step => ({ id, kind: 'end', title, text })
+
+export const parts: Part[] = [
+  {
+    id: 'start',
+    title: ['Start of the release', 'Старт релиза'],
+    steps: [
+      person('approve', owner, ['approves the description', 'утверждает описание'], 'free', [
+        'Confirms the release in person. Everything begins with this.',
+        'Лично подтверждает релиз. С этого всё начинается.',
+      ]),
+      asks('free', ['May this release begin?', 'Можно начать этот релиз?'], 'dev', '<approve', [
+        'Not while the earlier release is in development, while the product has no version address or gives no fresh answer there, or if it already names this number or a later one. The first release of a new product needs no answer.',
+        'Нельзя, пока прежний релиз в разработке, у продукта нет адреса версии или свежего ответа с него, или продукт уже называет этот номер либо более поздний. Для первого релиза нового продукта ответ не нужен.',
+      ]),
+      program(
+        'dev',
+        ['Gives the release to development', 'Отдаёт релиз в разработку'],
+        'had',
+        ['The executor sees the release and its edition.', 'Исполнитель видит релиз и его редакцию.'],
+        studio,
+      ),
+      asks('had', ['Was this release begun before?', 'Этот релиз уже начинали?'], 'undone', 'fresh', [
+        'The container remembers the work on it, and a new approval goes on with that.',
+        'Контейнер помнит работу над ним, и новое утверждение её продолжает.',
+      ]),
+      asks(
+        'undone',
+        ['Has {branch} undone what was published?', '{branch} отменила уже вышедшее?'],
+        'reopen',
+        'same',
+        [
+          'The container looks whether somebody has undone published work of this release in the branch.',
+          'Контейнер смотрит, не отменил ли кто-то в ветке опубликованную работу этого релиза.',
+        ],
+      ),
+      asks(
+        'same',
+        ['Does a built task wait for its check?', 'Собранная задача ждёт проверки?'],
+        'tests',
+        'leadplan',
+        [
+          'Only if the same edition was sent, the owner added no note, and the plan does not have to change.',
+          'Только если отправлена та же редакция, владелец ничего не дописал и план не надо менять.',
+        ],
+      ),
+      program('fresh', ['Begins from {branch}', 'Начинает с ветки {branch}'], 'leadplan', [
+        'Earlier work, if there is any, stays in the clone under a name of its own.',
+        'Прежняя работа, если была, остаётся в копии под своим именем.',
+      ]),
+      program(
+        'reopen',
+        ['Opens the undone tasks again', 'Снова открывает отменённые задачи'],
+        'leadplan',
+        [
+          'Their work can be missing in the product. Work that is not finished begins from the branch as it is now.',
+          'Их результата в продукте больше может не быть. Незаконченная работа начинается от свежей ветки.',
+        ],
+      ),
+      person('owner', owner, ['decides what comes next', 'решает, что дальше'], 'fixit', [
+        'Reads in BAAG why the release is blocked.',
+        'Читает в BAAG причину блокировки.',
+      ]),
+      asks('fixit', ['Correct the description?', 'Исправить описание?'], '<approve', 'again', [
+        'Yes: the owner approves the next edition, such as R2.2. No: the owner sends the same one again, with a note if needed.',
+        'Да: владелец утверждает следующую редакцию, например R2.2. Нет: отправляет ту же ещё раз, можно с пояснением.',
+      ]),
+      asks('again', ['May it be sent again?', 'Можно отправить снова?'], '<dev', '<owner', [
+        'It needs a fresh answer of the product that does not name this release or a later one yet.',
+        'Нужен свежий ответ продукта, и он не должен уже называть этот релиз или более поздний.',
+      ]),
+    ],
+  },
+  {
+    id: 'plan',
+    title: ['Plan', 'План'],
+    steps: [
+      agent('leadplan', lead, ['starts the planning', 'запускает план'], 'fits', [
+        'Can pass a note to the tech lead.',
+        'Может передать техлиду пояснение.',
+      ]),
+      asks(
+        'fits',
+        ['Are the files of the release and Git ready?', 'Файлы релиза и Git готовы?'],
+        'six',
+        'stop',
+        [
+          'Until a task is done the container takes the branch as it is now. The version file and the copy of the description have to get into the product, and Git has to take commits.',
+          'До первой готовой задачи контейнер берёт свежую ветку. Файл версии и копия описания должны попадать в продукт, а Git должен принимать коммиты.',
+        ],
+      ),
+      asks(
+        'six',
+        [`Were there ${plans} plans already?`, `Уже было ${plans} планов?`],
+        'owner',
+        'planning',
+        [
+          'Counted since the release was sent last. Then it is blocked with the reason.',
+          'Счёт идёт с последней отправки релиза. Тогда он блокируется с причиной.',
+        ],
+      ),
+      agent(
+        'planning',
+        techlead,
+        ['reads the code and splits the release', 'изучает код и делит релиз'],
+        'can',
+        [
+          'Splits the release into tasks or changes the earlier ones. Sees the findings, the reasons of blocks and the note of the team lead.',
+          'Делит релиз на задачи или меняет прежние. Видит замечания, причины блокировок и пояснение тимлида.',
+        ],
+      ),
+      asks('can', ['Can the release be built?', 'Релиз можно построить?'], 'usable', 'agree', [
+        'The tech lead can answer that the description cannot be met.',
+        'Техлид может ответить, что описание невыполнимо.',
+      ]),
+      agent(
+        'agree',
+        lead,
+        ['compares the reason with the description', 'сверяет причину с описанием'],
+        'right',
+        ['Looks whether the tech lead has missed something.', 'Смотрит, не упустил ли техлид что-то.'],
+      ),
+      asks('right', ['Does the team lead agree?', 'Тимлид согласен, что нельзя?'], 'owner', '<leadplan', [
+        'Yes: the release is blocked. No: the tech lead plans again with a note.',
+        'Да: релиз заблокирован. Нет: техлид планирует снова с пояснением.',
+      ]),
+      asks('usable', ['Can the plan be used?', 'План годится?'], 'todo', 'bad', [
+        'All changes are in tasks, no number is there twice, the order works, and BAAG has taken it. An empty plan does not do if something was found wrong with the whole release.',
+        'Все изменения входят в задачи, номера не повторяются, порядок верный, BAAG принял план. Пустой план не годится, если есть замечания ко всему релизу.',
+      ]),
+      asks(
+        'bad',
+        [
+          `Is it the ${rounds}rd unusable plan in a row?`,
+          rounds === 3 ? 'Третий негодный план подряд?' : `Уже ${rounds} негодных плана подряд?`,
+        ],
+        '<leadplan',
+        '<six',
+        [
+          'No: the tech lead answers once more and hears why. Yes: the command ends, and the team lead starts it anew.',
+          'Нет: техлид сразу отвечает ещё раз и знает почему. Да: команда кончается, тимлид запускает план заново.',
+        ],
+      ),
+      asks('todo', ['Are there tasks to do?', 'Остались задачи?'], 'leaddo', 'leadfin', [
+        'Sometimes there is nothing to build, such as after a transfer of the project.',
+        'Бывает, что строить нечего, например после переноса проекта.',
+      ]),
+    ],
+  },
+  {
+    id: 'task',
+    title: ['Each task', 'Каждая задача'],
+    steps: [
+      agent('leaddo', lead, ['starts a task', 'запускает задачу'], 'halfway', [
+        'Goes on with the one under way or takes the next one of the plan.',
+        'Продолжает начатую или берёт следующую по плану.',
+      ]),
+      asks('halfway', ['Is it already built?', 'Начатая задача уже собрана?'], 'tests', 'ready', [
+        'If the work was interrupted at the tests or the check, no developer is started a second time.',
+        'Если работа прервалась на тестах или проверке, разработчика не запускают второй раз.',
+      ]),
+      asks(
+        'ready',
+        ['Is a task free to begin?', 'Есть задача, которой ничего не мешает?'],
+        'git',
+        'leadplan',
+        ['All tasks that come before it are done.', 'Все задачи, после которых она идёт, уже готовы.'],
+      ),
+      asks('git', ['Does Git take commits?', 'Git принимает коммиты?'], 'build', 'stop', [
+        'A trial before each work of a developer, so that nobody pays for it in vain.',
+        'Пробный коммит перед каждой работой разработчика, чтобы не платить за неё зря.',
+      ]),
+      agent('build', developer, ['writes the code', 'пишет код'], 'able', [
+        'Corrects what the last check has found. If {branch} has moved on, also resolves the conflicts. Whoever has begun a task goes on with it, and the other program begins it anew.',
+        'Исправляет замечания прошлой проверки. Если {branch} разошлась с релизом, разрешает и конфликт слияния. Задачу продолжает тот, кто начал, а запасной начинает её заново.',
+      ]),
+      asks('able', ['Could the developer do it?', 'Разработчик справился?'], 'took', 'leadplan', [
+        'No: the developer says that the task cannot be done like this.',
+        'Нет: он сам сказал, что задачу так не сделать.',
+      ]),
+      asks('took', ['Has Git taken the files?', 'Git принял файлы?'], 'tests', 'third', [
+        'If not, this counts as a return.',
+        'Отказ Git считается возвратом.',
+      ]),
+      program('tests', ['Tests in a clean copy', 'Тесты на чистой копии'], 'pass', [
+        'Takes only what is in the commit. A copy that cannot be put together, and tests that do not end in time, count as failed.',
+        'Берёт только то, что попало в коммит. Копия, которую нельзя собрать, и тесты дольше предела считаются непрошедшими.',
+      ]),
+      asks('pass', ['Did the tests pass?', 'Тесты прошли?'], 'check', 'third'),
+      agent('check', tester, ['checks the task', 'смотрит задачу'], 'risk', [
+        'Never the program that wrote the code. Begins with what was sent back before, and gives every finding a level. Level 3 goes into the report of the release.',
+        'Код проверяет не та программа, которая его писала. Начинает с прошлых замечаний к задаче и ставит каждому новому уровень. Замечания 3 уровня идут в отчёт по релизу.',
+      ]),
+      asks(
+        'risk',
+        ['Findings of level 1 or 2?', 'Есть замечания 1\u2060–\u20602 уровня?'],
+        'third',
+        'big',
+        [
+          'A refusal without a reason sends the work back too.',
+          'Отказ без причины тоже возвращает работу.',
+        ],
+      ),
+      asks('big', ['Is it a high-risk task?', 'Задача высоко\u00adрискованная?'], 'second', 'ok', [
+        'The tech lead has marked it, or the tester just did.',
+        'Так её отметил техлид или только что сам проверяющий.',
+      ]),
+      agent(
+        'second',
+        tester,
+        ['looks once more with fresh eyes', 'смотрит ещё раз свежим взглядом'],
+        'risk2',
+        ['Does not know what the first check has found.', 'Не знает, что нашла первая проверка.'],
+      ),
+      asks(
+        'risk2',
+        ['Findings of level 1 or 2?', 'Есть замечания 1\u2060–\u20602 уровня?'],
+        'third',
+        'ok',
+      ),
+      program('ok', ['Accepts the task', 'Принимает задачу'], 'left', [
+        'The next task is built on it.',
+        'Следующая задача строится уже на ней.',
+      ]),
+      asks('left', ['Are there more tasks?', 'Остались задачи?'], '<leaddo', 'leadfin'),
+      asks(
+        'third',
+        attempts === 3
+          ? ['Was it sent back three times?', 'Третий возврат?']
+          : [`Was it sent back ${attempts} times?`, `Уже ${attempts} возвратов?`],
+        '<leadplan',
+        '<git',
+        [
+          'No: the developer corrects it. Yes: the tech lead changes the plan.',
+          'Нет: разработчик исправляет. Да: техлид меняет план.',
+        ],
+      ),
+    ],
+  },
+  {
+    id: 'whole',
+    title: ['The whole release', 'Сборка релиза'],
+    steps: [
+      agent('leadfin', lead, ['starts the last part', 'запускает сборку'], 'seen', [
+        'Only when all tasks are done and cover all changes.',
+        'Только когда все задачи готовы и покрывают все изменения.',
+      ]),
+      asks(
+        'seen',
+        ['Has the tech lead accepted this code?', 'Техлид уже принял этот код?'],
+        'there',
+        'accept',
+        [
+          'After an interruption the same code is not looked at twice. If there was nothing to build, there is nothing to accept either.',
+          'После перерыва один и тот же код не смотрят дважды. Если строить было нечего, то и принимать нечего.',
+        ],
+      ),
+      agent('accept', techlead, ['accepts the release', 'принимает релиз'], 'fit', [
+        'Compares the whole release with the description and looks whether integration tests cover its cases. Writes what is missing as new tasks.',
+        'Сверяет весь релиз с описанием и смотрит, покрывают ли его случаи интеграционные тесты. Чего не хватает, записывает новыми задачами.',
+      ]),
+      asks('fit', ['Is the tech lead content?', 'Техлид принял?'], 'there', '<leaddo', [
+        'No: the new tasks are built and checked like the others.',
+        'Нет: новые задачи делают и проверяют так же, как остальные.',
+      ]),
+      asks(
+        'there',
+        ['Does {branch} have the finished release?', '{branch} уже содержит готовый релиз?'],
+        'cmd',
+        'before',
+        [
+          'Such as if the connection ended right after the push.',
+          'Так бывает, если связь пропала сразу после пуша.',
+        ],
+      ),
+      asks(
+        'before',
+        ['Was it checked with this {branch}?', 'Релиз уже проверен с этой {branch}?'],
+        'still',
+        'merge',
+        [
+          'A commit that was checked is not put together and checked a second time.',
+          'Проверенный коммит не собирают и не проверяют второй раз.',
+        ],
+      ),
+      program('merge', ['Merges {branch} into the release', 'Сливает свежую {branch} в релиз'], 'joined'),
+      asks('joined', ['Did the merge succeed?', 'Слияние прошло?'], 'stamp', 'clash'),
+      asks('clash', ['Are there conflicts in files?', 'Конфликт в файлах?'], 'leadplan', 'stop', [
+        'Yes: it becomes a task. No: Git itself could not do it.',
+        'Да: он становится задачей. Нет: сам Git не смог.',
+      ]),
+      program(
+        'stamp',
+        ['Writes the number and the copy of the description', 'Пишет номер релиза и копию описания'],
+        'files',
+        ['Nobody else writes these files.', 'Эти файлы пишет только контейнер.'],
+      ),
+      asks('files', ['Can these files be used?', 'Эти файлы годятся?'], 'retest', 'leadplan', [
+        'BAAG has to be able to read the number, and Git has to take the files.',
+        'BAAG должен суметь прочитать номер, а Git принять файлы.',
+      ]),
+      program('retest', ['Tests of the whole release', 'Тесты всего релиза'], 'repass', [
+        'In a clean copy together with {branch}.',
+        'На чистой копии вместе со свежей {branch}.',
+      ]),
+      asks('repass', ['Did the tests pass?', 'Тесты прошли?'], 'checkall', 'leadplan'),
+      agent('checkall', tester, ['checks the whole release', 'смотрит весь релиз'], 'good', [
+        'Do the tasks work together, does everything that worked before still work, is all of the description there? If one program wrote all of the code, the other one checks it.',
+        'Работают ли задачи вместе, цело ли прежнее, всё ли из описания есть. Если весь код писала одна программа, проверяет другая.',
+      ]),
+      asks(
+        'good',
+        ['Findings of level 1 or 2?', 'Есть замечания 1\u2060–\u20602 уровня?'],
+        'leadplan',
+        'still',
+      ),
+      asks('still', ['Is the release the same in BAAG?', 'Владелец не менял релиз?'], 'push', 'msg', [
+        'The check takes long, so BAAG is asked once more.',
+        'Проверка идёт долго, поэтому BAAG спрашивают ещё раз.',
+      ]),
+      program('push', ['Sends the release to {branch}', 'Отправляет релиз в {branch}'], 'pushed', [
+        'Exactly the commit that was checked.',
+        'Ровно тот коммит, который проверен.',
+      ]),
+      asks('pushed', ['Has {branch} taken it?', '{branch} приняла?'], 'cmd', 'moved'),
+      asks('moved', ['Has {branch} moved on?', '{branch} изменилась?'], 'five', 'stop', [
+        'No: the branch does not take the push.',
+        'Нет: ветка просто не принимает пуш.',
+      ]),
+      asks(
+        'five',
+        [`Were there ${tries} attempts in a row?`, `Уже ${tries} попыток подряд?`],
+        'msg',
+        '<there',
+        [
+          'No: it is put together and checked with the new branch. Yes: the turn of the team lead ends, and it tries again later.',
+          'Нет: собрать и проверить с новой веткой. Да: ход тимлида кончается, позже он попробует снова.',
+        ],
+      ),
+      asks(
+        'cmd',
+        ['Is there a command for publishing?', 'Задана своя команда публикации?'],
+        'publish',
+        'wait',
+        [
+          'A setting of the container for products that a push does not publish.',
+          'Настройка контейнера для продуктов, которым мало пуша в ветку.',
+        ],
+      ),
+      program(
+        'publish',
+        ['Runs the command for publishing', 'Выполняет команду публикации'],
+        'published',
+      ),
+      asks('published', ['Did it work?', 'Команда сработала?'], 'wait', 'stop'),
+      program('wait', ['Tells BAAG that it is published', 'Сообщает BAAG: опубликован'], 'reads'),
+    ],
+  },
+  {
+    id: 'product',
+    title: ['Waiting for the product', 'Ожидание продукта'],
+    steps: [
+      program(
+        'reads',
+        ['Reads the number from the product once a minute', 'Читает номер у продукта раз в минуту'],
+        'names',
+        [
+          'Begins at once and waits for nobody who still has to publish it.',
+          'Начинает сразу и не ждёт тех, кто ещё выкладывает продукт.',
+        ],
+        studio,
+      ),
+      asks('names', ['Does it name this release?', 'Продукт назвал этот релиз?'], 'end', 'held', [
+        'The number and the edition have to be the same.',
+        'Совпасть должны номер и редакция.',
+      ]),
+      asks('held', ['Does {branch} still name it?', '{branch} ещё называет релиз?'], '<reads', 'owner', [
+        'The container looks every 10 minutes. If the release was taken out of the branch, it blocks the release.',
+        'Контейнер смотрит раз в 10 минут. Если релиз из ветки убрали, он сам блокирует его.',
+      ]),
+      end(
+        'end',
+        ['Implemented', 'Реализовано'],
+        ['BAAG allows the next release.', 'BAAG открывает дорогу следующему релизу.'],
+      ),
+    ],
+  },
+  {
+    id: 'turn',
+    title: ['A turn of the team lead', 'Ход тимлида'],
+    steps: [
+      program('msg', ['Asks BAAG every 10 seconds', 'Спрашивает BAAG каждые 10 секунд'], 'isdev'),
+      asks('isdev', ['Is a release in development?', 'Релиз в разработке?'], 'out', '<msg'),
+      asks('out', ['Is it already published?', 'Он уже опубликован?'], 'reads', 'newly'),
+      asks('newly', ['Was it just sent?', 'Его только что отправили?'], 'tell', 'busy'),
+      asks('busy', ['Is the team lead at work?', 'Тимлид занят?'], '<msg', 'pause'),
+      asks('pause', ['Is the pause over?', 'Пауза вышла?'], 'tell', '<msg', [
+        'From one minute to four hours, twice as long each time while nothing changes.',
+        'От 1 минуты до 4 часов: каждый раз вдвое дольше, пока ничего не меняется.',
+      ]),
+      program('tell', ['Writes to the team lead', 'Пишет тимлиду'], 'run', [
+        'A new release gets a new session, and after a block the earlier one goes on.',
+        'Новому релизу открывает новый сеанс, после блокировки продолжает прежний.',
+      ]),
+      {
+        ...agent('run', lead, ['chooses the next command', 'выбирает следующую команду'], 'doubt', [
+          'Usually the one that the container has named.',
+          'Обычно ту, которую назвал контейнер.',
+        ]),
+        uses: undefined,
+      },
+      asks(
+        'doubt',
+        ['Does the lead see that it cannot be built?', 'Тимлид сам видит помеху в описании?'],
+        'owner',
+        'other',
+        ['Such as a description that contradicts itself.', 'Например, описание противоречит себе.'],
+      ),
+      asks('other', ['Does another command still run?', 'Другая команда ещё идёт?'], '<run', 'keys', [
+        'Two never work at once.',
+        'Две сразу не работают.',
+      ]),
+      asks(
+        'keys',
+        ['Do the settings of Git show a key?', 'Настройки Git открывают ключи?'],
+        'stop',
+        'answers',
+        ['Then the programs could read it.', 'Тогда программы могли бы их прочитать.'],
+      ),
+      asks('answers', ['Does BAAG answer?', 'BAAG отвечает?'], 'nowdev', 'stop', [
+        'The container tries eight times in about ten minutes.',
+        'Контейнер пробует 8 раз примерно за 10 минут.',
+      ]),
+      asks('nowdev', ['Is it still in development?', 'Релиз ещё в разработке?'], 'kept', '<msg', [
+        'BAAG also refuses in the middle of a step if the release has changed.',
+        'BAAG отказывает и посреди шага, если релиз уже изменился.',
+      ]),
+      asks(
+        'kept',
+        ['Are the finished tasks in the copy?', 'Готовые задачи есть в копии?'],
+        'step',
+        'lost',
+      ),
+      program('lost', ['Opens the missing tasks again', 'Открывает пропавшие задачи снова'], 'step'),
+      end('step', ['The step of the scheme', 'Шаг со схемы']),
+      {
+        ...agent('stop', lead, ['tells what is in the way', 'сообщает о помехе'], 'human', [
+          'Ends its turn and names what only a person can correct.',
+          'Заканчивает ход и называет, что может исправить только человек.',
+        ]),
+        uses: undefined,
+      },
+      person('human', ['Person', 'Человек'], ['removes it', 'убирает помеху'], '<msg', [
+        'Signs in to a program or corrects a setting. The team lead tries again after a pause in any case.',
+        'Например, входит в программу или чинит настройку. Тимлид в любом случае попробует снова после паузы.',
+      ]),
+    ],
+  },
+  {
+    id: 'run',
+    title: ['A run of an agent', 'Запуск агента'],
+    steps: [
+      asks(
+        'some',
+        ['Is a program left that may do it?', 'Осталась программа, которая может?'],
+        'rests',
+        'stop',
+        [
+          'Each role has a first program and a reserve. The one that wrote a task does not check it. A program that fails is out until the end of the step.',
+          'У роли есть основная и запасная. Задачу не проверяет та программа, что её писала. Сбой исключает программу до конца шага.',
+        ],
+      ),
+      asks('rests', ['Has one of them no limit now?', 'Есть программа без лимита?'], 'ten', 'sleep', [
+        'First the usual one, then the reserve. A task goes on with whoever has begun it.',
+        'Сначала основная, потом запасная. Разработку продолжает тот, кто начал задачу.',
+      ]),
+      program('sleep', ['Waits for the end of the limit', 'Ждёт конца лимита'], '<rests', [
+        'Looks at least every 15 minutes.',
+        'Проверяет хотя бы раз в 15 минут.',
+      ]),
+      asks(
+        'ten',
+        [`${fruitless} runs in a row without an answer?`, `Уже ${fruitless} запусков подряд без ответа?`],
+        'owner',
+        'many',
+      ),
+      asks(
+        'many',
+        ['Were there too many runs in all?', 'Общий предел запусков вышел?'],
+        'owner',
+        'works',
+        [
+          `${most.all}, and ${most.each} more for each task.`,
+          `${most.all} и ещё по ${most.each} на каждую задачу.`,
+        ],
+      ),
+      {
+        ...agent('works', ['Agent', 'Агент'], ['does its step', 'делает свой шаг'], 'replied', [
+          'Up to {minutes} minutes. BAAG hears every 30 minutes that the work goes on.',
+          'До {minutes} минут. Раз в 30 минут BAAG узнаёт, что работа идёт.',
+        ]),
+        uses: undefined,
+      },
+      asks('replied', ['Has the agent answered?', 'Агент ответил?'], 'given', 'limited'),
+      asks('limited', ['Has it reached its limit?', 'Дошёл до лимита?'], 'mark', 'broke'),
+      program('mark', ['Notes when the limit ends', 'Запоминает, когда кончится лимит'], '<rests', [
+        'Such a run does not count.',
+        'Такой запуск не считается.',
+      ]),
+      program('broke', ['Leaves the program out of the step', 'Исключает программу из шага'], '<some'),
+      end('given', ['The step is ready', 'Шаг готов']),
+    ],
+  },
+]
+
+export type Way = { id: string; from: string; to: string; word?: 'yes' | 'no'; back?: true }
+const steps = new Map(parts.flatMap((p) => p.steps).map((s) => [s.id, s]))
+const way = (from: string, goal: string, word?: 'yes' | 'no'): Way => {
+  const back = goal.startsWith('<')
+  const to = back ? goal.slice(1) : goal
+  return { id: `${from}-${word ?? to}`, from, to, ...(word && { word }), ...(back && { back }) }
+}
+export const ways: Way[] = [...steps.values()].flatMap(({ id, next }) =>
+  !next
+    ? []
+    : typeof next === 'string'
+      ? [way(id, next)]
+      : 'yes' in next
+        ? [way(id, next.yes, 'yes'), way(id, next.no, 'no')]
+        : next.map((goal) => way(id, goal)),
+)
+
+// What the owner of the product describes of the steps after the push. Baag checks its form.
+export type After = {
+  first: string
+  groups: { id: string }[]
+  nodes: { id: string; group: string }[]
+  links: { id: string; from: string; to: string }[]
+}
+export function scheme(
+  language: string,
+  names: { branch: string; minutes: number },
+  after?: After,
+): Omit<After, 'first'> {
+  const words = (t: Text) =>
+    t[language === 'ru' ? 1 : 0].replace(/\{(branch|minutes)\}/g, (_, name: keyof typeof names) =>
+      String(names[name]),
+    )
+  const own = parts.map(({ id, title }) => ({ id, title: words(title) }))
+  const nodes = parts.flatMap((p) =>
+    p.steps.map(({ id, kind, who, title, text, uses }) => ({
+      id,
+      group: p.id,
+      kind,
+      title: words(title),
+      ...(who && { who: words(who) }),
+      ...(text && { text: words(text) }),
+      ...(uses && { uses }),
+    })),
+  )
+  const links = ways.map(({ word, ...w }) => ({
+    ...w,
+    ...(word && { word: words(word === 'yes' ? ['yes', 'да'] : ['no', 'нет']) }),
+  }))
+  if (!after) return { groups: own, nodes, links }
+  const at = parts.findIndex((p) => p.id === 'product')
+  return {
+    groups: [...own.slice(0, at), ...after.groups, ...own.slice(at)],
+    nodes: [...nodes, ...after.nodes],
+    links: [...links, { id: 'wait-after', from: 'wait', to: after.first }, ...after.links],
+  }
+}
+
+export type Run = {
+  run: string
+  state: 'open' | 'waiting' | 'done' | 'failed'
+  node: string
+  who?: string
+  task?: number
+  program?: string
+  tokens?: number
+  result?: string
+  went?: string[]
+}
+// Goes through the description together with the command, and makes the runs of it. A step that
+// is not in the description means that somebody has changed only one of the two.
+export class Walk {
+  at = ''
+  // The step that is under way, with the ways that it has taken since.
+  now?: Run
+  // What Baag does not know yet, by run. Of a run that begins and ends in between it hears once.
+  readonly news = new Map<string, Run>()
+  readonly #name: () => string
+  readonly #lost: (what: string) => void
+  constructor(name: () => string, lost: (what: string) => void) {
+    this.#name = name
+    this.#lost = lost
+  }
+  #along(to: string, word?: 'yes' | 'no') {
+    const found = ways.find((w) => w.from === this.at && w.word === word && (word || w.to === to))
+    if (!found) return this.#lost(`${this.at} ${word ?? ''}→ ${to}`)
+    this.now?.went?.push(found.id)
+    this.at = found.to
+  }
+  // The command begins somewhere, or a part begins that shows a step in detail.
+  begin(at: string) {
+    this.at = at
+  }
+  // The next step. One of the container or of an agent is a run of its own.
+  enter(id: string, about: Pick<Run, 'task' | 'program'> = {}) {
+    if (this.at !== id) this.#along(id)
+    this.end()
+    this.at = id
+    this.now = { run: this.#name(), state: 'open', node: id, ...about, went: [] }
+    this.#tell()
+  }
+  // A command of the team lead. It can choose another one than the description expects.
+  come(id: string) {
+    if (this.at !== id && !ways.some((w) => w.from === this.at && w.to === id)) {
+      this.end()
+      this.at = id
+    }
+    this.enter(id)
+  }
+  // Another try of the same step.
+  again(result: string) {
+    const { node, task } = this.now!
+    this.end({ state: 'failed', result })
+    this.now = { run: this.#name(), state: 'open', node, ...(task && { task }), went: [] }
+    this.#tell()
+  }
+  answer(id: string, yes: boolean) {
+    if (this.at !== id) this.#along(id)
+    if (this.at !== id) this.at = id
+    this.#along('', yes ? 'yes' : 'no')
+    return yes
+  }
+  // A step inside of the run, which is none of its own.
+  pass(id: string) {
+    if (this.at !== id) this.#along(id)
+  }
+  say(more: Partial<Run>) {
+    if (!this.now) return
+    Object.assign(this.now, more)
+    this.#tell()
+  }
+  end(more: Partial<Run> = {}) {
+    if (!this.now) return
+    this.say({ state: 'done', ...(this.now.state === 'failed' && { state: 'failed' }), ...more })
+    delete this.now
+  }
+  #tell() {
+    this.news.set(this.now!.run, this.now!)
+  }
+}

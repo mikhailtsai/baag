@@ -27,6 +27,8 @@ export type Settings = {
   publish?: string
   // How long one program may work on one step.
   minutes: number
+  // A file that describes what happens after the push, for the scheme in BAAG.
+  after?: string
   roles: Record<Role, Program[]>
 }
 const opus = (effort: string): Program => ({ program: 'claude', model: 'claude-opus-5-6', effort })
@@ -87,6 +89,8 @@ export type Development = {
   attempt?: number
   earlier?: { edition: number; time: number }[]
   active?: { step: string; task?: number }
+  // Runs that go on. An earlier BAAG does not know them.
+  open?: { run: string }[]
   blocks: { edition: number; reason: string; items?: string[] }[]
   tasks: Task[]
   difference: { since: number | null; added: number; changed: number; removed: number }
@@ -100,6 +104,14 @@ export const keyOf = (d: Development) => `${d.release}.${d.edition}.${d.sent?.ti
 // What the memory of the command says about its release. `baag` in the container writes it.
 export type Memory = { approval?: Approval; key: string; pushed?: string; published?: boolean }
 const execute = promisify(execFile)
+// What the container says once the release has left it. It also knows its own words again. An
+// earlier version had only the first one.
+export const waitingWords = {
+  old: 'waiting',
+  en: 'Published, waits until the product names the release',
+  ru: 'Опубликован, ждёт, когда продукт назовёт релиз',
+}
+export const waits = (d: Development) => !!d.active && Object.values(waitingWords).includes(d.active.step)
 const textOf = (graph: object) => createHash('sha256').update(JSON.stringify(graph)).digest('hex')
 const saved = (release: number, edition: number) => {
   try {
@@ -123,7 +135,7 @@ export async function published(
   s: Pick<Settings, 'folder' | 'branch' | 'manifest'>,
   refresh = false,
 ) {
-  if (d.active?.step !== 'waiting') return false
+  if (!waits(d)) return false
   const git = (...args: string[]) => execute('git', args, { cwd: s.folder, timeout: 60000 })
   const names = async () => {
     try {
@@ -164,7 +176,7 @@ export async function withdrawn(
   d: Development,
   s: Pick<Settings, 'folder' | 'branch' | 'manifest'>,
 ): Promise<boolean> {
-  if (d.active?.step !== 'waiting') return false
+  if (!waits(d)) return false
   const { git, named, commits } = inGit(s.folder)
   const names = async (commit: string) => (await named(commit, s.manifest, d.release)) === d.edition
   const branch = 'origin/' + s.branch

@@ -16,27 +16,32 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import test, { type TestContext } from 'node:test'
+import { gunzipSync } from 'node:zlib'
+import test, { after, type TestContext } from 'node:test'
 import {
   type Approval,
   Baag,
   type Development,
   keyOf,
   left,
+  waitingWords,
+  waits,
   withdrawn,
 } from '../integrations/pi-roam/plugin/baag.ts'
+import { scheme } from '../integrations/pi-roam/plugin/flow.ts'
 import { news } from '../integrations/pi-roam/plugin/news.ts'
 import { begins, longest, message, type Lead } from '../integrations/pi-roam/plugin/lead.ts'
 import { isCommit, unreadable } from '../integrations/pi-roam/plugin/manifest.ts'
 
 import { named, rest, usedUp } from '../integrations/pi-roam/plugin/limits.ts'
 import { released } from '../src/artifact.ts'
-import { developmentOf, implement, send } from '../src/development.ts'
+import { developmentOf, implement, send, shownOf } from '../src/development.ts'
 import { uid } from '../src/graph.ts'
 import { hash } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
@@ -65,9 +70,28 @@ const { execSync } = require('node:child_process')
 const name = process.argv[1].split('/').at(-1)
 const args = process.argv.slice(2)
 const prompt = readFileSync(0, 'utf8')
-const role = /^You split/.test(prompt) ? 'techlead' : /^You do one/.test(prompt) ? 'developer' : 'tester'
+const role = /^You split/.test(prompt)
+  ? 'techlead'
+  : /^You do one/.test(prompt)
+    ? 'developer'
+    : /^You accept/.test(prompt)
+      ? 'accept'
+      : 'tester'
 const home = process.env.HOME
 const plan = JSON.parse(readFileSync(home + '/plan.json', 'utf8'))
+const usage = { input_tokens: 1200, cached_input_tokens: 1000, cache_read_input_tokens: 5000, output_tokens: 34 }
+const answers = (answer) => {
+  if (name === 'claude') {
+    console.log(JSON.stringify({ type: 'system', subtype: 'init' }))
+    console.log(JSON.stringify({ type: 'result', result: 'ok', usage, structured_output: answer }))
+  } else {
+    console.log(JSON.stringify({ type: 'turn.completed', usage }))
+    writeFileSync(args[args.indexOf('-o') + 1], JSON.stringify(answer))
+  }
+  process.exit(0)
+}
+// Only the tests of the acceptance plan it. Everywhere else the tech lead finds nothing.
+if (role === 'accept' && plan[0]?.role !== role) answers({ accepted: true, missing: '', tasks: [] })
 const next = plan.shift()
 writeFileSync(home + '/plan.json', JSON.stringify(plan))
 appendFileSync(home + '/asked.jsonl', JSON.stringify({ name, role, args, prompt }) + '\\n')
@@ -77,12 +101,11 @@ if (!next || next.role !== role || (next.by && next.by !== name)) {
 }
 if (next.run) execSync(next.run, { stdio: 'ignore', shell: 'bash' })
 if (next.fails) {
-  if (name === 'claude') console.log(JSON.stringify({ is_error: true, result: next.fails }))
+  if (name === 'claude') console.log(JSON.stringify({ type: 'result', is_error: true, result: next.fails }))
   else console.error('ERROR: ' + next.fails)
   process.exit(1)
 }
-if (name === 'claude') console.log(JSON.stringify({ result: 'ok', structured_output: next.answer }))
-else writeFileSync(args[args.indexOf('-o') + 1], JSON.stringify(next.answer))
+answers(next.answer)
 `
 const plan = (...tasks: object[]) => ({
   role: 'techlead',
@@ -111,6 +134,9 @@ const finds = (what: string, risk = 'medium') => ({
 
 const testsFailed =
   'The tests of the product failed. `baag status` in the container shows what they printed.'
+
+const flow = join(mkdtempSync(join(tmpdir(), 'baag-flow-')), 'taken')
+after(() => rmSync(dirname(flow), { recursive: true, force: true }))
 
 // Users that nobody else has, also no other test, because the command ends all that they run.
 // Only root can start something as another one, as in the image.
@@ -203,6 +229,8 @@ async function container(
   const { BAAG_USERS: _, BAAG_WORK: __, GIT_CONFIG_GLOBAL: ___, ...outer } = process.env
   const env = {
     ...outer,
+    // The steps that the commands of these tests take. One that the scheme lacks ends its command.
+    BAAG_FLOW: flow,
     HOME: home,
     PATH: bin + ':' + process.env.PATH,
     ...(apart && {
@@ -255,6 +283,7 @@ async function container(
         .map((l) => JSON.parse(l) as { name: string; role: string; args: string[]; prompt: string }),
     memory: () => JSON.parse(readFileSync(join(home, '.baag/work.json'), 'utf8')),
     state: () => developmentOf(f.store.read(p.id), Date.now())!,
+    shown: () => shownOf(f.store.read(p.id), f.store.read(p.id).releases.length)!,
     reads: (seen: object) => {
       const q = f.store.read(p.id)
       const done = implement(q, seen, Date.now())
@@ -318,7 +347,8 @@ test('a release goes from the approval to the published product', { skip: togeth
   assert.match(third.prompt, /The button is not there\n *How to see it: Look/)
   assert.match(last.prompt, /git diff [0-9a-f]{40} [0-9a-f]{40}/)
   assert.match(last.prompt, /What an earlier check has sent back[^]*The button is not there/)
-  assert.equal(c.state().active!.role, 'tester')
+  assert.equal(c.state().active, undefined)
+  assert.deepEqual(c.state().open, [])
   // Baag keeps what was wrong also now that the task is done.
   const findings = () => c.state().findings.map((f) => [f.task, f.text])
   const button = [1, 'The button is not there\n  How to see it: Look']
@@ -332,11 +362,13 @@ test('a release goes from the approval to the published product', { skip: togeth
   ])
   const waits = spawn(process.execPath, [join(c.home, 'bin/baag'), 'do'], { env: c.env, stdio: 'ignore' })
   const ended = once(waits, 'exit')
-  for (let i = 0; c.state().active!.step !== 'limit'; i++) {
-    assert.ok(i < 400, JSON.stringify(c.state().active))
+  for (let i = 0; c.state().open[0]?.state !== 'waiting'; i++) {
+    assert.ok(i < 400, JSON.stringify(c.state().open))
     await new Promise((done) => setTimeout(done, 25))
   }
-  assert.equal(c.state().active!.role, 'tester')
+  const [waiting] = c.state().open
+  assert.deepEqual([waiting.node, waiting.task], ['check', 2])
+  assert.match(waiting.result!, /Until /)
   assert.equal(c.state().tasks[1].state, 'checking')
   assert.match(await c.baag('do'), /Another baag command is still working/)
   // The container starts again in the meantime. A careful task is looked at twice.
@@ -344,12 +376,15 @@ test('a release goes from the approval to the published product', { skip: togeth
   await ended
   rmSync(join(c.home, '.baag/limits.json'))
   const before = c.asked().length
+  const left = waiting.run
   await c.runs(
     ['do', '2'],
     [accepts({ by: 'claude' }), accepts({ by: 'claude' })],
     /Task 2 is accepted[^]*Next: baag finish/,
   )
   assert.equal(c.asked().length, before + 2)
+  const broken = c.shown().runs.find((r) => r.run === left)!
+  assert.deepEqual([broken.state, broken.result], ['failed', 'Interrupted'])
 
   // The product has moved on, and the manifest has more than the number.
   mkdirSync(join(c.folder, 'public'))
@@ -374,7 +409,7 @@ test('a release goes from the approval to the published product', { skip: togeth
   assert.equal(c.git('show', 'main:app.txt'), 'two')
   assert.equal(c.git('show', 'main:refund.txt'), 'refund')
   assert.throws(() => c.git('show', 'main:half.txt'))
-  assert.equal(c.state().active!.step, 'waiting')
+  assert.equal(c.state().active!.step, waitingWords.en)
   // Repeating it publishes nothing twice.
   const published = c.git('rev-parse', 'main')
   await c.runs(['finish'], [], /R1 is published/)
@@ -1334,7 +1369,9 @@ test(
     // Somebody pushes during every check.
     const push = `cd "$HOME/product" && echo $RANDOM$RANDOM > other.txt && git add -A && git commit -qm x && git push -q origin HEAD:main`
     const checks = Array.from({ length: 3 }, () => accepts({ run: push }))
-    writeFileSync(join(c.home, '.baag/work.json'), JSON.stringify({ ...c.memory(), runs: 37 }))
+    writeFileSync(join(c.home, '.baag/work.json'), JSON.stringify({ ...c.memory(), runs: 36 }))
+    // Baag takes 60 reports in a minute from one key. Real programs are slower.
+    c.settings()
     await c.runs(['finish'], checks, /already started 40 times[^]*R1 is blocked/)
     assert.equal(c.state().state, 'blocked')
     assert.throws(() => c.git('show', 'main:public/version.json'))
@@ -2066,7 +2103,7 @@ test('a push that arrived without an answer is not paid for again', { skip }, as
       await c.runs(['finish'], [], /^R1 is published/)
     }
     assert.equal(c.memory().pushed, published)
-    assert.equal(c.state().active!.step, 'waiting')
+    assert.equal(c.state().active!.step, waitingWords.en)
   }
 })
 
@@ -2123,7 +2160,7 @@ test('trouble of the programs is told and changes nothing', { skip }, async (t) 
   // Publishing goes on where it stopped, without another check.
   c.settings({ publish: 'test -e "$HOME/ready" && echo "$PWD" > "$HOME/published"' })
   await c.runs(['finish'], [accepts()], /Publishing failed/)
-  assert.notEqual(c.state().active!.step, 'waiting')
+  assert.ok(!waits(c.state() as unknown as Development))
   writeFileSync(join(c.home, 'ready'), '')
   await c.runs(['finish'], [], /R1 is published/)
   assert.ok(existsSync(join(c.home, 'published')))
@@ -2315,3 +2352,266 @@ test('the words of a limit and the time in them', () => {
     [15, 30, 60, 120, 240, 360, 360],
   )
 })
+
+const missed = (missing: string, ...tasks: object[]) => ({
+  role: 'accept',
+  answer: {
+    accepted: false,
+    missing,
+    tasks: tasks.map((t) => ({ text: 'Do it', after: [], careful: false, ...t })),
+  },
+})
+// Baag as it was before it took schemes and runs, or one that is changed in between.
+async function between(
+  t: TestContext,
+  c: { origin: string },
+  change: (body: string) => string | Promise<string>,
+) {
+  const server = createHttp(async (q, r) => {
+    let body = ''
+    for await (const part of q) body += part
+    const { authorization = '', accept = '' } = q.headers
+    const answer = await fetch(c.origin + q.url, {
+      method: q.method,
+      headers: { authorization, accept, 'content-type': 'application/json' },
+      ...(body && { body: await change(body) }),
+    })
+    r.writeHead(answer.status, { 'content-type': 'application/json' }).end(await answer.text())
+  })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  t.after(() => server.close())
+  return 'http://127.0.0.1:' + (server.address() as { port: number }).port
+}
+
+test(
+  'the tech lead accepts the whole release, or writes tasks for what is missing',
+  { skip },
+  async (t) => {
+    const c = await container(t)
+    c.settings({ publish: 'test -e may.txt' })
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+    const plans = c.memory().plans
+    await c.runs(
+      ['finish'],
+      [
+        // Neither can be used, and it hears why.
+        missed('Something'),
+        missed('The refund has no test', { number: 1, title: 'Test', items: ['refund'] }),
+        missed('The refund has no test', { number: 2, title: 'Test the refund', items: ['refund'] }),
+      ],
+      /has not accepted the release:\n\nThe refund has no test[^]*2\. \[planned\] Test the refund[^]*Next: baag do 2/,
+    )
+    const [, second, third] = c.asked().filter((a) => a.role === 'accept')
+    assert.match(second.prompt, /could not be used[^]*at least one task are needed/)
+    assert.match(third.prompt, /There is a task 1 already/)
+    assert.equal(third.name, 'claude')
+    assert.ok(third.args.includes('high'))
+    assert.equal(c.memory().plans, plans + 3)
+    // The owner reads why there is one more task. It belongs to the whole release.
+    const { text, task } = c.state().findings.at(-1)!
+    assert.deepEqual([text, task], ['Accepting the release: The refund has no test', undefined])
+    // It wrote the tasks by itself, so nobody plans once more.
+    assert.match(await c.baag('status'), /Next: baag do 2/)
+    await c.runs(['do'], [builds('echo test > test.txt'), accepts()], /Next: baag finish/)
+    const yes = { role: 'accept', answer: { accepted: true, missing: '', tasks: [] } }
+    await c.runs(['finish'], [yes, accepts()], /Publishing failed/)
+    // What it has accepted is not looked at again.
+    c.settings({ publish: 'true' })
+    await c.runs(['finish'], [], /R1 is published/)
+
+    const { runs } = c.shown()
+    const looked = runs.filter((r) => r.node === 'accept')
+    assert.deepEqual(
+      looked.map((r) => [r.state, r.result, r.tokens]),
+      [
+        ['done', 'The answer could not be used', 234],
+        ['done', 'The answer could not be used', 234],
+        ['done', 'New tasks: 1', 234],
+        ['done', 'Accepted', 234],
+      ],
+    )
+    // The whole record of each program stays in the container, for its keeper only.
+    const records = join(c.home, '.baag/runs')
+    const names = readdirSync(records)
+    for (const r of runs.filter((r) => r.program)) assert.ok(names.some((n) => n.includes(r.run)))
+    const record = join(
+      records,
+      names.find((n) => n.includes(looked[2].run))!,
+    )
+    assert.equal(statSync(record).mode & 0o777, 0o600)
+    assert.match(gunzipSync(readFileSync(record)).toString(), /^You accept[^]*The refund has no test/)
+    // After a month it goes.
+    const old = Date.now() / 1000 - 31 * 86400
+    utimesSync(record, old, old)
+    await c.baag('finish')
+    assert.ok(!existsSync(record))
+    assert.equal(readdirSync(records).length, names.length - 1)
+  },
+)
+
+test('a release that the tech lead never accepts is blocked', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  const nothing = missed('Something')
+  await c.runs(
+    ['finish'],
+    [nothing, nothing, nothing],
+    /could not accept the release\.[^]*Run: baag finish/,
+  )
+  assert.equal(c.shown().runs.at(-1)!.state, 'failed')
+  await c.runs(['finish'], [nothing, nothing, nothing], /planned R1 6 times[^]*R1 is blocked/)
+  assert.equal(c.state().state, 'blocked')
+})
+
+test('Baag shows the scheme of the container, also with what comes after it', { skip }, async (t) => {
+  const c = await container(t)
+  // Both languages are the same scheme, and Baag takes both.
+  for (const language of ['en', 'ru'] as const) {
+    const { nodes, links } = scheme(language, { branch: 'main', minutes: 60 })
+    assert.equal(new Set(nodes.map((n) => n.id)).size, nodes.length)
+    const known = new Set(nodes.map((n) => n.id))
+    assert.ok(links.every((l) => known.has(l.from) && known.has(l.to)))
+    assert.doesNotMatch(JSON.stringify({ nodes, links }), /undefined|\{\w+\}/)
+  }
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  const shown = c.shown().scheme!
+  assert.ok(shown.nodes.some((n) => n.id === 'accept' && n.who === 'Tech lead'))
+  const [planning] = c.shown().runs.filter((r) => r.node === 'planning')
+  assert.equal(planning.program, 'claude-opus-5-6')
+
+  const later = {
+    first: 'roll',
+    groups: [{ id: 'later', title: { en: 'Rollout', ru: 'Выкладка' } }],
+    nodes: [
+      { id: 'roll', group: 'later', kind: 'program', title: { en: 'Rolls it out', ru: 'Выкладывает' } },
+    ],
+    links: [{ id: 'roll-reads', from: 'roll', to: 'reads' }],
+  }
+  const file = join(c.home, 'later.json')
+  writeFileSync(file, JSON.stringify(later))
+  c.settings({ after: 'later.json' })
+  c.change((q) => void (q.language = 'ru'))
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  const wider = c.shown().scheme!
+  assert.equal(wider.nodes.length, shown.nodes.length + 1)
+  assert.equal(wider.nodes.find((n) => n.id === 'roll')!.title, 'Выкладывает')
+  assert.ok(wider.links.some((l) => l.from === 'wait' && l.to === 'roll'))
+
+  // Trouble with this file does not stop the work.
+  writeFileSync(file, JSON.stringify({ ...later, first: 'nothing' }))
+  assert.match(await c.baag('do'), /Baag does not take the steps of later\.json/)
+  assert.equal(c.shown().scheme!.nodes.length, shown.nodes.length)
+  writeFileSync(file, '{')
+  assert.match(await c.baag('do'), /The setting after is not used/)
+  c.settings({ after: 'later.json' })
+  rmSync(file)
+  await c.runs(['finish'], [accepts()], /The setting after is not used[^]*R1 is published/)
+})
+
+test('an earlier Baag without schemes and runs still hears the steps', { skip }, async (t) => {
+  const c = await container(t)
+  const steps: string[] = []
+  const baag = await between(t, c, (body) => {
+    const report = JSON.parse(body).params?.arguments?.report
+    if (report?.op !== 'step') return body.replace(/"op":"(scheme|runs)"/, '"op":"unknown"')
+    steps.push([report.step, report.role, report.task].filter(Boolean).join(' '))
+    const known = ['plan', 'build', 'check', 'publish', 'waiting', 'limit'].includes(report.step)
+    return known ? body : body.replace('"op":"step"', '"op":"unknown"')
+  })
+  c.settings({ baag })
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.deepEqual(steps, [
+    'plan techlead',
+    'build developer 1',
+    'check 1',
+    'check tester 1',
+    'check techlead',
+    'check',
+    'check tester',
+    waitingWords.en,
+    'waiting',
+  ])
+  assert.equal(c.state().active!.step, 'waiting')
+  assert.equal(c.shown().scheme, undefined)
+})
+
+test('the work goes on by itself once a program may start again', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  const until = Date.now() + 2500
+  const both = { line: 'x', until, pause: 1 }
+  writeFileSync(join(c.home, '.baag/limits.json'), JSON.stringify({ claude: both, codex: both }))
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  assert.ok(Date.now() > until)
+})
+
+test('what moves in the branch meanwhile is put together and checked again', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  // Its tests pass with the release alone, and not with what others have pushed.
+  c.commit(c.folder, 'other.txt', 'broken\n')
+  await c.runs(['finish'], [], /The tests of the product failed[^]*Run: baag plan/)
+  c.commit(c.folder, 'other.txt', 'fine\n')
+  await c.runs(['plan'], [plan({ number: 2, title: 'Again', items: all })], /Next: baag do 2/)
+  await c.runs(['do'], [builds('true'), accepts()], /Next: baag finish/)
+  // Somebody is always faster.
+  const push = `cd "$HOME/product" && echo $RANDOM$RANDOM > other.txt && git add -A && git commit -qm x && git push -q origin HEAD:main`
+  if (!process.env.BAAG_TEST_APART) {
+    const checks = Array.from({ length: 5 }, () => accepts({ run: push }))
+    c.settings()
+    await c.runs(['finish'], checks, /moves on faster than it can be checked/)
+  }
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  // The memory of the push is lost, but not the commit.
+  const { pushed: _, ...rest } = c.memory()
+  writeFileSync(join(c.home, '.baag/work.json'), JSON.stringify(rest))
+  await c.runs(['finish'], [], /R1 is published/)
+})
+
+test('a plan or a branch that leads nowhere is told', { skip }, async (t) => {
+  const c = await container(t)
+  const tasks = [
+    { number: 1, title: 'First', items: all },
+    { number: 2, title: 'Second', items: all, after: [1] },
+  ]
+  await c.runs(['plan'], [plan(...tasks)], /Next: baag do 1/)
+  // Somebody else can write tasks too.
+  c.change((q) => void (q.development![1].tasks[0].after = [2]))
+  await c.runs(['do'], [], /Every open task waits for another one\. Run: baag plan/)
+  c.change((q) => void (q.development![1].tasks[0].after = []))
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag do 2/)
+  await c.runs(['do'], [builds('true'), accepts()], /Next: baag finish/)
+  // The branch was replaced by one that has nothing in common with the release.
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: c.folder, stdio: 'pipe' })
+  git('checkout', '--quiet', '--orphan', 'other')
+  git('commit', '--quiet', '-m', 'Another beginning')
+  git('push', '--quiet', '--force', 'origin', 'other:main')
+  await c.runs(['finish'], [], /unrelated histories/)
+  assert.equal(c.shown().runs.at(-1)!.state, 'failed')
+})
+
+test(
+  'every step that the scheme shows of the container was taken in these tests',
+  { skip: together },
+  () => {
+    const taken = new Set(readFileSync(flow, 'utf8').split('\n'))
+    const { nodes, links } = scheme('en', { branch: 'main', minutes: 60 })
+    const group = new Map(nodes.map((n) => [n.id, n.group]))
+    // What Baag, the owner and the turn of the team lead do is only described.
+    const walked = links.filter(
+      (l) =>
+        ['plan', 'task', 'whole', 'run'].includes(group.get(l.from)!) ||
+        ['had', 'undone', 'same', 'fresh', 'reopen'].includes(l.from),
+    )
+    assert.ok(walked.length > 80)
+    assert.deepEqual(
+      walked.map((l) => l.id).filter((id) => !taken.has(id)),
+      [],
+    )
+  },
+)

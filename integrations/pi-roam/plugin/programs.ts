@@ -1,8 +1,19 @@
 // Runs Claude Code and Codex, each time in a new conversation, and reads their answer.
 import { spawn, type SpawnOptions } from 'node:child_process'
-import { lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { gzipSync } from 'node:zlib'
 import { type Name, type Program, read, stateFile, write } from './baag.ts'
 import { apart, as, calm, give, homeFor, type User } from './users.ts'
 import { type Limit, rest, usedUp } from './limits.ts'
@@ -80,7 +91,31 @@ function run(command: string[], cwd: string, minutes: number, input: string, who
   })
 }
 
-export type Answer<T> = { answer: T } | { limit: string } | { failed: string }
+// `log` is all that the program has said and done. It stays in the container.
+export type Answer<T> = ({ answer: T } | { limit: string } | { failed: string }) & {
+  log?: string
+  tokens?: number
+}
+type Usage = Partial<
+  Record<'input_tokens' | 'output_tokens' | 'cache_creation_input_tokens' | 'cached_input_tokens', number>
+>
+type Line<T> = {
+  type?: string
+  message?: string
+  error?: { message?: string }
+  usage?: Usage
+  result?: string
+  is_error?: boolean
+  structured_output?: T
+}
+// What was read or written for the first time. Both programs read the same again with every
+// step, which costs little and would hide everything else.
+const spent = (usage: Usage | undefined) => {
+  const { input_tokens = 0, output_tokens = 0, cached_input_tokens = 0 } = usage ?? {}
+  const all =
+    input_tokens - cached_input_tokens + (usage?.cache_creation_input_tokens ?? 0) + output_tokens
+  return Number.isFinite(all) && all > 0 ? { tokens: Math.round(all) } : {}
+}
 export async function ask<T>(
   p: Program,
   prompt: string,
@@ -96,31 +131,48 @@ export async function ask<T>(
     const command =
       p.program === 'claude'
         ? [
-            ...['claude', '-p', '--output-format', 'json', '--json-schema', JSON.stringify(schema)],
+            ...['claude', '-p', '--output-format', 'stream-json', '--verbose'],
+            ...['--json-schema', JSON.stringify(schema)],
             ...['--model', p.model, '--effort', p.effort, '--strict-mcp-config'],
             ...['--dangerously-skip-permissions', '--no-session-persistence'],
           ]
         : [
-            ...['codex', 'exec', '--ephemeral', '--ignore-user-config'],
+            ...['codex', 'exec', '--json', '--ephemeral', '--ignore-user-config'],
             ...['--dangerously-bypass-approvals-and-sandbox', '--model', p.model, '--effort', p.effort],
             ...['--output-schema', file('schema.json'), '-o', file('answer.json'), '-'],
           ]
     give(dir, 'build')
     const { code, out, err, late } = await shell(command, cwd, minutes, prompt, 'build')
-    if (late) return { failed: `${p.model} did not finish within ${minutes} minutes` }
-    let words = (err + '\n' + out).slice(-4000)
+    const log = out + (err && '\n' + err)
+    if (late) return { log, failed: `${p.model} did not finish within ${minutes} minutes` }
+    // Both write one event in each line, and the last ones say how it ended.
+    const events = out.split('\n').flatMap((line) => parsed<Line<T>>(line) ?? [])
+    let words = err.split('\n')
+    let known: Pick<Answer<T>, 'log' | 'tokens'> = { log }
     if (p.program === 'claude') {
-      const last = parsed<{ result?: string; is_error?: boolean; structured_output?: T }>(out)
-      if (last?.structured_output && !last.is_error) return { answer: last.structured_output }
-      words = last?.result ?? words
-    } else if (code === 0) {
-      // The program has written it, and it must not name a file of the keeper.
-      const plain = lstatSync(file('answer.json')).isFile()
-      const answer = plain ? parsed<T>(readFileSync(file('answer.json'), 'utf8')) : undefined
-      if (answer) return { answer }
+      const results = events.filter((e) => e.type === 'result')
+      // Work in the background can begin another turn, whose result has no answer any more.
+      const last = results.findLast((e) => e.structured_output && !e.is_error) ?? results.at(-1)
+      known = { log, ...spent(last?.usage) }
+      if (last?.structured_output && !last.is_error) return { ...known, answer: last.structured_output }
+      words = last?.result !== undefined ? last.result.split('\n') : [...words, ...out.split('\n')]
+    } else {
+      known = { log, ...spent(events.findLast((e) => e.type === 'turn.completed')?.usage) }
+      if (code === 0) {
+        // The program has written it, and it must not name a file of the keeper.
+        const plain = lstatSync(file('answer.json')).isFile()
+        const answer = plain ? parsed<T>(readFileSync(file('answer.json'), 'utf8')) : undefined
+        if (answer) return { ...known, answer }
+      }
+      // Only what the program itself says about its end, and not the words of its work.
+      const said = events.flatMap((e) =>
+        e.type === 'turn.failed' ? (e.error?.message ?? []) : e.type === 'error' ? (e.message ?? []) : [],
+      )
+      words = [...words, ...said.flatMap((text) => text.split('\n'))]
     }
-    const limit = usedUp(words.split('\n'))
-    return limit ? { limit } : { failed: `${p.model} ended with ${code}: ${words.trim().slice(-1500)}` }
+    const limit = usedUp(words)
+    const end = words.join('\n').trim().slice(-1500)
+    return { ...known, ...(limit ? { limit } : { failed: `${p.model} ended with ${code}: ${end}` }) }
   } catch (e) {
     return { failed: p.model + ': ' + (e as Error).message }
   } finally {
@@ -129,9 +181,26 @@ export async function ask<T>(
 }
 function parsed<T>(text: string): T | undefined {
   try {
-    return JSON.parse(text)
+    const value = JSON.parse(text)
+    return typeof value === 'object' && value ? value : undefined
   } catch {
     return
+  }
+}
+
+// The whole record of a run, under the name that Baag shows no more than the result of.
+const month = 30 * 24 * 60 * 60000
+const records = () => stateFile('runs')
+export function keepRecord(run: string, text: string) {
+  mkdirSync(records(), { recursive: true, mode: 0o700 })
+  const name = new Date().toISOString().slice(0, 16).replace(/[-:]/g, '') + '-' + run + '.log.gz'
+  writeFileSync(join(records(), name), gzipSync(text), { mode: 0o600 })
+}
+export function dropRecords(now = Date.now()) {
+  if (!existsSync(records())) return
+  for (const name of readdirSync(records())) {
+    const path = join(records(), name)
+    if (statSync(path).mtimeMs < now - month) rmSync(path, { force: true })
   }
 }
 

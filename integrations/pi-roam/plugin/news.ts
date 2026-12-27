@@ -9,6 +9,7 @@ import {
   read,
   settings,
   stateFile,
+  waits,
   withdrawn,
 } from './baag.ts'
 import { begins, type Lead } from './lead.ts'
@@ -33,7 +34,7 @@ export async function news(lead: Lead): Promise<News | undefined> {
   const { s, baag, d } = await latest()
   if (!d.release || d.state !== 'development') return
   // Only the product can say now that the release is done.
-  if (d.active?.step === 'waiting')
+  if (waits(d))
     if (left(read<Memory>(stateFile('work.json')), d, s) || (await published(d, s))) {
       if (Date.now() - looked < often) return
       looked = Date.now()
