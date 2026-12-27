@@ -74,9 +74,25 @@ jobs:
           retention-days: 7
           overwrite: true
 
+  # The container that builds releases, with its tests in its own image.
+  executor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run the container for Pi Roam and its tests
+        run: tests/pi-roam.sh
+
   # The only job that may write. It runs no code of the repository.
   release:
-    needs: distribution
+    needs: [distribution, executor]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10

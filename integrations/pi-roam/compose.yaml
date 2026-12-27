@@ -9,10 +9,16 @@ services:
     ports: ['127.0.0.1:${PI_ROAM_PORT:-8799}:18800']
     environment:
       PI_ROAM_PORT: ${PI_ROAM_PORT:-8799}
-    # Everything that has to last: the sign-ins, the product, its copy and the conversations.
-    volumes: ['home:/home/node']
+    # Everything that has to last: the settings and the clone of the product, the sign-ins of
+    # the programs, the conversations, and the copy that the programs work in.
+    volumes: ['keeper:/keeper', 'build:/home/build', 'home:/home/node', 'work:/work']
     cap_drop: [ALL]
+    # What the keeper needs to start others with fewer rights and to take their work back.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID]
     security_opt: ['no-new-privileges:true']
     shm_size: 1gb
 volumes:
+  keeper:
+  build:
   home:
+  work:

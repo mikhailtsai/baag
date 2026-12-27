@@ -4,15 +4,7 @@
 // Every command can be repeated after an interruption and goes on where it was.
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
@@ -24,6 +16,7 @@ import {
   type Development,
   keyOf,
   left,
+  openFile,
   type Name,
   type Program,
   published,
@@ -31,6 +24,7 @@ import {
   Refused,
   type Role,
   settings,
+  settingsFile,
   type Settings,
   stateFile,
   type Task,
@@ -39,6 +33,10 @@ import {
 import { isCommit, unreadable } from './manifest.ts'
 import { ask, endAll, rests, restsUntil, shell } from './programs.ts'
 import { setup } from './setup.ts'
+import { calm, gitFolder, hide, take } from './users.ts'
+
+// The programs read the clone, and what is secret has a mode of its own.
+process.umask(0o022)
 
 // It makes the settings that everything below needs.
 if (process.argv[2] === 'setup')
@@ -58,10 +56,10 @@ const plans = 6
 const most = () => 30 + 10 * d.tasks.filter((t) => t.state !== 'dropped').length
 const fruitless = 10
 const minute = 60000
-const tree = stateFile('tree')
-const fresh = stateFile('check')
+const tree = openFile('tree')
+const fresh = openFile('check')
 const file = stateFile('work.json')
-const changesFile = stateFile('changes.json')
+const changesFile = openFile('changes.json')
 
 type State = {
   // The approval that the work here belongs to.
@@ -93,6 +91,8 @@ type State = {
   }
   // What was wrong with all of them together.
   wrong?: Finding[]
+  // A commit of the product that conflicts with the release. The next task resolves it.
+  conflict?: string
   // What a check has found, until Baag has it.
   untold?: { intent: string; task?: number; text: string }
   // What the tests or Git printed last. Baag never gets it.
@@ -183,7 +183,7 @@ async function folder(from: string, path: string, ...rest: string[]) {
 // Tests and checks work in a new folder that has nothing but the commit, as anybody gets it
 // who fetches the product. Answers with what is missing in it.
 async function checkout(commit: string): Promise<Finding | undefined> {
-  await folder(tree, fresh, '--detach', fresh, commit)
+  await folder(s.folder, fresh, '--detach', fresh, commit)
   const list = ['config', '-z', '-f', join(fresh, '.gitmodules'), '--get-regexp', '\\.path$']
   const known = submodules(fresh) ? await git(...list).catch(() => '') : ''
   // Each entry is the name, a new line and the path. Both can have spaces.
@@ -243,16 +243,6 @@ async function tell(tasks: (Partial<Omit<Task, 'careful'>> & { number: number; c
   return uncovered
 }
 
-// Whether the copy belongs to the clone in the settings. They can name another one now.
-async function copyOf(clone: string) {
-  if (!existsSync(join(tree, '.git'))) return false
-  const common = async (cwd: string) => {
-    const args = ['rev-parse', '--path-format=absolute', '--git-common-dir']
-    return realpathSync((await execute('git', args, { cwd })).stdout.trim())
-  }
-  // A copy whose clone is gone answers nothing.
-  return (await common(tree).catch(() => '')) === (await common(clone))
-}
 // The branch of the release gets a new start. Its commits stay in the clone.
 async function aside(branch: string) {
   const run = (...args: string[]) => execute('git', args, { cwd: s.folder })
@@ -318,9 +308,23 @@ async function open(works: boolean) {
   // The work of another project, or of a lost approval with the same number, must not get
   // into this release. It stays in the clone under a name of its own.
   const same = known?.key === key && known.approval?.project === d.project.id
-  if (known && (await copyOf(s.folder)) && (same || (await baag.follows(known.approval, d))))
+  const has = (commit: string) =>
+    execute('git', ['cat-file', '-e', commit + '^{commit}'], { cwd: s.folder }).then(
+      () => true,
+      () => false,
+    )
+  if (known && (await has(known.accepted)) && (same || (await baag.follows(known.approval, d)))) {
     state = known
-  else {
+    if (works) {
+      calm('build')
+      calm('check')
+    }
+    // The copy is only a place to work. What was committed is in the clone.
+    if (works && (!gitFolder(s.folder, tree) || !existsSync(join(tree, '.git')))) {
+      const from = state.open?.built ?? state.accepted
+      await folder(s.folder, tree, '-B', branch, tree, (await has(from)) ? from : state.accepted)
+    } else if (works) take(s.folder, tree)
+  } else {
     const approval = await baag.approval(d)
     await execute('git', ['fetch', '--quiet', 'origin', s.branch], { cwd: s.folder })
     await aside(branch)
@@ -478,6 +482,7 @@ async function work<T>(
     // Baag says when it has heard nothing for hours.
     const alive = setInterval(() => void step(where.step, now).catch(() => {}), 30 * minute)
     const result = await ask<T>(next, prompt, schema, cwd, s.minutes).finally(() => clearInterval(alive))
+    if (cwd === tree) take(s.folder, tree)
     if ('limit' in result) {
       // The account did not let it work.
       Object.assign(state, { runs: runs - 1, silent: silent - 1 })
@@ -506,8 +511,8 @@ const data = (title: string, value: unknown) =>
 // The whole description lies next to the copy, so that a program can look up what an item means.
 async function description() {
   // Always from Baag: an earlier file can be of another project, or changed by a program.
-  const path = stateFile(`release-${d.release}.${d.edition}.json`)
-  write(path, await baag.file(d.release!, d.edition))
+  const path = openFile(`release-${d.release}.${d.edition}.json`)
+  write(path, await baag.file(d.release!, d.edition), 0o644)
   return data(
     'The whole description',
     `All items of ${d.name}, also those that did not change, are in the file ${path}. Items marked \`later\` are only planned.`,
@@ -546,7 +551,7 @@ async function plan(note: string) {
   await filesFit()
   await commitWorks()
   const { changes, reworked } = await baag.changes()
-  write(changesFile, changes)
+  write(changesFile, changes, 0o644)
   const finished = d.tasks.filter((t) => t.state === 'done')
   const prompt =
     role('techlead') +
@@ -751,7 +756,7 @@ async function tests(commit: string) {
   await step('check', { note: say('Runs the tests', 'Идут тесты') })
   const missing = await checkout(commit)
   if (missing) return missing
-  const { code, out, err, late } = await shell(['bash', '-c', s.test], fresh, s.minutes)
+  const { code, out, err, late } = await shell(['bash', '-c', s.test], fresh, s.minutes, '', 'check')
   if (code === 0) return
   return {
     text:
@@ -768,6 +773,11 @@ async function tests(commit: string) {
   }
 }
 
+// Git belongs to the keeper, so it begins the merge, and the developer edits the files.
+async function conflicts() {
+  if (!state.conflict || (await succeeds('merge-base', '--is-ancestor', state.conflict, 'HEAD'))) return
+  await succeeds(...unhooked, 'merge', '--no-commit', '--no-ff', '--quiet', state.conflict)
+}
 async function build(number?: number) {
   ready()
   const under = state.open
@@ -822,12 +832,19 @@ async function build(number?: number) {
         // One task has one author, so that the other program can check it.
         const same = now.author === p.program
         await back(same ? 'HEAD' : state.accepted)
+        await conflicts()
         now.author = p.program
         save()
       }
       const prompt =
         role('developer') +
         input +
+        (state.conflict
+          ? data(
+              'A merge is under way',
+              `The branch ${s.branch} of the product has moved on and is merged into this folder. Files with conflicts have the marks of Git in them. Resolve all of them so that both sides keep what they mean. \`git diff --name-only --diff-filter=U\` lists the files. The merge is committed for you.`,
+            )
+          : '') +
         (now.findings.length ? data('What a check has found', full(now.findings)) : '') +
         old() +
         rest
@@ -889,6 +906,7 @@ async function build(number?: number) {
     if (!result.findings.length) {
       now.passed = { careful: !!task.careful }
       state.accepted = now.built
+      delete state.conflict
       if (!state.authors.includes(now.author!)) state.authors.push(now.author!)
       save()
       await settle()
@@ -915,7 +933,7 @@ async function finish(): Promise<string> {
   ready()
   if (waiting().length || !d.tasks.length) throw new Stop('Not every task is done. ' + overview())
   if (d.uncovered.length) throw new Stop('No task covers ' + d.uncovered.join(', ') + '. Run: baag plan')
-  write(changesFile, (await baag.changes()).changes)
+  write(changesFile, (await baag.changes()).changes, 0o644)
   for (let i = 0; i < 5 || state.pushed; i++) {
     if (!state.pushed) {
       await step('publish')
@@ -938,10 +956,11 @@ async function finish(): Promise<string> {
           if (!files) throw merged
           const list = files.replaceAll('\n', ', ')
           const text = say(
-            `The branch ${s.branch} has moved on, and merging origin/${s.branch} into the release conflicts in: ${list}. A task has to make that merge.`,
-            `Ветка ${s.branch} ушла вперёд, и слияние origin/${s.branch} с релизом конфликтует в файлах: ${list}. Это слияние должна сделать отдельная задача.`,
+            `The branch ${s.branch} has moved on, and merging origin/${s.branch} into the release conflicts in: ${list}. The next task finds the conflicts in these files and has to resolve them.`,
+            `Ветка ${s.branch} ушла вперёд, и слияние origin/${s.branch} с релизом конфликтует в файлах: ${list}. Следующая задача найдёт конфликты в этих файлах и должна их разрешить.`,
           )
           state.wrong = [{ text }]
+          state.conflict = base
           await found(state.wrong)
           return text + '\n\nRun: baag plan'
         }
@@ -1243,6 +1262,7 @@ else
     const works = name !== 'status' && name !== 'spec'
     if (works) await alone()
     process.chdir(homedir())
+    if (works) hide(s.folder, [settingsFile(), stateFile('')])
     await open(works)
     console.log(await commands[name]())
   } catch (e) {

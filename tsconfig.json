@@ -16,5 +16,6 @@
     "skipLibCheck": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["src", "web", "tests", "scripts"]
+  "include": ["src", "web", "tests", "scripts", "integrations"],
+  "exclude": ["integrations/pi-roam/plugin/plugin.ts", "integrations/pi-roam/plugin/server.ts"]
 }

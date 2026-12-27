@@ -7,13 +7,14 @@ import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
 import { Baag, read, settingsFile, type Settings, write } from './baag.ts'
+import { as, hide, type User } from './users.ts'
 
 const execute = promisify(execFile)
 // The container works alone, so neither Git nor SSH may ask anybody here, such as for the
 // password of a key.
 const alone: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0' }
-const works = (command: string, args: string[], cwd = homedir()) =>
-  execute(command, args, { cwd, env: alone, timeout: 60000 }).then(
+const works = (command: string, args: string[], cwd = homedir(), user?: User) =>
+  execute(command, args, { cwd, env: alone, timeout: 60000, ...as(user) }).then(
     ({ stdout }) => stdout.trim() || true,
     () => false as const,
   )
@@ -88,6 +89,7 @@ export async function setup() {
       if (spawnSync('git', ['clone', '--', from, folder], { stdio: 'inherit' }).status !== 0)
         throw Error('Git could not clone it')
     })
+  hide(folder)
   const ssh =
     (await works('git', ['config', 'core.sshCommand'], folder)) ||
     (process.env.GIT_SSH ? `'${process.env.GIT_SSH}'` : 'ssh')
@@ -123,13 +125,17 @@ export async function setup() {
   )
 
   write(settingsFile(), { ...old, baag, key, folder, branch, test, manifest })
-  if (!(await works('claude', ['auth', 'status']))) missing.push('Sign in: claude auth login')
-  if (!(await works('codex', ['login', 'status']))) missing.push('Sign in: codex login --device-auth')
+  if (!(await works('claude', ['auth', 'status'], '/', 'build')))
+    missing.push('Sign in: claude auth login')
+  if (!(await works('codex', ['login', 'status'], '/', 'build')))
+    missing.push('Sign in: codex login --device-auth')
   stdout.write(
     `\nWritten to ${settingsFile()}.\n` +
       (missing.length
         ? `Still to do:\n${missing.map((m) => '- ' + m).join('\n')}\nThen run baag setup again.\n`
-        : 'All of this answers. Once the team lead has its key too, the next release that you approve is built here.\n'),
+        : 'All of this answers. Once the team lead has its key too, the next release that you approve is built here.\n') +
+      // Git tells nobody beforehand what a server does with a new commit.
+      `Not checked: a rule of the server for ${branch}, such as a required review or a hook, can still refuse the release at the end.\n`,
   )
   return !missing.length
 }

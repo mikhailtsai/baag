@@ -12,8 +12,10 @@ import {
 import { nearestDefaults } from '@earendil-works/pi-roam/v1/server/sessions'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { Baag, keyOf, left, type Memory, published, read, settings, stateFile, write } from './baag.ts'
-import { begins, type Lead, message, type Run } from './lead.ts'
+import { read, stateFile, write } from './baag.ts'
+import { ask } from './keeper.ts'
+import { type Lead, message, type Run } from './lead.ts'
+import type { News } from './news.ts'
 import { leadPlugin } from './plugin.ts'
 
 const every = 10000
@@ -26,33 +28,19 @@ export default defineFacet((host) =>
     const runtime = self.registry(ServerRuntime)
     let busy = false
     let said = ''
-    let checked = ''
     // The same trouble, such as no network, is written once.
     const note = (text: string) => {
       if (text !== said) console.error('[baag] ' + (text || 'Works again'))
       said = text
     }
     async function poll() {
-      const s = settings()
-      const baag = new Baag(s)
-      if (checked !== s.key) {
-        await baag.onlyWork()
-        checked = s.key
-      }
-      const d = await baag.development()
-      if (!d.release || d.state !== 'development') return
-      const release = d.release
-      // Only the product can say now that the release is done.
-      const waits = d.active?.step === 'waiting'
-      if (waits && (left(read<Memory>(stateFile('work.json')), d, s) || (await published(d, s)))) return
-      let lead = read<Lead>(file) ?? { sessions: {}, count: 0, at: 0, tries: 0 }
-      if (lead.key !== keyOf(d) || lead.approval?.project !== d.project.id) {
-        lead.approval ??= await baag.earlier(lead.key, d)
-        const follows = await baag.follows(lead.approval, d)
-        lead = begins(lead, await baag.approval(d), follows)
-        // The next message can be hours away, and until then this is not asked again.
-        write(file, lead)
-      }
+      const before = read<Lead>(file) ?? { sessions: {}, count: 0, at: 0, tries: 0 }
+      const now = await ask<News>({ news: before })
+      if (!now) return
+      const { d, lead } = now
+      // The next message can be hours away, and until then the texts are not asked for again.
+      if (JSON.stringify(lead) !== JSON.stringify(before)) write(file, lead)
+      const release = d.release!
       await runtime.value.host.root(async (root) => {
         const things = await root.get(Things, {})
         const summary = async (session: string) => {
@@ -71,7 +59,7 @@ export default defineFacet((host) =>
             ? known.run
             : 'idle'
         const next = message(lead, d, run, Date.now())
-        if (!next || (waits && (await published(d, s, true)))) return
+        if (!next || (await ask<boolean>({ gone: true }))) return
         const pi = await things.pi({}, root)
         // A session that begins without a model never gets one by itself. Right after the
         // start Pi Roam may not have read its defaults yet.
@@ -80,7 +68,7 @@ export default defineFacet((host) =>
         // Each id is saved before the next step. After a crash in between an empty project
         // or session can be left over, but no second team lead.
         if (!lead.project) {
-          const input = { folder: s.folder as never }
+          const input = { folder: now.folder as never }
           const about = { workspace: pi, name: 'Baag', input, by }
           lead.project = (await makeWorkspace(things, Project, about, root)).workspace
           write(file, lead)
