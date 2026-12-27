@@ -651,7 +651,13 @@ export function developmentOf(p: Project, now: number, release?: number) {
 // What the executor shows of its work on a release. It can be large, so it is read on its own.
 export function shownOf(p: Project, release: number) {
   const { scheme, runs, taken, older } = recordOf(p, release)
-  return { scheme, runs: runs ?? [], taken: taken ?? {}, older: older?.runs ?? 0 }
+  return {
+    scheme,
+    schemeTime: scheme?.time,
+    runs: runs ?? [],
+    taken: taken ?? {},
+    older: older?.runs ?? 0,
+  }
 }
 // The project for its other pages, which do not draw it.
 export function withoutShown(p: Project): Project {

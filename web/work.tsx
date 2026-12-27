@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowRight, CheckCircle2, CircleDashed, Clock3, TriangleAlert } from 'lucide-react'
 import {
   approvalOf,
@@ -13,6 +13,7 @@ import {
   type Found,
   type Next,
   type Sent,
+  type Shown,
   type State,
   type Task,
 } from '../src/development.ts'
@@ -20,6 +21,7 @@ import type { EarlierResult } from '../src/earlier.ts'
 import type { workConnections } from '../src/store.ts'
 import type { runningVersion } from '../src/version.ts'
 import { releaseGraph, type Project } from '../src/workflow.ts'
+import { SchemeOfWork, Runs } from './scheme.tsx'
 import { api, when, type Me, type Workspace } from './api.ts'
 import { Confirmation, type OwnerRequest } from './confirm.tsx'
 import { msg, type Message } from './i18n.ts'
@@ -31,6 +33,8 @@ import './work.css'
 type Status = {
   now: number
   latest: DevelopmentView | null
+  // Only for the page of the work.
+  shown?: Shown
   next: Next
   sending: 'unset' | 'unread' | 'named' | null
   running: ReturnType<typeof runningVersion>
@@ -50,32 +54,25 @@ const taskStates: Record<Task['state'], Message> = {
   done: 'Done',
   dropped: 'Dropped',
 }
-const steps: Record<Active['step'], Message> = {
-  plan: 'Studies the code and plans the tasks',
-  build: 'Builds the task',
-  check: 'Checks the task',
-  publish: 'Prepares the version',
-  waiting: 'Waits until the product reports the release',
-  limit: 'Waits, because a program has reached its limit',
-}
-const roles: Record<NonNullable<Active['role']>, Message> = {
-  lead: 'Team lead',
-  techlead: 'Tech lead',
-  developer: 'Developer',
-  tester: 'Tester',
-}
-
-function useDevelopment(project: string) {
+function useDevelopment(project: string, whole = false) {
   const [state, show] = useState<Status | null>()
   const [error, fail] = useState('')
+  // The server sends a scheme only if it is not the one that is here.
+  const scheme = useRef<Shown['scheme']>(undefined)
   const refresh = useCallback(async () => {
     try {
-      show(await api<Status>('projects/' + project + '/development'))
+      const query = whole ? '?shown=' + (scheme.current?.time ?? '') : ''
+      const now = await api<Status>('projects/' + project + '/development' + query)
+      if (now.shown) {
+        if (now.shown.schemeTime) now.shown.scheme ??= scheme.current
+        scheme.current = now.shown.scheme
+      }
+      show(now)
       fail('')
     } catch (e) {
       fail((e as Error).message)
     }
-  }, [project])
+  }, [project, whole])
   useEffect(() => {
     const visible = () => {
       if (!document.hidden) void refresh()
@@ -94,9 +91,9 @@ const finished = (tasks: Task[]) => {
   const counted = tasks.filter((t) => t.state !== 'dropped')
   return counted.filter((t) => t.state === 'done').length + ' / ' + counted.length
 }
-// The tester, claude-opus-5-6, task 2: who works now, in one line.
+// Who works now, in one line and in the words of the executor.
 const worker = ({ role, program, task }: Active) =>
-  [role && msg(roles[role]), program, task && msg('task') + ' ' + task].filter(Boolean).join(' · ')
+  [role, program, task && msg('task') + ' ' + task].filter(Boolean).join(' · ')
 
 // One line above the specification.
 export function ProgressLine({ project, open }: { project: string; open: () => void }) {
@@ -116,7 +113,7 @@ export function ProgressLine({ project, open }: { project: string; open: () => v
       <b>{latest.name}</b>
       <span>
         {msg(states[at])}
-        {at === 'development' && active && ' · ' + msg(steps[active.step])}
+        {at === 'development' && active && ' · ' + active.step}
         {at === 'development' && !!tasks.length && ' · ' + msg('Tasks') + ' ' + finished(tasks)}
       </span>
       <ArrowRight />
@@ -407,7 +404,7 @@ export default function Work({
 }) {
   const pid = work.p.id
   const owner = work.role === 'owner'
-  const { state, error, refresh } = useDevelopment(pid)
+  const { state, error, refresh } = useDevelopment(pid, true)
   const [failure, fail] = useState('')
   // The progress is read all the time. If the owner has approved meanwhile, the texts of
   // the page are still of the earlier release or edition.
@@ -423,7 +420,7 @@ export default function Work({
     ) : (
       <p>{msg('Please wait…')}</p>
     )
-  const { latest, running } = state
+  const { latest, running, shown } = state
   const items = new Map(releaseGraph(work.p).map((n) => [n.id, n]))
   const title = (id: string) => items.get(id)?.title ?? id
   async function send(note: string) {
@@ -470,23 +467,25 @@ export default function Work({
                 <div className="workNow">
                   <Clock3 />
                   <div>
-                    <strong>{msg(steps[latest.active.step])}</strong>
+                    <strong>{latest.active.step}</strong>
                     <small>
                       {[worker(latest.active), msg('since') + ' ' + when(latest.active.since)]
                         .filter(Boolean)
                         .join(' · ')}
                     </small>
                     {latest.active.note && <p className="workText">{latest.active.note}</p>}
-                    {latest.active.silent && (
-                      <p className="workAlert">
-                        {msg('No news since')} {when(latest.active.time)}
-                      </p>
-                    )}
                   </div>
                 </div>
               ) : (
-                <p>{msg('Waits for the executor to take it.')}</p>
+                !latest.tasks.length &&
+                !shown?.runs.length &&
+                !shown?.scheme && <p>{msg('Waits for the executor to take it.')}</p>
               ))}
+            {latest.silentSince && (
+              <p className="workAlert">
+                {msg('No news since')} {when(latest.silentSince)}
+              </p>
+            )}
             {latest.state === 'development' && running.state === 'unset' && (
               <p className="notice warning">
                 {msg(
@@ -550,6 +549,18 @@ export default function Work({
             {...{ me, owner, running, settings }}
           />
           <ToBuild p={work.p} latest={latest} />
+          {shown?.scheme && <SchemeOfWork scheme={shown.scheme} shown={shown} now={state.now} />}
+          {!!shown?.runs.length && (
+            <details className="panel" open={!shown.scheme}>
+              <summary>
+                {msg('Runs')} · {shown.runs.length}
+              </summary>
+              <div className="stack">
+                <Runs runs={shown.runs} scheme={shown.scheme} now={state.now} />
+                <Older count={shown.older} />
+              </div>
+            </details>
+          )}
           {!!latest.tasks.length && (
             <section className="panel stack">
               <h2>
