@@ -17,7 +17,13 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
-import { type Approval, Baag, type Development, left } from '../integrations/pi-roam/plugin/baag.ts'
+import {
+  type Approval,
+  Baag,
+  type Development,
+  keyOf,
+  left,
+} from '../integrations/pi-roam/plugin/baag.ts'
 import { begins, longest, message, type Lead } from '../integrations/pi-roam/plugin/lead.ts'
 import { isCommit, unreadable } from '../integrations/pi-roam/plugin/manifest.ts'
 
@@ -568,6 +574,78 @@ test('a manifest that Baag would not read costs nothing', { skip }, async (t) =>
     version: '1.4.2',
     release: 1,
   })
+})
+
+// As BAAG 0.5.0 has written it.
+const older = (c: Awaited<ReturnType<typeof container>>) => {
+  const { approval, key, ...rest } = c.memory()
+  const memory = { release: approval.release, key: key.slice(key.indexOf('.') + 1), ...rest }
+  writeFileSync(join(c.home, '.baag/work.json'), JSON.stringify(memory))
+}
+test('an update of the container keeps the work that was under way', { skip }, async (t) => {
+  const c = await container(t)
+  const two = plan(
+    { number: 1, title: 'One', items: ['step', 'balance'] },
+    { number: 2, title: 'Two', items: ['refund', 'screen'] },
+  )
+  await c.runs(['plan'], [two], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Task 1 is accepted/)
+  older(c)
+  await c.runs(['do'], [builds('test -e one.txt && echo 2 > two.txt'), accepts()], /Next: baag finish/)
+  older(c)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  older(c)
+  assert.match(await c.baag('status'), /Next: nothing/)
+  assert.equal(c.memory().approval.release, 1)
+  // The owner sends it again after a block, and the text has not changed.
+  older(c)
+  c.change((q) => {
+    const d = q.development![1]
+    d.earlier = [d.sent!]
+    d.sent = { ...d.sent!, time: d.sent!.time + 1 }
+    delete d.active
+  })
+  assert.match(await c.baag('status'), /Next: baag plan/)
+  assert.ok(c.memory().accepted === c.git('rev-parse', 'main') && c.memory().approval)
+
+  // The same number with a text that this memory never saw.
+  older(c)
+  c.change((q) => (q.candidates.at(-1)!.graph.find((n) => n.id === 'step')!.title = 'Another way'))
+  await c.baag('status')
+  assert.deepEqual(c.memory().authors, [])
+})
+
+test('the lead of an updated container goes on in its session', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  const home = process.env.HOME
+  t.after(() => (process.env.HOME = home))
+  process.env.HOME = c.home
+  const baag = new Baag(JSON.parse(readFileSync(join(c.home, 'baag.json'), 'utf8')))
+  const d = await baag.development()
+  assert.deepEqual(await baag.earlier(keyOf(d), d), await baag.approval(d))
+  assert.equal(await baag.earlier('1.1.5', d), undefined)
+  assert.equal(await baag.earlier(undefined, d), undefined)
+})
+
+test('a published release is not built again without the memory of it', { skip }, async (t) => {
+  const c = await container(t)
+  const file = join(c.home, 'published.txt')
+  c.settings({ publish: 'echo once >> ' + file })
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag finish/)
+  const before = join(c.home, 'before')
+  execFileSync('git', ['clone', '--quiet', c.remote, before])
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  rmSync(join(c.home, '.baag'), { recursive: true })
+  assert.match(await c.baag('status'), /\[done\] [^]*Next: nothing/)
+  // Another clone from before the publication asks the server.
+  c.settings({ folder: before })
+  assert.match(await c.baag('status'), /Next: nothing/)
+  assert.equal(readFileSync(file, 'utf8'), 'once\n')
+  // Another edition is not what the product names.
+  c.change((q) => (q.development![1].active = undefined))
+  assert.match(await c.baag('status'), /Next: baag plan/)
 })
 
 test('a step that somebody else has reported does not end the work', { skip }, async (t) => {
@@ -1286,8 +1364,8 @@ test('the team lead gets one message for each approval and is reminded less and 
     uncovered: [],
   }
   let lead: Lead = { sessions: {}, count: 0, at: 0, tries: 0 }
-  const say = (run: 'busy' | 'failed' | 'idle' | 'none', now: number, more = {}, left = true) => {
-    const next = message(lead, { ...d, ...more }, run, now, left)
+  const say = (run: 'busy' | 'failed' | 'idle' | 'none', now: number, more = {}) => {
+    const next = message(lead, { ...d, ...more }, run, now)
     if (next) lead = { ...next.lead, sessions: { 2: 's' } }
     return next?.text
   }
@@ -1313,10 +1391,6 @@ test('the team lead gets one message for each approval and is reminded less and 
   // Any progress makes it patient again.
   const active = { step: 'check', task: 1 }
   assert.match(say('failed', now + 60000, { active })!, /your last turn broke off/)
-  const waiting = { active: { step: 'waiting' } }
-  assert.equal(say('idle', now + 10 ** 9, waiting), undefined)
-  // Somebody else has reported that, and nothing has left this container.
-  assert.match(say('idle', now + 10 ** 9, waiting, false)!, /R2 is not finished/)
 
   // The same release again, and its next edition, in the same session.
   const blocks = [{ edition: 1, reason: 'No bank' }]
@@ -1371,6 +1445,8 @@ test('the container refuses exactly the manifests that Baag does not read', () =
     '1.4.2',
     ' 1 ',
     'a'.repeat(90),
+    '😀'.repeat(90),
+    '😀'.repeat(91),
     'a'.repeat(91),
     'a\nb',
     'a\u200bb',

@@ -34,8 +34,6 @@ export function message(
   d: Development,
   run: Run,
   now: number,
-  // The finished release has left the container.
-  left: boolean,
 ): { lead: Lead; text: string } | undefined {
   if (!d.release || d.state !== 'development') return
   const key = keyOf(d)
@@ -44,8 +42,7 @@ export function message(
     const lead = { ...before, key, seen, count: 1, at: now, tries: 0 }
     return { lead, text: opening(d, !!before.sessions[d.release]) }
   }
-  // Only the product can say now that the release is done.
-  if ((left && d.active?.step === 'waiting') || run === 'busy') return
+  if (run === 'busy') return
   const tries = before.seen === seen ? before.tries : 0
   if (now - before.at < Math.min(longest, minute * 2 ** tries)) return
   return {

@@ -12,7 +12,7 @@ import {
 import { nearestDefaults } from '@earendil-works/pi-roam/v1/server/sessions'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { Baag, keyOf, left, type Memory, read, settings, stateFile, write } from './baag.ts'
+import { Baag, keyOf, left, type Memory, published, read, settings, stateFile, write } from './baag.ts'
 import { begins, type Lead, message, type Run } from './lead.ts'
 import { leadPlugin } from './plugin.ts'
 
@@ -42,8 +42,12 @@ export default defineFacet((host) =>
       const d = await baag.development()
       if (!d.release || d.state !== 'development') return
       const release = d.release
+      // Only the product can say now that the release is done.
+      const waits = d.active?.step === 'waiting'
+      if (waits && (left(read<Memory>(stateFile('work.json')), d, s) || (await published(d, s)))) return
       let lead = read<Lead>(file) ?? { sessions: {}, count: 0, at: 0, tries: 0 }
       if (lead.key !== keyOf(d) || lead.approval?.project !== d.project.id) {
+        lead.approval ??= await baag.earlier(lead.key, d)
         const follows = await baag.follows(lead.approval, d)
         lead = begins(lead, await baag.approval(d), follows)
       }
@@ -64,8 +68,8 @@ export default defineFacet((host) =>
           : known.run === 'busy' || known.run === 'failed'
             ? known.run
             : 'idle'
-        const next = message(lead, d, run, Date.now(), left(read<Memory>(stateFile('work.json')), d, s))
-        if (!next) return
+        const next = message(lead, d, run, Date.now())
+        if (!next || (waits && (await published(d, s, true)))) return
         const pi = await things.pi({}, root)
         // A session that begins without a model never gets one by itself. Right after the
         // start Pi Roam may not have read its defaults yet.

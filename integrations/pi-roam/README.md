@@ -107,7 +107,7 @@ Approve the next release, or send the latest one under **Release progress**. Eve
 | Blocked, because programs gave no answer         | Sign in again or look at the reason. Then send the release again in BAAG                                                                                                                                                                                                                                                                                                                                                        |
 | Submodules cannot be fetched                     | Publish the commit in the submodule. If its address has changed, set it in `~/product`: `git config 'submodule.NAME.url' ADDRESS`. If the container has fetched it before, go to its folder inside of `~/.baag/tree`. Only if `git --git-dir=.git remote get-url origin` names the earlier address of the submodule, run `git --git-dir=.git remote set-url origin ADDRESS` there. Then send the release again if it is blocked |
 
-If the container gets another project, another clone, or a studio that was put back from a copy and gave the number to another text, it begins the release anew. The earlier commits stay in `~/product` on a branch such as `baag/earlier-2-…`.
+If the container gets another project, another clone, or a studio that was put back from a copy and gave the number to another text, it begins the release anew. After an update of the container the work goes on where it stopped. A release that is already published is not built again. The earlier commits stay in `~/product` on a branch such as `baag/earlier-2-…`.
 
 You can run each `baag` command yourself in the container. Only one works at a time.
 

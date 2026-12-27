@@ -8,5 +8,5 @@ export function unreadable(text: string): 'version' | 'size' | undefined {
   const { version } = JSON.parse(text)
   if (version === undefined) return
   const name = typeof version === 'string' ? version.trim() : ''
-  if (!name || name.length > 90 || /\p{C}/u.test(name)) return 'version'
+  if (!name || [...name].length > 90 || /\p{C}/u.test(name)) return 'version'
 }

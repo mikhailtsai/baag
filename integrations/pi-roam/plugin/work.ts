@@ -26,6 +26,7 @@ import {
   left,
   type Name,
   type Program,
+  published,
   read,
   Refused,
   type Role,
@@ -228,6 +229,8 @@ const lastFailure = 'The last program that failed: '
 const lastPrinted = '\nWhat the tests or Git printed last:\n\n'
 let d: Development
 let state: State
+// The finished release has left the container, and only the product can say that it is done.
+let away = false
 const about = () => ({ release: d.release!, edition: d.edition })
 const save = () => write(file, state)
 const step = (
@@ -255,13 +258,30 @@ async function aside(branch: string) {
   const run = (...args: string[]) => execute('git', args, { cwd: s.folder })
   const found = await run('rev-parse', '--verify', '--quiet', 'refs/heads/' + branch).catch(() => {})
   const commit = found?.stdout.trim()
-  if (commit) await run('branch', '--force', `baag/earlier-${d.release}-${commit.slice(0, 12)}`, commit)
+  if (!commit) return
+  const kept = `baag/earlier-${d.release}-${commit.slice(0, 12)}`
+  // It can be there already, and a person can have it open.
+  await run('rev-parse', '--verify', '--quiet', 'refs/heads/' + kept).catch(() =>
+    run('branch', kept, commit),
+  )
 }
 
+async function remembered() {
+  const known = read<State>(file)
+  const before = known as { release?: number } | undefined
+  if (!known || known.approval || before?.release !== d.release) return known
+  const { release, ...rest } = known as State & { release: number }
+  const key = release + '.' + known.key
+  const approval = await baag.earlier(key, d)
+  if (!approval) return known
+  const now = { ...rest, approval, key }
+  write(file, now)
+  return now
+}
 // Reads the release and prepares the copy of the product for it.
 async function open(works: boolean) {
   d = await baag.development()
-  const known = read<State>(file)
+  const known = await remembered()
   if (!d.release || d.state !== 'development') {
     const ended = `${d.release ? d.name + ' is ' + d.state : 'There is no release'}. Nothing is in development, so end your turn.`
     // The reason of a block sends the owner here for what the programs have printed.
@@ -326,6 +346,7 @@ async function open(works: boolean) {
     }
     save()
   }
+  away = left(state, d, s) || (await published(d, s, true))
   if (!works) return
   await unlock(tree, 'index', 'HEAD', 'ORIG_HEAD')
   await settle()
@@ -1163,7 +1184,7 @@ function overview() {
     `${d.name} of ${d.project.name}, ${d.difference.since ? 'after R' + d.difference.since : 'the first release'}`,
     ...d.tasks.filter((t) => t.state !== 'dropped').map(mark),
     ...(state.failure ? [lastFailure + state.failure] : []),
-    `Next: ${d.active?.step === 'waiting' && left(state, d, s) ? 'nothing. The product has to name the release. End your turn.' : next}`,
+    `Next: ${away && d.active?.step === 'waiting' ? 'nothing. The product has to name the release. End your turn.' : next}`,
   ].join('\n')
 }
 // With the output that Baag does not get.

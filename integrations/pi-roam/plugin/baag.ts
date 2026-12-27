@@ -1,9 +1,11 @@
 // The settings of the container and its only connection to Baag. The key can read releases
 // and report about the work. It cannot read a draft or change the specification.
+import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { promisify } from 'node:util'
 
 export type Name = 'claude' | 'codex'
 export type Program = { program: Name; model: string; effort: string }
@@ -78,6 +80,7 @@ export type Development = {
   name: string
   state: 'idle' | 'development' | 'blocked' | 'implemented'
   sent?: { time: number; note?: string }
+  earlier?: { edition: number; time: number }[]
   active?: { step: string; task?: number }
   blocks: { edition: number; reason: string; items?: string[] }[]
   tasks: Task[]
@@ -91,6 +94,8 @@ export type Approval = { project: string; release: number; edition: number; text
 export const keyOf = (d: Development) => `${d.release}.${d.edition}.${d.sent?.time}`
 // What the memory of the command says about its release. `baag` in the container writes it.
 export type Memory = { approval?: Approval; key: string; pushed?: string; published?: boolean }
+const execute = promisify(execFile)
+const textOf = (graph: object) => createHash('sha256').update(JSON.stringify(graph)).digest('hex')
 // Whether the finished release left this container. A step in Baag is no evidence of it,
 // because every connection for work can write one.
 export const left = (m: Memory | undefined, d: Development, s: Pick<Settings, 'publish'>) =>
@@ -98,6 +103,29 @@ export const left = (m: Memory | undefined, d: Development, s: Pick<Settings, 'p
   (!s.publish || !!m.published) &&
   m.approval?.project === d.project.id &&
   m.key === keyOf(d)
+// The same without the memory, which a new volume or another clone does not have: Baag waits
+// for the product, and its published branch names this release and edition.
+export async function published(
+  d: Development,
+  s: Pick<Settings, 'folder' | 'branch' | 'manifest'>,
+  refresh = false,
+) {
+  if (d.active?.step !== 'waiting') return false
+  const git = (...args: string[]) => execute('git', args, { cwd: s.folder })
+  const names = async () => {
+    try {
+      const { stdout } = await git('show', `origin/${s.branch}:${s.manifest}`)
+      const { release, edition = 1 } = JSON.parse(stdout)
+      return release === d.release && edition === d.edition
+    } catch {
+      return false
+    }
+  }
+  if (await names()) return true
+  if (!refresh) return false
+  await git('fetch', '--quiet', 'origin', s.branch).catch(() => {})
+  return names()
+}
 
 export type Change = {
   change: 'added' | 'changed' | 'removed'
@@ -192,8 +220,17 @@ export class Baag {
       return false
     return (await this.#text(before.release, before.edition)) === before.text
   }
-  #text = async (release: number, edition: number) =>
-    createHash('sha256')
-      .update(JSON.stringify((await this.file(release, edition)).graph))
-      .digest('hex')
+  // The memory of a container of BAAG 0.5.0 does not name its approval. It is known by the time
+  // when the owner sent it, and by the text that lies next to it.
+  async earlier(key: string | undefined, d: Development): Promise<Approval | undefined> {
+    const sent = [...(d.sent ? [{ edition: d.edition, time: d.sent.time }] : []), ...(d.earlier ?? [])]
+    const of = sent.find((x) => key === `${d.release}.${x.edition}.${x.time}`)
+    if (!of) return
+    const [release, { edition }] = [d.release!, of]
+    const file = read<{ graph?: object }>(stateFile(`release-${release}.${edition}.json`))
+    const text = file?.graph && textOf(file.graph)
+    if (text && text === (await this.#text(release, edition)))
+      return { project: d.project.id, release, edition, text }
+  }
+  #text = async (release: number, edition: number) => textOf((await this.file(release, edition)).graph)
 }
