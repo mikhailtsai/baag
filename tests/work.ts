@@ -157,6 +157,30 @@ export async function development(browser: Browser) {
     f.store.save(p)
     await everywhere('scheme', 'How the executor works', 'Как работает исполнитель')
     await page.locator('#scheme-node-build.open').waitFor()
+    // Every step has room for its words, also in the wider letters of Russian.
+    p = f.store.read(id)
+    say({ op: 'scheme', ...scheme('ru', { branch: 'main', minutes: 90 }) })
+    f.store.save(p)
+    for (const width of [390, 1000, 1350, 1700]) {
+      await page.setViewportSize({ width, height: 2300 })
+      await show('ru')
+      await page.locator('#scheme-node-build.open').waitFor()
+      const closed = page.locator('.schemeGroup:not([open]) > summary')
+      while (await closed.count()) await closed.first().click()
+      const cut = await page.evaluate(() =>
+        [...document.querySelectorAll('.schemeNode')].flatMap((node) => {
+          const { top, bottom } = node.getBoundingClientRect()
+          const out = [...node.children].some((part) => {
+            const own = part.getBoundingClientRect()
+            // The last line is not allowed to grow, so it gets lower instead.
+            const low = part.scrollHeight > part.clientHeight + 2
+            return low || own.top < top - 1 || own.bottom > bottom + 1
+          })
+          return out ? [node.textContent] : []
+        }),
+      )
+      assert.deepEqual(cut, [], 'at ' + width)
+    }
     await page.locator('#scheme-node-check').click()
     await page.getByRole('dialog').getByText('Findings: 1').waitFor()
     await shot('scheme-step')

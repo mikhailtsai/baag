@@ -27,13 +27,13 @@ export const nameOf = ({ kind, title, who }: SchemeNode) =>
 const arrowAt = (x: number, y: number, dx: number, dy: number) =>
   `M${x} ${y}l${-7 * dx - 4 * dy} ${-7 * dy - 4 * dx}l${8 * dy} ${8 * dx}z`
 // How many lines a text takes in a width, by the usual width of a letter.
-function linesOf(text: string, width: number) {
+function linesOf(text: string, width: number, letter = 7) {
   let lines = 1
   let at = 0
   for (const word of text.split(/[ \u00ad]/)) {
     // A word that is longer than a line is broken.
-    const own = Math.max(1, Math.ceil((word.length * 7) / width))
-    if (at && (at + 1 + word.length) * 7 > width) {
+    const own = Math.max(1, Math.ceil((word.length * letter) / width))
+    if (at && (at + 1 + word.length) * letter > width) {
       lines += own
       at = word.length
     } else {
@@ -50,8 +50,10 @@ function heightOf(node: SchemeNode, w: number) {
     return [60, 62, 76, 96, 114, 132][lines] ?? 132 + (lines - 5) * 24
   }
   const { name, does } = nameOf(node)
-  if (node.kind === 'end') return 20 + 16 * linesOf(name, w - 24)
-  return 29 + 17 * linesOf(name, w - 24) + (does ? 16 * linesOf(does, w - 24) : 0)
+  // A name is bold, and Cyrillic letters are wide.
+  const named = linesOf(name, w - 24, 7.8)
+  if (node.kind === 'end') return 20 + 16 * named
+  return 29 + 17 * named + (does ? 16 * linesOf(does, w - 24) : 0)
 }
 
 export function arrange(
