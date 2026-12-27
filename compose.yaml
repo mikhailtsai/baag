@@ -23,6 +23,8 @@ services:
       LLM_URL: ${LLM_URL:-}
       LLM_MODEL: ${LLM_MODEL:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
+      # Only for the first start after an upgrade, see docs/install.md.
+      BAAG_END_EXECUTION: "${BAAG_END_EXECUTION:-0}"
       BAAG_BLOCKED_OUTPUT: ${BAAG_BLOCKED_OUTPUT:-}
     volumes:
       - data:/app/.data

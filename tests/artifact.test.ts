@@ -51,7 +51,7 @@ test('an old project token survives the connection status migration and a second
   )
   old.close()
   for (let i = 0; i < 2; i++) {
-    const store = new Store(db)
+    const store = new Store(db, true)
     try {
       const item = store.get<{ label: string; lastUsed: number | null }>(
         "SELECT label,lastUsed FROM keys WHERE token='fake'",

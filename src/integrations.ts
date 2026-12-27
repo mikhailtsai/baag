@@ -30,7 +30,10 @@ export function routes(store: Store, p: Project) {
 export function setPolicy(store: Store, pid: string, a: Agent, data: unknown) {
   personal(a)
   const settings = settingsSchema.parse(data)
-  ensure(settings.limit === null || settings.limit <= ceiling(store).limit, 'Above the installation limit')
+  ensure(
+    settings.limit === null || settings.limit <= ceiling(store).limit,
+    'Above the installation limit',
+  )
   ensure(
     !settings.mcpCompare ||
       (routing(store).tasks.decision?.provider === 'local' && !settings.disabled.includes('local')),
@@ -180,11 +183,7 @@ export async function evaluateModel(
     ensure(body.routeKey === task.key, 'Assignment changed. Verify the model and recipient again.', 409)
   else {
     ensure(body.provider === task.provider, 'Assignment changed. Refresh the page.', 409)
-    ensure(
-      task.local || catalog.revision === 0,
-      'Refresh and confirm the external provider',
-      409,
-    )
+    ensure(task.local || catalog.revision === 0, 'Refresh and confirm the external provider', 409)
   }
   const category = job === 'decision' ? (task.provider as (typeof providers)[number]) : 'llm'
   ensure(!policy(p).disabled.includes(category), 'Model disabled in this project')

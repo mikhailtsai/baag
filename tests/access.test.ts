@@ -6,7 +6,8 @@ import test from 'node:test'
 import { uid } from '../src/graph.ts'
 import { historyBundle, importHistory } from '../src/transfer.ts'
 import { recover, resetAccount } from '../src/recovery.ts'
-import { Store } from '../src/store.ts'
+import { manage } from '../src/manage.ts'
+import { hash, Store } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
 import { apply, initialize, ref, type Agent } from '../src/workflow.ts'
 import { fixture } from './fixture.ts'
@@ -211,4 +212,139 @@ test('taking the planned mark off is an ordinary edit that keeps the other field
   assert.equal(b.versions.at(-1)!.graph.find((x) => x.id === 'refund')!.later, true)
   patch({}, ['later'])
   assert.deepEqual(b.versions.at(-1)!.graph, before)
+})
+
+test('a removed editor does not come back with an invitation, and the owner reads who had access', async (t) => {
+  const f = await fixture()
+  t.after(f.close)
+  const owner = browser(f.origin)
+  await owner('login', { name: 'owner', password: uid() })
+  const { id } = await owner('projects', { name: 'Clinic', graph: studio() })
+  const url = 'projects/' + id
+  const connect = (body: object, status = 200) => owner(url + '/connect', body, status)
+  const invite = (role: string, status = 200) =>
+    connect({ op: 'invite', name: 'colleague', role }, status)
+  const colleague = browser(f.origin)
+  const form = { name: 'colleague', password: uid() }
+  await colleague('login', { ...form, invite: (await invite('editor')).token })
+  const { user } = f.store.get<{ user: string }>("SELECT user FROM members WHERE role='editor'")!
+  assert.match((await invite('editor', 409)).error, /already a member/)
+  // As an earlier version left it: an open invitation of somebody who is a member.
+  const open = () => {
+    const token = uid()
+    const later = Date.now() + 100000
+    f.store.run('INSERT INTO invites VALUES(?,?,?,?,?)', hash(token), id, form.name, 'editor', later)
+    return token
+  }
+  const [first, second] = [open(), open()]
+  await connect({ op: 'role', user, role: 'viewer' })
+  await colleague('login', { ...form, invite: first }, 403)
+  const third = open()
+  await connect({ op: 'role', user, role: 'remove' })
+  for (const token of [second, third]) await colleague('login', { ...form, invite: token }, 403)
+  await colleague(url, undefined, 403)
+  // A new decision of the owner lets them in again.
+  await colleague('login', { ...form, invite: (await invite('viewer')).token })
+
+  const { token } = await connect({ op: 'key', scope: 'work', label: 'Roam' })
+  const { keys } = await owner(url)
+  await connect({ op: 'revoke', key: keys[0].id })
+  const { access } = await owner(url)
+  const seen = access.map((a: { action: string; subject: string }) => [a.action, JSON.parse(a.subject)])
+  const name = 'colleague'
+  const connection = seen[0][1].connection
+  assert.deepEqual(seen, [
+    ['revoked', { connection, scope: 'work', label: 'Roam', person: 'owner' }],
+    [
+      'connected',
+      { connection, scope: 'work', label: 'Roam', person: 'owner', expires: seen[1][1].expires },
+    ],
+    ['joined', { user, name, role: 'viewer' }],
+    ['invited', { name, role: 'viewer' }],
+    ['removed', { user, name, from: 'viewer' }],
+    ['role', { user, name, from: 'editor', to: 'viewer' }],
+    ['joined', { user, name, role: 'editor' }],
+    ['invited', { name, role: 'editor' }],
+  ])
+  const log = JSON.stringify(access)
+  assert.ok(!log.includes(token) && !log.includes(hash(token)))
+  assert.deepEqual((await colleague(url)).access, [])
+})
+
+test('the address of the version is in the activity without what can be a key', () => {
+  const owner = { user: 'u', name: 'Owner', role: 'owner', channel: 'web' } as const
+  const store = new Store(':memory:')
+  const p = initialize('Test', studio(), owner)
+  store.save(p)
+  const url = 'https://shop.example.com/version.json?token=secret-value'
+  manage(store, p, owner, { op: 'versionSource', revision: 0, url }, Date.now())
+  assert.deepEqual(JSON.parse(store.accessChanges(p.id)[0].subject), {
+    url: 'https://shop.example.com/version.json',
+  })
+  store.db.close()
+})
+
+test('a viewer gets no technical records of the checks', async (t) => {
+  const f = await fixture()
+  t.after(f.close)
+  const owner = browser(f.origin)
+  await owner('login', { name: 'owner', password: uid() })
+  const { id } = await owner('projects', { name: 'Clinic', graph: studio() })
+  f.store.run(
+    "INSERT INTO evaluations(id,project,provider,status,result,time) VALUES('e',?,'jev','ok','{}',1)",
+    id,
+  )
+  for (const [role, sees] of [
+    ['viewer', 0],
+    ['editor', 1],
+  ] as const) {
+    const { token } = await owner('projects/' + id + '/connect', { op: 'invite', name: role, role })
+    const person = browser(f.origin)
+    await person('login', { name: role, password: uid(), invite: token })
+    assert.equal((await person('projects/' + id)).evaluations.length, sees)
+  }
+})
+
+test('the text that the operator blocks is refused everywhere before it is stored', async (t) => {
+  const marker = 'synthetic-"marker"'
+  process.env.BAAG_BLOCKED_OUTPUT = marker
+  t.after(() => delete process.env.BAAG_BLOCKED_OUTPUT)
+  const f = await fixture()
+  t.after(f.close)
+  const owner = browser(f.origin)
+  await owner('login', { name: 'owner', password: uid() })
+  const { id } = await owner('projects', { name: 'Clinic', graph: studio() })
+  const p = f.store.read(id)
+  const cmd = {
+    op: 'patch' as const,
+    branch: ref(p.branches[0]),
+    item: 'refund',
+    fields: { text: 'Text ' + marker },
+    note: 'Edit',
+  }
+  const { error } = await owner('projects/' + id + '/change', { intent: uid(), cmd }, 422)
+  assert.match(error, /contains a secret/)
+  const agent = { user: 'u', name: 'A', role: 'editor', channel: 'mcp' } as const
+  assert.throws(() => f.store.rehearse(id, agent, cmd), /contains a secret/)
+  const connect = { op: 'key', scope: 'read', label: marker }
+  await owner('projects/' + id + '/connect', connect, 422)
+  // Before anything else is looked at, so neither a release nor a confirmation is needed.
+  const again = { release: 1, edition: 1, note: 'Use ' + marker }
+  const url = 'https://shop.example.com/version.json?key=' + marker
+  const manage = { intent: uid(), cmd: { op: 'versionSource', revision: 0, url } }
+  for (const [path, body] of [
+    ['development', again],
+    ['manage/confirm', manage],
+    ['manage', manage],
+  ] as const) {
+    const { error } = await owner('projects/' + id + '/' + path, body, 422)
+    assert.match(error, /contains a secret/)
+  }
+  const graph = studio()
+  graph[0].text = marker
+  await owner('projects', { name: 'Other', graph }, 422)
+  const other = initialize('Other', graph, agent, 'en')
+  await owner('transfer', { name: 'Other', history: historyBundle(other) }, 422)
+  assert.equal(f.store.all('SELECT id FROM projects').length, 1)
+  assert.ok(!f.store.get<{ body: string }>('SELECT body FROM projects')!.body.includes('synthetic'))
 })

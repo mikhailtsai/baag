@@ -59,7 +59,9 @@ export function Running({
         <p>
           <strong>{describe(running)}</strong>{' '}
           <small>
-            {state === 'running' ? msg('Read at') : msg('Last read at')} {when(seen.time)}
+            {seen.time
+              ? (state === 'running' ? msg('Read at') : msg('Last read at')) + ' ' + when(seen.time)
+              : msg('Read before the restore')}
           </small>
         </p>
       )}

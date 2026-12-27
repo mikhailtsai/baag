@@ -125,6 +125,8 @@ export type Next = Edition & {
 export type Reading = {
   state: ReturnType<typeof runningVersion>['state']
   failed: boolean
+  // A release was ever named, also at an earlier address.
+  answered?: boolean
   seen?: Pick<VersionManifest, 'release' | 'edition'>
 }
 // The product can already name a number that this project gives away only now, because the
@@ -132,7 +134,7 @@ export type Reading = {
 function unknown(p: Project, target: Edition, r: Reading) {
   if (r.state === 'running') return
   // A new product has nothing to answer with before its first release is built.
-  const first = target.release === 1 && p.importedThrough === undefined && !r.seen
+  const first = target.release === 1 && p.importedThrough === undefined && !r.seen && !r.answered
   if (first && (r.state === 'unset' || r.failed)) return
   return r.state === 'unset' ? ('unset' as const) : ('unread' as const)
 }
@@ -509,6 +511,16 @@ export function implement(p: Project, seen: VersionManifest, time: number) {
   delete d.active
   logEvent(p, 'BAAG', local(p, 'Implemented', 'Реализован') + ' · ' + nameOf(known))
   return true
+}
+
+// A transferred history waits for the decision of the owner here. Until then nobody builds it,
+// so a connection for work does not get its text either.
+export function handedOver(p: Project, works: boolean | undefined) {
+  ensure(
+    !works || !p.releases.at(-1)?.imported,
+    'The owner has not approved a release here yet. A connection for work gets the text after that.',
+    409,
+  )
 }
 
 // What everybody in the project can see, in the studio and through MCP.

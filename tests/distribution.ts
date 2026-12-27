@@ -12,7 +12,7 @@ import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
 import { uid } from '../src/graph.ts'
 import { byId, importRepository, readGraph, testAuthenticator } from './history-browser.ts'
-import { schemaVersion } from '../src/store.ts'
+import { hash, schemaVersion } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
 import manifest from '../package.json' with { type: 'json' }
 
@@ -199,6 +199,18 @@ try {
   clean()
   cmd('restore', backup)
   cmd('up')
+  // The copy knows the token, but nobody comes in with it any more.
+  await assert.rejects(call('versions'))
+  const key = 'token,project,user,scope,expires,label'
+  compose(
+    'exec',
+    '-T',
+    'studio',
+    'node',
+    '-e',
+    `const db = new (require('node:sqlite').DatabaseSync)('/app/.data/baag.sqlite');
+     db.exec("INSERT INTO keys(${key}) SELECT '${hash(token)}',project,user,'write',${Date.now() + 86400000},'MCP' FROM members")`,
+  )
   assert.equal((await call('versions')).current, 1)
   assert.deepEqual(await readGraph(call, { release: 1 }), byId(studio()))
   console.log(

@@ -14,8 +14,12 @@ export function verify(db: DatabaseSync) {
     'Invalid database',
   )
   let releases = 0
-  for (const { body } of db.prepare('SELECT body FROM projects').iterate()) {
+  const owners = db.prepare("SELECT 1 FROM members WHERE project=? AND role='owner'")
+  for (const { id, body } of db.prepare('SELECT id,body FROM projects').iterate()) {
     const p: Project = unpack(JSON.parse(String(body)))
+    // Nobody could open it otherwise.
+    ensure(p.id === id && owners.get(String(id)), 'A project has no owner')
+    linked(p)
     for (const [i, r] of p.releases.entries()) {
       ensure(
         i + 1 === r.num && p.candidates.find((c) => c.id === r.candidate)?.published === r.num,
@@ -26,6 +30,22 @@ export function verify(db: DatabaseSync) {
     }
   }
   return releases
+}
+// Every version names one that is there. Otherwise the project opens with an error.
+function linked(p: Project) {
+  const known = (base: number) => Number.isInteger(base) && base >= 0 && base <= p.releases.length
+  const branches = new Map(p.branches.map((b) => [b.id, b]))
+  for (const b of p.branches)
+    ensure(
+      b.versions.length > 0 && known(b.base) && b.versions.every((v) => known(v.base)),
+      'A draft has a base that is not there',
+    )
+  for (const c of p.candidates)
+    ensure(
+      known(c.base) && c.refs.every((r) => branches.get(r.id)?.versions[r.rev - 1]),
+      'A candidate has a source that is not there',
+    )
+  ensure(!p.releases[0]?.rework, 'Invalid release chain')
 }
 async function exclusive(destination: string, fn: (path: string) => Promise<unknown>) {
   const root = mkdtempSync(join(dirname(destination), '.baag-copy-'))

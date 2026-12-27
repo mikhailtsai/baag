@@ -984,7 +984,13 @@ export function apply(p: Project, x: Action, a: Agent): string {
     p.candidates.push(c)
     return done(
       c.id,
-      local('Candidate for ', 'Кандидат на ') + nameOf(nextRelease(p)) + ' · RC-' + c.num + ' «' + x.name + '»',
+      local('Candidate for ', 'Кандидат на ') +
+        nameOf(nextRelease(p)) +
+        ' · RC-' +
+        c.num +
+        ' «' +
+        x.name +
+        '»',
     )
   }
   if (x.op === 'return' || x.op === 'recheck') {

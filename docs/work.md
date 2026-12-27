@@ -112,7 +112,7 @@ The tool `report` takes an `intent`, a new one for each report, and one of four 
 }
 ```
 
-If the operator has set `BAAG_BLOCKED_OUTPUT`, a report that contains this text is refused and not stored. BAAG recognizes no other secrets, so keep keys and passwords out of reports.
+If the operator has set `BAAG_BLOCKED_OUTPUT`, a report, an edit or an import that contains this text is refused and not stored. BAAG recognizes no other secrets, so keep keys and passwords out of reports.
 
 ## What everybody sees
 

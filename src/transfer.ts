@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { ensure, title, uid } from './graph.ts'
 import { maxTransferBytes } from './limits.ts'
 import { complete, releaseGraph, type Project, type Question, type Revision } from './workflow.ts'
-import { hash, serialize, type Store } from './store.ts'
+import { hash, refuseSecret, serialize, type Store } from './store.ts'
 import { stableJson } from './stable.ts'
 import { checkHistory, historySchema, historyContents, type HistoryBundle } from './history.ts'
 
@@ -74,6 +74,7 @@ export function importHistory(store: Store, user: string, input: unknown) {
     name,
     history: { contents: c, digest },
   } = importRequest.parse(input)
+  refuseSecret(input)
   verifyHistory({ contents: c, digest })
   const actor = c.language === 'ru' ? 'Архив другой установки' : 'Imported history'
   return store.tx(() => {
