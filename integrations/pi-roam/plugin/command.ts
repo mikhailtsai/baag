@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // `baag` in the container. The person has a shell of the keeper. Everybody else asks it.
-import { command, listen } from './keeper.ts'
+import { command } from './keeper.ts'
+import { listen } from './serve.ts'
 import { apart } from './users.ts'
 
 const args = process.argv.slice(2)
