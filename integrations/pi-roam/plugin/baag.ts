@@ -134,10 +134,40 @@ export async function published(
       return false
     }
   }
-  if (await names()) return true
-  if (!refresh) return false
-  await git('fetch', '--quiet', 'origin', s.branch).catch(() => {})
+  // Without an answer of the server the last one counts.
+  if (refresh) await git('fetch', '--quiet', 'origin', s.branch).catch(() => {})
   return names()
+}
+// Whether the branch has named the release that Baag waits for, and does not any more.
+// Then the product never reports it, and only a person knows if that was meant.
+export async function withdrawn(
+  d: Development,
+  s: Pick<Settings, 'folder' | 'branch' | 'manifest'>,
+): Promise<boolean> {
+  if (d.active?.step !== 'waiting') return false
+  const git = async (...args: string[]) =>
+    (await execute('git', args, { cwd: s.folder, timeout: 60000 })).stdout.trim()
+  const names = async (commit: string) => {
+    try {
+      const { release, edition = 1 } = JSON.parse(await git('show', `${commit}:${s.manifest}`))
+      return release === d.release && edition === d.edition
+    } catch {
+      return false
+    }
+  }
+  const branch = 'origin/' + s.branch
+  const before = await git('rev-parse', branch).catch(() => '')
+  try {
+    await git('fetch', '--quiet', 'origin', s.branch)
+  } catch {
+    return false
+  }
+  if (await names(branch)) return false
+  // The branch can also have been put back, and then only the earlier commit names it.
+  const since = `--since=${new Date(d.sent?.time ?? 0).toISOString()}`
+  const commits = await git('log', '--full-history', '--format=%H', since, branch, '--', s.manifest)
+  for (const commit of [before, ...commits.split('\n')]) if (commit && (await names(commit))) return true
+  return false
 }
 
 export type Change = {

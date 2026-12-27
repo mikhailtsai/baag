@@ -366,8 +366,7 @@ async function open(works: boolean) {
     if (
       t.state === 'done' &&
       !(
-        /^[0-9a-f]{40}$/.test(t.version ?? '') &&
-        (await succeeds('merge-base', '--is-ancestor', t.version!, state.accepted))
+        isCommit(t.version) && (await succeeds('merge-base', '--is-ancestor', t.version!, state.accepted))
       )
     )
       lost.push(t)

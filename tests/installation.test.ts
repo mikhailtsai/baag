@@ -149,6 +149,8 @@ test('read-only checks and restore accept a v1 backup, first startup upgrades it
   old.db.close()
   assert.equal(checkInstallation(file).schema, 1)
   restoreEmpty(file, target)
+  // So the earlier version can still run on it, with every access closed.
+  assert.equal(checkInstallation(target).schema, 1)
   for (let i = 0; i < 2; i++) {
     const next = new Store(target, true)
     next.db.close()

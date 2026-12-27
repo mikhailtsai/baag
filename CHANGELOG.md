@@ -38,6 +38,10 @@ This version follows [R12](spec/approved/README.md#changes-in-r12).
 - A release that changes nothing to build, such as only a source, needs no tasks. The container checks and publishes it.
 - The tests of the container run in its own image before every release.
 - The team lead is reminded until the release has really left the container, whatever step another connection has reported.
+- If somebody undoes a published release in the branch of the product, the container blocks it within minutes, and the owner decides. Before it waited without end.
+- The container works with products whose Git has identifiers of 64 characters.
+- The way back to an earlier version closes the sessions, connections and invitations of the copy too. [Go back to the earlier version](docs/install.md#upgrade-or-roll-back).
+- An update of the container from 0.5.0 goes on after an interruption at any point. `copy.sh` keeps a copy of its volume, checks that it is whole and puts it back.
 
 ## [0.5.0](https://github.com/mikhailtsai/baag/releases/tag/v0.5.0) · 2026-12-26
 

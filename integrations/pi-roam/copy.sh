@@ -1,0 +1,51 @@
+#!/bin/sh
+# Keeps a copy of the volume in /from, or puts it back. Runs in a container of its own with
+# the volumes /from and /to, while nothing else uses them.
+#   save   /from is the volume, /to a new one for the copy
+#   back   /from is such a copy, /to the volume that gets it
+set -eu
+from=${FROM:-/from} to=${TO:-/to}
+# Everything that a copy has to keep of the files in a folder.
+list() (
+  cd "$1"
+  find . -mindepth 1 -printf '%y %m %U %G %p %l\n' | LC_ALL=C sort
+  find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum
+)
+stop() { echo "$1" >&2; exit 1; }
+same() { # folder list
+  list "$1" > "$2.now"
+  cmp -s "$2" "$2.now"
+}
+notes=$(mktemp -d)
+trap 'rm -rf "$notes"' EXIT
+case ${1:-} in
+save)
+  [ -z "$(ls -A "$to")" ] || stop 'This volume is not empty. Give the copy a new name.'
+  [ -n "$(ls -A "$from")" ] || stop 'There is nothing to copy. Check the name of the volume.'
+  list "$from" > "$notes/list"
+  mkdir "$to/files"
+  cp -a "$from/." "$to/files"
+  same "$to/files" "$notes/list" || stop 'The copy differs from the volume. Is its container stopped?'
+  # Only a copy that is complete has this file.
+  cp "$notes/list" "$to/list.part"
+  mv "$to/list.part" "$to/list"
+  echo 'The copy is complete.'
+  ;;
+back)
+  [ -f "$from/list" ] || stop 'This is no complete copy. Nothing was changed.'
+  cp "$from/list" "$notes/list"
+  same "$from/files" "$notes/list" || stop 'The copy is damaged. Nothing was changed.'
+  # What is there stays until the copy lies next to it and was compared.
+  rm -rf "$to/.coming"
+  mkdir "$to/.coming"
+  cp -a "$from/files/." "$to/.coming"
+  same "$to/.coming" "$notes/list" || stop 'The copy did not arrive whole. The volume is as it was.'
+  find "$to" -mindepth 1 -maxdepth 1 ! -name .coming -exec rm -rf {} +
+  chown --reference="$to/.coming" "$to"
+  chmod --reference="$to/.coming" "$to"
+  find "$to/.coming" -mindepth 1 -maxdepth 1 -exec mv -t "$to" {} +
+  rmdir "$to/.coming"
+  echo 'The volume is as it was when the copy was made.'
+  ;;
+*) stop 'Use: copy.sh save, or copy.sh back' ;;
+esac
