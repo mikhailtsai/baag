@@ -1,6 +1,6 @@
 import { releaseName } from './development.ts'
 import { z } from 'zod'
-import { reference, releaseGraph, assemble, type Project, type Reference, type Role } from './workflow.ts'
+import { reference, releaseGraph, assemble, type Project, type Reference } from './workflow.ts'
 import { acceptance } from './acceptance.ts'
 import { executableRules, page } from './page.ts'
 import { ensure, id, type Graph } from './graph.ts'
@@ -54,12 +54,6 @@ export function draftReport(p: Project, base: number, branches: Reference[], sco
     afterUrl: checks.length ? path : null,
     beforeUrl: before.length ? path + '&previous=1' : null,
   }
-}
-// A viewer compares versions and runs no checks, neither here nor with an agent.
-export function reportFor(role: Role, report: ReturnType<typeof draftReport>) {
-  const { issues, gaps, affected, checks, ...compared } = report
-  const checked = { issues, gaps, affected, checks }
-  return { ...compared, ...(role === 'viewer' ? ({} as Partial<typeof checked>) : checked) }
 }
 export function prototype(p: Project, query: unknown) {
   const args = z

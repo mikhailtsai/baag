@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { reportFor } from '../src/prototype.ts'
+import type { draftReport } from '../src/prototype.ts'
 import type { Reference } from '../src/workflow.ts'
 import { msg } from './i18n.ts'
 import { api } from './api.ts'
@@ -13,7 +13,7 @@ export function DraftPrototype({
   base: number
   branches: Reference[]
 }) {
-  const [data, update] = useState<ReturnType<typeof reportFor>>()
+  const [data, update] = useState<ReturnType<typeof draftReport>>()
   const [err, error] = useState('')
   const [busy, set] = useState(false)
   const [prior, compare] = useState(false)
@@ -49,11 +49,9 @@ export function DraftPrototype({
         <>
           <div className="spread">
             <b>{msg('Draft prototype')}</b>
-            {data.affected && (
-              <small>
-                {msg('Scenarios affected')} · {data.affected.length} / {data.checks}
-              </small>
-            )}
+            <small>
+              {msg('Scenarios affected')} · {data.affected.length} / {data.checks}
+            </small>
           </div>
           {data.scopes.length > 1 && (
             <label>
@@ -98,7 +96,7 @@ export function DraftPrototype({
               ))}
             </details>
           )}
-          {!!data.issues?.length && (
+          {data.issues.length > 0 && (
             <details open>
               <summary>
                 {msg('Preview issues')} · {data.issues.length}

@@ -309,11 +309,10 @@ test('a viewer gets no technical records of the checks', async (t) => {
     const person = browser(f.origin)
     await person('login', { name: role, password: uid(), invite: token })
     assert.equal((await person('projects/' + id)).evaluations.length, sees)
-    // They compare versions, and only who may run checks gets their outcome.
+    // Everybody reads the outcome of a draft and what is missing in it.
     const branches = [ref(f.store.read(id).branches[0])]
     const compared = await person('projects/' + id + '/preview', { base: 0, branches })
-    assert.ok(compared.afterUrl && compared.scopes)
-    for (const name of ['checks', 'issues', 'gaps', 'affected']) assert.equal(name in compared, !!sees)
+    for (const name of ['checks', 'issues', 'gaps', 'affected']) assert.ok(name in compared, name)
   }
 })
 

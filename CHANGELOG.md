@@ -36,10 +36,9 @@ This version follows [R12](spec/approved/README.md#changes-in-r12).
 - Work on a release can be reported in a full project too.
 - The studio counts the findings and blocks that are no longer kept.
 - The activity tells a key that was revoked from a connection that was closed, and how many keys still work.
-- A viewer compares versions of a draft without the outcome of its checks.
 - `BAAG_BLOCKED_OUTPUT` counts also if it has fewer than eight characters. Before it was ignored then without a word.
 - `reworked` in `changes` names only corrections up to the edition that is read.
-- A project up to the limit of 256 MiB can always be moved, and the file detects a change of what it says is left out.
+- A project near the limit of 256 MiB can usually be moved too: the copy may use 8 MiB more. Before, a file above 255 MiB was refused. The file detects a change of what it says is left out.
 - A backup is refused if the owner of a project has no account.
 - A release that changes nothing to build, such as only a source, needs no tasks. The container checks and publishes it.
 - The tests of the container run in its own image before every release.

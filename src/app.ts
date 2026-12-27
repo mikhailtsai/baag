@@ -5,7 +5,7 @@ import { inspect } from './inspect-api.ts'
 import { availableModels } from './catalog.ts'
 import { isAdmin, routing, updatePlatform } from './providers.ts'
 import { historyFile, importHistory } from './transfer.ts'
-import { prototype, draftReport, reportFor, selection } from './prototype.ts'
+import { prototype, draftReport, selection } from './prototype.ts'
 import { earlierFile, earlierImage, earlierResult, earlierResults } from './earlier.ts'
 import { released } from './artifact.ts'
 import { pack } from './snapshots.ts'
@@ -585,9 +585,9 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     res.json(historyFile(store.read(pid)))
   })
   app.post('/api/projects/:project/preview', (req, res) => {
-    const { pid, a } = access(req)
+    const { pid } = access(req)
     const { base, branches, scope } = selection.parse(req.body)
-    res.json(reportFor(a.role, draftReport(store.read(pid), base, branches, scope)))
+    res.json(draftReport(store.read(pid), base, branches, scope))
   })
   app.get('/api/projects/:project/prototype', (req, res) => {
     const { pid } = access(req)

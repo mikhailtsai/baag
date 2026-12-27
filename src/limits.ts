@@ -4,7 +4,7 @@ export const maxProjectMiB = 256
 export const maxProjectBytes = maxProjectMiB * 1024 * 1024
 // What tasks and findings of a release can take beyond that, so that it can still be built.
 export const reservedBytes = 8 * 1024 * 1024
-// A full project can be moved too, and it can have grown beyond the limit by its work and
+// A full project can usually be moved too, and it can have grown beyond the limit by its work and
 // the decisions of its owner. A request with it also carries a name and a digest.
 export const maxTransferBytes = maxProjectBytes + reservedBytes
 export const maxUploadBytes = maxTransferBytes + 1024 * 1024
