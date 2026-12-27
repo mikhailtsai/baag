@@ -102,6 +102,16 @@ function closeAccess(file: string) {
       invitations: count('invites'),
     }
     count('challenges')
+    // Up to version 0.4 machines signed in with keys of their own.
+    if (present.has('runner_keys'))
+      closed.connections += Number(
+        db
+          .prepare(
+            "UPDATE runner_keys SET body=json_set(body,'$.phase','revoked') WHERE json_extract(body,'$.phase') IS NOT 'revoked'",
+          )
+          .run().changes,
+      )
+    if (present.has('runner_invitations')) closed.invitations += count('runner_invitations')
     if (present.has('version_sources'))
       db.exec(
         "UPDATE version_sources SET body=json_remove(json_set(body,'$.seen.time',0),'$.tried') WHERE json_extract(body,'$.seen') IS NOT NULL",

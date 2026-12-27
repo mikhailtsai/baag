@@ -498,8 +498,10 @@ test('a copy of the volume is whole or refused, and never mixed with another', {
   writeFileSync(join(home, 'later'), '')
   assert.equal(copy('back', second, home)[0], 0)
   assert.deepEqual(content(), [['.git', 'link', 'settings'], 'two'])
-  // An interruption can leave a part behind.
+  // An interruption can leave a part behind. Such a volume is not worth a copy.
   mkdirSync(join(home, '.coming/half'), { recursive: true })
+  mkdirSync(join(root, 'third'))
+  assert.match(copy('save', home, join(root, 'third'))[1], /not put back completely/)
   assert.equal(copy('back', first, home)[0], 0)
   assert.deepEqual(content(), [['.git', 'link', 'obsolete', 'settings'], 'one'])
   assert.equal(statSync(join(home, '.git')).mode & 0o777, 0o700)
@@ -1115,6 +1117,51 @@ test('the owner decides if somebody undoes a published release', { skip }, async
   // Somebody can also put the branch back as if nothing had been published.
   c.git('update-ref', 'refs/heads/main', published.trim() + '~1')
   assert.equal(await withdrawn(await d(), s), true)
+})
+
+test('code that somebody undid is built again and not only named', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt; echo yes > refund.txt'), accepts()], /baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  const other = join(c.home, 'other')
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: other, stdio: 'pipe' })
+  execFileSync('git', ['clone', '--quiet', c.remote, other])
+  for (const [name, value] of Object.entries({ name: 'Other', email: 'other@example.com' }))
+    git('config', 'user.' + name, value)
+  const first = String(git('rev-list', '--max-parents=0', 'HEAD')).trim()
+  git('revert', '--no-edit', first + '..HEAD')
+  git('push', '--quiet', 'origin', 'HEAD:main')
+  assert.throws(() => c.git('show', 'main:refund.txt'))
+
+  assert.match(await c.baag('block', 'Undone'), /R1 is blocked/)
+  const sendAgain = () => c.change((q) => send(q, owner, { release: 1, edition: 1 }))
+  sendAgain()
+  // The tech lead sees the product without the work, and has to plan it anew.
+  const again = plan({ number: 2, title: 'Again', items: all })
+  await c.runs(['plan'], [plan(), again], /Next: baag do 2/)
+  assert.match(c.asked().at(-1)!.prompt, /has undone the published release/)
+  await c.runs(
+    ['do'],
+    [builds('test ! -e refund.txt && echo yes > refund.txt'), accepts()],
+    /baag finish/,
+  )
+  // What was built since is not undone, so it stays if the owner sends the release once more.
+  assert.match(await c.baag('block', 'Wait'), /R1 is blocked/)
+  sendAgain()
+  await c.runs(['plan'], [plan()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.equal(c.git('show', 'main:refund.txt'), 'yes')
+  assert.equal(JSON.parse(c.git('show', 'main:public/version.json')).release, 1)
+
+  // A new volume knows nothing of it and finds the same in the branch.
+  git('pull', '--quiet', 'origin', 'main')
+  git('revert', '--no-edit', first + '..HEAD')
+  git('push', '--quiet', 'origin', 'HEAD:main')
+  assert.match(await c.baag('block', 'Undone'), /R1 is blocked/)
+  sendAgain()
+  rmSync(join(c.home, '.baag'), { recursive: true })
+  await c.runs(['plan'], [plan({ number: 3, title: 'Third', items: all })], /Next: baag do 3/)
 })
 
 test('a step that somebody else has reported does not end the work', { skip }, async (t) => {

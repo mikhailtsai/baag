@@ -106,7 +106,14 @@ kubectl -n baag delete pod maintenance
 
 ## Upgrade
 
-Back up first. Change `newTag` and run `kubectl apply -k deploy/k3s`. The studio stops for a few seconds, because two of them cannot share one database. If the new version has to change the database, the studio stops with a message that says so and changes nothing. Then put `BAAG_END_EXECUTION=1` into the Secret `studio-env`, restart the deployment, and take it out again. To go back, [restore](#move-an-existing-installation-or-restore) the copy into an empty volume with the **new** image in `maintenance.yaml`, because an earlier one up to 0.5.0 does not close the sessions and connections of that day. Then set `newTag` to the previous image. Never start an older image on newer data.
+Back up first. Change `newTag` and run `kubectl apply -k deploy/k3s`. The studio stops for a few seconds, because two of them cannot share one database. If the new version has to change the database, the studio stops with a message that says so and changes nothing. Then put `BAAG_END_EXECUTION=1` into the Secret `studio-env`, restart the deployment, and take it out again. To go back, put the copy into an empty volume:
+
+1. Set `replicas: [{ name: studio, count: 0 }]` in `kustomization.yaml` and apply it.
+2. Give the restore a volume of its own. Copy the claim `data` in `studio.yaml` under a new name, such as `data-back`, and apply it. Name it in place of `data` in `maintenance.yaml` and in the deployment. The claim `data` stays as it is, with everything since the upgrade.
+3. [Restore](#move-an-existing-installation-or-restore) with the **new** image in `maintenance.yaml`, because an earlier one up to 0.5.0 does not close the sessions and connections of that day.
+4. Delete the pod `maintenance`, set `newTag` to the previous image, take the `replicas` line out and apply again.
+
+Never start an older image on newer data.
 
 ## If it does not start
 

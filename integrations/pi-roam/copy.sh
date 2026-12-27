@@ -22,6 +22,9 @@ case ${1:-} in
 save)
   [ -z "$(ls -A "$to")" ] || stop 'This volume is not empty. Give the copy a new name.'
   [ -n "$(ls -A "$from")" ] || stop 'There is nothing to copy. Check the name of the volume.'
+  # `back` works in a folder of this name. If it was interrupted, the volume is half a copy.
+  [ ! -e "$from/.coming" ] ||
+    stop 'An earlier copy was not put back completely. Put it back once more first.'
   list "$from" > "$notes/list"
   mkdir "$to/files"
   cp -a "$from/." "$to/files"
@@ -38,8 +41,11 @@ back)
   # What is there stays until the copy lies next to it and was compared.
   rm -rf "$to/.coming"
   mkdir "$to/.coming"
-  cp -a "$from/files/." "$to/.coming"
-  same "$to/.coming" "$notes/list" || stop 'The copy did not arrive whole. The volume is as it was.'
+  # What has arrived holds sign-ins, so it does not stay after a failure.
+  if ! cp -a "$from/files/." "$to/.coming" || ! same "$to/.coming" "$notes/list"; then
+    rm -rf "$to/.coming"
+    stop 'The copy did not arrive whole. The volume is as it was.'
+  fi
   find "$to" -mindepth 1 -maxdepth 1 ! -name .coming -exec rm -rf {} +
   chown --reference="$to/.coming" "$to"
   chmod --reference="$to/.coming" "$to"

@@ -40,7 +40,7 @@ export async function news(lead: Lead): Promise<News | undefined> {
       if (await withdrawn(d, s)) {
         const { release, edition, attempt } = d
         const about = { release, edition, ...(attempt && { attempt }) }
-        await baag.report({ op: 'block', ...about, reason: undone(d, s) })
+        await baag.report({ op: 'block', ...about, reason: reasonOf(d, s) })
       }
       return
     }
@@ -51,7 +51,7 @@ export async function news(lead: Lead): Promise<News | undefined> {
   const follows = await baag.follows(approval, d)
   return { d, lead: begins({ ...lead, approval }, await baag.approval(d), follows), folder }
 }
-const undone = (d: Development, s: { branch: string }) =>
+const reasonOf = (d: Development, s: { branch: string }) =>
   d.project.language === 'ru'
     ? `${d.name} опубликован, но ветка ${s.branch} продукта больше не называет этот релиз. Кто-то отменил публикацию или изменил файл версии. Решите, нужен ли этот релиз в продукте, и отправьте его ещё раз.`
     : `${d.name} was published, but the branch ${s.branch} of the product does not name this release any more. Somebody has undone it or changed the version file. Decide whether the product should have it, and send it again.`
