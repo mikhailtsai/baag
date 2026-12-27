@@ -1066,6 +1066,26 @@ test('the container goes on with a release that has no mark', { skip }, async (t
   await c.runs(['finish'], [accepts()], /R1 is published/)
 })
 
+test('a release that was sent very often is planned, built and published', { skip }, async (t) => {
+  const c = await container(t)
+  // Every sending stays, so there can be more of them than a call takes arguments.
+  const count = 130000
+  c.change((q) => {
+    const d = q.development![1]
+    const { sent } = d
+    const first = sent!.time - count
+    d.earlier = Array.from({ length: count }, (_, i) => ({
+      ...sent!,
+      time: first + i,
+      mark: 'mark-' + i,
+    }))
+  })
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.equal(c.state().earlier.length, count)
+})
+
 test('an update between two editions keeps the work too', { skip }, async (t) => {
   const c = await container(t)
   await c.runs(['plan'], [whole], /Next: baag do 1/)

@@ -196,7 +196,9 @@ export async function undone(
 ): Promise<{ commit: string; stale: boolean } | undefined> {
   const { named, commits } = inGit(s.folder)
   const branch = 'origin/' + s.branch
-  const first = Math.min(...[...(d.earlier ?? []), ...(d.sent ? [d.sent] : [])].map((e) => e.time))
+  // All sendings stay, and a call does not take that many arguments.
+  const sent = [...(d.earlier ?? []), ...(d.sent ? [d.sent] : [])]
+  const first = sent.reduce((least, { time }) => Math.min(least, time), Infinity)
   const now = await named(branch, s.manifest, d.release)
   for (const commit of await commits(branch, s.manifest, Number.isFinite(first) ? first : 0))
     if ((await named(commit, s.manifest, d.release)) > now)
