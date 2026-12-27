@@ -41,6 +41,8 @@ export const historyContents = z
           name: title,
           // The next edition of the release before it.
           rework: z.literal(true).optional(),
+          // Only if the language of the project has changed since.
+          language: languageSchema.optional(),
           time: z.number().int().nonnegative(),
           graph: graphSchema,
           presentation: presentationSchema.optional(),

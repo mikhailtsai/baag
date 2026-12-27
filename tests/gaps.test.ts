@@ -7,13 +7,13 @@ import { answers, findFault, type Fault } from '../src/conditions.ts'
 import type { Conditions } from '../src/graph.ts'
 import { acceptance, built } from '../src/acceptance.ts'
 import { difference } from '../src/development.ts'
-import { todo } from '../src/fixes.ts'
+import { rebased, rebasedList, todo } from '../src/fixes.ts'
 import { gaps, openGaps } from '../src/gaps.ts'
 import { describeProcess, emptyAnswers, type Answers } from '../src/guide.ts'
 import { consistent, graphSchema, validate, type Graph, type Item } from '../src/graph.ts'
 import { checkSources, presentationSchema } from '../src/presentation.ts'
 import { initialize, apply, ref, releaseGraph } from '../src/workflow.ts'
-import { publish } from './released.ts'
+import { publish, unmixed } from './released.ts'
 
 const n = (
   id: string,
@@ -293,6 +293,49 @@ test('several facts decide together and every combination has exactly one answer
   table.rows.push({ id: 'any', when: {}, result: 'Ask' })
   assert.equal(findFault(table)?.kind, 'overlap')
 })
+test('a number between any two boundaries is tried, however close they are', () => {
+  const table = (min: number, max: number) => ({
+    facts: [{ id: 'x', name: 'x' }],
+    rows: [
+      { id: 'a', when: { x: { min: null, lower: false, max: min, upper: true } }, result: 'A' },
+      { id: 'b', when: { x: { min: max, lower: true, max: null, upper: false } }, result: 'B' },
+    ],
+  })
+  const pairs = [
+    [0, 0.0100001],
+    [0, 0.0000001],
+    [1e17, 1e17 + 64],
+    [-0.0000003, -0.0000001],
+    [5e-324, 1.5e-323],
+    [1, 2],
+  ]
+  for (const [min, max] of pairs) {
+    const fault = findFault(table(min, max))
+    assert.ok(fault?.kind === 'missing', `${min} ${max}`)
+    const x = fault.values.x as number
+    assert.ok(x > min && x < max, `${min} ${x} ${max}`)
+    // The same numbers with two answers between them.
+    const both = table(max, min)
+    both.rows[0].when.x.upper = both.rows[1].when.x.lower = false
+    assert.equal(findFault(both)?.kind, 'overlap', `${min} ${max}`)
+  }
+  // An approved release was checked less exactly and stays readable. A new one is refused.
+  const old = clinic()
+  at(old, 'deposit').conditions = table(100, 100.01)
+  delete at(old, 'deposit').table
+  for (const id of ['day', 'late']) delete at(old, id).sample
+  const missing = (issues: { message: string }[]) =>
+    issues.filter((i) => i.message.startsWith('The table has no answer')).length
+  assert.deepEqual([missing(consistent(old)), missing(validate(old))], [0, 1])
+  // Outside of the outermost boundary too, also where adding 1 changes nothing.
+  for (const edge of [1e17, -1e17, 1e-9]) {
+    const { facts, rows } = table(edge, edge)
+    rows[0].when.x.upper = false
+    assert.equal(findFault({ facts, rows }), undefined)
+    for (const [i, n] of [Math.abs(edge) * -4, Math.abs(edge) * 4].entries())
+      assert.equal(findFault({ facts, rows: [rows[1 - i]] })?.kind, 'missing', String(n))
+  }
+})
 test('examples of a joint table need every fact and the exact answer', () => {
   const g = refund()
   at(g, 'l').facts!.expected = 'Return'
@@ -353,6 +396,84 @@ test('planned items stay described, leave the backlog and the checks', () => {
   assert.ok(validate(g).some((i) => i.id === 'ask' && i.message.includes('planned step')))
 })
 
+test('what is built now needs nothing that is only planned', () => {
+  const messages = (change: (g: Graph) => void) => {
+    const g = clinic()
+    change(g)
+    return validate(g).map((i) => i.id + ' · ' + i.message)
+  }
+  const later = (...ids: string[]) => messages((g) => ids.forEach((id) => (at(g, id).later = true)))
+  assert.deepEqual(later('deposit'), [
+    'free · This needs a planned item «Deposit on cancelling»',
+    'day · This needs a planned item «Deposit on cancelling»',
+    'late · This needs a planned item «Deposit on cancelling»',
+  ])
+  assert.deepEqual(later('deposit', 'day', 'late', 'free').length, 1)
+  // Without these links nothing uses the planned rule, and that is no gap.
+  const apart = clinic()
+  at(apart, 'deposit').later = true
+  for (const x of apart) x.links = x.links.filter((l) => l.to !== 'deposit')
+  assert.ok(!gaps(apart).some((x) => x.id === 'deposit' && x.check === 'unused'))
+  delete at(apart, 'deposit').later
+  assert.ok(gaps(apart).some((x) => x.id === 'deposit' && x.check === 'unused'))
+  assert.deepEqual(later('day'), [
+    'deposit · Without the planned items · Missing numeric example for «Return»',
+  ])
+  assert.deepEqual(later('clinic'), ['free · Without the planned items · Say who performs this step'])
+  // The only way out of a circle is planned.
+  const circle = (g: Graph) => {
+    at(g, 'free').links.push({ type: 'next', to: 'ask' })
+    at(g, 'screen').links = at(g, 'screen').links.filter((l) => l.to !== 'see')
+  }
+  assert.deepEqual(messages(circle), [])
+  assert.deepEqual(
+    messages((g) => {
+      circle(g)
+      at(g, 'see').later = true
+    }),
+    ['ask · Without the planned items · The process never ends after the step «Ask to cancel»'],
+  )
+  // Mentioning it is no need.
+  assert.deepEqual(
+    messages((g) => {
+      add(g, n('sms', 'exchange', 'Text message', 'Later', [['recipient', 'patient']], { later: true }))
+      at(g, 'see').text += ' [Later](#item=sms)'
+      at(g, 'see').links.push({ type: 'ref', to: 'sms' })
+    }),
+    [],
+  )
+})
+
+test('an edit that meets another one keeps what only the other author has changed', () => {
+  const g = clinic()
+  const base = at(g, 'free')
+  const [ref, uses, acts] = ['a', 'b', 'c'].map((to) => ({ type: 'ref' as const, to }))
+  const ours = { ...base, title: 'Mine', links: [...base.links.slice(1), ref] }
+  const theirs = { ...base, title: 'Theirs', text: 'Their text', links: [...base.links, uses] }
+  assert.deepEqual(rebased(base, ours, theirs), {
+    ...base,
+    title: 'Mine',
+    text: 'Their text',
+    links: [...base.links.slice(1), ref, uses],
+  })
+  // A field that one of them has removed or added.
+  const table = at(g, 'deposit')
+  const { table: _, ...plain } = table
+  assert.equal(rebased(table, plain, { ...table, title: 'T' }).table, undefined)
+  assert.equal(rebased(table, { ...table, title: 'T' }, plain).table, undefined)
+  assert.equal(rebased(plain, plain, table).table, table.table)
+  assert.equal(rebased(undefined, ours, theirs), ours)
+  assert.equal(rebased(base, ours, undefined), ours)
+  assert.deepEqual(rebasedList([ref, uses], [ref, acts], [uses]), [acts])
+  // The order of steps in a process belongs to whoever has changed it.
+  const order = (a: string, b: string, c: string) => rebasedList([...a], [...b], [...c]).join('')
+  assert.equal(order('abc', 'abc', 'cab'), 'cab')
+  assert.equal(order('abc', 'bca', 'abc'), 'bca')
+  assert.equal(order('abc', 'axbc', 'cab'), 'caxb')
+  assert.equal(order('abc', 'xabc', 'cbay'), 'xcbay')
+  assert.equal(order('abc', 'ab', 'cbad'), 'bad')
+})
+
 // Everything about publishing, its targets, visitors and rollouts.
 const removedInR7 =
   'W19 W20 H10 H12 O19 O21 O29 S39 S40 S41 S42 S43 X8 X9 J9 J10 D3 D5 AC36 AC37 AC38 AC39 AC40 AC51 ARCH-FUTURE BG11 BX11 SH06 ST06 SH07 ST07 AD04 AT04 AD05 AT05 AD06 AT06 PS01 PT01 PS02 PT02 PS03 PT03 PS04 PT04 PS05 PT05 PS06 PT06 H19 S64 O31 E27 PS06-1 PS06-2 D6 D6-1 D4-1'.split(
@@ -386,7 +507,9 @@ for (const [release, left] of [
     assert.equal(releaseDocument(archive), readFileSync(`spec/approved/R${release}.md`, 'utf8'))
     assert.equal(proposal.language, 'en')
     assert.doesNotMatch(JSON.stringify(proposal), /\p{Script=Cyrillic}/u)
-    assert.deepEqual(validate(graph), [])
+    // The check of planned items came after R12.
+    const known = validate(graph).filter((i) => !i.message.startsWith('This needs a planned item'))
+    assert.deepEqual(known, [])
     assert.deepEqual(openGaps(graph), [])
     checkSources(presentationSchema.parse(proposal.presentation), graph)
     // Stable addresses. Nothing leaves the approved release unnoticed or changes its type.
@@ -400,7 +523,7 @@ for (const [release, left] of [
     )
     for (const old of approved)
       if (ids.has(old.id)) assert.equal(at(graph, old.id).kind, old.kind, old.id)
-    const wanted = new Set(difference(released(graph), 1).changes.map((c) => c.item.id))
+    const wanted = new Set(difference(released(unmixed(graph)), 1).changes.map((c) => c.item.id))
     assert.ok(graph.every((x) => !x.later || !wanted.has(x.id)))
   })
 

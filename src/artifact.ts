@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { consistent, graphSchema, title, ensure } from './graph.ts'
 import { mentioned } from './gaps.ts'
-import { releaseGraph, type Project } from './workflow.ts'
+import { languageOf, releaseGraph, type Project } from './workflow.ts'
 import { editionOf } from './development.ts'
 import { languageSchema } from './languages.ts'
 
@@ -45,7 +45,7 @@ export function released(p: Project, number: number): Artifact {
     name: p.name,
     release,
     ...(edition > 1 ? { edition } : {}),
-    language: p.language ?? 'ru',
+    language: languageOf(p, number),
     graph,
   }
 }

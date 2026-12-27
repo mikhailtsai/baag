@@ -1,7 +1,7 @@
 import { marked } from 'marked'
 import { z } from 'zod'
 import { answers, describeRow, describeValues, deciding, findFault } from './conditions.ts'
-import { checks, structure } from './gaps.ts'
+import { checks, endless, structure } from './gaps.ts'
 import { linkFix, bandValue, rowValues, type Fix } from './fixes.ts'
 
 export const kinds = [
@@ -480,9 +480,35 @@ export function indexCells(text: string) {
 // Everything that must be right before a release. Archives approved under earlier
 // checks are read with `consistent`, so a new check never closes an old release.
 export function validate(g: Graph): Issue[] {
-  return [...consistent(g), ...structure(g)]
+  return [...consistent(g, false), ...structure(g), ...unplanned(g)]
 }
-export function consistent(g: Graph): Issue[] {
+const needs: Relation[] = ['applies', 'reads', 'changes', 'tests', 'shows']
+// What is built now has to work without anything that is only planned.
+function unplanned(g: Graph): Issue[] {
+  const planned = new Map(g.flatMap((n) => (n.later ? [[n.id, n] as const] : [])))
+  if (!planned.size) return []
+  const issues: Issue[] = []
+  for (const n of g) {
+    const to = n.later ? [] : n.links.filter((l) => needs.includes(l.type) && planned.has(l.to))
+    for (const id of new Set(to.map((l) => l.to)))
+      issues.push({
+        id: n.id,
+        other: id,
+        message: 'This needs a planned item «' + planned.get(id)!.title + '»',
+        fix: { do: 'edit', field: 'links' },
+      })
+  }
+  const named = new Set([...issues, ...consistent(g, false), ...endless(g)].map((i) => i.id))
+  const now = g.flatMap((n) =>
+    n.later ? [] : [{ ...n, links: n.links.filter((l) => !planned.has(l.to)) }],
+  )
+  for (const i of [...consistent(now, false), ...endless(now)])
+    if (i.id && !named.has(i.id))
+      issues.push({ ...i, message: 'Without the planned items · ' + i.message })
+  return issues
+}
+// `archived` means that a release was approved with this. Only `validate` checks more exactly.
+export function consistent(g: Graph, archived = true): Issue[] {
   const issues: Issue[] = []
   const index = new Map(g.map((n) => [n.id, n]))
   // Only containment is a hierarchy. Cycles in a business process are allowed.
@@ -669,7 +695,7 @@ export function consistent(g: Graph): Issue[] {
       )
       if (foreign) issue('The table row uses an unknown fact or value «' + foreign.result + '»')
       else {
-        const fault = findFault(n.conditions)
+        const fault = findFault(n.conditions, archived)
         if (fault?.kind === 'large')
           issue('The table has too many combinations to check. Split the rule.')
         if (fault?.kind === 'missing')

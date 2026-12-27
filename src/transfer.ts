@@ -1,7 +1,14 @@
 import { z } from 'zod'
 import { ensure, title, uid } from './graph.ts'
 import { maxTransferBytes } from './limits.ts'
-import { complete, releaseGraph, type Project, type Question, type Revision } from './workflow.ts'
+import {
+  complete,
+  languageOf,
+  releaseGraph,
+  type Project,
+  type Question,
+  type Revision,
+} from './workflow.ts'
 import { hash, refuseSecret, serialize, type Store } from './store.ts'
 import { stableJson } from './stable.ts'
 import { checkHistory, historySchema, historyContents, type HistoryBundle } from './history.ts'
@@ -40,7 +47,7 @@ export function historyBundle(p: Project) {
     }))
   return packHistory({
     format: 'baag-history-1',
-    language: p.language ?? 'ru',
+    language: languageOf(p),
     releases: p.releases.map((r) => {
       const candidate = p.candidates.find((c) => c.id === r.candidate)!
       return {
@@ -48,6 +55,7 @@ export function historyBundle(p: Project) {
         ...(candidate.num !== r.num ? { candidateNumber: candidate.num } : {}),
         name: candidate.name,
         ...(r.rework ? { rework: true as const } : {}),
+        ...(languageOf(p, r.num) !== languageOf(p) ? { language: languageOf(p, r.num) } : {}),
         time: r.time,
         graph: releaseGraph(p, r.num),
         ...(candidate.presentation ? { presentation: candidate.presentation } : {}),
@@ -149,6 +157,7 @@ export function importHistory(store: Store, user: string, input: unknown) {
         num: r.number,
         imported: true,
         ...(r.rework ? { rework: true as const } : {}),
+        ...(r.language ? { language: r.language } : {}),
         candidate: cid,
         mode: 'spec',
         time: r.time,

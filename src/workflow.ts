@@ -110,6 +110,8 @@ export type Release = {
   owner: string
   intent: string
   mode: 'spec'
+  // Of the text. Without it the language of the project has not changed since.
+  language?: Language
   // The questions about planned and removed items that this version left open, and
   // the answers to such questions that it brought. Later edits never change it.
   questions?: Question[]
@@ -347,6 +349,9 @@ export function find<T extends { id: string }>(a: T[], id: string) {
   ensure(item, 'Object not found', 404)
   return item
 }
+// Of the project now, or of the text of one approval.
+export const languageOf = (p: Project, num?: number): Language =>
+  (num && p.releases[num - 1]?.language) || (p.language ?? 'ru')
 export function releaseGraph(p: Project, num = p.releases.length) {
   if (num === 0) return []
   const release = p.releases.find((r) => r.num === num)
@@ -861,6 +866,8 @@ export function apply(p: Project, x: Action, a: Agent): string {
   }
   if (x.op === 'language') {
     personal(a)
+    // An approved text keeps the language it was approved in.
+    for (const r of p.releases) r.language ??= p.language ?? 'ru'
     p.language = x.language
     return done(p.id, local('Project language', 'Язык проекта') + ' · ' + x.language)
   }
@@ -934,8 +941,8 @@ export function apply(p: Project, x: Action, a: Agent): string {
     const id = uid()
     const note =
       x.from != null
-        ? local('Restore R', 'Восстановление R') + x.from
-        : local('Based on R', 'Основа R') + base
+        ? local('Restore ', 'Восстановление ') + releaseName(p, x.from)
+        : local('Based on ', 'Основа ') + releaseName(p, base)
     p.branches.push({
       id,
       name: x.name,

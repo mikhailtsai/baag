@@ -34,19 +34,33 @@ export function boundaries(table: Conditions, fact: Fact) {
   }
   return [...found].sort((a, b) => a - b)
 }
-function representatives(table: Conditions, fact: Fact): (string | number)[] {
+function representatives(table: Conditions, fact: Fact, archived: boolean): (string | number)[] {
   if (fact.values) return fact.values
   const edges = boundaries(table, fact)
   if (!edges.length) return [0]
   const step = edges.every(Number.isInteger) ? 1 : 0.01
-  const out = [Number((edges[0] - step).toFixed(6))]
-  for (const [i, edge] of edges.entries()) {
-    out.push(edge)
-    const next = edges[i + 1]
-    if (next === undefined) out.push(Number((edge + step).toFixed(6)))
-    else out.push(next - edge > step ? Number((next - step).toFixed(6)) : (edge + next) / 2)
-  }
-  return out
+  // As approvals were checked before. It can miss what lies between very close boundaries.
+  if (archived)
+    return [
+      Number((edges[0] - step).toFixed(6)),
+      ...edges.flatMap((edge, i) => {
+        const next = edges[i + 1]
+        if (next === undefined) return [edge, Number((edge + step).toFixed(6))]
+        return [edge, next - edge > step ? Number((next - step).toFixed(6)) : (edge + next) / 2]
+      }),
+    ]
+  const bounds = [-Infinity, ...edges, Infinity]
+  return bounds.slice(1).flatMap((next, i) => {
+    const edge = bounds[i]
+    const between = inner(edge, next, step)
+    return [...(i ? [edge] : []), ...(between === undefined ? [] : [between])]
+  })
+}
+// A readable number strictly between two boundaries, or any number that is there.
+function inner(a: number, b: number, step: number) {
+  const near = b === Infinity ? a + step : b - step
+  const middle = b === Infinity ? a + Math.abs(a) : a === -Infinity ? b - Math.abs(b) : a + (b - a) / 2
+  return [Number(near.toFixed(6)), near, middle].find((n) => n > a && n < b)
 }
 export type Fault =
   | { kind: 'large' }
@@ -67,10 +81,10 @@ const has = (set: Int32Array, i: number) => !!(set[i >> 5] & (1 << (i & 31)))
 // Every edit checks every table, so the rows are compared with each value once.
 // A combination then only intersects sets of rows, one bit for each row.
 // Where order matters, decided gets the first values for which each row decides.
-function explore(table: Conditions, decided?: Map<number, Values>): Fault | undefined {
+function explore(table: Conditions, decided?: Map<number, Values>, archived = false): Fault | undefined {
   const { facts, rows, first } = table
   const used = new Set<number>()
-  const axes = facts.map((f) => representatives(table, f))
+  const axes = facts.map((f) => representatives(table, f, archived))
   if (axes.reduce((n, a) => n * a.length, 1) > maxCombinations) return { kind: 'large' }
   // Of two facts with one ID the last one counts, as in values.
   const last = new Map(facts.map((f, i) => [f.id, i]))
@@ -131,7 +145,7 @@ function explore(table: Conditions, decided?: Map<number, Values>): Fault | unde
   const idle = first && !fault ? rows.find((_, i) => !used.has(i)) : undefined
   return idle ? { kind: 'never', row: idle.result } : fault
 }
-export const findFault = (table: Conditions) => explore(table)
+export const findFault = (table: Conditions, archived = false) => explore(table, undefined, archived)
 // Values for which this row decides in a table where order matters. All rows are
 // answered by one search.
 const decisions = new WeakMap<Conditions, Map<number, Values>>()

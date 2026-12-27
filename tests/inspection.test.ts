@@ -17,7 +17,7 @@ import {
   semanticPlan,
   type Project,
 } from '../src/workflow.ts'
-import { publish } from './released.ts'
+import { publish, unmixed } from './released.ts'
 import { routing } from '../src/providers.ts'
 import { allowance, evaluateModel, setPolicy } from '../src/integrations.ts'
 import { inspect } from '../src/inspect-api.ts'
@@ -1002,9 +1002,9 @@ test('the text before a change names a linked item as it was called then', () =>
 })
 
 test('changes that raise no question hold no candidate in a strict project', () => {
-  const graph = JSON.parse(
-    readFileSync(new URL('../spec/proposals/r8.json', import.meta.url), 'utf8'),
-  ).items
+  const graph = unmixed(
+    JSON.parse(readFileSync(new URL('../spec/proposals/r8.json', import.meta.url), 'utf8')).items,
+  )
   for (const kind of ['goal', 'actor', 'process', 'object', 'example']) {
     const p = initialize('Demo', structuredClone(graph), owner)
     publish(p, build(p), owner, uid(), 1)

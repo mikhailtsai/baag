@@ -23,6 +23,14 @@ const every = [
     'A link #item=ID in a text or a note names an existing item.',
   ),
   need(
+    'This needs a planned item «',
+    'An item without later does not apply, read, change, test or show one with later: true.',
+  ),
+  need(
+    'Without the planned items · ',
+    'What this list requires is also there without the items that have later: true.',
+  ),
+  need(
     'Unfinished text «',
     'No unfinished text in a title, a text or a choice: TODO, TBD, FIXME, XXX, ???, “to be decided”, “to be defined”, “to be confirmed”, “ask”, “check with” or “clarify with” “the customer” or “the client”, «уточнить у заказчика», «уточнить у клиента», «уточнить у владельца», «будет уточнено», «нужно уточнить», «надо уточнить». Ask with the question operation instead.',
   ),

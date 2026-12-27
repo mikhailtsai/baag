@@ -1,6 +1,7 @@
 import { answers, cellOf, deciding } from './conditions.ts'
 import type { Gap } from './gaps.ts'
 import {
+  equal,
   groupItems,
   type Conditions,
   type Graph,
@@ -150,6 +151,39 @@ export const incoming = (g: Graph, id: string): Incoming[] =>
       .filter((l) => l.to === id && n.id !== id)
       .map((l) => ({ from: n.id, type: l.type, ...(l.label ? { label: l.label } : {}) })),
   )
+// Somebody else saved while the author was editing. What only one of them has changed stays
+// changed. Where both changed the same field, the version of the author is shown and counts.
+export function rebased(base: Item | undefined, ours: Item, theirs: Item | undefined): Item {
+  if (!base || !theirs) return ours
+  const keep = Object.entries(theirs).filter(([k]) => equal(ours[k as keyof Item], base[k as keyof Item]))
+  const mine = Object.entries(ours).filter(([k]) => !equal(ours[k as keyof Item], base[k as keyof Item]))
+  return {
+    ...(Object.fromEntries([...keep, ...mine]) as Item),
+    links: rebasedList(base.links, ours.links, theirs.links),
+  }
+}
+export function rebasedList<T>(base: T[], ours: T[], theirs: T[]): T[] {
+  const has = (list: T[], one: T) => list.some((x) => equal(x, one))
+  const stayed = base.filter((x) => has(ours, x))
+  const moved = !equal(
+    stayed,
+    ours.filter((x) => has(base, x)),
+  )
+  if (moved)
+    return [
+      ...ours.filter((x) => has(theirs, x) || !has(base, x)),
+      ...theirs.filter((x) => !has(base, x) && !has(ours, x)),
+    ]
+  // The author has not changed the order, so theirs stays. What the author has added keeps its
+  // place behind the same neighbour.
+  const all = theirs.filter((x) => has(ours, x) || !has(base, x))
+  for (const [i, x] of ours.entries()) {
+    if (has(base, x) || has(all, x)) continue
+    const before = i ? all.findIndex((y) => equal(y, ours[i - 1])) : -1
+    all.splice(i && before < 0 ? all.length : before + 1, 0, x)
+  }
+  return all
+}
 // Other items whose links to this one changed. Everything else stays untouched.
 export function withIncoming(g: Graph, id: string, next: Incoming[]): Graph {
   const plain = (links: Item['links']) => JSON.stringify(links.map((l) => [l.type, l.to, l.label ?? '']))

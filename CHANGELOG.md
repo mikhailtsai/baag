@@ -9,7 +9,7 @@ This version follows [R12](spec/approved/README.md#changes-in-r12).
 - `baag setup` in the container asks for the settings, checks them and says what is missing.
 - With the new setting `spec` the container puts an exact copy of every finished release into the product.
 - A studio names the release of BAAG that it contains at `/version.json`. The k3s manifests open this path next to `/mcp`.
-- **A full restore lets nobody in.** It closes the sessions, connections and invitations of the copy, and a project with releases approves nothing until the product has answered again. If the copy has no release of a project yet, [compare it with the product yourself](docs/operations.md#back-up-and-recover) first. Sign in and connect your clients anew.
+- **A full restore lets nobody in.** It closes the sessions, connections and invitations of the copy, and a project with releases approves nothing until the product has answered again. If the copy has no release of a project yet, or a blocked first one, [compare it with the product yourself](docs/operations.md#back-up-and-recover) first. Sign in and connect your clients anew.
 - **No unasked change of the database.** The studio and the maintenance commands refuse a database of an earlier version until `BAAG_END_EXECUTION=1` is set, however they are started. Wrong TLS settings are found before the database is opened.
 - Stopping a deletion returns the project to the archive. Opening it for its members is a second decision.
 - Removing a member or changing a role also withdraws an open invitation, and a member cannot be invited again.
@@ -19,6 +19,12 @@ This version follows [R12](spec/approved/README.md#changes-in-r12).
 - Saving the version address again no longer forgets what the product has answered.
 - A viewer no longer gets the technical records of model checks. A connection for work gets the text of a transferred history only after the owner has approved a release there.
 - A backup is refused if a project in it has no owner or a draft has a base that is not there.
+- **A built item cannot need a planned one.** What is built now does not apply, read, change, test or show an item that is only planned, and what a release requires is also there without the planned items. A project with such links corrects them before its next release. An approved one stays as it is.
+- Tables are checked between boundaries that are very close to each other too.
+- If somebody else has saved the same item, your edit goes on from their version: their other changes stay, and you see what yours would change now.
+- The page of the work shows the texts of a next edition as soon as it is approved.
+- `changes` over MCP reads all its pages from one approval, and a page ends early before it is too large for an answer.
+- The history names releases with their edition, and the file of a release keeps the language in which it was approved.
 - The container keeps the work of different projects and approvals apart, also if they have the same number, for example after a restore. After an update of the container a release goes on where it stopped, and one that is already published is not built again. Other commits stay in the clone.
 - The container finds out before the work that BAAG would not read the version file, and publishes nothing if the release changed during the last check.
 - The team lead is reminded until the release has really left the container, whatever step another connection has reported.

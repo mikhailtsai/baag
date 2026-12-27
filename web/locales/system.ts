@@ -249,6 +249,7 @@ const openings: [en: string, ru: string][] = [
   ['Link in the text to missing item ', 'Ссылка в тексте ведёт к отсутствующему элементу '],
   ['Unfinished text «', 'Незаконченный текст «'],
   ['This step leads only to a planned step «', 'Этот шаг ведёт только к запланированному шагу «'],
+  ['This needs a planned item «', 'Для этого нужен запланированный элемент «'],
   ['The process never ends after the step «', 'Процесс никогда не заканчивается после шага «'],
   ['The table row uses an unknown fact or value «', 'Строка таблицы использует неизвестный признак или значение «'],
   ['The table has no answer for · ', 'В таблице нет ответа для случая · '],
@@ -264,9 +265,13 @@ const openings: [en: string, ru: string][] = [
 ]
 const [from, to] = locale === 'ru' ? [0, 1] : [1, 0]
 const known = new Map(messages.map((m) => [m[from], m[to]]))
-export function systemText(value: string) {
+const without = ['Without the planned items · ', 'Без запланированных элементов: '] as const
+export function systemText(value: string): string {
   const exact = known.get(value)
   if (exact) return exact
+  for (const start of without)
+    if (value.startsWith(start))
+      return without[locale === 'ru' ? 1 : 0] + systemText(value.slice(start.length))
   const differs = value.match(/^(?:At|For) (.+) the example expects «(.+)», the rule answers (.+)$/)
   if (differs && locale === 'ru')
     return `${differs[1]}: пример ожидает «${differs[2]}», а правило отвечает ${differs[3].replace('no answer', '— нет ответа')}`

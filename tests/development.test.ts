@@ -18,6 +18,7 @@ import {
   silentAfter,
   type Reading,
 } from '../src/development.ts'
+import { released } from '../src/artifact.ts'
 import { answers } from '../src/conditions.ts'
 import { graphSchema, uid, type Item } from '../src/graph.ts'
 import { hash, passwordHash, Store } from '../src/store.ts'
@@ -746,6 +747,82 @@ test('an approval is bound to the connections that the owner saw', async (t) => 
   await f.connect('read', 'Reader')
   await send(third.code)
   assert.equal(f.project().releases.length, 1)
+})
+
+test('pages of changes stay with one approval and fit into an answer', async (t) => {
+  const f = await team(t)
+  await f.approve(await f.build())
+  const work = await f.connect('work', 'Roam')
+  const first = await work.call('changes', { limit: 1 })
+  assert.equal(first.edition, 1)
+  await work.call('report', { intent: 'b', report: block(1) })
+  const p = f.store.read(f.id)
+  apply(p, { op: 'branch', name: 'Next', base: 1 }, owner)
+  const notes = Array.from({ length: 30 }, (_, i) => ({
+    title: 'N' + i,
+    source: '',
+    text: '"'.repeat(39000),
+  }))
+  const items = releaseGraph(p)
+    .slice(0, 10)
+    .map((n) => ({ ...n, notes }))
+  const save = (list: Item[], b = ref(p.branches.at(-1)!)) =>
+    apply(p, { op: 'save', branch: b, note: 'Large', items: list, remove: [] }, owner)
+  save(items)
+  const approve = () => {
+    apply(
+      p,
+      { op: 'build', name: 'V', base: p.releases.length, branches: [ref(p.branches.at(-1)!)] },
+      owner,
+    )
+    publish(p, p.candidates.at(-1)!, owner, uid(), Date.now())
+    f.store.save(p)
+  }
+  approve()
+  const all = async (next: Record<string, unknown> | undefined) => {
+    const found: { item: Item; before?: Item }[] = []
+    const editions = new Set<number>()
+    for (; next;) {
+      const page: any = await work.call('changes', next)
+      found.push(...page.changes)
+      editions.add(page.edition)
+      next = page.next
+    }
+    return { found, editions: [...editions] }
+  }
+  // The first page was read before the correction, and so are the others.
+  const old = await all(first.next)
+  assert.deepEqual(old.editions, [1])
+  assert.equal(old.found.length + 1, first.total)
+  assert.ok(old.found.every((c) => !c.item.notes))
+  // The whole release is larger than an answer.
+  const now = await all({ limit: 50 })
+  assert.deepEqual(now.editions, [2])
+  assert.equal(new Set(now.found.map((c) => c.item.id)).size, first.total)
+  assert.equal(now.found.filter((c) => c.item.notes?.length === 30).length, 10)
+  // One change alone can be too large with the text before it.
+  implement(p, { release: 1, edition: 2 }, Date.now())
+  apply(p, { op: 'branch', name: 'More', base: 2 }, owner)
+  save([{ ...items[0], text: 'Other', notes: notes.map((x) => ({ ...x, text: '"'.repeat(38000) })) }])
+  approve()
+  const { found } = await all({})
+  assert.equal(found.length, 1)
+  assert.equal(found[0].before, undefined)
+})
+
+test('a file of a release and the history do not change with the settings', () => {
+  const { p, approve, draft, say, send } = start()
+  approve()
+  say(block(1))
+  draft()
+  approve()
+  const before = JSON.stringify([released(p, 1), released(p, 2)])
+  send({ op: 'language', language: 'ru' })
+  assert.equal(JSON.stringify([released(p, 1), released(p, 2)]), before)
+  const { contents } = historyBundle(p)
+  assert.deepEqual([contents.language, contents.releases.map((r) => r.language)], ['ru', ['en', 'en']])
+  draft()
+  assert.match(p.branches.at(-1)!.versions[0].note, /^Основа R1\.2$/)
 })
 
 test('a connection for work gets no transferred text before the owner approves here', async (t) => {
