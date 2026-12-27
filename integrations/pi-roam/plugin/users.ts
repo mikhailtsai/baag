@@ -2,14 +2,17 @@
 // the right to publish and the results. The programs and the tests of the product run as
 // users of their own that can read none of it and write only into the copy they work in.
 import { execFileSync, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import {
-  appendFileSync,
   chmodSync,
   existsSync,
   lstatSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
@@ -102,10 +105,9 @@ export function take(clone: string, copy: string) {
     rmSync(file, { recursive: true, force: true })
     writeFileSync(file, text, { flag: 'wx' })
   }
-  const plain = (path: string) => path.replace(/[\\*?[\]]/g, '\\$&')
   execFileSync('find', [
     ...[copy, '-name', '.git'],
-    ...real.flatMap(([file]) => ['!', '-path', plain(file)]),
+    ...real.flatMap(([file]) => ['!', '-path', pattern(file)]),
     ...['-prune', '-o', '-exec', 'chown', '-h', '0:0', '{}', '+'],
   ])
 }
@@ -115,48 +117,99 @@ function inside(copy: string, path: string): boolean {
   return !!lstatSync(path, { throwIfNoEntry: false })?.isDirectory() && inside(copy, dirname(path))
 }
 
-// The programs can read the history of the clone, and so its settings and those of its
-// submodules too. A token in them moves to where only the keeper reads it, and Git finds it
-// there. The home itself stays open for the way to the clone, so each part closes itself.
-export function hide(clone: string, secret: string[] = []) {
-  if (!apart) return
-  for (const path of secret)
-    if (existsSync(path)) chmodSync(path, lstatSync(path).isDirectory() ? 0o700 : 0o600)
-  const git = (...args: string[]) =>
-    spawnSync('git', ['config', ...args], { cwd: clone, encoding: 'utf8' }).stdout ?? ''
-  const history = join(clone, '.git')
-  const modules = spawnSync(
-    'find',
-    [history, '-path', '*/modules/*', '-name', 'config', '-type', 'f', '!', '-path', '*/refs/*'],
-    { encoding: 'utf8' },
-  ).stdout
-  const files = [join(history, 'config'), ...(modules ?? '').split('\n').filter(Boolean)]
-  for (const file of files) clean(git, file)
-  for (const name of readdirSync(homedir())) {
-    const path = join(homedir(), name)
-    if ((clone + '/').startsWith(path + '/')) continue
-    const at = lstatSync(path)
-    if (at.isFile()) chmodSync(path, at.mode & 0o700)
-    else if (at.isDirectory() && name.startsWith('.')) chmodSync(path, 0o700)
-  }
+// Settings of Git that nobody has to hide, unless they hold an address with a secret in it.
+const plainKey =
+  /^(core|extensions|branch|user|author|committer|diff|merge|pull|push|fetch|rebase|status|color|gc|pack|index|init|filter|worktree|log|commit|tag|receive|submodule|remote)\./i
+const closedKey = /\.(proxy|proxyauthmethod|sshcommand|askpass)$/i
+const secretAddress = /:\/\/[^/\s@]*:[^/\s@]*@|https?:\/\/[^/\s]*@|https?:\/\/\S*\?/i
+const pattern = (path: string) => path.replace(/[\\*?[\]]/g, '\\$&')
+
+type Entry = { key: string; value: string }
+const config = (...args: string[]) => execFileSync('git', ['config', ...args], { encoding: 'utf8' })
+function entries(file: string): Entry[] {
+  if (!existsSync(file)) return []
+  return config('--file', file, '--null', '--list')
+    .split('\0')
+    .filter(Boolean)
+    .map((entry) => {
+      const at = entry.indexOf('\n')
+      // One without a value means yes.
+      return at < 0
+        ? { key: entry, value: 'true' }
+        : { key: entry.slice(0, at), value: entry.slice(at + 1) }
+    })
 }
-function clean(git: (...args: string[]) => string, file: string) {
-  const all = git('--file', file, '--null', '--list').split('\0').filter(Boolean)
-  for (const entry of all) {
-    const at = entry.indexOf('\n')
-    const [key, value] = at < 0 ? [entry, ''] : [entry.slice(0, at), entry.slice(at + 1)]
-    if (/^(http|credential)\./.test(key) || /^url\..*@.*\.(push)?insteadof$/i.test(key)) {
-      git('--global', '--add', key, value)
-      git('--file', file, '--unset-all', key)
-    } else if (/^(remote|submodule)\..*url$/.test(key) && /^https?:/.test(value)) {
-      const url = new URL(value)
-      if (!url.username && !url.password) continue
-      const known = `${url.protocol}//${url.username}${url.password ? ':' + url.password : ''}@${url.host}\n`
-      appendFileSync(join(homedir(), '.git-credentials'), known, { mode: 0o600 })
-      if (!git('--global', '--get-all', 'credential.helper').split('\n').includes('store'))
-        git('--global', '--add', 'credential.helper', 'store')
-      url.username = url.password = ''
-      git('--file', file, '--replace-all', key, url.href)
+
+// The programs can read the history of the clone, and so its settings and those of its
+// submodules too. What could hold a secret moves to files that only the keeper reads. Its
+// own settings of Git include each one exactly for the repository it comes from, so for the
+// keeper nothing changes. The home stays open for the way to the clone, and all else in it
+// closes itself.
+export function hide(clone: string) {
+  if (!apart || !existsSync(join(clone, '.git'))) return
+  const home = homedir()
+  const store = join(home, '.baag-git')
+  mkdirSync(store, { recursive: true, mode: 0o700 })
+  const history = realpathSync(join(clone, '.git'))
+  const files = execFileSync(
+    'find',
+    [history, '(', '-name', 'config', '-o', '-name', 'config.worktree', ')', '-type', 'f'],
+    { encoding: 'utf8' },
+  )
+    .split('\n')
+    // A branch can have this name too.
+    .filter((file) => file && existsSync(join(dirname(file), 'HEAD')) && !/\/(refs|logs)\//.test(file))
+  const names = files.map((file) => createHash('sha256').update(file).digest('hex').slice(0, 32))
+  // A copy that is made anew does not get the settings of the former one.
+  for (const name of readdirSync(store)) if (!names.includes(name)) rmSync(join(store, name))
+  const global = join(home, '.gitconfig')
+  const included = new Set(entries(global).map(({ key, value }) => key + '\n' + value))
+  for (const [i, file] of files.entries()) {
+    const own = join(store, names[i])
+    const folder = dirname(file)
+    const now = entries(file)
+    const keys = new Set(
+      now
+        .filter(
+          ({ key, value }) =>
+            !plainKey.test(key) || closedKey.test(key) || secretAddress.test(key + '\n' + value),
+        )
+        .map(({ key }) => key),
+    )
+    const before = entries(own)
+    // What the person has set in the clone since counts.
+    const stays = before.filter(({ key }) => !now.some((e) => e.key === key))
+    if (keys.size || stays.length < before.length) {
+      const fresh = own + '.new'
+      rmSync(fresh, { force: true })
+      writeFileSync(fresh, '', { mode: 0o600 })
+      for (const { key, value } of [...stays, ...now.filter((e) => keys.has(e.key))]) {
+        const path = /^include(if\..*)?\.path$/i.test(key) && !value.startsWith('~')
+        const at = path ? resolve(folder, value) : value
+        if (path && at.startsWith(history + '/') && existsSync(at)) chmodSync(at, 0o600)
+        config('--file', fresh, '--add', key, at)
+      }
+      renameSync(fresh, own)
+      for (const key of keys) config('--file', file, '--unset-all', key)
     }
+    // An old address can also stand in a comment.
+    const text = readFileSync(file, 'utf8')
+    const lines = text.split('\n').filter((l) => !/^\s*[#;]/.test(l) || !secretAddress.test(l))
+    if (lines.join('\n') !== text) writeFileSync(file, lines.join('\n'))
+    if (!existsSync(own)) continue
+    const places = [pattern(folder)]
+    // The copies of the clone share its settings.
+    if (file === join(history, 'config')) places.push(pattern(folder) + '/worktrees/*')
+    for (const place of places) {
+      const key = `includeif.gitdir:${place}.path`
+      if (!included.has(key + '\n' + own)) config('--file', global, '--add', key, own)
+    }
+  }
+  const needed = [clone, buildHome(), process.env.BAAG_WORK ?? '', ...(process.env.PATH ?? '').split(':')]
+  for (const name of readdirSync(home)) {
+    const path = join(home, name)
+    const at = lstatSync(path)
+    if (at.isSymbolicLink() || needed.some((n) => (n + '/').startsWith(path + '/'))) continue
+    if (at.isFile() || at.isDirectory()) chmodSync(path, at.mode & 0o700)
   }
 }

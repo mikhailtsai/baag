@@ -21,7 +21,7 @@ move() { # to owner names
     fi
     mkdir -p "$(dirname "$to/$name")"
     rm -rf "$to/$name.moving"
-    cp -a "$old/$name" "$to/$name.moving"
+    cp -a "$(readlink -f "$old/$name")" "$to/$name.moving"
     chown -hR "$owner" "$to/$name.moving"
     mv "$to/$name.moving" "$to/$name"
     rm -rf "${old:?}/$name"
@@ -38,13 +38,23 @@ for file in "$old/baag.json" "$keeper/baag.json"; do
   "$old"/?*) clone=${folder#"$old/"} ;;
   "$keeper"/?*) clone=${folder#"$keeper/"} ;;
   esac
+  clone=${clone%"${clone##*[!/]}"}
 done
 # The copies are made anew from the clone. Accepted work is committed there.
 rm -rf "$old/.baag/tree" "$old/.baag/check"
 move "$build" "$programs" $signins
 move "$keeper" root:root "$clone" $secrets
-# Absolute paths in the settings, such as of a key for SSH.
-for file in baag.json .gitconfig .git-credentials .ssh/config .config/git/config "$clone/.git/config"; do
+settings="baag.json .gitconfig .git-credentials .ssh/config .config/git/config"
+# Files that they name can lie anywhere, such as a key for SSH.
+for file in $settings "$clone/.git/config"; do
+  [ -f "$keeper/$file" ] || continue
+  { grep -oE "(~|$old)/[^[:space:]\"',:;=()]+" "$keeper/$file" || true; } | while read -r path; do
+    name=${path#"~/"} name=${name#"$old/"}
+    case $name in .config/* | .local/* | *..*) continue ;; esac
+    if [ -f "$old/$name" ]; then move "$keeper" root:root "$name" "$name.pub"; fi
+  done
+done
+for file in $settings "$clone/.git/config"; do
   if [ -f "$keeper/$file" ]; then sed -i "s|$old/|$keeper/|g" "$keeper/$file"; fi
 done
 # The team lead keeps its own memory, and the approved texts are for the programs.

@@ -145,7 +145,7 @@ docker run --rm -v baag-pi-roam_before:/from:ro -v baag-pi-roam_home:/to node:26
   sh -c 'test -f /from/baag.json && find /to -mindepth 1 -delete && cp -a /from/. /to'
 ```
 
-Then start the earlier version in its own folder. It has everything as it was before the update. A sign-in can have ended since, and tasks that were accepted after the update are built again. A release that is already published is not.
+Then start the earlier version in its own folder with `docker compose up -d --build`. It has everything as it was before the update. A sign-in can have ended since, and tasks that were accepted after the update are built again. A release that is already published is not.
 
 What was done after the update stays in the volume `baag-pi-roam_keeper`, with its commits. The new version goes on with it if you start it again. If the earlier version has worked in between and should pass its work on, delete the volumes `baag-pi-roam_keeper`, `baag-pi-roam_build` and `baag-pi-roam_work` with `docker volume rm` before you update again. This also deletes what only they have.
 

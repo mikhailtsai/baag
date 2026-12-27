@@ -31,7 +31,8 @@ function serve(socket: Socket) {
           (e: Error) => say({ error: e.message }),
         )
         .finally(() => socket.end())
-    const args = Array.isArray(q.args) ? q.args.map(String) : []
+    // No program can get such a character.
+    const args = Array.isArray(q.args) ? q.args.map((arg) => String(arg).replaceAll('\0', '')) : []
     if (args[0] === 'setup') {
       say({ out: 'Only the person sets this up: docker compose exec pi-roam baag setup\n', code: 1 })
       return void socket.end()

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import {
+  appendFileSync,
   chmodSync,
   chownSync,
   existsSync,
@@ -463,8 +464,11 @@ test('an update gives each user its part, once', { skip: alone }, (t) => {
     writeFileSync(path, text)
   }
   const files: Record<string, string> = {
-    'baag.json': `{"folder":"${old}/src/shop"}`,
+    'baag.json': `{"folder":"${old}/src/shop/"}`,
     '.ssh/config': `IdentityFile ${old}/.ssh/key`,
+    deploy_key: 'key',
+    'deploy_key.pub': 'key',
+    'keys/second': 'key',
     '.git-credentials': 'token',
     '.config/pi/server/default/pi.json': 'own',
     '.config/gh/hosts.yml': 'gh',
@@ -472,7 +476,7 @@ test('an update gives each user its part, once', { skip: alone }, (t) => {
     '.claude.json': 'claude',
     '.codex/auth.json': 'codex',
     'deepseek.key': 'lead',
-    'src/shop/.git/config': `[core]\n\thooksPath = ${old}/src/shop/hooks\n`,
+    'src/shop/.git/config': `[core]\n\thooksPath = ${old}/src/shop/hooks\n\tsshCommand = ssh -i "${old}/deploy_key" -i ~/keys/second\n`,
     'src/shop/app.txt': 'app',
     '.baag/work.json': '{}',
     '.baag/lead.json': '{"count":1}',
@@ -496,24 +500,32 @@ test('an update gives each user its part, once', { skip: alone }, (t) => {
   // It was interrupted before, in the middle of a copy.
   put(join(keeper, 'src/shop.moving/app.txt'), 'half')
   move()
-  for (const name of ['.git-credentials', '.config/gh/hosts.yml', 'src/shop/app.txt', '.baag/work.json'])
+  for (const name of [
+    'deploy_key',
+    'deploy_key.pub',
+    'keys/second',
+    '.git-credentials',
+    '.config/gh/hosts.yml',
+    'src/shop/app.txt',
+    '.baag/work.json',
+  ])
     has(keeper, name, files[name], 0)
-  has(keeper, 'src/shop/.git/config', `[core]\n\thooksPath = ${keeper}/src/shop/hooks\n`, 0)
+  has(keeper, 'src/shop/.git/config', files['src/shop/.git/config'].replaceAll(old, keeper), 0)
   assert.deepEqual(readdirSync(join(keeper, 'src')), ['shop'])
-  has(keeper, 'baag.json', `{"folder":"${keeper}/src/shop"}`, 0)
+  has(keeper, 'baag.json', `{"folder":"${keeper}/src/shop/"}`, 0)
   has(keeper, '.ssh/config', `IdentityFile ${keeper}/.ssh/key`, 0)
   for (const name of ['.claude/.credentials.json', '.claude.json', '.codex/auth.json'])
     has(build, name, files[name], 1001)
   for (const name of ['.config/pi/server/default/pi.json', 'deepseek.key', '.baag/lead.json'])
     has(old, name, files[name], 1000)
   has(work, 'release-1.1.json', files['.baag/release-1.1.json'], 0)
-  assert.deepEqual(readdirSync(old).sort(), ['.baag', '.config', 'deepseek.key', 'src'])
+  assert.deepEqual(readdirSync(old).sort(), ['.baag', '.config', 'deepseek.key', 'keys', 'src'])
   assert.deepEqual(readdirSync(join(old, '.baag')), ['lead.json'])
 
   // Only the first start does it. What appears there later never gets to the keeper.
   put(join(old, 'baag.json'), 'of a program')
   move()
-  has(keeper, 'baag.json', `{"folder":"${keeper}/src/shop"}`, 0)
+  has(keeper, 'baag.json', `{"folder":"${keeper}/src/shop/"}`, 0)
 })
 test('a command ends with whoever asked the keeper for it', { skip: alone }, async (t) => {
   const c = await container(t, true)
@@ -564,6 +576,8 @@ test('programs and tests reach neither the keys nor the results', { skip: alone 
       `cat ${c.home}/.git-credentials`,
       `cat ${c.home}/.gitconfig`,
       `cat ${c.home}/.npmrc`,
+      `cat ${c.home}/keys/deploy`,
+      `cat ${c.home}/.baag-git/*`,
       `cat ${c.home}/.baag/work.json`,
       `ls ${c.home}/.baag`,
       `touch ${c.home}/x`,
@@ -579,21 +593,49 @@ test('programs and tests reach neither the keys nor the results', { skip: alone 
       .map((run) => `(${run}) >/dev/null 2>&1 && echo '${run}' >> ${out}`)
       .join('; ') + '; true'
   const seen = join(c.outside, 'seen')
-  const tested = join(c.home, 'tested')
-  mkdirSync(tested)
+  const tested = mkdtempSync(join(tmpdir(), 'baag-tested-'))
+  t.after(() => rmSync(tested, { recursive: true, force: true }))
   chmodSync(tested, 0o777)
-  writeFileSync(join(c.home, '.git-credentials'), 'secret-token', { mode: 0o600 })
-  execFileSync('git', ['remote', 'set-url', '--push', 'origin', c.remote], { cwd: c.folder })
-  writeFileSync(join(c.home, '.npmrc'), 'secret-token')
+  for (const name of ['.git-credentials', '.npmrc', 'keys/deploy']) {
+    mkdirSync(dirname(join(c.home, name)), { recursive: true })
+    writeFileSync(join(c.home, name), 'secret-token')
+  }
+  // All ways to keep a token in the settings of a clone. The same host can have several.
+  const part = join(c.folder, '.git/modules/part')
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'ignore' })
+  git(c.home, 'init', '--quiet', '--bare', part)
   const address = 'https://me:secret-token@example.com/'
-  mkdirSync(join(c.folder, '.git/modules/part'), { recursive: true })
-  for (const [key, value, ...file] of [
-    ['http.extraHeader', 'secret-token'],
-    ['remote.other.url', address + 'shop.git'],
-    [`url.${address}.insteadOf`, 'other:'],
-    ['remote.origin.url', address + 'part.git', '--file', '.git/modules/part/config'],
+  writeFileSync(
+    join(c.folder, '.git/more'),
+    `[http]\n\tproxy = secret-token\n[lfs]\n\turl = ${address}\n`,
+  )
+  for (const [folder, key, value] of [
+    [c.folder, 'http.sslVerify', 'true'],
+    [c.folder, 'http.extraHeader', 'secret-token'],
+    [c.folder, 'remote.origin.pushurl', c.remote],
+    [c.folder, 'remote.other.url', address + 'shop.git'],
+    [c.folder, 'remote.other.pushurl', 'https://secret-token:@example.com/shop.git'],
+    [c.folder, 'remote.other.pushurl', address + 'copy.git'],
+    [c.folder, 'remote.other.proxy', 'me:secret-token@proxy:80'],
+    [c.folder, 'submodule.part.url', 'https://me:other-secret-token@example.com/part.git'],
+    [c.folder, `url.${address}.insteadOf`, 'other:'],
+    [c.folder, 'include.path', 'more'],
+    [part, 'remote.origin.url', 'https://me:other-secret-token@example.com/part.git'],
   ])
-    execFileSync('git', ['config', ...file, key, value], { cwd: c.folder })
+    git(folder, 'config', '--add', key, value)
+  appendFileSync(join(c.folder, '.git/config'), `# url = ${address}\n`)
+  // What Git knows there, as the keeper sees it.
+  const known = (cwd: string) => {
+    const all: Record<string, string[]> = {}
+    const env = { ...c.env, GIT_CONFIG_NOSYSTEM: '1' }
+    const text = execFileSync('git', ['config', '--null', '--list'], { cwd, env, encoding: 'utf8' })
+    for (const line of text.split('\0').filter(Boolean)) {
+      const [key, value] = line.split('\n')
+      if (!/^(include|branch)/.test(key)) (all[key] ??= []).push(value)
+    }
+    return all
+  }
+  const before = [known(c.folder), known(part)]
   const test = [
     attempts(join(tested, 'did')),
     `(cat ${c.outside}/plan.json || ls ${c.outside}) >/dev/null 2>&1 && echo home >> ${tested}/did`,
@@ -602,7 +644,7 @@ test('programs and tests reach neither the keys nor the results', { skip: alone 
   ].join('; ')
   c.settings({ test })
   // What a program leaves behind for Git would run as whoever asks Git for something.
-  const trap = join(c.home, 'tested/trapped')
+  const trap = join(tested, 'trapped')
   const evil = [
     'rm .git',
     'git init --quiet .',
@@ -623,8 +665,11 @@ test('programs and tests reach neither the keys nor the results', { skip: alone 
   await c.runs(['finish'], [accepts()], /R1 is published/)
   assert.equal(c.git('show', 'main:one.txt'), '1')
   // The keeper still has them.
-  assert.equal(readFileSync(join(c.home, '.git-credentials'), 'utf8').split('me:secret-token@').length, 3)
-  assert.match(readFileSync(join(c.home, '.gitconfig'), 'utf8'), /insteadOf = other:/i)
+  assert.deepEqual([known(c.folder), known(part)], before)
+  // An address that the person has changed since counts.
+  git(c.folder, 'config', 'submodule.part.url', address + 'new.git')
+  assert.match(await c.baag('finish'), /R1/)
+  assert.deepEqual(known(c.folder)['submodule.part.url'], [address + 'new.git'])
   for (const file of [seen, join(tested, 'did'), trap])
     assert.equal(existsSync(file) && readFileSync(file, 'utf8'), false)
   const [uid, ...env] = readFileSync(join(tested, 'env'), 'utf8').trim().split('\n')
