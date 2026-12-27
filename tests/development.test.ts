@@ -22,10 +22,10 @@ import {
 import { released } from '../src/artifact.ts'
 import { answers } from '../src/conditions.ts'
 import { graphSchema, uid, type Item } from '../src/graph.ts'
-import { reservedBytes } from '../src/limits.ts'
+import { maxProjectBytes, maxTransferBytes, reservedBytes } from '../src/limits.ts'
 import { hash, passwordHash, Store } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
-import { historyBundle, importHistory } from '../src/transfer.ts'
+import { historyBundle, historyFile, importHistory } from '../src/transfer.ts'
 import { setVersionSource, readVersions } from '../src/version.ts'
 import {
   action,
@@ -438,6 +438,8 @@ test('the difference counts from the last implemented release and names what a r
   assert.deepEqual(third.changes.map((c) => c.item.id).sort(), ['client', 'refund', 'step'])
   assert.deepEqual([third.since, third.reworked.map((r) => r.id)], [1, ['step']])
   assert.equal(third.changes.find((c) => c.item.id === 'step')!.before!.title, title)
+  // An edition that is read again says nothing about later ones.
+  assert.deepEqual(difference(p, 2, undefined, 1).reworked, [])
 })
 
 test('tasks are kept in one place, say who works, and nothing else can write them', () => {
@@ -975,12 +977,11 @@ test('a report repeated after thousands of others is known again and stays small
   const of = JSON.stringify({ type: 'report', by: 'Other', digest: '' })
   for (let i = 0; i < 2300; i++) flood.run(p.id, 'o' + i, of)
   for (let i = 0; i < 200; i++) say('t' + i, 'two', 'Other')
-  assert.ok(store.get<{ n: number }>('SELECT count(*) AS n FROM receipts')!.n < 2203)
   assert.deepEqual(say('first', 'one'), { ...first, repeated: true })
   assert.equal(store.read(p.id).development![1].tasks[0].note, 'two')
   assert.throws(() => say('first', 'other'), /already used/)
 
-  // Also behind thousands of its own reports it is known for a day, without its answer.
+  // Also behind thousands of its own reports it is known, without its answer.
   const now = Date.now()
   const own = JSON.stringify({ type: 'report', by: 'Roam', digest: '' })
   for (let i = 0; i < 2100; i++) flood.run(p.id, 'r' + i, own)
@@ -994,9 +995,25 @@ test('a report repeated after thousands of others is known again and stays small
   others('u')
   assert.deepEqual(say('first', 'one'), { at: now, repeated: true })
   assert.equal(store.read(p.id).development![1].tasks[0].note, 'two')
-  t.mock.timers.tick(25 * 3600000)
+  // However late it comes, it is neither applied again nor taken for another one.
+  t.mock.timers.tick(400 * 24 * 3600000)
   others('v')
-  assert.ok(!store.get("SELECT 1 FROM receipts WHERE intent='first'"))
+  assert.deepEqual(say('first', 'one'), { at: now, repeated: true })
+  assert.throws(() => say('first', 'other'), /already used/)
+  assert.equal(store.read(p.id).development![1].tasks[0].note, 'two')
+})
+
+test('a full project can be moved to another installation', (t) => {
+  const store = new Store(':memory:')
+  t.after(() => store.db.close())
+  const { p } = start()
+  store.run("INSERT INTO users VALUES('u','Owner','',NULL)")
+  store.save(p)
+  // Names of people and new IDs can make the copy a little larger than the original.
+  store.projectBytes = store.bytes(p.id)
+  const { id } = importHistory(store, 'u', { name: 'A longer name than before', history: historyFile(p) })
+  assert.ok(store.read(id))
+  assert.ok(maxTransferBytes >= maxProjectBytes)
 })
 
 test('who only reads gets the project as it is now', (t) => {

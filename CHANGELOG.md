@@ -30,11 +30,16 @@ This version follows [R12](spec/approved/README.md#changes-in-r12).
 - **The programs and the tests in the container reach neither the key of BAAG nor the access to Git.** The container has a user for each part, and only its keeper commits and publishes. Nobody else can write into the clone, whatever rights and owner its files had. If the settings of Git in the clone hold a token, the container names the setting and starts nothing until you have moved it. The first start after the update moves what is there, and an earlier version cannot read it any more, so keep a copy of the volume first. [How to update and go back](integrations/pi-roam/README.md#update-it).
 - `baag setup` says that a rule of the server for the branch can still refuse a release.
 - **The downloaded history is not larger than the project.** Before, a small project with many edits could not be moved any more. The new format `baag-history-2` says what it leaves out and keeps apart who wrote what, without names. Files of the earlier format can still be imported.
-- A repeated report gets the answer of its own time and `repeated`, and is known again for at least a day.
+- A repeated report gets the answer of its own time and `repeated`, however late it comes.
 - `development` names the `attempt`. A report that names it cannot block a release that the owner has sent again since.
 - A task is done only with the version of its code, and loses it when it is opened again. An executor of your own that left it out has to send it.
 - Work on a release can be reported in a full project too.
 - The studio counts the findings and blocks that are no longer kept.
+- The activity tells a key that was revoked from a connection that was closed, and how many keys still work.
+- `BAAG_BLOCKED_OUTPUT` counts also if it has fewer than eight characters. Before it was ignored then without a word.
+- `reworked` in `changes` names only corrections up to the edition that is read.
+- A project near the limit of 256 MiB can usually be moved too: the copy may use 8 MiB more. Before, a file above 255 MiB was refused. The file detects a change of what it says is left out.
+- A backup is refused if the owner of a project has no account.
 - A release that changes nothing to build, such as only a source, needs no tasks. The container checks and publishes it.
 - The tests of the container run in its own image before every release.
 - The team lead is reminded until the release has really left the container, whatever step another connection has reported.

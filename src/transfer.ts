@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { ensure, title, uid } from './graph.ts'
-import { maxTransferBytes } from './limits.ts'
+import { maxTransferBytes, reservedBytes } from './limits.ts'
 import {
   complete,
   languageOf,
@@ -27,10 +27,14 @@ export function packHistory(data: HistoryBundle['contents']): HistoryBundle {
 }
 // Reads a file of either format, as an object with its contents and digest.
 export function verifyHistory(history: unknown) {
-  const { contents, digest, left, signed } = openHistory(history)
-  ensure(hash(stableJson(signed)) === digest, 'File integrity check failed')
+  const { contents, digest, left, seal, signed } = openHistory(history)
+  ensure(
+    hash(stableJson(signed)) === digest && (!seal || seal === sealOf(digest, left)),
+    'File integrity check failed',
+  )
   checkHistory(contents)
-  return { contents, digest, left }
+  // Without a seal nobody knows whether these numbers are right.
+  return { contents, digest, left: seal ? left : undefined }
 }
 
 export const importRequest = z.object({ name: title, history: z.unknown() }).strict()
@@ -38,8 +42,13 @@ export const importRequest = z.object({ name: title, history: z.unknown() }).str
 export function historyFile(p: Project) {
   const contents = packContents(contentsOf(p, true))
   serialize(contents, maxTransferBytes, 'Transfer size exceeded')
-  return { contents, digest: hash(stableJson(contents)), left: leftOut(p) }
+  const digest = hash(stableJson(contents))
+  const left = leftOut(p)
+  return { contents, digest, left, seal: sealOf(digest, left) }
 }
+// The digest names the history, so that the same one is known again. What was left out can
+// differ, and the seal covers both.
+const sealOf = (digest: string, left?: Left) => hash(stableJson({ digest, left }))
 // What the file leaves out, so that nobody takes it for everything. Accounts, connections and
 // results of checks are never in it.
 function leftOut(p: Project): Left {
@@ -247,7 +256,8 @@ export function importHistory(store: Store, user: string, input: unknown) {
       versions.push(complete(p, versions.pop()!))
       p.branches.push({ id: uid(), name: b.name, state: b.state, base: versions.at(-1)!.base, versions })
     }
-    store.save(p, store.projectBytes)
+    // It was within the limit where it comes from, and has new IDs here.
+    store.save(p, store.projectBytes + reservedBytes)
     store.run('INSERT INTO members VALUES(?,?,?)', p.id, user, 'owner')
     store.run('INSERT INTO imports VALUES(?,?,?)', user, digest, p.id)
     return { id: p.id, repeated: false }

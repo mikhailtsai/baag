@@ -87,7 +87,7 @@ export function refuseSecret(sent: unknown, message = 'The change contains a sec
   const marker = process.env.BAAG_BLOCKED_OUTPUT
   ensure(
     // Written as it looks inside of the text that is searched.
-    !(marker && marker.length >= 8 && JSON.stringify(sent).includes(JSON.stringify(marker).slice(1, -1))),
+    !(marker && JSON.stringify(sent).includes(JSON.stringify(marker).slice(1, -1))),
     message,
     422,
   )
@@ -368,22 +368,16 @@ export class Store {
         this.save(p, small ? Infinity : this.projectBytes + reservedBytes)
         return { at: Date.now(), ...written(p, cmd) }
       })
-      // A request is known again for at least a day, and beyond the latest 2000 of a
-      // connection only that it was there.
+      // Beyond the latest 2000 of a connection only that it was there is known.
       if (this.get<{ last: number }>('SELECT max(rowid) AS last FROM receipts')!.last % 200 === 0)
-        this.prune(pid, Date.now())
+        this.shorten(pid)
       return { ...result, ...(fresh ? {} : { repeated: true as const }) }
     })
   }
-  private prune(pid: string, now: number) {
+  private shorten(pid: string) {
     const old = `rowid IN (SELECT rowid FROM (SELECT rowid,
       row_number() OVER (PARTITION BY user,json_extract(request,'$.by') ORDER BY rowid DESC) AS n
       FROM receipts WHERE project=? AND json_extract(request,'$.type')='report') WHERE n>2000)`
-    this.run(
-      `DELETE FROM receipts WHERE coalesce(json_extract(result,'$.at'),0)<? AND ${old}`,
-      now - 86400000,
-      pid,
-    )
     this.run(
       `UPDATE receipts SET result=json_object('at',json_extract(result,'$.at'))
       WHERE json_extract(result,'$.state') IS NOT NULL AND ${old}`,

@@ -307,6 +307,9 @@ test('a number between any two boundaries is tried, however close they are', () 
     [1e17, 1e17 + 64],
     [-0.0000003, -0.0000001],
     [5e-324, 1.5e-323],
+    [-1e308, 1e308],
+    [-Number.MAX_VALUE, Number.MAX_VALUE],
+    [Number.MIN_VALUE - 1e308, 1e308],
     [1, 2],
   ]
   for (const [min, max] of pairs) {

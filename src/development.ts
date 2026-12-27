@@ -306,11 +306,11 @@ export type Rework = Pick<Item, 'id' | 'kind' | 'title'> & {
   edition: number
   change: Change['change']
 }
-export function reworked(p: Project, release: number) {
+export function reworked(p: Project, release: number, until = Infinity) {
   const all = editions(p.releases)
   const found = new Map<string, Rework>()
   for (const [i, e] of all.entries())
-    if (e.release === release && e.edition > 1)
+    if (e.release === release && e.edition > 1 && e.edition <= until)
       for (const { change, item } of between(releaseGraph(p, i), releaseGraph(p, i + 1))) {
         const { id, kind, title } = item
         found.set(id, { id, kind, title, change, edition: e.edition })
@@ -328,8 +328,8 @@ export function difference(
   return {
     since: since || null,
     changes: between(since ? releaseGraph(p, approvalOf(p, since)) : [], graph),
-    // What the owner corrected in the next editions, and in which one last.
-    reworked: reworked(p, release),
+    // What the owner corrected in the next editions up to this one, and in which one last.
+    reworked: reworked(p, release, edition),
     planned: graph.flatMap((n) => (n.later ? [n.id] : [])),
   }
 }

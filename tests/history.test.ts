@@ -185,6 +185,13 @@ test('a small project with many large notes stays portable, and the file says wh
     verifyHistory(file).contents.drafts[0].versions.map((v) => v.author),
   )
 
+  // What was left out is checked too, and the history stays the same one.
+  const told = { ...file, left: { tasks: 750 } }
+  assert.throws(() => verifyHistory(told), /integrity/)
+  assert.throws(() => verifyHistory({ ...file, left: undefined }), /integrity/)
+  assert.equal(verifyHistory({ ...told, seal: undefined }).left, undefined)
+  assert.equal(verifyHistory(file).digest, file.digest)
+
   // Nothing of a file that was changed gets in.
   const bad = (change: (c: any) => void, sign = true) => {
     const data = structuredClone(file)
