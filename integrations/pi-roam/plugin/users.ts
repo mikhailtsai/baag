@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -115,11 +116,36 @@ function inside(copy: string, path: string): boolean {
   return !!lstatSync(path, { throwIfNoEntry: false })?.isDirectory() && inside(copy, dirname(path))
 }
 
+// Where the clone keeps its history. It can be another place than the clone.
+function historyOf(clone: string) {
+  const args = ['rev-parse', '--path-format=absolute', '--git-common-dir']
+  const { stdout } = spawnSync('git', args, { cwd: clone, encoding: 'utf8' })
+  return stdout?.trim() || join(clone, '.git')
+}
 // All in the home of the keeper closes itself. Only the way to the clone and to what the
-// others need stays open.
+// others need stays open. Nobody else may write there or in the clone, because Git runs what
+// lies in it. A shell or an earlier container can have made the files with any rights.
 export function close(clone: string) {
   if (!apart) return
   const home = homedir()
+  chmodSync(home, statSync(home).mode & 0o755)
+  // What the programs read is there, and in it the copy that belongs to them.
+  const work = process.env.BAAG_WORK
+  if (work && existsSync(work))
+    for (const path of [work, ...readdirSync(work).map((name) => join(work, name))]) {
+      const at = lstatSync(path)
+      if (!at.isSymbolicLink()) chmodSync(path, at.mode & 0o755)
+    }
+  if (existsSync(clone)) {
+    const places = [realpathSync(clone), historyOf(clone)].filter((path) => existsSync(path))
+    execFileSync('find', [
+      ...['-H', ...places, '!', '-type', 'l', '-perm', '/022'],
+      ...['-exec', 'chmod', 'go-w', '{}', '+'],
+    ])
+    for (const place of [clone, ...places])
+      for (let path = dirname(place); path.startsWith(home + '/'); path = dirname(path))
+        chmodSync(path, statSync(path).mode & 0o755)
+  }
   const needed = [clone, buildHome(), process.env.BAAG_WORK ?? '', ...(process.env.PATH ?? '').split(':')]
   for (const name of readdirSync(home)) {
     const path = join(home, name)
@@ -139,6 +165,8 @@ const secretValue = /sshpass|(password|token|secret)=|authorization:|^[^/\s@]+:[
 // secret, and never the value.
 export function exposed(clone: string) {
   if (!apart || !existsSync(join(clone, '.git'))) return []
+  const history = historyOf(clone)
+  const own = [clone, history].map((path) => (existsSync(path) ? realpathSync(path) : path))
   const found = new Set<string>()
   const seen = new Set<string>()
   const look = (file: string) => {
@@ -155,8 +183,10 @@ export function exposed(clone: string) {
       const name = secretAddress.test(key) ? key.slice(0, key.indexOf('.')) : key
       if (/^include(if\..*)?\.path$/i.test(key)) {
         const path = resolve(dirname(file), value.replace(/^~(?=\/)/, homedir()))
-        if (!path.startsWith(clone + '/')) found.add(`${file}: ${name}, a file outside of the clone`)
-        else if (existsSync(path)) look(path)
+        const real = existsSync(path) ? realpathSync(path) : path
+        if (![...own, clone].some((place) => real.startsWith(place + '/')))
+          found.add(`${file}: ${name}, a file outside of the clone`)
+        else if (existsSync(path)) look(real)
       } else if (
         secretKey.test(key) ||
         secretValue.test(value) ||
@@ -170,24 +200,9 @@ export function exposed(clone: string) {
     if (secretAddress.test(text)) found.add(`${file}: an address with a name in it`)
     else if (written.test(text)) found.add(`${file}: http.extraHeader`)
   }
-  // Also if the clone keeps its history in another place.
-  const git = ['rev-parse', '--path-format=absolute', '--git-common-dir']
-  const history = spawnSync('git', git, { cwd: clone, encoding: 'utf8' }).stdout?.trim()
   const { stdout } = spawnSync(
     'find',
-    [
-      '-H',
-      history || join(clone, '.git'),
-      '-name',
-      'config*',
-      '(',
-      '-type',
-      'f',
-      '-o',
-      '-type',
-      'l',
-      ')',
-    ],
+    ['-H', history, '-name', 'config*', '(', '-type', 'f', '-o', '-type', 'l', ')'],
     { encoding: 'utf8' },
   )
   for (const file of (stdout ?? '').split('\n'))

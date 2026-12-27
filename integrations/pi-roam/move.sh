@@ -2,6 +2,7 @@
 # A container of BAAG 0.5.0 had everything in one home folder. This gives each part to its
 # user, once.
 set -e
+umask 022
 old=${OLD:-/home/node} keeper=${KEEPER:-/keeper} work=${BAAG_WORK:-/work} build=${BUILD:-/home/build}
 # Pi Roam and the programs, by number.
 roam=1000:1000 programs=${BAAG_USERS%,*} programs=$programs:$programs
@@ -23,6 +24,8 @@ move() { # to owner names
     rm -rf "$to/$name.moving"
     cp -a "$(readlink -f "$old/$name")" "$to/$name.moving"
     chown -hR "$owner" "$to/$name.moving"
+    # Whoever may write into a clone decides what Git runs there.
+    find "$to/$name.moving" ! -type l -perm /022 -exec chmod go-w {} +
     mv "$to/$name.moving" "$to/$name"
     rm -rf "${old:?}/$name"
   done
