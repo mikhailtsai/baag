@@ -92,6 +92,8 @@ export type Development = {
   blocked?: Block
   blocks: Block[]
   findings?: Found[]
+  // How many of each were left out, because only the latest are kept.
+  older?: { blocks?: number; findings?: number; earlier?: number }
   tasks: Task[]
   active?: Active
   // The first reading that named this release. It never changes back.
@@ -196,8 +198,14 @@ export function halt(p: Project) {
     delete d.active
   }
 }
+// Keeps the latest ones and counts the others, so that nobody takes the list for all of them.
+function keep<T>(d: Development, name: 'blocks' | 'findings' | 'earlier', all: T[]) {
+  const max = name === 'findings' ? limits.findings : limits.blocks
+  if (all.length > max) d.older = { ...d.older, [name]: (d.older?.[name] ?? 0) + all.length - max }
+  return all.slice(-max)
+}
 function keepSent(d: Development) {
-  if (d.sent) d.earlier = [...(d.earlier ?? []), d.sent].slice(-limits.blocks)
+  if (d.sent) d.earlier = keep(d, 'earlier', [...(d.earlier ?? []), d.sent])
   delete d.sent
 }
 // An approved release goes into development at once.
@@ -205,7 +213,8 @@ export function begin(p: Project, author: string, time: number) {
   const { release, edition } = latest(p)!
   const d = edit(p, release)
   keepSent(d)
-  d.sent = { edition, time, author }
+  // Each sending has a time of its own, because reports name it.
+  d.sent = { edition, time: Math.max(time, (d.earlier?.at(-1)?.time ?? 0) + 1), author }
   delete d.blocked
   delete d.active
 }
@@ -348,6 +357,8 @@ const number = z.number().int().min(1).max(limits.tasks)
 const about = {
   release: z.number().int().positive(),
   edition: z.number().int().positive(),
+  // Which sending of this edition the report belongs to, as `development` names it.
+  attempt: z.number().int().positive().optional(),
 }
 export const report = z.discriminatedUnion('op', [
   z
@@ -417,6 +428,12 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
   ensure(state !== 'blocked', nameOf(last) + ' is blocked until the owner decides', 409)
   ensure(state !== 'implemented', nameOf(last) + ' is implemented', 409)
   const d = edit(p, x.release)
+  // The same edition can be sent again after a block. A report from before says nothing about it.
+  ensure(
+    !x.attempt || x.attempt === d.sent?.time,
+    nameOf(last) + ' was sent again since. Read development and report about the attempt it names.',
+    409,
+  )
   const author = a.name + (a.label ? ' · ' + a.label : '')
   const { changes, reworked } = difference(p, x.release)
   const known = new Set([
@@ -434,12 +451,18 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
     ensure(new Set(x.tasks.map((t) => t.number)).size === x.tasks.length, 'A task is there twice')
     const tasks = new Map(d.tasks.map((t) => [t.number, t]))
     for (const { careful, ...sent } of x.tasks) {
-      const { careful: was, ...before } = tasks.get(sent.number) ?? {}
+      const { careful: was, ...before }: Partial<Task> = tasks.get(sent.number) ?? {}
       const merged = { state: 'planned' as const, ...before, ...sent }
       const { title, text, items } = merged
       ensure(title && text && items, 'A new task needs a title, a text and its items: ' + sent.number)
       exist(sent.items)
       if (!merged.note) delete merged.note
+      // What was built is no evidence any more once the task is open again.
+      if (merged.state !== 'done' && before.state === 'done' && !sent.version) delete merged.version
+      ensure(
+        merged.state !== 'done' || merged.version,
+        'A task that is done needs the version of the code: ' + sent.number,
+      )
       tasks.set(sent.number, {
         ...merged,
         title,
@@ -464,7 +487,7 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
     )
     d.tasks = all
   } else if (x.op === 'step') {
-    const { op: _, release: __, edition: ___, ...now } = x
+    const { op: _, release: __, edition: ___, attempt: ____, ...now } = x
     has(now.task)
     const same =
       d.active &&
@@ -477,7 +500,7 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
     has(x.task)
     const { edition, task, text } = x
     const found = { edition, ...(task ? { task } : {}), text, author, time }
-    d.findings = [...(d.findings ?? []), found].slice(-limits.findings)
+    d.findings = keep(d, 'findings', [...(d.findings ?? []), found])
   } else {
     exist(x.items)
     d.blocked = {
@@ -487,10 +510,26 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
       author,
       time,
     }
-    d.blocks = [...d.blocks, d.blocked].slice(-limits.blocks)
+    d.blocks = keep(d, 'blocks', [...d.blocks, d.blocked])
     delete d.active
     logEvent(p, author, local(p, 'Blocked', 'Заблокирован') + ' · ' + nameOf(last))
   }
+}
+
+// What a report has led to, short enough to stay with it. The same report again gets this and
+// not what others have written since.
+export function written(p: Project, x: WorkReport) {
+  const { state, active, tasks, uncovered } = developmentOf(p, Date.now(), x.release)!
+  const rest = { state, ...(active ? { active } : {}) }
+  // Only whoever plans asks for what is left, and it can be long.
+  if (x.op !== 'tasks') return rest
+  const sent = new Set(x.tasks.map((t) => t.number))
+  // Their texts are long and known to whoever wrote them.
+  const own = tasks.filter((t) => sent.has(t.number)).map(({ text: _, ...t }) => t)
+  const whole = { ...rest, ...(own.length ? { tasks: own } : {}), uncovered }
+  if (JSON.stringify(whole).length <= 4000) return whole
+  // Whoever plans needs all that is still uncovered. Many tasks are told by their number.
+  return { ...rest, ...(own.length ? { taskCount: own.length } : {}), uncovered }
 }
 
 // The only way to become implemented: the product names the number and the edition.
@@ -542,10 +581,13 @@ export function developmentOf(p: Project, now: number, release?: number) {
     state,
     imported: !!p.releases[approvalOf(p, known.release) - 1].imported,
     sent: d.sent,
+    // A report names it, so that one from before the release was sent again changes nothing.
+    ...(d.sent ? { attempt: d.sent.time } : {}),
     earlier: d.earlier ?? [],
     blocked: d.blocked,
     blocks: d.blocks,
     findings: d.findings ?? [],
+    ...(d.older ? { older: d.older } : {}),
     implemented: d.implemented,
     active: d.active && { ...d.active, silent: now - d.active.time >= silentAfter },
     tasks: d.tasks,

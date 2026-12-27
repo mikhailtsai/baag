@@ -13,6 +13,8 @@ export type Me = {
   localPassword: boolean
 }
 export type Workspace = {
+  // Of the stored project, in bytes. Only the owner gets it.
+  size?: number
   lifecycle: { state: 'active' | 'archived' | 'closing'; revision: number; deadline: number }
   p: Project
   role: Role

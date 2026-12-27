@@ -177,6 +177,18 @@ export function ProjectMaintenance({
               'Released snapshots and draft revisions, without credentials and review decisions. The file may contain private business data.',
             )}
           </p>
+          <p>
+            {msg(
+              'The file does not have discussions, tasks and earlier versions of released drafts. The new project says how many.',
+            )}
+            {work.size !== undefined && (
+              <>
+                {' '}
+                {msg('The project now takes')} {(work.size / 2 ** 20).toFixed(1)} {msg('MB')}.{' '}
+                {msg('The file is not larger than that.')}
+              </>
+            )}
+          </p>
           <div>
             <a className="btn" href={'/api/' + base + '/history'} download>
               <Download size={16} />

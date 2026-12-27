@@ -3,11 +3,12 @@ import type { Item } from './graph.ts'
 
 // The original storage format used arrays of full graphs. Keep snapshot order
 // but store identical revisions and long text blocks only once per project.
-type Entry = Omit<Item, 'text' | 'notes'> & {
+export type Entry = Omit<Item, 'text' | 'notes'> & {
   text: number
   notes?: { title: string; source: string; text: number }[]
 }
-export function pack(project: Project) {
+// Each revision of an item and each text once. `index` gives the place of a revision.
+export function collect() {
   const bank: Entry[] = []
   const blocks: string[] = []
   const tokens = new Map<string, number>()
@@ -37,6 +38,10 @@ export function pack(project: Project) {
     refs.set(n, i)
     return i
   }
+  return { bank, blocks, index }
+}
+export function pack(project: Project) {
+  const { bank, blocks, index } = collect()
   return {
     ...project,
     bank,
@@ -52,21 +57,7 @@ export type Packed = ReturnType<typeof pack>
 export function unpack(stored: Project | Packed): Project {
   if (!('bank' in stored)) return stored
   const { bank, blocks, branches, candidates, ...p } = stored
-  function block(i: number) {
-    const text = blocks[i]
-    if (text === undefined) throw Error('Missing text block ' + i)
-    return text
-  }
-  const entries = bank.map(({ text, notes, ...meta }) => {
-    const n: Item = { ...meta, text: block(text) }
-    if (notes) n.notes = notes.map((note) => ({ ...note, text: block(note.text) }))
-    return n
-  })
-  const read = (i: number) => {
-    const item = entries[i]
-    if (!item) throw Error('Missing item revision ' + i)
-    return item
-  }
+  const read = reader(open(bank, blocks))
   return {
     ...p,
     branches: branches.map((b) => ({
@@ -75,4 +66,21 @@ export function unpack(stored: Project | Packed): Project {
     })),
     candidates: candidates.map((c) => ({ ...c, graph: c.graph.map(read) })),
   }
+}
+export function open(bank: Entry[], blocks: string[]) {
+  function block(i: number) {
+    const text = blocks[i]
+    if (text === undefined) throw Error('Missing text block ' + i)
+    return text
+  }
+  return bank.map(({ text, notes, ...meta }) => {
+    const n: Item = { ...meta, text: block(text) }
+    if (notes) n.notes = notes.map((note) => ({ ...note, text: block(note.text) }))
+    return n
+  })
+}
+export const reader = (entries: Item[]) => (i: number) => {
+  const item = entries[i]
+  if (!item) throw Error('Missing item revision ' + i)
+  return item
 }

@@ -18,7 +18,7 @@ cd baag
 ./baag up
 ```
 
-Docker builds the UI and runs the tests. A source build needs registry access. Both paths use the same default volume, `baag-local_data`. Switching folders alone does **not** create a new installation. Keep `.env`, TLS files and tokens private. The optional [.env.example](../.env.example) lists studio settings.
+A checkout of `main` can be newer than the latest release and still have its number. `git rev-parse HEAD` tells the two apart. Docker builds the UI and runs the tests. A source build needs registry access. Both paths use the same default volume, `baag-local_data`. Switching folders alone does **not** create a new installation. Keep `.env`, TLS files and tokens private. The optional [.env.example](../.env.example) lists studio settings.
 
 ## From a blank database to a first release
 
@@ -41,6 +41,12 @@ mkdir -p -m 700 "$HOME/baag-backups"
 copy="$HOME/baag-backups/studio-$(date -u +%Y%m%d-%H%M%S).tgz"
 ./baag backup "$copy"
 ./baag verify "$copy"
+```
+
+Write down next to the copy which code made it. The number of the version alone does not say it, if you build from source:
+
+```sh
+{ cat REVISION 2>/dev/null || git rev-parse HEAD; ./baag status; docker compose images; } > "$copy.txt"
 ```
 
 The tool checks a consistent SQLite snapshot and bundles the local model key when present. It checks the resulting archive before saving it under a new name. **The copy contains credentials and authority** including access rules. Encrypt it for storage. Keep configuration, a matching release and external secrets separately. Your executor's own state and local environment variables are outside this copy.

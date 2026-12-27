@@ -300,6 +300,14 @@ export function Outcome({ p, num }: { p: Project; num: number }) {
   return <small>{msg(replaced ? 'Replaced by a next edition' : states[releaseState(p, release)])}</small>
 }
 
+function Older({ count }: { count?: number }) {
+  if (!count) return null
+  return (
+    <small>
+      {msg('Only the latest are kept. Older ones that are not here any more')}: {count}
+    </small>
+  )
+}
 function Sendings({ sent }: { sent: Sent[] }) {
   const noted = sent.filter((s) => s.note)
   if (!noted.length) return null
@@ -602,7 +610,7 @@ export default function Work({
               </Rows>
             </details>
           )}
-          {latest.findings.some((f) => !f.task) && (
+          {(latest.findings.some((f) => !f.task) || !!latest.older?.findings) && (
             <details className="panel">
               <summary>{msg('What the checks of the whole release have found')}</summary>
               <div className="stack">
@@ -611,6 +619,7 @@ export default function Work({
                   .map((f, i) => (
                     <Finding key={i} found={f} release={latest.release} />
                   ))}
+                <Older count={latest.older?.findings} />
               </div>
             </details>
           )}
@@ -625,6 +634,7 @@ export default function Work({
                   .map((b) => (
                     <Reason key={b.time} block={b} title={title} />
                   ))}
+                <Older count={latest.older?.blocks} />
               </div>
             </details>
           )}

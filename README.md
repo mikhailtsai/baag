@@ -42,7 +42,7 @@ Open [the studio](http://localhost:7410). The first person to register becomes t
 
 [Version 0.5.0](https://github.com/mikhailtsai/baag/releases/tag/v0.5.0) includes the built UI and runtime dependencies. Docker pulls the base image on first use. You need neither Node.js nor a paid model. Run later commands inside `baag-0.5.0`: `./baag status` checks the installation and `./baag stop` stops the studio.
 
-If you already have an installation, [back it up and read how to upgrade](docs/install.md#upgrade-or-roll-back) first. For another computer or a private HTTPS address, [follow these steps](docs/self-hosted.md) before you create accounts. To run the newest code instead, use a checkout and `./baag up` there.
+If you already have an installation, [back it up and read how to upgrade](docs/install.md#upgrade-or-roll-back) first. For another computer or a private HTTPS address, [follow these steps](docs/self-hosted.md) before you create accounts. To run the newest code instead, use a checkout and `./baag up` there. The documents in a branch describe its code, which can do more than the published version: the [release history](CHANGELOG.md) lists it under **Unreleased**. The archive has the documents of its own version.
 
 ## See BAAG describe itself
 

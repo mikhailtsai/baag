@@ -11,20 +11,63 @@ import {
 } from './workflow.ts'
 import { hash, refuseSecret, serialize, type Store } from './store.ts'
 import { stableJson } from './stable.ts'
-import { checkHistory, historySchema, historyContents, type HistoryBundle } from './history.ts'
+import {
+  checkHistory,
+  historyContents,
+  type HistoryBundle,
+  type Left,
+  openHistory,
+  packContents,
+} from './history.ts'
 
 export function packHistory(data: HistoryBundle['contents']): HistoryBundle {
   const contents = historyContents.parse(data)
   serialize(contents, maxTransferBytes, 'Transfer size exceeded')
   return { contents, digest: hash(stableJson(contents)) }
 }
-export function verifyHistory(history: HistoryBundle) {
-  ensure(hash(stableJson(history.contents)) === history.digest, 'File integrity check failed')
-  checkHistory(history.contents)
+// Reads a file of either format, as an object with its contents and digest.
+export function verifyHistory(history: unknown) {
+  const { contents, digest, left, signed } = openHistory(history)
+  ensure(hash(stableJson(signed)) === digest, 'File integrity check failed')
+  checkHistory(contents)
+  return { contents, digest, left }
 }
 
-export const importRequest = z.object({ name: title, history: historySchema }).strict()
-export function historyBundle(p: Project) {
+export const importRequest = z.object({ name: title, history: z.unknown() }).strict()
+// What the owner downloads. It is never larger than the project.
+export function historyFile(p: Project) {
+  const contents = packContents(contentsOf(p, true))
+  serialize(contents, maxTransferBytes, 'Transfer size exceeded')
+  return { contents, digest: hash(stableJson(contents)), left: leftOut(p) }
+}
+// What the file leaves out, so that nobody takes it for everything. Accounts, connections and
+// results of checks are never in it.
+function leftOut(p: Project): Left {
+  const released = p.branches.filter((b) => b.state === 'released')
+  const work = Object.values(p.development ?? {})
+  const sum = (counts: number[]) => counts.reduce((a, b) => a + b, 0)
+  const all = {
+    // A release is there as one version, however it came about.
+    revisions: Math.max(0, sum(released.map((b) => b.versions.length)) - p.releases.length),
+    candidates: p.candidates.length - p.releases.length,
+    discussions: p.discussions?.length ?? 0,
+    events: p.events.length,
+    tasks: sum(work.map((d) => d.tasks.length)),
+    findings: sum(work.map((d) => d.findings?.length ?? 0)),
+    blocks: sum(work.map((d) => d.blocks.length)),
+  }
+  return Object.fromEntries(Object.entries(all).filter(([, n]) => n > 0))
+}
+// The whole specification again for each version, as earlier files have it.
+export const historyBundle = (p: Project) => packHistory(contentsOf(p))
+function contentsOf(p: Project, people = false): HistoryBundle['contents'] {
+  const numbered = new Map<string, number>()
+  // A name never leaves the installation. The same number is the same person.
+  const by = <K extends string>(key: K, name: string | undefined) => {
+    if (!people || !name) return {}
+    if (!numbered.has(name)) numbered.set(name, numbered.size + 1)
+    return { [key]: numbered.get(name)! } as Record<K, number>
+  }
   // A question that is in several releases or drafts gets a number. Within a draft
   // its place in the list is enough, so a file without such questions is the same
   // as before.
@@ -39,13 +82,15 @@ export function historyBundle(p: Project) {
     [...places].flatMap(([id, n]) => (n > 1 ? [id] : [])).map((id, i) => [id, i + 1]),
   )
   const asked = (questions: Question[]) =>
-    questions.map(({ id, item, body, answer }) => ({
+    questions.map(({ id, item, body, answer, author, answeredBy }) => ({
       item,
       body,
       ...(answer ? { answer } : {}),
       ...(numbers.has(id) ? { shared: numbers.get(id)! } : {}),
+      ...by('author', author),
+      ...by('answeredBy', answeredBy),
     }))
-  return packHistory({
+  return {
     format: 'baag-history-1',
     language: languageOf(p),
     releases: p.releases.map((r) => {
@@ -58,6 +103,8 @@ export function historyBundle(p: Project) {
         ...(languageOf(p, r.num) !== languageOf(p) ? { language: languageOf(p, r.num) } : {}),
         time: r.time,
         graph: releaseGraph(p, r.num),
+        ...by('author', candidate.author),
+        ...by('owner', r.owner),
         ...(candidate.presentation ? { presentation: candidate.presentation } : {}),
         ...(r.questions?.length ? { questions: asked(r.questions) } : {}),
       }
@@ -65,26 +112,43 @@ export function historyBundle(p: Project) {
     drafts: drafts.map((b) => ({
       name: b.name,
       state: b.state as 'open' | 'archived',
-      versions: b.versions.map(({ base, time, note, graph, questions }) => ({
+      versions: b.versions.map(({ base, time, note, graph, questions, author }) => ({
         base,
         time,
         note,
         graph,
         questions: asked(questions),
+        ...by('author', author),
       })),
     })),
-  })
+  }
+}
+const lost: Record<keyof Left, [string, string]> = {
+  revisions: ['earlier versions of released drafts', 'прежние версии выпущенных черновиков'],
+  candidates: ['candidates without a release', 'кандидаты без релиза'],
+  discussions: ['discussions', 'обсуждения'],
+  events: ['entries of the activity', 'записи истории действий'],
+  tasks: ['tasks', 'задачи'],
+  findings: ['findings', 'замечания проверок'],
+  blocks: ['blocks', 'блокировки'],
+}
+function missing(left: Left | undefined, ru: boolean) {
+  const all = Object.entries(left ?? {}).map(
+    ([name, n]) => `${lost[name as keyof Left][ru ? 1 : 0]}: ${n}`,
+  )
+  return all.length ? (ru ? '. Не перенесено: ' : '. Left out: ') + all.join(', ') : ''
 }
 // A checksum detects corruption, not authorship. Preserve historical releases
 // as imported records only. They cannot authorize any work on this installation.
 export function importHistory(store: Store, user: string, input: unknown) {
-  const {
-    name,
-    history: { contents: c, digest },
-  } = importRequest.parse(input)
+  const { name, history } = importRequest.parse(input)
+  const { contents: c, digest, left } = verifyHistory(history)
+  // As it was sent, because each version written out can be far longer.
   refuseSecret(input)
-  verifyHistory({ contents: c, digest })
   const actor = c.language === 'ru' ? 'Архив другой установки' : 'Imported history'
+  // Whoever it was there has no rights here, only a number.
+  const person = (n?: number) =>
+    n ? `${actor} · ${c.language === 'ru' ? 'автор' : 'author'} ${n}` : actor
   return store.tx(() => {
     const existing = store.get<{ project: string }>(
       'SELECT project FROM imports WHERE user=? AND digest=?',
@@ -99,14 +163,19 @@ export function importHistory(store: Store, user: string, input: unknown) {
     const ids = new Map<number, string>()
     // Drafts only add questions at the end, so the same text at the same place of
     // the version before is the same question.
-    type Asked = { item: string; body: string; answer?: string; shared?: number }
+    type Asked = HistoryBundle['contents']['drafts'][number]['versions'][number]['questions'][number]
     const identify = (questions: Asked[], before: Question[] = []) =>
-      questions.map(({ shared, ...q }, i): Question => {
+      questions.map(({ shared, author, answeredBy, ...q }, i): Question => {
         const old = before[i]
         const same = old?.item === q.item && old.body === q.body
         if (shared && !ids.has(shared)) ids.set(shared, uid())
         const id = shared ? ids.get(shared)! : same ? old.id : uid()
-        return { ...q, id, author: actor, ...(q.answer ? { answeredBy: actor } : {}) }
+        return {
+          ...q,
+          id,
+          author: person(author),
+          ...(q.answer ? { answeredBy: person(answeredBy) } : {}),
+        }
       })
     const p: Project = {
       id: uid(),
@@ -116,7 +185,7 @@ export function importHistory(store: Store, user: string, input: unknown) {
       candidates: [],
       branches: [],
       releases: [],
-      events: [{ actor, what: actor, time: Date.now() }],
+      events: [{ actor, what: actor + missing(left, c.language === 'ru'), time: Date.now() }],
     }
     for (const [i, r] of c.releases.entries()) {
       const bid = uid(),
@@ -132,7 +201,7 @@ export function importHistory(store: Store, user: string, input: unknown) {
             graph: r.graph,
             base: i,
             time: r.time,
-            author: actor,
+            author: person(r.author),
             note: actor,
             questions,
           },
@@ -146,7 +215,7 @@ export function importHistory(store: Store, user: string, input: unknown) {
         name: r.name,
         graph: r.graph,
         issues: [],
-        author: actor,
+        author: person(r.author),
         time: r.time,
         stale: false,
         published: r.number,
@@ -161,17 +230,17 @@ export function importHistory(store: Store, user: string, input: unknown) {
         candidate: cid,
         mode: 'spec',
         time: r.time,
-        owner: actor,
+        owner: person(r.owner),
         intent: uid(),
         ...(questions.length ? { questions } : {}),
       })
     }
     for (const b of c.drafts) {
       const versions: Revision[] = []
-      for (const v of b.versions)
+      for (const { author, ...v } of b.versions)
         versions.push({
           ...v,
-          author: actor,
+          author: person(author),
           questions: identify(v.questions, versions.at(-1)?.questions),
         })
       // The file may come from elsewhere, so the draft shows what its release left open.

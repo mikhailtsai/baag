@@ -5,9 +5,11 @@ import { approved, readArtifact, releaseDocument } from '../scripts/artifact.ts'
 import { acceptance } from '../src/acceptance.ts'
 import { releaseState } from '../src/development.ts'
 import { uid } from '../src/graph.ts'
-import { Store } from '../src/store.ts'
-import { historyBundle, importHistory, packHistory, verifyHistory } from '../src/transfer.ts'
-import { apply, ref, releaseGraph } from '../src/workflow.ts'
+import { hash, Store } from '../src/store.ts'
+import { stableJson } from '../src/stable.ts'
+import { studio } from '../src/studio.ts'
+import { historyBundle, historyFile, importHistory, packHistory, verifyHistory } from '../src/transfer.ts'
+import { apply, initialize, ref, releaseGraph } from '../src/workflow.ts'
 import { publish } from './released.ts'
 
 const latest = approved('spec/approved')!
@@ -124,4 +126,77 @@ test('malformed and retargeted histories fail before writing a project, even wit
   verifyHistory(original)
   const { id } = importHistory(db, owner.user, { name: 'Older history', history: original })
   assert.deepEqual(historyBundle(db.read(id)), original)
+})
+
+test('a small project with many large notes stays portable, and the file says what it leaves out', (t) => {
+  const db = database()
+  t.after(() => db.db.close())
+  const p = initialize('Notes', studio(), owner, 'en')
+  const notes = Array.from({ length: 24 }, (_, i) => ({
+    title: 'N' + i,
+    source: '',
+    text: String(i).repeat(39000 / String(i).length),
+  }))
+  const other = { ...owner, name: 'Second person' }
+  const items = p.branches[0].versions[0].graph.slice(0, 3).map((n) => ({ ...n, notes }))
+  const branch = () => ref(p.branches.at(-1)!)
+  apply(p, { op: 'save', branch: branch(), note: 'Notes', items, remove: [] }, owner)
+  apply(p, { op: 'build', name: 'V', base: 0, branches: [branch()] }, owner)
+  publish(p, p.candidates.at(-1)!, owner, 'first', 1000)
+  apply(p, { op: 'branch', name: 'Next', base: 1 }, owner)
+  for (let i = 0; i < 96; i++) {
+    const fields = { title: 'Title ' + i }
+    const by = i % 2 ? other : owner
+    apply(p, { op: 'patch', branch: branch(), item: items[0].id, fields, note: 'Edit' }, by)
+  }
+  p.development = {
+    1: { blocks: [], tasks: [], findings: [{ edition: 1, text: 'F', author: 'x', time: 1 }] },
+  }
+  db.save(p)
+  const file = JSON.parse(JSON.stringify(historyFile(p)))
+  const size = JSON.stringify(file).length
+  assert.ok(size <= db.bytes(p.id) && size < 4e6, 'The file has ' + size)
+  assert.ok(!JSON.stringify(file).includes('Second person'))
+  assert.ok(!JSON.stringify(file).includes(owner.name + '"'))
+
+  const { id } = importHistory(db, owner.user, { name: 'Copy', history: file })
+  assert.deepEqual(importHistory(db, owner.user, { name: 'Copy', history: file }), { id, repeated: true })
+  const copy = db.read(id)
+  assert.deepEqual(releaseGraph(copy, 1), releaseGraph(p, 1))
+  const versions = copy.branches.at(-1)!.versions
+  assert.deepEqual(
+    versions.map((v) => v.graph),
+    p.branches.at(-1)!.versions.map((v) => v.graph),
+  )
+  // The same person stays the same one, without a name.
+  assert.deepEqual([...new Set(versions.map((v) => v.author))].sort(), [
+    'Imported history · author 1',
+    'Imported history · author 2',
+  ])
+  assert.equal(copy.releases[0].owner, 'Imported history · author 1')
+  assert.match(
+    copy.events[0].what,
+    /^Imported history\. Left out: earlier versions of released drafts: 1, .*entries of the activity: \d+, findings: 1$/,
+  )
+  // Once more from the copy: who did the same is still known.
+  const next = verifyHistory(historyFile(copy)).contents
+  assert.deepEqual(
+    next.drafts[0].versions.map((v) => v.author),
+    verifyHistory(file).contents.drafts[0].versions.map((v) => v.author),
+  )
+
+  // Nothing of a file that was changed gets in.
+  const bad = (change: (c: any) => void, sign = true) => {
+    const data = structuredClone(file)
+    change(data.contents)
+    if (sign) data.digest = hash(stableJson(data.contents))
+    assert.throws(() => importHistory(db, owner.user, { name: 'Bad', history: data }))
+  }
+  bad((c) => (c.blocks[0] += ' '), false)
+  bad((c) => c.releases[0].graph.push(c.bank.length))
+  bad((c) => c.releases[0].graph.push(c.releases[0].graph[0]))
+  bad((c) => (c.bank[0].text = c.blocks.length))
+  bad((c) => (c.bank[0].credentials = 'x'))
+  bad((c) => (c.releases[0].graph = []) && (c.credentials = 'x'))
+  assert.equal(db.all('SELECT id FROM projects').length, 2)
 })

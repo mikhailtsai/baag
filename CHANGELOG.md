@@ -29,6 +29,14 @@ This version follows [R12](spec/approved/README.md#changes-in-r12).
 - The container finds out before the work that BAAG would not read the version file, and publishes nothing if the release changed during the last check.
 - **The programs and the tests in the container reach neither the key of BAAG nor the access to Git.** The container has a user for each part, and only its keeper commits and publishes. If the settings of Git in the clone hold a token, the container names the setting and starts nothing until you have moved it. The first start after the update moves what is there, and an earlier version cannot read it any more, so keep a copy of the volume first. [How to update and go back](integrations/pi-roam/README.md#update-it).
 - `baag setup` says that a rule of the server for the branch can still refuse a release.
+- **The downloaded history is not larger than the project.** Before, a small project with many edits could not be moved any more. The new format `baag-history-2` says what it leaves out and keeps apart who wrote what, without names. Files of the earlier format can still be imported.
+- A repeated report gets the answer of its own time and `repeated`, and is known again for at least a day.
+- `development` names the `attempt`. A report that names it cannot block a release that the owner has sent again since.
+- A task is done only with the version of its code, and loses it when it is opened again. An executor of your own that left it out has to send it.
+- Work on a release can be reported in a full project too.
+- The studio counts the findings and blocks that are no longer kept.
+- A release that changes nothing to build, such as only a source, needs no tasks. The container checks and publishes it.
+- The tests of the container run in its own image before every release.
 - The team lead is reminded until the release has really left the container, whatever step another connection has reported.
 
 ## [0.5.0](https://github.com/mikhailtsai/baag/releases/tag/v0.5.0) · 2026-12-26

@@ -4,7 +4,7 @@ import { languageSchema } from './languages.ts'
 import { inspect } from './inspect-api.ts'
 import { availableModels } from './catalog.ts'
 import { isAdmin, routing, updatePlatform } from './providers.ts'
-import { historyBundle, importHistory } from './transfer.ts'
+import { historyFile, importHistory } from './transfer.ts'
 import { prototype, draftReport, selection } from './prototype.ts'
 import { earlierFile, earlierImage, earlierResult, earlierResults } from './earlier.ts'
 import { released } from './artifact.ts'
@@ -303,6 +303,7 @@ export function createApp(store: Store, origin: string, localPassword = false, l
       return res.json({
         p: { id: pid, name, language, branches: [], candidates: [], releases: [], events: [] },
         lifecycle,
+        ...(a.role === 'owner' ? { size: store.bytes(pid) } : {}),
         role: a.role,
         refusals: [],
         access: [],
@@ -346,6 +347,7 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     }
     res.json({
       lifecycle,
+      ...(owner ? { size: store.bytes(pid) } : {}),
       models,
       tasks,
       // Whose earlier answers count in a draft. Everybody sees the same state.
@@ -580,7 +582,7 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     const { pid, a } = access(req)
     personal(a)
     res.set('Content-Disposition', 'attachment; filename="baag-history.json"')
-    res.json(historyBundle(store.read(pid)))
+    res.json(historyFile(store.read(pid)))
   })
   app.post('/api/projects/:project/preview', (req, res) => {
     const { pid } = access(req)

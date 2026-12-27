@@ -44,7 +44,7 @@ export default {
     'Импортированные релизы не запускают работу. Следующее утверждение создаст',
   'Choose a snapshot to start a draft or a history file to keep release numbers.':
     'Снимок создаст черновик. Файл истории сохранит номера релизов.',
-  'Choose a JSON file up to 32 MB.': 'Выберите JSON-файл до 32 МБ.',
+  'Choose a JSON file up to 255 MB.': 'Выберите JSON-файл до 255 МБ.',
   'Cannot read this snapshot or history. Check the file and its integrity.':
     'Не удалось прочитать снимок или историю. Проверьте файл и его целостность.',
   Module: 'Модуль',
@@ -1493,6 +1493,13 @@ export default {
     'Касается денег, доступа или удаления данных. Проверяется дважды.',
   'Covered by no task': 'Нет ни в одной задаче',
   'Earlier blocks': 'Прежние блокировки',
+  'Only the latest are kept. Older ones that are not here any more':
+    'Хранятся только последние. Более старых, которых здесь уже нет',
+  MB: 'МБ',
+  'The project now takes': 'Сейчас проект занимает',
+  'The file is not larger than that.': 'Файл будет не больше.',
+  'The file does not have discussions, tasks and earlier versions of released drafts. The new project says how many.':
+    'В файле нет обсуждений, задач и прежних версий выпущенных черновиков. Новый проект покажет, сколько их было.',
   'What the checks have found': 'Что нашли проверки',
   'What the checks of the whole release have found': 'Что нашли проверки всего релиза',
   'BAAG could once build and check a release itself. These results stay readable and do not make a release implemented.':
