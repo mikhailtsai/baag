@@ -327,11 +327,15 @@ function Sendings({ sent }: { sent: Sent[] }) {
     </details>
   )
 }
+// The executor decides what sends the work back.
+const serious = (f: Found) => f.stops !== false
 function Finding({ found, release }: { found: Found; release: number }) {
   return (
     <div className="workTask">
       <p className="workText">{found.text}</p>
       <small>
+        {found.level && found.level + ' · '}
+        {!serious(found) && !!found.task && msg('task') + ' ' + found.task + ' · '}
         {nameOf({ release, edition: found.edition })} · {when(found.time)}
       </small>
     </div>
@@ -564,17 +568,15 @@ export default function Work({
                     <div className="stack">
                       <p className="workText">{t.text}</p>
                       {t.note && <p className="workText">{t.note}</p>}
-                      {latest.findings.some((f) => f.task === t.number) && (
+                      {latest.findings.some((f) => f.task === t.number && serious(f)) && (
                         <b>{msg('What the checks have found')}</b>
                       )}
                       {latest.findings
-                        .filter((f) => f.task === t.number)
+                        .filter((f) => f.task === t.number && serious(f))
                         .map((f, i) => (
                           <Finding key={i} found={f} release={latest.release} />
                         ))}
-                      {t.careful && (
-                        <small>{msg('Touches money, access or deletion of data. Checked twice.')}</small>
-                      )}
+                      {t.careful && <small>{msg('High-risk task')}</small>}
                       {t.items.map((id) =>
                         items.has(id) ? (
                           <button key={id} type="button" className="textBtn" onClick={() => read(id)}>
@@ -610,16 +612,31 @@ export default function Work({
               </Rows>
             </details>
           )}
-          {(latest.findings.some((f) => !f.task) || !!latest.older?.findings) && (
+          {(latest.findings.some((f) => !f.task && serious(f)) || !!latest.older?.findings) && (
             <details className="panel">
               <summary>{msg('What the checks of the whole release have found')}</summary>
               <div className="stack">
                 {latest.findings
-                  .filter((f) => !f.task)
+                  .filter((f) => !f.task && serious(f))
                   .map((f, i) => (
                     <Finding key={i} found={f} release={latest.release} />
                   ))}
                 <Older count={latest.older?.findings} />
+              </div>
+            </details>
+          )}
+          {!latest.findings.every(serious) && (
+            <details className="panel">
+              <summary>
+                {msg('Report of the release')} · {latest.findings.filter((f) => !serious(f)).length}
+              </summary>
+              <div className="stack">
+                <p>{msg('The checks have found this too, and it stopped nothing.')}</p>
+                {latest.findings
+                  .filter((f) => !serious(f))
+                  .map((f, i) => (
+                    <Finding key={i} found={f} release={latest.release} />
+                  ))}
               </div>
             </details>
           )}

@@ -79,6 +79,10 @@ export type Found = {
   edition: number
   // Without a task it is about the whole release.
   task?: number
+  // How serious it is, in the words of the executor. BAAG shows it and concludes nothing from it.
+  level?: string
+  // The executor went on although it was found. Without this the work was sent back.
+  stops?: false
   text: string
   author: string
   time: number
@@ -401,6 +405,8 @@ export const report = z.discriminatedUnion('op', [
       op: z.literal('finding'),
       ...about,
       task: number.optional(),
+      level: z.string().trim().min(1).max(90).optional(),
+      stops: z.boolean().optional(),
       text: z.string().trim().min(1).max(4000),
     })
     .strict(),
@@ -498,8 +504,16 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
     d.active = { ...now, since: same ? d.active!.since : time, time, author }
   } else if (x.op === 'finding') {
     has(x.task)
-    const { edition, task, text } = x
-    const found = { edition, ...(task ? { task } : {}), text, author, time }
+    const { edition, task, level, stops, text } = x
+    const found = {
+      edition,
+      ...(task ? { task } : {}),
+      ...(level ? { level } : {}),
+      ...(stops === false ? { stops } : {}),
+      text,
+      author,
+      time,
+    }
     d.findings = keep(d, 'findings', [...(d.findings ?? []), found])
   } else {
     exist(x.items)
