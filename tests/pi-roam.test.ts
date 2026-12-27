@@ -706,6 +706,8 @@ test('nobody else writes into the clone, whatever rights it had', { skip: alone 
   const c = await container(t, true)
   const git = join(c.folder, '.git')
   execFileSync('chmod', ['-R', 'a+rwX', c.folder])
+  // It can also belong to somebody else.
+  execFileSync('chown', ['-R', `${c.builder}:${c.builder}`, git + '/hooks', c.folder + '/app.txt'])
   const open = (path: string) =>
     execFileSync('find', [path, '!', '-type', 'l', '-perm', '/022'], { encoding: 'utf8' })
   assert.notEqual(open(git), '')
@@ -717,6 +719,19 @@ test('nobody else writes into the clone, whatever rights it had', { skip: alone 
   await c.runs(['finish'], [accepts()], /R1 is published/)
   assert.equal(existsSync(seen) && readFileSync(seen, 'utf8'), false)
   assert.equal(open(c.folder), '')
+  assert.equal(execFileSync('find', [c.folder, '!', '-uid', '0'], { encoding: 'utf8' }), '')
+})
+
+test('files that disappear meanwhile do not stop the keeper', { skip: alone }, async (t) => {
+  const c = await container(t, true)
+  const busy = join(c.folder, '.git/busy')
+  mkdirSync(busy)
+  for (let i = 0; i < 3000; i++) writeFileSync(join(busy, String(i)), '')
+  execFileSync('chmod', ['-R', 'a+w', busy])
+  const files = `umask 022; for i in $(seq 0 2999); do rm ${busy}/$i; echo > ${busy}/new; rm ${busy}/new; done`
+  const other = spawn('bash', ['-c', files], { stdio: 'ignore' })
+  t.after(() => other.kill('SIGKILL'))
+  for (let i = 0; i < 4; i++) assert.match(await c.baag('finish'), /no plan|not planned|Not every task/i)
 })
 
 test('two commands never work at the same time', { skip }, async (t) => {

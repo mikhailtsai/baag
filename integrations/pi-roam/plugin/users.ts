@@ -122,6 +122,26 @@ function historyOf(clone: string) {
   const { stdout } = spawnSync('git', args, { cwd: clone, encoding: 'utf8' })
   return stdout?.trim() || join(clone, '.git')
 }
+// Makes all in a folder belong to the keeper alone. Files can disappear meanwhile, such as
+// when Git tidies up, so only what is left at the end counts.
+function own(folder: string) {
+  const uid = String(process.getuid!())
+  const all = ['-H', folder, '-ignore_readdir_race']
+  const open = ['!', '-type', 'l', '-perm', '/022']
+  for (let i = 0; ; i++) {
+    spawnSync('find', [...all, '!', '-uid', uid, '-exec', 'chown', '-h', `${uid}:${uid}`, '{}', '+'])
+    spawnSync('find', [...all, ...open, '-exec', 'chmod', 'go-w', '{}', '+'])
+    const { status, stdout } = spawnSync(
+      'find',
+      [...all, '(', '!', '-uid', uid, '-o', ...open, ')', '-print', '-quit'],
+      { encoding: 'utf8' },
+    )
+    if (status === 0 && !stdout) return
+    if (i === 9) throw Error(`Others can write to ${stdout.trim() || folder}, and that cannot be changed`)
+    // A list can miss files as long as others are deleted next to them.
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100 * (i + 1))
+  }
+}
 // All in the home of the keeper closes itself. Only the way to the clone and to what the
 // others need stays open. Nobody else may write there or in the clone, because Git runs what
 // lies in it. A shell or an earlier container can have made the files with any rights.
@@ -137,11 +157,10 @@ export function close(clone: string) {
       if (!at.isSymbolicLink()) chmodSync(path, at.mode & 0o755)
     }
   if (existsSync(clone)) {
+    // Git refuses to work with a clone of somebody else, so that comes first.
+    own(realpathSync(clone))
     const places = [realpathSync(clone), historyOf(clone)].filter((path) => existsSync(path))
-    execFileSync('find', [
-      ...['-H', ...places, '!', '-type', 'l', '-perm', '/022'],
-      ...['-exec', 'chmod', 'go-w', '{}', '+'],
-    ])
+    places.forEach(own)
     for (const place of [clone, ...places])
       for (let path = dirname(place); path.startsWith(home + '/'); path = dirname(path))
         chmodSync(path, statSync(path).mode & 0o755)
