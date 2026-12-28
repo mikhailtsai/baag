@@ -18,6 +18,7 @@ import {
   left,
   madeFor,
   marked,
+  type Memory,
   movedAway,
   openFile,
   type Name,
@@ -98,8 +99,10 @@ type State = {
   stood?: string
   // The commit of a push whose end is not known yet.
   pushing?: string
-  // The release was sent, and nobody has looked yet at what became of the branch since.
+  // The release was sent, and the server has not said yet what became of the branch since.
   look?: boolean
+  // What was seen while waiting for a later sending than the one of this work.
+  waited?: Memory
   // The memory was lost, and nobody has compared the done tasks with the branch yet.
   forgot?: boolean
   // The tech lead has looked and there is nothing to build, such as after a transfer.
@@ -368,13 +371,15 @@ async function open(works: boolean, goes: boolean) {
   )
   // The work of another project, or of a lost approval with the same number, must not get
   // into this release. It stays in the clone under a name of its own.
-  const same = madeFor(known, d)
   const has = (commit: string) =>
     execute('git', ['cat-file', '-e', commit + '^{commit}'], { cwd: s.folder }).then(
       () => true,
       () => false,
     )
-  const own = known && (same || (await baag.follows(known.approval, d))) ? known : undefined
+  const follows = async (m?: Memory) => !!m && (madeFor(m, d) || (await baag.follows(m.approval, d)))
+  const waited = (await follows(known?.waited)) ? known!.waited : undefined
+  // Without work for this release there can still be what was seen of its branch.
+  const own = (await follows(known)) ? { ...known!, waited } : (waited as State | undefined)
   if (own && (await has(own.accepted))) {
     state = own
     // An earlier container has not remembered it. Then it is what the clone knows of the branch.
@@ -395,9 +400,13 @@ async function open(works: boolean, goes: boolean) {
     } else if (works) take(s.folder, tree)
   } else {
     const approval = await baag.approval(d)
-    // A block goes to the owner also without the server, as long as the clone knows the branch.
-    const fetches = execute('git', ['fetch', '--quiet', 'origin', s.branch], { cwd: s.folder })
-    await (goes ? fetches : fetches.catch(() => {}))
+    // Without the server this is what the clone knows of the branch, if it knows it at all.
+    const run = (...args: string[]) => execute('git', args, { cwd: s.folder })
+    await run('fetch', '--quiet', 'origin', s.branch).catch((e) =>
+      run('rev-parse', '--verify', '--quiet', `refs/remotes/origin/${s.branch}`).catch(() => {
+        throw e
+      }),
+    )
     await aside(branch)
     await folder(s.folder, tree, '-B', branch, tree, 'origin/' + s.branch)
     const accepted = await head()
@@ -407,7 +416,8 @@ async function open(works: boolean, goes: boolean) {
       accepted,
       stood: stoodOf(own, d) ?? accepted,
       ...(own?.pushing && { pushing: own.pushing }),
-      ...(own && !same && { look: true }),
+      ...(own?.waited && { waited: own.waited }),
+      ...(own && !madeFor(own, d) && { look: true }),
       forgot: true,
       replan: true,
       plans: 0,
@@ -420,7 +430,7 @@ async function open(works: boolean, goes: boolean) {
   const unmarked = !state.approval.mark && d.mark
   if (unmarked) state.approval = { ...state.approval, mark: d.mark }
   if (!madeFor(state, d)) {
-    const { accepted, authors, open, untold, printed, seen, published, pushing, forgot } = state
+    const { accepted, authors, open, untold, printed, seen, published, pushing, forgot, waited } = state
     const same = state.approval.edition === d.edition
     // The same edition without a word of the owner: a task that is built and waits for its
     // check goes on there. Anything else is a matter for the tech lead.
@@ -432,6 +442,7 @@ async function open(works: boolean, goes: boolean) {
       stood: state.stood,
       ...(pushing && { pushing }),
       ...(forgot && { forgot }),
+      ...(waited && { waited }),
       look: true,
       plans: 0,
       authors,
@@ -454,14 +465,15 @@ async function open(works: boolean, goes: boolean) {
   if (!works) return
   await unlock(tree, 'index', 'HEAD', 'ORIG_HEAD')
   await settle()
+  const at = goes && (state.look || state.forgot) ? await stands() : undefined
   // The edition that the branch names, for tasks that only Baag remembers.
-  const names = goes && (state.look || state.forgot) ? await startsAgain() : undefined
+  const names = at && state.forgot ? ((await sendings(d, s).named(at.now))?.edition ?? 0) : Infinity
   // A task is done only if its work is here. A new volume does not have it, and after a rollback
   // by a new commit its commit is still in the history, but not what it did.
   const counts = async (t: Task) =>
     isCommit(t.version) &&
     (await succeeds('merge-base', '--is-ancestor', t.version!, state.accepted)) &&
-    (!names || !state.forgot || names.edition >= (t.edition ?? 1))
+    names >= (t.edition ?? 1)
   const lost: Task[] = []
   for (const t of d.tasks) if (t.state === 'done' && !(await counts(t))) lost.push(t)
   await reopen(
@@ -471,8 +483,7 @@ async function open(works: boolean, goes: boolean) {
       'Её результата больше нет в этой копии продукта.',
     ),
   )
-  if (names) {
-    delete state.look
+  if (at) {
     delete state.forgot
     save()
   }
@@ -485,10 +496,10 @@ const unanswered = (at: Standing) =>
     `The server of the product gave no answer, so nothing goes on before it does. End your turn.\n${tail(at.unanswered!, 2000)}`,
   )
 // Whether the branch is where the container left it. If it is, this is where it stands now. If it
-// is not, nothing goes on and the owner decides.
-async function stands(): Promise<Standing> {
-  return accept(await standing(d, s, state))
-}
+// is not, nothing goes on and the owner decides. Without an answer of the server this is what the
+// clone knows, and whoever merges or publishes has to stop then.
+const stands = async () =>
+  state.look || state.forgot ? startsAgain() : accept(await standing(d, s, state))
 function accept(at: Standing) {
   if (!at.holds) throw new Spent(movedAway(d, s, at))
   if (at.arrived) {
@@ -501,12 +512,17 @@ function accept(at: Standing) {
   return at
 }
 // The first look after the release was sent, or after the memory was lost. The release goes on
-// from what the branch has now. Answers with the edition that it names.
+// from what the branch has now. After a sending it is only over when the server has answered.
 async function startsAgain() {
+  const { waited } = state
+  const since = waited && (await standing(d, s, { stood: waited.stood }))
+  // It was there after this sending, so the owner does not know yet that it is gone.
+  if (since && !since.holds && madeFor(waited, d)) throw new Spent(movedAway(d, s, since))
   const at = await standing(d, s, state)
-  if (at.unanswered) throw unanswered(at)
+  // Without the branch there is no new beginning either.
+  if (at.missing) throw new Spent(movedAway(d, s, at))
   const { now } = at
-  if (!at.holds && state.look) {
+  if (state.look && !(at.holds && (since?.holds ?? true))) {
     // The owner has decided. What is saved comes last, so an interruption repeats all of it.
     await aside('baag/release-' + d.release)
     await reopen(
@@ -517,9 +533,8 @@ async function startsAgain() {
       ),
     )
     await back(now)
-    for (const name of ['open', 'pushing', 'conflict'] as const) delete state[name]
+    for (const name of ['open', 'pushing', 'conflict', 'waited'] as const) delete state[name]
     Object.assign(state, { accepted: now, stood: now, replan: true })
-    save()
   } else {
     accept(at)
     const within = await succeeds('merge-base', '--is-ancestor', state.accepted, now)
@@ -531,9 +546,13 @@ async function startsAgain() {
     // Something else came into the branch meanwhile. The next task merges it, so that nobody
     // builds it once more or builds on something that is no longer so.
     if (!(await succeeds('merge-base', '--is-ancestor', now, state.accepted))) state.conflict = now
-    save()
   }
-  return { edition: (await sendings(d, s).named(now))?.edition ?? 0 }
+  if (!at.unanswered) {
+    delete state.look
+    delete state.waited
+  }
+  save()
+  return at
 }
 // The copy is told first and Baag second, so an interruption never leaves a task that is
 // done there and missing here.
@@ -1323,6 +1342,8 @@ async function finish(): Promise<string> {
       await step('publish')
       const at = await stands()
       if (at.unanswered) throw unanswered(at)
+      // It can have been the first look after the sending, and then there may be nothing left of it.
+      ready()
       // The connection or the command ended between an earlier push and its answer.
       if (state.pushed) continue
       await back(state.accepted)
@@ -1421,7 +1442,7 @@ async function finish(): Promise<string> {
           delete state.pushing
           save()
           // Somebody was faster, and the next round looks at it. Otherwise the server does not want it.
-          if (at.now === base)
+          if (at.now === base && !at.missing)
             throw new Stop(
               `git push to ${s.branch} was refused. Tell the person and end your turn.\n${tail(refused.message, 2000)}`,
             )

@@ -44,20 +44,26 @@ export async function news(lead: Lead): Promise<News | undefined> {
     const work = stored && marked(stored)
     if (Date.now() - looked >= often) {
       looked = Date.now()
-      const own = work && madeFor(work, d) && !work.look ? work : undefined
-      const at = await standing(d, s, { stood: stoodOf(own, d), pushing: own?.pushing })
+      // What the memory knows of exactly this sending. Until a command goes on with it, that lies
+      // next to the work of the earlier one, which stays as it is for the first look.
+      const own = work && madeFor(work, d) && !work.look
+      const seen = own ? work : madeFor(work?.waited, d) ? work?.waited : undefined
+      const stood = stoodOf(seen, d)
+      const at = await standing(d, s, { stood, pushing: seen?.pushing })
+      // Saved before anything else, also before a block: the note in Baag is gone after it.
+      const kept: Memory = {
+        ...(seen ?? { approval: await baag.approval(d), key: keyOf(d) }),
+        stood: at.holds ? at.now : stood,
+      }
+      // A command can have written it meanwhile, and then that one knows better.
+      if (seen?.stood !== kept.stood && JSON.stringify(read(file)) === JSON.stringify(stored))
+        write(file, own || !work ? kept : { ...work, waited: kept })
       if (!at.holds) {
         const { release, edition, mark, attempt } = d
         const about = { release, edition, ...(mark ? { mark } : attempt && { attempt }) }
         await baag.report({ op: 'block', ...about, reason: movedAway(d, s, at) })
         return
       }
-      // Without a memory this is all that the next look and the next command have.
-      const kept: Memory | undefined =
-        own ?? (stored ? undefined : { approval: await baag.approval(d), key: keyOf(d) })
-      // A command can have written it meanwhile, and then that one knows better.
-      if (kept && kept.stood !== at.now && JSON.stringify(read(file)) === JSON.stringify(stored))
-        write(file, { ...kept, stood: at.now })
     } else if (noted(d)) return
     // Only the product can say now that the release is done.
     if (left(work, d, s) || (await published(d, s))) return

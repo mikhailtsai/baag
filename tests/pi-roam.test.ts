@@ -1680,7 +1680,9 @@ test('the owner decides if somebody undoes a published release', { skip }, async
   const silent = await standing(await d(), s, c.memory())
   assert.ok(silent.holds && silent.unanswered)
   renameSync(c.remote + '-away', c.remote)
-  await assert.rejects(standing(await d(), { ...s, branch: 'gone' }, c.memory()), /git fetch/)
+  // A branch that the server does not have is an answer, also if the clone does not know it.
+  const gone = await standing(await d(), { ...s, branch: 'gone' }, c.memory())
+  assert.ok(gone.missing && !gone.holds && !gone.unanswered)
 
   const published = execFileSync('git', ['rev-parse', 'HEAD~1'], { cwd: other, encoding: 'utf8' })
   c.commit(other, 'public/version.json', '{"version":"0.9"}')
@@ -2123,6 +2125,181 @@ test('without the server planning goes on, and nothing is merged or published', 
   assert.match(await c.baag('block', 'No server'), /R1 is blocked/)
 })
 
+test('the first plan and the one after a sending need no server', { skip }, async (t) => {
+  // The memory is there, or a new container has only the clone.
+  for (const memory of [true, false]) {
+    const c = await container(t)
+    const first = c.git('rev-parse', 'main')
+    const { run, commits, other } = somebody(c, first)
+    // By a new commit, also of what was merged.
+    const undone = `cd ${other} && git fetch -q origin && git reset -q --hard origin/main && git read-tree -u --reset ${first} && git commit -qm Undone && git push -q origin HEAD:main`
+    const away = c.remote + '-away'
+    t.after(() => rmSync(away, { recursive: true, force: true }))
+    const without = async (work: () => Promise<unknown>) => {
+      renameSync(c.remote, away)
+      await work()
+      renameSync(away, c.remote)
+    }
+    // Before the very first plan. Ordinary commits that nobody could see then block nothing.
+    run(commits)
+    await without(async () => {
+      await c.runs(['plan'], [whole], /Next: baag do 1/)
+      await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag finish/)
+      await c.runs(['finish'], [], /gave no answer/)
+    })
+    await c.runs(['finish'], [accepts()], /R1 is published/)
+    assert.ok(c.git('show', 'main:other.txt'))
+
+    // Sent again after a rollback that only the server knows.
+    assert.match(await c.baag('block', 'Again'), /R1 is blocked/)
+    run(undone)
+    resend(c)
+    if (!memory) rmSync(join(c.home, '.baag'), { recursive: true })
+    const main = c.git('rev-parse', 'main')
+    await without(async () => {
+      await c.runs(['plan'], [plan()], /Next: baag finish/)
+      await c.runs(['finish'], [], /gave no answer/)
+      assert.equal(c.state().state, 'development')
+    })
+    // Its first answer decides as if it had been there at once. Without the memory nobody can tell
+    // the rollback from one that came after the plan, so the owner decides.
+    if (memory) await c.runs(['finish'], [], /not planned for this release yet/)
+    else {
+      await c.runs(['finish'], [], /not where the container left it[^]*R1 is blocked/)
+      resend(c)
+    }
+    assert.equal(c.git('rev-parse', 'main'), main)
+    await c.runs(['plan'], [plan(), plan({ number: 2, title: 'Again', items: all })], /Next: baag do 2/)
+    await c.runs(['do'], [builds('test ! -e one.txt && echo 1 > one.txt'), accepts()], /baag finish/)
+    await c.runs(['finish'], [accepts()], /R1 is published/)
+    assert.equal(c.memory().look, undefined)
+  }
+})
+
+test(
+  'a deleted branch is an answer of the server and blocks the release',
+  { skip: together, concurrency: 5 },
+  async (t) => {
+    const moments = [
+      'while waiting',
+      'while waiting, without the memory',
+      'before planning',
+      'in the check',
+    ]
+    await Promise.all(
+      [...moments, 'before publish'].map((moment) =>
+        t.test(moment, async (t) => {
+          const c = await container(t)
+          const ready = join(c.home, 'ready')
+          if (moment === 'before publish') c.settings({ publish: `test -e ${ready}` })
+          const drop = `git --git-dir=${c.remote} update-ref refs/heads/kept main && git --git-dir=${c.remote} update-ref -d refs/heads/main`
+          const run = () => execFileSync('bash', ['-ec', drop])
+          const blocked = /does not exist on the server any more[^]*R1 is blocked/
+          await c.runs(['plan'], [whole], /Next: baag do 1/)
+          await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag finish/)
+          if (moment === 'before planning') {
+            run()
+            await c.runs(['plan'], [], blocked)
+          } else if (moment === 'in the check')
+            await c.runs(['finish'], [accepts({ run: drop })], blocked)
+          else {
+            const early = moment === 'before publish'
+            await c.runs(['finish'], [accepts()], early ? /Publishing failed/ : /R1 is published/)
+            run()
+            writeFileSync(ready, '')
+            if (moment.endsWith('memory')) rmSync(join(c.home, '.baag'), { recursive: true })
+            if (early) await c.runs(['finish'], [], blocked)
+            else assert.deepEqual(await looks(c), {})
+          }
+          assert.equal(c.state().state, 'blocked', moment)
+          assert.match(c.state().blocked!.reason, /does not exist on the server any more/)
+          assert.throws(() => c.git('rev-parse', '--verify', 'refs/heads/main'))
+          // Without the branch there is nothing to begin with. When it is there again, it goes on.
+          resend(c)
+          await c.runs(['plan'], [], blocked)
+          resend(c)
+          c.git('update-ref', 'refs/heads/main', 'refs/heads/kept')
+          await c.runs(['plan'], [plan()], /Next: baag finish/)
+          c.settings()
+          await c.runs(['finish'], [accepts()], /R1 is published/)
+        }),
+      ),
+    )
+  },
+)
+
+test('a rollback of a second edition that only the note tells opens every task', { skip }, async (t) => {
+  const c = await container(t)
+  const { run, undo } = somebody(c, c.git('rev-parse', 'main'))
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  const first = c.git('rev-parse', 'main')
+  assert.match(await c.baag('block', 'Other words'), /R1 is blocked/)
+  c.approve('Cancel by phone')
+  const second = plan({ number: 2, title: 'Words', items: ['step'] })
+  await c.runs(['plan'], [second], /Next: baag do 2/)
+  await c.runs(['do'], [builds('echo 2 > two.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1\.2 is published/)
+  rmSync(join(c.home, '.baag'), { recursive: true })
+  run(undo['undone by a new commit'].replace(/[0-9a-f]{40}(?=\.\.HEAD)/, first))
+  assert.equal(JSON.parse(versionOf(c)).edition, undefined)
+  assert.deepEqual(await looks(c), {})
+  assert.equal(c.state().state, 'blocked')
+  resend(c, 2)
+  // A plan for the second edition alone is not enough, because the first task is open too.
+  const anew = plan({ number: 3, title: 'Words', items: ['step'] })
+  const everything = plan({ number: 3, title: 'All', items: all })
+  await c.runs(['plan'], [anew, everything], /Next: baag do 3/)
+  assert.deepEqual(
+    c.state().tasks.map((x) => x.state),
+    ['dropped', 'dropped', 'planned'],
+  )
+})
+
+test(
+  'a publication of somebody else after a sending is remembered next to the work',
+  { skip },
+  async (t) => {
+    for (const first of ['the waiting check', 'a command'])
+      for (const way of ways) {
+        const c = await container(t)
+        await c.runs(['plan'], [whole], /Next: baag do 1/)
+        await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag finish/)
+        assert.match(await c.baag('block', 'Wait'), /R1 is blocked/)
+        const { accepted } = c.memory()
+        resend(c)
+        const { run, other, undo } = somebody(c, c.git('rev-parse', 'main'))
+        run(
+          `cd ${other} && mkdir public && echo '{"release":1,"mark":"${c.state().mark}"}' > public/version.json && echo 1 > one.txt && git add -A && git commit -qm R1 && git push -q origin HEAD:main`,
+        )
+        const version = c.git('rev-parse', 'main')
+        c.change((q) => {
+          const now = q.development![1]
+          now.active = { step: 'waiting', since: 1, time: 1, author: 'Other' }
+          for (const task of now.tasks) task.version = version
+        })
+        assert.deepEqual(await looks(c), {})
+        assert.equal(c.memory().accepted, accepted)
+        assert.equal(c.state().state, 'development')
+        run(undo[way])
+        if (first === 'a command')
+          await c.runs(['plan'], [], /not where the container left it[^]*is blocked/)
+        else assert.deepEqual(await looks(c), {})
+        assert.equal(c.state().state, 'blocked', `${first}, ${way}`)
+        assert.match(c.state().blocked!.reason, /R1 was published, but the branch main/)
+        resend(c)
+        await c.runs(
+          ['plan'],
+          [plan(), plan({ number: 2, title: 'Again', items: all })],
+          /Next: baag do 2/,
+        )
+        assert.equal(c.memory().accepted, c.git('rev-parse', 'main'))
+        assert.equal(c.memory().waited, undefined)
+      }
+  },
+)
+
 test('a release can be blocked while the server of the code does not answer', { skip }, async (t) => {
   const c = await container(t)
   await c.runs(['plan'], [whole], /Next: baag do 1/)
@@ -2133,7 +2310,9 @@ test('a release can be blocked while the server of the code does not answer', { 
   const away = c.remote + '-away'
   renameSync(c.remote, away)
   t.after(() => rmSync(away, { recursive: true, force: true }))
-  assert.match(await c.baag('plan'), /git fetch/)
+  // Planning goes on with what the clone knows.
+  await c.runs(['plan'], [plan()], /Next: baag finish/)
+  await c.runs(['finish'], [], /gave no answer/)
   assert.match(await c.baag('block', 'No server'), /R1 is blocked/)
   assert.equal(c.state().blocked!.reason, 'No server')
   // What was left out then is done by the next command.

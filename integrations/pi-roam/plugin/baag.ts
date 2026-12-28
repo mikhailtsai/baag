@@ -128,6 +128,8 @@ export type Memory = {
   pushing?: string
   // The release was sent since, and nobody has looked yet at what became of the branch.
   look?: boolean
+  // What was seen while waiting for a later sending, for which no command has gone on yet.
+  waited?: Memory
 }
 // The mark was kept beside the approval before. Now it is only in it. And `published` only said
 // that the command had finished for the commit in `pushed`.
@@ -190,13 +192,22 @@ export function sendings(d: Development, s: Pick<Settings, 'folder' | 'manifest'
   const expected = async (commit: string) => expects(await named(commit))
   return { names, named, expects, expected }
 }
-// Asks the server for the branch. Without an answer it says what Git has printed, and the last
-// answer counts.
-const fetched = (s: Pick<Settings, 'folder' | 'branch'>): Promise<string | undefined> =>
-  execute('git', ['fetch', '--quiet', 'origin', s.branch], { cwd: s.folder, timeout: 60000 }).then(
-    () => undefined,
-    (e: Error) => e.message,
-  )
+// Asks the server for the branch. If that fails, it says what Git has printed, and whether the
+// server has answered that there is no such branch. Otherwise it gave no answer, and its last one
+// counts.
+async function fetched(s: Pick<Settings, 'folder' | 'branch'>) {
+  const git = (...args: string[]) => execute('git', args, { cwd: s.folder, timeout: 60000 })
+  try {
+    await git('fetch', '--quiet', 'origin', s.branch)
+  } catch (e) {
+    const missing = await git('ls-remote', '--exit-code', 'origin', 'refs/heads/' + s.branch).then(
+      () => false,
+      // Git keeps this number for a server that has answered and has nothing of that name.
+      (e: { code?: unknown }) => e.code === 2,
+    )
+    return { failed: (e as Error).message, missing }
+  }
+}
 // The same without the memory, which a new volume or another clone does not have: Baag waits
 // for the product, and its published branch names this release.
 export async function published(
@@ -222,6 +233,8 @@ export type Standing = {
   now: string
   // What Git has printed, if the server gave no answer. Then this is what the clone knows.
   unanswered?: string
+  // The server has answered that the branch does not exist. Then `now` is what the clone still knows.
+  missing: boolean
   // The branch has the commit in `pushing`.
   arrived: boolean
   // The branch has everything that it had, and still names the same edition with the same mark.
@@ -238,10 +251,12 @@ export async function standing(
 ): Promise<Standing> {
   const git = async (...args: string[]) =>
     (await execute('git', args, { cwd: s.folder, timeout: 60000 })).stdout.trim()
-  const unanswered = await fetched(s)
+  const { failed, missing = false } = (await fetched(s)) ?? {}
+  const unanswered = missing ? undefined : failed
   const now = await git('rev-parse', '--verify', `refs/remotes/origin/${s.branch}^{commit}`).catch(
     (e) => {
-      throw unanswered ? Error(unanswered) : e
+      if (missing) return ''
+      throw failed ? Error(failed) : e
     },
   )
   // A commit that the clone does not have is in no history.
@@ -260,16 +275,21 @@ export async function standing(
   return {
     now,
     unanswered,
+    missing,
     arrived,
-    holds: !lost && same && (await has(from)),
+    holds: !missing && !lost && same && (await has(from)),
     released: before?.edition === d.edition,
   }
 }
 // The owner reads it as the reason of the block.
-export function movedAway(d: Development, s: Pick<Settings, 'branch'>, { released }: Standing) {
+export function movedAway(
+  d: Development,
+  s: Pick<Settings, 'branch'>,
+  { released, missing }: Pick<Standing, 'released' | 'missing'>,
+) {
   if (d.project.language === 'ru')
-    return `${released ? `${d.name} опубликован, но ветка ${s.branch} продукта уже не там, где её оставил контейнер.` : `Ветка ${s.branch} продукта не там, где её оставил контейнер, поэтому ${d.name} дальше не публикуется.`} Кто-то отменил коммиты, переписал историю или изменил релиз в файле версии, либо отправка оборвалась и не дошла. Посмотрите почему, решите, нужен ли этот релиз в продукте, и отправьте его ещё раз. Тогда контейнер начнёт с того, что сейчас есть в ветке, и построит всё заново.`
-  return `${released ? `${d.name} was published, but the branch ${s.branch} of the product is not where the container left it any more.` : `The branch ${s.branch} of the product is not where the container left it, so ${d.name} is not published any further.`} Somebody has undone commits, rewritten the history or changed the release in the version file, or a push broke off and did not arrive. Look why, decide whether the product should have this release, and send it again. The container then begins with what the branch has now and builds everything again.`
+    return `${released ? `${d.name} опубликован, но ветка ${s.branch} продукта уже не там, где её оставил контейнер.` : `Ветка ${s.branch} продукта не там, где её оставил контейнер, поэтому ${d.name} дальше не публикуется.`} ${missing ? 'На сервере её больше нет. Посмотрите почему и создайте её снова, потому что без неё контейнеру не с чего начать. Затем' : 'Кто-то отменил коммиты, переписал историю или изменил релиз в файле версии, либо отправка оборвалась и не дошла. Посмотрите почему,'} решите, нужен ли этот релиз в продукте, и отправьте его ещё раз. Тогда контейнер начнёт с того, что сейчас есть в ветке, и построит всё заново.`
+  return `${released ? `${d.name} was published, but the branch ${s.branch} of the product is not where the container left it any more.` : `The branch ${s.branch} of the product is not where the container left it, so ${d.name} is not published any further.`} ${missing ? 'It does not exist on the server any more. Look why, and create it again, because the container has nothing to begin with without it. Then' : 'Somebody has undone commits, rewritten the history or changed the release in the version file, or a push broke off and did not arrive. Look why,'} decide whether the product should have this release, and send it again. The container then begins with what the branch has now and builds everything again.`
 }
 
 export type Change = {
