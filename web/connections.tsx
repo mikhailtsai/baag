@@ -69,7 +69,7 @@ function Clip({ value, label = msg('Copy') }: { value: string; label?: string })
     </button>
   )
 }
-function Snippet({ value, title }: { value: string; title: string }) {
+export function Snippet({ value, title }: { value: string; title: string }) {
   return (
     <div className="snippet">
       <div className="spread">

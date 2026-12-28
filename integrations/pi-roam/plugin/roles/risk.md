@@ -7,3 +7,4 @@
   - Two people edit the same text, and one of them sees the old one until the page is loaded again: 0, `medium`. If the work of one of them is lost, it is `high`.
   - A page does not open with 120,000 releases: 1, `low`.
   - The server stops just while somebody rewrites the history of Git by hand, and a release is lost: 2, `low`.
+  - Somebody puts a link in place of a settings file, and the name of its target happens to be a valid setting: 2, `low`.

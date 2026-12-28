@@ -63,6 +63,12 @@ export const id = z
   .max(80)
   .regex(/^[a-zA-Z0-9_-]+$/)
 export const uid = () => crypto.randomUUID()
+// Tells one handover of a release to the executor from every other one, wherever it is read.
+export const mark = z
+  .string()
+  .min(1)
+  .max(80)
+  .regex(/^[a-zA-Z0-9-]+$/)
 export const title = z.string().trim().min(1, 'Enter a name').max(160)
 export const comment = z.string().trim().min(1).max(1200)
 export const edge = z

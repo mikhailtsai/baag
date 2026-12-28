@@ -32,7 +32,7 @@ type Status = {
   now: number
   latest: DevelopmentView | null
   next: Next
-  sending: 'unset' | 'unread' | 'named' | null
+  sending: keyof typeof unread | 'ahead' | null
   running: ReturnType<typeof runningVersion>
   connections: ReturnType<typeof workConnections>
   earlier: number[]
@@ -138,7 +138,7 @@ function Version({
   project: string
   me: Me
   owner: boolean
-  latest: string | null
+  latest: DevelopmentView | null
   running: Status['running']
   settings: () => void
   done: () => void
@@ -146,7 +146,7 @@ function Version({
   const [pending, ask] = useState<OwnerRequest>()
   return (
     <>
-      <Running running={running} latest={latest} owner={owner} ask={ask} />
+      <Running far={latest && far(latest)} {...{ running, latest, owner, ask }} />
       {pending && (
         <Confirmation
           project={project}
@@ -167,7 +167,7 @@ const unread = {
   unset: 'Set the version address first',
   unread: 'There is no fresh answer from the version address yet',
   named:
-    'The product already names this release, so it would look implemented at once. Correct the description and approve a next edition, or publish the product with an earlier number.',
+    'The product already names this release, so it is already published. Correct the description and approve a next edition, or publish the product with an earlier number.',
 } as const satisfies Record<string, Message>
 // Why the next release cannot be approved yet, and what to do about it.
 export function ReleaseGate({
@@ -206,9 +206,9 @@ export function ReleaseGate({
           <p>
             {msg(
               wait.reason === 'ahead'
-                ? 'The new release would look implemented at once. Correct the manifest of the product or the version address.'
+                ? 'The same number would be given twice. Correct the manifest of the product or the version address.'
                 : wait.reason !== 'development'
-                  ? 'BAAG first has to see which release the product runs. Otherwise the new release could look implemented although nobody has built it.'
+                  ? 'BAAG first has to see which release the product runs. Otherwise the same number could be given to another text.'
                   : running.state === 'unset'
                     ? 'Releases go one after another. BAAG learns that a release is implemented only from the version address of the product, and it is not set yet. Until then this draft can be edited, but not approved.'
                     : 'Releases go one after another. This draft can be approved as soon as the product reports that it runs this release. Until then it can be edited.',
@@ -224,7 +224,7 @@ export function ReleaseGate({
       </div>
       <Version
         project={work.p.id}
-        latest={state.latest && far(state.latest)}
+        latest={state.latest}
         owner={work.role === 'owner'}
         done={() => void refresh()}
         {...{ me, running, settings }}
@@ -308,21 +308,37 @@ function Older({ count }: { count?: number }) {
     </small>
   )
 }
-function Sendings({ sent }: { sent: Sent[] }) {
-  const noted = sent.filter((s) => s.note)
-  if (!noted.length) return null
+// One time that the release was given to the executor. What it does not have gets no line.
+function Handover({ title, sent }: { title: string; sent: Sent }) {
+  return (
+    <div className="workTask">
+      <b>{title}</b>
+      <small>
+        {when(sent.time)} · {sent.author}
+      </small>
+      {sent.mark && (
+        <small>
+          {msg('Mark')} · <code>{sent.mark}</code>
+        </small>
+      )}
+      {sent.note && (
+        <p className="workText">
+          <b>{msg('Note of the owner')}</b> · {sent.note}
+        </p>
+      )}
+    </div>
+  )
+}
+function Sendings({ latest: { release, earlier, older } }: { latest: DevelopmentView }) {
+  if (!earlier.length && !older?.earlier) return null
   return (
     <details className="panel">
-      <summary>{msg('Earlier notes of the owner')}</summary>
+      <summary>{msg('Earlier sendings of this release')}</summary>
       <div className="stack">
-        {noted.toReversed().map((s) => (
-          <div className="workTask" key={s.time}>
-            <p className="workText">{s.note}</p>
-            <small>
-              {s.author} · {when(s.time)}
-            </small>
-          </div>
+        {earlier.toReversed().map((s) => (
+          <Handover key={s.time} title={nameOf({ release, edition: s.edition })} sent={s} />
         ))}
+        <Older count={older?.earlier} />
       </div>
     </details>
   )
@@ -360,7 +376,7 @@ function Sending({
   send,
 }: {
   blocked: boolean
-  wait?: keyof typeof unread
+  wait?: NonNullable<Status['sending']>
   send: (note: string) => Promise<void>
 }) {
   const [note, write] = useState('')
@@ -378,7 +394,7 @@ function Sending({
         {msg('Note for the executor, if needed')}
         <textarea maxLength={4000} rows={3} value={note} onChange={(e) => write(e.target.value)} />
       </label>
-      {wait && <p className="notice warning">{msg(unread[wait])}</p>}
+      {wait && wait !== 'ahead' && <p className="notice warning">{msg(unread[wait])}</p>}
       <div>
         <button className="btn primary" disabled={busy || !!wait}>
           {msg(blocked ? 'Send again as it is' : 'Send to development')}
@@ -424,6 +440,16 @@ export default function Work({
       <p>{msg('Please wait…')}</p>
     )
   const { latest, running } = state
+  const { wait } = state.next
+  // Neither a next edition nor sending helps then, so the page advises neither.
+  const ahead = wait?.reason === 'ahead' && (
+    <p className="notice warning">
+      {msg('The product names a release that this project does not know')} · {wait.release}.{' '}
+      {msg(
+        'Correct the manifest of the product or the version address first. Until then no release can be approved or sent.',
+      )}
+    </p>
+  )
   const items = new Map(releaseGraph(work.p).map((n) => [n.id, n]))
   const title = (id: string) => items.get(id)?.title ?? id
   async function send(note: string) {
@@ -498,11 +524,13 @@ export default function Work({
               <>
                 <h3>{msg('Why it cannot be built')}</h3>
                 <Reason block={latest.blocked} title={title} />
-                <p>
-                  {msg(
-                    'Correct the description and approve it as the next edition of this release, or send it again as it is.',
-                  )}
-                </p>
+                {ahead || (
+                  <p>
+                    {msg(
+                      'Correct the description and approve it as the next edition of this release, or send it again as it is.',
+                    )}
+                  </p>
+                )}
                 {work.role !== 'viewer' && (
                   <button className="textBtn" onClick={branches}>
                     {msg('Open the drafts')} <ArrowRight />
@@ -510,15 +538,16 @@ export default function Work({
                 )}
               </>
             )}
-            {latest.state === 'idle' && (
-              <p>
-                {msg(
-                  latest.imported
-                    ? 'This release came from another installation. Approve it here first.'
-                    : 'Nobody is building this release, and nothing starts by itself. Send it, or approve a next edition of it.',
-                )}
-              </p>
-            )}
+            {latest.state === 'idle' &&
+              (ahead || (
+                <p>
+                  {msg(
+                    latest.imported
+                      ? 'This release came from another installation. Approve it here first.'
+                      : 'Nobody is building this release, and nothing starts by itself. Send it, or approve a next edition of it.',
+                  )}
+                </p>
+              ))}
             {owner && (latest.state === 'blocked' || (latest.state === 'idle' && !latest.imported)) && (
               <Sending
                 key={latest.state}
@@ -527,11 +556,7 @@ export default function Work({
                 send={send}
               />
             )}
-            {latest.sent?.note && (
-              <p className="workText">
-                <b>{msg('Note of the owner')}</b> · {latest.sent.note}
-              </p>
-            )}
+            {latest.sent && <Handover title={msg('Sent to development')} sent={latest.sent} />}
             {!state.connections.length && latest.state !== 'implemented' && (
               <div className="callout spread">
                 <span>{msg('No executor is connected. Create a connection for work.')}</span>
@@ -545,9 +570,8 @@ export default function Work({
           </section>
           <Version
             project={pid}
-            latest={far(latest)}
             done={() => void refresh()}
-            {...{ me, owner, running, settings }}
+            {...{ me, owner, running, latest, settings }}
           />
           <ToBuild p={work.p} latest={latest} />
           {!!latest.tasks.length && (
@@ -590,6 +614,7 @@ export default function Work({
                       )}
                       <small>
                         {t.author} · {when(t.time)}
+                        {t.edition && ' · ' + nameOf({ release: latest.release, edition: t.edition })}
                         {t.version && ' · ' + t.version}
                       </small>
                     </div>
@@ -640,7 +665,7 @@ export default function Work({
               </div>
             </details>
           )}
-          <Sendings sent={latest.earlier} />
+          <Sendings latest={latest} />
           {latest.blocks.length > (latest.blocked ? 1 : 0) && (
             <details className="panel">
               <summary>{msg('Earlier blocks')}</summary>

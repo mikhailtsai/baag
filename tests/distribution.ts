@@ -166,8 +166,8 @@ try {
   const published = page.waitForResponse((r) => r.url().endsWith('/publish'))
   await btn('Approve release R1').click()
   assert.equal((await published).status(), 200)
-  const about = { release: 1, edition: 1 }
   const found = await executor.read('development')
+  const about = { release: 1, edition: 1, mark: found.mark }
   assert.equal(found.state, 'development')
   const { changes } = await executor.read('changes', { release: 1, limit: 100 })
   const task = {

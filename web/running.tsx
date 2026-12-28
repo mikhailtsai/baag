@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { msg, type Message } from './i18n.ts'
 import { when } from './api.ts'
+import type { DevelopmentView } from '../src/development.ts'
 import type { runningVersion } from '../src/version.ts'
 import type { OwnerRequest } from './confirm.tsx'
+import { Snippet } from './connections.tsx'
 
 type Reading = ReturnType<typeof runningVersion>
 const states: Record<Reading['state'], Message> = {
@@ -17,20 +19,26 @@ const describe = ({ name, seen }: Reading) =>
     .filter(Boolean)
     .join(' · ')
 
+// What the manifest has to name, so that the release in development becomes implemented.
+const manifestOf = ({ release, edition, mark }: DevelopmentView) =>
+  JSON.stringify({ release, ...(edition > 1 && { edition }), ...(mark && { mark }) }, null, 2)
+
 // The project's own statement about what runs. It is never shown as a check.
 export function Running({
   running,
   latest,
+  far,
   owner,
   ask,
 }: {
   running: Reading
+  latest: DevelopmentView | null
   // The latest release and how far it is, such as R3 · In development.
-  latest: string | null
+  far: string | null
   owner: boolean
   ask: (request: OwnerRequest) => void
 }) {
-  const { state, seen, current, revision } = running
+  const { state, seen, name, current, unproven, revision } = running
   // What somebody types here stays, also if the address changes meanwhile.
   // Then they see the new one and decide before anything is saved over it.
   const [typed, type] = useState<{ text: string; revision: number }>()
@@ -66,9 +74,21 @@ export function Running({
         </p>
       )}
       {current === true && <p>{msg('The current release is running.')}</p>}
-      {current === false && latest && (
+      {unproven && (
         <p>
-          {msg('Latest release')}: {latest}
+          {unproven === 'missing'
+            ? msg(
+                'The product names this release without its mark, so it is not proven that it is the current one.',
+              )
+            : msg('The product names a release with this number that this studio does not know') +
+              ': ' +
+              name +
+              '.'}
+        </p>
+      )}
+      {current === false && !unproven && far && (
+        <p>
+          {msg('Latest release')}: {far}
         </p>
       )}
       {running.failed && state !== 'unset' && (
@@ -76,17 +96,27 @@ export function Running({
           {msg('The last reading failed. Check the address and the format of the answer.')}
         </p>
       )}
+      {latest?.state === 'development' && (
+        <Snippet
+          title={
+            msg('The manifest has to name this for the release in development') + ' · ' + latest.name
+          }
+          value={manifestOf(latest)}
+        />
+      )}
       {owner && (
         <details>
           <summary>{msg(state === 'unset' ? 'Set the version address' : 'Change the address')}</summary>
           <div className="stack">
             <p>
               {msg(
-                'Your product says at this address which release it contains. The answer is a small JSON object with the number of the release. A second or later edition also needs its number. The version and the full commit are optional.',
+                'Your product says at this address which release it contains. The answer is a small JSON object with the number of the release. A second or later edition also needs its number, and a release in development its mark, if it has one. The version and the full commit are optional.',
               )}
             </p>
             <pre className="repoMeta">
-              {'{ "release": 7, "edition": 2, "version": "1.4.2", "commit": "3f9c…" }'}
+              {
+                '{ "release": 7, "edition": 2, "mark": "0b0e7f5c-…", "version": "1.4.2", "commit": "3f9c…" }'
+              }
             </pre>
             <label>
               {msg('Version address')}

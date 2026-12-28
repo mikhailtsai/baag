@@ -40,7 +40,7 @@ bearer_token_env_var = "BAAG_MCP_TOKEN"
 | `preview` | A prototype of selected branch revisions before a candidate is built. To try one part of a large product, pass `scope` with an area or a process from `scopes` |
 | `try_change` | What a `save` or `patch` would do, without saving. Needs the right to prepare |
 | `prepare` | Changes a branch, asks a question, builds or rechecks a candidate. Needs the right to prepare |
-| `development` | How far a release is: its state, who works at which step, all tasks, why it is blocked, what the product names. Without `release` the latest one |
+| `development` | How far a release is: its state, who works at which step, all tasks, why it is blocked, what the product names. Without `release` the latest one. A long answer comes in pages: `total` counts all entries of each list, and `next` goes on in the [same state](work.md#take-a-release) |
 | `changes` | What a release adds, changes and removes since the last implemented one, with the full items |
 | `report` | Reports tasks, the current step, a finding or a block. Only with a [connection for work](work.md#report) |
 | `requirements` | What blocks a release and what is advised for each kind of item, and which links it can have. Read it before the first save |
@@ -179,4 +179,4 @@ Call `versions` again. Tell the owner what `work.approval` says: a connected exe
 | 401, or a request to sign in with OAuth | The Bearer header, the variable, the token's end date and whether it was revoked |
 | 403 | The host, the user and the role. After a change of role create a new token |
 | No `prepare` | The token is read only or for work |
-| 409 | Read the message. Either the branch changed, so read the latest version and compare, or an ID already belongs to another item |
+| 409 | Read the message. Either the branch changed, so read the latest version and compare, or an ID already belongs to another item. If it is a further page of `development`, read it again from the beginning |
