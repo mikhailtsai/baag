@@ -384,8 +384,11 @@ const earlier: Record<string, { step: string; role?: string }> = {
   checkall: { step: 'check', role: 'tester' },
   accept: { step: 'check', role: 'techlead' },
 }
-const dueOf = (m: State) =>
-  m.due !== undefined ? m.due : m.pushed && m.pushed !== m.published ? m.pushed : null
+const dueOf = (m: State) => {
+  const at = m.due !== undefined ? m.due : m.pushed
+  // An earlier container that worked in between has only written that the command has finished.
+  return at && at !== m.published ? at : null
+}
 async function tellRuns() {
   const told = new Set(state.told)
   for (const { run } of walk.news.values()) told.add(run)
@@ -419,12 +422,18 @@ async function tellRuns() {
 }
 async function tellSome(runs: Partial<Run>[]) {
   const report = () => baag.report({ op: 'runs', ...about(), runs })
+  // One of them can have ended in Baag already, if the answer to an earlier report was lost. That
+  // must not keep the others from it.
+  const apart = async (e: unknown) => {
+    await onlyShown(e)
+    if (runs.length > 1) for (const run of runs) await tellSome([run])
+  }
   await report().catch(async (e) => {
-    if (!(e instanceof Refused) || sent) return onlyShown(e)
+    if (!(e instanceof Refused) || sent) return apart(e)
     // Baag can have lost the scheme, if it was put back from an earlier copy.
     delete state.scheme
     await sendScheme()
-    if (shows) await report().catch(onlyShown)
+    if (shows) await report().catch(apart)
   })
 }
 // A step that takes its time, so Baag hears of it at once and then again and again.
@@ -690,9 +699,11 @@ async function open(works: boolean, goes: boolean) {
     // The push alone was enough for the product, and then this command was interrupted.
     // While it runs, nobody has to do anything.
     const unsaid = d.state === 'implemented' && s.publish && own && (works || !(await busy()))
-    const at = unsaid && own.pushing ? await standing(d, s, own).catch(() => undefined) : undefined
-    const late = unsaid && (at?.arrived ? own.pushing : dueOf(own))
-    const maybe = unsaid && !late && own.pushing && (!at || at.unanswered) && own.pushing
+    // The same commit can be pushed again after another sending, when the command has finished for it.
+    const open = unsaid && own.pushing !== own.published && own.pushing
+    const at = open ? await standing(d, s, own).catch(() => undefined) : undefined
+    const late = unsaid && (at?.arrived ? open : dueOf(own))
+    const maybe = !late && open && (!at || at.unanswered) && open
     throw new Stop(
       [
         ended,

@@ -699,26 +699,34 @@ test('the person hears of the command for publishing only if it is left to run',
     assert.match(said, /R1 is implemented/)
     assert.doesNotMatch(said, unfinished)
   }
-  // The same commit was sent again after the command had finished.
-  {
+  // The same commit was sent again after the command had finished, also if that push broke off.
+  for (const broken of [false, true]) {
     const c = await first(t)
     c.settings({ publish: 'true' })
     await c.runs(['finish'], [accepts()], /^R1 is published/)
     await c.baag('block', 'Look again')
     resend(c)
     await c.runs(['plan'], [plan()], /Next: baag finish/)
-    await c.runs(['finish'], [accepts()], /^R1 is published/)
+    if (broken) pushes(c, kill)
+    await c.runs(['finish'], [accepts()], broken ? /^$/ : /^R1 is published/)
     c.reads(version(c))
     assert.doesNotMatch(await c.baag('status'), unfinished)
+    if (!broken) continue
+    renameSync(c.remote, c.remote + '-away')
+    assert.doesNotMatch(await c.baag('status'), /nobody knows/)
   }
   // An earlier container has only written what it pushed.
   {
     const c = await first(t)
     c.settings({ publish: 'exit 1' })
     await c.runs(['finish'], [accepts()], /Publishing failed/)
+    const { pushed, due } = c.memory()
     remember(c, { due: undefined, out: undefined })
     c.reads(version(c))
     assert.match(await c.baag('status'), unfinished)
+    // And it does not write that nothing is due any more.
+    remember(c, { due, published: pushed })
+    assert.doesNotMatch(await c.baag('status'), unfinished)
   }
   // The container ended before the clone knew of the push, and the server is silent.
   {
@@ -836,17 +844,23 @@ test('the branch is looked at again if BAAG has taken long to answer', { skip },
   assert.equal(existsSync(join(c.home, 'published')), false)
 })
 
-test('a report that is lost while a step runs is sent with the next one', { skip }, async (t) => {
-  const c = await first(t)
-  let lost = false
-  await between(t, c, async (_, pass, report) => {
-    if (lost || !report?.runs?.some((r) => r.node === 'push')) return pass()
-    lost = true
-    // Nothing that Baag would say, so it is not repeated.
-    return { status: 200, text: '{"result":{}}' }
-  })
-  await c.runs(['finish'], [accepts()], /^R1 is published/)
-  assert.ok(lost)
-  for (const node of ['ahead', 'push'])
-    assert.equal(c.shown().runs.findLast((r) => r.node === node)!.state, 'done')
-})
+for (const arrives of [false, true])
+  test(
+    `a report whose answer is lost while a step runs keeps no run open${arrives ? ', also if it has arrived' : ''}`,
+    { skip },
+    async (t) => {
+      const c = await first(t)
+      let lost = false
+      await between(t, c, async (_, pass, report) => {
+        if (lost || !report?.runs?.some((r) => r.node === 'push')) return pass()
+        lost = true
+        if (arrives) await pass()
+        // Nothing that Baag would say, so it is not repeated.
+        return { status: 200, text: '{"result":{}}' }
+      })
+      await c.runs(['finish'], [accepts()], /^R1 is published/)
+      assert.ok(lost)
+      for (const node of ['ahead', 'push', 'wait'])
+        assert.equal(c.shown().runs.findLast((r) => r.node === node)!.state, 'done')
+    },
+  )
