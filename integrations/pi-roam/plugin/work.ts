@@ -318,12 +318,25 @@ async function aside(branch: string) {
   )
 }
 
-// What was paid for counts for one edition, however often it is sent. The reason stays with it, so
-// that the owner reads it again if a limit is used up.
-const spent = (m: State | undefined) =>
-  m?.approval.edition === d.edition
-    ? { plans: m.plans ?? 0, runs: m.runs, unusable: trouble(m) }
-    : { plans: 0 }
+// What goes on from the work before, wherever a new state begins. What was sent back stays, and all
+// of the work is looked at once more. What was paid for counts for one edition, however often it is
+// sent. The reason stays with it, so that the owner reads it again if a limit is used up. Only a
+// sending is a decision of the owner, so without one the failures count on.
+const kept = (m: State | undefined) => {
+  const sent = !madeFor(m, d)
+  return {
+    ...(m?.approval.edition === d.edition
+      ? { plans: m.plans ?? 0, runs: m.runs, unusable: trouble(m) }
+      : { plans: 0 }),
+    ...(!sent && { silent: m?.silent, ask: m?.ask }),
+    seen: Object.fromEntries(
+      Object.entries(m?.seen ?? {}).map(([n, one]) => [
+        n,
+        { ...one, looked: 0, at: undefined, failed: sent ? 0 : one.failed },
+      ]),
+    ),
+  }
+}
 
 // Reads the release and prepares the copy of the product for it. A block asks nobody but Baag,
 // because it has to reach the owner whatever the server of the product does. The next command does
@@ -391,7 +404,7 @@ async function open(works: boolean, goes: boolean) {
       ...(own && (own.look || !madeFor(own, d)) && { look: true }),
       forgot: true,
       replan: true,
-      ...spent(own),
+      ...kept(own),
       authors: [],
     } as Partial<State> as State
     save()
@@ -413,7 +426,7 @@ async function open(works: boolean, goes: boolean) {
     save()
   }
   if (!madeFor(state, d)) {
-    const { accepted, authors, open, untold, printed, seen, published, pushing, forgot, waited } = state
+    const { accepted, authors, open, untold, printed, published, pushing, forgot, waited } = state
     const same = state.approval.edition === d.edition
     // The same edition without a word of the owner: a task that is built and waits for its
     // check goes on there. Anything else is a matter for the tech lead.
@@ -427,21 +440,14 @@ async function open(works: boolean, goes: boolean) {
       ...(forgot && { forgot }),
       ...(waited && { waited }),
       look: true,
-      ...spent(state),
+      ...kept(state),
       authors,
       printed,
       // The same commit is not published twice.
       published,
-      // The owner has decided, so the looks and failures are counted anew. What was wrong is still
-      // known.
-      seen: Object.fromEntries(
-        Object.entries(seen ?? {}).map(([n, one]) => [
-          n,
-          { ...one, looked: 0, at: undefined, failed: 0 },
-        ]),
-      ),
       ...(same && { untold }),
-      ...(goesOn ? { open } : { replan: true }),
+      // The open task has its own findings, and they end with it.
+      ...(goesOn ? { open, unusable: undefined } : { replan: true }),
     }
     save()
   }
@@ -660,22 +666,14 @@ async function work<T>(
     }
     // Counted before it starts, so that no way to end can hide it.
     const [runs, silent] = [(state.runs ?? 0) + 1, (state.silent ?? 0) + 1]
-    const about = say(`${d.name} is not finished`, `${d.name} не закончен`)
+    enough()
     if (silent > fruitless)
       throw new Spent(
         say(
-          `${about}: programs were started ${fruitless} times in a row and gave no answer. Often one is not signed in, or its account does not allow it. \`baag status\` in the container says what they printed. Send the release again when they work.`,
-          `${about}: программы запускались ${fruitless} раз подряд и не дали ответа. Часто в одной из них не выполнен вход или этого не позволяет её подписка. Что они вывели, показывает \`baag status\` в контейнере. Отправьте релиз снова, когда они заработают.`,
+          `${d.name} is not finished: programs were started ${fruitless} times in a row and gave no answer. Often one is not signed in, or its account does not allow it. \`baag status\` in the container says what they printed. Send the release again when they work.`,
+          `${d.name} не закончен: программы запускались ${fruitless} раз подряд и не дали ответа. Часто в одной из них не выполнен вход или этого не позволяет её подписка. Что они вывели, показывает \`baag status\` в контейнере. Отправьте релиз снова, когда они заработают.`,
         ),
         [...failed.values()].join('\n') || state.failure,
-      )
-    if (runs > most())
-      throw new Spent(
-        say(
-          `${about}, although programs were already started ${runs - 1} times for it. ${sameCount()} ${trouble()}`,
-          `${about}, хотя программы запускались для него уже ${runs - 1} раз. ${sameCount()} ${trouble()}`,
-        ),
-        full(state.wrong ?? state.open?.findings ?? []),
       )
     Object.assign(state, { runs, silent })
     save()
@@ -801,14 +799,7 @@ async function plan(note: string) {
   let wrong = ''
   state.replan = true
   for (let i = 0; i < 3; i++) {
-    if (state.plans >= plans)
-      throw new Spent(
-        say(
-          `The tech lead has planned ${d.name} ${plans} times, and it still could not be finished. ${sameCount()} ${trouble()}`,
-          `Техлид планировал ${d.name} уже ${plans} раз, но закончить его не удалось. ${sameCount()} ${trouble()}`,
-        ),
-        full(state.wrong ?? state.open?.findings ?? []),
-      )
+    enough(true)
     await back(state.accepted)
     const { answer } = await work<Plan>(
       'techlead',
@@ -905,11 +896,29 @@ async function plan(note: string) {
 // What stands in the way, in the words of whoever found it last.
 const trouble = (m = state) =>
   m.impossible?.reason || told(m.wrong ?? []) || told(m.open?.findings ?? []) || m.unusable || ''
-const sameCount = () =>
-  say(
+// The limits of an edition, always in this order and before every other one. If more than one is
+// used up, the owner reads the same reason each time the edition is sent.
+function enough(planning = false) {
+  const runs = state.runs ?? 0
+  const why =
+    runs >= most()
+      ? say(
+          `${d.name} is not finished, although programs were already started ${runs} times for it.`,
+          `${d.name} не закончен, хотя программы запускались для него уже ${runs} раз.`,
+        )
+      : planning && state.plans >= plans
+        ? say(
+            `The tech lead has planned ${d.name} ${plans} times, and it still could not be finished.`,
+            `Техлид планировал ${d.name} уже ${plans} раз, но закончить его не удалось.`,
+          )
+        : ''
+  if (!why) return
+  const count = say(
     'Sending this edition again does not begin a new count, but a next edition does.',
     'Повторная отправка этой редакции не начинает новый счёт, его начинает следующая редакция.',
   )
+  throw new Spent(`${why} ${count} ${trouble()}`, full(state.wrong ?? state.open?.findings ?? []))
+}
 function check(tasks: Plan['tasks'], finished: Task[]) {
   const done = new Set(finished.map((t) => t.number))
   const numbers = tasks.map((t) => t.number)

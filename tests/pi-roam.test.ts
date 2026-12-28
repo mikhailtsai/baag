@@ -2740,6 +2740,99 @@ test('the limit of starts holds for an edition that is sent again', { skip }, as
   assert.deepEqual(counts(c), [1, 1])
 })
 
+test(
+  'an edition that is sent again is blocked for the same reason if both limits are used up',
+  {
+    skip,
+  },
+  async (t) => {
+    // The last start can fail before a task is built, or be the last plan itself. Ten in a row can end too.
+    for (const [silent, last] of [
+      [0, 'do'],
+      [9, 'do'],
+      [0, 'plan'],
+    ] as const) {
+      const c = await container(t)
+      await c.runs(['plan'], [whole], /Next: baag do 1/)
+      if (last === 'do') {
+        remember(c, { plans: 6, runs: 39, silent })
+        await c.runs(['do'], [{ role: 'developer', fails: 'Broken pipe' }], /already started 40 times/)
+      } else {
+        remember(c, { plans: 5, runs: 39 })
+        await c.runs(['plan'], [impossible('No bank')], /No bank/)
+        await c.runs(['plan'], [], /already started 40 times/)
+      }
+      const { reason } = c.state().blocked!
+      assert.match(reason, /already started 40 times for it\. Sending this edition again does not begin/)
+      const asked = c.asked().length
+      for (let i = 0; i < 2; i++) {
+        sendAgain(c)
+        await c.runs(['plan'], [], /R1 is blocked/)
+        assert.equal(c.state().blocked!.reason, reason)
+        assert.deepEqual(counts(c), [6, 40])
+      }
+      assert.equal(c.asked().length, asked)
+    }
+  },
+)
+
+test('a new clone keeps what was sent back and what was counted', { skip }, async (t) => {
+  // The clone is replaced under way, after the same edition was sent again, or with the next edition.
+  for (const sent of ['', 'again', 'next']) {
+    const c = await container(t)
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+    await c.runs(['finish'], [finds('Refund not paid')], /Run: baag plan/)
+    const more = plan({ number: 2, title: 'More', items: ['refund'], after: [1] })
+    await c.runs(['plan'], [more], /Next: baag do 2/)
+    await c.runs(
+      ['do'],
+      [
+        builds('echo three > app.txt'),
+        finds('No button'),
+        builds('true', { answer: { done: false, answer: 'No way' } }),
+      ],
+      /No way/,
+    )
+    remember(c, { silent: 4 })
+    const before = c.memory()
+    assert.deepEqual(counts(c), [2, 8])
+    if (sent) assert.match(await c.baag('block', 'No bank'), /R1 is blocked/)
+    if (sent === 'again') sendAgain(c)
+    if (sent === 'next') c.approve('Cancel at once')
+    rmSync(c.folder, { recursive: true })
+    execFileSync('git', ['clone', '--quiet', c.remote, c.folder])
+    for (const [key, value] of [
+      ['user.name', 'Roam'],
+      ['user.email', 'roam@example.com'],
+    ])
+      execFileSync('git', ['config', key, value], { cwd: c.folder })
+
+    // Its first look at the release only remembers. The count is the same as before.
+    assert.match(await c.baag('status'), /Next: baag plan/)
+    assert.deepEqual(counts(c), sent === 'next' ? [0, undefined] : [2, 8])
+    // Only a sending begins these two anew.
+    assert.equal(c.memory().silent, sent ? undefined : 4)
+    for (const n of [0, 2]) {
+      const { findings, past, failed } = before.seen[n]
+      const now = c.memory().seen[n]
+      assert.deepEqual([now.findings, now.past], [findings, past])
+      assert.equal(now.failed, sent ? 0 : failed)
+    }
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    assert.deepEqual(counts(c), sent === 'next' ? [1, 1] : [3, 9])
+    assert.match(
+      c.asked().at(-1)!.prompt,
+      /All that was sent back so far[^]*Refund not paid[^]*No button/,
+    )
+    await c.runs(['do'], [builds('echo four > app.txt'), accepts()], /Next: baag finish/)
+    await c.runs(['finish'], [accepts()], /R1.* is published/)
+    const { prompt } = c.asked().at(-1)!
+    assert.doesNotMatch(prompt, /^You check corrections/)
+    assert.match(prompt, /What an earlier check has sent back\n\nRefund not paid/)
+  }
+})
+
 test('a published release that is sent again keeps its count', { skip }, async (t) => {
   const c = await container(t)
   await c.runs(['plan'], [whole], /Next: baag do 1/)
@@ -3766,6 +3859,34 @@ test('a corrected task is not looked at from the start again', { skip }, async (
   await c.runs(['do'], [builds('echo five > app.txt'), accepts()], /Next: baag finish/)
   await c.runs(['finish'], [finds('Money is lost', 'medium', { again: false })], /Run: baag plan/)
   assert.ok(!narrow())
+})
+
+test('a check of corrections sends back what is new only if its risk is high', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(
+    ['do'],
+    [
+      builds('echo two > app.txt'),
+      finds('No button'),
+      builds('echo three > app.txt'),
+      finds('Money is lost', 'high', { again: false }),
+      builds('echo four > app.txt'),
+      finds('A new wish', 'medium', { again: false }),
+    ],
+    /Task 1 is accepted/,
+  )
+  const asked = c.asked()
+  assert.match(asked[4].prompt, /^You check corrections/)
+  assert.match(asked[5].prompt, /What a check has found\n\nMoney is lost/)
+  assert.deepEqual(
+    c.state().findings.map((f) => [f.text.split('\n')[0], f.level?.slice(0, 7), f.stops]),
+    [
+      ['No button', 'Level 2', undefined],
+      ['Money is lost', 'Level 1', undefined],
+      ['A new wish', 'Level 2', false],
+    ],
+  )
 })
 
 // Writes down each run of the tests, which fail on a file with the word broken.
