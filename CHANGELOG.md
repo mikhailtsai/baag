@@ -33,6 +33,7 @@ This version follows [R12](spec/approved/README.md#changes-in-r12).
 - Tables are checked between boundaries that are very close to each other too.
 - If somebody else has saved the same item, your edit goes on from their version: their other changes stay, and you see what yours would change now.
 - The page of the work shows the texts of a next edition as soon as it is approved.
+- **The pages of `review` over MCP lose no finding.** Before, a check that ended between two pages could move a contradiction to a page that was already read. Now every page names the next one in `next`, and a page of a review that has changed since is refused, so that the agent reads it again. An `offset` alone is no longer enough, also in `read_spec` and `changes`, where it could join two releases: pass `next`.
 - `changes` over MCP reads all its pages from one approval, and a page ends early before it is too large for an answer.
 - The history names releases with their edition, and the file of a release keeps the language in which it was approved.
 - The container keeps the work of different projects and approvals apart, also if they have the same number, for example after a restore. After an update of the container a release goes on where it stopped, and one that is already published is not built again. Other commits stay in the clone.

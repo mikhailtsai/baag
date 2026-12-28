@@ -2,6 +2,14 @@
 
 A proposal is not approved. It becomes a release only when the owner approves it, in BAAG or in their own words that the [release record](../approved/README.md) quotes. For BAAG itself Claude may do it too, with the owner's permission that is quoted there.
 
+## R14 · How a release is built
+
+[`r14.json`](r14.json) follows R13.2, adds five items, changes 27 and removes nothing. It is not approved yet.
+
+- **The executor decides what it shows** (WK2, O37, O38). It can send a scheme of its work and its runs, only one of the two, or neither. BAAG draws what was sent, by the same rules for every executor, and has no roles and no steps of its own.
+- **The tasks do not depend on it** (WK1, BE1). Without a scheme and without runs the page shows the tasks and their states, and nothing is marked as missing.
+- **The tech lead accepts the whole release** (EX2). In the container that comes with BAAG it compares the finished release with the specification and its tests, and writes tasks for what is missing.
+
 ## R12 · A project of its own
 
 [`r12.json`](r12.json) follows R11, adds one example and removes nothing. It is approved, by Claude with the owner's permission. The [release record](../approved/README.md#changes-in-r12) says how.

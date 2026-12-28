@@ -1702,7 +1702,7 @@ async function approve(): Promise<string | undefined> {
       sentBack(missing)
       state.wrong = missing
       await found(missing)
-      return `The release as a whole was not accepted:\n\n${full(missing)}\n\nThe tech lead has to ask the owner. Run: baag plan`
+      return `The release as a whole was not accepted:\n\n${full(missing)}\n\n${state.ask ? 'The tech lead has to ask the owner.' : 'The limit of plans is used up.'} Run: baag plan`
     }
     // They were paid for.
     state.plans++

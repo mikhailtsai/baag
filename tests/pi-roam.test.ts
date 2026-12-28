@@ -4716,7 +4716,8 @@ test('a release that the tech lead never accepts is blocked', { skip }, async (t
     /could not accept the release\.[^]*Run: baag finish/,
   )
   assert.equal(c.shown().runs.at(-1)!.state, 'failed')
-  await c.runs(['finish'], [nothing, nothing, nothing], /planned R1 6 times[^]*R1 is blocked/)
+  await c.runs(['finish'], [nothing, nothing, nothing], /The limit of plans is used up\. Run: baag plan/)
+  await c.runs(['plan'], [], /planned R1 6 times[^]*Something[^]*R1 is blocked/)
   assert.equal(c.state().state, 'blocked')
 })
 
@@ -4812,6 +4813,7 @@ test('an earlier Baag without schemes and runs still hears the steps', { skip },
     'check techlead',
     'check',
     'check tester',
+    'publish',
     waitingWords.en,
     'waiting',
   ])
@@ -4846,9 +4848,9 @@ test('what moves in the branch meanwhile is put together and checked again', { s
     await c.runs(['finish'], checks, /moves on faster than it can be checked/)
   }
   await c.runs(['finish'], [accepts()], /R1 is published/)
-  // The memory of the push is lost, but not the commit.
-  const { pushed: _, ...rest } = c.memory()
-  writeFileSync(join(c.home, '.baag/work.json'), JSON.stringify(rest))
+  // Nobody heard how the push ended, but the commit is there.
+  const { pushed: pushing, ...rest } = c.memory()
+  writeFileSync(join(c.home, '.baag/work.json'), JSON.stringify({ ...rest, pushing }))
   await c.runs(['finish'], [], /R1 is published/)
 })
 
@@ -4865,12 +4867,10 @@ test('a plan or a branch that leads nowhere is told', { skip }, async (t) => {
   c.change((q) => void (q.development![1].tasks[0].after = []))
   await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag do 2/)
   await c.runs(['do'], [builds('true'), accepts()], /Next: baag finish/)
-  // The branch was replaced by one that has nothing in common with the release.
-  const git = (...args: string[]) => execFileSync('git', args, { cwd: c.folder, stdio: 'pipe' })
-  git('checkout', '--quiet', '--orphan', 'other')
-  git('commit', '--quiet', '-m', 'Another beginning')
-  git('push', '--quiet', '--force', 'origin', 'other:main')
-  await c.runs(['finish'], [], /unrelated histories/)
+  // Git itself refuses to merge, and there is no conflict that somebody could resolve.
+  c.commit(c.folder, 'other.txt', 'fine\n')
+  execFileSync('git', ['config', 'merge.ff', 'only'], { cwd: c.folder })
+  await c.runs(['finish'], [], /fast-forward/)
   assert.equal(c.shown().runs.at(-1)!.state, 'failed')
 })
 
@@ -4885,7 +4885,7 @@ test(
     const walked = links.filter(
       (l) =>
         ['plan', 'task', 'whole', 'run'].includes(group.get(l.from)!) ||
-        ['had', 'undone', 'same', 'fresh', 'reopen'].includes(l.from),
+        ['dev', 'gone', 'had', 'undone', 'same', 'fresh', 'reopen'].includes(l.from),
     )
     assert.ok(walked.length > 80)
     assert.deepEqual(
