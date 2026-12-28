@@ -3,19 +3,22 @@ import { execFileSync } from 'node:child_process'
 import { createServer as createHttp } from 'node:http'
 import {
   existsSync,
+  mkdirSync,
   readdirSync,
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { gunzipSync } from 'node:zlib'
-import { waitingWords } from '../integrations/pi-roam/plugin/baag.ts'
+import { type Development, waitingWords } from '../integrations/pi-roam/plugin/baag.ts'
 import { scheme } from '../integrations/pi-roam/plugin/flow.ts'
-import { accepts, all, builds, container, finds, plan, skip, whole } from './pi-roam.ts'
+import { halt } from '../src/development.ts'
+import { accepts, all, builds, container, finds, looks, plan, resend, skip, whole } from './pi-roam.ts'
 
 const missed = (missing: string, ...tasks: object[]) => ({
   role: 'accept',
@@ -128,6 +131,80 @@ test('a release that the tech lead never accepts is blocked', { skip }, async (t
   await c.runs(['finish'], [nothing, nothing, nothing], /The limit of plans is used up\. Run: baag plan/)
   await c.runs(['plan'], [], /planned R1 6 times[^]*Something[^]*R1 is blocked/)
   assert.equal(c.state().state, 'blocked')
+})
+
+test('a refusal without a reason does not get around the limit of plans', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  const silent = missed('')
+  await c.runs(['finish'], [silent, silent, silent], /could not accept the release/)
+  // Two more use up the six plans, and the next refusal is the last word.
+  await c.runs(['finish'], [silent, silent, silent], /no reason was given[^]*used up\. Run: baag plan/)
+  assert.equal(c.memory().plans, 6)
+  await c.runs(['plan'], [], /planned R1 6 times[^]*R1 is blocked/)
+  assert.equal(c.state().state, 'blocked')
+})
+
+test('a return that was interrupted still counts and gives its reason', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  const before = c.memory()
+  const more = missed('No test', { number: 2, title: 'Test', items: ['refund'] })
+  await c.runs(['finish'], [more], /Next: baag do 2/)
+  assert.equal(c.memory().returned, undefined)
+  const told = c.state().findings.length
+  // This is what is remembered while Baag gets the tasks. Here it had them, and then the
+  // container stopped.
+  const file = join(c.home, '.baag/work.json')
+  const returned = { missing: 'No test', tasks: [2] }
+  writeFileSync(file, JSON.stringify({ ...before, plans: 2, returned }))
+  await c.runs(['do'], [builds('echo test > test.txt'), accepts()], /Next: baag finish/)
+  assert.equal(c.memory().seen[0].failed, 1)
+  assert.equal(c.state().findings.length, told + 1)
+  assert.equal(c.state().findings.at(-1)!.text, 'Accepting the release: No test')
+  // Baag never got these, so nothing was sent back.
+  writeFileSync(file, JSON.stringify({ ...c.memory(), returned: { missing: 'x', tasks: [7] } }))
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.equal(c.state().findings.length, told + 1)
+  // Asking for another task changes nothing about a release that is published.
+  assert.match(await c.baag('do'), /No task is open/)
+  assert.equal(c.state().active!.step, waitingWords.en)
+})
+
+test('Baag gets the scheme again if it has lost it', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  // As after it was put back from an earlier copy.
+  c.change((q) => {
+    delete q.development![1].scheme
+    delete q.development![1].runs
+  })
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  assert.ok(c.shown().scheme)
+  assert.ok(['build', 'tests', 'check'].every((id) => c.shown().runs.some((r) => r.node === id)))
+  // The reminders of the team lead see how far it is.
+  assert.equal(((await looks(c)).news as { d: Development }).d.at, 'check 1')
+})
+
+test('a record that cannot be kept stops nothing, and an old one goes by itself', { skip }, async (t) => {
+  const c = await container(t)
+  const records = join(c.home, '.baag/runs')
+  mkdirSync(records, { recursive: true })
+  const record = join(records, 'old.log.gz')
+  writeFileSync(record, '')
+  const old = Date.now() / 1000 - 31 * 86400
+  utimesSync(record, old, old)
+  // Nothing is in the work, and the keeper looks anyway.
+  c.change((q) => void halt(q, Date.now()))
+  await looks(c)
+  assert.ok(!existsSync(record))
+  resend(c)
+  rmSync(records, { recursive: true })
+  // A place where nothing can be written, also not by root.
+  symlinkSync('/proc/none', records)
+  await c.runs(['plan'], [whole], /Next: baag do 1[^]*was not kept/)
 })
 
 test(

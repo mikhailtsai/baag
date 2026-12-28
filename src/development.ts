@@ -708,7 +708,9 @@ export function developmentOf(p: Project, now: number, release?: number) {
   const state = releaseState(p, known.release)
   const open = (d.runs ?? []).filter(isOpen)
   // Any word about the work since the release was sent is news.
-  const words = (d.runs ?? []).map((r) => r.time).filter((time) => time >= (d.sent?.time ?? Infinity))
+  const words = [...(d.runs ?? []), ...(d.scheme ? [d.scheme] : [])]
+    .map((x) => x.time)
+    .filter((time) => time >= (d.sent?.time ?? Infinity))
   const heard = words.reduce((a, b) => Math.max(a, b), d.active?.time ?? 0)
   const silent = state === 'development' && heard > 0 && now - heard >= silentAfter
   // A report names it, so that one from before the release was sent again changes nothing.

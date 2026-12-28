@@ -98,6 +98,8 @@ export type Development = {
   active?: { step: string; task?: number; note?: string }
   // Runs that go on. An earlier BAAG does not know them.
   open?: { run: string }[]
+  // The step that the container has reached. The keeper adds it for the reminders.
+  at?: string
   blocks: { edition: number; reason: string; items?: string[] }[]
   tasks: Task[]
   difference: { since: number | null; added: number; changed: number; removed: number }
@@ -131,6 +133,8 @@ export type Memory = {
   stood?: string
   // The commit of a push whose end is not known yet.
   pushing?: string
+  // The step that the work has reached.
+  at?: string
   // The release was sent since, and nobody has looked yet at what became of the branch.
   look?: boolean
   // What was seen while waiting for a later sending, for which no command has gone on yet.

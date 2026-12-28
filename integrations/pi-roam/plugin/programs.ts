@@ -192,9 +192,14 @@ function parsed<T>(text: string): T | undefined {
 const month = 30 * 24 * 60 * 60000
 const records = () => stateFile('runs')
 export function keepRecord(run: string, text: string) {
-  mkdirSync(records(), { recursive: true, mode: 0o700 })
   const name = new Date().toISOString().slice(0, 16).replace(/[-:]/g, '') + '-' + run + '.log.gz'
-  writeFileSync(join(records(), name), gzipSync(text), { mode: 0o600 })
+  // The work of the program is worth more than its record.
+  try {
+    mkdirSync(records(), { recursive: true, mode: 0o700 })
+    writeFileSync(join(records(), name), gzipSync(text), { mode: 0o600 })
+  } catch (e) {
+    console.error('The record of a run was not kept: ' + (e as Error).message)
+  }
 }
 export function dropRecords(now = Date.now()) {
   if (!existsSync(records())) return

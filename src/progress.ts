@@ -98,7 +98,9 @@ export function keepScheme(
   ensure(Buffer.byteLength(JSON.stringify(parts)) <= max.bytes, 'A scheme takes up to 512 KiB', 413)
   d.scheme = { ...parts, time, author }
   // What the new one does not have cannot be shown on it.
-  const left = links.flatMap(({ id }) => (d.taken?.[id] ? [[id, d.taken[id]] as const] : []))
+  const left = links.flatMap(({ id }) =>
+    d.taken && Object.hasOwn(d.taken, id) ? [[id, d.taken[id]] as const] : [],
+  )
   if (left.length) d.taken = Object.fromEntries(left)
   else delete d.taken
 }

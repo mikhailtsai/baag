@@ -27,6 +27,7 @@ import { answers } from '../src/conditions.ts'
 import { graphSchema, uid, type Item } from '../src/graph.ts'
 import { maxAnswerBytes, maxProjectBytes, maxTransferBytes, reservedBytes } from '../src/limits.ts'
 import { connectionId, hash, passwordHash, Store } from '../src/store.ts'
+import { timesOf } from '../web/scheme-layout.ts'
 import { studio } from '../src/studio.ts'
 import { historyBundle, historyFile, importHistory } from '../src/transfer.ts'
 import { readVersions, runningVersion, setVersionSource, type VersionManifest } from '../src/version.ts'
@@ -1076,8 +1077,8 @@ test('the executor decides what it shows of its work', () => {
   assert.deepEqual([shown().taken, of('b').node], [{ l1: 1 }, 'write'])
 
   // An open run is a word of the executor too.
-  assert.equal(developmentOf(p, now + 4 + silentAfter)!.silentSince, now + 4)
-  assert.equal(developmentOf(p, now + 3 + silentAfter)!.silentSince, undefined)
+  assert.equal(developmentOf(p, now + 5 + silentAfter)!.silentSince, now + 5)
+  assert.equal(developmentOf(p, now + 4 + silentAfter)!.silentSince, undefined)
 
   // Nobody ends the runs of a release that is not in the work any more.
   const states = () => shown().runs.map((r) => r.state)
@@ -1099,6 +1100,33 @@ test('the executor decides what it shows of its work', () => {
   assert.ok(shown().scheme)
   assert.equal(withoutShown(p).development![1].scheme, undefined)
   assert.ok(p.development![1].scheme)
+})
+
+test('an executor that has shown only its scheme can have no news too', () => {
+  const { p, approve, say, again } = start()
+  approve()
+  const now = Date.now()
+  say(scheme(), now)
+  assert.equal(developmentOf(p, now + silentAfter)!.silentSince, now)
+  assert.equal(developmentOf(p, now + silentAfter - 1)!.silentSince, undefined)
+  // After another sending the earlier scheme says nothing about who has it now.
+  say(block(1), now + 1)
+  again(1, 1)
+  p.development![1].sent!.time = now + 2
+  assert.equal(developmentOf(p, now + 2 + silentAfter)!.silentSince, undefined)
+})
+
+test('a link can be called like something that every object has', () => {
+  const { p, approve, say } = start()
+  approve()
+  const links = [{ id: 'constructor', from: 'write', to: 'good', back: true }]
+  say(scheme({ links }))
+  say({ op: 'runs', release: 1, edition: 1, runs: [{ run: 'a', state: 'open' }] })
+  say(scheme({ links }))
+  const { taken } = shownOf(p, 1)
+  assert.deepEqual(taken, {})
+  assert.equal(timesOf(taken)('constructor'), 0)
+  assert.equal(timesOf(JSON.parse('{"constructor":2}'))('constructor'), 2)
 })
 
 test('the last runs are kept, and an open one always', () => {
@@ -1329,6 +1357,22 @@ test('a release goes from the approval to the product through the studio and MCP
   assert.equal(later.shown.scheme, undefined)
   assert.deepEqual((await reader.call('development', { show: 'runs' })).runs, later.shown.runs)
   assert.equal((await reader.call('development')).open[0].run, 'x')
+  // Runs that are too large for one answer lose the earliest ones, and those are counted.
+  const kept = f.store.read(f.id)
+  const filled = f.store.read(f.id)
+  const went = Array.from({ length: 100 }, () => 'l'.repeat(80))
+  const [one] = filled.development![1].runs!
+  filled.development![1].runs = Array.from({ length: 1000 }, (_, i) => ({
+    ...{ ...one, run: 'r' + i, state: 'done' as const, went },
+  }))
+  f.store.save(filled)
+  const cut = await reader.call('development', { show: 'runs' })
+  assert.ok(cut.runs.length > 800 && cut.runs.length < 1000, String(cut.runs.length))
+  assert.equal(cut.runs.length + cut.olderRuns, 1000)
+  assert.equal(cut.runs.at(-1).run, 'r999')
+  // The studio does not need these links.
+  assert.equal((await f.get(f.on + 'development?shown=')).shown.runs[0].went, undefined)
+  f.store.save(kept)
   const none = { op: 'runs', release: 1, edition: 1, runs: [{ run: 'y', state: 'open', node: 'none' }] }
   assert.match((await work.raw('report', { intent: 'none', report: none })).text, /no node none/)
   assert.equal((await f.status()).shown, undefined)

@@ -37,7 +37,12 @@ export function message(
 ): { lead: Lead; text: string } | undefined {
   if (!d.release || d.state !== 'development') return
   const key = keyOf(d)
-  const seen = JSON.stringify([d.tasks.map((t) => [t.number, t.state]), d.active?.step, d.active?.task])
+  const seen = JSON.stringify([
+    d.tasks.map((t) => [t.number, t.state]),
+    d.active?.step,
+    d.active?.task,
+    d.at,
+  ])
   if (before.key !== key) {
     const lead = { ...before, key, seen, count: 1, at: now, tries: 0 }
     return { lead, text: opening(d, !!before.sessions[d.release]) }

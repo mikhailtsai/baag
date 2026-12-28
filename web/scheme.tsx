@@ -4,7 +4,7 @@ import type { Shown } from '../src/development.ts'
 import { isOpen, type Run, type Scheme, type SchemeNode } from '../src/progress.ts'
 import { when } from './api.ts'
 import { msg, type Message } from './i18n.ts'
-import { arrange, nameOf } from './scheme-layout.ts'
+import { arrange, nameOf, timesOf } from './scheme-layout.ts'
 import { Dialog, Rows } from './ui.tsx'
 import './scheme.css'
 
@@ -324,7 +324,7 @@ function Details({
                   <span>
                     {l.word && <b>{l.word}: </b>}
                     {spoken(to)}
-                    {!!shown.taken[l.id] && ' · ×' + shown.taken[l.id]}
+                    {!!timesOf(shown.taken)(l.id) && ' · ×' + timesOf(shown.taken)(l.id)}
                   </span>
                   <ArrowRight />
                 </button>

@@ -14975,6 +14975,20 @@
         "outcome": "After the last task the tech lead of the container compares the release with the specification and its tests, and writes tasks for what is missing.",
         "example": "No test covers a refund on the last day. The tech lead writes a task for it before the release goes out.",
         "items": ["EX2"]
+      },
+      {
+        "title": "The container asks before it goes on",
+        "stage": "available",
+        "outcome": "It asks the server of the code before it plans, merges and publishes. If the branch is gone, was undone or names something else, the release is blocked and the owner decides. A developer who shows no proof has not finished the task.",
+        "example": "Somebody has undone the branch by hand. Nothing is published, and the owner reads why.",
+        "items": ["EX2"]
+      },
+      {
+        "title": "Deleted means deleted here",
+        "stage": "available",
+        "outcome": "After 30 days a deleted project is erased from this installation. A whole backup can still have it, so the text no longer says that it is gone for good.",
+        "example": "The operator puts an older backup back and compares what was deleted since.",
+        "items": ["I4", "I4-2"]
       }
     ],
     "consideration": "A scheme says how the executor works in its own words. It proves nothing and gives no rights."

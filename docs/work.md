@@ -212,7 +212,7 @@ If the operator has set `BAAG_BLOCKED_OUTPUT`, a report, an edit or an import th
 
 ## What everybody sees
 
-**Release progress** in the studio and the tool `development` show the same: the state, what the executor shows of its work, all tasks, what checks have found, items without a task, the whole difference to build, the reasons of a block, the notes of the owner and what the product names. In MCP `development` has the open runs, and with `show` the scheme or all runs. Every kind of connection can read this.
+**Release progress** in the studio and the tool `development` show the same: the state, what the executor shows of its work, all tasks, what checks have found, items without a task, the whole difference to build, the reasons of a block, the notes of the owner and what the product names. In MCP `development` has the open runs, and with `show` the scheme or the runs, of which the earliest are left out and counted if they do not fit into one answer. Every kind of connection can read this.
 
 ## Limits
 

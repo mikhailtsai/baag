@@ -56,6 +56,11 @@ function heightOf(node: SchemeNode, w: number) {
   return 29 + 17 * named + (does ? 16 * linesOf(does, w - 24) : 0)
 }
 
+// An executor chooses the names of its links, so one can be called like something that every
+// object has.
+export const timesOf = (taken: Record<string, number>) => (id: string) =>
+  Object.hasOwn(taken, id) ? taken[id] : 0
+
 export function arrange(
   { nodes, links }: Pick<Scheme, 'nodes' | 'links'>,
   taken: Record<string, number>,
@@ -88,7 +93,8 @@ export function arrange(
   const by = new Map(boxes.map((b) => [b.node.id, b]))
   const own = links.filter((l) => by.has(l.from))
   const inside = own.filter((l) => by.has(l.to))
-  const hot = (l: SchemeLink) => !!l.back && !!taken[l.id]
+  const times = timesOf(taken)
+  const hot = (l: SchemeLink) => !!l.back && !!times(l.id)
   const down = (l: SchemeLink) => by.get(l.to)!.row - by.get(l.from)!.row === 1
   const side = inside.filter((l) => !down(l))
   // Every goal has a lane. Lanes that do not meet share one place.
@@ -139,7 +145,7 @@ export function arrange(
   const cx = (b: Box) => b.x + b.w / 2
   const cy = (b: Box) => b.y + b.h / 2
   const label = (x: number, y: number, l: SchemeLink, right?: true) => {
-    const text = [l.word, hot(l) && '×' + taken[l.id]].filter(Boolean).join(' ')
+    const text = [l.word, hot(l) && '×' + times(l.id)].filter(Boolean).join(' ')
     if (text) drawing.labels.push({ x, y, text, hot: hot(l), ...(right && { right }) })
   }
   for (const l of inside.filter(down)) {

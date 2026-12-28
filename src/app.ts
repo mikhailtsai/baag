@@ -444,6 +444,8 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     // Only the page of the work draws it. The scheme changes rarely, so whoever has it says so.
     const shown = req.query.shown === undefined || !latest ? undefined : shownOf(p, latest.release)
     if (shown?.scheme && String(shown.scheme.time) === req.query.shown) delete shown.scheme
+    // `taken` has the sum of the links.
+    if (shown) shown.runs = shown.runs.map(({ went: _, ...r }) => r)
     res.json({
       now,
       // What it is about now, and what an approval would do.

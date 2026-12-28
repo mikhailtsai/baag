@@ -47,6 +47,12 @@ test('the team lead gets one message for each approval and is reminded less and 
   // Any progress makes it patient again.
   const active = { step: 'check', task: 1 }
   assert.match(say('failed', now + 60000, { active })!, /your last turn broke off/)
+  // The runs say what goes on now instead of one step, and the container knows the last one.
+  for (const at of ['build 1', 'tests 1', 'check 1']) {
+    now += 2 * 60000
+    assert.ok(say('idle', now, { at }))
+    assert.equal(lead.tries, 1)
+  }
 
   // The same release again, and its next edition, in the same session.
   const blocks = [{ edition: 1, reason: 'No bank' }]
