@@ -505,15 +505,27 @@ test('a task that is opened again covers its items as a plan and needs a version
   }
   tasks(2, { number: 1, state: 'done', version: 'b' })
   assert.deepEqual([left(), one().edition], [[], 2])
-  // A version that was named during the check counts for what was there then.
-  tasks(2, { number: 1, state: 'checking', version: 'c' })
-  tasks(2, { number: 1, state: 'done' })
-  assert.deepEqual([left(), one().version, one().edition], [[], 'c', 2])
-  tasks(2, { number: 1, state: 'checking', version: 'd' })
-  correct(2)
-  assert.throws(() => tasks(3, { number: 1, state: 'done' }), missing)
-  tasks(3, { number: 1, state: 'done', version: 'e' })
+  // A version that is named while the task is open is not kept, so done needs it all the same.
+  for (const state of ['planned', 'working', 'checking', 'dropped']) {
+    tasks(2, { number: 1, state, version: 'c' })
+    tasks(2, { number: 1, version: 'c' })
+    assert.deepEqual([one().state, one().version, one().edition], [state, undefined, undefined])
+    assert.throws(() => tasks(2, { number: 1, state: 'done' }), /needs the version of the code: 1/)
+    assert.deepEqual(left(), state === 'dropped' ? items : [])
+  }
+  tasks(2, { number: 1, state: 'done', version: 'd' })
+  assert.deepEqual([left(), one().version, one().edition], [[], 'd', 2])
+})
+
+test('a version that was stored with an open task does not make it done', () => {
+  const { p, tasks, left, one, items } = working()
+  tasks(1, task(1, { items, state: 'checking' }))
+  // An earlier version of BAAG kept what was sent with any state.
+  Object.assign(p.development![1].tasks[0], { version: 'a', edition: 1 })
   assert.deepEqual(left(), [])
+  assert.throws(() => tasks(1, { number: 1, state: 'done' }), /needs the version of the code: 1/)
+  tasks(1, { number: 1, state: 'done', version: 'b' })
+  assert.deepEqual([left(), one().version, one().edition], [[], 'b', 1])
 })
 
 test('a task that was stored by an earlier version counts for the first edition', () => {
@@ -753,6 +765,33 @@ async function team(t: TestContext) {
   await readVersions(f.store, Date.now, () => Promise.reject(Error('404')))
   return { ...f, id, on, web, project, build, approve, draft, connect, status, reports, change }
 }
+
+test('through MCP a version that was named during the check does not make a corrected task done', async (t) => {
+  const f = await team(t)
+  const work = await f.connect('work', 'Roam')
+  const about = (edition: number, x: object) => ({
+    intent: uid(),
+    report: { op: 'tasks', release: 1, edition, tasks: [{ number: 1, ...x }] },
+  })
+  const seen = async () => {
+    const { tasks, uncovered } = await work.call('development')
+    const { state, version, edition } = tasks[0]
+    return [state, version, edition, uncovered.includes('refund')]
+  }
+  await f.approve(await f.build())
+  await work.call('report', about(1, task(1, { state: 'done', version: 'a' })))
+  await work.call('report', { intent: uid(), report: block(1) })
+  await f.draft()
+  await f.approve(await f.build())
+  assert.deepEqual(await seen(), ['done', 'a', 1, true])
+  await work.call('report', about(2, { state: 'checking', version: 'c' }))
+  assert.deepEqual(await seen(), ['checking', undefined, undefined, false])
+  const refused = await work.raw('report', about(2, { state: 'done' }))
+  assert.ok(refused.failed)
+  assert.match(refused.text, /A task that is done needs the version of the code: 1/)
+  await work.call('report', about(2, { state: 'done', version: 'd' }))
+  assert.deepEqual(await seen(), ['done', 'd', 2, false])
+})
 
 test('a release goes from the approval to the product through the studio and MCP', async (t) => {
   const f = await team(t)
