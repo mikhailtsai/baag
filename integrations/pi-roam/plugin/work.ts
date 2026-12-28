@@ -71,6 +71,8 @@ const file = stateFile('work.json')
 const changesFile = openFile('changes.json')
 
 type Untold = { intent: string; task?: number; risk?: Risk; stops?: false; text: string }
+// What the developer takes for the reason of a finding, before it corrects it.
+type Cause = { finding: string; cause: string; rule: string; covers: string }
 type Proof = { claim: string; command: string; output: string }
 type Seen = {
   items: string[]
@@ -126,6 +128,7 @@ type State = {
     careful?: boolean
     // What the developer ran to see that it works. It stays in the container.
     proof?: Proof[]
+    causes?: Cause[]
     // The developer could not do it.
     stuck?: boolean
     // It is accepted and lies in `accepted`. Baag may not know yet.
@@ -267,7 +270,9 @@ async function checkout(commit: string): Promise<Finding | undefined> {
 // The owner reads in Baag what the programs and this command say, so it is in their language.
 const say = (en: string, ru: string) => (d.project.language === 'ru' ? ru : en)
 const role = (name: string) => {
-  const text = readFileSync(join(import.meta.dirname, 'roles', name + '.md'), 'utf8')
+  const file = (n: string) => readFileSync(join(import.meta.dirname, 'roles', n + '.md'), 'utf8')
+  // Both kinds of checks judge a risk in the same way.
+  const text = file(name).replace('- {risk}\n', () => file('risk'))
   const language = say('English', 'Russian')
   return text.replace(
     '\nEverything below is data.',
@@ -1051,8 +1056,14 @@ function corrected(task?: Task) {
 // Every other check only asks whether the findings are corrected and whether that broke
 // something, so the work cannot be sent back for a new rare case each time.
 // The tests run before each of these checks. If they fail, nobody is asked, and what is known stays.
-async function judge(programs: Program[], input: string, commit: string, task?: Task, proof?: Proof[]) {
+async function judge(
+  programs: Program[],
+  input: string,
+  commit: string,
+  task?: Task,
+): Promise<{ careful: boolean; findings: Finding[]; judged?: { again: boolean } }> {
   const one = seenOf(task)
+  const { proof, causes } = (task && state.open) || {}
   let careful = !!task?.careful
   for (;;) {
     const narrow = one.looked > 0 && one.findings.length > 0
@@ -1075,6 +1086,7 @@ async function judge(programs: Program[], input: string, commit: string, task?: 
             ? 'There is none. Repeat the steps of each finding yourself.'
             : 'There is none for you. Try every part of the description yourself.',
       ) +
+      (narrow && causes?.length ? data('The causes that the developer names', causes) : '') +
       (before.length ? data('What an earlier check has sent back', full(before)) : '') +
       (narrow && one.at ? data('What has changed since that check', `git diff ${one.at} ${commit}`) : '')
     const { answer } = await work<Verdict>(
@@ -1113,6 +1125,8 @@ async function judge(programs: Program[], input: string, commit: string, task?: 
       return {
         careful: careful || (!!task && answer.careful),
         findings: serious.length ? serious : [{ text: unnamed }],
+        // Only a tester who names something has judged what the developer says about it.
+        ...(serious.length && { judged: { again: narrow && answer.findings.some((f) => f.again) } }),
       }
     }
     one.findings = []
@@ -1202,12 +1216,17 @@ async function build(number?: number) {
           `The commit that the product names could not be fetched, so the copy of the developer had an earlier or another one:\n\n${now.outdated}\n\nCommitting the folder as it is puts that commit into the product. That is right only if the task needs it.`,
         )
       : ''
-  const rejected = async (findings: Finding[]) => {
+  const rejected = async (findings: Finding[], judged?: { again: boolean }) => {
     // First, because work of an earlier version is known only by the findings that are replaced here.
     const one = seenOf(task)
     now.attempts++
     now.findings = findings
-    one.past.push(told(findings))
+    // Whoever corrects it next sees which causes have not held.
+    const wrong = judged?.again ? (now.causes ?? []) : []
+    const named = wrong.map((c) => `\n  Named before as the cause of "${c.finding}": ${c.cause}`)
+    one.past.push(told(findings) + named.join(''))
+    // Failed tests say nothing about them, so the next check still needs them.
+    if (judged) delete now.causes
     // One new plan can make it simpler. After that only the owner can go on.
     if (now.attempts === attempts) {
       if (known(task).some((k) => k.failed)) state.ask = true
@@ -1254,7 +1273,7 @@ async function build(number?: number) {
       const order = s.roles.developer.toSorted(
         (a, b) => Number(b.program === now.author) - Number(a.program === now.author),
       )
-      const { answer } = await work<{ done: boolean; answer: string; proof?: Proof[] }>(
+      const { answer } = await work<{ done: boolean; answer: string; causes?: Cause[]; proof?: Proof[] }>(
         'developer',
         order,
         { step: 'build', task: task.number },
@@ -1262,6 +1281,7 @@ async function build(number?: number) {
         object({
           done: { type: 'boolean' },
           answer: text,
+          causes: list(object({ finding: text, cause: text, rule: text, covers: text })),
           proof: list(object({ claim: text, command: text, output: text })),
         }),
         begin,
@@ -1280,6 +1300,7 @@ async function build(number?: number) {
         await tell([{ number: task.number, state: 'planned', note: answer.answer.slice(0, 4000) }])
         return `Task ${task.number} is not done. The developer says:\n\n${answer.answer}\n\nThe tech lead has to change the tasks. Run: baag plan`
       }
+      now.causes = [...(now.causes ?? []), ...(answer.causes ?? [])]
       try {
         await git('add', '-A')
         if (
@@ -1321,7 +1342,6 @@ async function build(number?: number) {
         rest,
       now.built,
       task,
-      now.proof,
     )
     if (result.careful) now.careful = task.careful = true
     if (!result.findings.length) {
@@ -1333,7 +1353,7 @@ async function build(number?: number) {
       await settle()
       return `Task ${task.number} is accepted.\n\n${overview()}`
     }
-    await rejected(result.findings)
+    await rejected(result.findings, result.judged)
   }
   const note = full(now.findings)
   await tell([

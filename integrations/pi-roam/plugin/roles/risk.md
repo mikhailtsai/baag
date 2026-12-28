@@ -1,0 +1,10 @@
+- `unusual` is the number of things in `way` that hardly ever happen, each counted: a crash at one exact moment, a history of Git that somebody has rewritten, a lost memory, a file changed by hand, an amount far beyond real use, an older version in between. If somebody without the right to it can do the harm on purpose, it is 0.
+- `risk` is `high` if data, money, access, a backup or the way back is harmed or the product stops, `medium` for everything else that is wrong for users, and `low` if real use does not lead there.
+- Examples of `unusual` and `risk`:
+  - A repeated click charges a customer twice: 0, `high`.
+  - Somebody changes the number in an address and reads what belongs to others: 0, `high`.
+  - The program is restarted while it saves, and what was stored before is lost: 1, `high`.
+  - Two people edit the same text, and one of them sees the old one until the page is loaded again: 0, `medium`. If the work of one of them is lost, it is `high`.
+  - A page does not open with 120,000 releases: 1, `low`.
+  - The server stops just while somebody rewrites the history of Git by hand, and a release is lost: 2, `low`.
+  - Somebody puts a link in place of a settings file, and the name of its target happens to be a valid setting: 2, `low`.
