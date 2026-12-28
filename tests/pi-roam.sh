@@ -81,7 +81,7 @@ tests() {
   docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
     --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add KILL --cap-add SETGID --cap-add SETUID \
     --init -e HOME=/root -e BAAG_TEST_APART="$1" -v "$PWD:/repo:ro" -w /repo "$image" \
-    env -u BAAG_USERS -u BAAG_WORK node --test --test-reporter=spec tests/pi-roam.test.ts
+    env -u BAAG_USERS -u BAAG_WORK node --test --test-reporter=spec tests/pi-roam*.test.ts
 }
 results=$(mktemp -d)
 tests '' > "$results/together" 2>&1 & together=$!

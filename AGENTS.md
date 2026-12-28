@@ -25,17 +25,17 @@ node -p 'JSON.stringify(require("./spec/approved/R13.json").graph.find((x) => x.
 
 Node.js 24.10 or later, and `npm ci` first. There is nothing to start: the tests bring their own server and database.
 
-| Command                                                             | What it checks                                                     | Time               |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------ |
-| `npm run build`                                                     | BAAG's own specification, the types and the pages                  | 15 seconds         |
-| `node --test tests/api.test.ts`                                     | One file. Most take less than 5 seconds, `limits.test.ts` takes 40 | Seconds            |
-| `node --test --test-name-pattern='submodule' tests/pi-roam.test.ts` | Some tests of a file, by words of their names                      | Half a minute      |
-| `node --test 'tests/!(pi-roam).test.ts'`                            | All of them without the container                                  | 1 minute           |
-| `npm test`                                                          | All tests without the browser and Docker                           | 15 minutes or more |
+| Command                                                              | What it checks                                                     | Time          |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------- |
+| `npm run build`                                                      | BAAG's own specification, the types and the pages                  | 15 seconds    |
+| `node --test tests/api.test.ts`                                      | One file. Most take less than 5 seconds, `limits.test.ts` takes 40 | Seconds       |
+| `node --test --test-name-pattern='submodule' tests/pi-roam*.test.ts` | Some tests of a file, by words of their names                      | Half a minute |
+| `node --test 'tests/!(pi-roam*).test.ts'`                            | All of them without the container                                  | 1 minute      |
+| `npm test`                                                           | All tests without the browser and Docker                           | 5 minutes     |
 
 - While you work, run the files that belong to your change.
-- At the end run `npm run build` and all tests once. Leave out `tests/pi-roam.test.ts`, which takes almost all of the time, unless you changed `integrations/pi-roam/` or what the container reads from the studio. Then run `npm test`. If your commands end after a limit, such as ten minutes, run it in the background and wait for the end. CI runs all tests, those of the container in Docker.
-- A run can succeed without having tested anything. `tests/pi-roam.test.ts` skips almost everything without Git and Bash, and seven of its tests without root. A name that fits no test is no error either. So look for your tests by name in the output, and for `skipped 0`. If something was skipped, say so. `tests/pi-roam.sh` runs these tests in Docker.
+- At the end run `npm run build` and all tests once. Leave out `tests/pi-roam*.test.ts`, which take most of the time, unless you changed `integrations/pi-roam/` or what the container reads from the studio. Then run `npm test`. If your commands end after a limit, such as ten minutes, run it in the background and wait for the end. CI runs all tests, those of the container in Docker.
+- A run can succeed without having tested anything. The files `tests/pi-roam*.test.ts` skip almost everything without Git and Bash, and seven of their tests without root. A name that fits no test is no error either. So look for your tests by name in the output, and for `skipped 0`. If something was skipped, say so. `tests/pi-roam.sh` runs these tests in Docker.
 - `npm test` does not look at the pages. For a change in `web/` run `npm run build`, then `CHROMIUM_PATH=/path/to/chromium npm run test:browser`, which takes over a minute.
 - `npx prettier --check FILE` shows the style of the code. Format only files that you change. If a file failed before your change, leave its other lines alone.
 
