@@ -403,9 +403,10 @@ test('the pages of a review also notice other edits, and a reply does not distur
     act({ op: 'patch', branch: head(), item, fields: { title: 'Other ' + item }, note: 'Edit' })
   // Twenty words are twenty changes and no question.
   const words = Array.from({ length: 20 }, (_, i) => item('word' + i, 'term'))
-  act({ op: 'save', branch: head(), items: words, remove: [], note: 'Words' })
+  const planned = { ...item('plan', 'rule'), later: true }
+  act({ op: 'save', branch: head(), items: [...words, planned], remove: [], note: 'Words' })
   const candidate = act({ op: 'build', name: 'V', base: 0, branches: [head()] })
-  const changed = /changed since its first page/
+  const changed = /^409: .* changed since its first page/
   // All checks fit on the first page, and another list still goes on.
   const { total } = (await call('review', { candidate })).semantic.checks
   const first = await call('review', { candidate, limit: total })
@@ -419,6 +420,12 @@ test('the pages of a review also notice other edits, and a reply does not distur
     rename(item)
     assert.match((await call('review', next)).error, changed)
   }
+  // A question about a planned item does not close the candidate, but it is in its list.
+  const before = await call('review', { candidate, limit: 3 })
+  act({ op: 'question', branch: head(), item: 'plan', body: 'How much?' })
+  assert.equal(before.questions.total, 0)
+  assert.equal((await call('review', { candidate })).questions.total, 1)
+  assert.match((await call('review', before.next)).error, changed)
   // A question of a reader is new in its list. The reply to it stays at its place.
   const { next } = await call('review', { candidate, limit: 3 })
   act({ op: 'discuss', at: { type: 'candidate', id: candidate, rev: 1 }, item: 't1', body: 'Why?' })
@@ -444,6 +451,8 @@ test('an offset alone never joins two versions', async (t) => {
   ] as const) {
     const first = await call(name, args)
     assert.equal((await call(name, first.next)).offset, 2)
-    assert.match((await call(name, { ...args, offset: 2 })).error, /Pass next/)
+    const { next } = first
+    for (const pin of ['edition', 'revision', 'since'].filter((k) => k in next))
+      assert.match((await call(name, { ...next, [pin]: undefined })).error, /Pass next/)
   }
 })

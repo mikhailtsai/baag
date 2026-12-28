@@ -19,6 +19,7 @@ import { mayApprove } from '../src/development.ts'
 import { hash, schemaVersion, Store } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
 import { readVersions, runningVersion, setVersionSource } from '../src/version.ts'
+import { withMark } from './released.ts'
 import { apply, initialize, publish, ref } from '../src/workflow.ts'
 import { provision, snapshot } from '../src/recovery.ts'
 import { updatePlatform } from '../src/providers.ts'
@@ -160,6 +161,54 @@ test('read-only checks and restore accept a v1 backup, first startup upgrades it
   assert.equal(checkInstallation(file).schema, 1)
 })
 
+test('files from before databases had a number are restored closed and can still be upgraded', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'baag-unnamed-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const file = join(dir, 'baag.sqlite')
+  const owner = { user: 'u', name: 'owner', role: 'owner', channel: 'web' } as const
+  const p = initialize('Shop', studio(), owner, 'en')
+  // The tables of the first build. It named neither itself nor an owner of the installation.
+  const db = new DatabaseSync(file)
+  db.exec(`CREATE TABLE users(id TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE COLLATE NOCASE,password TEXT NOT NULL,credential TEXT);
+ CREATE TABLE sessions(sid TEXT PRIMARY KEY,user TEXT REFERENCES users,expires INT);
+ CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT,body TEXT);
+ CREATE TABLE members(project TEXT REFERENCES projects,user TEXT REFERENCES users,role TEXT,PRIMARY KEY(project,user));
+ CREATE TABLE invites(token TEXT PRIMARY KEY,project TEXT REFERENCES projects,name TEXT,role TEXT,expires INTEGER);
+ CREATE TABLE keys(token TEXT PRIMARY KEY,project TEXT REFERENCES projects,user TEXT REFERENCES users,scope TEXT,expires INTEGER);
+ CREATE TABLE receipts(project TEXT,user TEXT,intent TEXT,request TEXT,result TEXT,PRIMARY KEY(project,user,intent));
+ CREATE TABLE challenges(id TEXT PRIMARY KEY,sid TEXT,data TEXT,expires INTEGER);
+ CREATE TABLE evaluations(id TEXT PRIMARY KEY,project TEXT,author TEXT,branch TEXT,revision INTEGER,source TEXT,target TEXT,provider TEXT,status TEXT,result TEXT,time INTEGER);
+ INSERT INTO users VALUES('u','owner','',NULL);
+ INSERT INTO sessions VALUES('s','u',9999999999999)`)
+  db.prepare('INSERT INTO projects VALUES(?,?,?)').run(p.id, p.name, JSON.stringify(p))
+  db.prepare("INSERT INTO members VALUES(?,'u','owner')").run(p.id)
+  db.prepare("INSERT INTO invites VALUES('i',?,'new','editor',9999999999999)").run(p.id)
+  db.prepare("INSERT INTO keys VALUES('k',?,'u','read',9999999999999)").run(p.id)
+  db.close()
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, ['scripts/maintenance.ts', ...args], { encoding: 'utf8' })
+  // The question before an upgrade is asked here too.
+  assert.match(run('ending', file).stdout, /from schema 0 to 5/)
+  const target = join(dir, 'new.sqlite')
+  const { status, stdout, stderr } = run('restore-empty', file, target)
+  assert.equal(status, 0, stderr)
+  assert.deepEqual(JSON.parse(stdout).closed, { connections: 1, sessions: 1, invitations: 1 })
+  // Its own version can still open it, and this one can upgrade it.
+  const { schema, ownerConfigured, projects } = checkInstallation(target)
+  assert.deepEqual([schema, ownerConfigured, projects], [0, true, 1])
+  const next = new Store(target, true)
+  assert.equal(next.read(p.id).name, 'Shop')
+  assert.equal(next.get<{ owner: string }>('SELECT owner FROM platform')!.owner, 'u')
+  next.db.close()
+  assert.equal(checkInstallation(target).schema, schemaVersion)
+  // A database of something else has no number either.
+  const other = join(dir, 'other.sqlite')
+  const foreign = new DatabaseSync(other)
+  foreign.exec('CREATE TABLE visitors(id TEXT)')
+  foreign.close()
+  assert.throws(() => restoreEmpty(other, join(dir, 'no.sqlite')), /Unsupported studio database/)
+})
+
 test('no maintenance command and no failed start changes the database of an earlier version', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'baag-unasked-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
@@ -223,7 +272,7 @@ test('a full restore lets nobody in and trusts no earlier reading', async (t) =>
   )
   db.run("INSERT INTO invites VALUES('i',?,'new','editor',?)", p.id, later)
   setVersionSource(db, p.id, 'owner', 0, 'https://shop.example.com/version.json')
-  await readVersions(db, Date.now, async () => ({ release: 1 }))
+  await readVersions(db, Date.now, async () => withMark(p, { release: 1 }))
   assert.equal(runningVersion(db, db.read(p.id), true, Date.now()).state, 'running')
   // A machine of version 0.4 and an invitation for another one.
   db.run("INSERT INTO runner_keys VALUES('m',?,?)", p.id, '{"phase":"online"}')

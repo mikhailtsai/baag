@@ -316,6 +316,42 @@ test('a viewer gets no technical records of the checks', async (t) => {
   }
 })
 
+test('A1 a viewer runs no checks and reads what they found', async (t) => {
+  const f = await fixture()
+  t.after(f.close)
+  const owner = browser(f.origin)
+  await owner('login', { name: 'owner', password: uid() })
+  const { id } = await owner('projects', { name: 'Clinic', graph: studio() })
+  const p = f.store.read(id)
+  const { graph } = p.branches[0].versions[0]
+  const found = {
+    ...{ provider: 'jev', model: 'jev', requestedModel: 'jev', rubric: 'focused-1', language: 'en' },
+    ...{ author: 'owner', time: 1, answers: [] },
+  }
+  Object.assign(p.branches[0].versions[0], { rounds: [found] })
+  f.store.save(p)
+  const { token } = await owner('projects/' + id + '/connect', {
+    ...{ op: 'invite', name: 'reader', role: 'viewer' },
+  })
+  const viewer = browser(f.origin)
+  await viewer('login', { name: 'reader', password: uid(), invite: token })
+  const branch = ref(p.branches[0])
+  const about = { intent: uid(), routeKey: 'k', consent: true }
+  const { user } = await viewer('me')
+  const check = { ...about, user: user.id, disclosure: 'd', type: 'branch', id: branch.id }
+  await viewer('projects/' + id + '/inspect', { ...check, revision: 1, round: 1 }, 403)
+  const compare = { job: 'decision', branch: branch.id, revision: 1, source: graph[0].id }
+  await viewer('projects/' + id + '/evaluate', { ...about, ...compare, target: graph[1].id }, 403)
+  const cmd = { op: 'build', name: 'V', base: 0, branches: [branch] }
+  await viewer('projects/' + id + '/change', { intent: uid(), cmd }, 403)
+  assert.equal(f.store.get('SELECT 1 FROM evaluations'), undefined)
+  const seen = await viewer('projects/' + id)
+  assert.deepEqual(seen.p.branches[0].versions[0].rounds, [found])
+  // Neither logs nor settings of the models.
+  assert.deepEqual([seen.evaluations, seen.refusals, seen.access, seen.keys], [[], [], [], []])
+  for (const name of ['platform', 'available', 'policy']) assert.ok(!(name in seen), name)
+})
+
 test('the text that the operator blocks is refused everywhere before it is stored', async (t) => {
   // A short one counts too.
   const marker = 'MK-"07'

@@ -8,16 +8,16 @@ BAAG keeps what the owner has approved and shows how far its development is. Som
 
 An approved release goes into development at once. The next one can be approved only when this one is implemented. Until then it stays a draft that anybody can go on editing.
 
-| State              | Meaning                                                                                 | What comes next                                                                                                    |
-| ------------------ | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| **In development** | An executor builds it, or waits to take it                                              | It becomes implemented or blocked                                                                                  |
-| **Blocked**        | It cannot be built as described. The executor says why                                  | The owner corrects it in itself, or sends it again as it is. Sending is refused while the product already names it |
-| **Implemented**    | The running product names exactly this release                                          | The next release can be approved                                                                                   |
-| **Not sent**       | It was approved before BAAG gave releases to executors, was recovered or came by import | The owner sends it, or approves a next edition. Nothing starts by itself                                           |
+| State              | Meaning                                                                                 | What comes next                                                                                                                                                |
+| ------------------ | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **In development** | An executor builds it, or waits to take it                                              | It becomes implemented or blocked                                                                                                                              |
+| **Blocked**        | It cannot be built as described. The executor says why                                  | The owner corrects it in itself, or sends it again as it is. Sending is refused while the product already names it with one of its marks, or names a later one |
+| **Implemented**    | The running product names exactly this release, with its mark                           | The next release can be approved                                                                                                                               |
+| **Not sent**       | It was approved before BAAG gave releases to executors, was recovered or came by import | The owner sends it, or approves a next edition. Nothing starts by itself                                                                                       |
 
 A blocked release is never skipped. Correct its description in a draft and approve it: this is the next **edition** of the same release, `R2.2` after `R2`. The executor goes on in the same place, with its tasks and with everything that was accepted before. Its difference is still counted from the last implemented release, so nothing of the blocked edition gets lost.
 
-**Implemented has one meaning.** BAAG reads the [version address](running-version.md) of the product and compares the numbers of the release and of its edition. No report of an agent and no person can set this state. So without a version address the next release cannot be approved, and BAAG says so where the address is set.
+**Implemented has one meaning.** BAAG reads the [version address](running-version.md) of the product and compares the numbers of the release and of its edition, and the [mark](#take-a-release). No report of an agent and no person can set this state. So without a version address the next release cannot be approved, and BAAG says so where the address is set.
 
 Before a release goes into development, BAAG has to know what the product runs now. Otherwise the product could already name the number that the release gets, for example after a restore. So an approval, or sending a release again, needs an answer from the version address that is less than five minutes old. Release 1 of a new project is the exception, because its product may not exist yet. It can be approved, also as a next edition, without an address or while nothing has ever answered there. To send it again as it is, the address has to be set, and it may be silent only as long as nothing has ever answered there.
 
@@ -35,15 +35,64 @@ A connection for work cannot change the specification: BAAG does not offer it th
 
 ## Take a release
 
-Ask the MCP tool `development` every few seconds. Asking needs no model, and BAAG calls nobody, so this works from behind a firewall and after any break. While `state` is `development`, there is work for exactly this `release` and `edition`. `sent` says when the owner sent it, with a note if there is one. Once the owner sends it again, `sent.time` and `attempt` are new. The same edition can come a second time after a block, so name the `attempt` in every report.
+Ask the MCP tool `development` every few seconds. Asking needs no model, and BAAG calls nobody, so this works from behind a firewall and after any break. While `state` is `development`, there is work for exactly this `release` and `edition`. `sent` says when the owner sent it, with a note if there is one. `earlier` has all sendings before, with their notes.
 
-`changes` lists all that has to be built: every item that was added, changed or removed since the last implemented release, page by page, a changed one also as it was `before`. `reworked` names what the owner has corrected in the next editions, and in which one last. It can name an item that `changes` does not have, if a correction took it back. Items marked as planned are named and must not be built. `next` continues with the same edition and comparison, whatever is approved meanwhile. If an item with its text `before` is too large for one answer, `before` is left out. [`GET /mcp?release=2`](mcp.md#load-a-whole-version) loads the whole release as a file.
+`mark` tells this handover from every other one. BAAG makes a new random one each time the release is approved or sent again, also if the same edition comes a second time after a block. Keep it with your work and name it in every report. It is no secret and gives no rights. By the marks in `earlier` you know whether work that you already have belongs to this release.
+
+Write the `mark` into the [version file](running-version.md#publish-a-small-file) of the product too, next to `release` and `edition`, in the commit that finishes the release. BAAG never does this for you, and without it the release does not become implemented. If `development` names no `mark`, leave it out of the file, also one of an earlier release.
+
+```json
+{
+  "release": 2,
+  "edition": 1,
+  "name": "R2",
+  "state": "development",
+  "sent": {
+    "edition": 1,
+    "time": 1798362000000,
+    "author": "founder",
+    "mark": "0b0e7f5c-2f0e-4d53-9f0c-6a4f5a3f1c27",
+    "note": "Use the second service"
+  },
+  "mark": "0b0e7f5c-2f0e-4d53-9f0c-6a4f5a3f1c27",
+  "earlier": [
+    {
+      "edition": 1,
+      "time": 1798275600000,
+      "author": "founder",
+      "mark": "c7a4b1de-93c5-4b1e-8a57-1f2d0e6b7a90"
+    }
+  ]
+}
+```
+
+These are only some of the fields. A release that was last sent before marks existed has no `mark` until it is sent again. It has `attempt` instead, so you always see exactly one of the two while it is in development.
+
+If the state is too large for one answer, `development` gives it in pages. Each page has everything except the lists `uncovered`, `tasks`, `earlier`, `blocks` and `findings`, so the first one and every further one name the `mark`. Of the lists it has a part, in this order, with the tasks that are done or dropped after the others. `total` has the full number of entries of each list. Pass `next` as it is, with its `release`, `offset` and `digest`, until an answer has no `next`, and put the lists together before you decide what is left. All pages show the same state: if it has changed, the next page is refused with a message that begins with 409, and you read `development` again from the beginning. A step that somebody reports meanwhile changes nothing here. Without `total` and `next` the answer is whole.
+
+`changes` lists every item that was added, changed or removed since the last implemented release, page by page, a changed one also as it was `before`. Nothing else has to be built. Only steps, rules, constraints, screens, objects (Data in the studio) and exchanges in it need a task. The other kinds, such as actors, terms and examples, explain them. `reworked` names what the owner has corrected in the next editions, and in which one last. It can name an item that `changes` does not have, if a correction took it back. Items marked as planned are named and must not be built. `next` continues with the same edition and comparison, whatever is approved meanwhile. If an item with its text `before` is too large for one answer, `before` is left out. [`GET /mcp?release=2`](mcp.md#load-a-whole-version) loads the whole release as a file.
+
+A release can have nothing to build, such as after a change of a source or of an explanation. You know it by `development`: `uncovered` is empty before there is any task. Then the release needs no tasks. `changes` can still list actors, terms and examples, or another kind that only explains. Every executor still checks it and publishes the product with the number, the edition and the mark of this release at its version address. Until the product names it, the release is not implemented and the next one cannot be approved.
 
 ## Report
 
-The tool `report` takes an `intent`, a new one for each report, and one of four reports. Repeat the same `intent` only after a lost connection. BAAG then applies nothing again and answers with `repeated` and what the report led to at that time. It knows an `intent` as long as the project is there. Beyond the latest 2000 reports of a connection the answer only says that the report was there, and for tasks what is `uncovered` now. Every report names the release and the edition, and best also the `attempt` from `development`. BAAG refuses one that is about anything but the release in development. With an `attempt` it also refuses one that was written before the owner sent the same edition again.
+The tool `report` takes an `intent`, a new one for each report, and one of four reports. Repeat the same `intent` only after a lost connection. BAAG then applies nothing again and answers with `repeated` and what the report led to at that time. It knows a report by a short digest as long as the project is there. Beyond the latest 2000 reports of a connection the answer only says that the report was there. Read `development` for the present state. Every report names the release, the edition and the `mark` from `development`.
 
-**Tasks.** Use your own numbers from 1. A later report about a number changes only the fields that it has. The states are `planned`, `working`, `checking`, `done`, and `dropped`. `done` needs the `version` of the code, such as its commit. A task that is opened again loses it. `careful` marks a high-risk task, one that touches money, access or the deletion of data. `uncovered` in the answer lists the items that no task names yet, also those that the owner corrected after their task was done for an earlier edition. If you repeat a report with so many tasks that the answer would be long, it has `taskCount` instead of `tasks`.
+BAAG refuses a report that is about anything but the release in development. It also refuses one without the mark or with any other one, even with the right `attempt`. Each of these refusals says to read the release again: call `development` before you go on. Always send the mark that you began the work with, not one that you have read just for the report. Only so a late report cannot stop a release that the owner has sent again since.
+
+If `development` names no `mark`, send none, because a report with one is refused. Such a report may name the `attempt`, and is refused if that is an earlier one.
+
+**Tasks.** Use your own numbers from 1. A later report about a number changes only the fields that it has. The states are `planned`, `working`, `checking`, `done`, and `dropped`. `done` needs the `version` of the code, such as its commit. A task that is opened again loses it, and a version that you send with a task that is not done is not kept: name it in the report that says `done`. `edition` of a task that is not done is the one for which it was reported last. `careful` marks a high-risk task, one that touches money, access or the deletion of data. If you repeat a report with so many tasks that the answer would be long, it has `taskCount` instead of `tasks`.
+
+`uncovered` in the answer lists the items that no task covers. A task that was never done covers all its items as a plan until it is done or dropped. A dropped one covers nothing. A done one covers them only as they were when you named its `version` last: `edition` says for which edition that was. `unproven` lists the items for which no `version` was named since, and the task does not cover them. So these stay `uncovered` until the task is done and a report names the `version` again:
+
+- an item that the owner has corrected since,
+- an item that the done task got since, also one that was taken out and came back,
+- all items of a done task that you have opened again or dropped, whatever its state is meanwhile, and those that it gets until then. Another task can cover them too.
+
+An item that you take out of a task that was done also stays in `unproven` until then. If the owner took back an item that such a task had built, it stays `uncovered` after you drop the task or take the item out of it: let another task remove it from the product. A `version` that you name for the first task empties its `unproven`, so name it only when the item is gone from that code.
+
+A report that names the `version` of a done task covers all its items again, also without `state`. One that only repeats `done` is refused as a whole if the task has such an item. If it has none, the report is accepted and changes neither the version nor its edition. A new title or note covers nothing.
 
 ```json
 {
@@ -52,6 +101,7 @@ The tool `report` takes an `intent`, a new one for each report, and one of four 
     "op": "tasks",
     "release": 2,
     "edition": 1,
+    "mark": "0b0e7f5c-2f0e-4d53-9f0c-6a4f5a3f1c27",
     "tasks": [
       {
         "number": 1,
@@ -74,6 +124,7 @@ The tool `report` takes an `intent`, a new one for each report, and one of four 
     "op": "step",
     "release": 2,
     "edition": 1,
+    "mark": "0b0e7f5c-2f0e-4d53-9f0c-6a4f5a3f1c27",
     "step": "check",
     "role": "tester",
     "program": "gpt-6.3-astra",
@@ -82,7 +133,7 @@ The tool `report` takes an `intent`, a new one for each report, and one of four 
 }
 ```
 
-**What a check has found.** In words and without the output of programs, because that can have code or keys in it. Without a `task` it is about the whole release. BAAG has no levels of its own. If you have some, say in `level` how serious it is, in your own words, and BAAG shows them as they are. If the work went on all the same, send `stops` with `false`: the owner then reads it in the report of the release. Without it the work was sent back. All findings stay readable after the task is done.
+**What a check has found.** In words and without the output of programs, because that can have code or keys in it. Without a `task` it is about the whole release. BAAG has no levels of its own. If you have some, say in `level` how serious it is, in your own words, and BAAG shows them as they are. If the work went on all the same, send `stops` with `false`: the owner then reads it in the report of the release. Without it the work was sent back. Findings stay readable after the task is done: the last 100 of a release, with the number of earlier ones.
 
 ```json
 {
@@ -91,6 +142,7 @@ The tool `report` takes an `intent`, a new one for each report, and one of four 
     "op": "finding",
     "release": 2,
     "edition": 1,
+    "mark": "0b0e7f5c-2f0e-4d53-9f0c-6a4f5a3f1c27",
     "task": 1,
     "level": "Medium risk",
     "text": "A delivery can be moved to a day in the past. How to see it: choose yesterday."
@@ -107,6 +159,7 @@ The tool `report` takes an `intent`, a new one for each report, and one of four 
     "op": "block",
     "release": 2,
     "edition": 1,
+    "mark": "0b0e7f5c-2f0e-4d53-9f0c-6a4f5a3f1c27",
     "reason": "The payment service cannot return a part of a payment.",
     "items": ["R12"]
   }
@@ -121,24 +174,24 @@ If the operator has set `BAAG_BLOCKED_OUTPUT`, a report, an edit or an import th
 
 ## Limits
 
-One key must not stop the studio for the others or quickly fill the project. Over a limit BAAG refuses and says why. A full project takes no new content from anybody, except the work on its release: steps and a block always, tasks and findings for another 8 MiB. The owner can still approve a release with its semantic check, return a candidate, archive a branch, close a connection, archive or delete the project and restore a copy.
+One key must not stop the studio for the others or quickly fill the project. Over a limit BAAG refuses and says why. A full project takes no new content from anybody, except the work on its release: steps and a block always, tasks and findings for another 8 MiB. The owner can still approve a release with its semantic check, return a candidate, archive a branch, send a release again, close a connection, and archive, delete or restore the project.
 
-| What                                            | Limit                                                                                                                                                                                                                                                        |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Requests of one key to `/mcp`                   | 600 a minute, one request in each call. They wait for each other, so that people in the studio do not                                                                                                                                                        |
-| Requests that wait at the same time             | 50 of one connection with 4 MiB of content, 100 of one person with 8 MiB, 400 of all people with 32 MiB. The next one gets 429 at once. A request has 30 seconds to arrive, or it gets 408                                                                   |
-| Whole versions from `GET /mcp`                  | 2 at once for one person and 8 for all people, each read within 2 minutes                                                                                                                                                                                    |
-| Other answers                                   | 8 MiB each, read within 2 minutes. If the answer about a change would be larger, it only says that the change is saved. While 16 MiB of one connection, 32 MiB of one person or 128 MiB of all people are unread, the next request gets 429 and does nothing |
-| Compressed requests                             | None. `POST /mcp` answers 415                                                                                                                                                                                                                                |
-| What one connection adds with `prepare`         | 32 MiB an hour. A refused request counts too, a repeated one does not                                                                                                                                                                                        |
-| What one key writes with `report` and `prepare` | 60 a minute                                                                                                                                                                                                                                                  |
-| Tasks of one release                            | 500 with 4 MiB of text. The last 100 blocks and the last 100 findings are kept, and `older` counts those before                                                                                                                                              |
+| What                                            | Limit                                                                                                                                                                                                                                                                                                                    |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Requests of one key to `/mcp`                   | 600 a minute, one request in each call. They wait for each other, so that people in the studio do not                                                                                                                                                                                                                    |
+| Requests that wait at the same time             | 50 of one connection with 4 MiB of content, 100 of one person with 8 MiB, 400 of all people with 32 MiB. The next one gets 429 at once. A request has 30 seconds to arrive, or it gets 408                                                                                                                               |
+| Whole versions from `GET /mcp`                  | 2 at once for one person and 8 for all people, each read within 2 minutes                                                                                                                                                                                                                                                |
+| Other answers                                   | 8 MiB each, read within 2 minutes. `development` and `changes` give more in pages with `next`. If the answer about a change would be larger, it only says that the change is saved. While 16 MiB of one connection, 32 MiB of one person or 128 MiB of all people are unread, the next request gets 429 and does nothing |
+| Compressed requests                             | None. `POST /mcp` answers 415                                                                                                                                                                                                                                                                                            |
+| What one connection adds with `prepare`         | 32 MiB an hour. A refused request counts too, a repeated one does not                                                                                                                                                                                                                                                    |
+| What one key writes with `report` and `prepare` | 60 a minute                                                                                                                                                                                                                                                                                                              |
+| Tasks of one release                            | 500 with 4 MiB of text. The last 100 blocks and the last 100 findings are kept, and `older` counts those before                                                                                                                                                                                                          |
 
 The status is 429 for too many requests. Try again after a minute, or after the next answer if too many of yours wait. `prepare` names the hourly limit in its answer. The [k3s manifests](k3s.md) also limit one address to 20 requests a second.
 
 ## Coming from an earlier version
 
-Nothing goes into development by an upgrade. Releases that were approved before show **Not sent**, and drafts stay as they are. If the product already names its release at the version address, the release becomes implemented with the next reading. Otherwise the next approval makes a next edition of the latest release. Set the version address first: BAAG waits for its answer.
+Nothing goes into development by an upgrade. Releases that were approved before show **Not sent**, and drafts stay as they are. If the product already names its release at the version address, without a mark because it has none, the release becomes implemented with the next reading. Otherwise the next approval makes a next edition of the latest release. Set the version address first: BAAG waits for its answer.
 
 - `backlog`, `events`, `product`, `observe` and `GET /api/events` are gone, and so are questions from work. Use `development`, `changes` and `report`.
 - Earlier tasks and statements about the product stay in the database and are not shown.

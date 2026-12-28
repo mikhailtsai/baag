@@ -10,7 +10,7 @@
     "node": ">=24.10"
   },
   "scripts": {
-    "build": "npm run spec && tsc --noEmit && vite build",
+    "build": "npm run spec && tsc --noEmit && vite build && npm run spec:project",
     "start": "node src/server.ts",
     "maintenance": "node scripts/maintenance.ts",
     "test": "node --test tests/*.test.ts",

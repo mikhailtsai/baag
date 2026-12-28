@@ -1365,7 +1365,13 @@ export default {
   'Read before the restore': 'Прочитано до восстановления',
   'Last read at': 'Последнее чтение',
   'The current release is running.': 'Работает текущий релиз.',
+  'The product names this release without its mark, so it is not proven that it is the current one.':
+    'Продукт называет этот релиз без его метки, поэтому не доказано, что это текущий релиз.',
+  'The product names a release with this number that this studio does not know':
+    'Продукт называет релиз с этим номером, которого эта студия не знает',
   'Latest release': 'Последний релиз',
+  'The manifest has to name this for the release in development':
+    'Это манифест должен назвать для релиза в разработке',
   'version of the product': 'версия продукта',
   'The last reading failed. Check the address and the format of the answer.':
     'Последнее чтение не удалось. Проверьте адрес и формат ответа.',
@@ -1426,8 +1432,8 @@ export default {
     'Релиз сразу уходит в разработку. Кто его получит, видно при подтверждении.',
   'The running version will be unknown. No further release can become implemented.':
     'Работающая версия станет неизвестна. Ни один следующий релиз не сможет стать реализованным.',
-  'Your product says at this address which release it contains. The answer is a small JSON object with the number of the release. A second or later edition also needs its number. The version and the full commit are optional.':
-    'По этому адресу ваш продукт сообщает, какой релиз в нём работает. Ответ — небольшой объект JSON с номером релиза. Начиная со второй редакции нужен и её номер. Версия и полный коммит необязательны.',
+  'Your product says at this address which release it contains. The answer is a small JSON object with the number of the release. A second or later edition also needs its number, and a release in development its mark, if it has one. The version and the full commit are optional.':
+    'По этому адресу ваш продукт сообщает, какой релиз в нём работает. Ответ — небольшой объект JSON с номером релиза. Начиная со второй редакции нужен и её номер, а релизу в разработке — его метка, если она есть. Версия и полный коммит необязательны.',
   'Not sent to development': 'Не отправлен в разработку',
   'In development': 'В разработке',
   Blocked: 'Заблокирован',
@@ -1448,8 +1454,8 @@ export default {
   'The product names a release that this project does not know':
     'Продукт называет релиз, которого нет в этом проекте',
   'This release has to be implemented first': 'Сначала должен быть реализован этот релиз',
-  'The new release would look implemented at once. Correct the manifest of the product or the version address.':
-    'Новый релиз сразу выглядел бы реализованным. Исправьте манифест продукта или адрес версии.',
+  'The same number would be given twice. Correct the manifest of the product or the version address.':
+    'Один и тот же номер был бы дан дважды. Исправьте манифест продукта или адрес версии.',
   'Releases go one after another. BAAG learns that a release is implemented only from the version address of the product, and it is not set yet. Until then this draft can be edited, but not approved.':
     'Релизы идут по очереди. О том, что релиз реализован, BAAG узнаёт только по адресу версии продукта, а он ещё не задан. До этого черновик можно менять, но нельзя утвердить.',
   'Releases go one after another. This draft can be approved as soon as the product reports that it runs this release. Until then it can be edited.':
@@ -1477,14 +1483,18 @@ export default {
   'Nobody is building this release, and nothing starts by itself. Send it, or approve a next edition of it.':
     'Этот релиз сейчас никто не делает, и само ничего не начнётся. Отправьте его или утвердите его следующую редакцию.',
   'Set the version address first': 'Сначала укажите адрес версии',
-  'The product already names this release, so it would look implemented at once. Correct the description and approve a next edition, or publish the product with an earlier number.':
-    'Продукт уже называет этот релиз, поэтому он сразу выглядел бы реализованным. Исправьте описание и утвердите следующую редакцию или опубликуйте продукт с прежним номером.',
+  'The product already names this release, so it is already published. Correct the description and approve a next edition, or publish the product with an earlier number.':
+    'Продукт уже называет этот релиз, значит, он уже опубликован. Исправьте описание и утвердите следующую редакцию или опубликуйте продукт с прежним номером.',
   'There is no fresh answer from the version address yet': 'По адресу версии пока нет свежего ответа',
-  'BAAG first has to see which release the product runs. Otherwise the new release could look implemented although nobody has built it.':
-    'Сначала BAAG должен увидеть, какой релиз работает в продукте. Иначе новый релиз мог бы выглядеть реализованным, хотя его никто не делал.',
+  'BAAG first has to see which release the product runs. Otherwise the same number could be given to another text.':
+    'Сначала BAAG должен увидеть, какой релиз работает в продукте. Иначе тот же номер мог бы достаться другому тексту.',
+  'Correct the manifest of the product or the version address first. Until then no release can be approved or sent.':
+    'Сначала исправьте манифест продукта или адрес версии. До этого ни один релиз нельзя ни утвердить, ни отправить.',
   'Corrected after a block': 'Исправлено после блокировки',
   'Replaced by a next edition': 'Заменён следующей редакцией',
-  'Earlier notes of the owner': 'Прежние пояснения владельца',
+  'Sent to development': 'Отправлен в разработку',
+  Mark: 'Метка',
+  'Earlier sendings of this release': 'Прежние отправки этого релиза',
   'Note of the owner': 'Пояснение владельца',
   'To build': 'Нужно сделать',
   added: 'добавить',

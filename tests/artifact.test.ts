@@ -28,6 +28,21 @@ test('Git docs require an explicit release, preserve the graph and refuse overwr
   writeFileSync(join(out, 'R3.json'), JSON.stringify({ ...snapshot, release: 3 }))
   assert.throws(() => approved(out))
 })
+test('approved releases accept the project name in any case and nothing else', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'baag-approved-'))
+  t.after(() => rmSync(dir, { recursive: true }))
+  const first = { format: 'baag-release-1', name: 'BAAG', release: 1, graph: studio() }
+  const second = { ...first, name: 'baag', release: 2, edition: 2 }
+  const write = (n: number, data: object) => writeFileSync(join(dir, `R${n}.json`), JSON.stringify(data))
+  const refused = { message: 'Check the project and the release number in R2.json' }
+  write(1, first)
+  write(2, second)
+  assert.deepEqual(approved(dir), second)
+  write(2, { ...second, name: 'Other' })
+  assert.throws(() => approved(dir), refused)
+  write(2, { ...second, release: 3 })
+  assert.throws(() => approved(dir), refused)
+})
 test('an old project token survives the connection status migration and a second boot', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'baag-store-'))
   t.after(() => rmSync(dir, { recursive: true }))
