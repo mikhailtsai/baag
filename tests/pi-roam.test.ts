@@ -98,10 +98,11 @@ const plan = (...tasks: object[]) => ({
     tasks: tasks.map((t) => ({ text: 'Do it', after: [], careful: false, ...t })),
   },
 })
+const shown = [{ claim: 'It works', command: 'cat app.txt', output: 'As it should be' }]
 const builds = (run: string, more = {}) => ({
   role: 'developer',
   run,
-  answer: { done: true, answer: 'Done' },
+  answer: { done: true, answer: 'Done', proof: shown },
   ...more,
 })
 const accepts = (more = {}) => ({
@@ -3669,6 +3670,195 @@ test('a corrected task is not looked at from the start again', { skip }, async (
   await c.runs(['do'], [builds('echo five > app.txt'), accepts()], /Next: baag finish/)
   await c.runs(['finish'], [finds('Money is lost', 'high', { again: false })], /Run: baag plan/)
   assert.ok(narrow())
+})
+
+// Writes down each run of the tests, which fail on a file with the word broken.
+const counted = (c: Awaited<ReturnType<typeof container>>) => {
+  const file = join(c.home, 'runs')
+  writeFileSync(file, '')
+  // The tests can run as another user.
+  chmodSync(file, 0o666)
+  c.settings({ test: `echo run >> '${file}'; ! grep -rq broken --include=*.txt .` })
+  let before = 0
+  // How often they ran since the last question.
+  return () => {
+    const now = readFileSync(file, 'utf8').split('\n').length - 1
+    const since = now - before
+    before = now
+    return since
+  }
+}
+const highRisk = plan({ number: 1, title: 'All', items: all, careful: true })
+const says = (proof?: object[]) => ({ answer: { done: true, answer: 'Done', proof } })
+
+test('an answer without a proof is a refused attempt and starts no check', { skip }, async (t) => {
+  const blank = (field: string) => [...shown, { ...shown[0], [field]: ' \n' }]
+  for (const proof of [undefined, [], blank('claim'), blank('command'), blank('output')]) {
+    const c = await container(t)
+    const runs = counted(c)
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    await c.runs(
+      ['do'],
+      [
+        builds('echo two > app.txt', says(proof)),
+        // The work is still there and only has to be proved.
+        builds('test "$(cat app.txt)" = two'),
+        accepts(),
+      ],
+      /Task 1 is accepted/,
+    )
+    const [, first, second, check] = c.asked()
+    assert.doesNotMatch(first.prompt, /The proof is missing/)
+    assert.match(second.prompt, /## What a check has found\n\nThe proof is missing\.[^]*`output`/)
+    assert.equal(check.role, 'tester')
+    assert.doesNotMatch(check.prompt, /The proof is missing/)
+    assert.match(check.prompt, /"output": "As it should be"/)
+    assert.equal(runs(), 1)
+    assert.equal(c.state().findings.length, 1)
+    assert.match(c.state().findings[0].text, /^The proof is missing/)
+  }
+})
+
+test('three answers without a proof end like three refused attempts', { skip }, async (t) => {
+  const c = await container(t)
+  const runs = counted(c)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  const work = builds('echo two > app.txt', says([]))
+  await c.runs(['do'], [work, work, work], /was not accepted 3 times[^]*The proof is missing/)
+  assert.equal(runs(), 0)
+  assert.equal(c.state().tasks[0].state, 'planned')
+  assert.match(await c.baag('status'), /Next: baag plan/)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  assert.match(c.asked().at(-1)!.prompt, /1\. The proof is missing[^]*3\. The proof is missing/)
+})
+
+test(
+  'work of an earlier container is checked without a proof and keeps its findings',
+  { skip },
+  async (t) => {
+    const c = await container(t)
+    const runs = counted(c)
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    const signedOut = { role: 'tester', by: 'codex', fails: 'Please sign in' }
+    await c.runs(['do'], [builds('echo two > app.txt'), signedOut], /Please sign in/)
+    const { seen: _, ...memory } = c.memory()
+    delete memory.open.proof
+    writeFileSync(join(c.home, '.baag/work.json'), JSON.stringify(memory))
+    runs()
+    // It was already built, so it is not sent back for the proof.
+    await c.runs(['do'], [accepts()], /Next: baag finish/)
+    assert.equal(runs(), 1)
+
+    // One that such a container has sent back still has its finding when the proof is missing.
+    const other = await container(t)
+    await other.runs(['plan'], [whole], /Next: baag do 1/)
+    const fails = (by: string) => ({ role: 'developer', by, fails: 'Please sign in' })
+    await other.runs(
+      ['do'],
+      [builds('echo two > app.txt'), finds('No button'), fails('claude'), fails('codex')],
+      /Please sign in/,
+    )
+    const { seen: __, ...earlier } = other.memory()
+    earlier.open.author = 'claude'
+    writeFileSync(join(other.home, '.baag/work.json'), JSON.stringify(earlier))
+    await other.runs(
+      ['do'],
+      [builds('true', says([])), builds('echo three > app.txt'), accepts()],
+      /Next: baag finish/,
+    )
+    assert.match(other.asked().at(-1)!.prompt, /an earlier check has sent back\n\nNo button/i)
+  },
+)
+
+test('the tests run before every check', { skip }, async (t) => {
+  const c = await container(t)
+  const runs = counted(c)
+  const task = (number: number, item: string, careful = false) => ({
+    number,
+    title: 'Task ' + number,
+    items: [item],
+    careful,
+  })
+  await c.runs(
+    ['plan'],
+    [plan(task(1, 'step'), task(2, 'balance', true), task(3, 'screen'), task(4, 'refund', true))],
+    /Next: baag do 1/,
+  )
+  await c.runs(['do'], [builds('echo 1 > app.txt'), accepts()], /Next: baag do 2/)
+  assert.equal(runs(), 1)
+  await c.runs(['do'], [builds('echo 2 > app.txt'), accepts(), accepts()], /Next: baag do 3/)
+  assert.equal(runs(), 2)
+  // The tester names it high-risk.
+  const named = accepts({ answer: { accepted: true, careful: true, findings: [] } })
+  await c.runs(['do'], [builds('echo 3 > app.txt'), named, accepts()], /Next: baag do 4/)
+  assert.equal(runs(), 2)
+  // The first look, two checks of corrections and the second look.
+  await c.runs(
+    ['do'],
+    [
+      builds('echo 4 > app.txt'),
+      finds('No button'),
+      builds('echo 5 > app.txt'),
+      finds('No button'),
+      builds('echo 6 > app.txt'),
+      accepts(),
+      accepts(),
+    ],
+    /Next: baag finish/,
+  )
+  assert.equal(runs(), 4)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.equal(runs(), 1)
+  // What is published already is not checked again.
+  await c.runs(['finish'], [], /R1 is published/)
+  assert.equal(runs(), 0)
+})
+
+test('another tester who takes over goes on with the same check', { skip }, async (t) => {
+  const c = await container(t)
+  const runs = counted(c)
+  const { test: command } = settingsOf(c)
+  const tester = ['first', 'second'].map((model) => ({ program: 'codex', model, effort: 'high' }))
+  c.settings({ test: command, roles: { tester } })
+  await c.runs(['plan'], [highRisk], /Next: baag do 1/)
+  const fails = { role: 'tester', fails: 'Broken pipe' }
+  const work = [builds('echo two > app.txt'), fails, accepts()]
+  // The command ends before the second look, which gets a run of its own later.
+  await c.runs(['do'], [...work, fails, fails], /No program could do the step/)
+  assert.equal(runs(), 2)
+  await c.runs(['do'], [fails, accepts()], /Next: baag finish/)
+  assert.equal(runs(), 1)
+})
+
+test('tests that fail before the second look send the work back', { skip }, async (t) => {
+  const c = await container(t)
+  const runs = counted(c)
+  const { test: command } = settingsOf(c)
+  // Only the second run fails.
+  c.settings({ test: `${command} && [ "$(wc -l < '${join(c.home, 'runs')}')" != 2 ]` })
+  await c.runs(['plan'], [highRisk], /Next: baag do 1/)
+  await c.runs(
+    ['do'],
+    [
+      builds('echo two > app.txt'),
+      accepts(),
+      // The second tester is not asked before the correction.
+      builds('echo three > app.txt'),
+      accepts(),
+    ],
+    /Task 1 is accepted/,
+  )
+  assert.equal(runs(), 3)
+  const [, , first, correction, second] = c.asked()
+  assert.match(first.prompt, /"output": "As it should be"/)
+  assert.match(correction.prompt, /## What a check has found\n\nThe tests of the product failed/)
+  // The first look still counts, and the second one is fresh.
+  assert.match(second.prompt, /There is none for you/)
+  assert.doesNotMatch(second.prompt, /The tests of the product failed|As it should be/)
+  assert.deepEqual(
+    c.state().findings.map((f) => f.text),
+    [testsFailed],
+  )
 })
 
 test('work that fails again after a new plan goes to the owner', { skip }, async (t) => {

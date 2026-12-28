@@ -1030,12 +1030,15 @@ function corrected(task?: Task) {
 // twice if it is careful. The first look knows what was sent back before, the second does not.
 // Every other check only asks whether the findings are corrected and whether that broke
 // something, so the work cannot be sent back for a new rare case each time.
+// The tests run before each of these checks. If they fail, nobody is asked, and what is known stays.
 async function judge(programs: Program[], input: string, commit: string, task?: Task, proof?: Proof[]) {
   const one = seenOf(task)
   let careful = !!task?.careful
   for (;;) {
     const narrow = one.looked > 0 && one.findings.length > 0
     if (!narrow && one.looked >= (careful ? 2 : 1)) break
+    const failure = await tests(commit)
+    if (failure) return { careful, findings: [failure] }
     const before = narrow ? one.findings : one.looked ? [] : known(task).flatMap((k) => k.findings)
     const where = { step: 'check', task: task?.number }
     // Whatever a check changes counts for nothing.
@@ -1103,7 +1106,7 @@ async function judge(programs: Program[], input: string, commit: string, task?: 
   corrected(task)
   return { careful, findings: [] }
 }
-async function tests(commit: string) {
+async function tests(commit: string): Promise<Finding | undefined> {
   await step('check', { note: say('Runs the tests', 'Идут тесты') })
   const missing = await checkout(commit)
   if (missing) return missing
@@ -1121,6 +1124,17 @@ async function tests(commit: string) {
         'Их вывод показывает `baag status` в контейнере.',
       ),
     log: `${s.test}\n${tail(out + '\n' + err)}`,
+  }
+}
+
+// Whether it covers every part is for the tester to say. Here it only has to be there.
+function unproven(proof?: Proof[]): Finding | undefined {
+  if (proof?.length && proof.every((p) => [p.claim, p.command, p.output].every((x) => x?.trim()))) return
+  return {
+    text: say(
+      'The proof is missing. If the work is still in the folder, only the proof has to be added. For every part of the task and every finding `proof` needs an entry with text in all three fields: `claim` is what works, `command` what was run to see it, and `output` what it printed, or its exit code if it printed nothing.',
+      'Нет доказательства. Если работа ещё в папке, нужно добавить только его. На каждую часть задачи и каждое замечание в `proof` нужна запись, где заполнены все три поля: `claim` — что работает, `command` — какой командой это проверено, `output` — что она вывела, или её код завершения, если она ничего не вывела.',
+    ),
   }
 }
 
@@ -1169,9 +1183,10 @@ async function build(number?: number) {
         )
       : ''
   const rejected = async (findings: Finding[]) => {
+    // First, because work of an earlier version is known only by the findings that are replaced here.
+    const one = seenOf(task)
     now.attempts++
     now.findings = findings
-    const one = seenOf(task)
     one.past.push(told(findings))
     // One new plan can make it simpler. After that only the owner can go on.
     if (now.attempts === attempts) {
@@ -1257,6 +1272,11 @@ async function build(number?: number) {
         await rejected([{ text, log: tail((e as Error).message, 2000) }])
         continue
       }
+      const missing = unproven(answer.proof)
+      if (missing) {
+        await rejected([missing])
+        continue
+      }
       now.built = await head()
       now.proof = answer.proof?.map((p) => ({ ...p, output: tail(p.output, 2000) }))
       save()
@@ -1264,28 +1284,25 @@ async function build(number?: number) {
     await tell([{ number: task.number, state: 'checking' }])
     // Work that was built before the branch has moved on does not have it. The next task merges it.
     const merged = !!state.conflict && (await within(now.built))
-    const failure = await tests(now.built)
-    const result = failure
-      ? { careful: !!task.careful, findings: [failure] }
-      : await judge(
-          s.roles.tester.filter((p) => p.program !== now.author),
-          input +
-            data(
-              'The change',
-              `git diff ${state.accepted} ${now.built}\n\nAll tests have just passed on exactly this version, so do not run all of them again: ${s.test}`,
-            ) +
-            (merged
-              ? data(
-                  'Merged from the branch',
-                  `The change also has what others did in ${s.branch}: \`git diff ${state.accepted}...${state.conflict}\`. Look there only whether both work together and whether it does what the items of the task say.`,
-                )
-              : '') +
-            old() +
-            rest,
-          now.built,
-          task,
-          now.proof,
-        )
+    const result = await judge(
+      s.roles.tester.filter((p) => p.program !== now.author),
+      input +
+        data(
+          'The change',
+          `git diff ${state.accepted} ${now.built}\n\nAll tests have just passed on exactly this version, so do not run all of them again: ${s.test}`,
+        ) +
+        (merged
+          ? data(
+              'Merged from the branch',
+              `The change also has what others did in ${s.branch}: \`git diff ${state.accepted}...${state.conflict}\`. Look there only whether both work together and whether it does what the items of the task say.`,
+            )
+          : '') +
+        old() +
+        rest,
+      now.built,
+      task,
+      now.proof,
+    )
     if (result.careful) now.careful = task.careful = true
     if (!result.findings.length) {
       now.passed = { careful: !!task.careful }
@@ -1364,23 +1381,20 @@ async function finish(): Promise<string> {
       }
       const commit = await head()
       if (!again) {
-        const failure = await tests(commit)
         const only = state.authors.length === 1 && state.authors[0]
-        const { findings } = failure
-          ? { findings: [failure] }
-          : await judge(
-              s.roles.tester.filter((p) => p.program !== only),
-              data(
-                'The whole release',
-                `Every task of ${d.name} was checked on its own. Check now that they work together, that nothing that worked before is broken, and that every change of the description is in the product. The changes with their approved text are in the file ${changesFile}.`,
-              ) +
-                data(
-                  'The change',
-                  `git diff ${base} ${commit}\n\nAll tests have just passed on exactly this version, so do not run all of them again: ${s.test}`,
-                ) +
-                (await description()),
-              commit,
-            )
+        const { findings } = await judge(
+          s.roles.tester.filter((p) => p.program !== only),
+          data(
+            'The whole release',
+            `Every task of ${d.name} was checked on its own. Check now that they work together, that nothing that worked before is broken, and that every change of the description is in the product. The changes with their approved text are in the file ${changesFile}.`,
+          ) +
+            data(
+              'The change',
+              `git diff ${base} ${commit}\n\nAll tests have just passed on exactly this version, so do not run all of them again: ${s.test}`,
+            ) +
+            (await description()),
+          commit,
+        )
         if (findings.length) {
           state.wrong = findings
           const one = seenOf()
