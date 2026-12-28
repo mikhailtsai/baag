@@ -685,7 +685,7 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
     'review',
     {
       description:
-        'Inspect a pinned draft before building, or a candidate before sending its web URL to the owner. Returns formal issues, semantic checks by priority, prototype advice, changes since return, overall changes and impact without the full graph. Share semantic.ownerUrl for personal review. offset and limit page all lists at once, and total counts each whole list. Pass next to continue. If one of the lists has changed since the first page, for example by an answer of a check, the next page is refused: then begin again without next. A reply to a discussion does not count. Never contacts a provider or approves.',
+        'Inspect a pinned draft before building, or a candidate before sending its web URL to the owner. Returns formal issues, semantic checks by priority, changes since return, overall changes and impact without the full graph. Share semantic.ownerUrl for personal review. offset and limit page all lists at once, and total counts each whole list. Pass next to continue. If one of the lists has changed since the first page, for example by an answer of a check, the next page is refused: then begin again without next. A reply to a discussion does not count. Never contacts a provider or approves.',
       inputSchema: {
         branch: id.optional(),
         revision: z.number().int().positive().optional(),
