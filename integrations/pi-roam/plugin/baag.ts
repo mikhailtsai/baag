@@ -82,12 +82,12 @@ export type Development = {
   edition: number
   name: string
   state: 'idle' | 'development' | 'blocked' | 'implemented'
-  sent?: { time: number; note?: string }
+  sent?: { time: number; note?: string; mark?: string }
   // Every report names it. A release that was sent before marks existed has none.
   mark?: string
   // Only without a mark. An earlier BAAG does not know it either.
   attempt?: number
-  earlier?: { edition: number; time: number }[]
+  earlier?: { edition: number; time: number; mark?: string }[]
   active?: { step: string; task?: number }
   blocks: { edition: number; reason: string; items?: string[] }[]
   tasks: Task[]
@@ -100,11 +100,29 @@ type Page = Development & { total?: Record<string, number>; next?: object }
 const listNames = ['uncovered', 'tasks', 'earlier', 'blocks', 'findings']
 // Which approval something here was made for. The number of a release alone does not say it:
 // the container can get another project, and a studio that was put back from an old copy gives
-// the same number to another text.
-export type Approval = { project: string; release: number; edition: number; text: string }
+// the same number to another text. The mark tells the sending from every other one. A release
+// that was sent before marks existed has none.
+export type Approval = {
+  project: string
+  release: number
+  edition: number
+  text: string
+  mark?: string
+}
 export const keyOf = (d: Development) => `${d.release}.${d.edition}.${d.sent?.time}`
 // What the memory of the command says about its release. `baag` in the container writes it.
 export type Memory = { approval?: Approval; key: string; pushed?: string; published?: boolean }
+// The mark was kept beside the approval before. Now it is only in it.
+export function marked<T extends Memory>(known: T): T {
+  const { mark, ...rest } = known as T & { mark?: string }
+  return (mark && rest.approval ? { ...rest, approval: { ...rest.approval, mark } } : known) as T
+}
+// Whether something was made for exactly this sending.
+export const madeFor = (
+  known: { approval?: Approval; key?: string } | undefined,
+  d: Development,
+): boolean =>
+  known?.approval?.project === d.project.id && known.key === keyOf(d) && known.approval.mark === d.mark
 const execute = promisify(execFile)
 const textOf = (graph: object) => createHash('sha256').update(JSON.stringify(graph)).digest('hex')
 const saved = (release: number, edition: number) => {
@@ -118,10 +136,7 @@ const saved = (release: number, edition: number) => {
 // Whether the finished release left this container. A step in Baag is no evidence of it,
 // because every connection for work can write one.
 export const left = (m: Memory | undefined, d: Development, s: Pick<Settings, 'publish'>) =>
-  !!m?.pushed &&
-  (!s.publish || !!m.published) &&
-  m.approval?.project === d.project.id &&
-  m.key === keyOf(d)
+  !!m?.pushed && (!s.publish || !!m.published) && madeFor(m, d)
 // The same without the memory, which a new volume or another clone does not have: Baag waits
 // for the product, and its published branch names this release and edition.
 export async function published(
@@ -325,22 +340,26 @@ export class Baag {
     this.#ask(`/mcp?release=${release}&edition=${edition}`) as Promise<{ graph: Change['item'][] }>
   async approval(d: Development): Promise<Approval> {
     const [release, edition] = [d.release!, d.edition]
-    return { project: d.project.id, release, edition, text: await this.#text(release, edition) }
+    const text = await this.#text(release, edition)
+    return { project: d.project.id, release, edition, text, ...(d.mark ? { mark: d.mark } : {}) }
   }
-  // Whether the release goes on from this approval: it is the same one, or a later edition
-  // whose project still has the earlier text under its number.
+  // Whether what was made for this approval belongs to the release. A mark says it alone: the
+  // release has it now or had it in an earlier sending. Without one the project still has to
+  // have the same text under this number and edition.
   async follows(before: Approval | undefined, d: Development) {
-    if (before?.project !== d.project.id || before.release !== d.release || before.edition > d.edition)
-      return false
+    if (before?.project !== d.project.id || before.release !== d.release) return false
+    const { mark } = before
+    if (mark) return d.sent?.mark === mark || !!d.earlier?.some((x) => x.mark === mark)
+    if (before.edition > d.edition) return false
     return (await this.#text(before.release, before.edition)) === before.text
   }
   // The memory of a container of BAAG 0.5.0 does not name its approval. It is known by the time
   // when the owner sent it, and by the text that lies next to it.
   async earlier(key: string | undefined, d: Development): Promise<Approval | undefined> {
-    const sent = [...(d.sent ? [{ edition: d.edition, time: d.sent.time }] : []), ...(d.earlier ?? [])]
+    const sent = [...(d.sent ? [{ ...d.sent, edition: d.edition }] : []), ...(d.earlier ?? [])]
     const of = sent.find((x) => key === `${d.release}.${x.edition}.${x.time}`)
     if (!of) return
-    const [release, { edition }] = [d.release!, of]
+    const [release, { edition, mark }] = [d.release!, of]
     // An edition that was opened and not yet planned has no text here, and neither has one
     // whose file broke off. Then the edition before it says whether this is the same project.
     for (let at = edition; at > 0; at--) {
@@ -348,7 +367,7 @@ export class Baag {
       if (!known) continue
       if (known !== (await this.#text(release, at))) return
       const text = at === edition ? known : await this.#text(release, edition)
-      return { project: d.project.id, release, edition, text }
+      return { project: d.project.id, release, edition, text, ...(mark ? { mark } : {}) }
     }
   }
   #text = async (release: number, edition: number) => textOf((await this.file(release, edition)).graph)

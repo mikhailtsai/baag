@@ -892,7 +892,7 @@ test('work of a lost approval does not get into another one with its number', { 
     q.candidates.at(-1)!.graph.find((n) => n.id === 'step')!.title = 'Another way'
     const d = q.development![1]
     d.tasks = []
-    d.sent!.time++
+    d.sent = { ...d.sent!, time: d.sent!.time + 1, mark: uid() }
   })
   assert.match(await c.baag('finish'), /not planned for this release yet/)
   await c.runs(['plan'], [whole], /Next: baag do 1/)
@@ -907,6 +907,145 @@ test('work of a lost approval does not get into another one with its number', { 
     encoding: 'utf8',
   })
   assert.equal(kept.trim(), accepted)
+})
+
+// The owner sends the release again after a block.
+const resend = (c: Awaited<ReturnType<typeof container>>, edition = 1) =>
+  c.change((q) => send(q, owner, { release: 1, edition }))
+// The studio was put back to a time before the approval, and the owner approved the same words.
+const lose = (c: Awaited<ReturnType<typeof container>>) =>
+  c.change((q) => {
+    const d = q.development![1]
+    q.development![1] = { ...d, tasks: [], sent: { ...d.sent!, time: d.sent!.time + 1, mark: uid() } }
+    delete q.development![1].active
+  })
+const branches = (c: Awaited<ReturnType<typeof container>>) =>
+  execFileSync('git', ['branch', '--list', '--format=%(refname:short) %(objectname)', 'baag/earlier-*'], {
+    cwd: c.folder,
+    encoding: 'utf8',
+  }).trim()
+const settingsOf = (c: { home: string }) => JSON.parse(readFileSync(join(c.home, 'baag.json'), 'utf8'))
+
+test('a release that was sent again goes on with its work and has the new mark', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag finish/)
+  inside(t, c)
+  const { accepted } = c.memory()
+  let lead: Lead = { sessions: {}, count: 0, at: 0, tries: 0 }
+  const hears = async () => {
+    const { lead: now, d } = (await news(lead))!
+    const next = message(now, d, 'idle', 1)
+    lead = { ...(next?.lead ?? now), sessions: { 1: now.sessions[1] ?? uid() } }
+    return next?.text
+  }
+  assert.match((await hears())!, /has approved R1/)
+  const { sessions } = lead
+  const marks = [c.state().mark]
+  // The same edition, and then the next one.
+  for (const again of [() => resend(c), () => c.approve('Cancel by phone')]) {
+    await c.baag('block', 'No bank')
+    again()
+    marks.push(c.state().mark)
+    assert.match((await hears())!, /in development again/)
+    assert.deepEqual(lead.sessions, sessions)
+    assert.equal(lead.approval!.mark, marks.at(-1))
+    assert.match(await c.baag('status'), /\[done\] /)
+    assert.equal(c.memory().accepted, accepted)
+    assert.equal(c.memory().approval.mark, marks.at(-1))
+    assert.equal(c.memory().approval.edition, c.state().edition)
+  }
+  assert.equal(new Set(marks).size, 3)
+  assert.equal(branches(c), '')
+  await c.runs(['plan'], [plan({ number: 2, title: 'Phone', items: ['step'] })], /Next: baag do 2/)
+  await c.runs(['do'], [builds('test -e one.txt && echo 2 > two.txt'), accepts()], /baag finish/)
+  await c.runs(['finish'], [accepts()], /R1\.2 is published/)
+  assert.equal(c.git('show', 'main:one.txt'), '1')
+})
+
+test('the same words with an unknown mark get nothing of the earlier work', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo old > first.txt'), accepts()], /Next: baag finish/)
+  inside(t, c)
+  const { accepted } = c.memory()
+  const before = {
+    ...(await news({ sessions: {}, count: 0, at: 0, tries: 0 }))!.lead,
+    sessions: { 1: 's' },
+  }
+  const lead = message(before, await new Baag(settingsOf(c)).development(), 'idle', 1)!.lead
+  lose(c)
+  const now = (await news(lead))!
+  assert.deepEqual(now.lead.sessions, {})
+  assert.equal(now.lead.approval!.text, lead.approval!.text)
+  assert.equal(now.lead.approval!.mark, c.state().mark)
+  assert.match(message(now.lead, now.d, 'none', 2)!.text, /has approved R1/)
+  assert.match(await c.baag('finish'), /not planned for this release yet/)
+  assert.equal(branches(c), `baag/earlier-1-${accepted.slice(0, 12)} ${accepted}`)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('test ! -e first.txt && echo new > new.txt'), accepts()], /baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.throws(() => c.git('show', 'main:first.txt'))
+
+  // The same time alone does not make it the same sending either.
+  c.change((q) => (q.development![1].sent!.mark = uid()))
+  assert.equal(left(c.memory(), await new Baag(settingsOf(c)).development(), {}), false)
+})
+
+test('work without a mark goes on by its text and then has the mark', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag finish/)
+  inside(t, c)
+  const file = join(c.home, '.baag/work.json')
+  const { accepted, approval, ...rest } = c.memory()
+  const { mark, ...unmarked } = approval
+  const lead: Lead = {
+    approval: unmarked,
+    sessions: { 1: 's' },
+    key: rest.key,
+    count: 1,
+    at: 1,
+    tries: 0,
+  }
+  // The mark lay beside the approval for some time. It is taken over once.
+  writeFileSync(file, JSON.stringify({ ...rest, accepted, approval: unmarked, mark }))
+  assert.match(await c.baag('status'), /Next: baag finish/)
+  assert.deepEqual(c.memory(), { ...rest, accepted, approval })
+
+  const forget = () => writeFileSync(file, JSON.stringify({ ...c.memory(), approval: unmarked }))
+  forget()
+  assert.match(await c.baag('status'), /Next: baag finish/)
+  assert.deepEqual(c.memory(), { ...rest, accepted, approval })
+  assert.deepEqual((await news(lead))!.lead, { ...lead, approval })
+  // Also if the release was sent again meanwhile.
+  await c.baag('block', 'No bank')
+  resend(c)
+  forget()
+  assert.match(await c.baag('status'), /Next: baag plan/)
+  assert.equal(c.memory().accepted, accepted)
+  assert.equal(c.memory().approval.mark, c.state().mark)
+  assert.deepEqual((await news(lead))!.lead.sessions, lead.sessions)
+
+  // With another text the same key does not help.
+  forget()
+  c.change((q) => (q.candidates.at(-1)!.graph.find((n) => n.id === 'step')!.title = 'Another way'))
+  assert.deepEqual((await news({ ...lead, key: c.memory().key }))!.lead.sessions, {})
+  await c.baag('status')
+  assert.notEqual(c.memory().accepted, accepted)
+  assert.equal(c.memory().approval.mark, c.state().mark)
+  assert.equal(branches(c), `baag/earlier-1-${accepted.slice(0, 12)} ${accepted}`)
+})
+
+test('work with a mark is set aside if Baag names none', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag finish/)
+  const { accepted } = c.memory()
+  c.change((q) => delete q.development![1].sent!.mark)
+  assert.match(await c.baag('finish'), /not planned for this release yet/)
+  assert.equal(c.memory().approval.mark, undefined)
+  assert.equal(branches(c), `baag/earlier-1-${accepted.slice(0, 12)} ${accepted}`)
 })
 
 test('work of one project never goes to the product of another', { skip }, async (t) => {
@@ -993,7 +1132,7 @@ test('a manifest that Baag would not read costs nothing', { skip }, async (t) =>
 
 // As BAAG 0.5.0 has written it.
 const older = (c: Awaited<ReturnType<typeof container>>) => {
-  const { approval, key, mark: _, ...rest } = c.memory()
+  const { approval, key, ...rest } = c.memory()
   const memory = { release: approval.release, key: key.slice(key.indexOf('.') + 1), ...rest }
   writeFileSync(join(c.home, '.baag/work.json'), JSON.stringify(memory))
 }
@@ -1008,8 +1147,8 @@ test('an update of the container keeps the work that was under way', { skip }, a
   older(c)
   await c.runs(['do'], [builds('test -e one.txt && echo 2 > two.txt'), accepts()], /Next: baag finish/)
   // It has taken over the mark of the same sending.
-  assert.ok(c.memory().mark)
-  assert.equal(c.memory().mark, c.state().mark)
+  assert.ok(c.memory().approval.mark)
+  assert.equal(c.memory().approval.mark, c.state().mark)
   older(c)
   await c.runs(['finish'], [accepts()], /R1 is published/)
   older(c)
@@ -1036,7 +1175,7 @@ test('an update of the container keeps the work that was under way', { skip }, a
 test('the container names the mark that its command began with', { skip }, async (t) => {
   const c = await container(t)
   await c.runs(['plan'], [whole], /Next: baag do 1/)
-  const first = c.memory().mark
+  const first = c.memory().approval.mark
   assert.ok(first && first === c.state().mark)
   // Another connection blocks the release, and the owner sends it again while the developer
   // still works.
@@ -1057,21 +1196,42 @@ test('the container names the mark that its command began with', { skip }, async
   assert.notEqual(second, first)
   writeFileSync(join(c.outside, 'go'), '')
   assert.match(await works, /names another mark than R1/)
-  assert.equal(c.memory().mark, first)
+  assert.equal(c.memory().approval.mark, first)
   assert.equal(c.state().state, 'development')
   assert.equal(c.state().active, undefined)
   // The next command begins with the new one.
   await c.baag('status')
-  assert.equal(c.memory().mark, second)
+  assert.equal(c.memory().approval.mark, second)
 })
 
 test('the container goes on with a release that has no mark', { skip }, async (t) => {
   const c = await container(t)
   c.change((q) => delete q.development![1].sent!.mark)
+  const { attempt } = c.state()
+  // Everything that the container reports goes through here.
+  const reports: { mark?: string; attempt?: number }[] = []
+  const between = createHttp(async (q, r) => {
+    let body = ''
+    for await (const part of q) body += part
+    const said = body && JSON.parse(body).params?.arguments?.report
+    if (said) reports.push(said)
+    const { authorization = '', accept = '' } = q.headers
+    const answer = await fetch(c.origin + q.url, {
+      method: q.method,
+      headers: { authorization, accept, 'content-type': 'application/json' },
+      ...(body && { body }),
+    })
+    r.writeHead(answer.status, { 'content-type': 'application/json' }).end(await answer.text())
+  })
+  await new Promise<void>((done) => between.listen(0, '127.0.0.1', done))
+  t.after(() => void between.close().closeAllConnections())
+  c.settings({ baag: 'http://127.0.0.1:' + (between.address() as { port: number }).port })
   await c.runs(['plan'], [whole], /Next: baag do 1/)
-  assert.equal(c.memory().mark, undefined)
+  assert.equal(c.memory().approval.mark, undefined)
   await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
   await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.ok(attempt && reports.length > 5)
+  assert.ok(reports.every((x) => x.attempt === attempt && !('mark' in x)))
 })
 
 test('a release that was sent very often is planned, built and published', { skip }, async (t) => {
@@ -2688,6 +2848,15 @@ test('only what has left the container waits for the product', () => {
   assert.equal(left({ ...sent, pushed: undefined }, d, {}), false)
   assert.equal(left({ ...sent, key: '2.1.4' }, d, {}), false)
   assert.equal(left({ ...sent, approval: { ...approval, project: 'q' } }, d, {}), false)
+  // The same key with another mark is another sending.
+  const known = { ...sent, approval: { ...approval, mark: 'a' } }
+  assert.equal(left(known, { ...d, mark: 'a' }, {}), true)
+  for (const [m, mark] of [
+    [known, 'b'],
+    [known, undefined],
+    [sent, 'a'],
+  ] as const)
+    assert.equal(left(m, { ...d, mark }, {}), false)
 })
 
 test('the container refuses exactly the manifests that Baag does not read', () => {

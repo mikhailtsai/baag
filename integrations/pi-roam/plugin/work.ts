@@ -16,6 +16,8 @@ import {
   type Development,
   keyOf,
   left,
+  madeFor,
+  marked,
   openFile,
   type Name,
   type Program,
@@ -79,12 +81,10 @@ type Seen = {
   failed: number
 }
 type State = {
-  // The approval that the work here belongs to.
+  // The approval that the work here belongs to, with the mark of its sending.
   approval: Approval
   // The release, its edition, and when the owner sent it.
   key: string
-  // The mark of that sending. One from before marks existed has none.
-  mark?: string
   // The last commit of the release whose work was accepted.
   accepted: string
   // The tech lead has not planned yet since the release was sent.
@@ -270,7 +270,11 @@ let away = false
 const about = () => ({
   release: d.release!,
   edition: d.edition,
-  ...(state.mark ? { mark: state.mark } : d.attempt ? { attempt: Number(state.key.split('.')[2]) } : {}),
+  ...(state.approval.mark
+    ? { mark: state.approval.mark }
+    : d.attempt
+      ? { attempt: Number(state.key.split('.')[2]) }
+      : {}),
 })
 const save = () => write(file, state)
 const step = (
@@ -298,7 +302,9 @@ async function aside(branch: string) {
 }
 
 async function remembered() {
-  const known = read<State>(file)
+  const stored = read<State>(file)
+  const known = stored && marked(stored)
+  if (known && known !== stored) write(file, known)
   const before = known as { release?: number } | undefined
   if (!known || known.approval || before?.release !== d.release) return known
   const { release, ...rest } = known as State & { release: number }
@@ -350,7 +356,7 @@ async function open(works: boolean, goes: boolean) {
   )
   // The work of another project, or of a lost approval with the same number, must not get
   // into this release. It stays in the clone under a name of its own.
-  const same = known?.key === key && known.approval?.project === d.project.id
+  const same = madeFor(known, d)
   const has = (commit: string) =>
     execute('git', ['cat-file', '-e', commit + '^{commit}'], { cwd: s.folder }).then(
       () => true,
@@ -375,7 +381,6 @@ async function open(works: boolean, goes: boolean) {
     state = {
       approval,
       key,
-      mark: d.mark,
       accepted: await head(),
       look: true,
       replan: true,
@@ -384,16 +389,19 @@ async function open(works: boolean, goes: boolean) {
     }
     save()
   }
-  if (state.key !== key) {
+  // Work from before marks existed belongs to the release by its text, and has the mark from now
+  // on. If its sending is another one, this is saved with what follows from that.
+  const unmarked = !state.approval.mark && d.mark
+  if (unmarked) state.approval = { ...state.approval, mark: d.mark }
+  if (!madeFor(state, d)) {
     const { accepted, authors, open, untold, printed, seen } = state
     const same = state.approval.edition === d.edition
     // The same edition without a word of the owner: a task that is built and waits for its
     // check goes on there. Anything else is a matter for the tech lead.
     const goesOn = same && !d.sent?.note && !state.replan && open?.built
     state = {
-      approval: same ? state.approval : await baag.approval(d),
+      approval: same ? { ...state.approval, mark: d.mark } : await baag.approval(d),
       key,
-      mark: d.mark,
       accepted,
       look: true,
       plans: 0,
@@ -410,12 +418,7 @@ async function open(works: boolean, goes: boolean) {
       ...(goesOn ? { open } : { replan: true }),
     }
     save()
-  }
-  // The memory of an earlier container does not have the mark of the same sending yet.
-  if (!state.mark && d.mark) {
-    state.mark = d.mark
-    save()
-  }
+  } else if (unmarked) save()
   away = left(state, d, s) || (await published(d, s, true))
   if (!works) return
   await unlock(tree, 'index', 'HEAD', 'ORIG_HEAD')
@@ -1353,7 +1356,7 @@ async function finish(): Promise<string> {
       }
       // The check can take hours. Only what the owner still wants to have is published.
       const now = await baag.development()
-      if (now.state !== 'development' || now.project.id !== d.project.id || keyOf(now) !== state.key)
+      if (now.state !== 'development' || !madeFor(state, now))
         throw new Stop(`${d.name} was changed in Baag during the check. Run: baag status`)
       await step('publish')
       const refused = await git('push', '--quiet', 'origin', `${commit}:refs/heads/${s.branch}`).then(

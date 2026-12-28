@@ -2,8 +2,9 @@
 import {
   Baag,
   type Development,
-  keyOf,
   left,
+  madeFor,
+  marked,
   type Memory,
   published,
   read,
@@ -33,8 +34,9 @@ export async function news(lead: Lead): Promise<News | undefined> {
   const { s, baag, d } = await latest()
   if (!d.release || d.state !== 'development') return
   // Only the product can say now that the release is done.
-  if (d.active?.step === 'waiting')
-    if (left(read<Memory>(stateFile('work.json')), d, s) || (await published(d, s))) {
+  if (d.active?.step === 'waiting') {
+    const work = read<Memory>(stateFile('work.json'))
+    if (left(work && marked(work), d, s) || (await published(d, s))) {
       if (Date.now() - looked < often) return
       looked = Date.now()
       if (await withdrawn(d, s)) {
@@ -44,9 +46,10 @@ export async function news(lead: Lead): Promise<News | undefined> {
       }
       return
     }
+  }
   // The team lead writes no code. In the container it does not see the clone either.
   const folder = apart ? '/home/node/product' : s.folder
-  if (lead.key === keyOf(d) && lead.approval?.project === d.project.id) return { d, lead, folder }
+  if (madeFor(lead, d)) return { d, lead, folder }
   const approval = lead.approval ?? (await baag.earlier(lead.key, d))
   const follows = await baag.follows(approval, d)
   return { d, lead: begins({ ...lead, approval }, await baag.approval(d), follows), folder }
