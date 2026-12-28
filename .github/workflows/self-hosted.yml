@@ -37,6 +37,9 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           echo "CHROMIUM_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
           docker compose version
+      # The clean copy below has no Git, and there the test reads only a few documents.
+      - name: Check all documents
+        run: node --test tests/docs.test.ts
       - name: Build and test a clean copy of the committed release
         run: |
           version=$(node -p 'require("./package.json").version')
