@@ -46,6 +46,8 @@ If you already have an installation, [back it up and read how to upgrade](docs/i
 
 ## See BAAG describe itself
 
+The published archive 0.5.0 does not have the two addresses of this section and answers 404 there. Run a checkout for them, as described above.
+
 Open `http://localhost:7410/baag-project.json` in your own running studio and save the file. Then choose **Start with → Import snapshot or history (JSON)** and select it. One file brings every approved release that this studio names. A blocked edition has the text of the last one, and a release without a recorded time has the date of the one before. The version address of the project can be that of the same studio, `http://localhost:7410/version.json`, if it runs at this port, and the next approval is the release after the one it names. **Compare** shows what changed between two of them. [How to continue the project](spec/approved/README.md#continue-the-baag-project). [What changed last](spec/proposals/README.md).
 
 ## From a release to the product

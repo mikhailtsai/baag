@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, posix } from 'node:path'
 import test from 'node:test'
@@ -230,6 +230,24 @@ test(
     assert.doesNotMatch(guide, /`changes` has no entries|`changes` lists all that has to be built/)
   },
 )
+test('the backup of a studio in k3s ends with a new copy or with an error', { skip: partial }, (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'baag-k3s-copy-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const block = readFileSync('docs/k3s.md', 'utf8').match(/^copy="studio-[^]+?(?=^```)/m)![0]
+  // The clock stands still, and the cluster only gives and reads the bytes.
+  const stands = `date() { echo 20261228-100000; }
+kubectl() { case "$*" in *backup) printf %s "$DATA"; return "$CODE" ;; *verify) test "$(cat)" = "$DATA" ;; esac; }
+`
+  const run = (DATA: string, CODE = '0') =>
+    spawnSync('sh', ['-c', stands + block], { cwd: dir, env: { ...process.env, DATA, CODE } }).status
+  const copies = () => readdirSync(dir).filter((name) => name.endsWith('.tgz'))
+  assert.notEqual(run('none', '1'), 0)
+  assert.deepEqual(copies(), [])
+  assert.equal(run('one'), 0)
+  assert.notEqual(run('two'), 0)
+  assert.deepEqual(copies(), ['studio-20261228-100000.tgz'])
+  assert.equal(readFileSync(join(dir, copies()[0]), 'utf8'), 'one')
+})
 test('current documents and the proposal are in English', () => {
   for (const file of files) {
     if (/^(docs\/archive\/ru|spec\/approved\/R)/.test(file)) continue

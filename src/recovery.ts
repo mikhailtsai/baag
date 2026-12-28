@@ -1,7 +1,7 @@
 import { backup, DatabaseSync } from 'node:sqlite'
 import { statSync, chmodSync, linkSync, mkdtempSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { halt } from './development.ts'
+import { developmentOf, editions, entriesOf, halt } from './development.ts'
 import { ensure, consistent, uid } from './graph.ts'
 import { unpack } from './snapshots.ts'
 import { Store, passwordHash, type User } from './store.ts'
@@ -22,6 +22,7 @@ export function verify(db: DatabaseSync) {
     // Nobody could open it otherwise.
     ensure(p.id === id && owners.get(String(id)), 'A project has no owner')
     linked(p)
+    readable(p)
     for (const [i, r] of p.releases.entries()) {
       ensure(
         i + 1 === r.num && p.candidates.find((c) => c.id === r.candidate)?.published === r.num,
@@ -48,6 +49,21 @@ function linked(p: Project) {
       'A candidate has a source that is not there',
     )
   ensure(!p.releases[0]?.rework, 'Invalid release chain')
+}
+// The page of the work and the executor read the same. Without it a release could not go on.
+function readable(p: Project) {
+  const known = new Set(editions(p.releases).map((e) => e.release))
+  for (const release of Object.keys(p.development ?? {}).map(Number)) {
+    if (!known.has(release)) continue
+    let read = false
+    try {
+      entriesOf(developmentOf(p, 0, release)!)
+      read = true
+    } catch {
+      // Whatever is missing there, the message below says where.
+    }
+    ensure(read, 'The work on R' + release + ' of a project cannot be read')
+  }
 }
 async function exclusive(destination: string, fn: (path: string) => Promise<unknown>) {
   const root = mkdtempSync(join(dirname(destination), '.baag-copy-'))
