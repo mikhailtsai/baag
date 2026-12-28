@@ -445,7 +445,7 @@ test(
     // Somebody pushes during every check.
     const push = `cd "$HOME/product" && echo $RANDOM$RANDOM > other.txt && git add -A && git commit -qm x && git push -q origin HEAD:main`
     const checks = Array.from({ length: 3 }, () => accepts({ run: push }))
-    writeFileSync(join(c.home, '.baag/work.json'), JSON.stringify({ ...c.memory(), runs: 36 }))
+    writeFileSync(join(c.home, '.baag/work.json'), JSON.stringify({ ...c.memory(), runs: 34 }))
     await c.runs(['finish'], checks, /already started 40 times[^]*R1 is blocked/)
     assert.equal(c.state().state, 'blocked')
     assert.throws(() => c.git('show', 'main:public/version.json'))

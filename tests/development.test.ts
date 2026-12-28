@@ -27,7 +27,7 @@ import { answers } from '../src/conditions.ts'
 import { graphSchema, uid, type Item } from '../src/graph.ts'
 import { maxAnswerBytes, maxProjectBytes, maxTransferBytes, reservedBytes } from '../src/limits.ts'
 import { connectionId, hash, passwordHash, Store } from '../src/store.ts'
-import { timesOf } from '../web/scheme-layout.ts'
+import { arrange, timesOf } from '../web/scheme-layout.ts'
 import { studio } from '../src/studio.ts'
 import { historyBundle, historyFile, importHistory } from '../src/transfer.ts'
 import { readVersions, runningVersion, setVersionSource, type VersionManifest } from '../src/version.ts'
@@ -1077,6 +1077,17 @@ test('the executor decides what it shows of its work', () => {
   // the links that are still there.
   say(scheme({ nodes: nodes.slice(0, 2), links: links.slice(0, 1) }), now + 5)
   assert.deepEqual([shown().taken, of('b').node], [{ l1: 1 }, 'write'])
+  // The same name between other nodes is another link.
+  const turned = structuredClone(p)
+  accept(
+    turned,
+    executor,
+    report.parse({
+      ...scheme({ links: [{ ...links[0], to: 'done' }] }),
+      mark: p.development![1].sent!.mark,
+    }),
+  )
+  assert.deepEqual(shownOf(turned, 1).taken, {})
 
   // An open run is a word of the executor too.
   assert.equal(developmentOf(p, now + 5 + silentAfter)!.silentSince, now + 5)
@@ -1088,8 +1099,9 @@ test('the executor decides what it shows of its work', () => {
   assert.deepEqual(states(), ['broken', 'done', 'broken'])
   assert.throws(() => runs([{ run: 'd', state: 'open' }]), /blocked/)
   again(1, 1)
-  runs([{ run: 'd', state: 'open' }])
+  runs([{ run: 'd', state: 'waiting', result: 'Will try again after 5pm' }])
   halt(p, now + 7)
+  assert.equal(of('d').result, undefined)
   assert.equal(of('d').state, 'broken')
   again(1, 1)
   runs([{ run: 'e', state: 'open' }])
@@ -1133,6 +1145,28 @@ test('a link can be called like something that every object has', () => {
   assert.deepEqual(taken, {})
   assert.equal(timesOf(taken)('constructor'), 0)
   assert.equal(timesOf(JSON.parse('{"constructor":2}'))('constructor'), 2)
+})
+
+test('exits beside a step stay inside of the drawing', () => {
+  for (const exits of [1, 3, 5])
+    for (const before of [0, 1]) {
+      const node = (id: string, group: string, kind = 'program') =>
+        ({ id, group, kind, title: id }) as never
+      const out = Array.from({ length: exits }, (_, i) => 'out' + i)
+      const nodes = [
+        ...(before ? [node('begin', 'one')] : []),
+        ...[node('Review', 'one', 'condition'), node('Continue', 'one')],
+        ...out.map((id) => node(id, 'two')),
+      ]
+      const link = (from: string, to: string) => ({ id: from + to, from, to })
+      const links = [link('Review', 'Continue'), ...out.map((id) => link('Review', id))]
+      if (before) links.push(link('begin', 'Review'))
+      const drawing = arrange({ nodes, links }, {}, 'one', 486)
+      const top = Math.min(...drawing.exits.map((e) => e.y))
+      assert.equal(drawing.exits.length, exits)
+      const above = drawing.boxes.find((b) => b.node.id === 'begin')
+      assert.ok(top - 17 >= (above ? above.y + above.h : 0), `${exits} exits begin at ${top}`)
+    }
 })
 
 test('the last runs are kept, and an open one always', () => {
@@ -1693,6 +1727,19 @@ test('pages of a release never mix two states, and a step does not disturb them'
   const second = await ask(first.next)
   assert.ok(!second.failed, second.text)
   assert.equal(second.page.active.step, 'check')
+  // Neither do runs, also when the earliest ones are not kept any more.
+  const ran = (n: number, from: number) =>
+    say({
+      op: 'runs',
+      runs: Array.from({ length: n }, (_, i) => ({ run: `r${from + i}`, state: 'done' })),
+    })
+  for (let i = 0; i < 20; i++) ran(50, i * 50)
+  for (const more of [1000, 1001]) {
+    ran(1, more)
+    const page = await ask(first.next)
+    assert.ok(!page.failed, page.text)
+  }
+  assert.equal((await ask()).page.older.runs, 2)
   say({ op: 'tasks', tasks: [{ number: 101, state: 'working' }] })
   const refused = await ask(first.next)
   assert.ok(refused.failed)

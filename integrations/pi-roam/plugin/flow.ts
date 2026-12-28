@@ -344,40 +344,10 @@ export const parts: Part[] = [
     id: 'whole',
     title: ['The whole release', 'Сборка релиза'],
     steps: [
-      agent('leadfin', lead, ['starts the last part', 'запускает сборку'], 'seen', [
+      agent('leadfin', lead, ['starts the last part', 'запускает сборку'], 'there', [
         'Only when all tasks are done and cover all changes.',
         'Только когда все задачи готовы и покрывают все изменения.',
       ]),
-      asks(
-        'seen',
-        ['Has the tech lead accepted this code?', 'Техлид уже принял этот код?'],
-        'there',
-        'accept',
-        [
-          'After an interruption the same code is not looked at twice. If there was nothing to build, there is nothing to accept either.',
-          'После перерыва один и тот же код не смотрят дважды. Если строить было нечего, то и принимать нечего.',
-        ],
-      ),
-      agent('accept', techlead, ['accepts the release', 'принимает релиз'], 'fit', [
-        'Compares the whole release with the description and looks whether integration tests cover its cases. Writes what is missing as new tasks.',
-        'Сверяет весь релиз с описанием и смотрит, покрывают ли его случаи интеграционные тесты. Чего не хватает, записывает новыми задачами.',
-      ]),
-      asks('fit', ['Is the tech lead content?', 'Техлид принял?'], 'there', 'enough', [
-        'No: it writes tasks for what is missing.',
-        'Нет: он записывает новые задачи на то, чего не хватает.',
-      ]),
-      asks(
-        'enough',
-        attempts === 3
-          ? ['Was the release sent back three times?', 'Третий возврат релиза?']
-          : [`Was the release sent back ${attempts} times?`, `Уже ${attempts} возвратов релиза?`],
-        'leadplan',
-        '<leaddo',
-        [
-          'Returns by the tester count too. No: the new tasks are built and checked like the others. Yes: the owner is asked. Also yes if the plans of the edition are used up.',
-          'Возвраты проверяющего тоже считаются. Нет: новые задачи делают и проверяют, как остальные. Да: спросят владельца. Да и тогда, когда у редакции кончились планы.',
-        ],
-      ),
       asks(
         'there',
         ['Does {branch} have the finished release?', '{branch} уже содержит готовый релиз?'],
@@ -420,10 +390,40 @@ export const parts: Part[] = [
         'files',
         ['Nobody else writes these files.', 'Эти файлы пишет только контейнер.'],
       ),
-      asks('files', ['Can these files be used?', 'Эти файлы годятся?'], 'retest', 'leadplan', [
+      asks('files', ['Can these files be used?', 'Эти файлы годятся?'], 'seen', 'leadplan', [
         'BAAG has to be able to read the number and the mark, and Git has to take the files and leave them as they are.',
         'BAAG должен суметь прочитать номер и метку, а Git принять файлы и не изменить их.',
       ]),
+      asks(
+        'seen',
+        ['Has the tech lead accepted this code?', 'Техлид уже принял этот код?'],
+        'retest',
+        'accept',
+        [
+          'The same code is not looked at twice. If {branch} or the command of the tests has changed since, it is another version. If there was nothing to build, there is nothing to accept either.',
+          'Один и тот же код не смотрят дважды. Если с тех пор изменилась {branch} или команда тестов, это уже другая версия. Если строить было нечего, то и принимать нечего.',
+        ],
+      ),
+      agent('accept', techlead, ['accepts the release', 'принимает релиз'], 'fit', [
+        'Compares the whole release, together with {branch}, with the description and looks whether integration tests cover its cases. Writes what is missing as new tasks.',
+        'Сверяет весь релиз вместе со свежей {branch} с описанием и смотрит, покрывают ли его случаи интеграционные тесты. Чего не хватает, записывает новыми задачами.',
+      ]),
+      asks('fit', ['Is the tech lead content?', 'Техлид принял?'], 'retest', 'enough', [
+        'No: it writes tasks for what is missing.',
+        'Нет: он записывает новые задачи на то, чего не хватает.',
+      ]),
+      asks(
+        'enough',
+        attempts === 3
+          ? ['Was the release sent back three times?', 'Третий возврат релиза?']
+          : [`Was the release sent back ${attempts} times?`, `Уже ${attempts} возвратов релиза?`],
+        'leadplan',
+        '<leaddo',
+        [
+          'Returns by the tester count too. No: the new tasks are built and checked like the others. Yes: the owner is asked. Also yes if the plans of the edition are used up.',
+          'Возвраты проверяющего тоже считаются. Нет: новые задачи делают и проверяют, как остальные. Да: спросят владельца. Да и тогда, когда у редакции кончились планы.',
+        ],
+      ),
       program('retest', ['Tests of the whole release', 'Тесты всего релиза'], 'repass', [
         'In a clean copy together with {branch}.',
         'На чистой копии вместе со свежей {branch}.',

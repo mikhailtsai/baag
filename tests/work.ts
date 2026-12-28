@@ -187,6 +187,24 @@ export async function development(browser: Browser) {
     await page.locator('#scheme-node-check').click()
     await page.getByRole('dialog').getByText('Findings: 1').waitFor()
     await shot('scheme-step')
+    // An open step follows the scheme, and one that is gone closes.
+    const seen = (change: (s: ReturnType<typeof scheme>) => object) => {
+      p = f.store.read(id)
+      say({ op: 'scheme', ...change(scheme('en', { branch: 'main', minutes: 90 })) })
+      f.store.save(p)
+      return page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    }
+    await seen((s) => ({
+      ...s,
+      nodes: s.nodes.map((n) => (n.id === 'check' ? { ...n, text: 'Checks a booking.' } : n)),
+    }))
+    await page.getByRole('dialog').getByText('Checks a booking.').waitFor()
+    await seen((s) => ({
+      ...s,
+      nodes: s.nodes.filter((n) => n.id !== 'check'),
+      links: s.links.filter((l) => l.from !== 'check' && l.to !== 'check'),
+    }))
+    await page.getByRole('dialog').waitFor({ state: 'detached' })
     await page.keyboard.press('Escape')
     // Everybody can copy what the manifest has to name for the release in development.
     const panel = page.locator('section.running')

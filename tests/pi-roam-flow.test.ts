@@ -133,6 +133,111 @@ test('a release that the tech lead never accepts is blocked', { skip }, async (t
   assert.equal(c.state().state, 'blocked')
 })
 
+test('an answer of the tech lead that contradicts itself publishes nothing', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  const extra = { number: 2, title: 'Test the refund', items: ['refund'], careful: true }
+  const yes = (answer: ReturnType<typeof missed>) => ({
+    ...answer,
+    answer: { ...answer.answer, accepted: true },
+  })
+  await c.runs(
+    ['finish'],
+    [yes(missed('No test', extra)), yes(missed('No test')), yes(missed('', extra))],
+    /could not accept the release\. It says `accepted: true` and also names/,
+  )
+  // The next look knows what the one before it has named.
+  assert.match(c.asked().at(-1)!.prompt, /could not be used[^]*"missing": "No test"/)
+  assert.equal(c.memory().approved, undefined)
+  assert.equal(c.state().tasks.length, 1)
+  assert.throws(() => c.git('show', 'main:public/version.json'))
+  // A new task names what it is about, like in every plan.
+  await c.runs(
+    ['finish'],
+    [missed('No test', { ...extra, items: [] }), missed('No test', extra)],
+    /Next: baag do 2/,
+  )
+  assert.match(c.asked().at(-1)!.prompt, /Task 2 names no item/)
+  assert.deepEqual([c.state().tasks[1].items, c.state().tasks[1].careful], [['refund'], true])
+  // Once no plan is left, a contradiction is a refusal and never a yes.
+  await c.runs(['do'], [builds('echo test > refund.test'), accepts(), accepts()], /Next: baag finish/)
+  const last = yes(missed('', { ...extra, number: 3, title: 'One more' }))
+  await c.runs(['finish'], [last], /One more[^]*used up\. Run: baag plan/)
+  assert.throws(() => c.git('show', 'main:public/version.json'))
+})
+
+test('the tech lead accepts the version that is published', { skip }, async (t) => {
+  const c = await container(t)
+  c.commit(c.folder, 'refund.test', 'one\n')
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  // Somebody else takes the test away before the first look.
+  execFileSync('git', ['rm', '--quiet', 'refund.test'], { cwd: c.folder })
+  c.commit(c.folder, 'other.txt', 'fine\n')
+  const yes = (run: string) => ({
+    role: 'accept',
+    run,
+    answer: { accepted: true, missing: '', tasks: [] },
+  })
+  const now = yes('test ! -e refund.test && test -e other.txt && grep -q two app.txt')
+  const nobody = [
+    { role: 'tester', fails: 'Broken' },
+    { role: 'tester', fails: 'Broken' },
+  ]
+  // One program wrote all of the code, so only the other one checks it.
+  await c.runs(['finish'], [now, nobody[0]], /No program could do the step/)
+  const { prompt } = c.asked().findLast((a) => a.role === 'accept')!
+  assert.match(prompt, /It has not run on exactly this version yet/)
+  assert.doesNotMatch(prompt, /The tests pass/)
+  const looks = () => c.asked().filter((a) => a.role === 'accept').length
+  // The same version is not paid for again, and another command or branch makes another one.
+  await c.runs(['finish'], [nobody[0]], /No program could do the step/)
+  assert.equal(looks(), 1)
+  c.settings({ test: 'grep -qx two app.txt' })
+  await c.runs(['finish'], [yes('true'), nobody[0]], /No program could do the step/)
+  c.commit(c.folder, 'other.txt', 'better\n')
+  await c.runs(['finish'], [yes('grep -q better other.txt'), accepts()], /R1 is published/)
+  assert.equal(looks(), 3)
+})
+
+test('a run of another executor stays open, whatever its name is', { skip }, async (t) => {
+  const c = await container(t)
+  c.change((q) => {
+    const by = { edition: 1, began: 1, time: Date.now(), author: 'Owner · Other' }
+    q.development![1].runs = [{ run: 'roam-live', state: 'open', ...by }]
+  })
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  assert.deepEqual(
+    c.state().open.map((r) => [r.run, r.author]),
+    [['roam-live', 'Owner · Other']],
+  )
+  assert.equal(c.memory().told?.length ?? 0, 0)
+})
+
+test('the record of a run has all that was printed', { skip }, async (t) => {
+  const c = await container(t)
+  const long = 65 * 2 ** 20
+  c.settings({ test: `echo first; head -c ${long} /dev/zero | tr '\\0' x; echo; echo last` })
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(
+    ['do'],
+    [builds('echo two > app.txt'), { role: 'tester', says: 'No answer' }],
+    /No program could do the step/,
+  )
+  const records = join(c.home, '.baag/runs')
+  const recordOf = (node: string) => {
+    const { run } = c.shown().runs.find((r) => r.node === node)!
+    const name = readdirSync(records).find((n) => n.includes(run))!
+    return gunzipSync(readFileSync(join(records, name))).toString()
+  }
+  const tests = recordOf('tests')
+  assert.ok(tests.includes('\nfirst\n') && tests.endsWith('\nlast\n'))
+  assert.ok(tests.length > long)
+  assert.match(recordOf('check'), /^You [^]*No answer\n[^]*ended with 0/)
+  assert.match(recordOf('check'), /No answer too/)
+})
+
 test('a refusal without a reason does not get around the limit of plans', { skip }, async (t) => {
   const c = await container(t)
   await c.runs(['plan'], [whole], /Next: baag do 1/)

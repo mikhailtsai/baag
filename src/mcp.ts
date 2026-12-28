@@ -181,7 +181,10 @@ function pageOf(
   }
   const lists = { uncovered, tasks, earlier, blocks, findings }
   const { now: _, active: __, running: ___, open: ____, silentSince: _____, ...lasting } = head
-  const read = hash(JSON.stringify([lasting, lists])).slice(0, 16)
+  // Runs that are not kept any more change nothing for whoever reads the lists.
+  const { older: all, ...same } = lasting
+  const { runs: ______, ...older } = all ?? {}
+  const read = hash(JSON.stringify([same, older, lists])).slice(0, 16)
   const entries = entriesOf(lists)
   ensure(
     digest === undefined || (digest === read && offset < entries.length),

@@ -97,7 +97,7 @@ function Part({
   scheme: Scheme
   shown: Shown
   now: number
-  open: (n: SchemeNode) => void
+  open: (node: string) => void
   go: Go
 }) {
   const box = useRef<HTMLDivElement>(null)
@@ -167,7 +167,7 @@ function Part({
                   .filter(Boolean)
                   .join(' ')}
                 style={{ left: x, top: y, width: w, height: h }}
-                onClick={() => open(node)}
+                onClick={() => open(node.id)}
               >
                 <b>{name}</b>
                 {does && <span>{does}</span>}
@@ -193,7 +193,9 @@ function Part({
 }
 
 export function SchemeOfWork({ scheme, shown, now }: { scheme: Scheme; shown: Shown; now: number }) {
-  const [node, open] = useState<SchemeNode>()
+  // The scheme can change while a step is open, and one that is gone closes.
+  const [chosen, open] = useState<string>()
+  const node = scheme.nodes.find((n) => n.id === chosen)
   // Several nodes can refer to the same group, so it stands after the way of the work itself.
   const details = new Set(scheme.nodes.flatMap((n) => n.uses ?? []))
   const groups = scheme.groups

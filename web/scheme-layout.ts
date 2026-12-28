@@ -133,6 +133,9 @@ export function arrange(
     const center = n > 1 ? (left + width - 10) / 2 : middle
     const from = center - (w * n + 10 * (n - 1)) / 2
     const h = Math.max(...row.map((b) => heightOf(b.node, w)))
+    // Exits beside a node begin above its middle, and the way to it is not always long enough.
+    const above = row.map((b) => (free(b) ? 0 : (exitsOf(b).length - 1) * 34 + 24 - h / 2))
+    y += Math.max(0, ...above.map((a) => a - (row === rows[0] ? 6 : 20)))
     row.forEach((b, i) => Object.assign(b, { x: from + i * (w + 10), y, w, h }))
     y += h + 28
     if (row === rows.at(-1) || !free(row[0])) continue

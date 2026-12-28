@@ -78,6 +78,12 @@ if (!next || next.role !== role || (next.by && next.by !== name)) {
   process.exit(9)
 }
 if (next.run) execSync(next.run, { stdio: 'ignore', shell: 'bash' })
+// It ends well and has not answered.
+if (next.says) {
+  console.log(next.says)
+  console.error(next.says + ' too')
+  process.exit(0)
+}
 if (next.fails) {
   if (name === 'claude') console.log(JSON.stringify({ type: 'result', is_error: true, result: next.fails }))
   else console.error('ERROR: ' + next.fails)

@@ -96,11 +96,15 @@ export function keepScheme(
   for (const l of links) for (const end of [l.from, l.to]) has('node', end, 'The link ' + l.id)
   const parts = { groups, nodes, links }
   ensure(Buffer.byteLength(JSON.stringify(parts)) <= max.bytes, 'A scheme takes up to 512 KiB', 413)
+  // What the new one does not have cannot be shown on it. A link between other nodes is another
+  // one, also under the same name.
+  const before = new Map(d.scheme?.links.map((l) => [l.id, l]))
+  const left = links.flatMap(({ id, from, to }) => {
+    const known = before.get(id)
+    const same = known?.from === from && known.to === to
+    return same && d.taken && Object.hasOwn(d.taken, id) ? [[id, d.taken[id]] as const] : []
+  })
   d.scheme = { ...parts, time, author }
-  // What the new one does not have cannot be shown on it.
-  const left = links.flatMap(({ id }) =>
-    d.taken && Object.hasOwn(d.taken, id) ? [[id, d.taken[id]] as const] : [],
-  )
   if (left.length) d.taken = Object.fromEntries(left)
   else delete d.taken
 }
@@ -146,8 +150,10 @@ export function keepRuns(
   d.runs = over ? list.filter((r) => isOpen(r) || over-- <= 0) : list
   if (taken.size) d.taken = Object.fromEntries(taken)
 }
+// What an open run says is only for the meantime.
+const without = ({ result: _, ...run }: Run) => run
 // Nobody goes on with them, so nobody will say how they ended.
 export function breakOff(d: Development, time: number) {
   if (!d.runs?.some(isOpen)) return
-  d.runs = d.runs.map((r) => (isOpen(r) ? { ...r, state: 'broken', ended: time, time } : r))
+  d.runs = d.runs.map((r) => (isOpen(r) ? { ...without(r), state: 'broken', ended: time, time } : r))
 }

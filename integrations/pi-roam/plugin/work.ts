@@ -60,7 +60,7 @@ import {
   Walk,
 } from './flow.ts'
 import { isCommit, replaced, unreadable } from './manifest.ts'
-import { ask, dropRecords, endAll, keepRecord, rests, restsUntil, shell } from './programs.ts'
+import { ask, dropRecords, endAll, rests, restsUntil, RunRecord, shell } from './programs.ts'
 import { setup } from './setup.ts'
 import { calm, close, exposed, gitFolder, keepSecrets, take } from './users.ts'
 
@@ -172,7 +172,8 @@ type State = {
   // again.
   unusable?: string
   authors: Name[]
-  // The commit of all tasks that the tech lead has accepted.
+  // What the tech lead has accepted: the files of all tasks together with those of the branch, and
+  // the command that tests them.
   approved?: string
   // What was here when the release was sent, until its first command has shown that.
   begun?: 'new' | 'again'
@@ -182,6 +183,8 @@ type State = {
   at?: string
   // The tech lead has sent the whole release back, and Baag may have the new tasks already.
   returned?: { missing: string; tasks: number[] }
+  // The runs that Baag may still have as open. Another executor can use such a name too.
+  told?: string[]
   // The finished commit that was accepted, and the commit of the branch in it.
   checked?: { commit: string; base: string }
   pushed?: string
@@ -366,6 +369,12 @@ const earlier: Record<string, { step: string; role?: string }> = {
   accept: { step: 'check', role: 'techlead' },
 }
 async function tellRuns() {
+  const told = new Set(state.told)
+  for (const { run } of walk.news.values()) told.add(run)
+  if (told.size > (state.told?.length ?? 0)) {
+    state.told = [...told]
+    save()
+  }
   const runs = [...walk.news.values()].map(({ went, ...r }): Run => {
     const ended = r.state === 'done' || r.state === 'failed'
     return { ...r, ...(ended && went?.length ? { went: went.slice(-100) } : {}) }
@@ -376,6 +385,10 @@ async function tellRuns() {
     for (const { went } of runs)
       if (went) appendFileSync(process.env.BAAG_FLOW, went.map((w) => w + '\n').join(''))
   for (let i = 0; i < runs.length && shows; i += 50) await tellSome(runs.slice(i, i + 50))
+  const ended = new Set(runs.filter((r) => r.state === 'done' || r.state === 'failed').map((r) => r.run))
+  if (!ended.size) return
+  state.told = [...told].filter((run) => !ended.has(run))
+  save()
 }
 async function tellSome(runs: Partial<Run>[]) {
   const report = () => baag.report({ op: 'runs', ...about(), runs })
@@ -459,10 +472,13 @@ async function sendScheme() {
 async function tellScheme() {
   await sendScheme()
   // Only one command works, so these are left over from one that was killed.
-  const left = (d.open ?? []).filter(({ run }) => run.startsWith('roam-'))
-  if (!left.length || !shows) return
-  const result = say('Interrupted', 'Прервано')
-  await tellSome(left.slice(0, 50).map(({ run }) => ({ run, state: 'failed' as const, result })))
+  const left = (d.open ?? []).filter(({ run }) => state.told?.includes(run))
+  if (left.length && shows) {
+    const result = say('Interrupted', 'Прервано')
+    await tellSome(left.slice(0, 50).map(({ run }) => ({ run, state: 'failed' as const, result })))
+  }
+  delete state.told
+  save()
 }
 async function tell(tasks: (Partial<Omit<Task, 'careful'>> & { number: number; careful?: boolean })[]) {
   const { uncovered } = await baag.report({ op: 'tasks', ...about(), tasks })
@@ -495,6 +511,7 @@ const kept = (m: State | undefined) => {
       ? { plans: m.plans ?? 0, runs: m.runs, unusable: trouble(m) }
       : { plans: 0 }),
     ...(!sent && { silent: m?.silent, ask: m?.ask }),
+    ...(m?.told && { told: m.told }),
     seen: Object.fromEntries(
       Object.entries(m?.seen ?? {}).map(([n, one]) => [
         n,
@@ -913,9 +930,12 @@ async function work<T>(
     await goesOn()
     // Baag says when it has heard nothing for hours.
     const alive = setInterval(() => void stillAt(), 30 * minute)
-    const result = await ask<T>(next, prompt, schema, cwd, s.minutes).finally(() => clearInterval(alive))
+    const record = new RunRecord(walk.now!.run, `${prompt}\n\n---\n\n`)
+    const result = await ask<T>(next, prompt, schema, cwd, s.minutes, record).finally(() =>
+      clearInterval(alive),
+    )
     if (cwd === tree) take(s.folder, tree)
-    keepRecord(walk.now!.run, `${prompt}\n\n---\n\n${result.log ?? ''}`)
+    await record.end('failed' in result ? '\n\n---\n\n' + result.failed : '')
     walk.say({ tokens: result.tokens })
     if (!walk.answer('replied', 'answer' in result)) walk.answer('limited', 'limit' in result)
     if ('limit' in result) {
@@ -1444,14 +1464,16 @@ async function tests(
     return missing
   }
   const alive = setInterval(() => void stillAt(), 30 * minute)
+  const record = new RunRecord(walk.now!.run, s.test + '\n\n')
   const { code, out, err, late } = await shell(
     ['bash', '-c', s.test],
     fresh,
     s.minutes,
     '',
     'check',
+    record,
   ).finally(() => clearInterval(alive))
-  keepRecord(walk.now!.run, `${s.test}\n\n${out}\n${err}`)
+  await record.end()
   if (passed(code === 0)) return
   return {
     text:
@@ -1719,12 +1741,10 @@ function completes() {
   save()
 }
 // The tech lead looks at all tasks together. Answers with what comes next, if something is missing.
-async function approve(): Promise<string | undefined> {
+// It is the version that is published, already with what others have changed in the branch.
+async function approve(base: string, commit: string, parts: string): Promise<string | undefined> {
   let wrong = ''
   for (let i = 0; i < rounds; i++) {
-    const commit = state.accepted
-    // Without a common beginning the merge says what is wrong.
-    const from = await git('merge-base', commit, branchOf(s)).catch(() => branchOf(s))
     const { answer } = await work<Acceptance>(
       'accept',
       s.roles.techlead,
@@ -1741,15 +1761,21 @@ async function approve(): Promise<string | undefined> {
         ) +
         data('The tasks', d.tasks) +
         pastOf(state.seen?.[0] ? [state.seen[0]] : []) +
-        data('All that was built', `git diff ${from} ${commit}\n\nThe tests pass: ${s.test}`) +
+        data(
+          'All that was built',
+          `git diff ${base} ${commit}\n\nThis command tests the product. It has not run on exactly this version yet, and it does after your answer: ${s.test}`,
+        ) +
         (await description()) +
         (wrong && data('Your last answer could not be used', wrong)),
       acceptance,
       async () => void (await checkout(commit)),
       fresh,
     )
-    if (answer.accepted) {
-      state.approved = commit
+    // Whoever names something that is missing has not accepted it, whatever else the answer says.
+    const { accepted, tasks } = answer
+    const lacks = answer.missing.trim() || tasks.map((t) => t.title).join(', ')
+    if (accepted && !lacks && !tasks.length) {
+      state.approved = parts
       save()
       walk.say({ result: say('Accepted', 'Принято') })
       walk.answer('fit', true)
@@ -1759,8 +1785,8 @@ async function approve(): Promise<string | undefined> {
     // the owner can go on, so nobody builds these tasks any more. Nobody does either without a
     // plan left, because new tasks are a plan too.
     const over = state.plans >= plans
-    if (over || (answer.missing.trim() && seenOf().failed + 1 >= attempts)) {
-      const missing = [{ text: notAccepted(answer.missing) }]
+    if (over || (!accepted && answer.missing.trim() && seenOf().failed + 1 >= attempts)) {
+      const missing = [{ text: notAccepted(lacks) }]
       walk.say({ result: say('Not accepted', 'Не принято') })
       walk.answer('fit', false)
       walk.answer('enough', true)
@@ -1774,6 +1800,8 @@ async function approve(): Promise<string | undefined> {
     save()
     wrong = await more(answer)
     if (wrong) {
+      // The next look is a new conversation and has to decide about this too.
+      if (lacks) wrong += '\n\n' + JSON.stringify({ missing: answer.missing, tasks }, null, 2)
       walk.say({ result: say('The answer could not be used', 'Ответ не подошёл') })
       continue
     }
@@ -1785,14 +1813,27 @@ async function approve(): Promise<string | undefined> {
     return `The tech lead has not accepted the release:\n\n${answer.missing}\n\n${overview()}`
   }
   walk.end({ state: 'failed', result: say('The answer could not be used', 'Ответ не подошёл') })
-  throw new Stop(`The tech lead could not accept the release. ${wrong}\n\nRun: baag finish`)
+  throw new Stop(
+    `The tech lead could not accept the release. ${wrong.split('\n')[0]}\n\nRun: baag finish`,
+  )
 }
 // Writes the tasks of the tech lead, or says why they cannot be used.
-async function more({ tasks, missing }: Acceptance) {
+async function more({ accepted, tasks, missing }: Acceptance) {
+  if (accepted)
+    return say(
+      'It says `accepted: true` and also names something that is missing or a task. If something is missing, answer with `accepted: false`. If nothing is, `missing` and `tasks` have to be empty.',
+      'В нём `accepted: true` и при этом названо, чего не хватает, или есть задача. Если чего-то не хватает, нужен `accepted: false`. Если всё есть, `missing` и `tasks` должны быть пустыми.',
+    )
   if (!tasks.length || !missing.trim())
     return say(
       'If the release is not accepted, `missing` and at least one task are needed.',
       'Если релиз не принят, нужны `missing` и хотя бы одна задача.',
+    )
+  const vague = tasks.find((t) => !t.items.length)
+  if (vague)
+    return say(
+      `Task ${vague.number} names no item. \`items\` needs at least one ID of what it is about.`,
+      `Задача ${vague.number} не называет ни одного пункта. В \`items\` нужен хотя бы один ID того, о чём она.`,
     )
   const old = tasks.find((t) => d.tasks.some((o) => o.number === t.number))
   if (old)
@@ -1824,11 +1865,6 @@ async function finish(): Promise<string> {
   if (d.uncovered.length) throw new Stop('No task covers ' + d.uncovered.join(', ') + '. Run: baag plan')
   walk.come('leadfin')
   write(changesFile, (await baag.changes()).changes, 0o644)
-  const known = !!state.pushed || !!state.nothing || state.approved === state.accepted
-  if (!walk.answer('seen', known)) {
-    const more = await approve()
-    if (more) return more
-  }
   for (let i = 0; i < tries || state.pushed; i++) {
     if (!state.pushed) {
       const at = await stands().catch((e) => {
@@ -1872,6 +1908,8 @@ async function finish(): Promise<string> {
           await found(state.wrong)
           return text + '\n\nRun: baag plan'
         }
+        // Before the container writes its own files, because a new sending changes only these.
+        const parts = `${await git('rev-parse', 'HEAD^{tree}')} ${s.test}`
         walk.enter('stamp')
         const way = await ownFiles(base)
         if (!walk.answer('files', !way) && way) {
@@ -1882,6 +1920,13 @@ async function finish(): Promise<string> {
         }
         if (!(await succeeds('diff', '--cached', '--quiet')))
           await keep('-m', `Name ${d.name} in the version manifest`)
+        if (!walk.answer('seen', !!state.nothing || state.approved === parts)) {
+          const more = await approve(base, await head(), parts)
+          if (more) {
+            await back(state.accepted)
+            return more
+          }
+        }
       }
       const commit = await head()
       if (!again) {

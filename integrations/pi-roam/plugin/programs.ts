@@ -1,6 +1,7 @@
 // Runs Claude Code and Codex, each time in a new conversation, and reads their answer.
 import { spawn, type SpawnOptions } from 'node:child_process'
 import {
+  createWriteStream,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -12,7 +13,9 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { gzipSync } from 'node:zlib'
+import { type Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import { createGzip } from 'node:zlib'
 import { type Name, type Program, read, stateFile, write } from './baag.ts'
 import { apart, as, calm, give, homeFor, type User } from './users.ts'
 import { type Limit, rest, usedUp } from './limits.ts'
@@ -34,20 +37,34 @@ export function endAll() {
 // watcher in its own group. It reads from a pipe that nobody writes to: the pipe ends
 // together with the command, however that ends, and the whole group goes with it.
 const watched = '(read -r _ <&3; kill -9 -$$) >/dev/null 2>&1 & exec "$@" 3<&-'
-export async function shell(command: string[], cwd: string, minutes: number, input = '', user?: User) {
-  if (!user || !apart) return run(command, cwd, minutes, input)
+export async function shell(
+  command: string[],
+  cwd: string,
+  minutes: number,
+  input = '',
+  user?: User,
+  record?: RunRecord,
+) {
+  if (!user || !apart) return run(command, cwd, minutes, input, {}, record)
   // One that was left behind by a command that was killed must not meet the new one.
   calm(user)
   const home = user === 'check' ? homeFor(user) : undefined
   give(cwd, user)
   try {
-    return await run(command, cwd, minutes, input, as(user, home))
+    return await run(command, cwd, minutes, input, as(user, home), record)
   } finally {
     calm(user)
     if (home) rmSync(home, { recursive: true, force: true })
   }
 }
-function run(command: string[], cwd: string, minutes: number, input: string, who: SpawnOptions = {}) {
+function run(
+  command: string[],
+  cwd: string,
+  minutes: number,
+  input: string,
+  who: SpawnOptions = {},
+  record?: RunRecord,
+) {
   return new Promise<{ code: number | null; out: string; err: string; late: boolean }>((done, fail) => {
     const child = spawn('sh', ['-c', watched, 'sh', ...command], {
       ...who,
@@ -60,6 +77,7 @@ function run(command: string[], cwd: string, minutes: number, input: string, who
     const parts = { out: '', err: '' }
     const add = (to: 'out' | 'err') => (text: string) => {
       parts[to] = (parts[to] + text).slice(-most)
+      record?.write(text, to === 'out' ? child.stdout : child.stderr)
     }
     child.stdout.setEncoding('utf8').on('data', add('out'))
     child.stderr.setEncoding('utf8').on('data', add('err'))
@@ -90,9 +108,7 @@ function run(command: string[], cwd: string, minutes: number, input: string, who
   })
 }
 
-// `log` is all that the program has said and done. It stays in the container.
 export type Answer<T> = ({ answer: T } | { limit: string } | { failed: string }) & {
-  log?: string
   tokens?: number
 }
 type Usage = Partial<
@@ -121,6 +137,7 @@ export async function ask<T>(
   schema: object,
   cwd: string,
   minutes: number,
+  record?: RunRecord,
 ): Promise<Answer<T>> {
   const dir = mkdtempSync(join(tmpdir(), 'baag-'))
   const file = (name: string) => join(dir, name)
@@ -141,25 +158,24 @@ export async function ask<T>(
             ...['--output-schema', file('schema.json'), '-o', file('answer.json'), '-'],
           ]
     give(dir, 'build')
-    const { code, out, err, late } = await shell(command, cwd, minutes, prompt, 'build')
-    const log = out + (err && '\n' + err)
-    if (late) return { log, failed: `${p.model} did not finish within ${minutes} minutes` }
+    const { code, out, err, late } = await shell(command, cwd, minutes, prompt, 'build', record)
+    if (late) return { failed: `${p.model} did not finish within ${minutes} minutes` }
     // Both write one event in each line, and the last ones say how it ended.
     const events = out.split('\n').flatMap((line) => parsed<Line<T>>(line) ?? [])
     let words = err.split('\n')
-    let known: Pick<Answer<T>, 'log' | 'tokens'> = { log }
+    let known: Pick<Answer<T>, 'tokens'> = {}
     if (p.program === 'claude') {
       const results = events.filter((e) => e.type === 'result')
       // Work in the background can begin another turn, whose result has no answer any more.
       const last = results.findLast((e) => e.structured_output && !e.is_error) ?? results.at(-1)
-      known = { log, ...spent(last?.usage) }
+      known = spent(last?.usage)
       if (last?.structured_output && !last.is_error) return { ...known, answer: last.structured_output }
       words = last?.result !== undefined ? last.result.split('\n') : [...words, ...out.split('\n')]
     } else {
-      known = { log, ...spent(events.findLast((e) => e.type === 'turn.completed')?.usage) }
+      known = spent(events.findLast((e) => e.type === 'turn.completed')?.usage)
       if (code === 0) {
         // The program has written it, and it must not name a file of the keeper.
-        const plain = lstatSync(file('answer.json')).isFile()
+        const plain = lstatSync(file('answer.json'), { throwIfNoEntry: false })?.isFile()
         const answer = plain ? parsed<T>(readFileSync(file('answer.json'), 'utf8')) : undefined
         if (answer) return { ...known, answer }
       }
@@ -190,14 +206,39 @@ function parsed<T>(text: string): T | undefined {
 // The whole record of a run, under the name that Baag shows no more than the result of.
 const month = 30 * 24 * 60 * 60000
 const records = () => stateFile('runs')
-export function keepRecord(run: string, text: string) {
-  const name = new Date().toISOString().slice(0, 16).replace(/[-:]/g, '') + '-' + run + '.log.gz'
-  // The work of the program is worth more than its record.
-  try {
-    mkdirSync(records(), { recursive: true, mode: 0o700 })
-    writeFileSync(join(records(), name), gzipSync(text), { mode: 0o600 })
-  } catch (e) {
-    console.error('The record of a run was not kept: ' + (e as Error).message)
+// It is written while the run goes on, so nothing is left out, whatever becomes of the run.
+export class RunRecord {
+  readonly #zip = createGzip()
+  readonly #written: Promise<void>
+  #lost = false
+  constructor(run: string, begin: string) {
+    const name = new Date().toISOString().slice(0, 16).replace(/[-:]/g, '') + '-' + run + '.log.gz'
+    // The work of the program is worth more than its record.
+    const write = async () => {
+      mkdirSync(records(), { recursive: true, mode: 0o700 })
+      // A run can start more than one program, and then their records follow one another.
+      const file = createWriteStream(join(records(), name), { flags: 'a', mode: 0o600 })
+      await pipeline(this.#zip, file)
+    }
+    this.#written = write().catch((e: Error) => {
+      this.#lost = true
+      // Whoever waits for it goes on.
+      this.#zip.emit('drain')
+      console.error('The record of a run was not kept: ' + e.message)
+    })
+    this.write(begin)
+  }
+  // A program that prints faster than this can be written waits.
+  write(text: string, from?: Readable) {
+    // Something that was left behind can still print after the end.
+    if (this.#lost || this.#zip.writableEnded || this.#zip.destroyed) return
+    if (this.#zip.write(text) || !from) return
+    from.pause()
+    this.#zip.once('drain', () => from.resume())
+  }
+  end(text = '') {
+    if (!this.#lost && !this.#zip.destroyed) this.#zip.end(text)
+    return this.#written
   }
 }
 export function dropRecords(now = Date.now()) {
