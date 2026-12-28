@@ -2776,6 +2776,44 @@ test(
   },
 )
 
+test('a limit that is used up blocks the release also while the accounts rest', { skip }, async (t) => {
+  // It would wait for hours, so a command that does not end by itself is stopped here.
+  const ends = (c: Awaited<ReturnType<typeof container>>, command: string) =>
+    new Promise<string>((done) =>
+      execFile(
+        process.execPath,
+        [join(c.home, 'bin/baag'), command],
+        { env: c.env, encoding: 'utf8', timeout: 20000 },
+        (e, out) => done(e?.killed ? 'It waits: ' + JSON.stringify(c.state().active) : out),
+      ),
+    )
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  remember(c, { runs: 39 })
+  // The last start builds the task, and the only program that may check it rests.
+  c.plays([
+    { role: 'developer', by: 'claude', fails: "You've hit your limit" },
+    builds('echo two > app.txt', { by: 'codex' }),
+  ])
+  assert.match(await ends(c, 'do'), /already started 40 times[^]*R1 is blocked/)
+  const { reason } = c.state().blocked!
+  const asked = c.asked().length
+  for (let i = 0; i < 2; i++) {
+    sendAgain(c)
+    assert.match(await ends(c, 'do'), /already started 40 times[^]*R1 is blocked/)
+    assert.equal(c.state().blocked!.reason, reason)
+    assert.deepEqual(counts(c), [1, 40])
+    assert.ok(c.memory().open.built)
+  }
+  // Ten starts in a row without an answer are told at once too.
+  sendAgain(c)
+  // The first command after the sending begins this count anew, so it is set after that.
+  assert.match(await c.baag('status'), /Next: baag do 1/)
+  remember(c, { runs: 20, silent: 10 })
+  assert.match(await ends(c, 'do'), /10 times in a row[^]*R1 is blocked/)
+  assert.equal(c.asked().length, asked)
+})
+
 test('a new clone keeps what was sent back and what was counted', { skip }, async (t) => {
   // The clone is replaced under way, after the same edition was sent again, or with the next edition.
   for (const sent of ['', 'again', 'next']) {

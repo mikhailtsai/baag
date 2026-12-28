@@ -653,6 +653,16 @@ async function work<T>(
       throw new Stop(
         `No program could do the step. Tell the person what is wrong and end your turn. Often a program is not signed in.\n${[...failed.values()].join('\n')}`,
       )
+    // Every limit comes first. Without a start left there is nothing to wait for.
+    enough()
+    if ((state.silent ?? 0) >= fruitless)
+      throw new Spent(
+        say(
+          `${d.name} is not finished: programs were started ${fruitless} times in a row and gave no answer. Often one is not signed in, or its account does not allow it. \`baag status\` in the container says what they printed. Send the release again when they work.`,
+          `${d.name} не закончен: программы запускались ${fruitless} раз подряд и не дали ответа. Часто в одной из них не выполнен вход или этого не позволяет её подписка. Что они вывели, показывает \`baag status\` в контейнере. Отправьте релиз снова, когда они заработают.`,
+        ),
+        [...failed.values()].join('\n') || state.failure,
+      )
     const next = left.find((p) => !restsUntil(p.program, Date.now()))
     if (!next) {
       const until = Math.min(...left.map((p) => restsUntil(p.program, Date.now()) || Date.now()))
@@ -666,15 +676,6 @@ async function work<T>(
     }
     // Counted before it starts, so that no way to end can hide it.
     const [runs, silent] = [(state.runs ?? 0) + 1, (state.silent ?? 0) + 1]
-    enough()
-    if (silent > fruitless)
-      throw new Spent(
-        say(
-          `${d.name} is not finished: programs were started ${fruitless} times in a row and gave no answer. Often one is not signed in, or its account does not allow it. \`baag status\` in the container says what they printed. Send the release again when they work.`,
-          `${d.name} не закончен: программы запускались ${fruitless} раз подряд и не дали ответа. Часто в одной из них не выполнен вход или этого не позволяет её подписка. Что они вывели, показывает \`baag status\` в контейнере. Отправьте релиз снова, когда они заработают.`,
-        ),
-        [...failed.values()].join('\n') || state.failure,
-      )
     Object.assign(state, { runs, silent })
     save()
     await begin?.(next)
