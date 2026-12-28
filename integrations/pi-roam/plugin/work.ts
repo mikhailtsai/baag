@@ -1028,6 +1028,7 @@ async function judge(programs: Program[], input: string, commit: string, task?: 
       return {
         careful: careful || (!!task && answer.careful),
         findings: serious.length ? serious : [{ text: unnamed }],
+        again: narrow && answer.findings.some((f) => f.again),
       }
     }
     one.findings = []
@@ -1039,7 +1040,7 @@ async function judge(programs: Program[], input: string, commit: string, task?: 
     if (found) await tell([{ number: task.number, careful }])
   }
   corrected(task)
-  return { careful, findings: [] }
+  return { careful, findings: [], again: false }
 }
 async function tests(commit: string) {
   await step('check', { note: say('Runs the tests', 'Идут тесты') })
@@ -1106,16 +1107,16 @@ async function build(number?: number) {
           `The commit that the product names could not be fetched, so the copy of the developer had an earlier or another one:\n\n${now.outdated}\n\nCommitting the folder as it is puts that commit into the product. That is right only if the task needs it.`,
         )
       : ''
-  const rejected = async (findings: Finding[]) => {
+  const rejected = async (findings: Finding[], judged?: { again?: boolean }) => {
     now.attempts++
     now.findings = findings
     const one = seenOf(task)
-    // Whoever corrects it next sees which cause has not held.
-    const named = now.causes?.map((c) => c.cause).join(' ')
-    one.past.push(
-      told(findings) + (named ? `\n  The correction before this check named as the cause: ${named}` : ''),
-    )
-    delete now.causes
+    // Whoever corrects it next sees which causes have not held.
+    const wrong = judged?.again ? (now.causes ?? []) : []
+    const named = wrong.map((c) => `\n  Named as its cause before: ${c.finding}: ${c.cause}`)
+    one.past.push(told(findings) + named.join(''))
+    // Failed tests say nothing about them, so the next check still needs them.
+    if (judged) delete now.causes
     // One new plan can make it simpler. After that only the owner can go on.
     if (now.attempts === attempts) {
       if (known(task).some((k) => k.failed)) state.ask = true
@@ -1202,7 +1203,7 @@ async function build(number?: number) {
         continue
       }
       now.built = await head()
-      now.causes = answer.causes
+      now.causes = [...(now.causes ?? []), ...(answer.causes ?? [])]
       now.proof = answer.proof?.map((p) => ({ ...p, output: tail(p.output, 2000) }))
       save()
     }
@@ -1211,7 +1212,7 @@ async function build(number?: number) {
     const merged = !!state.conflict && (await within(now.built))
     const failure = await tests(now.built)
     const result = failure
-      ? { careful: !!task.careful, findings: [failure] }
+      ? { careful: !!task.careful, findings: [failure], again: false }
       : await judge(
           s.roles.tester.filter((p) => p.program !== now.author),
           input +
@@ -1240,7 +1241,7 @@ async function build(number?: number) {
       await settle()
       return `Task ${task.number} is accepted.\n\n${overview()}`
     }
-    await rejected(result.findings)
+    await rejected(result.findings, failure ? undefined : result)
   }
   const note = full(now.findings)
   await tell([

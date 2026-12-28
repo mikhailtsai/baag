@@ -2134,7 +2134,7 @@ test('a corrected task is not looked at from the start again', { skip }, async (
   assert.match(looks[1].prompt, /The causes that the developer names[^]*It was hidden/)
   assert.doesNotMatch(looks[2].prompt, /It was hidden/)
   const last = c.asked().findLast((a) => a.role === 'developer')!.prompt
-  assert.match(last, /2\. No button[^]*named as the cause: It was hidden/)
+  assert.match(last, /2\. No button[^]*Named as its cause before: No button: It was hidden/)
   for (const { prompt } of looks)
     assert.match(prompt, /\n- `unusual` is[^]*\n  - A repeated click charges/)
   assert.deepEqual(
@@ -2154,6 +2154,40 @@ test('a corrected task is not looked at from the start again', { skip }, async (
   await c.runs(['finish'], [finds('Money is lost', 'high', { again: false })], /Run: baag plan/)
   assert.ok(narrow())
 })
+
+test(
+  'a cause is told until a check has judged it, and called wrong only if it was',
+  { skip },
+  async (t) => {
+    const c = await container(t)
+    c.settings({ test: 'test "$(cat app.txt)" != broken' })
+    const task = {
+      number: 1,
+      title: 'All',
+      items: ['step', 'balance', 'screen', 'refund'],
+      careful: true,
+    }
+    await c.runs(['plan'], [plan(task)], /Next: baag do 1/)
+    const corrects = (run: string, cause: string) => {
+      const causes = [{ finding: 'Charged twice', cause, rule: 'Once', covers: 'Nothing' }]
+      return builds(run, { answer: { done: true, answer: 'Done', causes, proof: [] } })
+    }
+    c.plays([
+      builds('echo two > app.txt'),
+      finds('Charged twice', 'high'),
+      corrects('echo broken > app.txt', 'No key'),
+      corrects('echo three > app.txt', 'A typo'),
+      accepts(),
+      finds('Something else'),
+    ])
+    assert.match(await c.baag('do'), /was not accepted 3 times/)
+    const checks = c.asked().filter((a) => a.role === 'tester')
+    assert.match(checks[1].prompt, /No key[^]*A typo/)
+    assert.doesNotMatch(checks[2].prompt, /No key/)
+    assert.equal(c.memory().seen[1].past.length, 3)
+    assert.doesNotMatch(c.memory().seen[1].past.join(), /Named as its cause/)
+  },
+)
 
 test('work that fails again after a new plan goes to the owner', { skip }, async (t) => {
   const c = await container(t)

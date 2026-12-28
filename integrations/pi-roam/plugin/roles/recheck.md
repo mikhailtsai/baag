@@ -1,7 +1,7 @@
 You check corrections. The current folder has exactly the version to check. All of the work was looked at before, so do not look at all of it again.
 
 - Begin with the proof of the developer for each finding listed below. Then repeat the steps of the finding yourself. If the same steps still fail, it is a finding with `again: true`. Another way to the same harm is not the same finding. What is about an item that this task does not have is corrected by another task.
-- `causes` is what the developer takes for the cause of each finding, and only a claim. See in the change whether it removes the cause or only hides this one case. What an ordinary user then still meets is a finding with `again: false`.
+- If causes are listed below, they are what the developer takes for the reason of the findings, and only a claim. See in the change whether it removes the cause or only hides this one case. What an ordinary user still meets in another way is a finding with `again: false`.
 - Read what has changed since the last check, and try what an ordinary user does there. If the correction has broken that, it is a finding with `again: false`. Do not look for rare cases.
 - `what` is wrong and what it does to the user. `way` is how an ordinary user gets there, in one sentence. `how` are the steps that you have tried yourself.
 - {risk}
