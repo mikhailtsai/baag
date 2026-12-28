@@ -3,10 +3,10 @@ import type { Browser } from 'playwright-core'
 import { studio } from '../src/studio.ts'
 import { connectionId } from '../src/store.ts'
 import { manage } from '../src/manage.ts'
-import { accept, developmentOf, implement, report } from '../src/development.ts'
+import { accept, developmentOf, report } from '../src/development.ts'
 import { uid } from '../src/graph.ts'
 import { apply, publish, ref, type Agent } from '../src/workflow.ts'
-import { readVersions } from '../src/version.ts'
+import { readVersions, versionManifest } from '../src/version.ts'
 import { fixture } from './fixture.ts'
 import { withMark } from './released.ts'
 
@@ -17,6 +17,7 @@ export async function development(browser: Browser) {
     viewport: { width: 1350, height: 950 },
     locale: 'en-US',
     baseURL: f.origin,
+    permissions: ['clipboard-read', 'clipboard-write'],
   })
   const page = await context.newPage()
   const errors: string[] = []
@@ -138,6 +139,45 @@ export async function development(browser: Browser) {
         }
     }
     await everywhere('development', 'Checks the task', 'Проверяет задачу')
+    // Everybody can copy what the manifest has to name for the release in development.
+    const panel = page.locator('section.running')
+    const naming = panel.getByText('The manifest has to name this for the release in development')
+    const copied = async () => {
+      await page.evaluate(() => navigator.clipboard.writeText('nothing'))
+      await panel.getByRole('button', { name: 'Copy', exact: true }).click()
+      await panel.getByRole('button', { name: 'Copied', exact: true }).waitFor()
+      const text = await page.evaluate(() => navigator.clipboard.readText())
+      assert.equal(await panel.locator('.snippet pre').innerText(), text)
+      return text
+    }
+    const role = (to: string) =>
+      f.store.db.prepare('UPDATE members SET role=? WHERE project=? AND user=?').run(to, id, user)
+    const markOf = (release: number) => f.store.read(id).development![release].sent!.mark
+    await show()
+    const first = await copied()
+    assert.deepEqual(JSON.parse(first), { release: 1, mark: markOf(1) })
+    role('viewer')
+    await show()
+    assert.equal(await copied(), first)
+    assert.equal(await panel.locator('details').count(), 0)
+    role('owner')
+    // If copying is refused, the text stays and can be selected.
+    await page.evaluate(() => {
+      navigator.clipboard.writeText = () => Promise.reject(new Error('Refused'))
+    })
+    await panel.getByRole('button', { name: 'Copy', exact: true }).click()
+    await panel.getByRole('button', { name: 'Select manually' }).waitFor()
+    await panel.locator('.snippet pre').selectText()
+    assert.equal(await page.evaluate(() => String(getSelection()).trim()), first)
+    // A release that was sent before marks existed has none.
+    p = f.store.read(id)
+    const { mark: known } = p.development![1].sent!
+    delete p.development![1].sent!.mark
+    f.store.save(p)
+    await show()
+    assert.deepEqual(JSON.parse(await copied()), { release: 1 })
+    p.development![1].sent!.mark = known
+    f.store.save(p)
     const review = '/?project=' + id + '&candidate=' + waiting
     await everywhere(
       'gate',
@@ -153,6 +193,10 @@ export async function development(browser: Browser) {
     say({ op: 'block', reason: 'The payment service cannot return a part.', items: [c] })
     f.store.save(p)
     await everywhere('blocked', 'Why it cannot be built', 'Почему его нельзя')
+    await show()
+    await panel.waitFor()
+    assert.equal(await naming.count(), 0)
+    assert.equal(await panel.locator('.snippet').count(), 0)
     // The owner sends the same release again with an explanation.
     await page.setViewportSize({ width: 390, height: 1400 })
     await show()
@@ -189,11 +233,16 @@ export async function development(browser: Browser) {
     await page.locator('.delta.after').filter({ hasText: 'After · Cancel in one step' }).waitFor()
     await fits()
     await shot('difference')
-    p = f.store.read(id)
-    assert.ok(implement(p, withMark(p, { ...about, edition: 2, version: '1.4.0' }), Date.now()))
-    f.store.save(p)
+    const second = await copied()
+    assert.deepEqual(JSON.parse(second), { release: 1, edition: 2, mark: markOf(1) })
+    assert.notEqual(markOf(1), JSON.parse(first).mark)
+    // The product answers with exactly this text, and nothing else is needed.
+    source(2)
+    await readVersions(f.store, Date.now, async () => versionManifest.parse(JSON.parse(second)))
     await show()
     await page.getByText('The product reported this release.', { exact: false }).waitFor()
+    assert.equal(await panel.locator('.snippet').count(), 0)
+    source(3, null)
     await shot('implemented')
     // Which releases are implemented is said next to every release.
     await page.setViewportSize({ width: 1350, height: 900 })
@@ -208,7 +257,7 @@ export async function development(browser: Browser) {
     const address = page.getByLabel('Version address')
     await page.getByText('Set the version address').click()
     await address.fill('https://shop.example.com/half')
-    source(2)
+    source(4)
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await page.getByText('Change the address').waitFor()
     assert.equal(await address.inputValue(), 'https://shop.example.com/half')
@@ -223,14 +272,14 @@ export async function development(browser: Browser) {
     await other.waitFor({ state: 'detached' })
     assert.equal(await save.isDisabled(), false)
     assert.equal(await address.inputValue(), 'https://shop.example.com/half')
-    source(3, null)
+    source(5, null)
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await page.getByText('The saved address has been removed meanwhile.').waitFor()
     await page.getByRole('button', { name: 'Discard what I typed' }).click()
     assert.equal(await address.inputValue(), '')
 
     // The owner waits on the page of the next candidate. The button follows the reason.
-    source(4)
+    source(6)
     p = f.store.read(id)
     apply(p, { op: 'branch', name: 'Third', base: 2 }, owner)
     edit('Cancel at once')
@@ -295,8 +344,8 @@ export async function development(browser: Browser) {
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await decision.getByText('R2.2', { exact: false }).first().waitFor({ timeout: 15000 })
     // So has the dialog, before it has asked for anything.
-    source(5, null)
-    source(6)
+    source(7, null)
+    source(8)
     await answers(1, 2)
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await approval.click()
@@ -313,7 +362,6 @@ export async function development(browser: Browser) {
         'Продукт называет этот релиз без его метки, поэтому не доказано, что это текущий релиз.',
       ],
     }
-    const panel = page.locator('section.running')
     const says = async (at: number | undefined, name: string) => {
       for (const lang of ['en', 'ru'] as const)
         for (const width of [1350, 390]) {
@@ -330,13 +378,13 @@ export async function development(browser: Browser) {
           await shot(name + '-' + lang + '-' + width)
         }
     }
-    source(7)
+    source(9)
     await answers(2, 1, 'other-studio')
     await says(0, 'mark-unknown')
-    source(8)
+    source(10)
     await answers(2, 1, null)
     await says(1, 'mark-missing')
-    source(9)
+    source(11)
     await answers(2, 1)
     await says(undefined, 'mark-right')
     await page.setViewportSize({ width: 1350, height: 900 })
@@ -346,8 +394,8 @@ export async function development(browser: Browser) {
     await fits()
     // A studio put back from a copy: the product has an edition that nobody approved here. A next
     // edition would be refused too, so the page does not advise it.
-    source(10, null)
-    source(11)
+    source(12, null)
+    source(13)
     await answers(2, 2, 'other-studio')
     await show()
     const unknown = 'The product names a release that this project does not know · R2.2.'

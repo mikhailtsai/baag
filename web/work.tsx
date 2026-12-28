@@ -138,7 +138,7 @@ function Version({
   project: string
   me: Me
   owner: boolean
-  latest: string | null
+  latest: DevelopmentView | null
   running: Status['running']
   settings: () => void
   done: () => void
@@ -146,7 +146,7 @@ function Version({
   const [pending, ask] = useState<OwnerRequest>()
   return (
     <>
-      <Running running={running} latest={latest} owner={owner} ask={ask} />
+      <Running far={latest && far(latest)} {...{ running, latest, owner, ask }} />
       {pending && (
         <Confirmation
           project={project}
@@ -224,7 +224,7 @@ export function ReleaseGate({
       </div>
       <Version
         project={work.p.id}
-        latest={state.latest && far(state.latest)}
+        latest={state.latest}
         owner={work.role === 'owner'}
         done={() => void refresh()}
         {...{ me, running, settings }}
@@ -558,9 +558,8 @@ export default function Work({
           </section>
           <Version
             project={pid}
-            latest={far(latest)}
             done={() => void refresh()}
-            {...{ me, owner, running, settings }}
+            {...{ me, owner, running, latest, settings }}
           />
           <ToBuild p={work.p} latest={latest} />
           {!!latest.tasks.length && (

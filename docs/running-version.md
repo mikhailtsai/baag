@@ -24,6 +24,8 @@ The answer is a JSON object with `release`. From the second edition of a release
 - `version` is any text up to 90 characters, such as a build number. It is shown and compared with nothing.
 - `commit` is the full commit the build was made from. The studio shows its first 12 characters. A short commit is ignored.
 
+While a release is in development, everybody in the project can copy its `release`, `edition` and `mark` as JSON in the studio, under **Release progress → Running version**.
+
 Let the file ship inside the product, and change its number and its mark only in the commit that finishes the release. Then it also tells the truth after a rollback. The [container for Pi Roam](../integrations/pi-roam/README.md) writes them itself, not one of its agents.
 
 A studio does the same for BAAG itself: its `/version.json` names the release of [BAAG's own specification](../spec/approved/README.md) that it contains.

@@ -1370,6 +1370,8 @@ export default {
   'The product names a release with this number that this studio does not know':
     'Продукт называет релиз с этим номером, которого эта студия не знает',
   'Latest release': 'Последний релиз',
+  'The manifest has to name this for the release in development':
+    'Это манифест должен назвать для релиза в разработке',
   'version of the product': 'версия продукта',
   'The last reading failed. Check the address and the format of the answer.':
     'Последнее чтение не удалось. Проверьте адрес и формат ответа.',
@@ -1430,8 +1432,8 @@ export default {
     'Релиз сразу уходит в разработку. Кто его получит, видно при подтверждении.',
   'The running version will be unknown. No further release can become implemented.':
     'Работающая версия станет неизвестна. Ни один следующий релиз не сможет стать реализованным.',
-  'Your product says at this address which release it contains. The answer is a small JSON object with the number of the release. A second or later edition also needs its number. The version and the full commit are optional.':
-    'По этому адресу ваш продукт сообщает, какой релиз в нём работает. Ответ — небольшой объект JSON с номером релиза. Начиная со второй редакции нужен и её номер. Версия и полный коммит необязательны.',
+  'Your product says at this address which release it contains. The answer is a small JSON object with the number of the release. A second or later edition also needs its number, and a release in development its mark, if it has one. The version and the full commit are optional.':
+    'По этому адресу ваш продукт сообщает, какой релиз в нём работает. Ответ — небольшой объект JSON с номером релиза. Начиная со второй редакции нужен и её номер, а релизу в разработке — его метка, если она есть. Версия и полный коммит необязательны.',
   'Not sent to development': 'Не отправлен в разработку',
   'In development': 'В разработке',
   Blocked: 'Заблокирован',
