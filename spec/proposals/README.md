@@ -4,7 +4,7 @@ A proposal is not approved. It becomes a release only when the owner approves it
 
 ## R14 · How a release is built
 
-[`r14.json`](r14.json) follows R13.2, adds five items, changes 29 and removes nothing. It is not approved yet.
+[`r14.json`](r14.json) follows R13.2, adds five items, changes 29 and removes nothing. It is approved, by the owner in the studio. The [release record](../approved/README.md#changes-in-r14) says when.
 
 - **The executor decides what it shows** (WK2, O37, O38). It can send a scheme of its work and its runs, only one of the two, or neither. BAAG draws what was sent, by the same rules for every executor, and has no roles and no steps of its own.
 - **The tasks do not depend on it** (WK1, BE1). Without a scheme and without runs the page shows the tasks and their states, and nothing is marked as missing.

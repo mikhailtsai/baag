@@ -4,6 +4,8 @@ Software versions identify the code that runs a BAAG installation. Each project 
 
 ## Unreleased
 
+This version follows [R14](spec/approved/README.md#changes-in-r14).
+
 - **See how a release is built.** An executor can send a scheme of its work and its runs, and **Release progress** draws them: who works now, on which task, and how often the work went back. BAAG has no roles and no steps of its own. What an executor does not send is not missed.
 - The container shows its whole process this way. The full record of each run stays with it for 30 days.
 - **The tech lead accepts the whole release.** After the last task it compares the release with every change and with the tests that cover them, and writes tasks for what is missing.
