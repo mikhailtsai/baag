@@ -94,8 +94,9 @@ export function refuseSecret(sent: unknown, message = 'The change contains a sec
 }
 export const connectionId = (user: string, scope: string, label: string) =>
   hash([user, scope, label].join('\n')).slice(0, 16)
-// Without `at` it is from an earlier version, and beyond the latest ones it has only `at`.
-type Written = { at?: number } & Partial<ReturnType<typeof written>>
+// Beyond the latest ones it has only `at`, which is null if an earlier version kept nothing.
+// Without `at` it is one of the latest, from such a version.
+type Written = { at?: number | null } & Partial<ReturnType<typeof written>>
 export class Store {
   db: DatabaseSync
   file: string
@@ -357,9 +358,16 @@ export class Store {
     // The project has the report itself. A digest is enough to know it again.
     const request = { type: 'report', by: a.connection!, digest: hash(stableJson(cmd)) }
     return this.tx(() => {
-      let fresh = false
+      const repeated = !!this.get(
+        'SELECT 1 FROM receipts WHERE project=? AND user=? AND intent=?',
+        pid,
+        a.user,
+        intent,
+      )
+      // Before a repeated report is answered, and otherwise now and then to save space.
+      const { last } = this.get<{ last: number | null }>('SELECT max(rowid) AS last FROM receipts')!
+      if (repeated || (last && last % 200 === 0)) this.shorten(pid)
       const result: Written = this.once(pid, a, intent, request, () => {
-        fresh = true
         const p = this.read(pid)
         accept(p, a, cmd)
         // The owner can approve a release in a full project, so its executor has to be able to
@@ -368,19 +376,17 @@ export class Store {
         this.save(p, small ? Infinity : this.projectBytes + reservedBytes)
         return { at: Date.now(), ...written(p, cmd) }
       })
-      // Beyond the latest 2000 of a connection only that it was there is known.
-      if (this.get<{ last: number }>('SELECT max(rowid) AS last FROM receipts')!.last % 200 === 0)
-        this.shorten(pid)
-      return { ...result, ...(fresh ? {} : { repeated: true as const }) }
+      return { ...result, ...(repeated ? { repeated: true as const } : {}) }
     })
   }
+  // Beyond the latest 2000 reports of a connection only that a report was there is known.
   private shorten(pid: string) {
     const old = `rowid IN (SELECT rowid FROM (SELECT rowid,
       row_number() OVER (PARTITION BY user,json_extract(request,'$.by') ORDER BY rowid DESC) AS n
       FROM receipts WHERE project=? AND json_extract(request,'$.type')='report') WHERE n>2000)`
     this.run(
       `UPDATE receipts SET result=json_object('at',json_extract(result,'$.at'))
-      WHERE json_extract(result,'$.state') IS NOT NULL AND ${old}`,
+      WHERE result<>json_object('at',json_extract(result,'$.at')) AND ${old}`,
       pid,
     )
   }

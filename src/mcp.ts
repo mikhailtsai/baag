@@ -290,7 +290,7 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
     'changes',
     {
       description:
-        'What a release adds, changes and removes in the product since the last implemented release, by default for the latest one. This is all that has to be built. Every entry has the whole item, and a changed one also has before. since is that earlier release, or null if nothing was implemented yet. reworked lists what the owner corrected in the next editions, up to the one that you read, and in which one last. A task that was done for an earlier edition does not cover it. planned items are described for later and must not be built. Pass next to continue with the same edition. A page ends early if it would become too large.',
+        'What a release adds, changes and removes in the product since the last implemented release, by default for the latest one. Nothing else has to be built. Only steps, rules, constraints, screens, objects and exchanges in it need a task. The other kinds, such as actors, terms and examples, explain them. If uncovered in development is empty before there is any task, nothing has to be built. Every entry has the whole item, and a changed one also has before. since is that earlier release, or null if nothing was implemented yet. reworked lists what the owner corrected in the next editions, up to the one that you read, and in which one last. A task that was done for an earlier edition does not cover it. planned items are described for later and must not be built. Pass next to continue with the same edition. A page ends early if it would become too large.',
       inputSchema: z.strictObject({
         release: release.optional(),
         edition: release.optional(),
@@ -335,9 +335,9 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
         const { project, a } = access()
         const { at, repeated, ...result } = store.report(project, a, intent, report)
         if (repeated) {
-          // It was kept by an earlier version, or long ago. Without this somebody would plan again.
+          // An earlier version kept no answer. Without this somebody would plan again.
           const left =
-            report.op === 'tasks' && !('uncovered' in result)
+            report.op === 'tasks' && at === undefined
               ? developmentOf(store.view(project), Date.now(), report.release)?.uncovered
               : undefined
           return reply(
@@ -346,12 +346,14 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
               repeated: true,
               release: report.release,
               edition: report.edition,
-              at,
+              ...(at && { at }),
               ...result,
               ...(left && { uncovered: left }),
               guidance: left
                 ? 'This report was already there and was not applied again. uncovered is what no task covers now. development has the present state.'
-                : 'This report was already there and was not applied again. This is what it led to at that time. development has the present state.',
+                : result.state
+                  ? 'This report was already there and was not applied again. This is what it led to at that time. development has the present state.'
+                  : 'This report was already there and was not applied again. development has the present state.',
             },
             {},
           )

@@ -91,6 +91,19 @@ test(
     assert.match(list(back), /Erased[^]*'owner'[^]*'former'/)
   },
 )
+test(
+  'T28 the guide tells a release with nothing to build by what no task covers',
+  { skip: partial },
+  () => {
+    const guide = readFileSync('docs/work.md', 'utf8')
+    const about = guide
+      .split('\n')
+      .find((line) => line.startsWith('A release can have nothing to build'))!
+    assert.match(about, /`uncovered` is empty before there is any task/)
+    assert.match(about, /`changes` can still list actors, terms and examples/)
+    assert.doesNotMatch(guide, /`changes` has no entries|`changes` lists all that has to be built/)
+  },
+)
 test('current documents and the proposal are in English', () => {
   for (const file of files) {
     if (/^(docs\/archive\/ru|spec\/approved\/R)/.test(file)) continue

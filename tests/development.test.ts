@@ -24,7 +24,7 @@ import { released } from '../src/artifact.ts'
 import { answers } from '../src/conditions.ts'
 import { graphSchema, uid, type Item } from '../src/graph.ts'
 import { maxAnswerBytes, maxProjectBytes, maxTransferBytes, reservedBytes } from '../src/limits.ts'
-import { hash, passwordHash, Store } from '../src/store.ts'
+import { connectionId, hash, passwordHash, Store } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
 import { historyBundle, historyFile, importHistory } from '../src/transfer.ts'
 import { runningVersion, setVersionSource, readVersions } from '../src/version.ts'
@@ -1552,6 +1552,23 @@ test('T28 a release with nothing to build needs no tasks and is implemented like
   assert.deepEqual(developmentOf(p, 0)!.tasks, [])
 })
 
+test('T28 a release that changes only an explanation lists the change and needs no tasks', () => {
+  const { p, approve, draft, say, reads } = start()
+  approve()
+  reads({ release: 1 })
+  draft({ item: 'client', fields: { text: 'Somebody who books a visit.' } })
+  approve({ release: 1 })
+  assert.deepEqual(
+    difference(p, 2).changes.map(({ change, item }) => [change, item.id, item.kind]),
+    [['changed', 'client', 'actor']],
+  )
+  assert.deepEqual(developmentOf(p, 0)!.uncovered, [])
+  for (const step of ['check', 'publish']) say({ op: 'step', release: 2, edition: 1, step })
+  reads({ release: 2 })
+  assert.equal(releaseState(p, 2), 'implemented')
+  assert.deepEqual(developmentOf(p, 0)!.tasks, [])
+})
+
 test('a repeated report gets the answer of its own time and is not applied again', async (t) => {
   const f = await team(t)
   await f.approve(await f.build())
@@ -1578,6 +1595,51 @@ test('a repeated report gets the answer of its own time and is not applied again
   f.store.run("UPDATE receipts SET result='{}'")
   const bare = await work.call('report', plan)
   assert.deepEqual([bare.repeated, bare.uncovered], [true, uncovered])
+})
+
+test('EX1 beyond the latest 2000 reports of a connection the answer only says that the report was there', async (t) => {
+  const f = await team(t)
+  await f.approve(await f.build())
+  const work = await f.connect('work', 'Roam')
+  const about = { release: 1, edition: 1 }
+  const plan = { intent: 'plan', report: { op: 'tasks', ...about, tasks: [task(1)] } }
+  const step = { intent: 'step', report: { op: 'step', ...about, step: 'plan' } }
+  const old = { intent: 'old', report: { op: 'tasks', ...about, tasks: [task(2)] } }
+  // Version 0.5.0 kept no answer.
+  await work.call('report', old)
+  f.store.run("UPDATE receipts SET result='{}' WHERE intent='old'")
+  const first = await work.call('report', plan)
+  const began = await work.call('report', step)
+  assert.ok(first.uncovered.length)
+  const { user } = f.store.get<{ user: string }>("SELECT user FROM keys WHERE scope='work'")!
+  const connection = connectionId(user, 'work', 'Roam')
+  const agent = { ...f.store.agent(f.id, user, 'mcp'), works: true as const, connection, label: 'Roam' }
+  const { mark } = await work.call('development')
+  let sent = 0
+  const more = (count: number) => {
+    for (let i = 0; i < count; i++)
+      f.store.report(f.id, agent, 'more' + ++sent, report.parse({ ...step.report, mark }))
+  }
+  // The latest 2000 reports still have their answers.
+  more(1997)
+  assert.ok((await work.call('report', old)).uncovered)
+  more(1)
+  const whole = await work.call('report', plan)
+  assert.deepEqual([whole.tasks, whole.uncovered], [first.tasks, first.uncovered])
+  const only = async (sent: { intent: string; report: object }) => {
+    const { at: _, guidance, ...rest } = await work.call('report', sent)
+    assert.deepEqual(rest, { saved: true, repeated: true, ...about })
+    assert.doesNotMatch(guidance, /uncovered|led to/)
+  }
+  await only(old)
+  // One more, and it is beyond them at once.
+  more(1)
+  await only(plan)
+  assert.equal((await work.call('report', step)).state, began.state)
+  more(1)
+  await only(step)
+  more(200)
+  for (const sent of [old, plan, step]) await only(sent)
 })
 
 test('the executor can report in a project that is full', async (t) => {
