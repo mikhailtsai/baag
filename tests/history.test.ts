@@ -3,13 +3,13 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { approved, readArtifact, releaseDocument } from '../scripts/artifact.ts'
 import { acceptance } from '../src/acceptance.ts'
-import { releaseState } from '../src/development.ts'
+import { accept, marksOf, releaseState, report, send } from '../src/development.ts'
 import { uid } from '../src/graph.ts'
 import { hash, Store } from '../src/store.ts'
 import { stableJson } from '../src/stable.ts'
 import { studio } from '../src/studio.ts'
 import { historyBundle, historyFile, importHistory, packHistory, verifyHistory } from '../src/transfer.ts'
-import { apply, initialize, ref, releaseGraph } from '../src/workflow.ts'
+import { apply, initialize, publish as approve, ref, releaseGraph } from '../src/workflow.ts'
 import { publish } from './released.ts'
 
 const latest = approved('spec/approved')!
@@ -264,4 +264,61 @@ test('the marks of each edition go along, and the sendings are only counted', (t
     assert.ok(!('marks' in db.read(imported.id).releases[0]))
   }
   assert.equal(projects(), 3)
+})
+
+test('a file in which a mark is there twice is refused, whether in one edition or in two', (t) => {
+  const db = database()
+  t.after(() => db.db.close())
+  const p = initialize('Twice', studio(), owner, 'en')
+  apply(p, { op: 'build', name: 'V', base: 0, branches: [ref(p.branches.at(-1)!)] }, owner)
+  approve(p, p.candidates.at(-1)!, owner, 'first', 1000)
+  // R1 was sent, blocked, sent again and blocked again. Then the owner approved R1.2.
+  const block = () => {
+    const { mark } = p.development![1].sent!
+    const input = { op: 'block', release: 1, edition: 1, reason: 'Unclear', mark }
+    accept(p, { ...owner, channel: 'mcp', works: true }, report.parse(input))
+  }
+  block()
+  send(p, owner, { release: 1, edition: 1 })
+  block()
+  apply(p, { op: 'branch', name: 'Next', base: 1 }, owner)
+  const fields = { text: 'Another text' }
+  const branch = ref(p.branches.at(-1)!)
+  apply(p, { op: 'patch', branch, item: 'refund', fields, note: 'Edit' }, owner)
+  apply(p, { op: 'build', name: 'V', base: 1, branches: [ref(p.branches.at(-1)!)] }, owner)
+  approve(p, p.candidates.at(-1)!, owner, 'second', 2000)
+  const [[a, b], [c]] = [marksOf(p, 1), marksOf(p, 2)]
+  assert.equal(new Set([a, b, c]).size, 3)
+
+  for (const whole of [historyFile(p), historyBundle(p)]) {
+    const saved = db.all('SELECT id FROM projects').length
+    // Everything else about the file is right, also its checksum and its seal.
+    const file = (first: string[], second: string[]) => {
+      const data = JSON.parse(JSON.stringify(whole))
+      data.contents.releases[0].marks = first
+      data.contents.releases[1].marks = second
+      data.digest = hash(stableJson(data.contents))
+      if (data.seal) data.seal = hash(stableJson({ digest: data.digest, left: data.left }))
+      return { name: 'File', history: data }
+    }
+    for (const [first, second] of [
+      [[a, b], [a]],
+      [
+        [a, b],
+        [c, b],
+      ],
+      [[a, a], [c]],
+      [
+        [a, b],
+        [c, c],
+      ],
+    ])
+      assert.throws(() => importHistory(db, owner.user, file(first, second)), /mark is there twice/)
+    assert.equal(db.all('SELECT id FROM projects').length, saved)
+    assert.equal(db.all('SELECT project FROM imports').length, saved)
+    // The same file with its own marks is accepted, and each edition has its own.
+    const { id } = importHistory(db, owner.user, file([a, b], [c]))
+    const copy = db.read(id)
+    assert.deepEqual([marksOf(copy, 1), marksOf(copy, 2)], [[a, b], [c]])
+  }
 })

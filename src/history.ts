@@ -205,6 +205,9 @@ export function checkHistory(c: HistoryBundle['contents']) {
       'A release loses an open question',
     )
   }
+  // Each mark stands for one handover of one approved text.
+  const marks = c.releases.flatMap((r) => r.marks ?? [])
+  ensure(new Set(marks).size === marks.length, 'A mark is there twice')
   const texts = new Map<number, string>()
   const lists = [
     ...c.releases.map((r) => r.questions ?? []),
