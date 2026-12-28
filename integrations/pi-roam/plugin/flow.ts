@@ -258,8 +258,8 @@ export const parts: Part[] = [
         'halfway',
         'owner',
         [
-          'The container asks the server here only if an earlier push broke off and nobody knows how it ended. Without an answer the work goes on.',
-          'Здесь контейнер спрашивает сервер, только если прошлый пуш оборвался и неизвестно, чем он кончился. Без ответа работа идёт дальше.',
+          'The container asks the server here only if an earlier push broke off and nobody knows how it ended. Without an answer it goes by what its own copy of the branch knows.',
+          'Здесь контейнер спрашивает сервер, только если прошлый пуш оборвался и неизвестно, чем он кончился. Без ответа он судит по своей копии ветки.',
         ],
       ),
       asks('halfway', ['Is it already built?', 'Начатая задача уже собрана?'], 'first', 'ready', [
@@ -411,7 +411,7 @@ export const parts: Part[] = [
       asks(
         'before',
         ['Was exactly this checked already?', 'Именно это уже проверено?'],
-        'still',
+        'ahead',
         'merge',
         [
           'The same work with the same {branch}, tasks and settings. Then the commit is not put together and checked a second time.',
@@ -459,8 +459,8 @@ export const parts: Part[] = [
         ],
       ),
       asks('clear', ['Can the answer be used?', 'Ответ годится?'], 'fit', 'unclear', [
-        'Not if it contradicts itself, names nothing that is missing, or its tasks cannot be used. If no plan or no return is left, this is not asked, and the release counts as sent back.',
-        'Не годится, если он противоречит себе, не называет, чего не хватает, или его задачи нельзя взять. Если планы или возвраты уже кончились, это не проверяют: релиз считается возвращённым.',
+        'Not if it contradicts itself, names nothing that is missing, or its tasks cannot be used. If something is missing and no plan or no return is left, this is not asked, and the release counts as sent back.',
+        'Не годится, если он противоречит себе, не называет, чего не хватает, или его задачи нельзя взять. Если чего-то не хватает, а планы или возвраты уже кончились, это не проверяют: релиз считается возвращённым.',
       ]),
       asks(
         'unclear',
@@ -504,8 +504,12 @@ export const parts: Part[] = [
         'good',
         ['Findings of level 1 or 2?', 'Есть замечания 1\u2060–\u20602 уровня?'],
         'leadplan',
-        'still',
+        'ahead',
       ),
+      program('ahead', ['Tells BAAG that the push is next', 'Сообщает BAAG: дальше отправка'], 'still', [
+        'Before the last question, so that nothing waits for the network between its answer and the push.',
+        'До последнего вопроса, чтобы между ответом и отправкой уже ничего не ждало сеть.',
+      ]),
       asks('still', ['Is the release the same in BAAG?', 'Релиз в BAAG всё ещё тот же?'], 'push', 'msg', [
         'The check takes long, so BAAG is asked once more about the release and its tasks.',
         'Проверка идёт долго, поэтому BAAG ещё раз спрашивают о релизе и его задачах.',
@@ -536,11 +540,20 @@ export const parts: Part[] = [
       asks(
         'cmd',
         ['Is a command for publishing left to run?', 'Осталась команда публикации?'],
-        'server3',
+        'soon',
         'wait',
         [
           'A setting of the container for products that a push does not publish. It runs once for a commit.',
           'Настройка контейнера для продуктов, которым мало пуша в ветку. Для одного коммита выполняется один раз.',
+        ],
+      ),
+      program(
+        'soon',
+        ['Tells BAAG that the command is next', 'Сообщает BAAG: дальше команда'],
+        'server3',
+        [
+          'Before the last questions, so that nothing waits for the network between the answer and the command.',
+          'До последних вопросов, чтобы между ответом и командой уже ничего не ждало сеть.',
         ],
       ),
       asks(

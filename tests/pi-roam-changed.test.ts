@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { existsSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -12,9 +13,11 @@ import {
   finds,
   plan,
   pushes,
+  remember,
   resend,
   settingsOf,
   skip,
+  somebody,
   whole,
 } from './pi-roam.ts'
 
@@ -156,16 +159,19 @@ test('a commit whose check does not say what it rests on is checked again', { sk
 // What stands between the container and Baag. `act` can answer in the place of Baag, or change its
 // answer.
 type Task = { number: number; state?: string; rev?: number }
+type Report = { op: string; tasks?: Task[]; runs?: { node: string; state: string }[] }
 async function between(
   t: TestContext,
   c: Container,
   act: (
     tasks: Task[],
     pass: () => Promise<{ status: number; text: string }>,
+    report?: Report,
   ) => Promise<{
     status: number
     text: string
   }>,
+  more: object = {},
 ) {
   const server = createServer(async (req, res) => {
     let body = ''
@@ -174,15 +180,17 @@ async function between(
     const headers = Object.fromEntries(
       Object.entries(req.headers).filter(([k]) => !['host', 'connection', 'content-length'].includes(k)),
     ) as Record<string, string>
-    const { status, text } = await act(called?.params?.arguments?.report?.tasks ?? [], async () => {
+    const report = called?.params?.arguments?.report as Report | undefined
+    const pass = async () => {
       const r = await fetch(c.origin + req.url, { method: req.method, headers, ...(body && { body }) })
       return { status: r.status, text: await r.text() }
-    })
+    }
+    const { status, text } = await act(report?.tasks ?? [], pass, report)
     res.writeHead(status, { 'Content-Type': 'application/json' }).end(text)
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
   t.after(() => server.close())
-  c.settings({ baag: `http://127.0.0.1:${(server.address() as AddressInfo).port}` })
+  c.settings({ ...more, baag: `http://127.0.0.1:${(server.address() as AddressInfo).port}` })
 }
 // A Baag from before the changes of a task were counted.
 const earlier = (t: TestContext, c: Container) =>
@@ -544,7 +552,7 @@ test('the scheme shows how a command has really ended', { skip }, async (t) => {
     renameSync(c.remote, c.remote + '-away')
     await c.runs(['finish'], [], /gave no answer/)
     const { went } = c.shown().runs.at(-1)!
-    assert.deepEqual(went, ['leadfin-there', 'there-yes', 'cmd-yes', 'server3-no'])
+    assert.deepEqual(went, ['soon-server3', 'server3-no'])
     renameSync(c.remote + '-away', c.remote)
     await c.runs(['finish'], [], /^R1 is published/)
   }
@@ -612,3 +620,247 @@ test('a published release still waits after a command that builds nothing', { sk
     assert.match(c.state().active!.note!, /^Published as /)
   }
 })
+
+// The answer to a report gets lost, and somebody changes the release before the report is repeated.
+for (const [step, announced, does] of [
+  ['push', 'ahead', 'blocks'],
+  ['push', 'ahead', 'adds a task'],
+  ['publish', 'soon', 'blocks'],
+  ['publish', 'soon', 'adds a task'],
+] as const)
+  test(`somebody ${does} while the report before ${step} is repeated`, { skip }, async (t) => {
+    const c = await first(t)
+    const before = c.git('rev-parse', 'main')
+    const other = new Baag({ ...settingsOf(c), key: c.key('work') })
+    let lost = 0
+    await between(
+      t,
+      c,
+      async (_, pass, report) => {
+        const answer = await pass()
+        const now = report?.runs?.some(
+          (r) => r.state === 'open' && [step, announced].some((n) => n === r.node),
+        )
+        if (!now || lost++) return answer
+        if (does === 'blocks') {
+          const { release, edition, mark } = await other.development()
+          await other.report({ op: 'block', release, edition, mark, reason: 'Stop it' })
+        } else await writes(c, next)
+        return { status: 503, text: '{}' }
+      },
+      { publish: 'touch "$HOME/published"' },
+    )
+    await c.runs(['finish'], [accepts()], /R1 was changed in Baag|The tasks of R1 were changed in Baag/)
+    assert.ok(lost > 1)
+    assert.equal(existsSync(join(c.home, 'published')), false)
+    assert.equal(c.git('rev-parse', 'main') === before, step === 'push')
+    assert.equal(c.state().state, does === 'blocks' ? 'blocked' : 'development')
+    // Nothing is said about a step that has not begun.
+    assert.ok(!c.shown().runs.some((r) => r.node === step))
+  })
+
+const kill = '$git "$@"\nkill -9 $PPID'
+const version = (c: Container) => JSON.parse(c.git('show', 'main:public/version.json'))
+const unfinished = /`publish` has not finished for the commit/
+
+test('the person hears of the command for publishing only if it is left to run', { skip }, async (t) => {
+  // It is still running.
+  const c = await first(t)
+  c.settings({ publish: `HOME=${c.outside}; ${waits}` })
+  await during(c, ['finish'], [accepts()], async () => {
+    c.reads(version(c))
+    const said = await c.baag('status')
+    assert.match(said, /R1 is implemented/)
+    assert.doesNotMatch(said, unfinished)
+  })
+  assert.doesNotMatch(await c.baag('status'), unfinished)
+  // There was none when the release was published.
+  {
+    const c = await first(t)
+    await c.runs(['finish'], [accepts()], /^R1 is published/)
+    c.reads(version(c))
+    c.settings({ publish: 'true' })
+    assert.doesNotMatch(await c.baag('status'), unfinished)
+  }
+  // The later push did not arrive, and the command has finished for the one before.
+  {
+    const c = await first(t)
+    c.settings({ publish: 'true' })
+    await c.runs(['finish'], [accepts()], /^R1 is published/)
+    const old = version(c)
+    await c.baag('block', 'More')
+    resend(c)
+    await c.runs(['plan'], [plan({ ...next, state: undefined })], /Next: baag do 2/)
+    await c.runs(['do'], [builds('echo three > app.txt'), accepts()], /Next: baag finish/)
+    pushes(c, 'kill -9 $PPID')
+    await c.runs(['finish'], [accepts()], /^$/)
+    c.reads(old)
+    const said = await c.baag('status')
+    assert.match(said, /R1 is implemented/)
+    assert.doesNotMatch(said, unfinished)
+  }
+  // The same commit was sent again after the command had finished, also if that push broke off.
+  for (const broken of [false, true]) {
+    const c = await first(t)
+    c.settings({ publish: 'true' })
+    await c.runs(['finish'], [accepts()], /^R1 is published/)
+    await c.baag('block', 'Look again')
+    resend(c)
+    await c.runs(['plan'], [plan()], /Next: baag finish/)
+    if (broken) pushes(c, kill)
+    await c.runs(['finish'], [accepts()], broken ? /^$/ : /^R1 is published/)
+    c.reads(version(c))
+    assert.doesNotMatch(await c.baag('status'), unfinished)
+    if (!broken) continue
+    renameSync(c.remote, c.remote + '-away')
+    assert.doesNotMatch(await c.baag('status'), /nobody knows/)
+  }
+  // An earlier container has only written what it pushed.
+  {
+    const c = await first(t)
+    c.settings({ publish: 'exit 1' })
+    await c.runs(['finish'], [accepts()], /Publishing failed/)
+    const { pushed, due } = c.memory()
+    remember(c, { due: undefined, out: undefined })
+    c.reads(version(c))
+    assert.match(await c.baag('status'), unfinished)
+    // And it does not write that nothing is due any more.
+    remember(c, { due, published: pushed })
+    assert.doesNotMatch(await c.baag('status'), unfinished)
+  }
+  // The container ended before the clone knew of the push, and the server is silent.
+  {
+    const c = await first(t)
+    c.settings({ publish: 'true' })
+    pushes(c, kill)
+    const before = c.git('rev-parse', 'main')
+    await c.runs(['finish'], [accepts()], /^$/)
+    execFileSync('git', ['-C', c.folder, 'update-ref', 'refs/remotes/origin/main', before])
+    c.reads(version(c))
+    renameSync(c.remote, c.remote + '-away')
+    assert.match(await c.baag('status'), /nobody knows whether the commit [0-9a-f]{12} has arrived/)
+    renameSync(c.remote + '-away', c.remote)
+    assert.match(await c.baag('status'), unfinished)
+  }
+  // It has failed, and then the commit did not pass a check with other settings.
+  {
+    const c = await first(t)
+    c.settings({ publish: 'exit 1' })
+    await c.runs(['finish'], [accepts()], /Publishing failed/)
+    c.settings({ publish: 'true', test: 'exit 1' })
+    await c.runs(['finish'], [], /The tests of the product failed/)
+    c.reads(version(c))
+    assert.match(await c.baag('status'), unfinished)
+  }
+})
+
+test('nothing new is built behind a push that the clone knows of', { skip }, async (t) => {
+  for (const command of ['do', 'plan']) {
+    const c = await first(t)
+    pushes(c, kill)
+    await c.runs(['finish'], [accepts()], /^$/)
+    await writes(c, next)
+    renameSync(c.remote, c.remote + '-away')
+    await c.runs([command], [], /R1 is already published/)
+    renameSync(c.remote + '-away', c.remote)
+    c.reads(version(c))
+    assert.equal(c.state().state, 'implemented')
+    assert.equal(c.state().tasks[1].state, 'planned')
+  }
+})
+
+test('whoever checks hears of earlier work in the branch as long as it is there', { skip }, async (t) => {
+  const yes = { role: 'accept', answer: { accepted: true, missing: '', tasks: [] } }
+  const has = /has earlier work of R1 already/
+  const other = { publish: 'true', manifest: 'other/version.json' }
+  // The release was sent again since, or an earlier container has not kept it.
+  for (const again of [true, false]) {
+    const c = await first(t)
+    c.settings({ publish: 'exit 1' })
+    await c.runs(['finish'], [accepts()], /Publishing failed/)
+    if (again) {
+      await c.baag('block', 'Wrong file')
+      resend(c)
+    } else remember(c, { out: undefined })
+    c.settings(other)
+    if (again) await c.runs(['plan'], [plan()], /Next: baag finish/)
+    await c.runs(['finish'], [yes, accepts()], /^R1 is published/)
+    for (const a of c.asked().slice(-2)) assert.match(a.prompt, has)
+  }
+  // Somebody has undone it, and the server was silent at the first look afterwards.
+  const c = await first(t)
+  const from = c.git('rev-parse', 'main')
+  pushes(c, kill)
+  await c.runs(['finish'], [accepts()], /^$/)
+  const o = somebody(c, from)
+  o.run(o.undo['undone by a new commit'])
+  await c.baag('block', 'Undone')
+  resend(c)
+  renameSync(c.remote, c.remote + '-away')
+  await c.baag('plan')
+  renameSync(c.remote + '-away', c.remote)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt; echo x > new.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [yes, accepts()], /^R1 is published/)
+  for (const a of c.asked().slice(-2)) assert.doesNotMatch(a.prompt, has)
+})
+
+test('work of a task that was dropped after an empty plan is accepted too', { skip }, async (t) => {
+  const c = await first(t)
+  await c.runs(['finish'], [accepts()], /^R1 is published/)
+  c.reads(version(c))
+  c.approve('Other words', 'desk')
+  await c.runs(['plan'], [plan()], /baag finish/)
+  await writes(c, { ...next, number: 1 })
+  await c.runs(['do'], [builds('echo three > app.txt'), accepts()], /baag finish/)
+  await writes(c, { number: 1, state: 'dropped' })
+  // As an earlier container has left it.
+  remember(c, { nothing: true })
+  const yes = { role: 'accept', answer: { accepted: true, missing: '', tasks: [] } }
+  await c.runs(['finish'], [yes, accepts()], /is published/)
+  assert.equal(app(c), 'three')
+})
+
+test('the branch is looked at again if BAAG has taken long to answer', { skip }, async (t) => {
+  const c = await first(t)
+  const from = c.git('rev-parse', 'main')
+  const o = somebody(c, from)
+  let soon = false
+  let lost = false
+  await between(
+    t,
+    c,
+    async (_, pass, report) => {
+      if (report?.runs?.some((r) => r.node === 'soon')) soon = true
+      if (!soon || lost || report) return pass()
+      lost = true
+      o.run(o.undo['undone by a new commit'])
+      return { status: 503, text: '{}' }
+    },
+    { publish: 'touch "$HOME/published"' },
+  )
+  await c.runs(['finish'], [accepts()], /R1 is blocked/)
+  assert.ok(lost)
+  assert.equal(existsSync(join(c.home, 'published')), false)
+})
+
+for (const arrives of [false, true])
+  test(
+    `a report whose answer is lost while a step runs keeps no run open${arrives ? ', also if it has arrived' : ''}`,
+    { skip },
+    async (t) => {
+      const c = await first(t)
+      let lost = false
+      await between(t, c, async (_, pass, report) => {
+        if (lost || !report?.runs?.some((r) => r.node === 'push')) return pass()
+        lost = true
+        if (arrives) await pass()
+        // Nothing that Baag would say, so it is not repeated.
+        return { status: 200, text: '{"result":{}}' }
+      })
+      await c.runs(['finish'], [accepts()], /^R1 is published/)
+      assert.ok(lost)
+      for (const node of ['ahead', 'push', 'wait'])
+        assert.equal(c.shown().runs.findLast((r) => r.node === node)!.state, 'done')
+    },
+  )

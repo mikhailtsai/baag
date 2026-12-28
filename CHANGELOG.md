@@ -9,6 +9,8 @@ This version follows [R14](spec/approved/README.md#changes-in-r14).
 - **See how a release is built.** An executor can send a scheme of its work and its runs, and **Release progress** draws them: who works now, on which task, and how often the work went back. BAAG has no roles and no steps of its own. What an executor does not send is not missed.
 - The container shows its whole process this way. The full record of each run stays with it for 30 days.
 - **The tech lead accepts the whole release.** After the last task it compares the release with every change and with the tests that cover them, and writes tasks for what is missing.
+- **A block that BAAG has confirmed stops the push and the command in `publish`.** The container asks about the release as the last thing before each of them, also if an answer of BAAG was lost just before.
+- `baag status` asks for the command in `publish` only if it was left to run and nobody runs it now.
 
 ## [0.6.0](https://github.com/mikhailtsai/baag/releases/tag/v0.6.0) · 2026-12-28
 
