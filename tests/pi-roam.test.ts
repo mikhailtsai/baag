@@ -132,13 +132,13 @@ async function container(
   const f = await fixture()
   t.after(f.close)
   const p = initialize('Shop', studio(), owner, 'en')
-  const approve = (title?: string, item = 'step') => {
+  const approve = (title?: string, item = 'step', fields: object = { title }) => {
     const q = title ? f.store.read(p.id) : p
     const base = q.releases.length
     if (title) {
       apply(q, { op: 'branch', name: 'Next', base }, owner)
       const branch = ref(q.branches.at(-1)!)
-      apply(q, { op: 'patch', branch, item, fields: { title }, note: 'Edit' }, owner)
+      apply(q, { op: 'patch', branch, item, fields, note: 'Edit' }, owner)
     }
     const branches = [ref(q.branches.at(-1)!)]
     apply(q, { op: 'build', name: 'V', base, branches }, owner)
@@ -2582,6 +2582,33 @@ test('a task that is opened again is planned, built and published', { skip }, as
   await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag do 2/)
   assert.deepEqual(c.state().uncovered.sort(), ['refund', 'screen'])
   await c.runs(['do'], [builds('echo 2 > two.txt'), accepts()], /Next: baag finish/)
+  assert.deepEqual(c.state().uncovered, [])
+  await c.runs(['finish'], [accepts()], /R1\.2 is published/)
+})
+
+test('what the owner took back is planned when its opened task is dropped', { skip }, async (t) => {
+  const c = await container(t)
+  const one = { number: 1, title: 'One', items: ['step', 'balance', 'refund'] }
+  await c.runs(['plan'], [plan(one, { number: 2, title: 'Two', items: ['screen'] })], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag do 2/)
+  await c.runs(['do'], [builds('echo 2 > two.txt'), accepts()], /Next: baag finish/)
+  assert.match(await c.baag('block', 'No bank'), /R1 is blocked/)
+  c.approve('Without the screen', 'screen', { later: true })
+  // The container opens both tasks again, because their work is gone with the volume.
+  rmSync(join(c.home, '.baag'), { recursive: true })
+  c.commit(c.folder, 'other.txt', 'other\n')
+  await c.runs(['finish'], [], /not planned for this release yet/)
+  // The plan leaves the second task out, so it is dropped. Its item still needs one.
+  const gone = plan(one, { number: 3, title: 'Remove', items: ['screen'] })
+  await c.runs(['plan'], [plan(one), gone], /Next: baag do 1/)
+  assert.match(c.asked().at(-1)!.prompt, /since it was done: screen$/)
+  assert.deepEqual(
+    c.state().tasks.map((x) => x.state),
+    ['planned', 'dropped', 'planned'],
+  )
+  await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag do 3/)
+  assert.deepEqual(c.state().uncovered, [])
+  await c.runs(['do'], [builds('echo 3 > three.txt'), accepts()], /Next: baag finish/)
   assert.deepEqual(c.state().uncovered, [])
   await c.runs(['finish'], [accepts()], /R1\.2 is published/)
 })

@@ -84,11 +84,13 @@ If `development` names no `mark`, send none, because a report with one is refuse
 
 **Tasks.** Use your own numbers from 1. A later report about a number changes only the fields that it has. The states are `planned`, `working`, `checking`, `done`, and `dropped`. `done` needs the `version` of the code, such as its commit. A task that is opened again loses it, and a version that you send with a task that is not done is not kept: name it in the report that says `done`. `edition` of a task that is not done is the one for which it was reported last. `careful` marks a high-risk task, one that touches money, access or the deletion of data. If you repeat a report with so many tasks that the answer would be long, it has `taskCount` instead of `tasks`.
 
-`uncovered` in the answer lists the items that no task covers. A task that was never done covers all its items as a plan. A done one covers them only as they were when you named its `version` last: `edition` says for which edition that was. `unproven` lists the items for which no `version` was named since, and the task does not cover them. So these stay `uncovered` until the task is done and a report names the `version` again:
+`uncovered` in the answer lists the items that no task covers. A task that was never done covers all its items as a plan until it is done or dropped. A dropped one covers nothing. A done one covers them only as they were when you named its `version` last: `edition` says for which edition that was. `unproven` lists the items for which no `version` was named since, and the task does not cover them. So these stay `uncovered` until the task is done and a report names the `version` again:
 
 - an item that the owner has corrected since,
 - an item that the done task got since, also one that was taken out and came back,
 - all items of a done task that you have opened again or dropped, whatever its state is meanwhile, and those that it gets until then. Another task can cover them too.
+
+An item that you take out of a task that was done also stays in `unproven` until then. If the owner took back an item that such a task had built, it stays `uncovered` after you drop the task or take the item out of it: let another task remove it from the product. A `version` that you name for the first task empties its `unproven`, so name it only when the item is gone from that code.
 
 A report that names the `version` of a done task covers all its items again, also without `state`. One that only repeats `done` is refused as a whole if the task has such an item. If it has none, the report is accepted and changes neither the version nor its edition. A new title or note covers nothing.
 

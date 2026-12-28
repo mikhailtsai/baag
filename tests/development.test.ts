@@ -771,18 +771,70 @@ test('a task that was never done covers its items at once and has the edition of
   assert.deepEqual([left(), one().edition], [[], 4])
 })
 
-test('what a correction took back is uncovered while the task that built it is open again', () => {
-  const { p, tasks, left, send, say, approve, items } = working()
-  tasks(1, task(1, { items, state: 'done', version: 'a' }))
-  say(block(1))
-  send({ op: 'branch', name: 'Next', base: 1 })
-  const gone = studio().find((n) => n.id === 'screen')!
+// The owner takes an item back that was already built.
+const takesBack = (
+  { p, say, send, approve }: ReturnType<typeof working>,
+  edition: number,
+  id = 'screen',
+) => {
+  say(block(1, edition))
+  send({ op: 'branch', name: 'Next', base: edition })
+  const gone = studio().find((n) => n.id === id)!
   send({ op: 'save', branch: ref(p.branches.at(-1)!), note: 'N', items: [{ ...gone, later: true }] })
   approve()
+}
+
+test('what a correction took back is uncovered while the task that built it is open again', () => {
+  const all = working()
+  const { tasks, left, items } = all
+  tasks(1, task(1, { items, state: 'done', version: 'a' }))
+  takesBack(all, 1)
   assert.deepEqual(left(), ['screen'])
   tasks(2, { number: 1, state: 'planned' })
   assert.deepEqual(left(), items)
   tasks(2, { number: 1, state: 'done', version: 'b' })
+  assert.deepEqual(left(), [])
+})
+
+test('what a correction took back stays uncovered when its task is dropped or gives it away', () => {
+  const others = (items: string[]) => items.filter((i) => i !== 'screen')
+  for (const reports of [
+    [{ state: 'dropped' }],
+    [{ state: 'planned' }, { state: 'dropped' }],
+    [{ state: 'dropped', items: ['refund'] }],
+    [{ state: 'planned', items: ['refund'] }, { state: 'working' }],
+    [{ state: 'working' }, { items: ['refund'] }, { state: 'dropped' }],
+    [{ items: ['refund'] }, { state: 'done' }],
+    [{ items: ['refund'] }, { state: 'dropped' }],
+  ]) {
+    const all = working()
+    const { tasks, left, one, items } = all
+    tasks(
+      1,
+      task(1, { items: ['refund', 'screen'], state: 'done', version: 'a' }),
+      task(2, { items: others(items), state: 'done', version: 'a' }),
+    )
+    takesBack(all, 1)
+    assert.deepEqual(left(), ['screen'])
+    for (const report of reports) {
+      tasks(2, { number: 1, ...report })
+      assert.deepEqual(left(), ['screen'], JSON.stringify(report))
+      assert.ok(one().unproven?.includes('screen') || one().items.includes('screen'))
+    }
+    // Another task takes it over, as a plan and with its version.
+    tasks(2, task(3, { items: ['screen'] }))
+    assert.deepEqual(left(), [])
+    tasks(2, { number: 3, state: 'done', version: 'b' })
+    assert.deepEqual(left(), [])
+  }
+})
+
+test('what was taken back before a task had built it needs no task', () => {
+  const all = working()
+  const { tasks, left, items } = all
+  tasks(1, task(1, { items: ['screen'] }), task(2, { items: items.filter((i) => i !== 'screen') }))
+  takesBack(all, 1)
+  tasks(2, { number: 1, state: 'dropped' })
   assert.deepEqual(left(), [])
 })
 

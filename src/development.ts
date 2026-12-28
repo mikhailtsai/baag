@@ -54,8 +54,9 @@ export type Task = {
   // the owner corrected since, and for any other one when it was reported last. A done task from
   // before this was kept has none: that is the first one.
   edition?: number
-  // The items for which no version was named since the task was done: those that a done task got
-  // later, and all of one that was opened again. A task that was never done has no such list.
+  // The items for which no version was named since the task was done: those that a done task got or
+  // gave away later, and all of one that was opened again, also if it has them no more. A task that
+  // was never done has no such list.
   unproven?: string[]
   time: number
   author: string
@@ -383,9 +384,11 @@ const builtFor = (t: Pick<Task, 'state' | 'edition' | 'unproven'>, item: string)
 export function uncovered(changes: Change[], tasks: Task[], reworked: Rework[] = []) {
   // The edition whose text a task of the item knows.
   const known = new Map<string, number>()
+  // What is not proven can be in the product all the same, also if its task was dropped or has it no
+  // more. A plan that was dropped has built nothing.
   for (const t of tasks)
-    if (t.state !== 'dropped')
-      for (const i of t.items) known.set(i, Math.max(known.get(i) ?? 0, builtFor(t, i)))
+    for (const i of [...(t.state === 'dropped' ? [] : t.items), ...(t.unproven ?? [])])
+      known.set(i, Math.max(known.get(i) ?? 0, builtFor(t, i)))
   const needed = new Map(
     changes.map(({ item: { id, kind } }) => [id, { id, kind, edition: 1 as number }] as const),
   )
@@ -522,6 +525,9 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
       exist(sent.items)
       if (!merged.note) delete merged.note
       const own = [...new Set(items)]
+      const had = before.items ?? []
+      // Nothing leaves this list, or the task, unseen: only a version that is named empties it.
+      const open = (more: string[]) => [...new Set([...(unproven ?? []), ...more])]
       // Only a done task has a version, with the edition and the items for which it was named. One
       // that is opened again proves nothing, so each time it becomes done its version is named again.
       const evidence: Pick<Task, 'version' | 'edition' | 'unproven'> = {}
@@ -529,11 +535,11 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
         Object.assign(evidence, {
           edition: x.edition,
           // Also an empty list stays, because the task was done and can get items.
-          ...(before.state === 'done' || unproven ? { unproven: own } : {}),
+          ...(before.state === 'done' || unproven ? { unproven: open([...had, ...own]) } : {}),
         })
       else if (named) Object.assign(evidence, { version: named, edition: x.edition })
       else if (before.state === 'done') {
-        const late = own.filter((i) => unproven?.includes(i) || !before.items?.includes(i))
+        const late = open([...had, ...own].filter((i) => !had.includes(i) || !own.includes(i)))
         Object.assign(evidence, {
           ...(version ? { version } : {}),
           ...(edition ? { edition } : {}),
