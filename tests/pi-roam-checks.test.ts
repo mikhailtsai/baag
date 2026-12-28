@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { Baag, type Development } from '../integrations/pi-roam/plugin/baag.ts'
-import { accept, report, send } from '../src/development.ts'
+import { accept, report } from '../src/development.ts'
 import {
   skip,
   together,
@@ -34,6 +34,7 @@ import {
   older,
   remember,
 } from './pi-roam.ts'
+import { sendNow as send } from './released.ts'
 
 // Tasks that are too long for one answer: the first are done, and the last one is open.
 const long = (c: Awaited<ReturnType<typeof shop>>, version = 'a'.repeat(40)) => {

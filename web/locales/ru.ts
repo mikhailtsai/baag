@@ -1503,6 +1503,7 @@ export default {
   'nothing was implemented before': 'раньше ничего не было реализовано',
   'High-risk task': 'Высокорискованная задача',
   'Covered by no task': 'Нет ни в одной задаче',
+  'not confirmed by a version yet': 'версией пока не подтверждено',
   'Earlier blocks': 'Прежние блокировки',
   'Only the latest are kept. Older ones that are not here any more':
     'Хранятся только последние. Более старых, которых здесь уже нет',

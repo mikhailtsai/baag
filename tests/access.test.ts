@@ -255,7 +255,11 @@ test('a removed editor does not come back with an invitation, and the owner read
   const [one] = (await owner(url)).access
   assert.equal(JSON.parse(one.subject).keys, 1)
   assert.match(accessText(one), /^One key of a connection revoked .*Keys that still work: 1$/)
+  // The other list of what happened says the same.
+  const latest = () => f.store.read(id).events[0].what
+  assert.equal(latest(), 'One key of an MCP connection revoked')
   await connect({ op: 'revoke', key: keys[1].id })
+  assert.equal(latest(), 'MCP disconnected')
   const { access } = await owner(url)
   const seen = access.map((a: { action: string; subject: string }) => [a.action, JSON.parse(a.subject)])
   const name = 'colleague'
@@ -377,7 +381,7 @@ test('the text that the operator blocks is refused everywhere before it is store
   const connect = { op: 'key', scope: 'read', label: marker }
   await owner('projects/' + id + '/connect', connect, 422)
   // Before anything else is looked at, so neither a release nor a confirmation is needed.
-  const again = { release: 1, edition: 1, note: 'Use ' + marker }
+  const again = { intent: uid(), release: 1, edition: 1, note: 'Use ' + marker }
   const url = 'https://shop.example.com/version.json?key=' + marker
   const manage = { intent: uid(), cmd: { op: 'versionSource', revision: 0, url } }
   for (const [path, body] of [

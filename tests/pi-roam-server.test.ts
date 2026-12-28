@@ -7,7 +7,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { type Development, standing } from '../integrations/pi-roam/plugin/baag.ts'
-import { send } from '../src/development.ts'
 import {
   skip,
   together,
@@ -26,6 +25,7 @@ import {
   looks,
   linesOf,
 } from './pi-roam.ts'
+import { sendNow as send } from './released.ts'
 
 // Plays the end of a push: the line runs in place of the first one, with the real Git in $git.
 const pushes = (c: { home: string }, line: string) => {

@@ -1,4 +1,4 @@
-import { editions, implement, marksOf } from '../src/development.ts'
+import { editions, implement, marksOf, send } from '../src/development.ts'
 import type { Graph } from '../src/graph.ts'
 import type { Store } from '../src/store.ts'
 import type { VersionManifest } from '../src/version.ts'
@@ -12,6 +12,11 @@ export function withMark<T extends VersionManifest>(p: Project, seen: T): T {
   const num = editions(p.releases).findIndex((e) => e.release === release && e.edition === edition)
   const mark = num < 0 ? undefined : marksOf(p, num + 1).at(-1)
   return mark ? { ...seen, mark } : seen
+}
+// The owner sends the release again and has just read how it stands.
+export const sendNow = (...[p, a, about, ...rest]: Parameters<typeof send>) => {
+  const { mark, time: attempt } = p.development?.[about.release]?.sent ?? {}
+  return send(p, a, { ...about, ...(mark ? { mark } : { attempt }) }, ...rest)
 }
 // As if the product had named the latest release, so that the next one can follow.
 export function built(p: Project) {

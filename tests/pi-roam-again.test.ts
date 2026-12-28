@@ -3,10 +3,10 @@ import { execFile, execFileSync } from 'node:child_process'
 import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { implement, send } from '../src/development.ts'
+import { implement } from '../src/development.ts'
 import { uid } from '../src/graph.ts'
 import { apply, publish, ref } from '../src/workflow.ts'
-import { withMark } from './released.ts'
+import { withMark, sendNow as send } from './released.ts'
 import {
   skip,
   together,

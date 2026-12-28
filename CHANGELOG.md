@@ -4,8 +4,17 @@ Software versions identify the code that runs a BAAG installation. Each project 
 
 ## Unreleased
 
-This version follows [R12](spec/approved/README.md#changes-in-r12).
+This version follows [R13.2](spec/approved/README.md#changes-in-r13).
 
+- **The container publishes only what was accepted and checked last.** If somebody opens a task again, adds one or changes its words while the container works, what was built before no longer counts. If the tasks, the command for the tests, the version file or the approved text have changed since the last check, the release is checked again before it is published. After the push nothing new is built for the same release: it has to be blocked and sent again. [What the container does then](integrations/pi-roam/README.md#what-it-writes-into-the-version-file).
+- **A report can say which state of a task it is about.** `development` names a `rev` with each task, and a report with an earlier one is refused as a whole. So nobody finishes a task whose words have changed meanwhile. Without `rev` everything works as before. [Report](docs/work.md#report).
+- **A release is sent again only from the block that the owner has read.** A repeated or late click changes nothing, and the page says that the release was sent meanwhile. `POST /api/projects/ID/development` now needs an `intent`.
+- **Release progress** shows what no task covers also before there is any task, and marks the items of a done task for which no version of the code was named yet.
+- The activity no longer says that a connection was closed when only one of its keys was revoked.
+- A backup, its check and a restore refuse a copy in which the work on a release cannot be read.
+- `copy.sh` of the container also compares the owner and the rights of the volume itself, so a copy that has lost them is refused before anything is replaced. Copies of the version before can still be put back.
+- The backup command for k3s fails if a copy with this name is already there. Before, it could end without an error and without a new copy.
+- **Look at the answer of a full restore.** Without `closed` at its end nothing was closed, as with the archive 0.5.0. [What to do then](docs/install.md#backup-and-restore).
 - **A check comes to an end.** The tester looks at all of a task once, and a second tester does the same for a high-risk one. After that only the corrections are checked. If the same work still fails after another plan, the owner gets one question instead of more attempts. [How a check comes to an end](integrations/pi-roam/README.md#how-a-check-comes-to-an-end).
 - **Extremes stop no release any more.** Every finding of the container has a level. What real use does not reach goes into the report of the release, which the owner reads in the studio. An executor of your own decides this itself: it can send `level` in its own words and `stops` with a finding.
 - The developer in the container proves every part of its work with a command before it is done, and the check begins with this proof.

@@ -3,14 +3,14 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { approved, readArtifact, releaseDocument } from '../scripts/artifact.ts'
 import { acceptance } from '../src/acceptance.ts'
-import { accept, marksOf, releaseState, report, send } from '../src/development.ts'
+import { accept, marksOf, releaseState, report } from '../src/development.ts'
 import { uid } from '../src/graph.ts'
 import { hash, Store } from '../src/store.ts'
 import { stableJson } from '../src/stable.ts'
 import { studio } from '../src/studio.ts'
 import { historyBundle, historyFile, importHistory, packHistory, verifyHistory } from '../src/transfer.ts'
 import { apply, initialize, publish as approve, ref, releaseGraph } from '../src/workflow.ts'
-import { publish } from './released.ts'
+import { publish, sendNow as send } from './released.ts'
 
 const latest = approved('spec/approved')!
 // Build a local transfer fixture from public snapshots. No private history

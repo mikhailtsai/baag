@@ -15,11 +15,9 @@ import {
 import { join } from 'node:path'
 import test from 'node:test'
 import { released } from '../src/artifact.ts'
-import { send } from '../src/development.ts'
 import {
   skip,
   together,
-  owner,
   plan,
   builds,
   accepts,
@@ -28,6 +26,7 @@ import {
   container,
   all,
   whole,
+  resend,
 } from './pi-roam.ts'
 
 test('a program ends with its command, however that ends', { skip }, async (t) => {
@@ -404,7 +403,7 @@ test('a task that waits for its check is not built again after a block', { skip 
   const signedOut = { role: 'tester', by: 'codex', fails: 'Please sign in' }
   await c.runs(['do'], [builds('echo two > app.txt'), signedOut], /Please sign in/)
   await c.baag('block', 'No tester')
-  c.change((q) => send(q, owner, { release: 1, edition: 1 }))
+  resend(c)
   assert.match(await c.baag('status'), /Next: baag do 1/)
   await c.runs(['do'], [accepts()], /Next: baag finish/)
 })
@@ -473,6 +472,8 @@ test('a submodule that could not be fetched is told to both programs', { skip: t
   await c.runs(['finish'], [accepts()], /R1 is published/)
 
   // The copy of the developer still has the earlier commit. Now it can choose the right one.
+  assert.match(await c.baag('block', 'It needs more'), /R1 is blocked/)
+  resend(c)
   await c.runs(['plan', 'More'], [plan({ number: 2, title: 'More', items: all })], /Next: baag do 2/)
   const right = `echo three > app.txt; cd "My Part"; git fetch -q ${moved} main; git checkout -q ${inner}`
   await c.runs(

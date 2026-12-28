@@ -15,14 +15,14 @@ import {
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { type TestContext } from 'node:test'
-import { developmentOf, implement, send } from '../src/development.ts'
+import { developmentOf, implement } from '../src/development.ts'
 import { uid } from '../src/graph.ts'
 import { hash } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
 import { type VersionManifest } from '../src/version.ts'
 import { apply, initialize, publish, ref, type Agent } from '../src/workflow.ts'
 import { fixture } from './fixture.ts'
-import { withMark } from './released.ts'
+import { withMark, sendNow as send } from './released.ts'
 
 // What the tests of the container for Pi Roam share. Each of their files runs in a process of
 // its own, so that they run side by side.

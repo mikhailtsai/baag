@@ -7,7 +7,6 @@ import test from 'node:test'
 import { Baag, type Development, keyOf, standing, stoodOf } from '../integrations/pi-roam/plugin/baag.ts'
 import { news } from '../integrations/pi-roam/plugin/news.ts'
 import { type Lead } from '../integrations/pi-roam/plugin/lead.ts'
-import { send } from '../src/development.ts'
 import {
   skip,
   together,
@@ -26,6 +25,7 @@ import {
   looks,
   linesOf,
 } from './pi-roam.ts'
+import { sendNow as send } from './released.ts'
 
 test('the lead of an updated container goes on in its session', { skip }, async (t) => {
   const c = await container(t)
