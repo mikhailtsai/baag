@@ -207,3 +207,61 @@ test('a small project with many large notes stays portable, and the file says wh
   bad((c) => (c.releases[0].graph = []) && (c.credentials = 'x'))
   assert.equal(db.all('SELECT id FROM projects').length, 2)
 })
+
+test('the marks of each edition go along, and the sendings are only counted', (t) => {
+  const db = database()
+  t.after(() => db.db.close())
+  const p = initialize('Marks', studio(), owner, 'ru')
+  const branch = () => ref(p.branches.at(-1)!)
+  apply(p, { op: 'build', name: 'V', base: 0, branches: [branch()] }, owner)
+  publish(p, p.candidates.at(-1)!, owner, 'first', 1000)
+  const sent = (edition: number, mark?: string) => ({
+    edition,
+    time: edition,
+    author: 'Somebody',
+    note: 'A private note',
+    ...(mark ? { mark } : {}),
+  })
+  const record = { blocks: [], tasks: [] }
+  // One sending is from before marks existed.
+  p.development = { 1: { ...record, earlier: [sent(1), sent(1, 'a-1')], sent: sent(1, 'B2') } }
+  const file = JSON.parse(JSON.stringify(historyFile(p)))
+  assert.deepEqual(file.contents.releases[0].marks, ['a-1', 'B2'])
+  assert.equal(file.left.sendings, 3)
+  assert.ok(!/private note|Somebody/.test(JSON.stringify(file)))
+
+  const { id } = importHistory(db, owner.user, { name: 'Copy', history: file })
+  assert.deepEqual(importHistory(db, owner.user, { name: 'Copy', history: file }), { id, repeated: true })
+  const copy = db.read(id)
+  assert.match(copy.events[0].what, /отправки в разработку: 3/)
+  assert.deepEqual([releaseState(copy, 1), copy.development], ['idle', undefined])
+  const again = JSON.parse(JSON.stringify(historyFile(copy)))
+  assert.deepEqual(again.contents.releases, file.contents.releases)
+  assert.equal(again.left.sendings, undefined)
+
+  // A damaged mark refuses the whole file, in both formats and with a right checksum too.
+  const projects = () => db.all('SELECT id FROM projects').length
+  for (const whole of [file, JSON.parse(JSON.stringify(historyBundle(p)))]) {
+    const marked = (marks: unknown, sign = true) => {
+      const data = structuredClone(whole)
+      data.contents.releases[0].marks = marks
+      if (sign) data.digest = hash(stableJson(data.contents))
+      delete data.seal
+      return { name: 'File', history: data }
+    }
+    for (const bad of [[''], ['a b'], ['a_b'], ['a\n'], ['ж'], ['x'.repeat(81)], [7], [null], [], 'a-1'])
+      assert.throws(() => importHistory(db, owner.user, marked(bad)), JSON.stringify(bad))
+    assert.throws(() => importHistory(db, owner.user, marked(['a-2', 'B2'], false)), /integrity/)
+  }
+  assert.equal(projects(), 1)
+
+  // Without marks there is no such field, and the file is the same as before marks existed.
+  delete p.development
+  for (const plain of [historyFile(p), historyBundle(p)]) {
+    assert.ok(!('marks' in plain.contents.releases[0]))
+    const imported = importHistory(db, owner.user, { name: 'Earlier', history: plain })
+    assert.equal(imported.repeated, false)
+    assert.ok(!('marks' in db.read(imported.id).releases[0]))
+  }
+  assert.equal(projects(), 3)
+})

@@ -115,6 +115,8 @@ export type Release = {
   // The questions about planned and removed items that this version left open, and
   // the answers to such questions that it brought. Later edits never change it.
   questions?: Question[]
+  // Those that a transferred release had where it comes from. It was never sent here.
+  marks?: string[]
 }
 export type Project = {
   importedThrough?: number

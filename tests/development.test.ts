@@ -8,6 +8,7 @@ import {
   developmentOf,
   difference,
   halt,
+  marksOf,
   sendingWait,
   implement,
   next,
@@ -521,9 +522,11 @@ test('the table of rule WK1 says when there is no news', () => {
   assert.equal(table.rows[0].max! * 3600000, silentAfter)
 })
 
-test('editions keep their numbers in a transferred history, and nothing starts there', (t) => {
-  const { p, approve, draft, say } = start()
+test('editions keep their numbers and marks in a transferred history, and nothing starts there', (t) => {
+  const { p, approve, draft, say, again } = start()
   approve()
+  say(block(1))
+  again(1, 1, 'A note that stays behind')
   say(block(1))
   draft()
   approve()
@@ -540,12 +543,22 @@ test('editions keep their numbers in a transferred history, and nothing starts t
   assert.equal(releaseState(copy, 1), 'idle')
   assert.throws(() => sendRelease(copy, owner, { release: 1, edition: 2 }), /Only a blocked/)
   assert.deepEqual(historyBundle(copy).contents.releases, bundle.contents.releases)
+  // The first edition was sent twice.
+  const { earlier, sent } = p.development![1]
+  const marks = [[earlier![0].mark, earlier![1].mark], [sent!.mark]]
+  assert.equal(new Set(marks.flat().filter(Boolean)).size, 3)
+  const marked = (q: Project) => q.releases.map((r) => marksOf(q, r.num))
+  assert.deepEqual([marked(p), marked(copy)], [marks, marks])
+  assert.equal(copy.development, undefined)
+  assert.ok(!JSON.stringify(bundle).includes('stays behind'))
   // An approval of the transferred base is a release of this project.
   apply(copy, { op: 'branch', name: 'Adopt', base: 2 }, owner)
   const branches = [ref(copy.branches.at(-1)!)]
   apply(copy, { op: 'build', name: 'V', base: 2, branches }, owner)
   publish(copy, copy.candidates.at(-1)!, owner, uid(), Date.now())
   assert.deepEqual([releaseName(copy, 3), releaseState(copy, 2)], ['R2', 'development'])
+  // The release of this project has the mark of its own sending, and the others keep theirs.
+  assert.deepEqual(marked(copy), [...marks, [copy.development![2].sent!.mark]])
 })
 
 async function team(t: TestContext) {

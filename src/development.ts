@@ -128,6 +128,14 @@ export function releaseState(p: Project, release: number): State {
   return d.implemented ? 'implemented' : d.blocked ? 'blocked' : d.sent ? 'development' : 'idle'
 }
 const latest = (p: Project) => editions(p.releases).at(-1)
+// The marks of one approval: first those that came with a transfer, then those of its sendings
+// here from the first to the last.
+export function marksOf(p: Project, num: number): string[] {
+  const { release, edition } = editionOf(p, num)
+  const { earlier = [], sent } = recordOf(p, release)
+  const here = [...earlier, ...(sent ? [sent] : [])].filter((s) => s.edition === edition)
+  return [...(p.releases[num - 1].marks ?? []), ...here.flatMap((s) => s.mark ?? [])]
+}
 
 // What an approval would do now, by rule DV1.
 export type Next = Edition & {

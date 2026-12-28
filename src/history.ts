@@ -6,6 +6,7 @@ import {
   graphSchema,
   id,
   type Item,
+  mark,
   nodeSchema,
   title,
   consistent,
@@ -31,6 +32,7 @@ const left = z
     discussions: count,
     events: count,
     tasks: count,
+    sendings: count,
     findings: count,
     blocks: count,
   })
@@ -82,6 +84,8 @@ const contents = <F extends z.ZodType, T extends z.ZodType>(format: F, graph: T)
         presentation: presentationSchema.optional(),
         // About planned and removed items: left open, or answered with this release.
         questions: z.array(question).min(1).optional(),
+        // Of all times when it was given to an executor.
+        marks: z.array(mark).min(1).optional(),
       })
       .strict(),
   ),
