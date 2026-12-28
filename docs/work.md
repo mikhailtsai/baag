@@ -70,9 +70,11 @@ If the state is too large for one answer, `development` gives it in pages. Each 
 
 `changes` lists all that has to be built: every item that was added, changed or removed since the last implemented release, page by page, a changed one also as it was `before`. `reworked` names what the owner has corrected in the next editions, and in which one last. It can name an item that `changes` does not have, if a correction took it back. Items marked as planned are named and must not be built. `next` continues with the same edition and comparison, whatever is approved meanwhile. If an item with its text `before` is too large for one answer, `before` is left out. [`GET /mcp?release=2`](mcp.md#load-a-whole-version) loads the whole release as a file.
 
+A release can have nothing to build, such as after a change of a source. Then `changes` has no entries, `uncovered` is empty, and the release needs no tasks. Every executor still checks it and publishes the product with the number of this release at its version address. Until the product names it, the release is not implemented and the next one cannot be approved.
+
 ## Report
 
-The tool `report` takes an `intent`, a new one for each report, and one of four reports. Repeat the same `intent` only after a lost connection. BAAG then applies nothing again and answers with `repeated` and what the report led to at that time. It knows an `intent` as long as the project is there. Beyond the latest 2000 reports of a connection the answer only says that the report was there, and for tasks what is `uncovered` now. Every report names the release, the edition and the `mark` from `development`.
+The tool `report` takes an `intent`, a new one for each report, and one of four reports. Repeat the same `intent` only after a lost connection. BAAG then applies nothing again and answers with `repeated` and what the report led to at that time. It knows a report by a short digest as long as the project is there. Beyond the latest 2000 reports of a connection the answer only says that the report was there, and for tasks what is `uncovered` now. Every report names the release, the edition and the `mark` from `development`.
 
 BAAG refuses a report that is about anything but the release in development. It also refuses one without the mark or with any other one, even with the right `attempt`. Each of these refusals says to read the release again: call `development` before you go on. Always send the mark that you began the work with, not one that you have read just for the report. Only so a late report cannot stop a release that the owner has sent again since.
 
@@ -126,7 +128,7 @@ A report that names the `version` of a done task covers all its items again, als
 }
 ```
 
-**What a check has found.** In words and without the output of programs, because that can have code or keys in it. Without a `task` it is about the whole release. BAAG has no levels of its own. If you have some, say in `level` how serious it is, in your own words, and BAAG shows them as they are. If the work went on all the same, send `stops` with `false`: the owner then reads it in the report of the release. Without it the work was sent back. All findings stay readable after the task is done.
+**What a check has found.** In words and without the output of programs, because that can have code or keys in it. Without a `task` it is about the whole release. BAAG has no levels of its own. If you have some, say in `level` how serious it is, in your own words, and BAAG shows them as they are. If the work went on all the same, send `stops` with `false`: the owner then reads it in the report of the release. Without it the work was sent back. Findings stay readable after the task is done: the last 100 of a release, with the number of earlier ones.
 
 ```json
 {
@@ -167,7 +169,7 @@ If the operator has set `BAAG_BLOCKED_OUTPUT`, a report, an edit or an import th
 
 ## Limits
 
-One key must not stop the studio for the others or quickly fill the project. Over a limit BAAG refuses and says why. A full project takes no new content from anybody, except the work on its release: steps and a block always, tasks and findings for another 8 MiB. The owner can still approve a release with its semantic check, return a candidate, archive a branch, close a connection, archive or delete the project and restore a copy.
+One key must not stop the studio for the others or quickly fill the project. Over a limit BAAG refuses and says why. A full project takes no new content from anybody, except the work on its release: steps and a block always, tasks and findings for another 8 MiB. The owner can still approve a release with its semantic check, return a candidate, archive a branch, send a release again, close a connection, and archive, delete or restore the project.
 
 | What                                            | Limit                                                                                                                                                                                                                                                                                                                    |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

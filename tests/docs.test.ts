@@ -1,13 +1,19 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
-import { posix } from 'node:path'
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, posix } from 'node:path'
 import test from 'node:test'
 import { isDeepStrictEqual } from 'node:util'
 import { projectHistory } from '../scripts/project.ts'
 import { releaseNotes } from '../scripts/release-notes.ts'
 import { historySchema } from '../src/history.ts'
+import { restoreEmpty } from '../src/installation.ts'
+import { purge } from '../src/lifecycle.ts'
+import { Store } from '../src/store.ts'
+import { studio } from '../src/studio.ts'
 import { verifyHistory } from '../src/transfer.ts'
+import { initialize } from '../src/workflow.ts'
 import manifest from '../package.json' with { type: 'json' }
 
 const list = existsSync('.git')
@@ -43,6 +49,48 @@ test('the documents install the version of this code', { skip: partial }, () => 
   assert.ok(notes.includes(`](https://github.com/you/baag/blob/v${version}/docs/`))
   assert.doesNotMatch(notes, /\]\((?!https:)|^## /m)
 })
+test(
+  'LP10 a whole backup has the members and projects of its day, and the documented list shows them',
+  {
+    skip: partial,
+  },
+  (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'baag-list-'))
+    t.after(() => rmSync(dir, { recursive: true, force: true }))
+    const file = join(dir, 'now.sqlite')
+    const store = new Store(file)
+    store.run("INSERT INTO users VALUES('u','owner','',NULL),('v','former','',NULL)")
+    store.run("INSERT INTO platform(singleton,owner) VALUES(1,'u')")
+    const owner = { user: 'u', name: 'owner', role: 'owner', channel: 'web' } as const
+    const [shop, erased] = ['Shop', 'Erased'].map((name) => {
+      const p = initialize(name, studio(), owner, 'en')
+      store.save(p)
+      store.run("INSERT INTO members VALUES(?,'u','owner')", p.id)
+      return p.id
+    })
+    store.run("INSERT INTO members VALUES(?,'v','editor')", shop)
+    store.createSession('u')
+    store.run('PRAGMA wal_checkpoint(TRUNCATE)')
+    // The files as they lie on the disk, put back with the documented command.
+    const old = join(dir, 'old.sqlite')
+    cpSync(file, old)
+    store.run("DELETE FROM members WHERE user='v'")
+    store.run("INSERT INTO lifecycle VALUES(?,'closing',2,1)", erased)
+    purge(store, Date.now())
+    store.db.close()
+    const back = join(dir, 'back.sqlite')
+    assert.equal(restoreEmpty(old, back).closed.sessions, 1)
+
+    const text = readFileSync('docs/operations.md', 'utf8')
+    const code = text.match(/^list='([^']+)'$/m)![1]
+    const list = (path: string) =>
+      execFileSync(process.execPath, ['-e', code, path], { encoding: 'utf8' })
+    assert.match(list(file), /Shop/)
+    assert.doesNotMatch(list(file), /Erased|former/)
+    assert.ok(list(file).includes(erased))
+    assert.match(list(back), /Erased[^]*'owner'[^]*'former'/)
+  },
+)
 test('current documents and the proposal are in English', () => {
   for (const file of files) {
     if (/^(docs\/archive\/ru|spec\/approved\/R)/.test(file)) continue

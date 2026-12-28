@@ -1526,6 +1526,32 @@ test('what is no longer kept is counted', () => {
   assert.deepEqual([findings.length, findings[0].text, older], [100, 'No 4', { findings: 3 }])
 })
 
+test('I4 the last 100 blocks are kept with the number of earlier ones', () => {
+  const { p, approve, say, again } = start()
+  approve()
+  for (let i = 1; i <= 103; i++) {
+    say(block(1, 1, { reason: 'No ' + i }))
+    again(1, 1)
+  }
+  const { blocks, older } = developmentOf(p, 0)!
+  assert.deepEqual([blocks.length, blocks[0].reason, older], [100, 'No 4', { blocks: 3 }])
+})
+
+test('T28 a release with nothing to build needs no tasks and is implemented like any other', () => {
+  const { p, approve, draft, say, reads } = start()
+  approve()
+  reads({ release: 1 })
+  draft({ fields: { source: 'Talk with the bank' } })
+  approve({ release: 1 })
+  assert.deepEqual(difference(p, 2).changes, [])
+  assert.deepEqual(developmentOf(p, 0)!.uncovered, [])
+  for (const step of ['check', 'publish']) say({ op: 'step', release: 2, edition: 1, step })
+  assert.equal(releaseState(p, 2), 'development')
+  reads({ release: 2 })
+  assert.equal(releaseState(p, 2), 'implemented')
+  assert.deepEqual(developmentOf(p, 0)!.tasks, [])
+})
+
 test('a repeated report gets the answer of its own time and is not applied again', async (t) => {
   const f = await team(t)
   await f.approve(await f.build())
@@ -1572,6 +1598,8 @@ test('the executor can report in a project that is full', async (t) => {
     tasks: n ? tasks.slice(0, n) : tasks,
   })
   await work.call('report', { intent: 'b', report: report(100) })
+  const finding = { op: 'finding', release: 1, edition: 1, text: 'Within the reserve' }
+  await work.call('report', { intent: 'f', report: finding })
   // Beyond the reserve only what ends or shows the work is stored.
   f.store.projectBytes -= reservedBytes
   const { failed, text } = await work.raw('report', {
@@ -1579,6 +1607,9 @@ test('the executor can report in a project that is full', async (t) => {
     report: { op: 'finding', release: 1, edition: 1, text: 'No' },
   })
   assert.ok(failed && /256 MiB/.test(text))
+  const step = { op: 'step', release: 1, edition: 1, step: 'check' }
+  await work.call('report', { intent: 'e', report: step })
+  assert.equal(f.project().development![1].active!.step, 'check')
   await work.call('report', { intent: 'd', report: block(1) })
   assert.equal(releaseState(f.project(), 1), 'blocked')
 })
