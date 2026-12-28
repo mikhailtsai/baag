@@ -43,9 +43,10 @@ import { accept, developmentOf, implement, report, send } from '../src/developme
 import { uid } from '../src/graph.ts'
 import { hash } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
-import { versionManifest } from '../src/version.ts'
+import { versionManifest, type VersionManifest } from '../src/version.ts'
 import { apply, initialize, publish, ref, type Agent } from '../src/workflow.ts'
 import { fixture } from './fixture.ts'
+import { withMark } from './released.ts'
 
 // Settings of the person who runs the tests are neither read nor changed. In a container of
 // the tests Git finds them only in its home.
@@ -263,9 +264,9 @@ async function container(
         .map((l) => JSON.parse(l) as { name: string; role: string; args: string[]; prompt: string }),
     memory: () => JSON.parse(readFileSync(join(home, '.baag/work.json'), 'utf8')),
     state: () => developmentOf(f.store.read(p.id), Date.now())!,
-    reads: (seen: object) => {
+    reads: (seen: VersionManifest) => {
       const q = f.store.read(p.id)
-      const done = implement(q, seen, Date.now())
+      const done = implement(q, withMark(q, seen), Date.now())
       f.store.save(q)
       return done
     },
@@ -1824,7 +1825,7 @@ test('a release that changes nothing to build is checked and published', { skip 
   await c.runs(['plan'], [none, whole], /Next: baag do 1/)
   await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
   await c.runs(['finish'], [accepts()], /R1 is published/)
-  c.change((q) => implement(q, { release: 1 } as never, Date.now()))
+  c.change((q) => implement(q, withMark(q, { release: 1 }), Date.now()))
   c.change((q) => {
     apply(q, { op: 'branch', name: 'Next', base: 1 }, owner)
     const branch = ref(q.branches.at(-1)!)

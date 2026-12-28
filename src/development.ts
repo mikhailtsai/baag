@@ -146,13 +146,22 @@ export type Next = Edition & {
     // There is no version address, or no fresh answer from it.
     | { reason: 'unset' | 'unread' }
 }
+type Named = Pick<VersionManifest, 'release' | 'edition' | 'mark'>
+// The only proof that the product runs an approval: its release, its edition and one of its marks.
+// One without marks was sent before they existed, or never, so the manifest names none either.
+export function proves(p: Project, num: number, seen: Named) {
+  const known = num ? editionOf(p, num) : undefined
+  if (!known || seen.release !== known.release || (seen.edition ?? 1) !== known.edition) return false
+  const marks = marksOf(p, num)
+  return seen.mark === undefined ? !marks.length : marks.includes(seen.mark)
+}
 // What the studio knows about the running product. Without it only the releases count.
 export type Reading = {
   state: ReturnType<typeof runningVersion>['state']
   failed: boolean
   // A release was ever named, also at an earlier address.
   answered?: boolean
-  seen?: Pick<VersionManifest, 'release' | 'edition'>
+  seen?: Named
 }
 // The product can already name a number that this project gives away only now, because the
 // project was restored or the address is new. Only a fresh answer rules that out.
@@ -176,7 +185,7 @@ export function next(p: Project, reading?: Reading): Next {
   if (reason) return { ...target, wait: { reason } }
   const seen = reading?.seen
   // The product names a release that was never approved here, for example after a
-  // restore from an old copy. The new one would look implemented at once.
+  // restore from an old copy. The same number would be given twice, whatever mark it has there.
   const named = seen?.release && { release: seen.release, edition: seen.edition ?? 1 }
   if (
     named &&
@@ -263,10 +272,13 @@ export function sendingWait(p: Project, reading?: Reading) {
   if (reading.state === 'unset') return 'unset' as const
   const reason = unknown(p, last, reading)
   if (reason) return reason
-  // The product names it already, so it would look implemented at once.
-  const { release, edition = 1 } = reading.seen ?? {}
-  if (release && (release > last.release || (release === last.release && edition >= last.edition)))
-    return 'named' as const
+  // It is already published, or the product is ahead. The same number and edition without a mark
+  // of this one is something else, and the new sending gets a mark of its own.
+  const { seen } = reading
+  if (!seen?.release) return
+  const { release, edition = 1 } = seen
+  const later = release > last.release || (release === last.release && edition > last.edition)
+  if (later || proves(p, p.releases.length, seen)) return 'named' as const
 }
 // The owner sends the latest release as it is: a blocked one again, or one that was
 // approved before BAAG handed releases over by itself.
@@ -612,14 +624,12 @@ export function written(p: Project, x: WorkReport) {
   return { ...rest, ...(own.length ? { taskCount: own.length } : {}), uncovered }
 }
 
-// The only way to become implemented: the product names the number and the edition.
+// The only way to become implemented: the product proves the latest edition.
 export function namedBy(p: Project, seen: VersionManifest) {
-  const known = editions(p.releases).findLast((e) => e.release === seen.release)
-  return known &&
-    known.edition === (seen.edition ?? 1) &&
-    ['idle', 'development'].includes(releaseState(p, known.release))
-    ? known
-    : undefined
+  const num = editions(p.releases).findLastIndex((e) => e.release === seen.release) + 1
+  if (!proves(p, num, seen)) return
+  const known = editionOf(p, num)
+  return ['idle', 'development'].includes(releaseState(p, known.release)) ? known : undefined
 }
 export function implement(p: Project, seen: VersionManifest, time: number) {
   const known = namedBy(p, seen)

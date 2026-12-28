@@ -14,12 +14,12 @@ import {
   versionManifest,
   type VersionManifest,
 } from '../src/version.ts'
-import { next, releaseState, sendingWait } from '../src/development.ts'
+import { marksOf, next, releaseState, sendingWait } from '../src/development.ts'
 import { uid } from '../src/graph.ts'
 import { Store } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
 import { apply, initialize, ref, type Agent } from '../src/workflow.ts'
-import { publish } from './released.ts'
+import { withMark, publish } from './released.ts'
 
 const owner: Agent = { channel: 'web', role: 'owner', name: 'Owner', user: 'o' }
 async function serve(t: TestContext, handler: RequestListener) {
@@ -55,7 +55,8 @@ function fixture(t: TestContext) {
     set: (url: string | null, revision = running().revision, a = owner) =>
       act({ op: 'versionSource', revision, url }, a),
     async read(value: VersionManifest | undefined) {
-      answer = value
+      // It names the mark too, unless the test says which one.
+      answer = value && withMark(store.read(p.id), value)
       await readVersions(
         store,
         () => now,
@@ -95,7 +96,8 @@ test('a reading counts for less than five minutes and stays visible with its tim
   const f = fixture(t)
   f.set(url)
   await f.read({ release: 1 })
-  const { time } = f.running().seen!
+  const { time, mark } = f.running().seen!
+  assert.ok(mark)
   f.tick(currentFor - 1)
   await f.read(undefined)
   assert.equal(f.running().state, 'running')
@@ -103,7 +105,7 @@ test('a reading counts for less than five minutes and stays visible with its tim
   f.tick(1)
   assert.equal(f.running().state, 'unknown')
   assert.equal(f.running().current, undefined)
-  assert.deepEqual(f.running().seen, { release: 1, time })
+  assert.deepEqual(f.running().seen, { release: 1, mark, time })
   f.tick(readEvery)
   await f.read({ release: 1 })
   assert.equal(f.running().state, 'running')
@@ -199,7 +201,7 @@ test('an answer that is older than the release does not make it implemented', as
     async () => {
       again(1500)
       clock = 2000
-      return { release: 1 }
+      return withMark(f.p, { release: 1 })
     },
   )
   assert.equal(state(), 'development')
@@ -207,7 +209,7 @@ test('an answer that is older than the release does not make it implemented', as
   await readVersions(
     f.store,
     () => clock,
-    async () => ({ release: 1 }),
+    async () => withMark(f.p, { release: 1 }),
   )
   assert.equal(state(), 'implemented')
   // The clock was an hour ahead when the owner sent it.
@@ -216,7 +218,7 @@ test('an answer that is older than the release does not make it implemented', as
   await readVersions(
     f.store,
     () => clock,
-    async () => ({ release: 1 }),
+    async () => withMark(f.p, { release: 1 }),
   )
   assert.equal(state(), 'implemented')
 })
@@ -246,6 +248,73 @@ test('a full commit is read, and another value of this field spoils nothing', ()
   for (const other of ['3f9c2ab', 'main', '', null, 7])
     assert.deepEqual({ ...versionManifest.parse({ release: 7, commit: other }) }.commit, undefined)
   assert.equal(versionManifest.safeParse({ commit: '3f9c2ab' }).success, false)
+})
+test('the mark is read as it is, and a wrong one spoils the whole answer', () => {
+  const mark = uid()
+  assert.deepEqual(versionManifest.parse({ release: 2, mark }), { release: 2, mark })
+  for (const wrong of ['', ' ', 'a b', ' ' + mark, 'a_b', 'я', 'x'.repeat(81), null, 7, [mark], { mark }])
+    assert.equal(
+      versionManifest.safeParse({ version: '1', release: 2, commit: 'a'.repeat(40), mark: wrong })
+        .success,
+      false,
+      JSON.stringify(wrong),
+    )
+  // It says nothing without what it belongs to.
+  assert.equal(versionManifest.safeParse({ mark }).success, false)
+  assert.equal(versionManifest.safeParse({ mark, edition: 2 }).success, false)
+  for (const known of [{ version: '1' }, { release: 1 }, { commit: 'a'.repeat(40) }])
+    assert.deepEqual(versionManifest.parse({ ...known, mark }), { ...known, mark })
+})
+test('the product at its address makes a release implemented only with its mark', async (t) => {
+  const f = fixture(t)
+  const p = f.store.read(f.p.id)
+  delete p.development![1].implemented
+  f.store.save(p)
+  let body = ''
+  const address = (await serve(t, (_, res) => res.end(body))) + '/version.json'
+  f.set(address)
+  const [mark] = marksOf(p, 1)
+  // It reads the way it does every minute, over HTTP.
+  const answers = async (file: object) => {
+    body = JSON.stringify(file)
+    const now = f.tick(readEvery)
+    await readVersions(f.store, () => now)
+    const { state, current, seen, failed } = f.running()
+    return [releaseState(f.store.read(p.id), 1), state, current, seen?.mark, failed]
+  }
+  assert.deepEqual(await answers({ release: 1 }), ['development', 'running', false, undefined, false])
+  assert.deepEqual(await answers({ release: 1, mark: 'other' }), [
+    'development',
+    'running',
+    false,
+    'other',
+    false,
+  ])
+  // A failed reading: the last good one stays, and nobody takes this for a release without a mark.
+  assert.deepEqual(await answers({ release: 1, mark: 'not a mark' }), [
+    'development',
+    'running',
+    false,
+    'other',
+    true,
+  ])
+  assert.deepEqual(await answers({ release: 1, mark }), ['implemented', 'running', true, mark, false])
+  // It stays implemented, and the page no longer says that it runs.
+  assert.deepEqual(await answers({ release: 1 }), ['implemented', 'running', false, undefined, false])
+})
+test('a reading that an earlier version has stored without the mark is replaced by the next one', async (t) => {
+  const f = fixture(t)
+  const p = f.store.read(f.p.id)
+  delete p.development![1].implemented
+  f.store.save(p)
+  f.set(url)
+  await f.read({ release: 1, mark: undefined })
+  assert.equal(releaseState(f.store.read(p.id), 1), 'development')
+  assert.deepEqual([f.running().state, f.running().current], ['running', false])
+  f.tick(readEvery)
+  await f.read({ release: 1 })
+  assert.equal(releaseState(f.store.read(p.id), 1), 'implemented')
+  assert.equal(f.running().current, true)
 })
 test('cloud metadata and link-local addresses are never read', async () => {
   for (const address of [

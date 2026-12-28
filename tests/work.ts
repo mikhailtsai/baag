@@ -8,6 +8,7 @@ import { uid } from '../src/graph.ts'
 import { apply, publish, ref, type Agent } from '../src/workflow.ts'
 import { readVersions } from '../src/version.ts'
 import { fixture } from './fixture.ts'
+import { withMark } from './released.ts'
 
 // The owner sees who works, at which step, and why the next release has to wait.
 export async function development(browser: Browser) {
@@ -189,7 +190,7 @@ export async function development(browser: Browser) {
     await fits()
     await shot('difference')
     p = f.store.read(id)
-    assert.ok(implement(p, { ...about, edition: 2, version: '1.4.0' }, Date.now()))
+    assert.ok(implement(p, withMark(p, { ...about, edition: 2, version: '1.4.0' }), Date.now()))
     f.store.save(p)
     await show()
     await page.getByText('The product reported this release.', { exact: false }).waitFor()
@@ -244,7 +245,7 @@ export async function development(browser: Browser) {
       readVersions(
         f.store,
         () => clock,
-        async () => ({ release, edition, version: '0.0.0' }),
+        async () => withMark(f.store.read(id), { release, edition, version: '0.0.0' }),
       )
     await answers(1, 2)
     await page.waitForFunction(

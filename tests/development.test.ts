@@ -27,7 +27,7 @@ import { maxAnswerBytes, maxProjectBytes, maxTransferBytes, reservedBytes } from
 import { connectionId, hash, passwordHash, Store } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
 import { historyBundle, historyFile, importHistory } from '../src/transfer.ts'
-import { runningVersion, setVersionSource, readVersions } from '../src/version.ts'
+import { readVersions, runningVersion, setVersionSource, type VersionManifest } from '../src/version.ts'
 import {
   action,
   apply,
@@ -39,6 +39,7 @@ import {
   type Project,
 } from '../src/workflow.ts'
 import { fixture } from './fixture.ts'
+import { withMark } from './released.ts'
 
 const owner: Agent = { user: 'u', name: 'Owner', role: 'owner', channel: 'web' }
 const executor: Agent = {
@@ -50,7 +51,7 @@ const executor: Agent = {
   connection: 'Roam',
   label: 'Roam',
 }
-type Seen = { release?: number; edition?: number; version?: string; commit?: string }
+type Seen = VersionManifest
 const reading = (seen?: Seen): Reading | undefined => seen && { state: 'running', failed: false, seen }
 const start = () => {
   const p = initialize('Test', studio(), owner, 'en')
@@ -73,7 +74,8 @@ const start = () => {
   // It names the present mark unless the test gives another one.
   const say = (x: object, time?: number) =>
     accept(p, executor, report.parse({ mark: developmentOf(p, 0)?.mark, ...x }), time)
-  const reads = (seen: Seen) => implement(p, seen, Date.now())
+  // It names the mark too, unless the test says which one.
+  const reads = (seen: Seen) => implement(p, withMark(p, seen), Date.now())
   const again = (release: number, edition: number, note?: string) =>
     sendRelease(p, owner, { release, edition, ...(note ? { note } : {}) })
   const names = () => p.releases.map((r) => releaseName(p, r.num))
@@ -179,33 +181,222 @@ test('the table of rule DV1 is what an approval does', () => {
   assert.equal(now(), says('Transferred from elsewhere'))
 })
 
+// The approved table of DV3 in R13.2. The file of that release is not in the repository yet.
+const proven = 'This release, proven for its latest edition'
+const unproven = [
+  'Another edition of this release',
+  'This release, but its mark does not fit',
+  'Another release or none',
+]
+const [open, blocked, done] = ['In development or not sent', 'Blocked', 'Implemented']
+const dv3: NonNullable<Item['conditions']> = {
+  facts: [
+    { id: 'read', name: 'The product names', values: [proven, ...unproven] },
+    { id: 'state', name: 'This release is', values: [open, blocked, done] },
+  ],
+  rows: [
+    { id: 'done', when: { read: [proven], state: [open, done] }, result: 'Implemented' },
+    { id: 'stays', when: { read: unproven, state: [done] }, result: 'Implemented' },
+    { id: 'blocked', when: { state: [blocked] }, result: 'Blocked until the owner decides' },
+    { id: 'open', when: { read: unproven, state: [open] }, result: 'Not implemented yet' },
+  ],
+}
 test('the table of rule DV3 is what a reading does', () => {
-  for (const [read, seen] of [
-    ['This release and its latest edition', { release: 1, edition: 2 }],
-    ['This release and an earlier edition', { release: 1 }],
-    ['Another release or none', { release: 7 }],
-    ['Another release or none', { version: '1' }],
-  ] as const)
-    for (const state of ['In development or not sent', 'Blocked', 'Implemented']) {
+  const [another, unfit, none] = unproven
+  const cases: [string, (first: string, latest: string) => Seen][] = [
+    [proven, (_, mark) => ({ release: 1, edition: 2, mark })],
+    [another, (mark) => ({ release: 1, mark })],
+    [another, () => ({ release: 1 })],
+    [another, (_, mark) => ({ release: 1, edition: 3, mark })],
+    // The mark of the other edition, an unknown one and none.
+    [unfit, (mark) => ({ release: 1, edition: 2, mark })],
+    [unfit, () => ({ release: 1, edition: 2, mark: uid() })],
+    [unfit, () => ({ release: 1, edition: 2 })],
+    [none, (_, mark) => ({ release: 7, edition: 2, mark })],
+    [none, (_, mark) => ({ version: '1', mark })],
+  ]
+  for (const [read, seen] of cases)
+    for (const state of [open, 'Not sent', blocked, done]) {
       const { p, approve, draft, say, reads } = start()
       approve()
       say(block(1))
       draft()
       approve()
-      if (state === 'Blocked') say(block(1, 2))
-      if (state === 'Implemented') reads({ release: 1, edition: 2 })
-      reads(seen)
+      const [[first], [latest]] = [marksOf(p, 1), marksOf(p, 2)]
+      if (state === 'Not sent') halt(p)
+      if (state === blocked) say(block(1, 2))
+      if (state === done) assert.ok(reads({ release: 1, edition: 2 }))
+      implement(p, seen(first, latest), Date.now())
+      const now = releaseState(p, 1)
       assert.equal(
-        {
-          implemented: 'Implemented',
-          blocked: 'Blocked until the owner decides',
-          development: 'Not implemented yet',
-          idle: '',
-        }[releaseState(p, 1)],
-        decide(rule('DV3'), { read, state }),
-        read + ' / ' + state,
+        now === 'implemented'
+          ? 'Implemented'
+          : now === 'blocked'
+            ? 'Blocked until the owner decides'
+            : 'Not implemented yet',
+        decide(dv3, { read, state: state === 'Not sent' ? open : state }),
+        JSON.stringify([read, seen('first', 'latest'), state]),
       )
     }
+})
+
+test('DV3-1 the product names the release with its mark, and the next one can be approved', () => {
+  const { p, approve, draft } = start()
+  approve()
+  implement(p, withMark(p, { release: 1 }), Date.now())
+  draft()
+  approve(withMark(p, { release: 1 }))
+  const [mark] = marksOf(p, 2)
+  const running = { release: 2, mark }
+  draft()
+  assert.throws(() => approve(running), /R2 is in development/)
+  assert.equal(implement(p, running, Date.now()), true)
+  assert.equal(releaseState(p, 2), 'implemented')
+  approve(running)
+  assert.equal(releaseName(p, 3), 'R3')
+})
+
+test('DV3-2 a release without an edition means the first one, whatever its mark', () => {
+  const { p, approve, draft, say } = start()
+  approve()
+  implement(p, withMark(p, { release: 1 }), Date.now())
+  draft()
+  approve()
+  say(block(2))
+  draft()
+  approve()
+  for (const mark of [undefined, marksOf(p, 2)[0], marksOf(p, 3)[0]])
+    assert.equal(implement(p, { release: 2, mark }, Date.now()), false)
+  assert.equal(releaseState(p, 2), 'development')
+  assert.equal(implement(p, { release: 2, edition: 2, mark: marksOf(p, 3)[0] }, Date.now()), true)
+})
+
+test('DV3-4 a proven release cannot be sent again, and one with an unknown mark can', () => {
+  const { p, approve, draft, say } = start()
+  approve()
+  say(block(1))
+  const [mark] = marksOf(p, 1)
+  const send = (seen: Seen) =>
+    sendRelease(p, owner, { release: 1, edition: 1 }, Date.now(), reading(seen))
+  implement(p, { release: 1, mark }, Date.now())
+  assert.equal(releaseState(p, 1), 'blocked')
+  const ahead: Seen[] = [
+    { release: 1, mark },
+    { release: 1, edition: 2, mark: uid() },
+    { release: 1, edition: 2 },
+    { release: 2, mark: uid() },
+    { release: 2 },
+  ]
+  for (const seen of ahead) assert.throws(() => send(seen), /already names this release or a later/)
+  const other = { release: 1, mark: uid() }
+  // It still needs an answer that is fresh.
+  const old: Reading = { state: 'unknown', failed: true, seen: other }
+  assert.throws(
+    () => sendRelease(p, owner, { release: 1, edition: 1 }, Date.now(), old),
+    /no fresh answer/,
+  )
+  send(other)
+  assert.equal(releaseState(p, 1), 'development')
+  // What the product names is still another build.
+  assert.equal(implement(p, other, Date.now()), false)
+  say(block(1))
+  send({ release: 1 })
+  say(block(1))
+  // The mark of every sending proves it.
+  assert.equal(marksOf(p, 1).length, 3)
+  for (const mark of marksOf(p, 1)) assert.throws(() => send({ release: 1, mark }), /already names/)
+  // The owner approves a next edition instead. The product has not got it yet.
+  draft()
+  approve({ release: 1, mark })
+  assert.deepEqual([releaseName(p, 2), releaseState(p, 1)], ['R1.2', 'development'])
+})
+
+test('DV3-6 a release from before marks existed is implemented without one', () => {
+  for (const sent of [true, false]) {
+    const { p, approve, draft, say } = start()
+    approve()
+    implement(p, withMark(p, { release: 1 }), Date.now())
+    draft()
+    approve()
+    if (sent) delete p.development![2].sent!.mark
+    else delete p.development![2]
+    assert.equal(implement(p, { release: 2, mark: uid() }, Date.now()), false)
+    const before = structuredClone(p)
+    assert.equal(implement(p, { release: 2 }, Date.now()), true)
+    assert.equal(releaseState(p, 2), 'implemented')
+    if (!sent) continue
+    // Blocked and sent again, it has a mark. The answer without one is the build of before.
+    Object.assign(p, before)
+    say(block(2))
+    assert.equal(sendingWait(p, reading({ release: 2 })), 'named')
+    assert.equal(sendingWait(p, reading({ release: 2, mark: uid() })), undefined)
+    sendRelease(p, owner, { release: 2, edition: 1 })
+    assert.equal(implement(p, { release: 2 }, Date.now()), false)
+    assert.equal(implement(p, withMark(p, { release: 2 }), Date.now()), true)
+  }
+})
+
+test('the mark of an earlier sending counts, and one of another edition or release does not', () => {
+  const { p, approve, draft, say, again } = start()
+  approve()
+  say(block(1))
+  again(1, 1)
+  const [first, second] = marksOf(p, 1)
+  const before = structuredClone(p)
+  assert.equal(implement(p, { release: 1, mark: first }, Date.now()), true)
+  Object.assign(p, before)
+  say(block(1))
+  draft()
+  approve()
+  for (const mark of [first, second])
+    assert.equal(implement(p, { release: 1, edition: 2, mark }, Date.now()), false)
+  const [mark] = marksOf(p, 2)
+  assert.equal(implement(p, { release: 1, edition: 2, mark }, Date.now()), true)
+  draft()
+  approve()
+  assert.equal(implement(p, { release: 2, mark }, Date.now()), false)
+})
+
+test('an approval is refused while the product names its number, whatever the mark', () => {
+  const { p, approve, draft, reads } = start()
+  approve()
+  reads({ release: 1 })
+  draft()
+  for (const mark of [uid(), undefined, marksOf(p, 1)[0]])
+    assert.throws(() => approve({ release: 2, mark }), /The product already names R2/)
+  assert.equal(p.releases.length, 1)
+  approve(withMark(p, { release: 1 }))
+  assert.equal(releaseName(p, 2), 'R2')
+})
+
+test('a transferred release is implemented by the mark that came with it', async (t) => {
+  const { p, approve, draft, say, again } = start()
+  approve()
+  say(block(1))
+  draft()
+  approve()
+  say(block(1, 2))
+  again(1, 2)
+  const store = new Store(':memory:')
+  t.after(() => store.db.close())
+  store.run("INSERT INTO users VALUES('u','Owner','',NULL)")
+  const { id } = importHistory(store, 'u', { name: 'Copy', history: historyBundle(p) })
+  setVersionSource(store, id, 'Owner', 0, 'https://shop.example.com/version.json')
+  let now = Date.now()
+  const after = async (seen: Seen) => {
+    now += 60000
+    await readVersions(
+      store,
+      () => now,
+      async () => seen,
+    )
+    const { current } = runningVersion(store, store.read(id), true, now)
+    return [releaseState(store.read(id), 1), current]
+  }
+  const about = { release: 1, edition: 2 }
+  assert.deepEqual(await after(about), ['idle', false])
+  assert.deepEqual(await after({ ...about, mark: marksOf(p, 1)[0] }), ['idle', false])
+  assert.deepEqual(await after({ ...about, mark: marksOf(p, 2)[0] }), ['implemented', true])
 })
 
 test('a release that was approved before does not start by itself, and only an owner sends it', () => {
@@ -274,7 +465,8 @@ test('only a fresh answer of the product lets an approval or a sending pass', ()
   const first = (r: Reading) => sendRelease(p, owner, { release: 1, edition: 1 }, Date.now(), r)
   assert.throws(() => first(unset), /Set the version address first/)
   for (const r of unread) assert.throws(() => first(r), /no fresh answer/)
-  assert.throws(() => first(fresh), /already names this release/)
+  const proven = withMark(p, { release: 1 })
+  assert.throws(() => first({ ...fresh, seen: proven }), /already names this release/)
   // The next edition of it is a new number.
   assert.deepEqual([says(unset), says(silent)], [undefined, undefined])
   assert.equal(next(p, silent).edition, 2)
@@ -294,10 +486,10 @@ test('only a fresh answer of the product lets an approval or a sending pass', ()
     sendRelease(p, owner, { release: 2, edition: 1 }, Date.now(), { ...fresh, ...r })
   assert.throws(() => again(unset), /Set the version address first/)
   for (const r of unread) assert.throws(() => again(r), /no fresh answer/)
-  // It would look implemented at once.
-  for (const seen of [{ release: 2 }, { release: 3 }])
+  // It is already published, or a later one is.
+  for (const seen of [withMark(p, { release: 2 }), { release: 2, edition: 2 }, { release: 3 }])
     assert.throws(() => again({ ...fresh, seen }), /already names this release or a later one/)
-  assert.equal(sendingWait(p, { ...fresh, seen: { release: 2 } }), 'named')
+  assert.equal(sendingWait(p, { ...fresh, seen: withMark(p, { release: 2 }) }), 'named')
   assert.equal(sendingWait(p, fresh), undefined)
   again(fresh)
   assert.equal(releaseState(p, 2), 'development')
@@ -759,7 +951,7 @@ async function team(t: TestContext) {
   setVersionSource(f.store, id, 'Owner', 0, 'https://shop.example.com/version.json')
   const reports = (seen: Seen) => {
     f.store.run("UPDATE version_sources SET body=json_remove(body,'$.tried')")
-    return readVersions(f.store, Date.now, async () => seen)
+    return readVersions(f.store, Date.now, async () => withMark(project(), seen))
   }
   // Before its first release a new product has nothing to answer with.
   await readVersions(f.store, Date.now, () => Promise.reject(Error('404')))
@@ -995,7 +1187,7 @@ test('pages of changes stay with one approval and fit into an answer', async (t)
   assert.equal(new Set(now.found.map((c) => c.item.id)).size, first.total)
   assert.equal(now.found.filter((c) => c.item.notes?.length === 30).length, 10)
   // One change alone can be too large with the text before it.
-  implement(p, { release: 1, edition: 2 }, Date.now())
+  implement(p, withMark(p, { release: 1, edition: 2 }), Date.now())
   apply(p, { op: 'branch', name: 'More', base: 2 }, owner)
   save([{ ...items[0], text: 'Other', notes: notes.map((x) => ({ ...x, text: '"'.repeat(38000) })) }])
   approve()
@@ -1258,7 +1450,7 @@ test('a state that fits is answered whole, as ever', async (t) => {
   same((await reader.raw('development')).text)
   same(
     (await work.raw('development')).text,
-    'Read what to build with changes and items with read_spec. Name the mark that you begin with in every report, or none if there is no mark here. If a report is refused with 409, read the release again with development. If uncovered is empty before there is any task, nothing has to be built: write no tasks, check the release and publish the product with its number. Otherwise write the tasks with report before you begin. Say at each step who works on what, and block the release with a reason if it cannot be built as described. Never change or skip a requirement in silence. It is implemented only when the product names this release and edition in its version manifest.',
+    'Read what to build with changes and items with read_spec. Name the mark that you begin with in every report, or none if there is no mark here. If a report is refused with 409, read the release again with development. If uncovered is empty before there is any task, nothing has to be built: write no tasks, check the release and publish the product with its number and mark. Otherwise write the tasks with report before you begin. Say at each step who works on what, and block the release with a reason if it cannot be built as described. Never change or skip a requirement in silence. It is implemented only when the product names this release, its edition and its mark, or no mark if there is none here, in its version manifest.',
   )
 })
 
@@ -1566,7 +1758,7 @@ test('T28 whoever follows the guidance of development builds a release with noth
   assert.deepEqual((await work.call('changes')).changes, [])
   assert.match(
     guidance,
-    /If uncovered is empty before there is any task, nothing has to be built: write no tasks, check the release and publish the product with its number\. Otherwise write the tasks/,
+    /If uncovered is empty before there is any task, nothing has to be built: write no tasks, check the release and publish the product with its number and mark\. Otherwise write the tasks/,
   )
   const about = { release: 2, edition: 1 }
   // That is why nobody may be told to write tasks here.

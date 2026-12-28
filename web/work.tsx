@@ -167,7 +167,7 @@ const unread = {
   unset: 'Set the version address first',
   unread: 'There is no fresh answer from the version address yet',
   named:
-    'The product already names this release, so it would look implemented at once. Correct the description and approve a next edition, or publish the product with an earlier number.',
+    'The product already names this release, so it is already published. Correct the description and approve a next edition, or publish the product with an earlier number.',
 } as const satisfies Record<string, Message>
 // Why the next release cannot be approved yet, and what to do about it.
 export function ReleaseGate({
@@ -206,7 +206,7 @@ export function ReleaseGate({
           <p>
             {msg(
               wait.reason === 'ahead'
-                ? 'The new release would look implemented at once. Correct the manifest of the product or the version address.'
+                ? 'The same number would be given twice. Correct the manifest of the product or the version address.'
                 : wait.reason !== 'development'
                   ? 'BAAG first has to see which release the product runs. Otherwise the new release could look implemented although nobody has built it.'
                   : running.state === 'unset'

@@ -19,6 +19,7 @@ import { mayApprove } from '../src/development.ts'
 import { hash, schemaVersion, Store } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
 import { readVersions, runningVersion, setVersionSource } from '../src/version.ts'
+import { withMark } from './released.ts'
 import { apply, initialize, publish, ref } from '../src/workflow.ts'
 import { provision, snapshot } from '../src/recovery.ts'
 import { updatePlatform } from '../src/providers.ts'
@@ -271,7 +272,7 @@ test('a full restore lets nobody in and trusts no earlier reading', async (t) =>
   )
   db.run("INSERT INTO invites VALUES('i',?,'new','editor',?)", p.id, later)
   setVersionSource(db, p.id, 'owner', 0, 'https://shop.example.com/version.json')
-  await readVersions(db, Date.now, async () => ({ release: 1 }))
+  await readVersions(db, Date.now, async () => withMark(p, { release: 1 }))
   assert.equal(runningVersion(db, db.read(p.id), true, Date.now()).state, 'running')
   // A machine of version 0.4 and an invitation for another one.
   db.run("INSERT INTO runner_keys VALUES('m',?,?)", p.id, '{"phase":"online"}')

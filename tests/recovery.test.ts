@@ -6,7 +6,15 @@ import { mkdtempSync, rmSync, statSync, existsSync } from 'node:fs'
 import { Store, verifyPassword } from '../src/store.ts'
 import { uid } from '../src/graph.ts'
 import { studio } from '../src/studio.ts'
-import { accept, marksOf, next, releaseState, report as reported, send } from '../src/development.ts'
+import {
+  accept,
+  implement,
+  marksOf,
+  next,
+  releaseState,
+  report as reported,
+  send,
+} from '../src/development.ts'
 import { initialize, apply, publish, ref } from '../src/workflow.ts'
 import { purge } from '../src/lifecycle.ts'
 import { snapshot, recover, resetAccount } from '../src/recovery.ts'
@@ -124,6 +132,12 @@ test('cold recovery consults current owners and deletions, drops grants and quar
       [...marks[0].map((m) => [1, m]), [2, marks[1][0]]],
     )
     assert.deepEqual(next(recovered, { state: 'unset', failed: false }).wait, { reason: 'unset' })
+    // So the product that was built before makes it implemented, and nothing without its mark does.
+    const named = { release: 1, edition: 2 }
+    for (const mark of [undefined, uid(), marks[0][0]])
+      assert.equal(implement(recovered, { ...named, mark }, Date.now()), false)
+    assert.equal(implement(recovered, { ...named, mark: marks[1][0] }, Date.now()), true)
+    assert.equal(releaseState(recovered, 1), 'implemented')
     assert.ok(await verifyPassword(password, restored.user(user).password))
     assert.throws(() => restored.read(removed.id))
     assert.throws(() => restored.save(removed))
