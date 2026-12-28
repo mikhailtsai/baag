@@ -25,7 +25,7 @@ You need a Linux computer with Docker and a current Compose plugin, curl, GNU ta
 ```sh
 (
   set -eu
-  version=0.5.0
+  version=0.6.0
   base=https://github.com/mikhailtsai/baag/releases/download/v$version
   for file in SHA256SUMS baag-$version.tar.gz baag-$version.cdx.json
   do
@@ -40,13 +40,11 @@ You need a Linux computer with Docker and a current Compose plugin, curl, GNU ta
 
 Open [the studio](http://localhost:7410). The first person to register becomes the administrator. Choose **Describe a process**, or look at the [example product](http://localhost:7410/?example=studio&lang=en#view=tour) without signing in.
 
-[Version 0.5.0](https://github.com/mikhailtsai/baag/releases/tag/v0.5.0) includes the built UI and runtime dependencies. Docker pulls the base image on first use. You need neither Node.js nor a paid model. Run later commands inside `baag-0.5.0`: `./baag status` checks the installation and `./baag stop` stops the studio.
+[Version 0.6.0](https://github.com/mikhailtsai/baag/releases/tag/v0.6.0) includes the built UI and runtime dependencies. Docker pulls the base image on first use. You need neither Node.js nor a paid model. Run later commands inside `baag-0.6.0`: `./baag status` checks the installation and `./baag stop` stops the studio.
 
 If you already have an installation, [back it up and read how to upgrade](docs/install.md#upgrade-or-roll-back) first. For another computer or a private HTTPS address, [follow these steps](docs/self-hosted.md) before you create accounts. To run the newest code instead, use a checkout and `./baag up` there. The documents in a branch describe its code, which can do more than the published version: the [release history](CHANGELOG.md) lists it under **Unreleased**. The archive has the documents of its own version.
 
 ## See BAAG describe itself
-
-The published archive 0.5.0 does not have the two addresses of this section and answers 404 there. Run a checkout for them, as described above.
 
 Open `http://localhost:7410/baag-project.json` in your own running studio and save the file. Then choose **Start with → Import snapshot or history (JSON)** and select it. One file brings every approved release that this studio names. A blocked edition has the text of the last one, and a release without a recorded time has the date of the one before. The version address of the project can be that of the same studio, `http://localhost:7410/version.json`, if it runs at this port, and the next approval is the release after the one it names. **Compare** shows what changed between two of them. [How to continue the project](spec/approved/README.md#continue-the-baag-project). [What changed last](spec/proposals/README.md).
 
