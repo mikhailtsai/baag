@@ -30,7 +30,7 @@ export function Running({
   owner: boolean
   ask: (request: OwnerRequest) => void
 }) {
-  const { state, seen, current, revision } = running
+  const { state, seen, name, current, unproven, revision } = running
   // What somebody types here stays, also if the address changes meanwhile.
   // Then they see the new one and decide before anything is saved over it.
   const [typed, type] = useState<{ text: string; revision: number }>()
@@ -66,7 +66,19 @@ export function Running({
         </p>
       )}
       {current === true && <p>{msg('The current release is running.')}</p>}
-      {current === false && latest && (
+      {unproven && (
+        <p>
+          {unproven === 'missing'
+            ? msg(
+                'The product names this release without its mark, so it is not proven that it is the current one.',
+              )
+            : msg('The product names a release with this number that this studio does not know') +
+              ': ' +
+              name +
+              '.'}
+        </p>
+      )}
+      {current === false && !unproven && latest && (
         <p>
           {msg('Latest release')}: {latest}
         </p>

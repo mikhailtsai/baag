@@ -1365,6 +1365,10 @@ export default {
   'Read before the restore': 'Прочитано до восстановления',
   'Last read at': 'Последнее чтение',
   'The current release is running.': 'Работает текущий релиз.',
+  'The product names this release without its mark, so it is not proven that it is the current one.':
+    'Продукт называет этот релиз без его метки, поэтому не доказано, что это текущий релиз.',
+  'The product names a release with this number that this studio does not know':
+    'Продукт называет релиз с этим номером, которого эта студия не знает',
   'Latest release': 'Последний релиз',
   'version of the product': 'версия продукта',
   'The last reading failed. Check the address and the format of the answer.':

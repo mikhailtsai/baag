@@ -316,6 +316,50 @@ test('a reading that an earlier version has stored without the mark is replaced 
   assert.equal(releaseState(f.store.read(p.id), 1), 'implemented')
   assert.equal(f.running().current, true)
 })
+test('each row of the table of RV1 has its result, with the reasons why it is not proven', async (t) => {
+  const f = fixture(t)
+  f.set(url)
+  const [mark] = marksOf(f.p, 1)
+  const shown = async (seen: VersionManifest | undefined) => {
+    f.tick(readEvery)
+    await f.read(seen)
+    const { state, name, current, unproven, failed } = f.running()
+    return [state, name, current, unproven, failed]
+  }
+  const other = uid()
+  const commit = 'a'.repeat(40)
+  // The current release is running.
+  assert.deepEqual(await shown({ release: 1, mark }), ['running', 'R1', true, undefined, false])
+  // One with this number, and it is not proven that it is the current one.
+  const missing = ['running', 'R1', false, 'missing', false]
+  assert.deepEqual(await shown({ release: 1, mark: undefined }), missing)
+  assert.deepEqual(await shown({ release: 1, mark: other }), ['running', 'R1', false, 'unknown', false])
+  // Another release or edition, whatever its mark.
+  for (const m of [mark, other, undefined]) {
+    assert.deepEqual(await shown({ release: 7, mark: m }), ['running', 'R7', false, undefined, false])
+    const edition = await shown({ release: 1, edition: 2, mark: m })
+    assert.deepEqual(edition, ['running', 'R1.2', false, undefined, false])
+  }
+  // Without a release there is no comparison.
+  for (const seen of [{ version: '1' }, { commit }, { version: '1', mark }])
+    assert.deepEqual(await shown(seen), ['running', undefined, undefined, undefined, false])
+  // No answer: the last good reading, for as long as it counts.
+  await shown({ release: 1, mark: undefined })
+  assert.deepEqual(await shown(undefined), ['running', 'R1', false, 'missing', true])
+  f.tick(currentFor)
+  assert.deepEqual(await shown(undefined), ['unknown', 'R1', undefined, undefined, true])
+  // A release from before marks existed has none, so its manifest names none either.
+  delete f.p.development![1].sent!.mark
+  f.store.save(f.p)
+  assert.deepEqual(await shown({ release: 1, mark: undefined }), [
+    'running',
+    'R1',
+    true,
+    undefined,
+    false,
+  ])
+  assert.deepEqual(await shown({ release: 1, mark }), ['running', 'R1', false, 'unexpected', false])
+})
 test('cloud metadata and link-local addresses are never read', async () => {
   for (const address of [
     '169.254.169.254',

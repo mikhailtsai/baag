@@ -1447,8 +1447,12 @@ test('the largest tasks, findings, blocks and notes together can be read', async
     sendRelease(p, owner, { release: 1, edition: 1, note: long })
   }
   f.store.save(p)
+  await f.reports({ release: 1, mark: uid() })
   const pages = await wholly(asking(f, work.token), p)
   assert.deepEqual([pages[0].total.findings, pages[0].total.blocks], [100, 100])
+  // Each page says what runs, and that this is not proven to be the release.
+  for (const { running } of pages)
+    assert.deepEqual([running.name, running.current, running.unproven], ['R1', false, 'unknown'])
   // All sendings stay, with the note and the mark of each.
   assert.deepEqual([pages[0].total.earlier, pages[0].older.earlier], [102, undefined])
   const sent = pages.flatMap((x) => x.earlier)
@@ -1464,9 +1468,9 @@ test('a state that fits is answered whole, as ever', async (t) => {
   const project = { id: f.id, name: f.project().name, language: f.project().language }
   const same = (text: string, guidance?: string) => {
     const { now } = JSON.parse(text)
-    const { state, seen, name } = runningVersion(f.store, f.project(), false, now)
+    const { state, seen, name, current, unproven } = runningVersion(f.store, f.project(), false, now)
     const found = developmentOf(f.project(), now) ?? { release: null, message: 'No releases yet' }
-    const running = { state, name, ...seen }
+    const running = { state, name, current, unproven, ...seen }
     const rest = { running, ...(guidance && { guidance }) }
     assert.equal(text, JSON.stringify({ project, now, ...found, ...rest }))
   }
@@ -1482,6 +1486,47 @@ test('a state that fits is answered whole, as ever', async (t) => {
     (await work.raw('development')).text,
     'Read what to build with changes and items with read_spec. Name the mark that you begin with in every report, or none if there is no mark here. If a report is refused with 409, read the release again with development. If uncovered is empty before there is any task, nothing has to be built: write no tasks, check the release and publish the product with its number and mark. Otherwise write the tasks with report before you begin. Say at each step who works on what, and block the release with a reason if it cannot be built as described. Never change or skip a requirement in silence. It is implemented only when the product names this release, its edition and its mark, or no mark if there is none here, in its version manifest.',
   )
+})
+
+test('DV3-5 the page and both MCP tools say that another release has the same number', async (t) => {
+  const f = await team(t)
+  const work = await f.connect('work', 'Roam')
+  const author = await f.connect('write', 'Author')
+  await f.approve(await f.build())
+  await f.reports({ release: 1 })
+  // The copy of that day. Then the owner approves release 2, and the product runs it.
+  const copy = f.project()
+  await f.draft()
+  await f.approve(await f.build())
+  const [lost] = marksOf(f.project(), 2)
+  await f.reports({ release: 2, mark: lost })
+  assert.equal((await f.status()).latest.state, 'implemented')
+  // After the restore another text gets the same number, while the product still runs R1.
+  f.store.save(copy)
+  await f.reports({ release: 1 })
+  await f.draft()
+  await f.approve(await f.build())
+  const [mark] = marksOf(f.project(), 2)
+  assert.notEqual(mark, lost)
+  const said = async () => {
+    const { latest, running } = await f.status()
+    const all = [
+      running,
+      (await work.call('development')).running,
+      (await author.call('development')).running,
+      (await author.call('versions')).work.running,
+    ]
+    for (const x of all) assert.equal(x.name, running.name)
+    return [latest.state, ...all.map((x) => [x.current, x.unproven])]
+  }
+  const same = (state: string, ...x: unknown[]) => [state, x, x, x, x]
+  assert.deepEqual(await said(), same('development', false, undefined))
+  await f.reports({ release: 2, mark: lost })
+  assert.deepEqual(await said(), same('development', false, 'unknown'))
+  await f.reports({ release: 2, mark: undefined })
+  assert.deepEqual(await said(), same('development', false, 'missing'))
+  await f.reports({ release: 2, mark })
+  assert.deepEqual(await said(), same('implemented', true, undefined))
 })
 
 test('a file of a release and the history do not change with the settings', () => {

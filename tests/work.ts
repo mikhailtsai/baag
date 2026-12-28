@@ -247,12 +247,18 @@ export async function development(browser: Browser) {
     await page.goto('/?project=' + id + '&candidate=' + third + '&lang=en')
     await page.getByText('There is no fresh answer from the version address yet').waitFor()
     const clock = Date.now()
-    const answers = (release: number, edition: number, mark?: string) =>
+    // Without a mark here it names the right one, and with null it names none.
+    const answers = (release: number, edition: number, mark?: string | null) =>
       readVersions(
         f.store,
         () => clock,
         async () =>
-          withMark(f.store.read(id), { release, edition, version: '0.0.0', ...(mark && { mark }) }),
+          withMark(f.store.read(id), {
+            release,
+            edition,
+            version: '0.0.0',
+            ...(mark !== undefined && { mark: mark ?? undefined }),
+          }),
       )
     await answers(1, 2)
     await page.waitForFunction(
@@ -296,17 +302,52 @@ export async function development(browser: Browser) {
     await approval.click()
     await page.getByRole('dialog').getByText('R2.2', { exact: false }).first().waitFor()
     assert.equal(await page.getByRole('dialog').getByText(/R3/).count(), 0)
-    source(7, null)
+    // The right number alone is no proof, and the page says what is wrong with the mark.
+    const reasons = {
+      en: [
+        'The product names a release with this number that this studio does not know: R2.',
+        'The product names this release without its mark, so it is not proven that it is the current one.',
+      ],
+      ru: [
+        'Продукт называет релиз с этим номером, которого эта студия не знает: R2.',
+        'Продукт называет этот релиз без его метки, поэтому не доказано, что это текущий релиз.',
+      ],
+    }
+    const panel = page.locator('section.running')
+    const says = async (at: number | undefined, name: string) => {
+      for (const lang of ['en', 'ru'] as const)
+        for (const width of [1350, 390]) {
+          await page.setViewportSize({ width, height: 1400 })
+          await show(lang)
+          await panel.getByText('R2 · ', { exact: false }).first().waitFor()
+          for (const [i, text] of reasons[lang].entries())
+            assert.equal(await panel.getByText(text, { exact: true }).count(), i === at ? 1 : 0, text)
+          // Only the proven one is green, and nothing looks like a failure or like another release.
+          assert.equal(await panel.locator('.pill.ready').count(), at === undefined ? 1 : 0)
+          assert.equal(await panel.locator('.warning').count(), 0)
+          assert.equal(await panel.getByText(/Latest release|Последний релиз/).count(), 0)
+          await fits()
+          await shot(name + '-' + lang + '-' + width)
+        }
+    }
+    source(7)
+    await answers(2, 1, 'other-studio')
+    await says(0, 'mark-unknown')
     source(8)
+    await answers(2, 1, null)
+    await says(1, 'mark-missing')
+    source(9)
     await answers(2, 1)
+    await says(undefined, 'mark-right')
+    await page.setViewportSize({ width: 1350, height: 900 })
     await show()
     await page.getByText('The product already names this release', { exact: false }).waitFor()
     assert.equal(await page.getByRole('button', { name: 'Send again as it is' }).isDisabled(), true)
     await fits()
     // A studio put back from a copy: the product has an edition that nobody approved here. A next
     // edition would be refused too, so the page does not advise it.
-    source(9, null)
-    source(10)
+    source(10, null)
+    source(11)
     await answers(2, 2, 'other-studio')
     await show()
     const unknown = 'The product names a release that this project does not know · R2.2.'
