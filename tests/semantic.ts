@@ -227,7 +227,8 @@ export async function semanticReview(browser: Browser) {
       name: 'Баллы за первый успех',
     })
     assert.deepEqual((await call('versions')).returnedCandidates, [])
-    const next = await call('review', { candidate: second.id, limit: 1, offset: 1 })
+    const start = await call('review', { candidate: second.id, limit: 1 })
+    const next = await call('review', start.next)
     assert.equal(next.current, true)
     assert.equal(next.changes.total, items.length)
     assert.equal(next.sinceReturn.candidate, rc.id)
