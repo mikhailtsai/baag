@@ -18,6 +18,7 @@ import {
   left,
   madeFor,
   marked,
+  movedAway,
   openFile,
   type Name,
   type Program,
@@ -28,10 +29,12 @@ import {
   sendings,
   settings,
   type Settings,
+  type Standing,
+  standing,
   stateFile,
+  stoodOf,
   type Task,
   write,
-  undone,
 } from './baag.ts'
 import { isCommit, replaced, unreadable } from './manifest.ts'
 import { ask, endAll, rests, restsUntil, shell } from './programs.ts'
@@ -90,8 +93,15 @@ type State = {
   accepted: string
   // The tech lead has not planned yet since the release was sent.
   replan?: boolean
-  // The release was sent, and nobody has looked yet at what the branch has done to it since.
+  // The last commit of the branch that the container has seen and accepted. Whatever goes on, goes
+  // on only from there. It stays when the release is sent again.
+  stood?: string
+  // The commit of a push whose end is not known yet.
+  pushing?: string
+  // The release was sent, and nobody has looked yet at what became of the branch since.
   look?: boolean
+  // The memory was lost, and nobody has compared the done tasks with the branch yet.
+  forgot?: boolean
   // The tech lead has looked and there is nothing to build, such as after a transfer.
   nothing?: boolean
   plans: number
@@ -364,8 +374,16 @@ async function open(works: boolean, goes: boolean) {
       () => true,
       () => false,
     )
-  if (known && (await has(known.accepted)) && (same || (await baag.follows(known.approval, d)))) {
-    state = known
+  const own = known && (same || (await baag.follows(known.approval, d))) ? known : undefined
+  if (own && (await has(own.accepted))) {
+    state = own
+    // An earlier container has not remembered it. Then it is what the clone knows of the branch.
+    if (!state.stood) {
+      const known = ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${s.branch}`]
+      const at = await execute('git', known, { cwd: s.folder }).catch(() => undefined)
+      state.stood = stoodOf(own, d) ?? at?.stdout.trim()
+      save()
+    }
     if (works) {
       calm('build')
       calm('check')
@@ -377,14 +395,20 @@ async function open(works: boolean, goes: boolean) {
     } else if (works) take(s.folder, tree)
   } else {
     const approval = await baag.approval(d)
-    await execute('git', ['fetch', '--quiet', 'origin', s.branch], { cwd: s.folder })
+    // A block goes to the owner also without the server, as long as the clone knows the branch.
+    const fetches = execute('git', ['fetch', '--quiet', 'origin', s.branch], { cwd: s.folder })
+    await (goes ? fetches : fetches.catch(() => {}))
     await aside(branch)
     await folder(s.folder, tree, '-B', branch, tree, 'origin/' + s.branch)
+    const accepted = await head()
     state = {
       approval,
       key,
-      accepted: await head(),
-      look: true,
+      accepted,
+      stood: stoodOf(own, d) ?? accepted,
+      ...(own?.pushing && { pushing: own.pushing }),
+      ...(own && !same && { look: true }),
+      forgot: true,
       replan: true,
       plans: 0,
       authors: [],
@@ -396,7 +420,7 @@ async function open(works: boolean, goes: boolean) {
   const unmarked = !state.approval.mark && d.mark
   if (unmarked) state.approval = { ...state.approval, mark: d.mark }
   if (!madeFor(state, d)) {
-    const { accepted, authors, open, untold, printed, seen, published } = state
+    const { accepted, authors, open, untold, printed, seen, published, pushing, forgot } = state
     const same = state.approval.edition === d.edition
     // The same edition without a word of the owner: a task that is built and waits for its
     // check goes on there. Anything else is a matter for the tech lead.
@@ -405,6 +429,9 @@ async function open(works: boolean, goes: boolean) {
       approval: same ? { ...state.approval, mark: d.mark } : await baag.approval(d),
       key,
       accepted,
+      stood: state.stood,
+      ...(pushing && { pushing }),
+      ...(forgot && { forgot }),
       look: true,
       plans: 0,
       authors,
@@ -427,69 +454,86 @@ async function open(works: boolean, goes: boolean) {
   if (!works) return
   await unlock(tree, 'index', 'HEAD', 'ORIG_HEAD')
   await settle()
-  const look = goes && state.look
-  const undid = look && (await startsAgain())
-  const undoes = async (t: Task) =>
-    !!undid && isCommit(t.version) && (await succeeds('merge-base', '--is-ancestor', t.version!, undid))
-  // A task is done only if its work is here. A new volume does not have it.
+  // The edition that the branch names, for tasks that only Baag remembers.
+  const names = goes && (state.look || state.forgot) ? await startsAgain() : undefined
+  // A task is done only if its work is here. A new volume does not have it, and after a rollback
+  // by a new commit its commit is still in the history, but not what it did.
+  const counts = async (t: Task) =>
+    isCommit(t.version) &&
+    (await succeeds('merge-base', '--is-ancestor', t.version!, state.accepted)) &&
+    (!names || !state.forgot || names.edition >= (t.edition ?? 1))
   const lost: Task[] = []
-  for (const t of d.tasks)
-    if (
-      t.state === 'done' &&
-      ((await undoes(t)) ||
-        !(
-          isCommit(t.version) &&
-          (await succeeds('merge-base', '--is-ancestor', t.version!, state.accepted))
-        ))
-    )
-      lost.push(t)
-  if (lost.length)
-    await tell(
-      lost.map(({ number }) => ({
-        number,
-        state: 'planned',
-        note: undid
-          ? say(
-              `The branch ${s.branch} has undone the published release, so its work can be missing in the product.`,
-              `В ветке ${s.branch} опубликованный релиз отменили, поэтому её результата может не быть в продукте.`,
-            )
-          : say(
-              'Its work is not in this copy of the product any more.',
-              'Её результата больше нет в этой копии продукта.',
-            ),
-      })),
-    )
-  if (look) {
+  for (const t of d.tasks) if (t.state === 'done' && !(await counts(t))) lost.push(t)
+  await reopen(
+    lost,
+    say(
+      'Its work is not in this copy of the product any more.',
+      'Её результата больше нет в этой копии продукта.',
+    ),
+  )
+  if (names) {
     delete state.look
+    delete state.forgot
     save()
   }
 }
-// The release was sent, so it goes on from what the branch has now. Work that was published
-// and then undone there would look as if it was still in the product, until the branch is
-// merged at the end and takes it out. Answers with the commit that was undone, if there is one.
-async function startsAgain() {
-  // Git looks for the history of this file.
-  inside('manifest', s.manifest)
-  await git('fetch', '--quiet', 'origin', s.branch)
-  const now = await git('rev-parse', 'origin/' + s.branch)
-  const within = (commit: string) => succeeds('merge-base', '--is-ancestor', state.accepted, commit)
-  const undid = await undone(d, s, state.accepted)
-  const stale = !!undid && (undid.stale || (await within(undid.commit)))
-  if (state.accepted !== now && (stale || (!state.open && (await within(now))))) {
-    await aside('baag/release-' + d.release)
-    await back(now)
-    state.accepted = now
+const reopen = async (tasks: Task[], note: string) =>
+  void (tasks.length && (await tell(tasks.map(({ number }) => ({ number, state: 'planned', note })))))
+
+const unanswered = (at: Standing) =>
+  new Stop(
+    `The server of the product gave no answer, so nothing goes on before it does. End your turn.\n${tail(at.unanswered!, 2000)}`,
+  )
+// Whether the branch is where the container left it. If it is, this is where it stands now. If it
+// is not, nothing goes on and the owner decides.
+async function stands(): Promise<Standing> {
+  return accept(await standing(d, s, state))
+}
+function accept(at: Standing) {
+  if (!at.holds) throw new Spent(movedAway(d, s, at))
+  if (at.arrived) {
+    // Only as long as nothing new was planned since. Otherwise it is a commit of the branch.
+    if (state.checked?.commit === state.pushing) state.pushed = state.accepted = state.pushing!
+    delete state.pushing
   }
-  // Something else came into the branch meanwhile. The next task merges it, so that nobody
-  // builds it once more or builds on something that is no longer so.
-  if (!undid && !(await succeeds('merge-base', '--is-ancestor', now, state.accepted)))
-    state.conflict = now
-  if (stale) {
-    delete state.open
-    state.replan = true
-  }
+  state.stood = at.now
   save()
-  return undid?.commit
+  return at
+}
+// The first look after the release was sent, or after the memory was lost. The release goes on
+// from what the branch has now. Answers with the edition that it names.
+async function startsAgain() {
+  const at = await standing(d, s, state)
+  if (at.unanswered) throw unanswered(at)
+  const { now } = at
+  if (!at.holds && state.look) {
+    // The owner has decided. What is saved comes last, so an interruption repeats all of it.
+    await aside('baag/release-' + d.release)
+    await reopen(
+      d.tasks.filter((t) => t.state === 'done'),
+      say(
+        `Somebody has undone the published release in the branch ${s.branch}, or the branch is for another reason not where the container left it. So the work of this task can be missing in the product.`,
+        `Кто-то отменил опубликованный релиз в ветке ${s.branch}, или ветка по другой причине не там, где её оставил контейнер. Поэтому результата этой задачи может не быть в продукте.`,
+      ),
+    )
+    await back(now)
+    for (const name of ['open', 'pushing', 'conflict'] as const) delete state[name]
+    Object.assign(state, { accepted: now, stood: now, replan: true })
+    save()
+  } else {
+    accept(at)
+    const within = await succeeds('merge-base', '--is-ancestor', state.accepted, now)
+    if (state.accepted !== now && !state.open && within) {
+      await aside('baag/release-' + d.release)
+      await back(now)
+      state.accepted = now
+    }
+    // Something else came into the branch meanwhile. The next task merges it, so that nobody
+    // builds it once more or builds on something that is no longer so.
+    if (!(await succeeds('merge-base', '--is-ancestor', now, state.accepted))) state.conflict = now
+    save()
+  }
+  return { edition: (await sendings(d, s).named(now))?.edition ?? 0 }
 }
 // The copy is told first and Baag second, so an interruption never leaves a task that is
 // done there and missing here.
@@ -703,6 +747,8 @@ const planned = object({
   ),
 })
 async function plan(note: string) {
+  // Without an answer of the server this is what the clone knows, and planning needs no more.
+  await stands()
   await filesFit()
   await commitWorks()
   const { changes, reworked } = await baag.changes()
@@ -1266,16 +1312,6 @@ async function build(number?: number) {
   return `Task ${task.number} was not accepted ${attempts} times. The last findings:\n\n${note}\n\nThe tech lead has to change the tasks. Run: baag plan`
 }
 
-// The branch can have the finished commit although nobody said so: the connection or the
-// command ended between the push and its answer.
-async function arrived() {
-  const commit = state.checked?.commit
-  if (!commit || !(await succeeds('merge-base', '--is-ancestor', commit, 'origin/' + s.branch)))
-    return false
-  state.pushed = state.accepted = commit
-  save()
-  return true
-}
 async function finish(): Promise<string> {
   ready()
   if (waiting().length || (!d.tasks.length && !state.nothing))
@@ -1285,10 +1321,12 @@ async function finish(): Promise<string> {
   for (let i = 0; i < 5 || state.pushed; i++) {
     if (!state.pushed) {
       await step('publish')
+      const at = await stands()
+      if (at.unanswered) throw unanswered(at)
+      // The connection or the command ended between an earlier push and its answer.
+      if (state.pushed) continue
       await back(state.accepted)
-      await git('fetch', '--quiet', 'origin', s.branch)
-      if (await arrived()) continue
-      const base = await git('rev-parse', 'origin/' + s.branch)
+      const base = at.now
       // The same parts, put together once more, would be another commit. If the push was
       // refused, the one that was checked is published and nobody pays for it again.
       const known = state.checked?.base === base && state.checked
@@ -1364,25 +1402,42 @@ async function finish(): Promise<string> {
       if (now.state !== 'development' || !madeFor(state, now))
         throw new Stop(`${d.name} was changed in Baag during the check. Run: baag status`)
       await step('publish')
-      const refused = await git('push', '--quiet', 'origin', `${commit}:refs/heads/${s.branch}`).then(
+      // Saved first: if nobody hears how the push ends, only the branch can tell it.
+      state.pushing = commit
+      save()
+      // The base is in the history of the commit, so nothing is forced. The push is only refused
+      // if the branch is not there any more, also if somebody has put it back.
+      const refs = `refs/heads/${s.branch}`
+      const lease = `--force-with-lease=${refs}:${base}`
+      const refused = await git('push', '--quiet', lease, 'origin', `${commit}:${refs}`).then(
         () => undefined,
         (e: Error) => e,
       )
       if (refused) {
-        await git('fetch', '--quiet', 'origin', s.branch)
-        if (await arrived()) continue
-        // Somebody was faster. Everything is put together and checked again.
-        if (!(await succeeds('merge-base', '--is-ancestor', 'origin/' + s.branch, 'HEAD'))) continue
-        throw new Stop(
-          `git push to ${s.branch} was refused. Tell the person and end your turn.\n${tail(refused.message, 2000)}`,
-        )
+        const at = await standing(d, s, state)
+        if (at.arrived) accept(at)
+        else if (at.unanswered) throw unanswered(at)
+        else {
+          delete state.pushing
+          save()
+          // Somebody was faster, and the next round looks at it. Otherwise the server does not want it.
+          if (at.now === base)
+            throw new Stop(
+              `git push to ${s.branch} was refused. Tell the person and end your turn.\n${tail(refused.message, 2000)}`,
+            )
+        }
+        continue
       }
-      state.pushed = state.accepted = commit
+      state.pushed = state.accepted = state.stood = commit
+      delete state.pushing
       save()
     }
     if (s.publish && state.published !== state.pushed) {
       const missing = await checkout(state.pushed)
       if (missing) throw new Stop(full([missing]))
+      // The last moment before the product changes for everybody.
+      const at = await stands()
+      if (at.unanswered) throw unanswered(at)
       const { code, out, err } = await shell(['bash', '-c', s.publish], fresh, s.minutes)
       if (code !== 0)
         throw new Stop(
@@ -1410,7 +1465,6 @@ async function filesFit() {
   // Nothing is built yet, so the release starts from the product as it is now. The owner can
   // have corrected there what was refused here before.
   if (!built && !state.open) {
-    await git('fetch', '--quiet', 'origin', s.branch)
     const now = await git('rev-parse', branch)
     if (await succeeds('merge-base', '--is-ancestor', state.accepted, now)) {
       await back(now)

@@ -77,6 +77,8 @@ export type Task = {
   state: 'planned' | 'working' | 'checking' | 'done' | 'dropped'
   note?: string
   version?: string
+  // The edition for which `version` was named. An earlier BAAG does not say it.
+  edition?: number
 }
 export type Development = {
   project: { id: string; name: string; language: string }
@@ -90,7 +92,7 @@ export type Development = {
   // Only without a mark. An earlier BAAG does not know it either.
   attempt?: number
   earlier?: { edition: number; time: number; mark?: string }[]
-  active?: { step: string; task?: number }
+  active?: { step: string; task?: number; note?: string }
   blocks: { edition: number; reason: string; items?: string[] }[]
   tasks: Task[]
   difference: { since: number | null; added: number; changed: number; removed: number }
@@ -120,6 +122,12 @@ export type Memory = {
   pushed?: string
   // The last commit for which the command in `publish` has finished, in whatever sending.
   published?: string
+  // The last commit of the branch that the container has seen and accepted.
+  stood?: string
+  // The commit of a push whose end is not known yet.
+  pushing?: string
+  // The release was sent since, and nobody has looked yet at what became of the branch.
+  look?: boolean
 }
 // The mark was kept beside the approval before. Now it is only in it. And `published` only said
 // that the command had finished for the commit in `pushed`.
@@ -182,6 +190,13 @@ export function sendings(d: Development, s: Pick<Settings, 'folder' | 'manifest'
   const expected = async (commit: string) => expects(await named(commit))
   return { names, named, expects, expected }
 }
+// Asks the server for the branch. Without an answer it says what Git has printed, and the last
+// answer counts.
+const fetched = (s: Pick<Settings, 'folder' | 'branch'>): Promise<string | undefined> =>
+  execute('git', ['fetch', '--quiet', 'origin', s.branch], { cwd: s.folder, timeout: 60000 }).then(
+    () => undefined,
+    (e: Error) => e.message,
+  )
 // The same without the memory, which a new volume or another clone does not have: Baag waits
 // for the product, and its published branch names this release.
 export async function published(
@@ -190,73 +205,71 @@ export async function published(
   refresh = false,
 ) {
   if (d.active?.step !== 'waiting') return false
-  // Without an answer of the server the last one counts.
-  if (refresh)
-    await execute('git', ['fetch', '--quiet', 'origin', s.branch], {
-      cwd: s.folder,
-      timeout: 60000,
-    }).catch(() => {})
+  if (refresh) await fetched(s)
   return sendings(d, s).expected('origin/' + s.branch)
 }
-const inGit = (folder: string) => {
+// The commit in the note of the step `waiting`, as the container reports it.
+export const noted = (d: Development) =>
+  d.active?.step === 'waiting'
+    ? /^(?:Published as|Опубликован как) ([0-9a-f]{12,64})$/.exec(d.active.note ?? '')?.[1]
+    : undefined
+// Where the container left the branch. An earlier one has only remembered what it pushed. If
+// nothing says it, it is the branch as it is now.
+export const stoodOf = (m: Memory | undefined, d: Development) => m?.stood ?? m?.pushed ?? noted(d)
+
+export type Standing = {
+  // The last commit of the branch.
+  now: string
+  // What Git has printed, if the server gave no answer. Then this is what the clone knows.
+  unanswered?: string
+  // The branch has the commit in `pushing`.
+  arrived: boolean
+  // The branch has everything that it had, and still names the same edition with the same mark.
+  holds: boolean
+  // This edition was published where the container left the branch.
+  released: boolean
+}
+// The one question before anything goes on: whether the branch is where the container left it.
+// It does not matter who has made a commit or how.
+export async function standing(
+  d: Development,
+  s: Pick<Settings, 'folder' | 'branch' | 'manifest'>,
+  { stood, pushing }: Pick<Memory, 'stood' | 'pushing'>,
+): Promise<Standing> {
   const git = async (...args: string[]) =>
-    (await execute('git', args, { cwd: folder, timeout: 60000 })).stdout.trim()
-  // The edition of the release that the version file of a commit names, or 0.
-  const named = async (commit: string, manifest: string, wanted: number | null) => {
-    try {
-      const { release, edition = 1 } = JSON.parse(await git('show', `${commit}:${manifest}`))
-      return release === wanted && Number.isInteger(edition) ? (edition as number) : 0
-    } catch {
-      return 0
-    }
+    (await execute('git', args, { cwd: s.folder, timeout: 60000 })).stdout.trim()
+  const unanswered = await fetched(s)
+  const now = await git('rev-parse', '--verify', `refs/remotes/origin/${s.branch}^{commit}`).catch(
+    (e) => {
+      throw unanswered ? Error(unanswered) : e
+    },
+  )
+  // A commit that the clone does not have is in no history.
+  const has = (commit: string) =>
+    git('merge-base', '--is-ancestor', commit, now).then(
+      () => true,
+      () => false,
+    )
+  const arrived = !!pushing && (await has(pushing))
+  const from = arrived ? pushing : (stood ?? now)
+  const { named } = sendings(d, s)
+  const [before, after] = [await named(from), await named(now)]
+  const same = !before || (after?.edition === before.edition && after.mark === before.mark)
+  // Only the server can say that a push did not arrive.
+  const lost = !!pushing && !arrived && !unanswered
+  return {
+    now,
+    unanswered,
+    arrived,
+    holds: !lost && same && (await has(from)),
+    released: before?.edition === d.edition,
   }
-  const commits = async (branch: string, manifest: string, time: number) => {
-    // Another clock can have written an earlier time into a commit. The others still count.
-    const since = `--since-as-filter=${new Date(time).toISOString()}`
-    const found = await git('log', '--full-history', '--format=%H', since, branch, '--', manifest)
-    return found ? found.split('\n') : []
-  }
-  return { git, named, commits }
 }
-// Whether the branch has named the release that Baag waits for, and does not any more.
-// Then the product never reports it, and only a person knows if that was meant.
-export async function withdrawn(
-  d: Development,
-  s: Pick<Settings, 'folder' | 'branch' | 'manifest'>,
-): Promise<boolean> {
-  if (d.active?.step !== 'waiting') return false
-  const { git, named, commits } = inGit(s.folder)
-  const names = async (commit: string) => (await named(commit, s.manifest, d.release)) === d.edition
-  const branch = 'origin/' + s.branch
-  const before = await git('rev-parse', branch).catch(() => '')
-  try {
-    await git('fetch', '--quiet', 'origin', s.branch)
-  } catch {
-    return false
-  }
-  if (await names(branch)) return false
-  // The branch can also have been put back, and then only the earlier commit names it.
-  for (const commit of [before, ...(await commits(branch, s.manifest, d.sent?.time ?? 0))])
-    if (commit && (await names(commit))) return true
-  return false
-}
-// The last commit of the branch, as it was fetched last, that named a later edition of the
-// release than the branch names now, since the owner first sent the release. Its commits are
-// still in the branch then, but what they did is not. The copy of the work can also name it.
-export async function undone(
-  d: Development,
-  s: Pick<Settings, 'folder' | 'branch' | 'manifest'>,
-  accepted: string,
-): Promise<{ commit: string; stale: boolean } | undefined> {
-  const { named, commits } = inGit(s.folder)
-  const branch = 'origin/' + s.branch
-  // All sendings stay, and a call does not take that many arguments.
-  const sent = [...(d.earlier ?? []), ...(d.sent ? [d.sent] : [])]
-  const first = sent.reduce((least, { time }) => Math.min(least, time), Infinity)
-  const now = await named(branch, s.manifest, d.release)
-  for (const commit of await commits(branch, s.manifest, Number.isFinite(first) ? first : 0))
-    if ((await named(commit, s.manifest, d.release)) > now)
-      return { commit, stale: (await named(accepted, s.manifest, d.release)) > now }
+// The owner reads it as the reason of the block.
+export function movedAway(d: Development, s: Pick<Settings, 'branch'>, { released }: Standing) {
+  if (d.project.language === 'ru')
+    return `${released ? `${d.name} опубликован, но ветка ${s.branch} продукта уже не там, где её оставил контейнер.` : `Ветка ${s.branch} продукта не там, где её оставил контейнер, поэтому ${d.name} дальше не публикуется.`} Кто-то отменил коммиты, переписал историю или изменил релиз в файле версии, либо отправка оборвалась и не дошла. Посмотрите почему, решите, нужен ли этот релиз в продукте, и отправьте его ещё раз. Тогда контейнер начнёт с того, что сейчас есть в ветке, и построит всё заново.`
+  return `${released ? `${d.name} was published, but the branch ${s.branch} of the product is not where the container left it any more.` : `The branch ${s.branch} of the product is not where the container left it, so ${d.name} is not published any further.`} Somebody has undone commits, rewritten the history or changed the release in the version file, or a push broke off and did not arrive. Look why, decide whether the product should have this release, and send it again. The container then begins with what the branch has now and builds everything again.`
 }
 
 export type Change = {

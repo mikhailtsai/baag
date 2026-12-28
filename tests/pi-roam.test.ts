@@ -31,7 +31,8 @@ import {
   marked,
   published,
   sendings,
-  withdrawn,
+  standing,
+  stoodOf,
 } from '../integrations/pi-roam/plugin/baag.ts'
 import { news } from '../integrations/pi-roam/plugin/news.ts'
 import { begins, longest, message, type Lead } from '../integrations/pi-roam/plugin/lead.ts'
@@ -1348,9 +1349,18 @@ test('a link is no version file, also if its target reads like one', { skip }, a
   assert.equal(await published(c.state() as unknown as Development, s, true), false)
   await c.baag('block', 'Again')
   resend(c)
-  await c.runs(['plan'], [plan()], /Next: baag finish/)
-  await c.runs(['finish'], [], /has to be an ordinary file there, and no link/)
+  // The branch does not name the release any more, so all is open again, and nothing is paid for.
+  await c.runs(['plan'], [], /has to be an ordinary file there, and no link/)
+  assert.ok(c.state().tasks.every((x) => x.state === 'planned'))
+  await c.runs(['finish'], [], /not planned for this release yet/)
   assert.equal(c.git('rev-parse', 'main'), main)
+  // As soon as somebody has taken the link away, it goes on.
+  execFileSync('rm', ['public/version.json'], { cwd: c.folder })
+  c.commit(c.folder, 'app.txt', 'no link\n')
+  await c.runs(['plan'], [plan({ number: 3, title: 'Again', items: all })], /Next: baag do 3/)
+  await c.runs(['do'], [builds('echo 3 > three.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.deepEqual(JSON.parse(versionOf(c)), { release: 1, mark: c.state().mark })
 })
 
 for (const way of ['clean', 'smudge'])
@@ -1452,7 +1462,7 @@ test('the branch names a release only with a mark that its edition had', { skip 
 
 // As BAAG 0.5.0 has written it.
 const older = (c: Awaited<ReturnType<typeof container>>) => {
-  const { approval, key, ...rest } = c.memory()
+  const { approval, key, stood: _, pushing: __, forgot: ___, ...rest } = c.memory()
   const memory = { release: approval.release, key: key.slice(key.indexOf('.') + 1), ...rest }
   writeFileSync(join(c.home, '.baag/work.json'), JSON.stringify(memory))
 }
@@ -1664,12 +1674,17 @@ test('the owner decides if somebody undoes a published release', { skip }, async
   for (const [name, value] of Object.entries({ name: 'Other', email: 'other@example.com' }))
     execFileSync('git', ['config', 'user.' + name, value], { cwd: other })
   c.commit(other, 'more.txt', 'more')
-  assert.equal(await withdrawn(await d(), s), false)
-  assert.equal(await withdrawn(await d(), { ...s, branch: 'gone' }), false)
+  const holds = async () => (await standing(await d(), s, c.memory())).holds
+  assert.equal(await holds(), true)
+  renameSync(c.remote, c.remote + '-away')
+  const silent = await standing(await d(), s, c.memory())
+  assert.ok(silent.holds && silent.unanswered)
+  renameSync(c.remote + '-away', c.remote)
+  await assert.rejects(standing(await d(), { ...s, branch: 'gone' }, c.memory()), /git fetch/)
 
   const published = execFileSync('git', ['rev-parse', 'HEAD~1'], { cwd: other, encoding: 'utf8' })
   c.commit(other, 'public/version.json', '{"version":"0.9"}')
-  assert.equal(await withdrawn(await d(), s), true)
+  assert.equal(await holds(), false)
   // The branch was fetched already, and still its history tells it, whatever clock the
   // latest commit was written by.
   writeFileSync(join(other, 'late.txt'), 'late')
@@ -1680,7 +1695,7 @@ test('the owner decides if somebody undoes a published release', { skip }, async
     env: { ...process.env, GIT_COMMITTER_DATE: past, GIT_AUTHOR_DATE: past },
   })
   execFileSync('git', ['push', '--quiet', 'origin', 'HEAD:main'], { cwd: other })
-  assert.equal(await withdrawn(await d(), s), true)
+  assert.equal(await holds(), false)
   assert.equal(await news(lead), undefined)
   assert.equal(c.state().state, 'blocked')
   assert.match(c.state().blocks.at(-1)!.reason, /R1 was published, but the branch main/)
@@ -1690,10 +1705,10 @@ test('the owner decides if somebody undoes a published release', { skip }, async
   await c.runs(['plan'], [plan({ number: 2, title: 'Again', items: all })], /Next: baag do 2/)
   await c.runs(['do'], [builds('echo three > app.txt'), accepts()], /Next: baag finish/)
   await c.runs(['finish'], [accepts()], /R1 is published/)
-  assert.equal(await withdrawn(await d(), s), false)
+  assert.equal(await holds(), true)
   // Somebody can also put the branch back as if nothing had been published.
   c.git('update-ref', 'refs/heads/main', published.trim() + '~1')
-  assert.equal(await withdrawn(await d(), s), true)
+  assert.equal(await holds(), false)
 })
 
 test('code that somebody undid is built again and not only named', { skip }, async (t) => {
@@ -1738,7 +1753,374 @@ test('code that somebody undid is built again and not only named', { skip }, asy
   assert.match(await c.baag('block', 'Undone'), /R1 is blocked/)
   sendAgain()
   rmSync(join(c.home, '.baag'), { recursive: true })
-  await c.runs(['plan'], [plan({ number: 3, title: 'Third', items: all })], /Next: baag do 3/)
+  // The commits of the tasks are still in its history, but the version file does not name them.
+  // Nobody knows of the rollback any more, so nothing is blocked.
+  await c.runs(['plan'], [plan(), plan({ number: 3, title: 'Third', items: all })], /Next: baag do 3/)
+  assert.deepEqual(
+    c.state().tasks.map((x) => x.state),
+    ['dropped', 'dropped', 'planned'],
+  )
+  assert.equal(c.state().state, 'development')
+})
+
+// Somebody else with a clone of the product. What they do is a command for the shell, so that a
+// program can do it too in the middle of its work.
+const somebody = (c: { home: string; remote: string }, first: string) => {
+  const other = join(c.home, 'somebody')
+  execFileSync('git', ['clone', '--quiet', c.remote, other])
+  for (const [name, value] of Object.entries({ name: 'Other', email: 'other@example.com' }))
+    execFileSync('git', ['config', 'user.' + name, value], { cwd: other })
+  const latest = `cd ${other} && git fetch -q origin && git reset -q --hard origin/main`
+  const run = (line: string) => execFileSync('bash', ['-ec', line], { stdio: 'pipe', encoding: 'utf8' })
+  return {
+    other,
+    run,
+    commits: `${latest} && echo $RANDOM$RANDOM >> other.txt && git add -A && git commit -qm Other && git push -q origin HEAD:main`,
+    undo: {
+      'put back': `git --git-dir=${c.remote} update-ref refs/heads/main ${first}`,
+      'undone by a new commit': `${latest} && git revert --no-edit ${first}..HEAD && git push -q origin HEAD:main`,
+    },
+  }
+}
+const ways = ['put back', 'undone by a new commit'] as const
+test('the branch is where the container left it, or the release is blocked', { skip }, async (t) => {
+  const d = {
+    release: 1,
+    edition: 1,
+    mark: 'b',
+    sent: { time: 2, mark: 'b' },
+    earlier: [{ edition: 1, time: 1, mark: 'a' }],
+    active: { step: 'waiting' },
+  } as Development
+  const name = (mark: string) =>
+    `mkdir -p public && echo '{"release":1,"mark":"${mark}"}' > public/version.json && git add -A`
+  const publishes = {
+    'the container': `git checkout -q -b work && echo 1 > one.txt && git add -A && git commit -qm One && ${name('b')} && git commit -qm Name && git push -q origin HEAD:main`,
+    'somebody else': `echo 1 > one.txt && ${name('a')} && git commit -qm Release && git push -q origin HEAD:main`,
+    'one squashed commit': `git checkout -q -b work && echo 1 > one.txt && git add -A && git commit -qm One && ${name('b')} && git commit -qm Name && git checkout -q main && git merge -q --squash work && git commit -qm Squashed && git push -q origin HEAD:main`,
+  }
+  const place = () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), 'baag-branch-')))
+    t.after(() => rmSync(home, { recursive: true, force: true }))
+    const [remote, folder] = [join(home, 'remote.git'), join(home, 'product')]
+    execFileSync('bash', [
+      '-ec',
+      `git init -q --bare -b main ${remote} && git clone -q ${remote} ${folder} 2>&1 && cd ${folder} && git config user.name Roam && git config user.email roam@example.com && git checkout -q -B main && echo one > app.txt && git add -A && git commit -qm First && git push -q origin HEAD:main`,
+    ])
+    const at = (rev: string) =>
+      execFileSync('git', ['rev-parse', rev], { cwd: folder, encoding: 'utf8' }).trim()
+    const first = at('HEAD')
+    const s = { folder, branch: 'main', manifest: 'public/version.json' }
+    return { s, first, at, remote, ...somebody({ home, remote }, first) }
+  }
+  for (const [by, line] of Object.entries(publishes))
+    for (const way of ways)
+      for (const memory of ['the memory', 'only the note']) {
+        const what = `${by}, ${way}, ${memory}`
+        const { s, run, at, commits, undo } = place()
+        run(`cd ${s.folder} && ${line}`)
+        const commit = at('HEAD')
+        const note = 'Published as ' + commit.slice(0, 12)
+        const stood =
+          memory === 'the memory'
+            ? stoodOf({ key: '', stood: commit }, d)
+            : stoodOf(undefined, { ...d, active: { step: 'waiting', note } })
+        assert.equal(stood, memory === 'the memory' ? commit : commit.slice(0, 12))
+        assert.equal((await standing(d, s, { stood })).holds, true, what)
+        run(commits)
+        const more = await standing(d, s, { stood })
+        assert.ok(more.holds && more.released && more.now !== commit, what)
+        run(undo[way])
+        const now = await standing(d, s, { stood })
+        assert.ok(!now.holds && now.released && !now.unanswered, what)
+        // It is asked again and again, and also without the server.
+        renameSync(s.folder + '/../remote.git', s.folder + '/../away.git')
+        const silent = await standing(d, s, { stood })
+        assert.ok(!silent.holds && silent.unanswered, what)
+      }
+
+  const { s, run, at, first, remote } = place()
+  run(`cd ${s.folder} && ${publishes['somebody else']}`)
+  const commit = at('HEAD')
+  // Another mark of the same edition is another publication.
+  run(`cd ${s.folder} && ${name('b')} && git commit -qm Mark && git push -q origin HEAD:main`)
+  assert.equal((await standing(d, s, { stood: commit })).holds, false)
+  assert.equal((await standing(d, s, { stood: at('HEAD') })).holds, true)
+  // The same content with another history is not the same branch either.
+  const marked = at('HEAD')
+  run(`cd ${s.folder} && git commit -q --amend -m Rewritten && git push -q --force origin HEAD:main`)
+  assert.equal((await standing(d, s, { stood: marked })).holds, false)
+  // A note can name a commit that the server does not have, and without anything it is the branch.
+  assert.equal((await standing(d, s, { stood: 'abcdef123456' })).holds, false)
+  assert.equal((await standing(d, s, {})).holds, true)
+  const says = (step: string, note: string) => stoodOf(undefined, { ...d, active: { step, note } })
+  assert.equal(says('waiting', 'Опубликован как abcdef123456'), 'abcdef123456')
+  assert.equal(says('waiting', 'Published'), undefined)
+  assert.equal(says('check', 'Published as abcdef123456'), undefined)
+  // A push that nobody has heard of any more: only the server can say that it did not arrive.
+  const kept = { stood: at('HEAD'), pushing: marked }
+  assert.equal((await standing(d, s, kept)).holds, false)
+  const arrived = await standing(d, s, { stood: first, pushing: at('HEAD') })
+  assert.ok(arrived.arrived && arrived.holds)
+  renameSync(remote, remote + '-away')
+  const silent = await standing(d, s, kept)
+  assert.ok(silent.holds && !silent.arrived && silent.unanswered)
+})
+
+// The keeper asks the server only every ten minutes, so each look here is a new keeper.
+const looks = async (c: Awaited<ReturnType<typeof container>>) => {
+  const file = join(import.meta.dirname, '../integrations/pi-roam/plugin/news.ts')
+  const code = `const { news } = await import(${JSON.stringify(file)}); console.log(JSON.stringify({ news: await news({ sessions: {}, count: 0, at: 0, tries: 0 }) }))`
+  return new Promise<{ news?: object }>((done, fail) =>
+    execFile(process.execPath, ['--input-type=module', '-e', code], { env: c.env }, (e, out) =>
+      e ? fail(e) : done(JSON.parse(out)),
+    ),
+  )
+}
+const linesOf = (file: string) =>
+  existsSync(file) ? readFileSync(file, 'utf8').split('\n').length - 1 : 0
+const moments = ['while waiting', 'before planning', 'after planning', 'in the last check', 'in publish']
+test(
+  'nothing goes out after somebody has undone the release, and then all is built anew',
+  { skip: together, concurrency: 5 },
+  async (t) => {
+    const each = ways.flatMap((way) => moments.map((moment) => ({ way, moment })))
+    await Promise.all(
+      each.map(({ way, moment }) =>
+        t.test(`${way}, ${moment}`, async (t) => {
+          const c = await container(t)
+          const { run, undo } = somebody(c, c.git('rev-parse', 'main'))
+          const [sent, ready] = [join(c.home, 'sent.txt'), join(c.home, 'ready')]
+          const fails = moment !== 'while waiting' && moment !== 'in publish'
+          c.settings({
+            publish: `echo sent >> ${sent}; ${moment === 'in publish' ? undo[way] : `test -e ${ready}`}`,
+          })
+          if (!fails) writeFileSync(ready, '')
+          await c.runs(['plan'], [whole], /Next: baag do 1/)
+          await c.runs(['do'], [builds('echo yes > refund.txt'), accepts()], /baag finish/)
+          await c.runs(['finish'], [accepts()], fails ? /Publishing failed/ : /R1 is published/)
+          if (moment === 'after planning' || moment === 'in the last check') {
+            await c.runs(['plan'], [plan({ number: 2, title: 'More', items: ['step'] })], /do 2/)
+            await c.runs(['do'], [builds('echo 2 > two.txt'), accepts()], /baag finish/)
+          }
+          writeFileSync(ready, '')
+          if (fails && moment !== 'in the last check') run(undo[way])
+          if (moment === 'while waiting') run(undo[way])
+          let undone = c.git('rev-parse', 'main')
+          const blocked = /not where the container left it[^]*R1 is blocked/
+          if (!fails) assert.deepEqual(await looks(c), {})
+          else if (moment === 'before planning') await c.runs(['plan'], [], blocked)
+          else if (moment === 'after planning') await c.runs(['finish'], [], blocked)
+          else {
+            const lines = undo[way] + `; git --git-dir=${c.remote} rev-parse main > ${c.home}/undone`
+            await c.runs(['finish'], [accepts({ run: lines })], blocked)
+            undone = readFileSync(join(c.home, 'undone'), 'utf8').trim()
+          }
+          assert.equal(c.state().state, 'blocked')
+          assert.match(c.state().blocked!.reason, /R1 was published, but the branch main/)
+          assert.equal(c.git('rev-parse', 'main'), undone)
+          assert.throws(() => c.git('show', 'main:refund.txt'))
+          assert.equal(linesOf(sent), 1)
+
+          // The owner sends it again. An interruption before the end of the first look repeats it.
+          c.settings({ publish: 'echo sent >> ' + sent })
+          resend(c)
+          await c.baag('status')
+          const before = c.memory()
+          const signedOut = ['claude', 'codex'].map((by) => ({ role: 'techlead', by, fails: 'Sign in' }))
+          await c.runs(['plan'], signedOut, /Sign in/)
+          assert.ok(c.state().tasks.every((x) => x.state === 'planned'))
+          assert.match(c.state().tasks[0].note!, /has undone the published release/)
+          writeFileSync(join(c.home, '.baag/work.json'), JSON.stringify(before))
+          const again = { number: 3, title: 'Again', items: all }
+          await c.runs(['plan'], [plan(), plan(again)], /Next: baag do 3/)
+          assert.ok(c.memory().accepted === undone && c.memory().stood === undone)
+          assert.notEqual(branches(c), '')
+          const anew = builds('test ! -e refund.txt && test ! -e two.txt && echo yes > refund.txt')
+          await c.runs(['do'], [anew, accepts()], /Next: baag finish/)
+          await c.runs(['finish'], [accepts()], /R1 is published/)
+          assert.equal(c.git('show', 'main:refund.txt'), 'yes')
+          assert.equal(linesOf(sent), 2)
+          assert.deepEqual(await looks(c), {})
+          assert.equal(c.state().state, 'development')
+        }),
+      ),
+    )
+  },
+)
+
+test('ordinary commits of somebody else block nothing', { skip: together }, async (t) => {
+  const c = await container(t)
+  const { run, commits } = somebody(c, c.git('rev-parse', 'main'))
+  c.settings({ publish: `test -e ${c.home}/ready` })
+  const main = () => c.git('rev-parse', 'main')
+  run(commits)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  assert.equal(c.memory().stood, main())
+  run(commits)
+  await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag finish/)
+  // One before the merge, and one in the middle of the check, which is then made once more.
+  run(commits)
+  await c.runs(['finish'], [accepts({ run: commits }), accepts()], /Publishing failed/)
+  assert.equal(c.memory().stood, main())
+  run(commits)
+  await c.runs(['plan'], [plan({ number: 2, title: 'More', items: ['step'] })], /Next: baag do 2/)
+  await c.runs(['do'], [builds('echo 2 > two.txt'), accepts()], /Next: baag finish/)
+  writeFileSync(join(c.home, 'ready'), '')
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  run(commits)
+  assert.deepEqual(await looks(c), {})
+  assert.equal(c.state().state, 'development')
+  // What the container has seen while it waits counts from then on.
+  assert.equal(c.memory().stood, main())
+  run(`git --git-dir=${c.remote} update-ref refs/heads/main main~1`)
+  await looks(c)
+  assert.equal(c.state().state, 'blocked')
+})
+
+test('without the memory the note of the publication tells a rollback', { skip }, async (t) => {
+  for (const memory of ['lost', 'of an earlier container', 'lost, and a command comes first'])
+    for (const way of ways) {
+      const c = await container(t)
+      const { run, undo } = somebody(c, c.git('rev-parse', 'main'))
+      await c.runs(['plan'], [whole], /Next: baag do 1/)
+      await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag finish/)
+      await c.runs(['finish'], [accepts()], /R1 is published/)
+      if (memory === 'of an earlier container') {
+        const { stood: _, ...before } = c.memory()
+        writeFileSync(join(c.home, '.baag/work.json'), JSON.stringify(before))
+      } else rmSync(join(c.home, '.baag'), { recursive: true })
+      run(undo[way])
+      if (memory.endsWith('first')) await c.runs(['plan'], [], /R1 is blocked/)
+      else assert.deepEqual(await looks(c), {})
+      assert.equal(c.state().state, 'blocked', `${memory}, ${way}`)
+      assert.match(c.state().blocked!.reason, /R1 was published, but the branch main/)
+      resend(c)
+      await c.runs(['plan'], [plan(), plan({ number: 2, title: 'Again', items: all })], /Next: baag do 2/)
+      assert.deepEqual(
+        c.state().tasks.map((x) => x.state),
+        ['dropped', 'planned'],
+      )
+    }
+
+  // The step alone ends no work, but if the branch names the release, a rollback is seen too.
+  const c = await container(t)
+  const { run, other, undo } = somebody(c, c.git('rev-parse', 'main'))
+  const reports = (note?: string) =>
+    c.change((q) => {
+      q.development![1].active = {
+        step: 'waiting',
+        since: 1,
+        time: 1,
+        author: 'Other',
+        ...(note && { note }),
+      }
+    })
+  reports()
+  assert.ok((await looks(c)).news)
+  const { mark } = c.state()
+  run(
+    `cd ${other} && mkdir public && echo '{"release":1,"mark":"${mark}"}' > public/version.json && git add -A && git commit -qm R1 && git push -q origin HEAD:main`,
+  )
+  rmSync(join(c.home, '.baag'), { recursive: true })
+  assert.deepEqual(await looks(c), {})
+  assert.equal(c.memory().stood, c.git('rev-parse', 'main'))
+  assert.match(await c.baag('status'), /Next: nothing/)
+  run(undo['undone by a new commit'])
+  assert.deepEqual(await looks(c), {})
+  assert.equal(c.state().state, 'blocked')
+})
+
+// Plays the end of a push: the line runs in place of the first one, with the real Git in $git.
+const pushes = (c: { home: string }, line: string) => {
+  const real = execFileSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+  const file = join(c.home, 'bin/git')
+  writeFileSync(
+    file,
+    `#!/usr/bin/env bash\ngit=${real}\n[ "$1" = push ] || exec $git "$@"\nrm "$0"\n${line}\n`,
+  )
+  chmodSync(file, 0o755)
+}
+test('a push whose end nobody knows is decided by the server alone', { skip }, async (t) => {
+  const built = async () => {
+    const c = await container(t)
+    c.settings({ publish: `echo sent >> ${c.home}/sent.txt` })
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag finish/)
+    const away = c.remote + '-away'
+    t.after(() => rmSync(away, { recursive: true, force: true }))
+    return { c, away, sent: () => linesOf(join(c.home, 'sent.txt')), first: c.git('rev-parse', 'main') }
+  }
+  // It arrived, and then the server went away. Nothing goes on until it answers.
+  // The clone has heard of it only if Git has got the answer.
+  for (const heard of [true, false]) {
+    const { c, away, sent, first } = await built()
+    const forgets = `$git update-ref refs/remotes/origin/main ${first}; exit 1`
+    pushes(c, `$git "$@"\nmv ${c.remote} ${away}\n${heard ? 'exit 0' : forgets}`)
+    await c.runs(['finish'], [accepts()], /gave no answer/)
+    assert.equal(sent(), 0)
+    assert.equal(!!c.memory().pushing, !heard)
+    await c.runs(['finish'], [], /gave no answer/)
+    assert.equal(c.state().state, 'development')
+    renameSync(away, c.remote)
+    await c.runs(['finish'], [], /^R1 is published/)
+    assert.equal(sent(), 1)
+    const { pushed, accepted, stood, pushing } = c.memory()
+    assert.deepEqual(
+      [pushed, accepted, stood, pushing],
+      [...Array(3).fill(c.git('rev-parse', 'main')), undefined],
+    )
+  }
+  // The server refuses it and says so.
+  {
+    const { c, sent, first } = await built()
+    pushes(c, 'echo no >&2; exit 1')
+    await c.runs(['finish'], [accepts()], /git push to main was refused/)
+    assert.equal(c.memory().pushing, undefined)
+    assert.equal(c.git('rev-parse', 'main'), first)
+    await c.runs(['finish'], [], /^R1 is published/)
+    assert.equal(sent(), 1)
+  }
+  // The command ended, and it did not arrive.
+  {
+    const { c, sent, first } = await built()
+    pushes(c, 'kill -9 $PPID')
+    await c.runs(['finish'], [accepts()], /^$/)
+    assert.ok(c.memory().pushing)
+    await c.runs(['finish'], [], /not where the container left it[^]*R1 is blocked/)
+    assert.equal(c.git('rev-parse', 'main'), first)
+    assert.equal(sent(), 0)
+    resend(c)
+    await c.runs(['plan'], [plan(), plan({ number: 2, title: 'Again', items: all })], /Next: baag do 2/)
+    assert.equal(c.memory().pushing, undefined)
+    await c.runs(['do'], [builds('test ! -e one.txt && echo 1 > one.txt'), accepts()], /baag finish/)
+    await c.runs(['finish'], [accepts()], /R1 is published/)
+  }
+})
+
+test('without the server planning goes on, and nothing is merged or published', { skip }, async (t) => {
+  const c = await container(t)
+  const { run, undo } = somebody(c, c.git('rev-parse', 'main'))
+  const away = c.remote + '-away'
+  t.after(() => rmSync(away, { recursive: true, force: true }))
+  c.settings({ publish: 'false' })
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  renameSync(c.remote, away)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [], /gave no answer/)
+  assert.equal(c.state().state, 'development')
+  renameSync(away, c.remote)
+  await c.runs(['finish'], [accepts()], /Publishing failed/)
+  // What the clone knows already is enough for the block.
+  run(undo['put back'])
+  execFileSync('git', ['fetch', '--quiet', 'origin'], { cwd: c.folder })
+  renameSync(c.remote, away)
+  await c.runs(['plan'], [], /not where the container left it[^]*R1 is blocked/)
+  // Without the memory a block needs no server either.
+  resend(c)
+  rmSync(join(c.home, '.baag'), { recursive: true })
+  assert.match(await c.baag('block', 'No server'), /R1 is blocked/)
 })
 
 test('a release can be blocked while the server of the code does not answer', { skip }, async (t) => {
