@@ -123,13 +123,8 @@ const finds = (what: string, risk = 'medium', more = {}) => ({
 const testsFailed =
   'The tests of the product failed. `baag status` in the container shows what they printed.'
 
-// Users that nobody else has, also no other test, because the command ends all that they run.
-// Only root can start something as another one, as in the image.
-let users = 100000 + (process.pid % 30000) * 1000
-async function container(
-  t: TestContext,
-  { apart = !!process.env.BAAG_TEST_APART, format = 'sha1' } = {},
-) {
+// A studio with an approved release and a key for the work on it. This needs no Git.
+async function shop(t: TestContext) {
   const f = await fixture()
   t.after(f.close)
   const p = initialize('Shop', studio(), owner, 'en')
@@ -155,7 +150,33 @@ async function container(
     f.store.run(sql, hash(token), project, 'u', scope, scope, Date.now() + 600000)
     return token
   }
+  return {
+    ...f,
+    approve,
+    key,
+    state: () => developmentOf(f.store.read(p.id), Date.now())!,
+    reads: (seen: VersionManifest) => {
+      const q = f.store.read(p.id)
+      const done = implement(q, withMark(q, seen), Date.now())
+      f.store.save(q)
+      return done
+    },
+    change: (run: (q: ReturnType<typeof f.store.read>) => void) => {
+      const q = f.store.read(p.id)
+      run(q)
+      f.store.save(q)
+    },
+  }
+}
 
+// Users that nobody else has, also no other test, because the command ends all that they run.
+// Only root can start something as another one, as in the image.
+let users = 100000 + (process.pid % 30000) * 1000
+async function container(
+  t: TestContext,
+  { apart = !!process.env.BAAG_TEST_APART, format = 'sha1' } = {},
+) {
+  const f = await shop(t)
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'baag-container-')))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   const bin = join(home, 'bin')
@@ -201,7 +222,7 @@ async function container(
       join(home, 'baag.json'),
       JSON.stringify({
         baag: f.origin,
-        key: key('work'),
+        key: f.key('work'),
         folder,
         branch: 'main',
         test: '! grep -rq broken --include=*.txt .',
@@ -246,9 +267,7 @@ async function container(
     remote,
     git: (...args: string[]) => git(remote, ...args),
     commit,
-    approve,
     settings,
-    key,
     baag,
     env,
     // Runs a command with exactly these answers of the programs.
@@ -265,18 +284,6 @@ async function container(
         .split('\n')
         .map((l) => JSON.parse(l) as { name: string; role: string; args: string[]; prompt: string }),
     memory: () => JSON.parse(readFileSync(join(home, '.baag/work.json'), 'utf8')),
-    state: () => developmentOf(f.store.read(p.id), Date.now())!,
-    reads: (seen: VersionManifest) => {
-      const q = f.store.read(p.id)
-      const done = implement(q, withMark(q, seen), Date.now())
-      f.store.save(q)
-      return done
-    },
-    change: (run: (q: ReturnType<typeof f.store.read>) => void) => {
-      const q = f.store.read(p.id)
-      run(q)
-      f.store.save(q)
-    },
   }
 }
 const all = ['step', 'balance', 'refund', 'screen']
@@ -3429,7 +3436,7 @@ test('the owner reads the findings in the language of the project', { skip }, as
 })
 
 // Tasks that are too long for one answer: the first are done, and the last one is open.
-const long = (c: Awaited<ReturnType<typeof container>>) => {
+const long = (c: Awaited<ReturnType<typeof shop>>, version = 'a'.repeat(40)) => {
   const worker = { ...owner, role: 'viewer', channel: 'mcp', works: true } as const
   const say = (x: object) =>
     c.change((q) => {
@@ -3437,7 +3444,6 @@ const long = (c: Awaited<ReturnType<typeof container>>) => {
       accept(q, worker, report.parse({ release: 1, edition: 1, mark, ...x }))
     })
   const text = '"'.repeat(20000)
-  const version = c.git('rev-parse', 'main')
   const tasks = Array.from({ length: 104 }, (_, i) => ({
     number: i + 1,
     title: 'Task ' + (i + 1),
@@ -3451,7 +3457,7 @@ const long = (c: Awaited<ReturnType<typeof container>>) => {
 }
 
 test('the container joins the pages of a long state, and begins again after a change', async (t) => {
-  const c = await container(t)
+  const c = await shop(t)
   const say = long(c)
   const baag = new Baag({ baag: c.origin, key: c.key('work') })
   const first = await baag.call<{ next?: object }>('development')
@@ -3485,7 +3491,7 @@ test('the container joins the pages of a long state, and begins again after a ch
 })
 
 test('the container never takes a part of a long state for the whole', async (t) => {
-  const c = await container(t)
+  const c = await shop(t)
   long(c)
   const baag = new Baag({ baag: c.origin, key: c.key('work') })
   type Page = {
@@ -3534,7 +3540,7 @@ test('the container never takes a part of a long state for the whole', async (t)
 test('a release whose state comes in pages is not taken for finished', { skip }, async (t) => {
   const c = await container(t)
   await c.runs(['plan'], [plan({ number: 1, title: 'All', items: all })], /Next: baag do 1/)
-  long(c)
+  long(c, c.git('rev-parse', 'main'))
   const text = await c.baag('status')
   assert.match(text, /103\. \[done\] Task 103\n104\. \[planned\] Task 104/)
   assert.doesNotMatch(text, /Next: baag finish/)
