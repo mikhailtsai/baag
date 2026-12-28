@@ -383,7 +383,7 @@ test('MCP searches BAAG and reads one card at an exact revision without exposing
     assert.equal(result.items[0].id, 'RL1')
     assert.equal(result.graph, undefined)
     assert.equal(result.rev, 1)
-    const processes = await read({ branch, kind: 'process', offset: 20 })
+    const processes = await read({ branch, revision: 1, kind: 'process', offset: 20 })
     assert.equal(processes.total, 27)
     assert.equal(processes.items.length, 7)
     const card = await read({ branch, revision: 1, item: 'RL1' })

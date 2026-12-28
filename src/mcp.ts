@@ -57,6 +57,7 @@ import { runningVersion } from './version.ts'
 import { readingPlan } from './reading.ts'
 import { requirements } from './requirements.ts'
 import { maxAnswerBytes, maxProjectBytes } from './limits.ts'
+import { stableJson } from './stable.ts'
 import { id, ensure, kinds, type Graph } from './graph.ts'
 
 // Candidates that wait for the owner and lack edits of this branch.
@@ -154,6 +155,7 @@ function fitting<T extends { before?: unknown }>(entries: T[], rest: unknown): T
   const { before: _, ...alone } = entries[0]
   return [sizeOf(entries[0]) > maxAnswerBytes - 2 ** 16 - sizeOf(rest) ? (alone as T) : entries[0]]
 }
+const offsetAlone = 'Pass next of the page before to continue. An offset alone is not enough.'
 // The whole answer with this text, as it goes to whoever asked with this id.
 const answerBytes = (id: unknown, text: string) =>
   Buffer.byteLength(JSON.stringify({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text }] } }))
@@ -310,6 +312,7 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
       if (!at) return reply({ release: null, message: 'No releases yet' })
       handedOver(p, works)
       ensure(!edition || release, 'Choose one version')
+      ensure(!offset || (edition && from !== undefined), offsetAlone)
       ensure(!from || from < at, 'since is an earlier release')
       const of = editionOf(p, approvalOf(p, at, edition))
       const { since, changes, reworked, planned } = difference(p, at, from, of.edition)
@@ -624,6 +627,7 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
         })
       }
       if (args.branch) {
+        ensure(!args.offset || args.revision, offsetAlone)
         const b = find(p.branches, args.branch)
         const rev = args.revision ?? b.versions.length
         ensure(b.versions[rev - 1], 'Branch version not found')
@@ -647,6 +651,7 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
         )
       }
       if (!p.releases.length) return reply({ release: null, message: 'No releases yet' })
+      ensure(!args.offset || args.edition, offsetAlone)
       handedOver(p, works)
       const num = args.release ? approvalOf(p, args.release, args.edition) : p.releases.length
       const at = editionOf(p, num)
@@ -657,16 +662,17 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
     'review',
     {
       description:
-        'Inspect a pinned draft before building, or a candidate before sending its web URL to the owner. Returns formal issues, semantic checks by priority, prototype advice, changes since return, overall changes and impact without the full graph. Share semantic.ownerUrl for personal review. Never contacts a provider or approves.',
+        'Inspect a pinned draft before building, or a candidate before sending its web URL to the owner. Returns formal issues, semantic checks by priority, prototype advice, changes since return, overall changes and impact without the full graph. Share semantic.ownerUrl for personal review. offset and limit page all lists at once, and total counts each whole list. Pass next to continue. If one of the lists has changed since the first page, for example by an answer of a check, the next page is refused: then begin again without next. A reply to a discussion does not count. Never contacts a provider or approves.',
       inputSchema: {
         branch: id.optional(),
         revision: z.number().int().positive().optional(),
         candidate: id.optional(),
         offset: z.number().int().min(0).default(0),
         limit: z.number().int().min(1).max(50).default(15),
+        digest: z.string().min(1).max(64).optional(),
       },
     },
-    ({ branch, revision, candidate, offset, limit }) => {
+    ({ branch, revision, candidate, offset, limit, digest }) => {
       ensure(
         candidate ? !branch && !revision : branch && revision,
         'Choose a candidate, or a branch with its version',
@@ -736,13 +742,20 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
       function priority(v?: string) {
         return v === 'conflict' ? 0 : v === 'missing' ? 1 : v === 'uncertain' ? 2 : !v ? 3 : 4
       }
-      const slice = <T>(items: T[]) => ({
-        total: items.length,
-        items: items.slice(offset, offset + limit),
-      })
+      let longest = 0
+      const slice = <T>(items: T[]) => {
+        longest = Math.max(longest, items.length)
+        return { total: items.length, items: items.slice(offset, offset + limit) }
+      }
+      // For lists that can change while the revision and its base stay the same.
+      const moving: unknown[] = []
+      const sliceMoving = <T>(items: T[], mark: (item: T) => unknown = (item) => item) => {
+        moving.push(items.map(mark))
+        return slice(items)
+      }
       const changes = (list: typeof report.changes) =>
         slice(list.map(({ id, kind, from, to }) => ({ id, kind, title: (to ?? from)!.title })))
-      return reply({
+      const answer = {
         project: p.id,
         base,
         refs,
@@ -754,7 +767,7 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
         current: base === p.releases.length && (c ? fresh(c) : revisions.every((r) => r.active)),
         ...(c &&
           fresh(c) && {
-            laterWork: laterWork(p, c).map((b) => ({ ...b, changed: slice(b.changed) })),
+            laterWork: laterWork(p, c).map((b) => ({ ...b, changed: sliceMoving(b.changed) })),
           }),
         review: c?.review,
         ...(c ? { candidateNumber: c.num, targetRelease: targetOf(p, c) } : {}),
@@ -768,7 +781,7 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
           changes: changes(comparison.changes),
           url: link(p.id, 'candidate', comparison.previous.id),
         },
-        issues: slice(issues),
+        issues: sliceMoving(issues),
         gaps: {
           ...slice(missing.filter((g) => !g.accepted)),
           explained: slice(missing.filter((g) => g.accepted)),
@@ -790,8 +803,12 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
         exactChecks: checksTotal,
         // The whole project with its history, in bytes.
         storage: { used: stored, limit: maxProjectBytes, left: maxProjectBytes - stored },
-        questions: slice(questions),
-        discussions: slice((p.discussions ?? []).filter((t) => t.at.id === (candidate ?? branch))),
+        questions: sliceMoving(questions),
+        // A reply moves nothing, and an agent may write it between two pages.
+        discussions: sliceMoving(
+          (p.discussions ?? []).filter((t) => t.at.id === (candidate ?? branch)),
+          (t) => t.id,
+        ),
         coverage: report.coverage,
         semantic: {
           strict: c?.strict ?? !!p.strict,
@@ -813,8 +830,8 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
           remaining: review.remaining,
           manual: review.oversized,
           prototype: review.prototype,
-          screenEvidence: slice(plan.screens),
-          checks: slice(checks),
+          screenEvidence: sliceMoving(plan.screens),
+          checks: sliceMoving(checks),
           guidance:
             'checks start with findings, then with the open questions that matter most. Unless strict is true they are advice, and nobody has to finish them. Use item and other with read_spec. For insufficient_evidence ask the owner for missing context. For low_score the owner can try a different wording if canClarify is positive. Review conflicts, failure and repeat cases with the owner. Prototype means try a mock, skip means no mock suggested. Unrelated means that the two texts have nothing to compare. A check with oversized is too long to send, so read both texts. A check with noTables was asked without the tables of its rules, because they are too long, so look for the outcome there too. answeredBefore counts answers that an earlier check gave to exactly the same question. Such a check names it in earlier. If outdatedRounds is there, the questions have changed since and their answers no longer count, outdatedConflicts of them were contradictions. outdatedConflictItems names up to 20 of them. In strict mode these hold the candidate until exactly those questions are asked again. If there is no such question any more, only the owner can settle them. Unchecked or uncertain is not approval. No external call is made by review.',
           ownerUrl: link(p.id, c ? 'candidate' : 'branch', c?.id ?? branch!) + '#view=checks',
@@ -830,6 +847,21 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
         after: slice(report.paths.after),
         limits:
           'Formal checks cover explicit constraints. Semantic findings are advice on the reported scope. Only the owner can approve in the UI.',
+      }
+      // The same revision can get answers, questions and edits after it while somebody reads
+      // it, and findings move to the front. A page of other lists would leave some out.
+      const more = longest > offset + limit
+      const read = (offset || more) && hash(stableJson(moving)).slice(0, 16)
+      ensure(!offset || digest, offsetAlone)
+      ensure(
+        !offset || digest === read,
+        '409: The review has changed since its first page. Read it again from the first page, without offset and digest. Findings come first there. If checks are running, wait until they have ended or take a larger limit.',
+        409,
+      )
+      const pin = c ? { candidate: c.id } : { branch, revision }
+      return reply({
+        ...answer,
+        ...(more && { next: { ...pin, offset: offset + limit, limit, digest: read } }),
       })
     },
   )

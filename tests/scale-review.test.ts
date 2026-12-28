@@ -7,7 +7,7 @@ import { acceptance } from '../src/acceptance.ts'
 import { answers, findFault } from '../src/conditions.ts'
 import { rowValues } from '../src/fixes.ts'
 import { uid, validate, type Conditions, type Graph, type Item } from '../src/graph.ts'
-import { inspectionPlan, inspectionStatus } from '../src/inspection.ts'
+import { inspectionPlan, inspectionRubric, inspectionStatus, type Verdict } from '../src/inspection.ts'
 import { draftReport, prototype } from '../src/prototype.ts'
 import { readingPlan } from '../src/reading.ts'
 import { studio } from '../src/studio.ts'
@@ -331,4 +331,128 @@ test('a repeated build answers as the first time and shows the state now', async
   // A receipt of an earlier version has only the ID.
   f.store.run("UPDATE receipts SET result=json_object('id',?) WHERE intent='build'", first.id)
   assert.equal((await call('prepare', { intent: 'build', change })).status, 'Needs changes')
+})
+
+// What a check has answered moves its question to another place in the list.
+function answered(f: Awaited<ReturnType<typeof fixture>>, id: string, index: number, verdict: Verdict) {
+  const p = f.store.read(id)
+  const target = p.candidates.at(-1) ?? p.branches[0].versions[0]
+  target.rounds ??= []
+  target.rounds.push({
+    rubric: inspectionRubric,
+    author: 'Owner',
+    time: Date.now(),
+    provider: 'jev',
+    model: 'm',
+    answers: [{ index, verdict, score: 1 }],
+  })
+  f.store.save(p)
+}
+test('the pages of a review never lose a conflict that is found while they are read', async (t) => {
+  const f = await fixture(false)
+  t.after(f.close)
+  const { call, id } = await connected(t, f, 'read')
+  const places = (r: { semantic: { checks: { items: { index: number }[] } } }) =>
+    r.semantic.checks.items.map((c) => c.index)
+  const branch = { branch: f.store.read(id).branches[0].id, revision: 1 }
+  const read = async (at: object) => {
+    const pages = [await call('review', { ...at, limit: 3 })]
+    while (pages.at(-1).next) pages.push(await call('review', pages.at(-1).next))
+    return pages
+  }
+  for (const build of [false, true]) {
+    let at: object = branch
+    if (build) {
+      const p = f.store.read(id)
+      const made = apply(p, { op: 'build', name: 'V', base: 0, branches: [ref(p.branches[0])] }, owner)
+      f.store.save(p)
+      at = { candidate: made }
+    }
+    const before = await read(at)
+    assert.ok(before.length > 2)
+    const [first] = before
+    const order = before.flatMap(places)
+    assert.equal(new Set(order).size, first.semantic.checks.total)
+    // The check ends between two pages and finds something on the second one.
+    const found = order[4]
+    answered(f, id, found, 'conflict')
+    const refused = await call('review', first.next)
+    assert.match(refused.error, /first page/)
+    const after = await read(at)
+    assert.equal(places(after[0])[0], found)
+    assert.deepEqual(
+      after.flatMap(places).toSorted((a, b) => a - b),
+      order.toSorted((a, b) => a - b),
+    )
+    // An offset alone does not say which pages it goes on from.
+    assert.match((await call('review', { ...at, offset: 3, limit: 3 })).error, /next/)
+  }
+})
+test('the pages of a review also notice other edits, and a reply does not disturb them', async (t) => {
+  const f = await fixture(false)
+  t.after(f.close)
+  const { call, id } = await connected(t, f, 'write')
+  const act = (cmd: object) => {
+    const p = f.store.read(id)
+    const made = apply(p, action.parse(cmd), owner)
+    f.store.save(p)
+    return made
+  }
+  const head = () => ref(f.store.read(id).branches[0])
+  const rename = (item: string) =>
+    act({ op: 'patch', branch: head(), item, fields: { title: 'Other ' + item }, note: 'Edit' })
+  // Twenty words are twenty changes and no question.
+  const words = Array.from({ length: 20 }, (_, i) => item('word' + i, 'term'))
+  const planned = { ...item('plan', 'rule'), later: true }
+  act({ op: 'save', branch: head(), items: [...words, planned], remove: [], note: 'Words' })
+  const candidate = act({ op: 'build', name: 'V', base: 0, branches: [head()] })
+  const changed = /^409: .* changed since its first page/
+  // All checks fit on the first page, and another list still goes on.
+  const { total } = (await call('review', { candidate })).semantic.checks
+  const first = await call('review', { candidate, limit: total })
+  assert.ok(first.changes.total > total)
+  const second = await call('review', first.next)
+  assert.equal(second.changes.items.length, Math.min(total, first.changes.total - total))
+  assert.equal(second.semantic.checks.items.length, 0)
+  // Work on the branch goes on after the candidate, twice.
+  for (const item of ['t1', 't2']) {
+    const { next } = await call('review', { candidate, limit: 3 })
+    rename(item)
+    assert.match((await call('review', next)).error, changed)
+  }
+  // A question about a planned item does not close the candidate, but it is in its list.
+  const before = await call('review', { candidate, limit: 3 })
+  act({ op: 'question', branch: head(), item: 'plan', body: 'How much?' })
+  assert.equal(before.questions.total, 0)
+  assert.equal((await call('review', { candidate })).questions.total, 1)
+  assert.match((await call('review', before.next)).error, changed)
+  // A question of a reader is new in its list. The reply to it stays at its place.
+  const { next } = await call('review', { candidate, limit: 3 })
+  act({ op: 'discuss', at: { type: 'candidate', id: candidate, rev: 1 }, item: 't1', body: 'Why?' })
+  assert.match((await call('review', next)).error, changed)
+  const asked = await call('review', { candidate, limit: 3 })
+  const reply = { op: 'reply', discussion: asked.discussions.items[0].id, body: 'Because.' }
+  assert.equal((await call('prepare', { intent: uid(), change: reply })).error, undefined)
+  assert.equal((await call('review', asked.next)).offset, 3)
+})
+test('an offset alone never joins two versions', async (t) => {
+  const f = await fixture(false)
+  t.after(f.close)
+  const { call, id } = await connected(t, f, 'read')
+  const p = f.store.read(id)
+  apply(p, { op: 'build', name: 'V', base: 0, branches: [ref(p.branches[0])] }, owner)
+  publish(p, p.candidates[0], owner, uid(), Date.now())
+  f.store.save(p)
+  for (const [name, args] of [
+    ['read_spec', { query: '', limit: 2 }],
+    ['read_spec', { area: 'sales', limit: 2 }],
+    ['read_spec', { branch: p.branches[0].id, query: '', limit: 2 }],
+    ['changes', { limit: 2 }],
+  ] as const) {
+    const first = await call(name, args)
+    assert.equal((await call(name, first.next)).offset, 2)
+    const { next } = first
+    for (const pin of ['edition', 'revision', 'since'].filter((k) => k in next))
+      assert.match((await call(name, { ...next, [pin]: undefined })).error, /Pass next/)
+  }
 })
