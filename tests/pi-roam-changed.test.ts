@@ -982,6 +982,10 @@ test('nothing new is built while nobody knows whether the push has arrived', { s
       continue
     }
     await c.runs(['do'], [], /gave no answer/)
+    // A command that was set only since changes nothing about that push.
+    c.settings({ publish: 'true' })
+    await c.runs(['do'], [], /gave no answer/)
+    c.settings()
     renameSync(c.remote + '-away', c.remote)
     assert.equal(c.state().tasks[1].state, 'planned')
     await c.runs(['do'], [], /R1 is already published/)
@@ -996,4 +1000,64 @@ test('a command that was set after a push that broke off is not asked for', { sk
   c.settings({ publish: 'true' })
   assert.match(await c.baag('status'), /R1 is implemented/)
   assert.doesNotMatch(await c.baag('status'), unfinished)
+})
+
+test(
+  'the command is not asked for if its commit was undone or is of another release',
+  { skip },
+  async (t) => {
+    const c = await first(t)
+    const o = somebody(c, c.git('rev-parse', 'main'))
+    c.settings({ publish: 'exit 1' })
+    await c.runs(['finish'], [accepts()], /Publishing failed/)
+    c.reads(version(c))
+    assert.match(await c.baag('status'), unfinished)
+    const { approval } = c.memory()
+    remember(c, { approval: { ...approval, mark: '00000000-0000-4000-8000-000000000000' } })
+    assert.doesNotMatch(await c.baag('status'), unfinished)
+    remember(c, { approval })
+    o.run(o.undo['undone by a new commit'])
+    assert.doesNotMatch(await c.baag('status'), unfinished)
+  },
+)
+
+test(
+  'a release that is sent again while its command runs is published without an error',
+  { skip },
+  async (t) => {
+    for (const edition of [true, false]) {
+      const c = await first(t)
+      c.settings({ publish: `HOME=${c.outside}; ${waits}` })
+      const said = await during(c, ['finish'], [accepts()], async () => {
+        await blocks(c)
+        if (edition) c.approve('Other words', 'desk')
+        else resend(c)
+      })
+      assert.match(said, /^R1 is published, but the owner has sent the release again since/)
+      assert.equal(c.memory().published, c.memory().pushed)
+    }
+  },
+)
+
+test('a server of the code that is slow holds the command for publishing up', { skip }, async (t) => {
+  const c = await first(t)
+  const command = { publish: 'touch "$HOME/published"' }
+  c.settings({ publish: 'exit 1' })
+  await c.runs(['finish'], [accepts()], /Publishing failed/)
+  // Only the first look is slow, so the second one counts.
+  pushes(c, 'touch "$HOME/slow"; sleep 10.5; $git "$@"', 'fetch')
+  let asked = 0
+  await between(
+    t,
+    c,
+    async (_, pass, report) => {
+      if (existsSync(join(c.home, 'slow')) && !report && !existsSync(join(c.home, 'published'))) asked++
+      return pass()
+    },
+    command,
+  )
+  await c.runs(['finish'], [], /^R1 is published/)
+  // The answer of Baag to the first try did not count either.
+  assert.equal(asked, 2)
+  assert.ok(existsSync(join(c.home, 'published')))
 })

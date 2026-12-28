@@ -521,8 +521,8 @@ export const parts: Part[] = [
         'До последнего вопроса, чтобы между ответом и отправкой уже ничего не ждало сеть.',
       ]),
       asks('quick', ['Did BAAG answer quickly?', 'BAAG ответил быстро?'], 'still', 'stop', [
-        `An answer that was long on its way can be out of date. After ${tries} slow ones in a row nothing is sent, and the next command tries again.`,
-        `Пока ответ долго идёт, он устаревает. После ${tries} медленных подряд ничего не отправляют, а следующая команда пробует снова.`,
+        `An answer that was long on its way can be out of date. After ${tries} slow ones in a row nothing is sent, and the next command tries again. If it says that the release has changed, it counts in any case.`,
+        `Пока ответ долго идёт, он устаревает. После ${tries} медленных подряд ничего не отправляют, а следующая команда пробует снова. Ответ, что релиз изменился, действует в любом случае.`,
       ]),
       asks('still', ['Is the release the same in BAAG?', 'Релиз в BAAG всё ещё тот же?'], 'push', 'msg', [
         'The check takes long, so BAAG is asked once more about the release and its tasks.',
@@ -581,8 +581,8 @@ export const parts: Part[] = [
         ],
       ),
       asks('quick2', ['Did both answer quickly?', 'Оба ответили быстро?'], 'intact', 'stop', [
-        `The server of the code and BAAG. If one of them is slow, both are asked again. After ${tries} times the command does not run, and the next one tries again.`,
-        `Сервер кода и BAAG. Если кто-то отвечает медленно, спрашивают снова обоих. После ${tries} раз команду не выполняют, следующая пробует снова.`,
+        `The server of the code and BAAG. If one of them is slow, both are asked again. After ${tries} times the command does not run, and the next one tries again. An answer that something has changed counts in any case.`,
+        `Сервер кода и BAAG. Если кто-то отвечает медленно, спрашивают снова обоих. После ${tries} раз команду не выполняют, следующая пробует снова. Ответ, что что-то изменилось, действует в любом случае.`,
       ]),
       asks(
         'intact',

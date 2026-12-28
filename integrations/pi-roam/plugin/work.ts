@@ -699,16 +699,26 @@ async function open(works: boolean, goes: boolean) {
         ? known
         : undefined
     // The command of an earlier edition would put that one back in the place of this one.
-    const same = own?.approval.edition === d.edition
+    // And a memory with a mark that the release never had is about another one.
+    const same =
+      own?.approval.edition === d.edition &&
+      [d, ...(d.earlier ?? [])].some((x) => x.edition === d.edition && x.mark === own.approval.mark)
     const last = d.state === 'blocked' ? own : undefined
     // The push alone was enough for the product, and then this command was interrupted.
     // While it runs, nobody has to do anything.
     const unsaid = d.state === 'implemented' && s.publish && own && same && (works || !(await busy()))
     // The same commit can be pushed again after another sending, when the command has finished for it.
     const open = unsaid && own.calls !== null && own.pushing !== own.published && own.pushing
-    const at = open ? await standing(d, s, own).catch(() => undefined) : undefined
-    const late = unsaid && (at?.arrived ? open : dueOf(own))
-    const maybe = !late && open && (!at || at.unanswered) && open
+    const due = unsaid && dueOf(own)
+    const looks = (pushing?: string) =>
+      standing(d, s, { stood: own!.stood, pushing }).catch(() => undefined)
+    const at = open ? await looks(open) : undefined
+    const arrived = !!at?.arrived
+    // What somebody has undone in the branch since is not published by hand either.
+    const there = arrived ? at : due ? await looks() : undefined
+    const undone = !!there && !there.unanswered && !there.holds
+    const late = !undone && (arrived ? open : due)
+    const maybe = !due && open && !arrived && (!at || at.unanswered) && open
     throw new Stop(
       [
         ended,
@@ -766,7 +776,7 @@ async function open(works: boolean, goes: boolean) {
       approval: await baag.approval(d),
       key,
       stood: stoodOf(own, d),
-      ...(own?.pushing && { pushing: own.pushing }),
+      ...(own?.pushing && { pushing: own.pushing, calls: own.calls }),
       ...(own?.waited && { waited: own.waited }),
       ...(own && (own.look || !madeFor(own, d)) && { look: true }),
       forgot: true,
@@ -1483,7 +1493,8 @@ async function stillHere(from: 'leadplan' | 'leaddo') {
     away = left(state, d, s)
     // If a push alone publishes the product, it can name the release already. What is built now
     // would be done and missing in it.
-    if (from === 'leaddo' && state.pushing && !s.publish && (state.open || waiting().length)) {
+    const alone = !s.publish || state.calls === null
+    if (from === 'leaddo' && state.pushing && alone && (state.open || waiting().length)) {
       walk.come(from)
       walk.answer(late, false)
       walk.answer('known', false)
@@ -2411,13 +2422,22 @@ async function finish(): Promise<string> {
     walk.enter('wait')
     walk.pass('reads')
     walk.end()
-    await tellRuns()
-    await waitsNow()
+    // It is published whatever Baag says to that. The owner can have sent another edition meanwhile.
+    for (const tells of [tellRuns, waitsNow])
+      await tells().catch((e) => {
+        if (!(e instanceof Refused) || e.closed) throw e
+      })
     // Between the last look and the push somebody can still have written a task, or have sent
     // another edition.
     const { name } = d
     d = await baag.development()
-    if (d.state === 'development' && madeFor(state, d) && waiting().length)
+    if (d.state === 'implemented' && madeFor(state, d))
+      return `${name} is implemented. Nothing is in development, so end your turn.`
+    if (d.state !== 'development')
+      return `${name} is published. In Baag ${d.name} is ${d.state} now. Nothing is in development, so end your turn.`
+    if (!madeFor(state, d))
+      return `${name} is published, but the owner has sent the release again since. Run: baag status`
+    if (waiting().length)
       return `${name} is published without these tasks, which came into Baag too late for it: ${waiting()
         .map((t) => `${t.number}. ${t.title}`)
         .join(', ')}. ${another}`
