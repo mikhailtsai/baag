@@ -3894,7 +3894,7 @@ test('a corrected task is not looked at from the start again', { skip }, async (
   assert.match(looks[1].prompt, /The causes that the developer names[^]*It was hidden/)
   assert.doesNotMatch(looks[2].prompt, /It was hidden/)
   const last = c.asked().findLast((a) => a.role === 'developer')!.prompt
-  assert.match(last, /2\. No button[^]*Named as its cause before: No button: It was hidden/)
+  assert.match(last, /2\. No button[^]*Named before as the cause of "No button": It was hidden/)
   for (const { prompt } of looks)
     assert.match(prompt, /\n- `unusual` is[^]*\n  - A repeated click charges/)
   assert.deepEqual(
@@ -4136,6 +4136,10 @@ test('tests that fail before the second look send the work back', { skip }, asyn
   )
 })
 
+const corrects = (run: string, cause: string) => {
+  const causes = [{ finding: 'Charged twice', cause, rule: 'Once', covers: 'Nothing' }]
+  return builds(run, { answer: { done: true, answer: 'Done', causes, proof: shown } })
+}
 test(
   'a cause is told until a check has judged it, and called wrong only if it was',
   { skip },
@@ -4149,10 +4153,6 @@ test(
       careful: true,
     }
     await c.runs(['plan'], [plan(task)], /Next: baag do 1/)
-    const corrects = (run: string, cause: string) => {
-      const causes = [{ finding: 'Charged twice', cause, rule: 'Once', covers: 'Nothing' }]
-      return builds(run, { answer: { done: true, answer: 'Done', causes, proof: shown } })
-    }
     c.plays([
       builds('echo two > app.txt'),
       finds('Charged twice', 'high'),
@@ -4166,9 +4166,29 @@ test(
     assert.match(checks[1].prompt, /No key[^]*A typo/)
     assert.doesNotMatch(checks[2].prompt, /No key/)
     assert.equal(c.memory().seen[1].past.length, 3)
-    assert.doesNotMatch(c.memory().seen[1].past.join(), /Named as its cause/)
+    assert.doesNotMatch(c.memory().seen[1].past.join(), /Named before as the cause/)
   },
 )
+
+// Neither a refusal by Git nor one of a tester who names nothing has judged a cause.
+const silent = { role: 'tester', answer: { accepted: false, careful: false, findings: [] } }
+for (const [what, first] of [
+  ['Git refuses the attempt', [corrects('mkdir sub; cd sub; git init -q', 'No key')]],
+  ['the tester names nothing', [corrects('echo four > app.txt', 'No key'), silent]],
+] as const)
+  test(`a cause is told again if ${what}`, { skip }, async (t) => {
+    const c = await container(t)
+    await c.runs(['plan'], [plan({ number: 1, title: 'All', items: all })], /Next: baag do 1/)
+    c.plays([
+      builds('echo two > app.txt'),
+      finds('Charged twice', 'high'),
+      ...first,
+      corrects('rm -rf sub; echo five > app.txt', 'A typo'),
+      finds('Charged twice', 'high'),
+    ])
+    assert.match(await c.baag('do'), /was not accepted 3 times/)
+    assert.match(c.asked().at(-1)!.prompt, /"cause": "No key"[^]*"cause": "A typo"/)
+  })
 
 test('work that fails again after a new plan goes to the owner', { skip }, async (t) => {
   const c = await container(t)

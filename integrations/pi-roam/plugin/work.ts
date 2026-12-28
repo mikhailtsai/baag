@@ -1223,7 +1223,7 @@ async function build(number?: number) {
     now.findings = findings
     // Whoever corrects it next sees which causes have not held.
     const wrong = judged?.again ? (now.causes ?? []) : []
-    const named = wrong.map((c) => `\n  Named as its cause before: ${c.finding}: ${c.cause}`)
+    const named = wrong.map((c) => `\n  Named before as the cause of "${c.finding}": ${c.cause}`)
     one.past.push(told(findings) + named.join(''))
     // Failed tests say nothing about them, so the next check still needs them.
     if (judged) delete now.causes
