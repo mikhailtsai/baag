@@ -369,6 +369,20 @@ test('the mark of an earlier sending counts, and one of another edition or relea
   assert.equal(implement(p, { release: 2, mark }, Date.now()), false)
 })
 
+test('a blocked release gets its next edition while the product names it, whatever the mark', () => {
+  for (const known of [true, false, undefined]) {
+    const { p, approve, draft, say } = start()
+    approve()
+    say(block(1))
+    draft()
+    const mark = known ? marksOf(p, 1)[0] : known === false ? uid() : undefined
+    // Only the number of the next edition itself would be given twice.
+    assert.throws(() => approve({ release: 1, edition: 2, mark }), /already names R1\.2/)
+    approve({ release: 1, mark })
+    assert.deepEqual([releaseName(p, 2), releaseState(p, 1)], ['R1.2', 'development'])
+  }
+})
+
 test('an approval is refused while the product names its number, whatever the mark', () => {
   const { p, approve, draft, reads } = start()
   approve()
