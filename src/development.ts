@@ -272,13 +272,11 @@ export function sendingWait(p: Project, reading?: Reading) {
   if (reading.state === 'unset') return 'unset' as const
   const reason = unknown(p, last, reading)
   if (reason) return reason
-  // It is already published, or the product is ahead. The same number and edition without a mark
-  // of this one is something else, and the new sending gets a mark of its own.
-  const { seen } = reading
-  if (!seen?.release) return
-  const { release, edition = 1 } = seen
-  const later = release > last.release || (release === last.release && edition > last.edition)
-  if (later || proves(p, p.releases.length, seen)) return 'named' as const
+  // The product names a later one that was never approved here, so a next edition is refused too.
+  if (next(p, reading).wait?.reason === 'ahead') return 'ahead' as const
+  // It is already published. The same number and edition without a mark of this one is something
+  // else, and the new sending gets a mark of its own.
+  if (reading.seen && proves(p, p.releases.length, reading.seen)) return 'named' as const
 }
 // The owner sends the latest release as it is: a blocked one again, or one that was
 // approved before BAAG handed releases over by itself.
@@ -303,10 +301,11 @@ export function send(
     409,
   )
   const reason = sendingWait(p, reading)
-  if (reason && reason !== 'named') refuse({ ...last, wait: { reason } })
+  if (reason === 'ahead') refuse(next(p, reading))
+  else if (reason && reason !== 'named') refuse({ ...last, wait: { reason } })
   ensure(
     !reason,
-    'The product already names this release or a later one. Correct its manifest, or approve a next edition.',
+    'The product already names this release. Correct its manifest, or approve a next edition.',
     409,
   )
   begin(p, a.name, time)

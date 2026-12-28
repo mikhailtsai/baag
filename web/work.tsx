@@ -32,7 +32,7 @@ type Status = {
   now: number
   latest: DevelopmentView | null
   next: Next
-  sending: 'unset' | 'unread' | 'named' | null
+  sending: keyof typeof unread | 'ahead' | null
   running: ReturnType<typeof runningVersion>
   connections: ReturnType<typeof workConnections>
   earlier: number[]
@@ -208,7 +208,7 @@ export function ReleaseGate({
               wait.reason === 'ahead'
                 ? 'The same number would be given twice. Correct the manifest of the product or the version address.'
                 : wait.reason !== 'development'
-                  ? 'BAAG first has to see which release the product runs. Otherwise the new release could look implemented although nobody has built it.'
+                  ? 'BAAG first has to see which release the product runs. Otherwise the same number could be given to another text.'
                   : running.state === 'unset'
                     ? 'Releases go one after another. BAAG learns that a release is implemented only from the version address of the product, and it is not set yet. Until then this draft can be edited, but not approved.'
                     : 'Releases go one after another. This draft can be approved as soon as the product reports that it runs this release. Until then it can be edited.',
@@ -360,7 +360,7 @@ function Sending({
   send,
 }: {
   blocked: boolean
-  wait?: keyof typeof unread
+  wait?: NonNullable<Status['sending']>
   send: (note: string) => Promise<void>
 }) {
   const [note, write] = useState('')
@@ -378,7 +378,7 @@ function Sending({
         {msg('Note for the executor, if needed')}
         <textarea maxLength={4000} rows={3} value={note} onChange={(e) => write(e.target.value)} />
       </label>
-      {wait && <p className="notice warning">{msg(unread[wait])}</p>}
+      {wait && wait !== 'ahead' && <p className="notice warning">{msg(unread[wait])}</p>}
       <div>
         <button className="btn primary" disabled={busy || !!wait}>
           {msg(blocked ? 'Send again as it is' : 'Send to development')}
@@ -424,6 +424,16 @@ export default function Work({
       <p>{msg('Please wait…')}</p>
     )
   const { latest, running } = state
+  const { wait } = state.next
+  // Neither a next edition nor sending helps then, so the page advises neither.
+  const ahead = wait?.reason === 'ahead' && (
+    <p className="notice warning">
+      {msg('The product names a release that this project does not know')} · {wait.release}.{' '}
+      {msg(
+        'Correct the manifest of the product or the version address first. Until then no release can be approved or sent.',
+      )}
+    </p>
+  )
   const items = new Map(releaseGraph(work.p).map((n) => [n.id, n]))
   const title = (id: string) => items.get(id)?.title ?? id
   async function send(note: string) {
@@ -498,11 +508,13 @@ export default function Work({
               <>
                 <h3>{msg('Why it cannot be built')}</h3>
                 <Reason block={latest.blocked} title={title} />
-                <p>
-                  {msg(
-                    'Correct the description and approve it as the next edition of this release, or send it again as it is.',
-                  )}
-                </p>
+                {ahead || (
+                  <p>
+                    {msg(
+                      'Correct the description and approve it as the next edition of this release, or send it again as it is.',
+                    )}
+                  </p>
+                )}
                 {work.role !== 'viewer' && (
                   <button className="textBtn" onClick={branches}>
                     {msg('Open the drafts')} <ArrowRight />
@@ -510,15 +522,16 @@ export default function Work({
                 )}
               </>
             )}
-            {latest.state === 'idle' && (
-              <p>
-                {msg(
-                  latest.imported
-                    ? 'This release came from another installation. Approve it here first.'
-                    : 'Nobody is building this release, and nothing starts by itself. Send it, or approve a next edition of it.',
-                )}
-              </p>
-            )}
+            {latest.state === 'idle' &&
+              (ahead || (
+                <p>
+                  {msg(
+                    latest.imported
+                      ? 'This release came from another installation. Approve it here first.'
+                      : 'Nobody is building this release, and nothing starts by itself. Send it, or approve a next edition of it.',
+                  )}
+                </p>
+              ))}
             {owner && (latest.state === 'blocked' || (latest.state === 'idle' && !latest.imported)) && (
               <Sending
                 key={latest.state}

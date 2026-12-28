@@ -239,13 +239,20 @@ export async function development(browser: Browser) {
     await page.goto('/?project=' + id + '&candidate=' + third + '&lang=en')
     const approval = page.getByRole('button', { name: 'Approve release', exact: true })
     await page.getByText('There is no fresh answer from the version address yet').waitFor()
+    await page.getByText('the same number could be given to another text', { exact: false }).waitFor()
     assert.equal(await approval.isDisabled(), true)
+    await page.goto('/?project=' + id + '&candidate=' + third + '&lang=ru')
+    await page.getByText('тот же номер мог бы достаться другому тексту', { exact: false }).waitFor()
+    await fits()
+    await page.goto('/?project=' + id + '&candidate=' + third + '&lang=en')
+    await page.getByText('There is no fresh answer from the version address yet').waitFor()
     const clock = Date.now()
-    const answers = (release: number, edition: number) =>
+    const answers = (release: number, edition: number, mark?: string) =>
       readVersions(
         f.store,
         () => clock,
-        async () => withMark(f.store.read(id), { release, edition, version: '0.0.0' }),
+        async () =>
+          withMark(f.store.read(id), { release, edition, version: '0.0.0', ...(mark && { mark }) }),
       )
     await answers(1, 2)
     await page.waitForFunction(
@@ -295,6 +302,25 @@ export async function development(browser: Browser) {
     await show()
     await page.getByText('The product already names this release', { exact: false }).waitFor()
     assert.equal(await page.getByRole('button', { name: 'Send again as it is' }).isDisabled(), true)
+    await fits()
+    // A studio put back from a copy: the product has an edition that nobody approved here. A next
+    // edition would be refused too, so the page does not advise it.
+    source(9, null)
+    source(10)
+    await answers(2, 2, 'other-studio')
+    await show()
+    const unknown = 'The product names a release that this project does not know · R2.2.'
+    await page.getByText(unknown, { exact: false }).waitFor()
+    assert.equal(await page.getByText('already published', { exact: false }).count(), 0)
+    assert.equal(await page.getByText('approve it as the next edition', { exact: false }).count(), 0)
+    assert.equal(await page.getByRole('button', { name: 'Send again as it is' }).isDisabled(), true)
+    await fits()
+    await shot('ahead')
+    await show('ru')
+    await page
+      .getByText('Продукт называет релиз, которого нет в этом проекте · R2.2.', { exact: false })
+      .waitFor()
+    assert.equal(await page.getByText('уже опубликован', { exact: false }).count(), 0)
     await fits()
     assert.deepEqual(errors, [])
     console.log(

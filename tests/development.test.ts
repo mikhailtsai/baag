@@ -226,6 +226,8 @@ test('the table of rule DV3 is what a reading does', () => {
       if (state === 'Not sent') halt(p)
       if (state === blocked) say(block(1, 2))
       if (state === done) assert.ok(reads({ release: 1, edition: 2 }))
+      const before = structuredClone(p.development![1])
+      const was = releaseState(p, 1)
       implement(p, seen(first, latest), Date.now())
       const now = releaseState(p, 1)
       assert.equal(
@@ -237,6 +239,9 @@ test('the table of rule DV3 is what a reading does', () => {
         decide(dv3, { read, state: state === 'Not sent' ? open : state }),
         JSON.stringify([read, seen('first', 'latest'), state]),
       )
+      // A reading does nothing else. So a release that is being built stays with its executor.
+      if (now === was) assert.deepEqual(p.development![1], before)
+      else assert.equal(now, 'implemented')
     }
 })
 
@@ -280,14 +285,21 @@ test('DV3-4 a proven release cannot be sent again, and one with an unknown mark 
     sendRelease(p, owner, { release: 1, edition: 1 }, Date.now(), reading(seen))
   implement(p, { release: 1, mark }, Date.now())
   assert.equal(releaseState(p, 1), 'blocked')
+  assert.throws(() => send({ release: 1, mark }), /already names this release\. Correct/)
+  assert.equal(sendingWait(p, reading({ release: 1, mark })), 'named')
+  // A next edition is approved then. It cannot be if the product already has its number or a later one.
+  assert.equal(next(p, reading({ release: 1, mark })).wait, undefined)
   const ahead: Seen[] = [
-    { release: 1, mark },
     { release: 1, edition: 2, mark: uid() },
     { release: 1, edition: 2 },
     { release: 2, mark: uid() },
     { release: 2 },
   ]
-  for (const seen of ahead) assert.throws(() => send(seen), /already names this release or a later/)
+  for (const seen of ahead) {
+    assert.equal(sendingWait(p, reading(seen)), 'ahead')
+    assert.equal(next(p, reading(seen)).wait?.reason, 'ahead')
+    assert.throws(() => send(seen), /already names R(1\.2|2), which was not approved here/)
+  }
   const other = { release: 1, mark: uid() }
   // It still needs an answer that is fresh.
   const old: Reading = { state: 'unknown', failed: true, seen: other }
@@ -486,9 +498,13 @@ test('only a fresh answer of the product lets an approval or a sending pass', ()
     sendRelease(p, owner, { release: 2, edition: 1 }, Date.now(), { ...fresh, ...r })
   assert.throws(() => again(unset), /Set the version address first/)
   for (const r of unread) assert.throws(() => again(r), /no fresh answer/)
-  // It is already published, or a later one is.
-  for (const seen of [withMark(p, { release: 2 }), { release: 2, edition: 2 }, { release: 3 }])
-    assert.throws(() => again({ ...fresh, seen }), /already names this release or a later one/)
+  // It is already published, or the product names one that is not known here.
+  assert.throws(
+    () => again({ ...fresh, seen: withMark(p, { release: 2 }) }),
+    /already names this release/,
+  )
+  for (const seen of [{ release: 2, edition: 2 }, { release: 3 }])
+    assert.throws(() => again({ ...fresh, seen }), /already names R(2\.2|3), which was not approved here/)
   assert.equal(sendingWait(p, { ...fresh, seen: withMark(p, { release: 2 }) }), 'named')
   assert.equal(sendingWait(p, fresh), undefined)
   again(fresh)

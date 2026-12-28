@@ -1480,8 +1480,10 @@ export default {
   'The product already names this release, so it is already published. Correct the description and approve a next edition, or publish the product with an earlier number.':
     'Продукт уже называет этот релиз, значит, он уже опубликован. Исправьте описание и утвердите следующую редакцию или опубликуйте продукт с прежним номером.',
   'There is no fresh answer from the version address yet': 'По адресу версии пока нет свежего ответа',
-  'BAAG first has to see which release the product runs. Otherwise the new release could look implemented although nobody has built it.':
-    'Сначала BAAG должен увидеть, какой релиз работает в продукте. Иначе новый релиз мог бы выглядеть реализованным, хотя его никто не делал.',
+  'BAAG first has to see which release the product runs. Otherwise the same number could be given to another text.':
+    'Сначала BAAG должен увидеть, какой релиз работает в продукте. Иначе тот же номер мог бы достаться другому тексту.',
+  'Correct the manifest of the product or the version address first. Until then no release can be approved or sent.':
+    'Сначала исправьте манифест продукта или адрес версии. До этого ни один релиз нельзя ни утвердить, ни отправить.',
   'Corrected after a block': 'Исправлено после блокировки',
   'Replaced by a next edition': 'Заменён следующей редакцией',
   'Earlier notes of the owner': 'Прежние пояснения владельца',
