@@ -15,10 +15,10 @@ What you cannot see quickly in the code. If your task or role sets narrower limi
 | `spec/approved/`, `spec/proposals/`     | BAAG's own specification, described in BAAG                                                                                                                                                                                                                                                      |
 | `docs/archive/`, `docs/quality/r5.md`   | History. Its commands and rules no longer hold                                                                                                                                                                                                                                                   |
 
-The approved texts `R1.json` and so on in `spec/approved/` and `r*.json` in `spec/proposals/` have up to a megabyte each, and the first twelve also have a copy such as `R1.md`. Do not read them whole. One item, here from R13:
+The approved texts `R1.json` and so on in `spec/approved/` and `r*.json` in `spec/proposals/` have up to a megabyte each, and the first twelve also have a copy such as `R1.md`. Do not read them whole. One item, here from R14:
 
 ```sh
-node -p 'JSON.stringify(require("./spec/approved/R13.json").graph.find((x) => x.id === "EX2"), null, 2)'
+node -p 'JSON.stringify(require("./spec/approved/R14.json").graph.find((x) => x.id === "EX2"), null, 2)'
 ```
 
 ## Tests
@@ -36,6 +36,7 @@ Node.js 24.10 or later, and `npm ci` first. There is nothing to start: the tests
 - While you work, run the files that belong to your change.
 - At the end run `npm run build` and all tests once. Leave out `tests/pi-roam*.test.ts`, which take most of the time, unless you changed `integrations/pi-roam/` or what the container reads from the studio. Then run `npm test`. If your commands end after a limit, such as ten minutes, run it in the background and wait for the end. CI runs all tests, those of the container in Docker.
 - A run can succeed without having tested anything. The files `tests/pi-roam*.test.ts` skip almost everything without Git and Bash, and seven of their tests without root. A name that fits no test is no error either. So look for your tests by name in the output, and for `skipped 0`. If something was skipped, say so. `tests/pi-roam.sh` runs these tests in Docker.
+- If you change what the container does or shows of itself, also check that the tests took every step of its scheme. The command is in `tests/pi-roam-flow.ts`. `npm test` does not do this, CI does.
 - `npm test` does not look at the pages. For a change in `web/` run `npm run build`, then `CHROMIUM_PATH=/path/to/chromium npm run test:browser`, which takes over a minute.
 - `npx prettier --check FILE` shows the style of the code. Format only files that you change. If a file failed before your change, leave its other lines alone.
 

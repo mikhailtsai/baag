@@ -1,0 +1,308 @@
+.schemeGroups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.schemeGroup {
+  min-width: 0;
+  background: #f3f5fb;
+  border-radius: 12px;
+  padding: 0;
+  scroll-margin-top: 12px;
+  border: 0;
+  --word: #f3f5fb;
+}
+.schemeGroup.detail {
+  background: #fff;
+  box-shadow: inset 0 0 0 1.5px #cdd5e4;
+  --word: #fff;
+}
+.schemeGroup:focus {
+  outline: 3px solid #95a3ff;
+  outline-offset: 2px;
+}
+.schemeGroup > summary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0 10px;
+  min-height: 44px;
+  padding: 8px 14px;
+}
+.schemeGroup h3 {
+  margin-right: auto;
+  font-size: 14.5px;
+  overflow-wrap: anywhere;
+}
+.schemeGroup > summary small {
+  color: #3443bd;
+  font-weight: 600;
+}
+.schemeJump {
+  min-height: 36px;
+  max-width: 100%;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fff;
+  font-weight: 550;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.schemeJump.now {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #fff;
+}
+.schemeMap {
+  position: relative;
+  margin-bottom: 14px;
+}
+/* The parts of a scheme stand side by side, so it takes more of the page than a text. */
+.document:has(.scheme) {
+  max-width: 1240px;
+}
+.schemeMap > svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  fill: none;
+  stroke: #8593ab;
+  stroke-width: 1.5;
+}
+.schemeMap .hot {
+  stroke: #d06a24;
+  stroke-width: 2.2;
+}
+.schemeMap .arrow {
+  fill: #8593ab;
+  stroke: none;
+}
+.schemeMap .hot .arrow {
+  fill: #d06a24;
+}
+.schemeMap .question {
+  fill: #fff8e6;
+  stroke: #cfa544;
+}
+.schemeWord {
+  position: absolute;
+  max-width: 120px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: var(--word);
+  font-size: 12px;
+  line-height: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.schemeWord.hot {
+  color: #a84d10;
+  font-weight: 650;
+}
+.schemeNode {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 0;
+  padding: 0 10px;
+  border: 1.5px solid #b9c3d6;
+  border-radius: 11px;
+  background: #fff;
+  color: var(--ink);
+  text-align: left;
+  line-height: 1.22;
+  overflow-wrap: anywhere;
+}
+.schemeNode:hover {
+  border-color: var(--blue);
+}
+.schemeNode b {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.schemeNode span {
+  font-size: 12.5px;
+  line-height: 1.25;
+}
+.schemeNode small {
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.schemeNode.program {
+  border-radius: 3px;
+  background: #e9edf5;
+}
+.schemeNode.person,
+.schemeNode.end {
+  border-radius: 40px;
+  padding: 0 20px;
+}
+.schemeNode.condition,
+.schemeNode.end {
+  align-items: center;
+  text-align: center;
+}
+.schemeNode.condition {
+  border: 0;
+  background: none;
+  padding: 0;
+}
+.schemeNode.condition b {
+  max-width: 76%;
+  font-weight: 540;
+  font-size: 12.5px;
+  line-height: 1.15;
+}
+.schemeNode.condition:hover b {
+  color: var(--blue);
+}
+.schemeNode.open {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #fff;
+  box-shadow: 0 0 0 5px #4555d92b;
+}
+.schemeNode.open small {
+  color: #fff;
+}
+.schemeNode.waiting {
+  background: #fff3d6;
+  border-color: #dcaa35;
+}
+.schemeNode.waiting small {
+  color: #7d5200;
+}
+.schemeNode.later:not(.condition) {
+  border-style: dashed;
+}
+.schemeNode.later b {
+  font-style: italic;
+}
+.schemeExit {
+  position: absolute;
+  transform: translateY(-50%);
+  width: max-content;
+  padding: 4px 5px;
+  border: 1.5px solid #9aa6bb;
+  border-radius: 14px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.15;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.schemeExit.below {
+  transform: translateX(-50%);
+}
+.schemeExit:hover {
+  border-color: var(--blue);
+}
+.schemeExit.hot {
+  border-color: #d06a24;
+  color: #a84d10;
+}
+.schemeKey {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  font-size: 12.5px;
+}
+.schemeKey span::before {
+  content: '';
+  display: inline-block;
+  width: 18px;
+  height: 11px;
+  margin-right: 6px;
+  vertical-align: -1px;
+  border: 1.5px solid #b9c3d6;
+  border-radius: 4px;
+  background: #fff;
+}
+.schemeKey .open::before {
+  background: var(--blue);
+  border-color: var(--blue);
+}
+.schemeKey .waiting::before {
+  background: #fff3d6;
+  border-color: #dcaa35;
+}
+.schemeKey .program::before {
+  border-radius: 1px;
+  background: #e9edf5;
+}
+.schemeKey .condition::before {
+  width: 10px;
+  height: 10px;
+  border-color: #cfa544;
+  border-radius: 1px;
+  background: #fff8e6;
+  transform: rotate(45deg);
+}
+.schemeKey .later::before {
+  border-style: dashed;
+}
+.schemeKey .hot::before {
+  content: none;
+}
+.schemeKey .hot {
+  color: #a84d10;
+}
+.schemeNext {
+  text-align: left;
+  align-items: flex-start;
+}
+.runs {
+  display: grid;
+  gap: 8px;
+}
+.run {
+  display: grid;
+  gap: 4px;
+  padding: 10px 14px;
+  border-left: 3px solid #b9c3d6;
+  border-radius: 3px 10px 10px 3px;
+  background: #f7f9fc;
+  overflow-wrap: anywhere;
+}
+.run small {
+  color: var(--muted);
+}
+.run.open {
+  border-color: var(--blue);
+}
+.run.waiting {
+  border-color: #dcaa35;
+}
+.run.done {
+  border-color: #1b9a75;
+}
+.run.failed {
+  border-color: #d06a24;
+}
+@media (max-width: 600px) {
+  .panel.scheme {
+    padding-inline: 12px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .schemeNode.open {
+    animation: schemeBeat 2.2s ease-in-out infinite;
+  }
+  @keyframes schemeBeat {
+    50% {
+      box-shadow: 0 0 0 9px #4555d914;
+    }
+  }
+}

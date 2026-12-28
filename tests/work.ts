@@ -7,6 +7,7 @@ import { accept, begin, developmentOf, report } from '../src/development.ts'
 import { uid } from '../src/graph.ts'
 import { apply, publish, ref, releaseGraph, type Agent } from '../src/workflow.ts'
 import { readVersions, versionManifest } from '../src/version.ts'
+import { scheme } from '../integrations/pi-roam/plugin/flow.ts'
 import { fixture } from './fixture.ts'
 import { withMark } from './released.ts'
 
@@ -140,7 +141,7 @@ export async function development(browser: Browser) {
       text: 'The page fails with 130,000 classes a day.',
     })
     say({ op: 'finding', level: 'Medium risk', text: 'The credit and the class card disagree.' })
-    say({ op: 'step', step: 'check', role: 'tester', program: 'gpt-astra-6.3', task: 2 })
+    say({ op: 'step', step: 'Looks at the refund', program: 'gpt-6.3-astra', task: 2 })
     // The next draft waits for this release.
     const next = { op: 'branch' as const, name: 'Next', base: 1 }
     apply(p, next, owner)
@@ -176,7 +177,73 @@ export async function development(browser: Browser) {
           await shot(name + '-' + lang + '-' + width)
         }
     }
-    await everywhere('development', 'Checks the task', 'Проверяет задачу')
+    // The executor says only this line in its own words, so the page has no place for a scheme.
+    await everywhere('development', 'Looks at the refund', 'Looks at the refund')
+    assert.equal(await page.locator('.scheme').count(), 0)
+    // Runs without a scheme are a list.
+    p = f.store.read(id)
+    const program = 'gpt-6.3-astra'
+    const ran = { run: 'a', state: 'done', who: 'Tester', task: 1, program, result: 'Accepted at once' }
+    say({ op: 'runs', runs: [ran] })
+    f.store.save(p)
+    await everywhere('runs', 'Accepted at once', 'Accepted at once')
+    assert.equal(await page.locator('.scheme').count(), 0)
+    // The scheme of the container is the largest one that BAAG draws here.
+    p = f.store.read(id)
+    say({ op: 'scheme', ...scheme('en', { branch: 'main', minutes: 90 }) })
+    const went = ['check-risk', 'risk-yes']
+    const back = { run: 'b', state: 'failed', node: 'check', task: 2, result: 'Findings: 1', went }
+    const busy = { run: 'c', state: 'open', node: 'build', task: 2, program: 'claude-opus-5-6' }
+    say({ op: 'runs', runs: [back, busy] })
+    f.store.save(p)
+    await everywhere('scheme', 'How the executor works', 'Как работает исполнитель')
+    await page.locator('#scheme-node-build.open').waitFor()
+    // Every step has room for its words, also in the wider letters of Russian.
+    p = f.store.read(id)
+    say({ op: 'scheme', ...scheme('ru', { branch: 'main', minutes: 90 }) })
+    f.store.save(p)
+    for (const width of [390, 1000, 1350, 1700]) {
+      await page.setViewportSize({ width, height: 2300 })
+      await show('ru')
+      await page.locator('#scheme-node-build.open').waitFor()
+      const closed = page.locator('.schemeGroup:not([open]) > summary')
+      while (await closed.count()) await closed.first().click()
+      const cut = await page.evaluate(() =>
+        [...document.querySelectorAll('.schemeNode')].flatMap((node) => {
+          const { top, bottom } = node.getBoundingClientRect()
+          const out = [...node.children].some((part) => {
+            const own = part.getBoundingClientRect()
+            // The last line is not allowed to grow, so it gets lower instead.
+            const low = part.scrollHeight > part.clientHeight + 2
+            return low || own.top < top - 1 || own.bottom > bottom + 1
+          })
+          return out ? [node.textContent] : []
+        }),
+      )
+      assert.deepEqual(cut, [], 'at ' + width)
+    }
+    await page.locator('#scheme-node-check').click()
+    await page.getByRole('dialog').getByText('Findings: 1').waitFor()
+    await shot('scheme-step')
+    // An open step follows the scheme, and one that is gone closes.
+    const seen = (change: (s: ReturnType<typeof scheme>) => object) => {
+      p = f.store.read(id)
+      say({ op: 'scheme', ...change(scheme('en', { branch: 'main', minutes: 90 })) })
+      f.store.save(p)
+      return page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    }
+    await seen((s) => ({
+      ...s,
+      nodes: s.nodes.map((n) => (n.id === 'check' ? { ...n, text: 'Checks a booking.' } : n)),
+    }))
+    await page.getByRole('dialog').getByText('Checks a booking.').waitFor()
+    await seen((s) => ({
+      ...s,
+      nodes: s.nodes.filter((n) => n.id !== 'check'),
+      links: s.links.filter((l) => l.from !== 'check' && l.to !== 'check'),
+    }))
+    await page.getByRole('dialog').waitFor({ state: 'detached' })
+    await page.keyboard.press('Escape')
     // Everybody can copy what the manifest has to name for the release in development.
     const panel = page.locator('section.running')
     const naming = panel.getByText('The manifest has to name this for the release in development')

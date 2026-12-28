@@ -44,7 +44,17 @@ import {
   type User,
   workConnections,
 } from './store.ts'
-import { developmentOf, mayApprove, nameOf, next, send, sending, sendingWait } from './development.ts'
+import {
+  developmentOf,
+  mayApprove,
+  nameOf,
+  next,
+  send,
+  sending,
+  sendingWait,
+  shownOf,
+  withoutShown,
+} from './development.ts'
 import { configured } from './models.ts'
 import {
   evaluation,
@@ -315,7 +325,7 @@ export function createApp(store: Store, origin: string, localPassword = false, l
         quotas: {},
       })
     }
-    const p = store.read(pid)
+    const p = withoutShown(store.read(pid))
     const members = store.all(
       'SELECT user,role,name,credential IS NOT NULL AS passkey FROM members JOIN users ON id=user WHERE project=?',
       pid,
@@ -431,10 +441,17 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     const p = store.view(pid)
     const now = Date.now()
     const running = runningVersion(store, p, a.role === 'owner', now)
+    const latest = developmentOf(p, now)
+    // Only the page of the work draws it. The scheme changes rarely, so whoever has it says so.
+    const shown = req.query.shown === undefined || !latest ? undefined : shownOf(p, latest.release)
+    if (shown?.scheme && String(shown.scheme.time) === req.query.shown) delete shown.scheme
+    // `taken` has the sum of the links.
+    if (shown) shown.runs = shown.runs.map(({ went: _, ...r }) => r)
     res.json({
       now,
       // What it is about now, and what an approval would do.
-      latest: developmentOf(p, now) ?? null,
+      latest: latest ?? null,
+      ...(shown && { shown }),
       next: next(p, running),
       sending: sendingWait(p, running) ?? null,
       running,

@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
-import { Baag, type Development } from '../integrations/pi-roam/plugin/baag.ts'
+import { Baag, type Development, waitingWords, waits } from '../integrations/pi-roam/plugin/baag.ts'
 import { accept, report } from '../src/development.ts'
 import {
   skip,
@@ -441,7 +441,7 @@ test('a push that arrived without an answer is not paid for again', { skip }, as
       await c.runs(['finish'], [], /^R1 is published/)
     }
     assert.equal(c.memory().pushed, published)
-    assert.equal(c.state().active!.step, 'waiting')
+    assert.equal(c.state().active!.step, waitingWords.en)
   }
 })
 
@@ -1021,7 +1021,7 @@ test('trouble of the programs is told and changes nothing', { skip }, async (t) 
   // Publishing goes on where it stopped, without another check.
   c.settings({ publish: 'test -e "$HOME/ready" && echo "$PWD" > "$HOME/published"' })
   await c.runs(['finish'], [accepts()], /Publishing failed/)
-  assert.notEqual(c.state().active!.step, 'waiting')
+  assert.ok(!waits(c.state() as unknown as Development))
   writeFileSync(join(c.home, 'ready'), '')
   await c.runs(['finish'], [], /R1 is published/)
   assert.ok(existsSync(join(c.home, 'published')))

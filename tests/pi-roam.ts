@@ -14,8 +14,8 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { type TestContext } from 'node:test'
-import { developmentOf, implement } from '../src/development.ts'
+import { after, type TestContext } from 'node:test'
+import { developmentOf, implement, shownOf } from '../src/development.ts'
 import { uid } from '../src/graph.ts'
 import { hash } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
@@ -48,9 +48,28 @@ const { execSync } = require('node:child_process')
 const name = process.argv[1].split('/').at(-1)
 const args = process.argv.slice(2)
 const prompt = readFileSync(0, 'utf8')
-const role = /^You split/.test(prompt) ? 'techlead' : /^You do one/.test(prompt) ? 'developer' : 'tester'
+const role = /^You split/.test(prompt)
+  ? 'techlead'
+  : /^You do one/.test(prompt)
+    ? 'developer'
+    : /^You accept/.test(prompt)
+      ? 'accept'
+      : 'tester'
 const home = process.env.HOME
 const plan = JSON.parse(readFileSync(home + '/plan.json', 'utf8'))
+const usage = { input_tokens: 1200, cached_input_tokens: 1000, cache_read_input_tokens: 5000, output_tokens: 34 }
+const answers = (answer) => {
+  if (name === 'claude') {
+    console.log(JSON.stringify({ type: 'system', subtype: 'init' }))
+    console.log(JSON.stringify({ type: 'result', result: 'ok', usage, structured_output: answer }))
+  } else {
+    console.log(JSON.stringify({ type: 'turn.completed', usage }))
+    writeFileSync(args[args.indexOf('-o') + 1], JSON.stringify(answer))
+  }
+  process.exit(0)
+}
+// Only the tests of the acceptance plan it. Everywhere else the tech lead finds nothing.
+if (role === 'accept' && plan[0]?.role !== role) answers({ accepted: true, missing: '', tasks: [] })
 const next = plan.shift()
 writeFileSync(home + '/plan.json', JSON.stringify(plan))
 appendFileSync(home + '/asked.jsonl', JSON.stringify({ name, role, args, prompt }) + '\\n')
@@ -59,13 +78,18 @@ if (!next || next.role !== role || (next.by && next.by !== name)) {
   process.exit(9)
 }
 if (next.run) execSync(next.run, { stdio: 'ignore', shell: 'bash' })
+// It ends well and has not answered.
+if (next.says) {
+  console.log(next.says)
+  console.error(next.says + ' too')
+  process.exit(0)
+}
 if (next.fails) {
-  if (name === 'claude') console.log(JSON.stringify({ is_error: true, result: next.fails }))
+  if (name === 'claude') console.log(JSON.stringify({ type: 'result', is_error: true, result: next.fails }))
   else console.error('ERROR: ' + next.fails)
   process.exit(1)
 }
-if (name === 'claude') console.log(JSON.stringify({ result: 'ok', structured_output: next.answer }))
-else writeFileSync(args[args.indexOf('-o') + 1], JSON.stringify(next.answer))
+answers(next.answer)
 `
 export const plan = (...tasks: object[]) => ({
   role: 'techlead',
@@ -101,6 +125,12 @@ export const finds = (what: string, risk = 'medium', more = {}) => ({
 export const testsFailed =
   'The tests of the product failed. `baag status` in the container shows what they printed.'
 
+// The steps that the commands of these tests take. A run of all files can name one file for them,
+// see `pi-roam-flow.ts`.
+const own = process.env.BAAG_FLOW ? undefined : mkdtempSync(join(tmpdir(), 'baag-flow-'))
+const flow = process.env.BAAG_FLOW ?? join(own!, 'taken')
+after(() => own && rmSync(own, { recursive: true, force: true }))
+
 // A studio with an approved release and a key for the work on it. This needs no Git.
 export async function shop(t: TestContext) {
   const f = await fixture()
@@ -122,17 +152,21 @@ export async function shop(t: TestContext) {
   approve()
   f.store.run("INSERT INTO users VALUES('u','Owner','',NULL)")
   f.store.run("INSERT INTO members VALUES(?,'u','owner')", p.id)
+  const keys = new Set<string>()
   const key = (scope: string, project = p.id, label = scope) => {
     const token = uid()
     const sql = 'INSERT INTO keys(token,project,user,scope,label,expires) VALUES(?,?,?,?,?,?)'
     f.store.run(sql, hash(token), project, 'u', scope, label, Date.now() + 600000)
+    if (scope === 'work' && project === p.id) keys.add(token)
     return token
   }
   return {
     ...f,
     approve,
     key,
+    keys,
     state: () => developmentOf(f.store.read(p.id), Date.now())!,
+    shown: () => shownOf(f.store.read(p.id), f.store.read(p.id).releases.length)!,
     reads: (seen: VersionManifest) => {
       const q = f.store.read(p.id)
       const done = implement(q, withMark(q, seen), Date.now())
@@ -214,6 +248,8 @@ export async function container(
   const { BAAG_USERS: _, BAAG_WORK: __, GIT_CONFIG_GLOBAL: ___, ...outer } = process.env
   const env = {
     ...outer,
+    // A step that the scheme lacks ends its command.
+    BAAG_FLOW: flow,
     HOME: home,
     PATH: bin + ':' + process.env.PATH,
     ...(apart && {
@@ -252,6 +288,10 @@ export async function container(
     // Runs a command with exactly these answers of the programs.
     async runs(args: string[], answers: object[], says: RegExp) {
       plays(answers)
+      // Baag takes 60 reports in a minute from one key. Real programs need longer for that many.
+      const file = join(home, 'baag.json')
+      const now = JSON.parse(readFileSync(file, 'utf8'))
+      if (f.keys.has(now.key)) writeFileSync(file, JSON.stringify({ ...now, key: f.key('work') }))
       const text = await baag(...args)
       assert.match(text, says)
       assert.deepEqual(JSON.parse(readFileSync(join(outside, 'plan.json'), 'utf8')), [], text)

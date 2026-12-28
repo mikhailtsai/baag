@@ -7,8 +7,9 @@ This container builds the releases that you approve in BAAG. [Pi Roam](https://g
 1. You approve a release in BAAG. Within ten seconds the team lead has it, in a session of its own.
 2. The tech lead reads the code and what the release changes. It splits the release into tasks, or says that it cannot be built as described.
 3. A developer does one task after another. It runs a command for every part of the task and shows what came out before it says that it is done. An answer without this proof is a refused attempt. What a check has sent back it corrects at its cause, which it names first. Then the tests run, and a tester of the other program checks the task. The first check begins with that proof. The tests run before every check, so twice for a high-risk task.
-4. The finished release is merged with your branch, checked once more as a whole, and pushed. The container writes [which release it is](#what-it-writes-into-the-version-file) into the product.
-5. BAAG reads that in the running product. The release is implemented, and you can approve the next one.
+4. After the last task the release is merged with your branch. The tech lead compares this version of the whole release with every change of the description, and looks whether the tests of the product cover them. If something is missing, it writes new tasks, and you read why among the findings.
+5. The accepted release is checked once more as a whole and pushed. The container writes [which release it is](#what-it-writes-into-the-version-file) into the product.
+6. BAAG reads that in the running product. The release is implemented, and you can approve the next one.
 
 ### What it writes into the version file
 
@@ -20,7 +21,7 @@ This container builds the releases that you approve in BAAG. [Pi Roam](https://g
 
 All other values stay as they are written. Only the full `commit` of an earlier build is left out, and the file is indented with two spaces. A file that already names the edition and the mark is not touched.
 
-Somebody else can change the tasks in BAAG while the container works, with another connection for work. If the task under way changes, the container takes nothing for done that was built for its earlier words, and begins it again. A task that is done stays done if somebody only changes its words, so open it again if it needs more work. A release is published only after a check with exactly these tasks and the present settings for the tests, the version file and the approved text. If one of them has changed, also between the push and the command in `publish`, everything is checked once more.
+Somebody else can change the tasks in BAAG while the container works, with another connection for work. If the task under way changes, the container takes nothing for done that was built for its earlier words, and begins it again. A task that is done stays done if somebody only changes its words, so open it again if it needs more work. A release is published only after a check with exactly these tasks and the present settings for the tests, the version file and the approved text. If one of them has changed, also between the push and the command in `publish`, the tech lead looks at the release again and everything is checked once more.
 
 A task that comes after the release was published is not in it, and the container names it. It builds nothing more for this release, because the product can name it at any moment. Usually the rest belongs to the next release, once this one is implemented. If the product must not have the release like this, let the team lead block it before the product names it, and send it again. If the product already names a blocked release, BAAG does not let you send it again as it is. Then correct its description, which gives the next edition, or take the release back in the product first.
 
@@ -33,13 +34,15 @@ BAAG reads up to 16 KiB, as Git checks the file out. The container refuses a lar
 - **A level for every finding.** Level 1, a high risk, and level 2, a medium one, send the work back. Level 3, a low risk, stops nothing and goes into the report of the release. It is what real use does not reach. The tester says how a user gets there and counts what hardly ever happens on that way. Two such things together are always level 3.
 - **One look at everything.** The tester looks at all of a task once and names all that is wrong. A high-risk task, one that touches money, access or the deletion of data, gets a second look at everything by a tester who does not know what the first one found. Every other check only asks whether the findings are corrected and whether the correction has broken something. What is new there sends the work back only at level 1. The release as a whole is checked in the same way.
 - **No check without a proof and the tests.** If the developer shows no proof, or an entry of it lacks the claim, the command or the output, this is a refused attempt, and neither the tests nor a tester start. The work is kept, so the developer only has to prove it. The tests of the product run before every check: before each look at everything, so twice for a high-risk task, before each check of corrections, and before the check of the whole release. If they fail, no tester is asked and the work goes back.
-- **Three attempts, one other plan, then you.** After three refused attempts the tech lead reads all findings so far and chooses another way. If the same work fails three times again, or the whole release is sent back three times, the tech lead asks you one question with two or three answers, and the release is blocked until you decide.
+- **Three attempts, one other plan, then you.** After three refused attempts the tech lead reads all findings so far and chooses another way. If the same work fails three times again, or the whole release is sent back three times, by the tech lead or by the tester, the tech lead asks you one question with two or three answers, and the release is blocked until you decide.
 
-After a new plan one look at everything is due again, for each task and for the release as a whole. It begins with what was wrong before. Whatever happens, a release is also blocked with the reason after six plans, ten runs of the programs in a row without an answer, or 30 runs and ten more for each task. The six plans and the 30 runs with ten more for each task count for one edition, also if you send it again. Then the container blocks it again as soon as it needs one more. Only a next edition begins a new count. The ten runs in a row begin anew whenever you send the release. If the description itself cannot be built, it is blocked too. Correct it in BAAG and approve it again: the same session goes on, and what was accepted stays. If the branch has got other commits meanwhile, the next task begins with them.
+After a new plan one look at everything is due again, for each task and for the release as a whole. It begins with what was wrong before. Whatever happens, a release is also blocked with the reason after six plans, new tasks of the tech lead at the end included, ten runs of the programs in a row without an answer, or 30 runs and ten more for each task. The six plans and the 30 runs with ten more for each task count for one edition, also if you send it again. Then the container blocks it again as soon as it needs one more. Only a next edition begins a new count. The ten runs in a row begin anew whenever you send the release. If the description itself cannot be built, it is blocked too. Correct it in BAAG and approve it again: the same session goes on, and what was accepted stays. If the branch has got other commits meanwhile, the next task begins with them.
 
 The container remembers the last commit of your branch that it has seen. Before it plans, merges or publishes, and every ten minutes while it waits for the product, it asks the server of the code. The branch has to have that commit in its history still. If the version file there names the release, the branch has to name the same edition and mark. Other commits on top are welcome. Anything else blocks the release, also a rewritten history with the same content, and you decide.
 
-**Release progress** in BAAG shows who works at which step. The conversations of the team lead are in Pi Roam. `docker compose exec pi-roam pi-roam login --link` prints a link that opens it on this computer.
+**Release progress** in BAAG shows this as a scheme: who works now, on which task, and how often the work went back. Open a step to read its runs with their program, time, tokens and result. The scheme is made from `plugin/flow.ts`. The container notes each step that it takes in the same description, and the tests go through every link of its own part. What BAAG, you and the team lead do is only described there.
+
+The whole record of each run, with everything that a program or your tests have printed, stays in `/keeper/.baag/runs` for 30 days. BAAG does not get it, because it can have code or keys in it. `zcat` shows one. The conversations of the team lead are in Pi Roam. `docker compose exec pi-roam pi-roam login --link` prints a link that opens it on this computer.
 
 ## Who does what
 
@@ -109,7 +112,19 @@ You need Docker with Compose, a clone address of your product, and a product tha
    | `spec`     | Only if the approved text should lie next to the code: a folder in the product, such as `spec`. Every finished release puts an exact copy there, `R2.json` for R2                                                                                                                                                                                                                                           |
    | `publish`  | Only if a push does not publish the product: the command that does. It starts in a fresh checkout too. It can run again after an interruption. It has all rights of the container, also the key of BAAG and the access to Git, so it must not run code of the product, such as its build, its scripts or the install scripts of its packages. Let another place build the product, and only start that here |
    | `minutes`  | How long one program may work on one step. 90 if you leave it out                                                                                                                                                                                                                                                                                                                                           |
+   | `after`    | Only if your product goes through more steps after the push, such as a rollout: a file that describes them for the scheme. See below                                                                                                                                                                                                                                                                        |
    | `roles`    | Only to change the table above: for `techlead`, `developer` or `tester` a list of `program`, `model` and `effort`                                                                                                                                                                                                                                                                                           |
+
+   With `after` the scheme goes on behind the push. The container does not take these steps and reports nothing about them. It only shows them. The file has the parts of a [scheme](../../docs/work.md#report), and `first` names the node that comes after the publishing. A title or a text can also be `{ "en": "…", "ru": "…" }`. The node `reads` is where BAAG reads the running product:
+
+   ```json
+   {
+     "first": "roll",
+     "groups": [{ "id": "rollout", "title": "Rollout" }],
+     "nodes": [{ "id": "roll", "group": "rollout", "kind": "program", "title": "Rolls the version out" }],
+     "links": [{ "id": "roll-reads", "from": "roll", "to": "reads" }]
+   }
+   ```
 
    If BAAG runs on the same computer from `./baag up`, do this before `baag setup`, on the computer itself: start BAAG first, then this container with the second file, which connects the two:
 
@@ -191,4 +206,4 @@ What was done after the update stays in the volume `baag-pi-roam_keeper`, with i
 
 ## Development
 
-The files `tests/pi-roam*.test.ts` play whole releases with stand-ins for the programs, a real BAAG and real Git. `node --test` runs them side by side, and `tests/pi-roam.ts` has what they share.
+The files `tests/pi-roam*.test.ts` play whole releases with stand-ins for the programs, a real BAAG and real Git. `node --test` runs them side by side, and `tests/pi-roam.ts` has what they share. `tests/pi-roam-flow.ts` then checks that they took every step that the scheme shows of the container. Its first lines have the command.

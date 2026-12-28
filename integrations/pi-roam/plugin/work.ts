@@ -4,7 +4,15 @@
 // Every command can be repeated after an interruption and goes on where it was.
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  appendFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
@@ -24,9 +32,9 @@ import {
   type Name,
   type Program,
   published,
+  read,
   Refused,
   remembered,
-  type Role,
   sendings,
   settings,
   type Settings,
@@ -36,9 +44,23 @@ import {
   stoodOf,
   type Task,
   write,
+  waitingWords,
+  waits,
 } from './baag.ts'
+import {
+  type After,
+  attempts,
+  fruitless,
+  most,
+  plans,
+  rounds,
+  type Run,
+  scheme,
+  tries,
+  Walk,
+} from './flow.ts'
 import { isCommit, replaced, unreadable } from './manifest.ts'
-import { ask, endAll, rests, restsUntil, shell } from './programs.ts'
+import { ask, dropRecords, endAll, rests, restsUntil, RunRecord, shell } from './programs.ts'
 import { setup } from './setup.ts'
 import { calm, close, exposed, gitFolder, keepSecrets, take } from './users.ts'
 
@@ -57,13 +79,10 @@ if (process.argv[2] === 'setup')
     ),
   )
 
-const attempts = 3
-const plans = 6
 // Characters in the text of one task.
 const longest = 5000
-// How often programs may start for one edition, and how often in a row without an answer.
-const most = () => 30 + 10 * d.tasks.filter((t) => t.state !== 'dropped').length
-const fruitless = 10
+// How often programs may start for one edition.
+const runsAtMost = () => most.all + most.each * d.tasks.filter((t) => t.state !== 'dropped').length
 const minute = 60000
 const tree = openFile('tree')
 const fresh = openFile('check')
@@ -161,10 +180,25 @@ type State = {
   // again.
   unusable?: string
   authors: Name[]
+  // What the tech lead has accepted: the files of all tasks together with those of the branch, and
+  // everything else that a check of the release rests on.
+  approved?: string
+  // What was here when the release was sent, until its first command has shown that.
+  begun?: 'new' | 'again'
+  // The scheme that Baag has, by its digest.
+  scheme?: string
+  // The step that the work has reached.
+  at?: string
+  // The tech lead has sent the whole release back, and Baag may have the new tasks already.
+  returned?: { missing: string; tasks: number[] }
+  // The runs that Baag may still have as open. Another executor can use such a name too.
+  told?: string[]
   // The finished commit that was accepted, the commit of the branch in it, and everything else
   // that this rests on. An earlier container did not keep that, so its commit is checked again.
   checked?: { commit: string; base: string; accepted?: string; basis?: string }
   pushed?: string
+  // The last commit of this release that has arrived, also if more was built since.
+  out?: string
   // The last commit for which the command in `publish` has finished.
   published?: string
 }
@@ -310,10 +344,155 @@ const about = () => ({
       : {}),
 })
 const save = () => write(file, state)
+// Baag understood and refused. That is no reason to stop, because it only shows what is sent
+// here, unless the release is not in the work any more.
+async function onlyShown(e: unknown) {
+  if (!(e instanceof Refused)) throw e
+  const now = await baag.development()
+  if (now.state !== 'development' || now.project.id !== d.project.id || keyOf(now) !== state.key) throw e
+}
 const step = (
   step: string,
   more: { role?: string; program?: string; task?: number; note?: string } = {},
 ) => baag.report({ op: 'step', ...about(), step, ...more })
+
+const walk = new Walk(
+  () => 'roam-' + randomUUID(),
+  (what) => {
+    const text = 'flow.ts does not have this step: ' + what
+    if (process.env.BAAG_FLOW) throw Error(text)
+    console.error(text)
+  },
+)
+// An earlier Baag takes no scheme and no runs. It knows these steps.
+let shows = true
+// This command has sent the scheme, so Baag has it.
+let sent = false
+const earlier: Record<string, { step: string; role?: string }> = {
+  planning: { step: 'plan', role: 'techlead' },
+  question: { step: 'plan', role: 'techlead' },
+  build: { step: 'build', role: 'developer' },
+  tests: { step: 'check' },
+  tests2: { step: 'check' },
+  retest: { step: 'check' },
+  check: { step: 'check', role: 'tester' },
+  second: { step: 'check', role: 'tester' },
+  recheck: { step: 'check', role: 'tester' },
+  checkall: { step: 'check', role: 'tester' },
+  accept: { step: 'check', role: 'techlead' },
+}
+async function tellRuns() {
+  const told = new Set(state.told)
+  for (const { run } of walk.news.values()) told.add(run)
+  if (told.size > (state.told?.length ?? 0)) {
+    state.told = [...told]
+    save()
+  }
+  const runs = [...walk.news.values()].map(({ went, ...r }): Run => {
+    const ended = r.state === 'done' || r.state === 'failed'
+    return { ...r, ...(ended && went?.length ? { went: went.slice(-100) } : {}) }
+  })
+  walk.news.clear()
+  // The tests look which steps of the description were taken.
+  if (process.env.BAAG_FLOW)
+    for (const { went } of runs)
+      if (went) appendFileSync(process.env.BAAG_FLOW, went.map((w) => w + '\n').join(''))
+  for (let i = 0; i < runs.length && shows; i += 50) await tellSome(runs.slice(i, i + 50))
+  const ended = new Set(runs.filter((r) => r.state === 'done' || r.state === 'failed').map((r) => r.run))
+  if (!ended.size) return
+  state.told = [...told].filter((run) => !ended.has(run))
+  save()
+}
+async function tellSome(runs: Partial<Run>[]) {
+  const report = () => baag.report({ op: 'runs', ...about(), runs })
+  await report().catch(async (e) => {
+    if (!(e instanceof Refused) || sent) return onlyShown(e)
+    // Baag can have lost the scheme, if it was put back from an earlier copy.
+    delete state.scheme
+    await sendScheme()
+    if (shows) await report().catch(onlyShown)
+  })
+}
+// A step that takes its time, so Baag hears of it at once and then again and again.
+async function starts(node: string, more: Pick<Run, 'task' | 'program'> = {}) {
+  walk.enter(node, more)
+  reached(node, more.task)
+  await goesOn()
+}
+// The reminders of the team lead look whether the work has moved on.
+function reached(node: string, task?: number) {
+  state.at = [node, task].filter(Boolean).join(' ')
+  save()
+}
+async function goesOn() {
+  await tellRuns()
+  const { node, state, task, program, result: note } = walk.now!
+  if (shows) return
+  const { step: at, role } = earlier[node] ?? { step: 'publish' }
+  await step(state === 'waiting' ? 'limit' : at, { role, program, task, ...(note && { note }) })
+}
+const stillAt = () => {
+  const now = walk.now
+  if (now) walk.news.set(now.run, now)
+  return (now ? goesOn() : Promise.resolve()).catch(() => {})
+}
+// What happens after the push, if the person has described it. A text can have more languages.
+function after(): After | undefined {
+  if (!s.after) return
+  const path = resolve(homedir(), s.after)
+  const words = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(words)
+    if (typeof value !== 'object' || !value) return value
+    const { en, ru } = value as { en?: unknown; ru?: unknown }
+    if (typeof en === 'string') return d.project.language === 'ru' && typeof ru === 'string' ? ru : en
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, words(v)]))
+  }
+  try {
+    const found = words(read(path)) as Partial<After> | undefined
+    if (!found) throw Error('There is no file ' + path)
+    const { first, groups, nodes, links } = found
+    if (typeof first !== 'string' || ![groups, nodes, links].every(Array.isArray))
+      throw Error(path + ' needs first, groups, nodes and links')
+    return { first, groups, nodes, links } as After
+  } catch (e) {
+    console.log(`The setting after is not used. ${(e as Error).message}`)
+  }
+}
+async function sendScheme() {
+  const names = { branch: s.branch, minutes: s.minutes }
+  const send = async (described?: After) => {
+    const now = scheme(d.project.language, names, described)
+    const known = digest(now)
+    if (state.scheme === known) return
+    await baag.report({ op: 'scheme', ...about(), ...now })
+    state.scheme = known
+    sent = true
+    save()
+  }
+  const described = after()
+  try {
+    await send(described).catch(async (e) => {
+      if (!described || !(e instanceof Refused)) throw e
+      await send()
+      // It is tried again only when one of the two has changed.
+      console.log(`Baag does not take the steps of ${s.after}: ${e.message}`)
+    })
+  } catch (e) {
+    await onlyShown(e)
+    shows = false
+  }
+}
+async function tellScheme() {
+  await sendScheme()
+  // Only one command works, so these are left over from one that was killed.
+  const left = (d.open ?? []).filter(({ run }) => state.told?.includes(run))
+  if (left.length && shows) {
+    const result = say('Interrupted', 'Прервано')
+    await tellSome(left.slice(0, 50).map(({ run }) => ({ run, state: 'failed' as const, result })))
+  }
+  delete state.told
+  save()
+}
 type Told = Partial<Omit<Task, 'careful'>> & { number: number; careful?: boolean }
 type Own = Told & { state: Task['state'] }
 async function tell(tasks: Told[]) {
@@ -322,6 +501,12 @@ async function tell(tasks: Told[]) {
   // An answer that was too large only says that the report is saved.
   return uncovered ?? d.uncovered
 }
+// With what the container has read of each task, so that Baag refuses them if somebody has changed
+// one since. An earlier Baag does not count the changes.
+const asRead = (tasks: Told[]) =>
+  d.tasks.some((t) => t.rev !== undefined)
+    ? tasks.map((t) => ({ ...t, rev: d.tasks.find((o) => o.number === t.number)?.rev ?? 0 }))
+    : tasks
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const askedOf = ({ title, text, items }: Task) => digest([title, text, items])
 const over = (t: Task) => t.state === 'done' || t.state === 'dropped'
@@ -445,6 +630,7 @@ const kept = (m: State | undefined) => {
       ? { plans: m.plans ?? 0, runs: m.runs, unusable: trouble(m) }
       : { plans: 0 }),
     ...(!sent && { silent: m?.silent, ask: m?.ask }),
+    ...(m?.told && { told: m.told }),
     seen: Object.fromEntries(
       Object.entries(m?.seen ?? {}).map(([n, one]) => [
         n,
@@ -463,15 +649,22 @@ async function open(works: boolean, goes: boolean) {
   if (!d.release || d.state !== 'development') {
     const ended = `${d.release ? d.name + ' is ' + d.state : 'There is no release'}. Nothing is in development, so end your turn.`
     // The reason of a block sends the owner here for what the programs have printed.
-    const last =
-      d.state === 'blocked' &&
-      known?.approval?.release === d.release &&
-      known.approval.project === d.project.id
+    const own =
+      known?.approval?.release === d.release && known.approval.project === d.project.id
         ? known
         : undefined
+    const last = d.state === 'blocked' ? own : undefined
+    // The push alone was enough for the product, and then this command was interrupted.
+    const arrived = own?.pushed ?? own?.pushing
+    const late = d.state === 'implemented' && s.publish && arrived !== own?.published && arrived
     throw new Stop(
       [
         ended,
+        ...(late
+          ? [
+              `The product names it already, but the command in \`publish\` has not finished for the commit ${late.slice(0, 12)}: ${s.publish}. Tell the person, who has to run it.`,
+            ]
+          : []),
         ...(last?.failure ? [lastFailure + last.failure] : []),
         ...(last?.printed ? [lastPrinted + last.printed] : []),
       ].join('\n'),
@@ -501,6 +694,7 @@ async function open(works: boolean, goes: boolean) {
   if (own?.accepted && (await has(own.accepted))) {
     state = own
     if (works) {
+      if (madeFor(state, d)) completes()
       calm('build')
       calm('check')
     }
@@ -521,13 +715,20 @@ async function open(works: boolean, goes: boolean) {
       forgot: true,
       replan: true,
       ...kept(own),
+      begun: 'new',
       authors: [],
     } as Partial<State> as State
     save()
     // Without the server this is what the clone knows of the branch, if it knows it at all.
     const at = goes ? await standing(d, s, state) : undefined
     // To look at the status decides nothing.
-    if (at?.missing && works) throw new Spent(movedAway(d, s, at))
+    if (at?.missing && works) {
+      await tellScheme()
+      walk.begin('dev')
+      walk.enter('dev')
+      walk.answer('gone', true)
+      throw new Spent(movedAway(d, s, at))
+    }
     if (at && !at.missing) {
       await aside(branch)
       await folder(s.folder, tree, '-B', branch, tree, at.now)
@@ -542,7 +743,19 @@ async function open(works: boolean, goes: boolean) {
     save()
   }
   if (!madeFor(state, d)) {
-    const { accepted, authors, open, untold, printed, published, pushing, forgot, waited } = state
+    const {
+      accepted,
+      authors,
+      open,
+      untold,
+      printed,
+      published,
+      pushing,
+      forgot,
+      waited,
+      scheme,
+      approved,
+    } = state
     const same = state.approval.edition === d.edition
     // The same edition without a word of the owner: a task that is built and waits for its
     // check goes on there. Anything else is a matter for the tech lead.
@@ -556,9 +769,13 @@ async function open(works: boolean, goes: boolean) {
       ...(forgot && { forgot }),
       ...(waited && { waited }),
       look: true,
+      begun: 'again',
       ...kept(state),
       authors,
       printed,
+      scheme,
+      // The tech lead has compared it with the text of this edition only.
+      ...(same && { approved }),
       // The same commit is not published twice.
       published,
       ...(same && { untold }),
@@ -575,8 +792,26 @@ async function open(works: boolean, goes: boolean) {
   away = left(state, d, s) || (await published(d, s, true))
   if (!works) return
   await unlock(tree, 'index', 'HEAD', 'ORIG_HEAD')
+  if (goes) await tellScheme()
+  const begun = goes && state.begun
+  if (begun) {
+    walk.begin('dev')
+    walk.enter('dev')
+  }
   await settled()
-  const at = state.look || state.forgot ? await stands() : undefined
+  const at =
+    state.look || state.forgot
+      ? await startsAgain().catch((e) => {
+          if (begun && e instanceof Spent) walk.answer('gone', true)
+          throw e
+        })
+      : undefined
+  if (begun && at) {
+    walk.answer('gone', false)
+    if (!walk.answer('had', begun === 'again')) walk.enter('fresh')
+    else if (walk.answer('undone', at.undone)) walk.enter('reopen')
+    else walk.answer('same', !!state.open?.built && !state.replan)
+  }
   // The edition that the branch names, for tasks that only Baag remembers.
   const names = at && state.forgot ? ((await sendings(d, s).named(at.now))?.edition ?? 0) : Infinity
   // A task is done only if its work is here. A new volume does not have it, and after a rollback
@@ -596,6 +831,7 @@ async function open(works: boolean, goes: boolean) {
   )
   if (at) {
     delete state.forgot
+    if (!state.look) delete state.begun
     save()
   }
 }
@@ -616,6 +852,7 @@ function accept(at: Standing) {
   if (at.arrived) {
     // Only as long as nothing new was planned since. Otherwise it is a commit of the branch.
     if (state.checked?.commit === state.pushing) state.pushed = state.accepted = state.pushing!
+    state.out = state.pushing
     delete state.pushing
   }
   state.stood = at.now
@@ -624,7 +861,7 @@ function accept(at: Standing) {
 }
 // The first look after the release was sent, or after the memory was lost. The release goes on
 // from what the branch has now. After a sending it is only over when the server has answered.
-async function startsAgain() {
+async function startsAgain(): Promise<Standing & { undone: boolean }> {
   const { waited } = state
   const since = waited && (await standing(d, s, { stood: waited.stood }))
   // It was there after this sending, so the owner does not know yet that it is gone.
@@ -633,7 +870,8 @@ async function startsAgain() {
   // Without the branch there is no new beginning either.
   if (at.missing) throw new Spent(movedAway(d, s, at))
   const { now } = at
-  if (state.look && !(at.holds && (since?.holds ?? true))) {
+  const undone = !!state.look && !(at.holds && (since?.holds ?? true))
+  if (undone) {
     // The owner has decided. What is saved comes last, so an interruption repeats all of it.
     await aside('baag/release-' + d.release)
     await reopen(
@@ -663,7 +901,7 @@ async function startsAgain() {
     delete state.waited
   }
   save()
-  return at
+  return { ...at, undone }
 }
 // The copy is told first and Baag second, so an interruption never leaves a task that is
 // done there and missing here.
@@ -766,28 +1004,46 @@ const riskIn = (risk: Risk) =>
 // One role does one step. If a program has reached its limit or fails, the next one takes
 // over. If all of them rest, the command waits here.
 async function work<T>(
-  who: Role,
+  // The step of the description that it is.
+  node: string,
   programs: Program[],
-  where: { step: string; task?: number },
+  task: number | undefined,
   prompt: string,
   schema: object,
   begin?: (p: Program) => Promise<void>,
   cwd = tree,
 ): Promise<{ answer: T; by: Name }> {
-  if (!programs.length)
+  walk.enter(node, { task })
+  reached(node, task)
+  // From here the description shows in detail how one run goes.
+  walk.begin('some')
+  const nobody = () => {
+    walk.answer('some', false)
+    walk.end({
+      state: 'failed',
+      result: say('No program could do it', 'Ни одна программа не смогла'),
+    })
+  }
+  if (!programs.length) {
+    nobody()
     throw new Stop(
       'No program is left that may do this: a check needs one that has not written the work.',
     )
+  }
   const failed = new Map<Program, string>()
   for (;;) {
     const left = programs.filter((p) => !failed.has(p))
-    if (!left.length)
+    if (!left.length) {
+      nobody()
       throw new Stop(
         `No program could do the step. Tell the person what is wrong and end your turn. Often a program is not signed in.\n${[...failed.values()].join('\n')}`,
       )
+    }
+    if (walk.at === 'some' || walk.at === 'broke') walk.answer('some', true)
     // Every limit comes first. Without a start left there is nothing to wait for.
-    enough()
-    if ((state.silent ?? 0) >= fruitless)
+    const spent = limit()
+    if (walk.answer('many', !!spent) && spent) throw spent
+    if (walk.answer('ten', (state.silent ?? 0) >= fruitless))
       throw new Spent(
         say(
           `${d.name} is not finished: programs were started ${fruitless} times in a row and gave no answer. Often one is not signed in, or its account does not allow it. \`baag status\` in the container says what they printed. Send the release again when they work.`,
@@ -796,11 +1052,13 @@ async function work<T>(
         [...failed.values()].join('\n') || state.failure,
       )
     const next = left.find((p) => !restsUntil(p.program, Date.now()))
-    if (!next) {
+    if (!walk.answer('rests', !!next) || !next) {
+      walk.pass('sleep')
       const until = Math.min(...left.map((p) => restsUntil(p.program, Date.now()) || Date.now()))
       const note =
         say('Until ', 'До ') + new Date(until).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
-      await step('limit', { role: who, task: where.task, note })
+      walk.say({ state: 'waiting', result: note })
+      await goesOn()
       await new Promise((done) =>
         setTimeout(done, Math.min(15 * minute, Math.max(1000, until - Date.now()))),
       )
@@ -811,12 +1069,18 @@ async function work<T>(
     Object.assign(state, { runs, silent })
     save()
     await begin?.(next)
-    const now = { task: where.task, role: who, program: next.model }
-    await step(where.step, now)
+    walk.say({ state: 'open', program: next.model, result: undefined })
+    await goesOn()
     // Baag says when it has heard nothing for hours.
-    const alive = setInterval(() => void step(where.step, now).catch(() => {}), 30 * minute)
-    const result = await ask<T>(next, prompt, schema, cwd, s.minutes).finally(() => clearInterval(alive))
+    const alive = setInterval(() => void stillAt(), 30 * minute)
+    const record = new RunRecord(walk.now!.run, `${prompt}\n\n---\n\n`)
+    const result = await ask<T>(next, prompt, schema, cwd, s.minutes, record).finally(() =>
+      clearInterval(alive),
+    )
     if (cwd === tree) take(s.folder, tree)
+    await record.end('failed' in result ? '\n\n---\n\n' + result.failed : '')
+    walk.say({ tokens: result.tokens })
+    if (!walk.answer('replied', 'answer' in result)) walk.answer('limited', 'limit' in result)
     if ('limit' in result) {
       // The account did not let it work.
       Object.assign(state, { runs: runs - 1, silent: silent - 1 })
@@ -829,7 +1093,16 @@ async function work<T>(
       delete state.failure
     }
     save()
-    if ('answer' in result) return { answer: result.answer, by: next.program }
+    if ('answer' in result) {
+      walk.begin(node)
+      return { answer: result.answer, by: next.program }
+    }
+    // The next try is a run of its own.
+    walk.again(
+      'limit' in result
+        ? say('It has reached its limit', 'Программа дошла до лимита')
+        : say('It gave no answer', 'Программа не дала ответа'),
+    )
   }
 }
 const text = { type: 'string' }
@@ -866,27 +1139,44 @@ type Plan = {
     careful: boolean
   }[]
 }
+const written = list(
+  object({
+    number: { type: 'integer' },
+    title: text,
+    text,
+    items: list(text),
+    after: list({ type: 'integer' }),
+    careful: { type: 'boolean' },
+  }),
+)
 const planned = object({
   possible: { type: 'boolean' },
   reason: text,
   items: list(text),
-  tasks: list(
-    object({
-      number: { type: 'integer' },
-      title: text,
-      text,
-      items: list(text),
-      after: list({ type: 'integer' }),
-      careful: { type: 'boolean' },
-    }),
-  ),
+  tasks: written,
 })
+type Acceptance = { accepted: boolean; missing: string; tasks: Plan['tasks'] }
+const acceptance = object({ accepted: { type: 'boolean' }, missing: text, tasks: written })
 async function plan(note: string) {
-  await stillHere()
+  if (state.impossible) {
+    walk.come('agree')
+    walk.answer('right', false)
+  }
+  await stillHere('leadplan')
   // Without an answer of the server this is what the clone knows, and planning needs no more.
-  await stands()
-  await filesFit()
-  await commitWorks()
+  await stands().catch((e) => {
+    if (e instanceof Spent) walk.answer('where', false)
+    throw e
+  })
+  walk.answer('where', true)
+  try {
+    await filesFit()
+    await commitWorks()
+  } catch (e) {
+    if (e instanceof Stop) walk.answer('fits', false)
+    throw e
+  }
+  walk.answer('fits', true)
   const { changes, reworked } = await baag.changes()
   write(changesFile, changes, 0o644)
   const finished = d.tasks.filter((t) => t.state === 'done')
@@ -932,13 +1222,15 @@ async function plan(note: string) {
   // The rest of the unfinished task goes. The tech lead has its findings.
   let wrong = ''
   state.replan = true
-  for (let i = 0; i < 3; i++) {
-    enough(true)
+  for (let i = 0; i < rounds; i++) {
+    if (i) walk.answer('bad', false)
+    const spent = limit(true)
+    if (walk.answer('six', !!spent) && spent) throw spent
     await back(state.accepted)
     const { answer } = await work<Plan>(
-      'techlead',
+      walk.answer('ask', !!state.ask) ? 'question' : 'planning',
       s.roles.techlead,
-      { step: 'plan' },
+      undefined,
       prompt + (wrong && data('Your last answer could not be used', wrong)),
       planned,
     )
@@ -946,7 +1238,8 @@ async function plan(note: string) {
     state.plans++
     save()
     await back(state.accepted)
-    if (!answer.possible) {
+    if (!walk.answer('can', answer.possible)) {
+      walk.say({ result: say('It cannot be built as described', 'По описанию построить нельзя') })
       const known = new Set(changes.map(({ item }) => item.id))
       state.impossible = {
         reason:
@@ -957,9 +1250,20 @@ async function plan(note: string) {
       save()
       return `The tech lead says that ${d.name} cannot be built as described:\n\n${state.impossible.reason}\n\nIf that is right, run: baag block\nIf you have something that it did not know, run: baag plan "what it did not know"`
     }
+    // The tech lead has worked for a long time and does not know what others have written since.
+    const now = await baag.development()
+    if (!walk.answer('alone', !madeFor(state, now) || planOf(now) === planOf(d))) {
+      d = now
+      throw new Stop(
+        'The tasks were changed in Baag while the tech lead planned, so this plan was not used.\n\nRun: baag plan',
+      )
+    }
     const unusable = (why: string) => {
       state.unusable = wrong = why
       save()
+      if (!why) return
+      walk.say({ result: say('The plan could not be used', 'План не подошёл') })
+      walk.answer('usable', false)
     }
     unusable(
       state.ask
@@ -996,19 +1300,8 @@ async function plan(note: string) {
       unusable(say('There are no tasks', 'Нет ни одной задачи'))
       continue
     }
-    // The tech lead has worked for a long time and does not know what others have written since.
-    const now = await baag.development()
-    if (madeFor(state, now) && planOf(now) !== planOf(d)) {
-      d = now
-      throw new Stop(
-        'The tasks were changed in Baag while the tech lead planned, so this plan was not used.\n\nRun: baag plan',
-      )
-    }
-    const counted = d.tasks.some((t) => t.rev !== undefined)
-    const revOf = (number: number) => d.tasks.find((t) => t.number === number)?.rev ?? 0
     try {
-      const known = list.map((t) => ({ ...t, ...(counted && { rev: revOf(t.number) }) }))
-      const missing = unplanned(list.length ? await tell(known) : d.uncovered)
+      const missing = unplanned(list.length ? await tell(asRead(list)) : d.uncovered)
       if (missing.length) {
         unusable(
           say(
@@ -1029,6 +1322,9 @@ async function plan(note: string) {
     delete state.wrong
     delete state.replan
     delete state.unusable
+    walk.answer('usable', true)
+    walk.say({ result: say('Open tasks: ', 'Открытых задач: ') + waiting().length })
+    walk.answer('todo', waiting().length > 0)
     if (nothing) state.nothing = true
     else delete state.nothing
     // New work has to be checked, pushed and published like the first.
@@ -1036,6 +1332,7 @@ async function plan(note: string) {
     save()
     return overview()
   }
+  walk.answer('bad', true)
   throw new Stop('The tech lead gave no usable plan. ' + wrong + '\n\nRun: baag plan')
 }
 // What stands in the way, in the words of whoever found it last.
@@ -1043,10 +1340,10 @@ const trouble = (m = state) =>
   m.impossible?.reason || told(m.wrong ?? []) || told(m.open?.findings ?? []) || m.unusable || ''
 // The limits of an edition, always in this order and before every other one. If more than one is
 // used up, the owner reads the same reason each time the edition is sent.
-function enough(planning = false) {
+function limit(planning = false): Spent | undefined {
   const runs = state.runs ?? 0
   const why =
-    runs >= most()
+    runs >= runsAtMost()
       ? say(
           `${d.name} is not finished, although programs were already started ${runs} times for it.`,
           `${d.name} не закончен, хотя программы запускались для него уже ${runs} раз.`,
@@ -1062,7 +1359,7 @@ function enough(planning = false) {
     'Sending this edition again does not begin a new count, but a next edition does.',
     'Повторная отправка этой редакции не начинает новый счёт, его начинает следующая редакция.',
   )
-  throw new Spent(`${why} ${count} ${trouble()}`, full(state.wrong ?? state.open?.findings ?? []))
+  return new Spent(`${why} ${count} ${trouble()}`, full(state.wrong ?? state.open?.findings ?? []))
 }
 function check(tasks: Plan['tasks'], finished: Task[]) {
   const done = new Set(finished.map((t) => t.number))
@@ -1099,11 +1396,30 @@ const another =
   'Usually the rest belongs to the next release: end your turn. Only if the product must not have it like this and does not name it yet, run: baag block "what is missing". Then the owner decides, and it gets a new mark if it is sent again.'
 // The product can name a release at any moment once it has left the container, and then it is
 // implemented. So what is built after that could be missing in it, and both would have the same mark.
-async function stillHere() {
+async function stillHere(from: 'leadplan' | 'leaddo') {
+  const [late, there] = from === 'leadplan' ? ['lateplan', 'where'] : ['latetask', 'arrived']
+  const look = () =>
+    stands().catch((e) => {
+      if (e instanceof Spent) {
+        walk.come(from)
+        walk.answer(late, away)
+        walk.answer(away ? 'held' : there, false)
+      }
+      throw e
+    })
   // Only the server knows whether the last push has arrived.
-  if (state.pushing) away = !(await stands()).unanswered && left(state, d, s)
-  if (!away) return
-  await stands()
+  if (state.pushing) away = !(await look()).unanswered && left(state, d, s)
+  if (away) await look()
+  if (from === 'leaddo' && !away) return
+  // A command that finds nothing to build is no step.
+  if (from === 'leadplan' || state.open || waiting().length) {
+    walk.come(from)
+    if (!walk.answer(late, away)) return
+    walk.answer('held', true)
+    walk.end()
+    await tellRuns()
+    await waitsNow()
+  }
   throw new Stop(`${d.name} is already published, so nothing new is built for it. ${another}`)
 }
 // Nothing is built or published while the tech lead has to look at it first.
@@ -1215,13 +1531,31 @@ async function judge(
   const one = seenOf(task)
   const { proof, causes } = (task && state.open) || {}
   let careful = !!task?.careful
-  for (;;) {
+  for (let begun = false; ; begun = true) {
     const narrow = one.looked > 0 && one.findings.length > 0
-    if (!narrow && one.looked >= (careful ? 2 : 1)) break
-    const failure = await tests(commit)
+    const looks = () => !narrow && one.looked >= (careful ? 2 : 1)
+    if (task && !careful && looks()) {
+      // The look can take hours, and somebody else can see meanwhile that the task is careful.
+      d = await baag.development()
+      if (d.tasks.find((t) => t.number === task.number)?.careful)
+        careful = task.careful = state.open!.careful = true
+    }
+    const enough = looks()
+    if (!begun && task) walk.answer('first', one.looked > 0 && !narrow)
+    if (walk.at === 'big') walk.answer('big', !enough)
+    if (enough) break
+    const again = !!task && one.looked > 0 && !narrow
+    const failure = await tests(commit, task ? (again ? 'tests2' : 'tests') : 'retest', task?.number)
     if (failure) return { careful, findings: [failure] }
+    if (task && !again) walk.answer('narrow', narrow)
+    const [node, serves] = !task
+      ? ['checkall', 'good']
+      : narrow
+        ? ['recheck', 'fixed']
+        : again
+          ? ['second', 'risk2']
+          : ['check', 'risk']
     const before = narrow ? one.findings : one.looked ? [] : known(task).flatMap((k) => k.findings)
-    const where = { step: 'check', task: task?.number }
     // Whatever a check changes counts for nothing.
     const begin = async () => void (await checkout(commit))
     const prompt =
@@ -1240,9 +1574,9 @@ async function judge(
       (before.length ? data('What an earlier check has sent back', full(before)) : '') +
       (narrow && one.at ? data('What has changed since that check', `git diff ${one.at} ${commit}`) : '')
     const { answer } = await work<Verdict>(
-      'tester',
+      node,
       programs,
-      where,
+      task?.number,
       prompt,
       verdict(narrow ? { again: { type: 'boolean' } } : {}),
       begin,
@@ -1264,7 +1598,19 @@ async function judge(
     const serious = findings.filter((f) => f.stops !== false)
     one.at = commit
     if (!narrow) one.looked++
-    if (serious.length || (!answer.accepted && !rest.length)) {
+    walk.say({
+      result: findings.length
+        ? say('Findings: ', 'Замечаний: ') +
+          findings.length +
+          say(', sending it back: ', ', возвращают работу: ') +
+          serious.length
+        : answer.accepted
+          ? say('Accepted', 'Принято')
+          : say('Not accepted', 'Не принято'),
+    })
+    const refused = !!serious.length || (!answer.accepted && !rest.length)
+    walk.answer(serves, narrow ? !refused : refused)
+    if (refused) {
       // A refusal without a reason does not replace what was found before.
       if (serious.length) one.findings = serious
       else if (!narrow) one.looked--
@@ -1290,12 +1636,33 @@ async function judge(
   corrected(task)
   return { careful, findings: [] }
 }
-async function tests(commit: string): Promise<Finding | undefined> {
-  await step('check', { note: say('Runs the tests', 'Идут тесты') })
+async function tests(
+  commit: string,
+  node: 'tests' | 'tests2' | 'retest',
+  task?: number,
+): Promise<Finding | undefined> {
+  await starts(node, { task })
+  const passed = (yes: boolean) => {
+    walk.say({ result: yes ? say('Passed', 'Прошли') : say('Failed', 'Не прошли') })
+    return walk.answer({ tests: 'pass', tests2: 'pass2', retest: 'repass' }[node], yes)
+  }
   const missing = await checkout(commit)
-  if (missing) return missing
-  const { code, out, err, late } = await shell(['bash', '-c', s.test], fresh, s.minutes, '', 'check')
-  if (code === 0) return
+  if (missing) {
+    passed(false)
+    return missing
+  }
+  const alive = setInterval(() => void stillAt(), 30 * minute)
+  const record = new RunRecord(walk.now!.run, s.test + '\n\n')
+  const { code, out, err, late } = await shell(
+    ['bash', '-c', s.test],
+    fresh,
+    s.minutes,
+    '',
+    'check',
+    record,
+  ).finally(() => clearInterval(alive))
+  await record.end()
+  if (passed(code === 0)) return
   return {
     text:
       say(
@@ -1329,7 +1696,7 @@ async function conflicts() {
 }
 async function build(number?: number) {
   ready()
-  await stillHere()
+  await stillHere('leaddo')
   // Somebody can have changed the task between two commands.
   if (state.open && (!stillAsked() || over(d.tasks.find((t) => t.number === state.open!.task)!)))
     startOver()
@@ -1343,19 +1710,27 @@ async function build(number?: number) {
   const task = number ? d.tasks.find((t) => t.number === number) : nextTask()
   if (!task) {
     if (number) throw new Stop('There is no task ' + number)
-    return waiting().length
-      ? 'Every open task waits for another one. Run: baag plan'
-      : 'No task is open. Run: baag finish'
+    // The release can be published already, and then nothing begins here.
+    if (!waiting().length) return 'No task is open. Run: baag finish'
+    walk.come('leaddo')
+    walk.answer('latetask', false)
+    walk.answer('arrived', true)
+    walk.answer('halfway', false)
+    walk.answer('ready', false)
+    return 'Every open task waits for another one. Run: baag plan'
   }
   if (task.state === 'done' || task.state === 'dropped')
     throw new Stop(`Task ${task.number} is ${task.state}`)
   const early = (task.after ?? []).find((n) => d.tasks.find((t) => t.number === n)?.state !== 'done')
   if (early) throw new Stop(`Task ${task.number} comes after task ${early}`)
+  walk.come('leaddo')
+  walk.answer('latetask', false)
+  walk.answer('arrived', true)
   const now = (state.open ??= { task: task.number, attempts: 0, findings: [] })
   Object.assign(now, { rev: task.rev, asked: askedOf(task) })
   if (now.careful) task.careful = true
-  // New work has to be checked, pushed and published like the first, also without a new plan.
-  for (const name of ['pushed', 'checked'] as const) delete state[name]
+  // New work has to be accepted, checked, pushed and published like the first, also without a new plan.
+  for (const name of ['pushed', 'checked', 'nothing'] as const) delete state[name]
   const within = (commit: string) => succeeds('merge-base', '--is-ancestor', state.conflict!, commit)
   if (state.conflict && (await within(state.accepted))) delete state.conflict
   save()
@@ -1391,10 +1766,16 @@ async function build(number?: number) {
     }
     delete now.built
     await found(findings, task.number)
+    walk.answer('third', now.attempts >= attempts)
   }
+  if (now.attempts < attempts && !walk.answer('halfway', !!now.built)) walk.answer('ready', true)
   while (now.attempts < attempts) {
     if (!now.built) {
-      await commitWorks()
+      await commitWorks().catch((e) => {
+        walk.answer('git', false)
+        throw e
+      })
+      walk.answer('git', true)
       const status = submodules(tree) ? await git('submodule', 'status').catch(() => '') : ''
       const lines = status.split('\n').filter((l) => l.startsWith('+'))
       // Once an attempt has committed the folder, Git sees no difference any more.
@@ -1431,9 +1812,9 @@ async function build(number?: number) {
         (a, b) => Number(b.program === now.author) - Number(a.program === now.author),
       )
       const { answer } = await work<{ done: boolean; answer: string; causes?: Cause[]; proof?: Proof[] }>(
-        'developer',
+        'build',
         order,
-        { step: 'build', task: task.number },
+        task.number,
         prompt,
         object({
           done: { type: 'boolean' },
@@ -1443,7 +1824,8 @@ async function build(number?: number) {
         }),
         begin,
       )
-      if (!answer.done) {
+      if (!walk.answer('able', answer.done)) {
+        walk.say({ result: say('It cannot be done like this', 'Так задачу не сделать') })
         now.findings = [
           {
             text:
@@ -1465,13 +1847,15 @@ async function build(number?: number) {
           existsSync(resolve(tree, await git('rev-parse', '--git-path', 'MERGE_HEAD')))
         )
           await keep('-m', task.title, '-m', `Baag ${d.name}, task ${task.number}`)
+        walk.answer('took', true)
       } catch (e) {
+        walk.answer('took', false)
         const text = say('Git cannot take the files of the task.', 'Git не может принять файлы задачи.')
         await rejected([{ text, log: tail((e as Error).message, 2000) }])
         continue
       }
       const missing = unproven(answer.proof)
-      if (missing) {
+      if (!walk.answer('proven', !missing) && missing) {
         await rejected([missing])
         continue
       }
@@ -1504,11 +1888,7 @@ async function build(number?: number) {
     if (!result.findings.length) {
       // The check can take hours, and others can change the task meanwhile.
       d = await baag.development()
-      if (!stillAsked()) throw changed()
-      if (!task.careful && d.tasks.find((t) => t.number === task.number)?.careful) {
-        task.careful = true
-        continue
-      }
+      if (!walk.answer('asked', stillAsked())) throw changed()
       now.passed = {
         careful: !!task.careful,
         before: state.accepted,
@@ -1518,7 +1898,9 @@ async function build(number?: number) {
       if (merged) delete state.conflict
       if (!state.authors.includes(now.author!)) state.authors.push(now.author!)
       save()
+      walk.enter('ok', { task: task.number })
       await settle()
+      walk.answer('left', waiting().length > 0)
       return `Task ${task.number} is accepted.\n\n${overview()}`
     }
     await rejected(result.findings, result.judged)
@@ -1533,27 +1915,217 @@ async function build(number?: number) {
   return `Task ${task.number} was not accepted ${attempts} times. The last findings:\n\n${note}\n\nThe tech lead has to change the tasks. Run: baag plan`
 }
 
+// The whole release was not accepted. After the third time only the owner can go on.
+function sentBack(findings: Finding[]) {
+  const one = seenOf()
+  one.past.push(told(findings))
+  if (++one.failed >= attempts) state.ask = true
+}
+const notAccepted = (missing: string) =>
+  say('Accepting the release: ', 'Приёмка релиза: ') +
+  (missing.trim() || say('no reason was given', 'причина не названа'))
+// The last check of the whole release begins with it, like with what a tester has found.
+function sentBackByLead(missing: Finding[]) {
+  sentBack(missing)
+  const one = seenOf()
+  one.findings = [...one.findings, ...missing]
+  one.looked = 0
+}
+// The return counts and gets its reason once Baag has the tasks, also after an interruption.
+function completes() {
+  const { returned } = state
+  if (!returned) return
+  delete state.returned
+  if (returned.tasks.every((n) => d.tasks.some((t) => t.number === n))) {
+    const missing = [{ text: notAccepted(returned.missing) }]
+    sentBackByLead(missing)
+    queue(missing)
+    for (const name of ['checked', 'nothing'] as const) delete state[name]
+  }
+  save()
+}
+// The tech lead looks at all tasks together. Answers with what comes next, if something is missing.
+// It is the version that is published, already with what others have changed in the branch.
+async function approve(
+  base: string,
+  commit: string,
+  parts: string,
+  before: string,
+): Promise<string | undefined> {
+  let wrong = ''
+  for (let i = 0; i < rounds; i++) {
+    const { answer } = await work<Acceptance>(
+      'accept',
+      s.roles.techlead,
+      undefined,
+      role('accept') +
+        data('The release', {
+          name: d.name,
+          product: d.project.name,
+          'note of the owner': d.sent?.note,
+        }) +
+        data(
+          'What had to be built',
+          `The file ${changesFile} has every change with its full text, and a changed item also as it was \`before\`.`,
+        ) +
+        data('The tasks', d.tasks) +
+        pastOf(state.seen?.[0] ? [state.seen[0]] : []) +
+        data(
+          'All that was built',
+          `git diff ${base} ${commit}\n\nThis command tests the product. It has not run on exactly this version yet, and it does after your answer: ${s.test}${before}`,
+        ) +
+        (await description()) +
+        (wrong && data('Your last answer could not be used', wrong)),
+      acceptance,
+      async () => void (await checkout(commit)),
+      fresh,
+    )
+    // It looks for a long time. An answer about other tasks than the present ones says nothing.
+    const now = await baag.development()
+    walk.answer('lasting', isSame(now))
+    await unchanged(now)
+    // Whoever names something that is missing has not accepted it, whatever else the answer says.
+    const { accepted, tasks } = answer
+    const lacks = answer.missing.trim() || tasks.map((t) => t.title).join(', ')
+    if (accepted && !lacks && !tasks.length) {
+      state.approved = parts
+      save()
+      walk.say({ result: say('Accepted', 'Принято') })
+      walk.answer('clear', true)
+      walk.answer('fit', true)
+      return
+    }
+    // This is a return of the whole release, like one of the tester. After the third one only
+    // the owner can go on, so nobody builds these tasks any more. Nobody does either without a
+    // plan left, because new tasks are a plan too.
+    const last = state.plans >= plans
+    if (last || (!accepted && answer.missing.trim() && seenOf().failed + 1 >= attempts)) {
+      const missing = [{ text: notAccepted(lacks) }]
+      walk.say({ result: say('Not accepted', 'Не принято') })
+      walk.answer('clear', true)
+      walk.answer('fit', false)
+      walk.answer('enough', true)
+      sentBackByLead(missing)
+      state.wrong = missing
+      await found(missing)
+      return `The release as a whole was not accepted:\n\n${full(missing)}\n\n${state.ask ? 'The tech lead has to ask the owner.' : 'The limit of plans is used up.'} Run: baag plan`
+    }
+    // They were paid for.
+    state.plans++
+    save()
+    wrong = await more(answer)
+    if (wrong) {
+      // The next look is a new conversation and has to decide about this too.
+      if (lacks) wrong += '\n\n' + JSON.stringify({ missing: answer.missing, tasks }, null, 2)
+      walk.say({ result: say('The answer could not be used', 'Ответ не подошёл') })
+      walk.answer('clear', false)
+      walk.answer('unclear', i + 1 >= rounds)
+      continue
+    }
+    walk.say({ result: say('New tasks: ', 'Новых задач: ') + answer.tasks.length })
+    walk.answer('clear', true)
+    walk.answer('fit', false)
+    walk.answer('enough', false)
+    completes()
+    await tellFindings()
+    return `The tech lead has not accepted the release:\n\n${answer.missing}\n\n${overview()}`
+  }
+  walk.end({ state: 'failed', result: say('The answer could not be used', 'Ответ не подошёл') })
+  throw new Stop(
+    `The tech lead could not accept the release. ${wrong.split('\n')[0]}\n\nRun: baag finish`,
+  )
+}
+// Writes the tasks of the tech lead, or says why they cannot be used.
+async function more({ accepted, tasks, missing }: Acceptance) {
+  if (accepted)
+    return say(
+      'It says `accepted: true` and also names something that is missing or a task. If something is missing, answer with `accepted: false`. If nothing is, `missing` and `tasks` have to be empty.',
+      'В нём `accepted: true` и при этом названо, чего не хватает, или есть задача. Если чего-то не хватает, нужен `accepted: false`. Если всё есть, `missing` и `tasks` должны быть пустыми.',
+    )
+  if (!tasks.length || !missing.trim())
+    return say(
+      'If the release is not accepted, `missing` and at least one task are needed.',
+      'Если релиз не принят, нужны `missing` и хотя бы одна задача.',
+    )
+  const vague = tasks.find((t) => !t.items.length)
+  if (vague)
+    return say(
+      `Task ${vague.number} names no item. \`items\` needs at least one ID of what it is about.`,
+      `Задача ${vague.number} не называет ни одного пункта. В \`items\` нужен хотя бы один ID того, о чём она.`,
+    )
+  const old = tasks.find((t) => d.tasks.some((o) => o.number === t.number))
+  if (old)
+    return say(
+      `There is a task ${old.number} already. Use a new number.`,
+      `Задача ${old.number} уже есть. Нужен новый номер.`,
+    )
+  const why = check(
+    tasks,
+    d.tasks.filter((t) => t.state === 'done'),
+  )
+  if (why) return why
+  state.returned = { missing, tasks: tasks.map((t) => t.number) }
+  save()
+  try {
+    await tell(asRead(tasks.map((t) => ({ ...t, state: 'planned' as const }))))
+  } catch (e) {
+    if (!(e instanceof Refused)) throw e
+    delete state.returned
+    save()
+    // Somebody else can have taken the number at this moment.
+    await unchanged(await baag.development())
+    return e.message
+  }
+  return ''
+}
+// The push has arrived, but the command in `publish` has not finished, and what the check rests on
+// is no longer the same. So the commit is checked again before the product changes.
+function checkedStill() {
+  if (!state.pushed || left(state, d, s) || state.checked?.basis === basisOf()) return
+  for (const name of ['pushed', 'checked'] as const) delete state[name]
+  save()
+}
+// The container has done its part, and the product has to name the release now.
+async function waitsNow() {
+  // Without the memory it is where the branch was found.
+  const at = state.pushed ?? state.stood
+  const note = at && say('Published as ', 'Опубликован как ') + at.slice(0, 12)
+  await step(say(waitingWords.en, waitingWords.ru), { note }).catch(async (e) => {
+    if (!(e instanceof Refused)) throw e
+    // An earlier Baag knows only this word for it.
+    await step(waitingWords.old, { note })
+  })
+}
 async function finish(): Promise<string> {
   ready()
   if (waiting().length || (!d.tasks.length && !state.nothing))
     throw new Stop('Not every task is done. ' + overview())
   if (d.uncovered.length) throw new Stop('No task covers ' + d.uncovered.join(', ') + '. Run: baag plan')
+  walk.come('leadfin')
   write(changesFile, (await baag.changes()).changes, 0o644)
-  for (let i = 0; i < 5 || state.pushed; i++) {
-    // The push has arrived, but the command in `publish` has not finished, and what the check rests
-    // on is no longer the same. So the commit is checked again before the product changes.
-    if (state.pushed && !left(state, d, s) && state.checked?.basis !== basisOf()) {
-      for (const name of ['pushed', 'checked'] as const) delete state[name]
-      save()
-    }
+  for (let i = 0; i < tries || state.pushed; i++) {
+    checkedStill()
     if (!state.pushed) {
-      await step('publish')
-      const at = await stands()
-      if (at.unanswered) throw unanswered(at)
+      const at = await stands().catch((e) => {
+        if (e instanceof Spent) {
+          walk.answer('there', false)
+          walk.answer('server', true)
+          walk.answer('stays', false)
+        }
+        throw e
+      })
+      // The connection or the command ended between an earlier push and its answer.
+      checkedStill()
+      if (at.unanswered && !state.pushed) {
+        walk.answer('there', false)
+        walk.answer('server', false)
+        throw unanswered(at)
+      }
       // It can have been the first look after the sending, and then there may be nothing left of it.
       ready()
-      // The connection or the command ended between an earlier push and its answer.
-      if (state.pushed) continue
+      if (walk.answer('there', !!state.pushed)) continue
+      walk.answer('server', true)
+      walk.answer('stays', true)
       await back(state.accepted)
       const base = at.now
       // The same parts, put together once more, would be another commit. If the push was
@@ -1566,18 +2138,25 @@ async function finish(): Promise<string> {
         checked.accepted === state.accepted &&
         checked.basis === basis &&
         checked
+      const { expected, named } = sendings(d, s)
       // One that an earlier container has checked can lack the mark.
-      const again = known && (await sendings(d, s).expected(known.commit)) && known
-      if (again) await back(again.commit)
+      const again = known && (await expected(known.commit)) && known
+      const has = state.out && (await succeeds('merge-base', '--is-ancestor', state.out, base))
+      const before =
+        has || (await named(base))
+          ? `\n\nThe branch has earlier work of ${d.name} already, so this shows only what was added since, and that can be nothing. Compare the whole folder with the description.`
+          : ''
+      if (walk.answer('before', !!again) && again) await back(again.commit)
       else {
+        walk.enter('merge')
         const merged = await git(...unhooked, 'merge', '--no-edit', '--no-verify', '--quiet', base).then(
           () => undefined,
           (e: Error) => e,
         )
-        if (merged) {
+        if (!walk.answer('joined', !merged)) {
           const files = await git('diff', '--name-only', '--diff-filter=U')
           await back(state.accepted)
-          if (!files) throw merged
+          if (!walk.answer('clash', !!files)) throw merged
           const list = files.replaceAll('\n', ', ')
           const text = say(
             `The branch ${s.branch} has moved on, and merging origin/${s.branch} into the release conflicts in: ${list}. The next task finds the conflicts in these files and has to resolve them.`,
@@ -1588,8 +2167,11 @@ async function finish(): Promise<string> {
           await found(state.wrong)
           return text + '\n\nRun: baag plan'
         }
+        // Before the container writes its own files, because a new sending changes only these.
+        const parts = `${await git('rev-parse', 'HEAD^{tree}')} ${basis}`
+        walk.enter('stamp')
         const way = await ownFiles(base)
-        if (way) {
+        if (!walk.answer('files', !way) && way) {
           await back(state.accepted)
           state.wrong = [way]
           await found(state.wrong)
@@ -1597,6 +2179,15 @@ async function finish(): Promise<string> {
         }
         if (!(await succeeds('diff', '--cached', '--quiet')))
           await keep('-m', `Name ${d.name} in the version manifest`)
+        // An earlier container did not forget it when a task came after that plan.
+        const nothing = !!state.nothing && !d.tasks.some((t) => t.state === 'done')
+        if (!walk.answer('seen', nothing || state.approved === parts)) {
+          const more = await approve(base, await head(), parts, before)
+          if (more) {
+            await back(state.accepted)
+            return more
+          }
+        }
       }
       const commit = await head()
       if (!again) {
@@ -1609,16 +2200,14 @@ async function finish(): Promise<string> {
           ) +
             data(
               'The change',
-              `git diff ${base} ${commit}\n\nAll tests have just passed on exactly this version, so do not run all of them again: ${s.test}`,
+              `git diff ${base} ${commit}\n\nAll tests have just passed on exactly this version, so do not run all of them again: ${s.test}${before}`,
             ) +
             (await description()),
           commit,
         )
         if (findings.length) {
           state.wrong = findings
-          const one = seenOf()
-          one.past.push(told(findings))
-          if (++one.failed >= attempts) state.ask = true
+          sentBack(findings)
           queue(findings)
           save()
           await back(state.accepted)
@@ -1631,10 +2220,12 @@ async function finish(): Promise<string> {
         await tellFindings()
       }
       // The check can take hours. Only what the owner still wants to have is published.
-      await unchanged(await baag.development())
+      const now = await baag.development()
+      walk.answer('still', isSame(now))
+      await unchanged(now)
       if (!(await succeeds('merge-base', '--is-ancestor', state.accepted, commit)))
         throw Error('The commit that was checked does not have all the work that was accepted')
-      await step('publish')
+      await starts('push')
       // Saved first: if nobody hears how the push ends, only the branch can tell it.
       state.pushing = commit
       save()
@@ -1651,41 +2242,59 @@ async function finish(): Promise<string> {
       )
       if (refused) {
         const at = await standing(d, s, state)
-        if (at.arrived) accept(at)
-        else if (at.unanswered) throw unanswered(at)
+        if (walk.answer('pushed', at.arrived)) accept(at)
+        else if (!walk.answer('server2', !at.unanswered)) throw unanswered(at)
         else {
           delete state.pushing
           save()
           // Somebody was faster, and the next round looks at it. Otherwise the server does not want it.
-          if (at.now === base && !at.missing)
+          if (!walk.answer('moved', at.now !== base || at.missing))
             throw new Stop(
               `git push to ${s.branch} was refused. Tell the person and end your turn.\n${tail(refused.message, 2000)}`,
             )
+          walk.answer('five', i + 1 >= tries)
         }
         continue
       }
-      state.pushed = state.accepted = state.stood = commit
+      walk.answer('pushed', true)
+      state.pushed = state.accepted = state.stood = state.out = commit
       delete state.pushing
       save()
-    }
-    if (s.publish && state.published !== state.pushed) {
-      const missing = await checkout(state.pushed)
-      if (missing) throw new Stop(full([missing]))
+    } else if (walk.at !== 'cmd') walk.answer('there', true)
+    if (walk.answer('cmd', !!s.publish && state.published !== state.pushed) && s.publish) {
       // The last moment before the product changes for everybody.
-      const at = await stands()
-      if (at.unanswered) throw unanswered(at)
-      const now = await baag.development()
+      const missing = await checkout(state.pushed)
+      const at = await stands().catch((e) => {
+        if (e instanceof Spent) {
+          walk.answer('server3', true)
+          walk.answer('intact', false)
+        }
+        throw e
+      })
+      if (!walk.answer('server3', !at.unanswered)) throw unanswered(at)
+      walk.answer('intact', true)
       // The push alone can be enough for the product to name it.
-      if (now.state !== 'implemented') await unchanged(now)
+      const now = await baag.development()
+      if (!walk.answer('agrees', now.state === 'implemented' || isSame(now))) await unchanged(now)
+      // Then Baag takes no reports any more, and the command has to run all the same.
+      await starts('publish').catch(async (e) => {
+        if (!(e instanceof Refused) || (await baag.development()).state !== 'implemented') throw e
+      })
+      if (missing) walk.answer('published', false)
+      if (missing) throw new Stop(full([missing]))
       const { code, out, err } = await shell(['bash', '-c', s.publish], fresh, s.minutes)
-      if (code !== 0)
+      if (!walk.answer('published', code === 0))
         throw new Stop(
           `Publishing failed (${s.publish}). Tell the person and end your turn.\n${tail(out + '\n' + err)}`,
         )
       state.published = state.pushed
       save()
     }
-    await step('waiting', { note: say('Published as ', 'Опубликован как ') + state.pushed.slice(0, 12) })
+    walk.enter('wait')
+    walk.pass('reads')
+    walk.end()
+    await tellRuns()
+    await waitsNow()
     // Between the last look and the push somebody can still have written a task.
     d = await baag.development()
     if (d.state === 'development' && waiting().length)
@@ -1697,9 +2306,10 @@ async function finish(): Promise<string> {
   throw new Stop(`The branch ${s.branch} moves on faster than it can be checked. End your turn.`)
 }
 // Others can change the release while a command works.
+const isSent = (now: Development) => now.state === 'development' && madeFor(state, now)
+const isSame = (now: Development) => isSent(now) && planOf(now) === planOf(d)
 async function unchanged(now: Development) {
-  if (now.state !== 'development' || !madeFor(state, now))
-    throw new Stop(`${d.name} was changed in Baag during the check. Run: baag status`)
+  if (!isSent(now)) throw new Stop(`${d.name} was changed in Baag during the check. Run: baag status`)
   if (planOf(now) === planOf(d)) return
   d = now
   throw new Stop(
@@ -1871,8 +2481,15 @@ async function ownFiles(base: string): Promise<Finding | undefined> {
     return refusals().filter
 }
 
-async function block(reason: string) {
+// Asked by the team lead, or by the container itself if a limit is used up.
+async function block(reason: string, asked = false) {
   const known = state.impossible
+  if (known && asked) {
+    walk.come('agree')
+    walk.answer('right', true)
+    walk.end()
+    await tellRuns()
+  }
   if (!reason && !known)
     throw new Stop('Say why: baag block "what cannot be built and what it would take"')
   // Baag takes no findings about a release that is blocked.
@@ -1908,7 +2525,7 @@ function overview() {
     ...(state.failure ? [lastFailure + state.failure] : []),
     late
       ? `Next: ${d.name} is already published, so nothing new is built for it. ${another}`
-      : `Next: ${away && d.active?.step === 'waiting' ? 'nothing. The product has to name the release. End your turn.' : next}`,
+      : `Next: ${away && waits(d) ? 'nothing. The product has to name the release. End your turn.' : next}`,
   ].join('\n')
 }
 // With the output that Baag does not get.
@@ -1959,13 +2576,16 @@ const commands: Record<string, () => Promise<string> | string> = {
   plan: () => plan(args.join(' ').trim()),
   do: () => build(args[0] ? Number(args[0]) : undefined),
   finish,
-  block: () => block(args.join(' ').trim()),
+  block: () => block(args.join(' ').trim(), true),
 }
 if (!Object.hasOwn(commands, name)) console.log(usage)
 else
   try {
     const works = name !== 'status' && name !== 'spec'
-    if (works) await alone()
+    if (works) {
+      await alone()
+      dropRecords()
+    }
     process.chdir(homedir())
     if (works) close(s.folder)
     const secrets = works && name !== 'block' ? exposed(s.folder) : []
@@ -1974,9 +2594,18 @@ else
         `The programs could read a secret in the settings of Git, so nothing was started:\n${secrets.join('\n')}\nOnly the person can change that. ${keepSecrets}`,
       )
     await open(works, name !== 'block')
-    console.log(await commands[name]())
+    const answer = await commands[name]()
+    walk.end()
+    await tellRuns().catch(() => {})
+    console.log(answer)
   } catch (e) {
     process.exitCode = 1
+    if (walk.now) {
+      const result = walk.now.result ?? say('It stopped here', 'Здесь остановилось')
+      walk.end({ state: 'failed', result })
+    }
+    // Also what has ended before.
+    if (walk.news.size) await tellRuns().catch(() => {})
     console.log(await said(e as Error))
   }
 async function said(e: Error) {

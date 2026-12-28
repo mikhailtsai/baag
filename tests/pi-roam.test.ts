@@ -4,6 +4,7 @@ import { once } from 'node:events'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
+import { waitingWords } from '../integrations/pi-roam/plugin/baag.ts'
 import { uid } from '../src/graph.ts'
 import { skip, together, plan, builds, accepts, finds, testsFailed, container, whole } from './pi-roam.ts'
 
@@ -58,7 +59,8 @@ test('a release goes from the approval to the published product', { skip: togeth
   )
   assert.match(last.prompt, /git diff [0-9a-f]{40} [0-9a-f]{40}/)
   assert.match(last.prompt, /What an earlier check has sent back[^]*The button is not there/)
-  assert.equal(c.state().active!.role, 'tester')
+  assert.equal(c.state().active, undefined)
+  assert.deepEqual(c.state().open, [])
   // Baag keeps what was wrong also now that the task is done.
   const findings = () => c.state().findings.map((f) => [f.task, f.text])
   const button = [1, 'The button is not there\n  How a user gets there: Every day\n  How to see it: Look']
@@ -72,11 +74,13 @@ test('a release goes from the approval to the published product', { skip: togeth
   ])
   const waits = spawn(process.execPath, [join(c.home, 'bin/baag'), 'do'], { env: c.env, stdio: 'ignore' })
   const ended = once(waits, 'exit')
-  for (let i = 0; c.state().active!.step !== 'limit'; i++) {
-    assert.ok(i < 400, JSON.stringify(c.state().active))
+  for (let i = 0; c.state().open[0]?.state !== 'waiting'; i++) {
+    assert.ok(i < 400, JSON.stringify(c.state().open))
     await new Promise((done) => setTimeout(done, 25))
   }
-  assert.equal(c.state().active!.role, 'tester')
+  const [waiting] = c.state().open
+  assert.deepEqual([waiting.node, waiting.task], ['check', 2])
+  assert.match(waiting.result!, /Until /)
   assert.equal(c.state().tasks[1].state, 'checking')
   assert.match(await c.baag('do'), /Another baag command is still working/)
   // The container starts again in the meantime. A careful task is looked at twice.
@@ -84,12 +88,15 @@ test('a release goes from the approval to the published product', { skip: togeth
   await ended
   rmSync(join(c.home, '.baag/limits.json'))
   const before = c.asked().length
+  const left = waiting.run
   await c.runs(
     ['do', '2'],
     [accepts({ by: 'claude' }), accepts({ by: 'claude' })],
     /Task 2 is accepted[^]*Next: baag finish/,
   )
   assert.equal(c.asked().length, before + 2)
+  const broken = c.shown().runs.find((r) => r.run === left)!
+  assert.deepEqual([broken.state, broken.result], ['failed', 'Interrupted'])
 
   // The product has moved on, and the manifest has more than the number.
   mkdirSync(join(c.folder, 'public'))
@@ -114,7 +121,7 @@ test('a release goes from the approval to the published product', { skip: togeth
   assert.equal(c.git('show', 'main:app.txt'), 'two')
   assert.equal(c.git('show', 'main:refund.txt'), 'refund')
   assert.throws(() => c.git('show', 'main:half.txt'))
-  assert.equal(c.state().active!.step, 'waiting')
+  assert.equal(c.state().active!.step, waitingWords.en)
   // Repeating it publishes nothing twice.
   const published = c.git('rev-parse', 'main')
   await c.runs(['finish'], [], /R1 is published/)

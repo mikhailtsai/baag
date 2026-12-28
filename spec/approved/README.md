@@ -1,9 +1,10 @@
 # Approved BAAG specifications
 
-BAAG describes itself in its own format. The owner approved R1 to R8. Claude approved R9 to R12 [with the owner's permission](#changes-in-r9). R13 and R13.2 were approved [in a studio](#changes-in-r13). **R13.2** is current. If `static/version.json` names a later release, this page lags behind. It is written in plain English and has no gaps.
+BAAG describes itself in its own format. The owner approved R1 to R8. Claude approved R9 to R12 [with the owner's permission](#changes-in-r9). R13, R13.2 and R14 were approved [in a studio](#changes-in-r14). **R14** is current. If `static/version.json` names a later release, this page lags behind. It is written in plain English and has no gaps.
 
 | Release | Graph            | Review copy        | Scope                                         |
 | ------- | ---------------- | ------------------ | --------------------------------------------- |
+| R14     | [JSON](R14.json) | None               | 436 items, 2,244 links, 8 domains, 5 modules  |
 | R13.2   | [JSON](R13.json) | None               | 431 items, 2,220 links, 8 domains, 5 modules  |
 | R12     | [JSON](R12.json) | [Markdown](R12.md) | 424 items, 2,207 links, 8 domains, 5 modules  |
 | R11     | [JSON](R11.json) | [Markdown](R11.md) | 423 items, 2,206 links, 8 domains, 5 modules  |
@@ -34,6 +35,15 @@ Two things in it are not exact. A blocked edition has the text of the last editi
 To start again at R1 from a single release, import its JSON graph from the table above instead. The Markdown file next to it is its text copy.
 
 The snapshot contains the name, source number, language and authored graph. Account settings, discussions, release presentations, decisions made during approval, keys and runners stay outside it. The [private project transfer](../../docs/operations.md#move-a-project-or-retire-it) preserves release numbers, presentations and drafts. A [private backup](../../docs/install.md#backup-and-restore) restores the installation. Keep both outside Git.
+
+## Changes in R14
+
+R14 lets an executor show how it builds a release, and the container that comes with BAAG shows it. It adds WK2, WK2-1, WK2-2, O37 and O38, updates 29 items and removes none. [What it changes and why](../proposals/README.md#r14--how-a-release-is-built).
+
+**Who approved it.** The owner of the BAAG project in its own studio, which records the approval for the owner's account: on 28 December 2026 at 18:46 (UTC).
+
+- **Record.** Claude built R14 together with its text, outside of the executor, and prepared this record. Separate runs of Claude without the context of the author have reviewed the code.
+- **Subject.** The graph equals [`r14.json`](../proposals/r14.json) item for item. SHA-256 of `R14.json`: `151c42d4918b1743730570472f7f7ade3ef1d2a76423f973ed5edbfffd8ab0f3`.
 
 ## Changes in R13
 

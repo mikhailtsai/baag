@@ -35,6 +35,8 @@ const left = z
     sendings: count,
     findings: count,
     blocks: count,
+    schemes: count,
+    runs: count,
   })
   .strict()
 export type Left = z.infer<typeof left>

@@ -15,9 +15,11 @@ import {
   standing,
   stateFile,
   stoodOf,
+  waits,
   write,
 } from './baag.ts'
 import { begins, type Lead } from './lead.ts'
+import { dropRecords } from './programs.ts'
 import { apart } from './users.ts'
 
 export type News = { d: Development; lead: Lead; folder: string }
@@ -25,6 +27,7 @@ let checked = ''
 // How often the server of the product is asked while nothing else happens.
 const often = 10 * 60000
 let looked = 0
+let dropped = 0
 async function latest() {
   const s = settings()
   const baag = new Baag(s)
@@ -36,9 +39,19 @@ async function latest() {
 }
 // The release in development and what the team lead remembers of it, or nothing to do.
 export async function news(lead: Lead): Promise<News | undefined> {
+  // Also while there is no release for a long time.
+  if (Date.now() - dropped >= 60 * 60000) {
+    dropped = Date.now()
+    dropRecords()
+  }
   const { s, baag, d } = await latest()
   if (!d.release || d.state !== 'development') return
-  if (d.active?.step === 'waiting') {
+  // Baag shows the runs, but which one was last is known here. It only serves the reminders, and
+  // `baag status` tells the team lead if this file cannot be read.
+  try {
+    d.at = read<Memory>(stateFile('work.json'))?.at
+  } catch {}
+  if (waits(d)) {
     const file = stateFile('work.json')
     const work = await remembered<Memory>(baag, d)
     if (Date.now() - looked >= often) {

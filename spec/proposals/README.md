@@ -2,6 +2,17 @@
 
 A proposal is not approved. It becomes a release only when the owner approves it, in BAAG or in their own words that the [release record](../approved/README.md) quotes. For BAAG itself Claude may do it too, with the owner's permission that is quoted there.
 
+## R14 · How a release is built
+
+[`r14.json`](r14.json) follows R13.2, adds five items, changes 29 and removes nothing. It is approved, by the owner in the studio. The [release record](../approved/README.md#changes-in-r14) says when.
+
+- **The executor decides what it shows** (WK2, O37, O38). It can send a scheme of its work and its runs, only one of the two, or neither. BAAG draws what was sent, by the same rules for every executor, and has no roles and no steps of its own.
+- **The tasks do not depend on it** (WK1, BE1). Without a scheme and without runs the page shows the tasks and their states, and nothing is marked as missing.
+- **The tech lead accepts the whole release** (EX2). In the container that comes with BAAG it compares the finished release with the specification and its tests, and writes tasks for what is missing.
+- **What else changes in the container** (EX2). It asks the server of the code before it plans, merges and publishes. If the branch is gone, undone or names something else, the release is blocked and the owner decides. An answer of the developer without a proof counts as a refusal.
+- **Nobody finishes what has changed meanwhile** (BO1, WK1, DV2, EX2). A report can name the state of the task that it was written for, and is refused if the task has changed. The container builds such a task again, publishes only after a check with the present tasks, and builds nothing more for a published release. Sending a release again answers only the block that the owner has read.
+- **Deleted means deleted here** (I4, I4-2). After 30 days a project is erased from this installation, instead of "for good", because a whole backup can still have it.
+
 ## R12 · A project of its own
 
 [`r12.json`](r12.json) follows R11, adds one example and removes nothing. It is approved, by Claude with the owner's permission. The [release record](../approved/README.md#changes-in-r12) says how.

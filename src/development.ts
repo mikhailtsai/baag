@@ -1,6 +1,16 @@
 import { z } from 'zod'
 import { ensure, equal, id, Problem, title, uid, type Graph, type Item, type Kind } from './graph.ts'
 import { logEvent, releaseGraph, type Agent, type Project, type Release } from './workflow.ts'
+import {
+  breakOff,
+  isOpen,
+  keepRuns,
+  keepScheme,
+  runsReport,
+  schemeReport,
+  type Run,
+  type Scheme,
+} from './progress.ts'
 import type { runningVersion, VersionManifest } from './version.ts'
 
 // Releases are built strictly one after another. The latest one is in development
@@ -37,8 +47,6 @@ export function approvalOf(p: Project, release: number, edition?: number) {
 
 const place = title.max(120)
 export const taskStates = ['planned', 'working', 'checking', 'done', 'dropped'] as const
-export const steps = ['plan', 'build', 'check', 'publish', 'waiting', 'limit'] as const
-export const roles = ['lead', 'techlead', 'developer', 'tester'] as const
 export type Task = {
   number: number
   title: string
@@ -65,9 +73,10 @@ export type Task = {
   time: number
   author: string
 }
+// What the executor says that it does now, in its own words. BAAG knows no steps and no roles.
 export type Active = {
-  step: (typeof steps)[number]
-  role?: (typeof roles)[number]
+  step: string
+  role?: string
   // The program that works, such as the name of a model.
   program?: string
   task?: number
@@ -115,9 +124,14 @@ export type Development = {
   findings?: Found[]
   // How many of each were left out, because only the latest are kept. Earlier versions left out
   // sendings too.
-  older?: { blocks?: number; findings?: number; earlier?: number }
+  older?: { blocks?: number; findings?: number; earlier?: number; runs?: number }
   tasks: Task[]
   active?: Active
+  // How the executor works and what it did, if it shows that.
+  scheme?: Scheme
+  runs?: Run[]
+  // How often the work took each link of the scheme, also in runs that are not kept any more.
+  taken?: Record<string, number>
   // The first reading that named this release. It never changes back.
   implemented?: { edition: number; time: number; version?: string; commit?: string }
 }
@@ -233,12 +247,13 @@ export function mayApprove(p: Project, reading?: Reading) {
   return found
 }
 // Nobody builds the release any more, for example after a recovery. The owner decides anew.
-export function halt(p: Project) {
+export function halt(p: Project, time = Date.now()) {
   for (const d of Object.values(p.development ?? {})) {
     if (d.implemented) continue
     // A blocked one keeps its reason and also waits for the owner.
     if (!d.blocked) keepSent(d)
     delete d.active
+    breakOff(d, time)
   }
 }
 // Keeps the latest ones and counts the others, so that nobody takes the list for all of them.
@@ -265,6 +280,7 @@ export function begin(p: Project, author: string, time: number) {
   }
   delete d.blocked
   delete d.active
+  breakOff(d, time)
 }
 export const sending = z
   .object({
@@ -462,13 +478,15 @@ export const report = z.discriminatedUnion('op', [
     .object({
       op: z.literal('step'),
       ...about,
-      step: z.enum(steps),
-      role: z.enum(roles).optional(),
+      step: title,
+      role: place.optional(),
       program: place.optional(),
       task: number.optional(),
       note: z.string().trim().min(1).max(1200).optional(),
     })
     .strict(),
+  z.object({ op: z.literal('scheme'), ...about, ...schemeReport }).strict(),
+  z.object({ op: z.literal('runs'), ...about, ...runsReport }).strict(),
   z
     .object({
       op: z.literal('finding'),
@@ -638,6 +656,13 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
       d.active.program === now.program &&
       d.active.task === now.task
     d.active = { ...now, since: same ? d.active!.since : time, time, author }
+  } else if (x.op === 'scheme') {
+    keepScheme(d, x, author, time)
+  } else if (x.op === 'runs') {
+    const before = d.runs?.length ? new Set(d.runs.map((r) => r.run)) : undefined
+    keepRuns(d, x.runs, { edition: x.edition, author, time })
+    // The work has gone on since the single step that was told before.
+    if (x.runs.some((r) => !before?.has(r.run))) delete d.active
   } else if (x.op === 'finding') {
     has(x.task)
     const { edition, task, level, stops, text } = x
@@ -662,6 +687,7 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
     }
     d.blocks = keep(d, 'blocks', [...d.blocks, d.blocked])
     delete d.active
+    breakOff(d, time)
     logEvent(p, author, local(p, 'Blocked', 'Заблокирован') + ' · ' + nameOf(x))
   }
 }
@@ -701,6 +727,7 @@ export function implement(p: Project, seen: VersionManifest, time: number) {
     ...(commit ? { commit } : {}),
   }
   delete d.active
+  breakOff(d, time)
   logEvent(p, 'BAAG', local(p, 'Implemented', 'Реализован') + ' · ' + nameOf(known))
   return true
 }
@@ -723,6 +750,14 @@ export function developmentOf(p: Project, now: number, release?: number) {
   const { since, changes, reworked, planned } = difference(p, known.release)
   const count = (change: Change['change']) => changes.filter((c) => c.change === change).length
   const state = releaseState(p, known.release)
+  const open = (d.runs ?? []).filter(isOpen)
+  // The last of these words since the release was sent.
+  const last = (...said: { time: number }[]) =>
+    said.reduce((a, { time }) => (time >= (d.sent?.time ?? Infinity) ? Math.max(a, time) : a), 0)
+  const showed = Math.max(d.active?.time ?? 0, last(...(d.runs ?? []), ...(d.scheme ? [d.scheme] : [])))
+  // Only who has shown something of the work can go silent, and then every report is news.
+  const heard = showed && Math.max(showed, last(...d.tasks, ...(d.findings ?? [])))
+  const silent = state === 'development' && heard > 0 && now - heard >= silentAfter
   return {
     ...known,
     name: nameOf(known),
@@ -737,7 +772,10 @@ export function developmentOf(p: Project, now: number, release?: number) {
     findings: d.findings ?? [],
     ...(d.older ? { older: d.older } : {}),
     implemented: d.implemented,
-    active: d.active && { ...d.active, silent: now - d.active.time >= silentAfter },
+    active: d.active && { ...d.active, silent },
+    // Who works at this moment. `shownOf` has the scheme and all runs.
+    open,
+    ...(silent ? { silentSince: heard } : {}),
     tasks: d.tasks.map((t) => ({ ...t, rev: revOf(t) })),
     difference: {
       since,
@@ -750,6 +788,26 @@ export function developmentOf(p: Project, now: number, release?: number) {
     uncovered: state === 'implemented' ? [] : uncovered(changes, d.tasks, reworked),
   }
 }
+// What the executor shows of its work on a release. It can be large, so it is read on its own.
+export function shownOf(p: Project, release: number) {
+  const { scheme, runs, taken, older } = recordOf(p, release)
+  return {
+    scheme,
+    schemeTime: scheme?.time,
+    runs: runs ?? [],
+    taken: taken ?? {},
+    older: older?.runs ?? 0,
+  }
+}
+// The project for its other pages, which do not draw it.
+export function withoutShown(p: Project): Project {
+  if (!p.development) return p
+  const brief = Object.entries(p.development).map(
+    ([release, { scheme: _, runs: __, taken: ___, ...d }]) => [release, d] as const,
+  )
+  return { ...p, development: Object.fromEntries(brief) }
+}
+export type Shown = ReturnType<typeof shownOf>
 export type DevelopmentView = NonNullable<ReturnType<typeof developmentOf>>
 
 // The parts that grow with the work, as one sequence for an answer in pages. What is still open

@@ -348,7 +348,7 @@ test('a new clone keeps what was sent back and what was counted', { skip }, asyn
     )
     remember(c, { silent: 4 })
     const before = c.memory()
-    assert.deepEqual(counts(c), [2, 8])
+    assert.deepEqual(counts(c), [2, 9])
     if (sent) assert.match(await c.baag('block', 'No bank'), /R1 is blocked/)
     if (sent === 'again') sendAgain(c)
     if (sent === 'next') c.approve('Cancel at once')
@@ -362,7 +362,7 @@ test('a new clone keeps what was sent back and what was counted', { skip }, asyn
 
     // Its first look at the release only remembers. The count is the same as before.
     assert.match(await c.baag('status'), /Next: baag plan/)
-    assert.deepEqual(counts(c), sent === 'next' ? [0, undefined] : [2, 8])
+    assert.deepEqual(counts(c), sent === 'next' ? [0, undefined] : [2, 9])
     // Only a sending begins these two anew.
     assert.equal(c.memory().silent, sent ? undefined : 4)
     for (const n of [0, 2]) {
@@ -372,7 +372,7 @@ test('a new clone keeps what was sent back and what was counted', { skip }, asyn
       assert.equal(now.failed, sent ? 0 : failed)
     }
     await c.runs(['plan'], [whole], /Next: baag do 1/)
-    assert.deepEqual(counts(c), sent === 'next' ? [1, 1] : [3, 9])
+    assert.deepEqual(counts(c), sent === 'next' ? [1, 1] : [3, 10])
     assert.match(
       c.asked().at(-1)!.prompt,
       /All that was sent back so far[^]*Refund not paid[^]*No button/,
@@ -445,7 +445,7 @@ test(
     // Somebody pushes during every check.
     const push = `cd "$HOME/product" && echo $RANDOM$RANDOM > other.txt && git add -A && git commit -qm x && git push -q origin HEAD:main`
     const checks = Array.from({ length: 3 }, () => accepts({ run: push }))
-    writeFileSync(join(c.home, '.baag/work.json'), JSON.stringify({ ...c.memory(), runs: 37 }))
+    writeFileSync(join(c.home, '.baag/work.json'), JSON.stringify({ ...c.memory(), runs: 34 }))
     await c.runs(['finish'], checks, /already started 40 times[^]*R1 is blocked/)
     assert.equal(c.state().state, 'blocked')
     assert.throws(() => c.git('show', 'main:public/version.json'))

@@ -27,6 +27,8 @@ export type Settings = {
   publish?: string
   // How long one program may work on one step.
   minutes: number
+  // A file that describes what happens after the push, for the scheme in BAAG.
+  after?: string
   roles: Record<Role, Program[]>
 }
 const opus = (effort: string): Program => ({ program: 'claude', model: 'claude-opus-5-6', effort })
@@ -97,6 +99,10 @@ export type Development = {
   attempt?: number
   earlier?: { edition: number; time: number; mark?: string }[]
   active?: { step: string; task?: number; note?: string }
+  // Runs that go on. An earlier BAAG does not know them.
+  open?: { run: string }[]
+  // The step that the container has reached. The keeper adds it for the reminders.
+  at?: string
   blocks: { edition: number; reason: string; items?: string[] }[]
   tasks: Task[]
   difference: { since: number | null; added: number; changed: number; removed: number }
@@ -130,6 +136,8 @@ export type Memory = {
   stood?: string
   // The commit of a push whose end is not known yet.
   pushing?: string
+  // The step that the work has reached.
+  at?: string
   // The release was sent since, and nobody has looked yet at what became of the branch.
   look?: boolean
   // What was seen while waiting for a later sending, for which no command has gone on yet.
@@ -149,6 +157,14 @@ export const madeFor = (
 ): boolean =>
   known?.approval?.project === d.project.id && known.key === keyOf(d) && known.approval.mark === d.mark
 const execute = promisify(execFile)
+// What the container says once the release has left it. It also knows its own words again. An
+// earlier version had only the first one.
+export const waitingWords = {
+  old: 'waiting',
+  en: 'Published, waits until the product names the release',
+  ru: 'Опубликован, ждёт, когда продукт назовёт релиз',
+}
+export const waits = (d: Development) => !!d.active && Object.values(waitingWords).includes(d.active.step)
 const textOf = (graph: object) => createHash('sha256').update(JSON.stringify(graph)).digest('hex')
 const saved = (release: number, edition: number) => {
   try {
@@ -223,14 +239,14 @@ export async function published(
   s: Pick<Settings, 'folder' | 'branch' | 'manifest'>,
   refresh = false,
 ) {
-  if (d.active?.step !== 'waiting') return false
+  if (!waits(d)) return false
   if (refresh) await fetched(s)
   return sendings(d, s).expected(branchOf(s))
 }
 // The commit in the note of the step `waiting`, as the container reports it.
 export const noted = (d: Development) =>
-  d.active?.step === 'waiting'
-    ? /^(?:Published as|Опубликован как) ([0-9a-f]{12,64})$/.exec(d.active.note ?? '')?.[1]
+  waits(d)
+    ? /^(?:Published as|Опубликован как) ([0-9a-f]{12,64})$/.exec(d.active!.note ?? '')?.[1]
     : undefined
 // Where the container left the branch. An earlier one has only remembered what it pushed. If
 // nothing says it, it is the branch as it is now.

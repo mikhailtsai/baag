@@ -4,7 +4,14 @@ import { createServer as createHttp } from 'node:http'
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { Baag, type Development, left, published, sendings } from '../integrations/pi-roam/plugin/baag.ts'
+import {
+  Baag,
+  type Development,
+  left,
+  published,
+  sendings,
+  waitingWords,
+} from '../integrations/pi-roam/plugin/baag.ts'
 import { news } from '../integrations/pi-roam/plugin/news.ts'
 import { message, type Lead } from '../integrations/pi-roam/plugin/lead.ts'
 import { replaced } from '../integrations/pi-roam/plugin/manifest.ts'
@@ -305,7 +312,7 @@ test('a publishing that has finished is not repeated for the same commit', { ski
     await again()
     await c.runs(['plan'], [plan()], /Next: baag finish/)
     await c.runs(['finish'], [accepts()], /R1 is published/)
-    assert.equal(c.state().active!.step, 'waiting')
+    assert.equal(c.state().active!.step, waitingWords.en)
     assert.match(await c.baag('status'), /Next: nothing/)
   }
   // New work was planned, and the owner decided against it before it was built.
