@@ -681,13 +681,13 @@ test('an item that a done task gets later is uncovered until the version is name
   assert.deepEqual(left(), ['step'])
   assert.throws(() => tasks(1, { number: 1, items, state: 'done' }), missing)
   tasks(1, { number: 1, items })
-  assert.deepEqual([left(), one().added], [['step'], ['step']])
+  assert.deepEqual([left(), one().unproven], [['step'], ['step']])
   // It stays so after other reports.
   tasks(1, { number: 1, items, title: 'New' })
   assert.deepEqual(left(), ['step'])
   assert.throws(() => tasks(1, { number: 1, state: 'done' }), missing)
   tasks(1, { number: 1, version: 'b' })
-  assert.deepEqual([left(), one().added], [[], undefined])
+  assert.deepEqual([left(), one().unproven], [[], undefined])
   // One that was taken out and comes back is new.
   tasks(1, { number: 1, items: others })
   tasks(1, { number: 1, state: 'done' })
@@ -713,39 +713,90 @@ test('done can be repeated while nothing is new, and that changes no evidence', 
   assert.deepEqual(left(), ['refund'])
 })
 
-test('a task that is opened again covers its items as a plan and needs a version to be done', () => {
+test('a task that is opened again covers its items only after a version is named', () => {
   const { tasks, left, one, correct, items } = working()
-  const others = items.filter((i) => i !== 'step')
-  tasks(1, task(1, { items: others, state: 'done', version: 'a' }))
-  tasks(1, { number: 1, items })
+  tasks(1, task(1, { items, state: 'done', version: 'a' }))
   correct(1, 'refund')
-  assert.deepEqual(left(), ['refund', 'step'])
-  for (const state of ['planned', 'working', 'checking']) {
-    tasks(2, { number: 1, state })
-    assert.deepEqual([left(), one().version, one().added], [[], undefined, undefined])
+  assert.deepEqual(left(), ['refund'])
+  // Only one item was corrected, but nothing of the earlier work is proven any more. A version that
+  // is named while the task is open is not kept.
+  for (const state of ['planned', 'working', 'checking', 'dropped', 'planned']) {
+    tasks(2, { number: 1, state, version: 'b' })
+    tasks(2, { number: 1, version: 'b', title: 'New' })
+    assert.deepEqual([one().state, one().version, one().edition], [state, undefined, 2])
+    assert.deepEqual([left(), one().unproven!.toSorted()], [items, items])
     assert.throws(() => tasks(2, { number: 1, state: 'done' }), /needs the version of the code: 1/)
   }
-  tasks(2, { number: 1, state: 'done', version: 'b' })
-  assert.deepEqual([left(), one().edition], [[], 2])
-  // A version that is named while the task is open is not kept, so done needs it all the same.
-  for (const state of ['planned', 'working', 'checking', 'dropped']) {
-    tasks(2, { number: 1, state, version: 'c' })
-    tasks(2, { number: 1, version: 'c' })
-    assert.deepEqual([one().state, one().version, one().edition], [state, undefined, undefined])
-    assert.throws(() => tasks(2, { number: 1, state: 'done' }), /needs the version of the code: 1/)
-    assert.deepEqual(left(), state === 'dropped' ? items : [])
-  }
-  tasks(2, { number: 1, state: 'done', version: 'd' })
-  assert.deepEqual([left(), one().version, one().edition], [[], 'd', 2])
+  tasks(2, { number: 1, state: 'done', version: 'c' })
+  assert.deepEqual([left(), one().version, one().edition, one().unproven], [[], 'c', 2, undefined])
 })
 
-test('a version that was stored with an open task does not make it done', () => {
+test('without a correction an opened task covers nothing either, but another task can', () => {
+  const { tasks, left, one, items } = working()
+  const others = items.filter((i) => i !== 'step')
+  tasks(1, task(1, { items: others, state: 'done', version: 'a' }))
+  assert.deepEqual(left(), ['step'])
+  tasks(1, { number: 1, state: 'working' })
+  assert.deepEqual(left(), items)
+  // What it gets meanwhile is not covered either, also if it had nothing left.
+  tasks(1, { number: 1, items: [] })
+  tasks(1, { number: 1, items })
+  assert.deepEqual([left(), one().unproven!.toSorted()], [items, items])
+  // A plan of another task and its proof cover the items.
+  tasks(1, task(2, { items: others }))
+  assert.deepEqual(left(), ['step'])
+  tasks(1, { number: 2, state: 'done', version: 'b' })
+  assert.deepEqual(left(), ['step'])
+  tasks(1, { number: 1, state: 'done', version: 'c' })
+  assert.deepEqual(left(), [])
+})
+
+test('a task that was never done covers its items at once and has the edition of its report', () => {
+  const { tasks, left, one, correct, items } = working()
+  tasks(1, task(1, { items: items.filter((i) => i !== 'step') }))
+  tasks(1, { number: 1, items })
+  assert.deepEqual([left(), one().edition, one().unproven], [[], 1, undefined])
+  // Also if the owner corrects an item, and the edition is that of the last report.
+  correct(1)
+  assert.deepEqual([left(), one().edition], [[], 1])
+  tasks(2, { number: 1, state: 'checking' })
+  assert.deepEqual([left(), one().edition], [[], 2])
+  correct(2)
+  tasks(3, { number: 1, state: 'dropped' })
+  assert.deepEqual([left(), one().edition, one().unproven], [items, 3, undefined])
+  correct(3)
+  assert.equal(one().edition, 3)
+  // It was never done, so it is a plan again.
+  tasks(4, { number: 1, state: 'planned' })
+  assert.deepEqual([left(), one().edition], [[], 4])
+})
+
+test('what a correction took back is uncovered while the task that built it is open again', () => {
+  const { p, tasks, left, send, say, approve, items } = working()
+  tasks(1, task(1, { items, state: 'done', version: 'a' }))
+  say(block(1))
+  send({ op: 'branch', name: 'Next', base: 1 })
+  const gone = studio().find((n) => n.id === 'screen')!
+  send({ op: 'save', branch: ref(p.branches.at(-1)!), note: 'N', items: [{ ...gone, later: true }] })
+  approve()
+  assert.deepEqual(left(), ['screen'])
+  tasks(2, { number: 1, state: 'planned' })
+  assert.deepEqual(left(), items)
+  tasks(2, { number: 1, state: 'done', version: 'b' })
+  assert.deepEqual(left(), [])
+})
+
+test('a task that was stored open by an earlier version counts as a plan', () => {
   const { p, tasks, left, one, items } = working()
   tasks(1, task(1, { items, state: 'checking' }))
-  // An earlier version of BAAG kept what was sent with any state.
-  Object.assign(p.development![1].tasks[0], { version: 'a', edition: 1 })
-  assert.deepEqual(left(), [])
+  // An earlier version of BAAG kept what was sent with any state, and no edition.
+  const stored = p.development![1].tasks[0]
+  stored.version = 'a'
+  delete stored.edition
+  assert.deepEqual([left(), one().edition], [[], undefined])
   assert.throws(() => tasks(1, { number: 1, state: 'done' }), /needs the version of the code: 1/)
+  tasks(1, { number: 1, note: 'Fine' })
+  assert.deepEqual([left(), one().version, one().edition, one().unproven], [[], undefined, 1, undefined])
   tasks(1, { number: 1, state: 'done', version: 'b' })
   assert.deepEqual([left(), one().version, one().edition], [[], 'b', 1])
 })
@@ -761,6 +812,10 @@ test('a task that was stored by an earlier version counts for the first edition'
   assert.throws(() => tasks(2, { number: 1, state: 'done' }), missing)
   tasks(2, { number: 1, version: 'b' })
   assert.deepEqual([left(), one().edition], [[], 2])
+  // Opened again it proves nothing, like every other one.
+  delete p.development![1].tasks[0].edition
+  tasks(2, { number: 1, state: 'planned' })
+  assert.deepEqual([left(), one().edition], [items, 2])
 })
 
 test('the difference counts from the last implemented release and names what a rework changed', () => {
@@ -1006,8 +1061,11 @@ test('through MCP a version that was named during the check does not make a corr
   await f.draft()
   await f.approve(await f.build())
   assert.deepEqual(await seen(), ['done', 'a', 1, true])
-  await work.call('report', about(2, { state: 'checking', version: 'c' }))
-  assert.deepEqual(await seen(), ['checking', undefined, undefined, false])
+  for (const state of ['planned', 'working', 'checking']) {
+    const said = await work.call('report', about(2, { state, version: 'c' }))
+    assert.ok(said.uncovered.includes('refund'))
+    assert.deepEqual(await seen(), [state, undefined, 2, true])
+  }
   const refused = await work.raw('report', about(2, { state: 'done' }))
   assert.ok(refused.failed)
   assert.match(refused.text, /A task that is done needs the version of the code: 1/)
@@ -1484,7 +1542,7 @@ test('a state that fits is answered whole, as ever', async (t) => {
   same((await reader.raw('development')).text)
   same(
     (await work.raw('development')).text,
-    'Read what to build with changes and items with read_spec. Name the mark that you begin with in every report, or none if there is no mark here. If a report is refused with 409, read the release again with development. If uncovered is empty before there is any task, nothing has to be built: write no tasks, check the release and publish the product with its number and mark. Otherwise write the tasks with report before you begin. Say at each step who works on what, and block the release with a reason if it cannot be built as described. Never change or skip a requirement in silence. It is implemented only when the product names this release, its edition and its mark, or no mark if there is none here, in its version manifest.',
+    'Read what to build with changes and items with read_spec. Name the mark that you begin with in every report, or none if there is no mark here. If a report is refused with 409, read the release again with development. If uncovered is empty before there is any task, nothing has to be built: write no tasks, check the release and publish the product with its number and mark. Otherwise write the tasks with report before you begin. The items of a task that was opened again stay in uncovered until it is done with a version. Say at each step who works on what, and block the release with a reason if it cannot be built as described. Never change or skip a requirement in silence. It is implemented only when the product names this release, its edition and its mark, or no mark if there is none here, in its version manifest.',
   )
 })
 

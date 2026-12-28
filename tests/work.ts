@@ -5,7 +5,7 @@ import { connectionId } from '../src/store.ts'
 import { manage } from '../src/manage.ts'
 import { accept, begin, developmentOf, report } from '../src/development.ts'
 import { uid } from '../src/graph.ts'
-import { apply, publish, ref, type Agent } from '../src/workflow.ts'
+import { apply, publish, ref, releaseGraph, type Agent } from '../src/workflow.ts'
 import { readVersions, versionManifest } from '../src/version.ts'
 import { fixture } from './fixture.ts'
 import { withMark } from './released.ts'
@@ -254,6 +254,26 @@ export async function development(browser: Browser) {
     const names = (all: string[][]) => all.map(([name, , ...rest]) => [name, ...rest])
     const noted = ['R1', 'Mark · ' + now.mark, 'Note of the owner · Use the second service']
     assert.deepEqual(names(await listed()), [noted, ['R1', 'Mark · ' + before.mark]])
+    // Each task shows the edition for which it was reported, and an old one without it nothing. One
+    // that is opened again covers nothing until it is done.
+    say({ op: 'tasks', edition: 2, tasks: [{ number: 1, state: 'working' }] })
+    delete p.development![1].tasks[2].edition
+    f.store.save(p)
+    await show()
+    const lineOf = async (n: number) => {
+      const one = page.locator('details.workItem').filter({ hasText: n + ' · ' + tasks[n - 1].title })
+      await one.locator('summary').click()
+      return one.locator('.stack > small').last().innerText()
+    }
+    assert.match(await lineOf(1), /^founder · Roam · .* · R1\.2$/)
+    assert.match(await lineOf(2), / · R1$/)
+    assert.doesNotMatch(await lineOf(3), /R1/)
+    const open = page.locator('details').filter({ hasText: 'Covered by no task' })
+    await open.locator('summary').click()
+    const titles = new Map(releaseGraph(p).map((n) => [n.id, n.title]))
+    for (const id of [a, b]) await open.getByText(titles.get(id)!, { exact: true }).waitFor()
+    await fits()
+    await shot('editions')
     // All that has to be built, with its text.
     await page.getByText('To build: added', { exact: false }).click()
     await page.getByText('Changes ·', { exact: false }).first().waitFor()

@@ -614,6 +614,7 @@ export default function Work({
                       )}
                       <small>
                         {t.author} · {when(t.time)}
+                        {t.edition && ' · ' + nameOf({ release: latest.release, edition: t.edition })}
                         {t.version && ' · ' + t.version}
                       </small>
                     </div>

@@ -77,7 +77,8 @@ export type Task = {
   state: 'planned' | 'working' | 'checking' | 'done' | 'dropped'
   note?: string
   version?: string
-  // The edition for which `version` was named. An earlier BAAG does not say it.
+  // For which `version` was named, or an open task was reported last. An earlier BAAG does not
+  // say it.
   edition?: number
 }
 export type Development = {

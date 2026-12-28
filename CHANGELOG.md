@@ -45,7 +45,8 @@ This version follows [R12](spec/approved/README.md#changes-in-r12).
 - The page of the running version shows what the manifest has to name for the release in development, with its `mark`, and everybody in the project can copy it.
 - **A transferred history keeps the marks of its releases**, each with its edition. The sendings themselves, with their notes, times and people, stay behind and are counted. Nothing is in development in the copy, and files without marks can still be imported.
 - All sendings of a release stay readable with their notes and marks, not only the last 100.
-- A task is done only with the version of its code, and loses it when it is opened again. An executor of your own that left it out has to send it.
+- A task is done only with the version of its code, and loses it when it is opened again. Its items are then uncovered until it is done with a version again. An executor of your own that left it out has to send it.
+- Every task keeps the edition for which it was reported, and the studio shows it.
 - A done task covers an item that it got later, or that the owner has corrected since, only after a report names the version of the code again. Before, repeating `done` was enough. Such a report without the version is refused now.
 - Work on a release can be reported in a full project too.
 - The studio counts the findings and blocks that are no longer kept.

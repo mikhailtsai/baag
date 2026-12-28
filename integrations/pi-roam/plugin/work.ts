@@ -856,19 +856,19 @@ async function plan(note: string) {
       ...dropped.map(({ number }) => ({ number, state: 'dropped' as const })),
     ]
     // Nothing is left to do, if all is done and nobody has found anything.
-    const nothing = !list.length && !finished.length && !d.uncovered.length
+    const nothing = !list.length && !finished.length && !unplanned().length
     if (!list.length && ((!finished.length && !nothing) || state.wrong)) {
       unusable(say('There are no tasks', 'Нет ни одной задачи'))
       continue
     }
     try {
-      const uncovered = list.length ? await tell(list) : d.uncovered
-      if (uncovered.length) {
+      const missing = unplanned(list.length ? await tell(list) : d.uncovered)
+      if (missing.length) {
         unusable(
           say(
             'No task covers these items, or the owner has corrected them since it was done: ',
             'Эти пункты не входят ни в одну задачу, или владелец исправил их после того, как она была готова: ',
-          ) + uncovered.join(', '),
+          ) + missing.join(', '),
         )
         continue
       }
@@ -940,8 +940,12 @@ function ready() {
   if (state.replan) throw new Stop('The tasks are not planned for this release yet. Run: baag plan')
 }
 
-// The next one whose earlier tasks are done.
 const waiting = () => d.tasks.filter((t) => t.state !== 'done' && t.state !== 'dropped')
+// What still needs a plan. An opened task covers its items only when it is done again, but it is
+// there to build them.
+const unplanned = (uncovered = d.uncovered) =>
+  uncovered.filter((i) => !waiting().some((t) => t.items.includes(i)))
+// The next one whose earlier tasks are done.
 const nextTask = () =>
   waiting().find((t) =>
     (t.after ?? []).every((n) => d.tasks.find((o) => o.number === n)?.state === 'done'),
@@ -1635,7 +1639,7 @@ function overview() {
     `${t.number}. [${t.state}] ${t.title}${t.after?.length ? ' (after ' + t.after.join(', ') + ')' : ''}${t.careful ? ' (checked twice)' : ''}`
   const next = state.impossible
     ? 'baag block, or baag plan "what the tech lead did not know"'
-    : state.replan || (!d.tasks.length && !state.nothing) || d.uncovered.length || state.wrong
+    : state.replan || (!d.tasks.length && !state.nothing) || unplanned().length || state.wrong
       ? 'baag plan'
       : state.open?.stuck || (state.open?.attempts ?? 0) >= attempts
         ? 'baag plan'

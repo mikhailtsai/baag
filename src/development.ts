@@ -50,11 +50,13 @@ export type Task = {
   state: (typeof taskStates)[number]
   note?: string
   version?: string
-  // Of the release, when the version of the done task was named last. It says nothing about what
-  // the owner corrected since. A task from before this was kept has none: that is the first one.
+  // Of the release: for a done task when its version was named last, which says nothing about what
+  // the owner corrected since, and for any other one when it was reported last. A done task from
+  // before this was kept has none: that is the first one.
   edition?: number
-  // The items that the task got since then. The version says nothing about them either.
-  added?: string[]
+  // The items for which no version was named since the task was done: those that a done task got
+  // later, and all of one that was opened again. A task that was never done has no such list.
+  unproven?: string[]
   time: number
   author: string
 }
@@ -374,16 +376,16 @@ export function difference(
 }
 // Examples, terms and actors explain. These have to exist in the product.
 const built: Kind[] = ['step', 'rule', 'constraint', 'screen', 'object', 'exchange']
-// The edition for which a done task has built an item. Zero is none yet.
-const builtFor = (t: Pick<Task, 'edition' | 'added'>, item: string) =>
-  t.added?.includes(item) ? 0 : (t.edition ?? 1)
+// The edition whose text of an item a task covers. Zero is none. One that was never done is a plan
+// and is built from the latest text.
+const builtFor = (t: Pick<Task, 'state' | 'edition' | 'unproven'>, item: string) =>
+  t.unproven?.includes(item) ? 0 : t.state === 'done' ? (t.edition ?? 1) : Infinity
 export function uncovered(changes: Change[], tasks: Task[], reworked: Rework[] = []) {
-  // The edition whose text a task of the item knows. An open one is built from the latest.
+  // The edition whose text a task of the item knows.
   const known = new Map<string, number>()
   for (const t of tasks)
     if (t.state !== 'dropped')
-      for (const i of t.items)
-        known.set(i, Math.max(known.get(i) ?? 0, t.state === 'done' ? builtFor(t, i) : Infinity))
+      for (const i of t.items) known.set(i, Math.max(known.get(i) ?? 0, builtFor(t, i)))
   const needed = new Map(
     changes.map(({ item: { id, kind } }) => [id, { id, kind, edition: 1 as number }] as const),
   )
@@ -511,7 +513,7 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
         careful: was,
         version,
         edition,
-        added,
+        unproven,
         ...before
       }: Partial<Task> = tasks.get(sent.number) ?? {}
       const { version: named, ...merged } = { state: 'planned' as const, ...before, ...sent }
@@ -520,17 +522,22 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
       exist(sent.items)
       if (!merged.note) delete merged.note
       const own = [...new Set(items)]
-      // Only a done task has a version, with the edition and the items for which it was named. An
-      // open one has nothing to show, so each time it becomes done its version is named again.
-      const evidence: Pick<Task, 'version' | 'edition' | 'added'> = {}
-      if (merged.state === 'done' && named)
-        Object.assign(evidence, { version: named, edition: x.edition })
-      else if (merged.state === 'done' && before.state === 'done') {
-        const late = own.filter((i) => added?.includes(i) || !before.items?.includes(i))
+      // Only a done task has a version, with the edition and the items for which it was named. One
+      // that is opened again proves nothing, so each time it becomes done its version is named again.
+      const evidence: Pick<Task, 'version' | 'edition' | 'unproven'> = {}
+      if (merged.state !== 'done')
+        Object.assign(evidence, {
+          edition: x.edition,
+          // Also an empty list stays, because the task was done and can get items.
+          ...(before.state === 'done' || unproven ? { unproven: own } : {}),
+        })
+      else if (named) Object.assign(evidence, { version: named, edition: x.edition })
+      else if (before.state === 'done') {
+        const late = own.filter((i) => unproven?.includes(i) || !before.items?.includes(i))
         Object.assign(evidence, {
           ...(version ? { version } : {}),
           ...(edition ? { edition } : {}),
-          ...(late.length ? { added: late } : {}),
+          ...(late.length ? { unproven: late } : {}),
         })
       }
       ensure(
@@ -538,7 +545,9 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
         'A task that is done needs the version of the code: ' + sent.number,
       )
       const old =
-        sent.state === 'done' ? own.filter((i) => builtFor(evidence, i) < (corrected.get(i) ?? 1)) : []
+        sent.state === 'done'
+          ? own.filter((i) => builtFor({ state: 'done', ...evidence }, i) < (corrected.get(i) ?? 1))
+          : []
       ensure(
         !old.length,
         'The version of the code is missing. Task ' +

@@ -2540,9 +2540,50 @@ test('what the owner corrected is built, also after two blocks in a row', { skip
     /Next: baag do 2/,
   )
   assert.match(c.asked().at(-1)!.prompt, /corrected them since it was done: step/)
+  assert.deepEqual(
+    c.state().tasks.map((x) => [x.state, x.edition]),
+    [
+      ['done', 1],
+      ['planned', 3],
+    ],
+  )
   await c.runs(['do'], [builds('echo phone > app.txt'), accepts()], /Next: baag finish/)
   await c.runs(['finish'], [accepts()], /R1\.3 is published/)
   assert.equal(c.git('show', 'main:app.txt'), 'phone')
+})
+
+test('a task that is opened again is planned, built and published', { skip }, async (t) => {
+  const c = await container(t)
+  const two = (...items: string[]) =>
+    plan({ number: 1, title: 'One', items: ['step', 'balance'] }, { number: 2, title: 'Two', items })
+  await c.runs(['plan'], [two('refund', 'screen')], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag do 2/)
+  await c.runs(['do'], [builds('echo 2 > two.txt'), accepts()], /Next: baag finish/)
+  assert.match(await c.baag('block', 'No bank'), /R1 is blocked/)
+  c.approve('Whole refund', 'refund')
+  // The work is gone with the volume, so the container opens both tasks again.
+  rmSync(join(c.home, '.baag'), { recursive: true })
+  c.commit(c.folder, 'other.txt', 'other\n')
+  await c.runs(['finish'], [], /not planned for this release yet/)
+  assert.deepEqual(
+    c.state().tasks.map((x) => [x.state, x.edition]),
+    [
+      ['planned', 2],
+      ['planned', 2],
+    ],
+  )
+  assert.deepEqual(c.state().uncovered.sort(), all.toSorted())
+  // A plan that leaves an item out is refused, and only that item is named.
+  await c.runs(['plan'], [two('refund'), two('refund', 'screen')], /Next: baag do 1/)
+  assert.match(c.asked().at(-1)!.prompt, /since it was done: screen$/)
+  // Baag goes on to say that nothing of it is proven, and the work goes on all the same.
+  assert.deepEqual(c.state().uncovered.sort(), all.toSorted())
+  assert.match(await c.baag('status'), /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag do 2/)
+  assert.deepEqual(c.state().uncovered.sort(), ['refund', 'screen'])
+  await c.runs(['do'], [builds('echo 2 > two.txt'), accepts()], /Next: baag finish/)
+  assert.deepEqual(c.state().uncovered, [])
+  await c.runs(['finish'], [accepts()], /R1\.2 is published/)
 })
 
 test('a release that was sent again as it is can need no more tasks', { skip }, async (t) => {
