@@ -172,6 +172,15 @@ test('a pair is asked about as a whole, about what is new and about what held be
   )
   assert.deepEqual(Object.keys(batch(some, [0]).questions), ['q0', 'q0_part_a'])
   assert.equal(inspectionStatus(some, {}).results[0].fewer, true)
+  // A person sees both changes all the same.
+  assert.deepEqual(
+    some.checks[0].shown!.map((c) => c.of),
+    ['a', 'b'],
+  )
+  // A long text that is gone cannot be asked about, and this is said too.
+  const cut = inspectionPlan([{ ...free, text: 'A ' + 'Text. '.repeat(11000) }, late], [free, late])
+  assert.deepEqual(Object.keys(batch(cut, [0]).questions), ['q0'])
+  assert.equal(inspectionStatus(cut, {}).results[0].fewer, true)
   assert.equal(inspectionStatus(plan, {}).results[0].fewer, undefined)
 })
 
@@ -215,7 +224,7 @@ test('a new title is a new sentence, and a table and a step show what changed to
   }
 })
 
-test('a screen is not compared with the data that it shows, also if its text names it', () => {
+test('a screen is not compared with the data that it shows, also if one names the other in its text', () => {
   const item = { context: '', source: '' }
   const data: Item = { ...item, id: 'o', kind: 'object', title: 'Visit', text: 'Has a time.', links: [] }
   const screen: Item = {
@@ -223,6 +232,8 @@ test('a screen is not compared with the data that it shows, also if its text nam
     links: [{ type: 'shows', to: 'o' }],
   }
   assert.equal(inspectionPlan([], [data, screen]).checks.length, 0)
+  const naming = { ...data, text: 'In the list of [visits](#item=e).' }
+  assert.equal(inspectionPlan([], [naming, { ...screen, text: 'All visits.' }]).checks.length, 0)
   assert.equal(inspectionPlan([], [data, { ...screen, links: [] }]).checks.length, 1)
 })
 
@@ -1261,17 +1272,28 @@ test('a question that BAAG asked before is left out only if the model would read
           .join('\0'),
       ),
     )
+  const shown = (graph: Item[], screen: string, data: string) =>
+    graph.find((i) => i.id === data)!.kind === 'object' &&
+    graph.some(
+      (i) =>
+        i.id === screen &&
+        i.kind === 'screen' &&
+        i.links.some((l) => l.type === 'shows' && l.to === data),
+    )
   let left = 0
   for (let n = 0; n < 4000; n++) {
     const { before, after } = next()
     const asked = new Set(inspectionPlan(before, after).checks.map(key))
     // “review-2” asks exactly what version 27da15d of BAAG did.
     const missing = inspectionPlan(before, after, { rubric: 'review-2' }).checks.filter(
-      // Two kinds of questions are gone, and a goal is no longer compared with anything.
+      // Two kinds of questions are gone, and a goal is no longer compared with anything,
+      // nor a screen with the data that it shows, however else they are linked.
       (c) =>
         !asked.has(key(c)) &&
         (c.kind === 'agreement'
-          ? ![c.item, c.other].some((id) => after.find((i) => i.id === id)!.kind === 'goal')
+          ? ![c.item, c.other].some((id) => after.find((i) => i.id === id)!.kind === 'goal') &&
+            !shown(after, c.item, c.other!) &&
+            !shown(after, c.other!, c.item)
           : c.kind !== 'visual' && c.kind !== 'repeat'),
     )
     if (!missing.length) continue

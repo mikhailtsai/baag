@@ -31,7 +31,7 @@ export type Probe = {
   fewer?: boolean
   // What the release changes in one of the two texts.
   readonly changes?: Change[]
-  // The same for a question that is asked only as a whole, to show it to a person.
+  // Everything that changed, to show it to a person, if not all of it is asked about apart.
   readonly shown?: Change[]
   // Marks of everything that is sent, for the mark of the question.
   readonly marks?: string[]
@@ -145,7 +145,7 @@ export function probe(
     ...about,
     size: sized(changes),
     ...(changes.length && { changes }),
-    ...(changes.length < all.length && { fewer: true }),
+    ...(changes.length < all.length && { fewer: true, shown: all }),
     get a() {
       return a.read()
     },
@@ -211,11 +211,11 @@ const compared = new Set<Relation>(['applies', 'tests', 'shows', 'uses', 'explai
 function pairsOf(graph: Graph) {
   const items = new Map(graph.map((i) => [i.id, i]))
   const pairs = new Map<string, [Item, Item]>()
+  // A screen that shows an object states no outcome that could differ.
+  const shows = (a: Item, b: Item) =>
+    a.kind === 'screen' && b.kind === 'object' && a.links.some((l) => l.type === 'shows' && l.to === b.id)
   for (const item of graph) {
     if (!comparable.has(item.kind)) continue
-    const data = new Set(
-      item.links.filter((l) => l.type === 'shows' && items.get(l.to)?.kind === 'object').map((l) => l.to),
-    )
     const named = [
       ...item.links.filter((l) => compared.has(l.type)).map((l) => l.to),
       ...[...item.text.matchAll(/\]\(#item=([^)\s]+)\)/g)].map(([, to]) => to),
@@ -223,8 +223,7 @@ function pairsOf(graph: Graph) {
     for (const to of named) {
       const target = items.get(to)
       if (!target || target === item || !comparable.has(target.kind)) continue
-      // A screen that shows an object states no outcome that could differ.
-      if (data.has(to)) continue
+      if (shows(item, target) || shows(target, item)) continue
       const key = [item.id, to].sort().join()
       if (!pairs.has(key)) pairs.set(key, [target, item])
     }
@@ -455,7 +454,8 @@ export function inspectionPlan(
     const from = previous.get(item.id)
     const to = describe(item)
     const then = from && describeBefore(from)
-    if (to.size > most || (then && then.size > most)) return
+    // Such a text is not sent at all.
+    if (to.size > most) return
     const [title, ...rest] = sentences(to.read())
     const both = (change: Omit<Change, 'of' | 'title'>) => ({
       a: { of: 'a' as const, title, ...change },

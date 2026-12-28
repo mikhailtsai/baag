@@ -432,7 +432,7 @@ export function Inspection({
                 <p>{check.b || '—'}</p>
               </>
             )}
-            {(check.changes ?? check.shown)?.map(({ of, title, now, gone, fresh }) =>
+            {(check.shown ?? check.changes)?.map(({ of, title, now, gone, fresh }) =>
               fresh ? null : (
                 <div key={of} className="probeChange">
                   <small>
