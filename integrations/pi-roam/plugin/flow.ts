@@ -66,9 +66,22 @@ export const parts: Part[] = [
       program(
         'dev',
         ['Gives the release to development', 'Отдаёт релиз в разработку'],
-        'had',
-        ['The executor sees the release and its edition.', 'Исполнитель видит релиз и его редакцию.'],
+        'gone',
+        [
+          'The executor sees the release, its edition and the mark of this sending.',
+          'Исполнитель видит релиз, его редакцию и метку этой отправки.',
+        ],
         studio,
+      ),
+      asks(
+        'gone',
+        ['Is {branch} missing or undone since?', '{branch} с тех пор пропала или откачена?'],
+        'owner',
+        'had',
+        [
+          'If the branch does not exist on the server, or was undone after this sending, the owner hears of it first.',
+          'Если ветки нет на сервере или её откатили уже после этой отправки, сначала об этом узнаёт владелец.',
+        ],
       ),
       asks('had', ['Was this release begun before?', 'Этот релиз уже начинали?'], 'undone', 'fresh', [
         'The container remembers the work on it, and a new approval goes on with that.',
@@ -76,18 +89,18 @@ export const parts: Part[] = [
       ]),
       asks(
         'undone',
-        ['Has {branch} undone what was published?', '{branch} отменила уже вышедшее?'],
+        ['Was {branch} undone before that?', '{branch} откатили до этого?'],
         'reopen',
         'same',
         [
-          'The container looks whether somebody has undone published work of this release in the branch.',
-          'Контейнер смотрит, не отменил ли кто-то в ветке опубликованную работу этого релиза.',
+          'The container looks whether the branch is where it left it. If not, the owner has sent the release knowing that, and it is built again.',
+          'Контейнер смотрит, там ли ветка, где он её оставил. Если нет, владелец отправил релиз, уже зная об этом, и его строят заново.',
         ],
       ),
       asks(
         'same',
         ['Does a built task wait for its check?', 'Собранная задача ждёт проверки?'],
-        'tests',
+        'leaddo',
         'leadplan',
         [
           'Only if the same edition was sent, the owner added no note, and the plan does not have to change.',
@@ -100,7 +113,7 @@ export const parts: Part[] = [
       ]),
       program(
         'reopen',
-        ['Opens the undone tasks again', 'Снова открывает отменённые задачи'],
+        ['Opens the finished tasks again', 'Снова открывает готовые задачи'],
         'leadplan',
         [
           'Their work can be missing in the product. Work that is not finished begins from the branch as it is now.',
@@ -125,10 +138,20 @@ export const parts: Part[] = [
     id: 'plan',
     title: ['Plan', 'План'],
     steps: [
-      agent('leadplan', lead, ['starts the planning', 'запускает план'], 'fits', [
+      agent('leadplan', lead, ['starts the planning', 'запускает план'], 'where', [
         'Can pass a note to the tech lead.',
         'Может передать техлиду пояснение.',
       ]),
+      asks(
+        'where',
+        ['Is {branch} where it was left?', '{branch} там, где её оставили?'],
+        'fits',
+        'owner',
+        [
+          'The container has remembered the last commit of the branch. If it is gone, or the branch names another release, only the owner decides.',
+          'Контейнер помнит последний коммит ветки. Если его там нет или ветка называет другой релиз, решает только владелец.',
+        ],
+      ),
       asks(
         'fits',
         ['Are the files of the release and Git ready?', 'Файлы релиза и Git готовы?'],
@@ -139,9 +162,9 @@ export const parts: Part[] = [
           'До первой готовой задачи контейнер берёт свежую ветку. Файл версии и копия описания должны попадать в продукт, а Git должен принимать коммиты.',
         ],
       ),
-      asks('six', [`Were there ${plans} plans already?`, `Уже было ${plans} планов?`], 'owner', 'ask', [
-        'Counted since the release was sent last. Then it is blocked with the reason.',
-        'Счёт идёт с последней отправки релиза. Тогда он блокируется с причиной.',
+      asks('six', ['Is a limit of the edition used up?', 'Лимит редакции исчерпан?'], 'owner', 'ask', [
+        `${plans} plans, or ${most.all} starts of programs and ${most.each} more for each task. They count for one edition, however often it is sent.`,
+        `Это ${plans} планов или ${most.all} запусков программ и ещё по ${most.each} на каждую задачу. Счёт один на редакцию, сколько бы раз её ни отправляли.`,
       ]),
       asks(
         'ask',
@@ -213,7 +236,7 @@ export const parts: Part[] = [
         'Goes on with the one under way or takes the next one of the plan.',
         'Продолжает начатую или берёт следующую по плану.',
       ]),
-      asks('halfway', ['Is it already built?', 'Начатая задача уже собрана?'], 'tests', 'ready', [
+      asks('halfway', ['Is it already built?', 'Начатая задача уже собрана?'], 'first', 'ready', [
         'If the work was interrupted at the tests or the check, no developer is started a second time.',
         'Если работа прервалась на тестах или проверке, разработчика не запускают второй раз.',
       ]),
@@ -236,16 +259,24 @@ export const parts: Part[] = [
         'No: the developer says that the task cannot be done like this.',
         'Нет: он сам сказал, что задачу так не сделать.',
       ]),
-      asks('took', ['Has Git taken the files?', 'Git принял файлы?'], 'tests', 'third', [
+      asks('took', ['Has Git taken the files?', 'Git принял файлы?'], 'proven', 'third', [
         'If not, this counts as a return.',
         'Отказ Git считается возвратом.',
+      ]),
+      asks('proven', ['Is there a proof?', 'Есть доказательства?'], 'first', 'third', [
+        'What works, the command that shows it, and what it printed. Without that nobody checks the task, and it counts as a return.',
+        'Что работает, какой командой это показано и что она вывела. Без этого задачу не проверяют, и это считается возвратом.',
+      ]),
+      asks('first', ['Is the first look over?', 'Первую проверку уже прошла?'], 'big', 'tests', [
+        'After an interruption the same look is not paid for twice. After a new plan everything is looked at again.',
+        'После перерыва ту же проверку не делают дважды. После нового плана задачу смотрят заново целиком.',
       ]),
       program('tests', ['Tests in a clean copy', 'Тесты на чистой копии'], 'pass', [
         'Takes only what is in the commit. A copy that cannot be put together, and tests that do not end in time, count as failed.',
         'Берёт только то, что попало в коммит. Копия, которую нельзя собрать, и тесты дольше предела считаются непрошедшими.',
       ]),
       asks('pass', ['Did the tests pass?', 'Тесты прошли?'], 'narrow', 'third'),
-      asks('narrow', ['Did a check send it back?', 'Проверка уже возвращала?'], 'recheck', 'first', [
+      asks('narrow', ['Did a check send it back?', 'Проверка уже возвращала?'], 'recheck', 'check', [
         'Then only the corrections are checked, so that the work cannot be sent back for a new rare case each time.',
         'Тогда смотрят только исправления, чтобы работу не возвращали каждый раз за новый редкий случай.',
       ]),
@@ -254,10 +285,6 @@ export const parts: Part[] = [
         'Повторяет шаги каждого замечания и смотрит, что изменило исправление. Новое возвращает работу только с 1 уровнем.',
       ]),
       asks('fixed', ['Is it corrected?', 'Исправлено?'], 'big', 'third'),
-      asks('first', ['Has somebody looked at all of it?', 'Всю задачу уже смотрели?'], 'big', 'check', [
-        'After an interruption the same look is not paid for twice. After a new plan everything is looked at again.',
-        'После перерыва ту же проверку не делают дважды. После нового плана задачу смотрят заново целиком.',
-      ]),
       agent('check', tester, ['checks the task', 'смотрит задачу'], 'risk', [
         'Never the program that wrote the code. Looks at all of it once, begins with the proof of the developer, and gives every finding a level. Level 3 goes into the report of the release.',
         'Код проверяет не та программа, которая его писала. Смотрит всю задачу один раз, начинает с доказательств разработчика и ставит каждому замечанию уровень. Замечания 3 уровня идут в отчёт по релизу.',
@@ -272,10 +299,15 @@ export const parts: Part[] = [
           'Отказ без причины тоже возвращает работу.',
         ],
       ),
-      asks('big', ['Is it a high-risk task?', 'Задача высоко\u00adрискованная?'], 'second', 'ok', [
+      asks('big', ['Is it a high-risk task?', 'Задача высоко\u00adрискованная?'], 'tests2', 'ok', [
         'The tech lead has marked it, or a tester. It gets a second look at everything once, and not after each correction.',
         'Так её отметил техлид или проверяющий. Вторая полная проверка бывает один раз, а не после каждого исправления.',
       ]),
+      program('tests2', ['Tests once more', 'Тесты ещё раз'], 'pass2', [
+        'They run before every check, so that no tester looks at a version that fails.',
+        'Они идут перед каждой проверкой, чтобы проверяющий не смотрел версию, которая не работает.',
+      ]),
+      asks('pass2', ['Did the tests pass?', 'Тесты прошли?'], 'second', 'third'),
       agent(
         'second',
         tester,
@@ -342,18 +374,28 @@ export const parts: Part[] = [
         'leadplan',
         '<leaddo',
         [
-          'Returns by the tester count too. No: the new tasks are built and checked like the others. Yes: the owner is asked.',
-          'Возвраты проверяющего тоже считаются. Нет: новые задачи делают и проверяют, как остальные. Да: спросят владельца.',
+          'Returns by the tester count too. No: the new tasks are built and checked like the others. Yes: the owner is asked. Also yes if the plans of the edition are used up.',
+          'Возвраты проверяющего тоже считаются. Нет: новые задачи делают и проверяют, как остальные. Да: спросят владельца. Да и тогда, когда у редакции кончились планы.',
         ],
       ),
       asks(
         'there',
         ['Does {branch} have the finished release?', '{branch} уже содержит готовый релиз?'],
         'cmd',
-        'before',
+        'stays',
         [
           'Such as if the connection ended right after the push.',
           'Так бывает, если связь пропала сразу после пуша.',
+        ],
+      ),
+      asks(
+        'stays',
+        ['Is {branch} where it was left?', '{branch} там, где её оставили?'],
+        'before',
+        'owner',
+        [
+          'If somebody has undone commits or rewritten the history, nothing is published before the owner decides. New commits of others are fine.',
+          'Если кто-то откатил коммиты или переписал историю, без решения владельца ничего не выходит. Новые чужие коммиты не мешают.',
         ],
       ),
       asks(
@@ -374,28 +416,19 @@ export const parts: Part[] = [
       ]),
       program(
         'stamp',
-        ['Writes the number and the copy of the description', 'Пишет номер релиза и копию описания'],
+        ['Writes number, mark and description', 'Пишет номер, метку и описание'],
         'files',
         ['Nobody else writes these files.', 'Эти файлы пишет только контейнер.'],
       ),
       asks('files', ['Can these files be used?', 'Эти файлы годятся?'], 'retest', 'leadplan', [
-        'BAAG has to be able to read the number, and Git has to take the files.',
-        'BAAG должен суметь прочитать номер, а Git принять файлы.',
+        'BAAG has to be able to read the number and the mark, and Git has to take the files and leave them as they are.',
+        'BAAG должен суметь прочитать номер и метку, а Git принять файлы и не изменить их.',
       ]),
       program('retest', ['Tests of the whole release', 'Тесты всего релиза'], 'repass', [
         'In a clean copy together with {branch}.',
         'На чистой копии вместе со свежей {branch}.',
       ]),
-      asks('repass', ['Did the tests pass?', 'Тесты прошли?'], 'back', 'leadplan'),
-      asks('back', ['Did a check send it back?', 'Проверка уже возвращала?'], 'recheckall', 'checkall', [
-        'Then only the corrections are checked.',
-        'Тогда смотрят только исправления.',
-      ]),
-      agent('recheckall', tester, ['checks the corrections', 'смотрит исправления'], 'mended', [
-        'Like in a task: what is new sends the release back only at level 1.',
-        'Как и в задаче: новое возвращает релиз только с 1 уровнем.',
-      ]),
-      asks('mended', ['Is it corrected?', 'Исправлено?'], 'still', 'leadplan'),
+      asks('repass', ['Did the tests pass?', 'Тесты прошли?'], 'checkall', 'leadplan'),
       agent('checkall', tester, ['checks the whole release', 'смотрит весь релиз'], 'good', [
         'Do the tasks work together, does everything that worked before still work, is all of the description there? If one program wrote all of the code, the other one checks it.',
         'Работают ли задачи вместе, цело ли прежнее, всё ли из описания есть. Если весь код писала одна программа, проверяет другая.',
@@ -431,12 +464,22 @@ export const parts: Part[] = [
       ),
       asks(
         'cmd',
-        ['Is there a command for publishing?', 'Задана своя команда публикации?'],
-        'publish',
+        ['Is a command for publishing left to run?', 'Осталась команда публикации?'],
+        'intact',
         'wait',
         [
-          'A setting of the container for products that a push does not publish.',
-          'Настройка контейнера для продуктов, которым мало пуша в ветку.',
+          'A setting of the container for products that a push does not publish. It runs once for a commit.',
+          'Настройка контейнера для продуктов, которым мало пуша в ветку. Для одного коммита выполняется один раз.',
+        ],
+      ),
+      asks(
+        'intact',
+        ['Is {branch} still where it was left?', '{branch} всё ещё там, где её оставили?'],
+        'publish',
+        'owner',
+        [
+          'Asked at the last moment before the product changes for everybody.',
+          'Последний взгляд перед тем, как продукт изменится для всех.',
         ],
       ),
       program(
@@ -463,13 +506,19 @@ export const parts: Part[] = [
         studio,
       ),
       asks('names', ['Does it name this release?', 'Продукт назвал этот релиз?'], 'end', 'held', [
-        'The number and the edition have to be the same.',
-        'Совпасть должны номер и редакция.',
+        'The number and the edition have to be the same, and the mark has to be one of this edition.',
+        'Должны совпасть номер и редакция, а метка быть одной из меток этой редакции.',
       ]),
-      asks('held', ['Does {branch} still name it?', '{branch} ещё называет релиз?'], '<reads', 'owner', [
-        'The container looks every 10 minutes. If the release was taken out of the branch, it blocks the release.',
-        'Контейнер смотрит раз в 10 минут. Если релиз из ветки убрали, он сам блокирует его.',
-      ]),
+      asks(
+        'held',
+        ['Is {branch} where it was left?', '{branch} там, где её оставили?'],
+        '<reads',
+        'owner',
+        [
+          'The container looks every 10 minutes. If somebody has undone the release there, it blocks the release.',
+          'Контейнер смотрит раз в 10 минут. Если релиз там откатили, он сам блокирует его.',
+        ],
+      ),
       end(
         'end',
         ['Implemented', 'Реализовано'],
@@ -555,37 +604,31 @@ export const parts: Part[] = [
       asks(
         'some',
         ['Is a program left that may do it?', 'Осталась программа, которая может?'],
-        'rests',
+        'many',
         'stop',
         [
           'Each role has a first program and a reserve. The one that wrote a task does not check it. A program that fails is out until the end of the step.',
           'У роли есть основная и запасная. Задачу не проверяет та программа, что её писала. Сбой исключает программу до конца шага.',
         ],
       ),
-      asks('rests', ['Has one of them no limit now?', 'Есть программа без лимита?'], 'ten', 'sleep', [
-        'First the usual one, then the reserve. A task goes on with whoever has begun it.',
-        'Сначала основная, потом запасная. Разработку продолжает тот, кто начал задачу.',
-      ]),
-      program('sleep', ['Waits for the end of the limit', 'Ждёт конца лимита'], '<rests', [
-        'Looks at least every 15 minutes.',
-        'Проверяет хотя бы раз в 15 минут.',
+      asks('many', ['Were there too many runs in all?', 'Общий предел запусков вышел?'], 'owner', 'ten', [
+        `${most.all}, and ${most.each} more for each task.`,
+        `${most.all} и ещё по ${most.each} на каждую задачу.`,
       ]),
       asks(
         'ten',
         [`${fruitless} runs in a row without an answer?`, `Уже ${fruitless} запусков подряд без ответа?`],
         'owner',
-        'many',
+        'rests',
       ),
-      asks(
-        'many',
-        ['Were there too many runs in all?', 'Общий предел запусков вышел?'],
-        'owner',
-        'works',
-        [
-          `${most.all}, and ${most.each} more for each task.`,
-          `${most.all} и ещё по ${most.each} на каждую задачу.`,
-        ],
-      ),
+      asks('rests', ['Has one of them no limit now?', 'Есть программа без лимита?'], 'works', 'sleep', [
+        'First the usual one, then the reserve. A task goes on with whoever has begun it.',
+        'Сначала основная, потом запасная. Разработку продолжает тот, кто начал задачу.',
+      ]),
+      program('sleep', ['Waits for the end of the limit', 'Ждёт конца лимита'], '<many', [
+        'Looks at least every 15 minutes.',
+        'Проверяет хотя бы раз в 15 минут.',
+      ]),
       {
         ...agent('works', ['Agent', 'Агент'], ['does its step', 'делает свой шаг'], 'replied', [
           'Up to {minutes} minutes. BAAG hears every 30 minutes that the work goes on.',
@@ -595,7 +638,7 @@ export const parts: Part[] = [
       },
       asks('replied', ['Has the agent answered?', 'Агент ответил?'], 'given', 'limited'),
       asks('limited', ['Has it reached its limit?', 'Дошёл до лимита?'], 'mark', 'broke'),
-      program('mark', ['Notes when the limit ends', 'Запоминает, когда кончится лимит'], '<rests', [
+      program('mark', ['Notes when the limit ends', 'Запоминает, когда кончится лимит'], '<many', [
         'Such a run does not count.',
         'Такой запуск не считается.',
       ]),

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { marksOf } from './development.ts'
 import { ensure, title, uid } from './graph.ts'
 import { maxTransferBytes, reservedBytes } from './limits.ts'
 import {
@@ -62,6 +63,8 @@ function leftOut(p: Project): Left {
     discussions: p.discussions?.length ?? 0,
     events: p.events.length,
     tasks: sum(work.map((d) => d.tasks.length)),
+    // With their notes, times and people. Only the marks go along.
+    sendings: sum(work.map((d) => (d.earlier?.length ?? 0) + (d.sent ? 1 : 0))),
     findings: sum(work.map((d) => d.findings?.length ?? 0)),
     blocks: sum(work.map((d) => d.blocks.length)),
     schemes: sum(work.map((d) => Number(!!d.scheme))),
@@ -106,6 +109,7 @@ function contentsOf(p: Project, people = false): HistoryBundle['contents'] {
     language: languageOf(p),
     releases: p.releases.map((r) => {
       const candidate = p.candidates.find((c) => c.id === r.candidate)!
+      const marks = marksOf(p, r.num)
       return {
         number: r.num,
         ...(candidate.num !== r.num ? { candidateNumber: candidate.num } : {}),
@@ -118,6 +122,7 @@ function contentsOf(p: Project, people = false): HistoryBundle['contents'] {
         ...by('owner', r.owner),
         ...(candidate.presentation ? { presentation: candidate.presentation } : {}),
         ...(r.questions?.length ? { questions: asked(r.questions) } : {}),
+        ...(marks.length ? { marks } : {}),
       }
     }),
     drafts: drafts.map((b) => ({
@@ -140,6 +145,7 @@ const lost: Record<keyof Left, [string, string]> = {
   discussions: ['discussions', 'обсуждения'],
   events: ['entries of the activity', 'записи истории действий'],
   tasks: ['tasks', 'задачи'],
+  sendings: ['sendings to development', 'отправки в разработку'],
   findings: ['findings', 'замечания проверок'],
   blocks: ['blocks', 'блокировки'],
   schemes: ['schemes of the work', 'схемы работы'],
@@ -246,6 +252,7 @@ export function importHistory(store: Store, user: string, input: unknown) {
         owner: person(r.owner),
         intent: uid(),
         ...(questions.length ? { questions } : {}),
+        ...(r.marks ? { marks: r.marks } : {}),
       })
     }
     for (const b of c.drafts) {

@@ -80,7 +80,26 @@ export const studioId = 0x42414147 // BAAG
 // would let the owner approve the next one in the middle of it.
 export const executesNothing = 4
 export const schemaVersion = 5
-export const readableSchema = (version: unknown) => [1, 2, 3, 4, schemaVersion].includes(Number(version))
+// Zero is from the time before schemas had a number, or a new file.
+export const readableSchema = (version: unknown) =>
+  [0, 1, 2, 3, 4, schemaVersion].includes(Number(version))
+// What a file is, for the studio and for the maintenance commands alike. `known` means that it is a
+// database of BAAG, also one from before it named itself.
+export function identify(db: DatabaseSync) {
+  const id = db.prepare('PRAGMA application_id').get()?.application_id
+  const version = Number(db.prepare('PRAGMA user_version').get()?.user_version)
+  const tables = new Set(
+    db
+      .prepare("SELECT name FROM sqlite_schema WHERE type='table'")
+      .all()
+      .map((row) => String(row.name)),
+  )
+  const unnamed = id === 0 && version === 0
+  const known =
+    (id === studioId || unnamed) &&
+    ['users', 'projects', 'members', 'keys', 'receipts'].every((name) => tables.has(name))
+  return { version, tables, unnamed, known }
+}
 
 // The operator can name one text that must never reach the studio, whoever sends it.
 export function refuseSecret(sent: unknown, message = 'The change contains a secret and was not stored') {
@@ -94,8 +113,9 @@ export function refuseSecret(sent: unknown, message = 'The change contains a sec
 }
 export const connectionId = (user: string, scope: string, label: string) =>
   hash([user, scope, label].join('\n')).slice(0, 16)
-// Without `at` it is from an earlier version, and beyond the latest ones it has only `at`.
-type Written = { at?: number } & Partial<ReturnType<typeof written>>
+// Beyond the latest ones it has only `at`, which is null if an earlier version kept nothing.
+// Without `at` it is one of the latest, from such a version.
+type Written = { at?: number | null } & Partial<ReturnType<typeof written>>
 export class Store {
   db: DatabaseSync
   file: string
@@ -115,27 +135,12 @@ export class Store {
     }
     this.db = new DatabaseSync(file)
     try {
-      const id = this.db.prepare('PRAGMA application_id').get()?.application_id
-      const version = this.db.prepare('PRAGMA user_version').get()?.user_version
-      const tables = new Set(
-        this.all<{ name: string }>("SELECT name FROM sqlite_schema WHERE type='table'").map(
-          (row) => row.name,
-        ),
-      )
-      // Recognize unversioned BAAG installations without adopting unrelated databases.
-      const legacy = ['users', 'projects', 'members', 'keys', 'receipts'].every((name) =>
-        tables.has(name),
-      )
+      const { version, tables, unnamed, known } = identify(this.db)
+      // A new file is taken too, but no database of something else.
+      ensure(known || (unnamed && !tables.size), 'Not a BAAG studio database')
+      ensure(readableSchema(version), 'Unsupported studio schema. Use a matching release.')
       ensure(
-        (id === studioId && legacy) || (id === 0 && version === 0 && (legacy || !tables.size)),
-        'Not a BAAG studio database',
-      )
-      ensure(
-        version === 0 || readableSchema(version),
-        'Unsupported studio schema. Use a matching release.',
-      )
-      ensure(
-        !legacy || version === schemaVersion || upgrade,
+        !known || version === schemaVersion || upgrade,
         `This version changes the database from schema ${version} to ${schemaVersion}, and no earlier version can open it then. Nothing was changed. Make a backup and start with BAAG_END_EXECUTION=1.`,
         409,
       )
@@ -178,8 +183,8 @@ export class Store {
         this.db.exec("ALTER TABLE keys ADD COLUMN label TEXT NOT NULL DEFAULT 'MCP'")
       if (!columns.some((c) => c.name === 'lastUsed'))
         this.db.exec('ALTER TABLE keys ADD COLUMN lastUsed INTEGER')
-      if (id === 0) this.db.exec('PRAGMA application_id=' + studioId)
-      if (legacy && Number(version) < executesNothing) endExecution(this.db, Date.now())
+      if (unnamed) this.db.exec('PRAGMA application_id=' + studioId)
+      if (known && version < executesNothing) endExecution(this.db, Date.now())
       if (version !== schemaVersion) this.db.exec('PRAGMA user_version=' + schemaVersion)
       this.db.exec('COMMIT')
     } catch (error) {
@@ -357,9 +362,16 @@ export class Store {
     // The project has the report itself. A digest is enough to know it again.
     const request = { type: 'report', by: a.connection!, digest: hash(stableJson(cmd)) }
     return this.tx(() => {
-      let fresh = false
+      const repeated = !!this.get(
+        'SELECT 1 FROM receipts WHERE project=? AND user=? AND intent=?',
+        pid,
+        a.user,
+        intent,
+      )
+      // Before a repeated report is answered, and otherwise now and then to save space.
+      const { last } = this.get<{ last: number | null }>('SELECT max(rowid) AS last FROM receipts')!
+      if (repeated || (last && last % 200 === 0)) this.shorten(pid)
       const result: Written = this.once(pid, a, intent, request, () => {
-        fresh = true
         const p = this.read(pid)
         accept(p, a, cmd)
         // The owner can approve a release in a full project, so its executor has to be able to
@@ -368,19 +380,17 @@ export class Store {
         this.save(p, small ? Infinity : this.projectBytes + reservedBytes)
         return { at: Date.now(), ...written(p, cmd) }
       })
-      // Beyond the latest 2000 of a connection only that it was there is known.
-      if (this.get<{ last: number }>('SELECT max(rowid) AS last FROM receipts')!.last % 200 === 0)
-        this.shorten(pid)
-      return { ...result, ...(fresh ? {} : { repeated: true as const }) }
+      return { ...result, ...(repeated ? { repeated: true as const } : {}) }
     })
   }
+  // Beyond the latest 2000 reports of a connection only that a report was there is known.
   private shorten(pid: string) {
     const old = `rowid IN (SELECT rowid FROM (SELECT rowid,
       row_number() OVER (PARTITION BY user,json_extract(request,'$.by') ORDER BY rowid DESC) AS n
       FROM receipts WHERE project=? AND json_extract(request,'$.type')='report') WHERE n>2000)`
     this.run(
       `UPDATE receipts SET result=json_object('at',json_extract(result,'$.at'))
-      WHERE json_extract(result,'$.state') IS NOT NULL AND ${old}`,
+      WHERE result<>json_object('at',json_extract(result,'$.at')) AND ${old}`,
       pid,
     )
   }

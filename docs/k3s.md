@@ -92,7 +92,21 @@ kubectl -n baag wait --for=condition=Ready pod/maintenance
 kubectl -n baag exec -i maintenance -- sh scripts/volume.sh restore < studio.tgz
 ```
 
-4. A passkey from another domain does not work here. Reset each account that has one, starting with the administrator. This sets a new password and removes the old passkey.
+4. The copy has the members of its day, and it can bring an erased project back. So compare members and deletions now, while nobody from outside can reach the studio. Set `list` as in [the steps after a full restore](operations.md#back-up-and-recover) and run it here:
+
+```sh
+kubectl -n baag exec maintenance -- node -e "$list" /app/.data/baag.sqlite
+```
+
+If a project awaits deletion here with another date than now, or its deletion was cancelled, give it the right date before the studio starts, with `keep`, `project` and `date` as described there. Otherwise the first start can erase it:
+
+```sh
+kubectl -n baag exec maintenance -- node -e "$keep" /app/.data/baag.sqlite "$project" "$date"
+```
+
+If something else has to be corrected, do step 5 and then [open the studio only for yourself](#correct-a-copy-before-it-is-open) before step 6.
+
+5. A passkey from another domain does not work here. Reset each account that has one, starting with the administrator. This sets a new password and removes the old passkey.
 
 ```bash
 read -rsp 'New password: ' baag_password; echo
@@ -102,7 +116,22 @@ unset baag_password
 kubectl -n baag delete pod maintenance
 ```
 
-5. Remove the `replicas` line and apply again. The restore has closed all sessions and connections, so sign in and create new tokens.
+6. Remove the `replicas` line and apply again. The restore has closed all sessions and connections, so sign in and create new tokens.
+
+If you put the files back in another way, such as from a snapshot of the disk, [close the sessions and connections first](operations.md#back-up-and-recover): in step 3 copy them to the pod with `kubectl -n baag cp old maintenance:/tmp/old` and run `node scripts/maintenance.ts restore-empty /tmp/old/baag.sqlite /app/.data/baag.sqlite` there.
+
+### Correct a copy before it is open
+
+While the studio is stopped, delete its ways in. Then start it and reach it only through `kubectl`, which needs the right to open port 443 on your computer:
+
+```sh
+kubectl -n baag delete ingress studio machines
+kubectl -n baag scale deploy/studio --replicas=1
+kubectl -n baag rollout status deploy/studio
+kubectl -n baag port-forward svc/studio 443:7410
+```
+
+Let your domain lead to `127.0.0.1` on this computer meanwhile. The studio answers with the certificate of `studio-internal`. Trust its `ca.crt` for this time, because a confirmation with a passkey needs a certificate that the browser accepts. When all is corrected, end the port forwarding and undo the change of the name and the trust. The last step applies the manifests without `replicas` and opens the Ingresses again.
 
 ## Upgrade
 
@@ -110,8 +139,8 @@ Back up first. Change `newTag` and run `kubectl apply -k deploy/k3s`. The studio
 
 1. Set `replicas: [{ name: studio, count: 0 }]` in `kustomization.yaml` and apply it.
 2. Give the restore a volume of its own. Copy the claim `data` in `studio.yaml` under a new name, such as `data-back`, and apply it. Name it in place of `data` in `maintenance.yaml` and in the deployment, and keep this name in later versions of these files. The claim `data` stays as it is, with everything since the upgrade.
-3. [Restore](#move-an-existing-installation-or-restore) with the **new** image in `maintenance.yaml`, because an earlier one up to 0.5.0 does not close the sessions and connections of that day. Do only its step 3, because its last step would start the new version.
-4. Delete the pod `maintenance`, set `newTag` to the previous image, take the `replicas` line out and apply again.
+3. [Restore](#move-an-existing-installation-or-restore) with the **new** image in `maintenance.yaml`, because an earlier one up to 0.5.0 does not close the sessions and connections of that day. Do only its steps 3 and 4, because its last step would start the new version.
+4. Delete the pod `maintenance` and set `newTag` to the previous image. If the comparison found something else to correct, apply once with the `replicas` line and [correct it](#correct-a-copy-before-it-is-open) first. Then take the `replicas` line out and apply again.
 
 Never start an older image on newer data.
 

@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { claimServer } from './process-lock.ts'
-import { executesNothing, readableSchema, studioId } from './store.ts'
+import { executesNothing, identify, readableSchema } from './store.ts'
 import { automatic } from './migrate.ts'
 import { verify } from './recovery.ts'
 import { verifyModelVault } from './providers.ts'
@@ -25,19 +25,23 @@ export function checkInstallation(file: string) {
   const db = new DatabaseSync(file, { readOnly: true })
   try {
     db.exec('BEGIN')
-    const schema = Number(db.prepare('PRAGMA user_version').get()?.user_version)
-    ensure(
-      db.prepare('PRAGMA application_id').get()?.application_id === studioId && readableSchema(schema),
-      'Unsupported studio database',
-    )
+    const { version: schema, tables, known } = identify(db)
+    ensure(known && readableSchema(schema), 'Unsupported studio database')
     const releases = verify(db)
-    const owner = db.prepare('SELECT owner,body FROM platform WHERE singleton=1').get()
+    // Before the installation had an owner of its own, the first start makes the first user the owner.
+    const owner = db
+      .prepare(
+        tables.has('platform')
+          ? 'SELECT owner,body FROM platform WHERE singleton=1'
+          : 'SELECT id AS owner,NULL AS body FROM users ORDER BY rowid LIMIT 1',
+      )
+      .get()
     const projects = Number(db.prepare('SELECT count(*) n FROM projects').get()?.n)
     ensure(
       owner || (!projects && !db.prepare('SELECT 1 FROM users LIMIT 1').get()),
       'Missing installation owner',
     )
-    const stops = schema < executesNothing ? unfinished(db) : undefined
+    const stops = schema < executesNothing ? unfinished(db, tables) : undefined
     const modelKeys = verifyModelVault(file, owner?.body ? String(owner.body) : null)
     return {
       version: manifest.version,
@@ -54,13 +58,7 @@ export function checkInstallation(file: string) {
 }
 
 // What the first start of this version ends. BAAG no longer executes work.
-function unfinished(db: DatabaseSync) {
-  const present = new Set(
-    db
-      .prepare("SELECT name FROM sqlite_schema WHERE type='table'")
-      .all()
-      .map((t) => t.name),
-  )
+function unfinished(db: DatabaseSync, present: Set<string>) {
   const count = (table: string, where: string) =>
     present.has(table) ? Number(db.prepare(`SELECT count(*) n FROM ${table} WHERE ${where}`).get()!.n) : 0
   return {
@@ -89,12 +87,7 @@ function closeAccess(file: string) {
   const db = new DatabaseSync(file)
   try {
     const count = (table: string) => Number(db.prepare(`DELETE FROM ${table}`).run().changes)
-    const present = new Set(
-      db
-        .prepare("SELECT name FROM sqlite_schema WHERE type='table'")
-        .all()
-        .map((t) => String(t.name)),
-    )
+    const present = identify(db).tables
     db.exec('BEGIN IMMEDIATE')
     const closed = {
       connections: count('keys'),

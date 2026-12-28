@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { ensure, equal, id, Problem, title, type Graph, type Item, type Kind } from './graph.ts'
+import { ensure, equal, id, Problem, title, uid, type Graph, type Item, type Kind } from './graph.ts'
 import { logEvent, releaseGraph, type Agent, type Project, type Release } from './workflow.ts'
 import {
   breakOff,
@@ -58,9 +58,14 @@ export type Task = {
   state: (typeof taskStates)[number]
   note?: string
   version?: string
-  // Of the release, when the state was reported last. A task that was done for an earlier
-  // edition says nothing about what the owner corrected since.
+  // Of the release: for a done task when its version was named last, which says nothing about what
+  // the owner corrected since, and for any other one when it was reported last. A done task from
+  // before this was kept has none: that is the first one.
   edition?: number
+  // The items for which no version was named since the task was done: those that a done task got or
+  // gave away later, and all of one that was opened again, also if it has them no more. A task that
+  // was never done has no such list.
+  unproven?: string[]
   time: number
   author: string
 }
@@ -96,16 +101,25 @@ export type Found = {
   author: string
   time: number
 }
-export type Sent = { edition: number; time: number; author: string; note?: string }
+export type Sent = {
+  edition: number
+  time: number
+  author: string
+  note?: string
+  // Tells this handover from every other one, in any project and after any restore. One from
+  // before marks existed has none and never gets one.
+  mark?: string
+}
 export type Development = {
   // When this edition was given to the executor. Without it nothing starts.
   sent?: Sent
-  // The times before, with the notes of the owner.
+  // All the times before, with the notes of the owner and their marks.
   earlier?: Sent[]
   blocked?: Block
   blocks: Block[]
   findings?: Found[]
-  // How many of each were left out, because only the latest are kept.
+  // How many of each were left out, because only the latest are kept. Earlier versions left out
+  // sendings too.
   older?: { blocks?: number; findings?: number; earlier?: number; runs?: number }
   tasks: Task[]
   active?: Active
@@ -133,6 +147,14 @@ export function releaseState(p: Project, release: number): State {
   return d.implemented ? 'implemented' : d.blocked ? 'blocked' : d.sent ? 'development' : 'idle'
 }
 const latest = (p: Project) => editions(p.releases).at(-1)
+// The marks of one approval: first those that came with a transfer, then those of its sendings
+// here from the first to the last.
+export function marksOf(p: Project, num: number): string[] {
+  const { release, edition } = editionOf(p, num)
+  const { earlier = [], sent } = recordOf(p, release)
+  const here = [...earlier, ...(sent ? [sent] : [])].filter((s) => s.edition === edition)
+  return [...(p.releases[num - 1].marks ?? []), ...here.flatMap((s) => s.mark ?? [])]
+}
 
 // What an approval would do now, by rule DV1.
 export type Next = Edition & {
@@ -141,13 +163,22 @@ export type Next = Edition & {
     // There is no version address, or no fresh answer from it.
     | { reason: 'unset' | 'unread' }
 }
+type Named = Pick<VersionManifest, 'release' | 'edition' | 'mark'>
+// The only proof that the product runs an approval: its release, its edition and one of its marks.
+// One without marks was sent before they existed, or never, so the manifest names none either.
+export function proves(p: Project, num: number, seen: Named) {
+  const known = num ? editionOf(p, num) : undefined
+  if (!known || seen.release !== known.release || (seen.edition ?? 1) !== known.edition) return false
+  const marks = marksOf(p, num)
+  return seen.mark === undefined ? !marks.length : marks.includes(seen.mark)
+}
 // What the studio knows about the running product. Without it only the releases count.
 export type Reading = {
   state: ReturnType<typeof runningVersion>['state']
   failed: boolean
   // A release was ever named, also at an earlier address.
   answered?: boolean
-  seen?: Pick<VersionManifest, 'release' | 'edition'>
+  seen?: Named
 }
 // The product can already name a number that this project gives away only now, because the
 // project was restored or the address is new. Only a fresh answer rules that out.
@@ -171,7 +202,7 @@ export function next(p: Project, reading?: Reading): Next {
   if (reason) return { ...target, wait: { reason } }
   const seen = reading?.seen
   // The product names a release that was never approved here, for example after a
-  // restore from an old copy. The new one would look implemented at once.
+  // restore from an old copy. The same number would be given twice, whatever mark it has there.
   const named = seen?.release && { release: seen.release, edition: seen.edition ?? 1 }
   if (
     named &&
@@ -218,13 +249,13 @@ export function halt(p: Project, time = Date.now()) {
   }
 }
 // Keeps the latest ones and counts the others, so that nobody takes the list for all of them.
-function keep<T>(d: Development, name: 'blocks' | 'findings' | 'earlier', all: T[]) {
-  const max = name === 'findings' ? limits.findings : limits.blocks
+function keep<T>(d: Development, name: 'blocks' | 'findings', all: T[]) {
+  const max = limits[name]
   if (all.length > max) d.older = { ...d.older, [name]: (d.older?.[name] ?? 0) + all.length - max }
   return all.slice(-max)
 }
 function keepSent(d: Development) {
-  if (d.sent) d.earlier = keep(d, 'earlier', [...(d.earlier ?? []), d.sent])
+  if (d.sent) d.earlier = [...(d.earlier ?? []), d.sent]
   delete d.sent
 }
 // An approved release goes into development at once.
@@ -232,8 +263,13 @@ export function begin(p: Project, author: string, time: number) {
   const { release, edition } = latest(p)!
   const d = edit(p, release)
   keepSent(d)
-  // Each sending has a time of its own, because reports name it.
-  d.sent = { edition, time: Math.max(time, (d.earlier?.at(-1)?.time ?? 0) + 1), author }
+  // Each sending has a time of its own. Only here it gets its mark, which reports name.
+  d.sent = {
+    edition,
+    time: Math.max(time, (d.earlier?.at(-1)?.time ?? 0) + 1),
+    author,
+    mark: uid(),
+  }
   delete d.blocked
   delete d.active
   breakOff(d, time)
@@ -255,10 +291,11 @@ export function sendingWait(p: Project, reading?: Reading) {
   if (reading.state === 'unset') return 'unset' as const
   const reason = unknown(p, last, reading)
   if (reason) return reason
-  // The product names it already, so it would look implemented at once.
-  const { release, edition = 1 } = reading.seen ?? {}
-  if (release && (release > last.release || (release === last.release && edition >= last.edition)))
-    return 'named' as const
+  // The product names a later one that was never approved here, so a next edition is refused too.
+  if (next(p, reading).wait?.reason === 'ahead') return 'ahead' as const
+  // It is already published. The same number and edition without a mark of this one is something
+  // else, and the new sending gets a mark of its own.
+  if (reading.seen && proves(p, p.releases.length, reading.seen)) return 'named' as const
 }
 // The owner sends the latest release as it is: a blocked one again, or one that was
 // approved before BAAG handed releases over by itself.
@@ -283,10 +320,11 @@ export function send(
     409,
   )
   const reason = sendingWait(p, reading)
-  if (reason && reason !== 'named') refuse({ ...last, wait: { reason } })
+  if (reason === 'ahead') refuse(next(p, reading))
+  else if (reason && reason !== 'named') refuse({ ...last, wait: { reason } })
   ensure(
     !reason,
-    'The product already names this release or a later one. Correct its manifest, or approve a next edition.',
+    'The product already names this release. Correct its manifest, or approve a next edition.',
     409,
   )
   begin(p, a.name, time)
@@ -355,13 +393,18 @@ export function difference(
 }
 // Examples, terms and actors explain. These have to exist in the product.
 const built: Kind[] = ['step', 'rule', 'constraint', 'screen', 'object', 'exchange']
+// The edition whose text of an item a task covers. Zero is none. One that was never done is a plan
+// and is built from the latest text.
+const builtFor = (t: Pick<Task, 'state' | 'edition' | 'unproven'>, item: string) =>
+  t.unproven?.includes(item) ? 0 : t.state === 'done' ? (t.edition ?? 1) : Infinity
 export function uncovered(changes: Change[], tasks: Task[], reworked: Rework[] = []) {
-  // The edition whose text a task of the item knows. An open one is built from the latest.
+  // The edition whose text a task of the item knows.
   const known = new Map<string, number>()
+  // What is not proven can be in the product all the same, also if its task was dropped or has it no
+  // more. A plan that was dropped has built nothing.
   for (const t of tasks)
-    if (t.state !== 'dropped')
-      for (const i of t.items)
-        known.set(i, Math.max(known.get(i) ?? 0, t.state === 'done' ? (t.edition ?? 1) : Infinity))
+    for (const i of [...(t.state === 'dropped' ? [] : t.items), ...(t.unproven ?? [])])
+      known.set(i, Math.max(known.get(i) ?? 0, builtFor(t, i)))
   const needed = new Map(
     changes.map(({ item: { id, kind } }) => [id, { id, kind, edition: 1 as number }] as const),
   )
@@ -377,7 +420,10 @@ const number = z.number().int().min(1).max(limits.tasks)
 const about = {
   release: z.number().int().positive(),
   edition: z.number().int().positive(),
-  // Which sending of this edition the report belongs to, as `development` names it.
+  // Which sending the report was written for, as `development` names it: by its mark, or by its
+  // attempt if it was sent before marks existed. The mark has no rule of its own, so that every
+  // wrong one is refused by accept(), which says to read the release again.
+  mark: z.string().optional(),
   attempt: z.number().int().positive().optional(),
 }
 export const report = z.discriminatedUnion('op', [
@@ -439,25 +485,33 @@ export const report = z.discriminatedUnion('op', [
 ])
 export type WorkReport = z.infer<typeof report>
 
+// Why a report is not about the release as it is in development now.
+function outdated(p: Project, x: WorkReport) {
+  const last = latest(p)
+  if (!last) return 'No releases yet'
+  const name = nameOf(last)
+  const state = releaseState(p, last.release)
+  if (last.release !== x.release || last.edition !== x.edition || state === 'idle')
+    return state === 'development' ? name + ' is in development now' : 'Nothing is in development'
+  if (state === 'blocked') return name + ' is blocked until the owner decides'
+  if (state === 'implemented') return name + ' is implemented'
+  // The same edition can be sent again after a block, and a restored studio can give its number
+  // to another text. A report that was written for another sending says nothing about this one.
+  const { mark, time } = recordOf(p, last.release).sent!
+  if (x.mark !== mark)
+    return !mark
+      ? name + ' has no mark, but the report names one'
+      : x.mark === undefined
+        ? 'The report does not name the mark of ' + name
+        : 'The report names another mark than ' + name
+  if (!mark && x.attempt && x.attempt !== time) return name + ' was sent again since'
+}
 export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
   ensure(a.works, 'This needs a connection for work', 403)
-  const last = latest(p)
-  ensure(last, 'No releases yet', 409)
-  const state = releaseState(p, last.release)
-  ensure(
-    last.release === x.release && last.edition === x.edition && state !== 'idle',
-    state === 'development' ? nameOf(last) + ' is in development now' : 'Nothing is in development',
-    409,
-  )
-  ensure(state !== 'blocked', nameOf(last) + ' is blocked until the owner decides', 409)
-  ensure(state !== 'implemented', nameOf(last) + ' is implemented', 409)
+  // Whoever is refused here works from an old answer. So each of these says what to do.
+  const why = outdated(p, x)
+  ensure(!why, why + '. Read the release again with development.', 409)
   const d = edit(p, x.release)
-  // The same edition can be sent again after a block. A report from before says nothing about it.
-  ensure(
-    !x.attempt || x.attempt === d.sent?.time,
-    nameOf(last) + ' was sent again since. Read development and report about the attempt it names.',
-    409,
-  )
   const author = a.name + (a.label ? ' · ' + a.label : '')
   const { changes, reworked } = difference(p, x.release)
   const known = new Set([
@@ -474,26 +528,64 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
   if (x.op === 'tasks') {
     ensure(new Set(x.tasks.map((t) => t.number)).size === x.tasks.length, 'A task is there twice')
     const tasks = new Map(d.tasks.map((t) => [t.number, t]))
+    const corrected = new Map(reworked.map((r) => [r.id, r.edition]))
     for (const { careful, ...sent } of x.tasks) {
-      const { careful: was, ...before }: Partial<Task> = tasks.get(sent.number) ?? {}
-      const merged = { state: 'planned' as const, ...before, ...sent }
+      const {
+        careful: was,
+        version,
+        edition,
+        unproven,
+        ...before
+      }: Partial<Task> = tasks.get(sent.number) ?? {}
+      const { version: named, ...merged } = { state: 'planned' as const, ...before, ...sent }
       const { title, text, items } = merged
       ensure(title && text && items, 'A new task needs a title, a text and its items: ' + sent.number)
       exist(sent.items)
       if (!merged.note) delete merged.note
-      // What was built is no evidence any more once the task is open again.
-      if (merged.state !== 'done' && before.state === 'done' && !sent.version) delete merged.version
+      const own = [...new Set(items)]
+      const had = before.items ?? []
+      // Nothing leaves this list, or the task, unseen: only a version that is named empties it.
+      const open = (more: string[]) => [...new Set([...(unproven ?? []), ...more])]
+      // Only a done task has a version, with the edition and the items for which it was named. One
+      // that is opened again proves nothing, so each time it becomes done its version is named again.
+      const evidence: Pick<Task, 'version' | 'edition' | 'unproven'> = {}
+      if (merged.state !== 'done')
+        Object.assign(evidence, {
+          edition: x.edition,
+          // Also an empty list stays, because the task was done and can get items.
+          ...(before.state === 'done' || unproven ? { unproven: open([...had, ...own]) } : {}),
+        })
+      else if (named) Object.assign(evidence, { version: named, edition: x.edition })
+      else if (before.state === 'done') {
+        const late = open([...had, ...own].filter((i) => !had.includes(i) || !own.includes(i)))
+        Object.assign(evidence, {
+          ...(version ? { version } : {}),
+          ...(edition ? { edition } : {}),
+          ...(late.length ? { unproven: late } : {}),
+        })
+      }
       ensure(
-        merged.state !== 'done' || merged.version,
+        merged.state !== 'done' || evidence.version,
         'A task that is done needs the version of the code: ' + sent.number,
+      )
+      const old =
+        sent.state === 'done'
+          ? own.filter((i) => builtFor({ state: 'done', ...evidence }, i) < (corrected.get(i) ?? 1))
+          : []
+      ensure(
+        !old.length,
+        'The version of the code is missing. Task ' +
+          sent.number +
+          ' has items that are new or were corrected since it was named: ' +
+          old.join(', '),
       )
       tasks.set(sent.number, {
         ...merged,
         title,
         text,
-        items: [...new Set(items)],
+        items: own,
         ...((careful ?? was) ? { careful: true as const } : {}),
-        ...(sent.state ? { edition: x.edition } : {}),
+        ...evidence,
         time,
         author,
       })
@@ -511,7 +603,7 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
     )
     d.tasks = all
   } else if (x.op === 'step') {
-    const { op: _, release: __, edition: ___, attempt: ____, ...now } = x
+    const { op: _, release: __, edition: ___, attempt: ____, mark: _____, ...now } = x
     has(now.task)
     const same =
       d.active &&
@@ -552,7 +644,7 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
     d.blocks = keep(d, 'blocks', [...d.blocks, d.blocked])
     delete d.active
     breakOff(d, time)
-    logEvent(p, author, local(p, 'Blocked', 'Заблокирован') + ' · ' + nameOf(last))
+    logEvent(p, author, local(p, 'Blocked', 'Заблокирован') + ' · ' + nameOf(x))
   }
 }
 
@@ -572,14 +664,12 @@ export function written(p: Project, x: WorkReport) {
   return { ...rest, ...(own.length ? { taskCount: own.length } : {}), uncovered }
 }
 
-// The only way to become implemented: the product names the number and the edition.
+// The only way to become implemented: the product proves the latest edition.
 export function namedBy(p: Project, seen: VersionManifest) {
-  const known = editions(p.releases).findLast((e) => e.release === seen.release)
-  return known &&
-    known.edition === (seen.edition ?? 1) &&
-    ['idle', 'development'].includes(releaseState(p, known.release))
-    ? known
-    : undefined
+  const num = editions(p.releases).findLastIndex((e) => e.release === seen.release) + 1
+  if (!proves(p, num, seen)) return
+  const known = editionOf(p, num)
+  return ['idle', 'development'].includes(releaseState(p, known.release)) ? known : undefined
 }
 export function implement(p: Project, seen: VersionManifest, time: number) {
   const known = namedBy(p, seen)
@@ -621,14 +711,20 @@ export function developmentOf(p: Project, now: number, release?: number) {
   const words = (d.runs ?? []).map((r) => r.time).filter((time) => time >= (d.sent?.time ?? Infinity))
   const heard = words.reduce((a, b) => Math.max(a, b), d.active?.time ?? 0)
   const silent = state === 'development' && heard > 0 && now - heard >= silentAfter
+  // A report names it, so that one from before the release was sent again changes nothing.
+  // There is only one of the two, so nobody has to choose.
+  const named: { mark?: string; attempt?: number } = d.sent?.mark
+    ? { mark: d.sent.mark }
+    : d.sent
+      ? { attempt: d.sent.time }
+      : {}
   return {
     ...known,
     name: nameOf(known),
     state,
     imported: !!p.releases[approvalOf(p, known.release) - 1].imported,
     sent: d.sent,
-    // A report names it, so that one from before the release was sent again changes nothing.
-    ...(d.sent ? { attempt: d.sent.time } : {}),
+    ...named,
     earlier: d.earlier ?? [],
     blocked: d.blocked,
     blocks: d.blocks,
@@ -672,3 +768,15 @@ export function withoutShown(p: Project): Project {
 }
 export type Shown = ReturnType<typeof shownOf>
 export type DevelopmentView = NonNullable<ReturnType<typeof developmentOf>>
+
+// The parts that grow with the work, as one sequence for an answer in pages. What is still open
+// comes first, so that whoever reads only the first page never takes the release for finished.
+export const listNames = ['uncovered', 'tasks', 'earlier', 'blocks', 'findings'] as const
+export type Entry = { list: (typeof listNames)[number]; value: unknown }
+export function entriesOf(d: Pick<DevelopmentView, (typeof listNames)[number]>): Entry[] {
+  const ended = (t: Task) => t.state === 'done' || t.state === 'dropped'
+  const tasks = [...d.tasks.filter((t) => !ended(t)), ...d.tasks.filter(ended)]
+  return listNames.flatMap((list) =>
+    (list === 'tasks' ? tasks : d[list]).map((value) => ({ list, value })),
+  )
+}

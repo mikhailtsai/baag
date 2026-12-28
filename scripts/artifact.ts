@@ -21,7 +21,7 @@ export function approved(dir: string) {
     const file = 'R' + n + '.json'
     if (!versions.has(file)) throw Error('Releases must start at R1 without a break. Missing ' + file)
     const data = readArtifact(join(dir, file))
-    if (data.release !== n || data.name !== 'BAAG')
+    if (data.release !== n || data.name.toLowerCase() !== 'baag')
       throw Error('Check the project and the release number in ' + file)
     last = data
   }
