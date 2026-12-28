@@ -15,34 +15,34 @@ What you cannot see quickly in the code. If your task or role sets narrower limi
 | `spec/approved/`, `spec/proposals/`     | BAAG's own specification, described in BAAG                                                                                                                                                                                                                                                      |
 | `docs/archive/`, `docs/quality/r5.md`   | History. Its commands and rules no longer hold                                                                                                                                                                                                                                                   |
 
-The approved texts `R1.json`, `R1.md` and so on in `spec/approved/`, `r*.json` in `spec/proposals/` and `spec/baag-project.json` are large, up to 7 megabytes. Do not read them whole. One item, here from R12:
+The approved texts `R1.json` and so on in `spec/approved/` and `r*.json` in `spec/proposals/` have up to a megabyte each, and the first twelve also have a copy such as `R1.md`. Do not read them whole. One item, here from R13:
 
 ```sh
-node -p 'JSON.stringify(require("./spec/approved/R12.json").graph.find((x) => x.id === "EX2"), null, 2)'
+node -p 'JSON.stringify(require("./spec/approved/R13.json").graph.find((x) => x.id === "EX2"), null, 2)'
 ```
 
 ## Tests
 
 Node.js 24.10 or later, and `npm ci` first. There is nothing to start: the tests bring their own server and database.
 
-| Command                                                             | What it checks                                                     | Time          |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------- |
-| `npm run build`                                                     | BAAG's own specification, the types and the pages                  | 15 seconds    |
-| `node --test tests/api.test.ts`                                     | One file. Most take less than 5 seconds, `limits.test.ts` takes 40 | Seconds       |
-| `node --test --test-name-pattern='submodule' tests/pi-roam.test.ts` | Some tests of a file, by words of their names                      | Half a minute |
-| `node --test 'tests/!(pi-roam).test.ts'`                            | All of them without the container                                  | 1 minute      |
-| `npm test`                                                          | All tests without the browser and Docker                           | 6 minutes     |
+| Command                                                             | What it checks                                                     | Time               |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------ |
+| `npm run build`                                                     | BAAG's own specification, the types and the pages                  | 15 seconds         |
+| `node --test tests/api.test.ts`                                     | One file. Most take less than 5 seconds, `limits.test.ts` takes 40 | Seconds            |
+| `node --test --test-name-pattern='submodule' tests/pi-roam.test.ts` | Some tests of a file, by words of their names                      | Half a minute      |
+| `node --test 'tests/!(pi-roam).test.ts'`                            | All of them without the container                                  | 1 minute           |
+| `npm test`                                                          | All tests without the browser and Docker                           | 15 minutes or more |
 
 - While you work, run the files that belong to your change.
-- At the end run `npm run build` and all tests once. Leave out `tests/pi-roam.test.ts`, which alone takes more than 5 minutes, unless you changed `integrations/pi-roam/` or what the container reads from the studio. Then run `npm test`, with at least 10 minutes for the command. CI runs all tests, those of the container in Docker.
+- At the end run `npm run build` and all tests once. Leave out `tests/pi-roam.test.ts`, which takes almost all of the time, unless you changed `integrations/pi-roam/` or what the container reads from the studio. Then run `npm test`. If your commands end after a limit, such as ten minutes, run it in the background and wait for the end. CI runs all tests, those of the container in Docker.
 - A run can succeed without having tested anything. `tests/pi-roam.test.ts` skips almost everything without Git and Bash, and seven of its tests without root. A name that fits no test is no error either. So look for your tests by name in the output, and for `skipped 0`. If something was skipped, say so. `tests/pi-roam.sh` runs these tests in Docker.
 - `npm test` does not look at the pages. For a change in `web/` run `npm run build`, then `CHROMIUM_PATH=/path/to/chromium npm run test:browser`, which takes over a minute.
 - `npx prettier --check FILE` shows the style of the code. Format only files that you change. If a file failed before your change, leave its other lines alone.
 
 ## What never changes
 
-- `R1.json`, `R1.md` and all later ones in `spec/approved/`: these are approved texts. If the code and the specification differ, do not adjust the specification. Say so. The `README.md` next to them is the record of the releases, and a new release adds to it.
-- `spec/baag-project.json`: do not edit it, and run `npm run spec:project` only if the task is about a new release. It takes the dates of the first releases from Git and can change them, which `tests/docs.test.ts` does not notice. The dates of earlier releases have to stay. If they change, try it in a full clone. If they still change, do not commit the file and say so.
+- `R1.json` and all later ones in `spec/approved/`, with their copies: these are approved texts. If the code and the specification differ, do not adjust the specification. Say so. The `README.md` next to them is the record of the releases, and a new release adds to it.
+- The times of earlier releases in `scripts/project.ts`. `npm run build` makes `dist/baag-project.json` from them, the history of BAAG for import. A release without a line there gets the time of the one before it.
 - `static/version.json` names the release that the product contains. It is written when a release is finished, not with a task.
 - `version` in `package.json` and everything in `.github/` stay as they are unless the task names them. A new version is published by itself after the merge, and a finished release that changes `.github/` waits for a person.
 - The repository is public. No keys, internal addresses or data of real projects, also not in tests.
@@ -54,5 +54,5 @@ These were the usual reasons why finished work came back:
 - **One rule, several places.** Before you change a condition, search for everything that asks the same question. In the container a rule often holds in `news.ts` and in `work.ts`, in the studio in `src/app.ts` and in `src/mcp.ts`.
 - **Data of the version before.** The database of the studio and the files that the container keeps outlive an update. If you change what is stored, test it with data that the earlier version wrote. A new layout of the database raises `schemaVersion` in `src/store.ts`, and the version before it joins the list in `readableSchema`, or the studio refuses every existing database.
 - **Both ends of an answer.** If the studio sends more, less or something else, look at how `integrations/pi-roam/plugin/baag.ts` reads it. An incomplete answer is an error, never an empty list.
-- **Long answers.** Whoever reads an MCP answer page by page has to get every entry once, also if something changes meanwhile. `changes` keeps to one approval for this. `review` does not do it yet: its checks are sorted by their results, so if a check ends between two pages, an entry can come twice and another one, even a conflict, not at all. Read it again from the start after the checks have ended. The limits are in `src/limits.ts` and count the whole answer.
+- **Long answers.** Whoever reads an MCP answer page by page has to get every entry once, also if something changes meanwhile. A page names the next one in `next`. `changes` and `read_spec` keep to one exact version for this. `review` and `development` refuse the next page with 409 if their lists have changed, and it is read again from the start. A new answer in pages needs one of the two. The limits are in `src/limits.ts` and count the whole answer.
 - **Words.** If users notice a change, it also belongs in `CHANGELOG.md` under Unreleased and in the page of `docs/` or the README that describes it. Documents are in English. The test finds only Russian words and links to files that are not there. Check anchors and web addresses yourself. Outside of a Git checkout the test reads only six documents.
