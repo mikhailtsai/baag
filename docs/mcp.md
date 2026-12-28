@@ -36,7 +36,7 @@ bearer_token_env_var = "BAAG_MCP_TOKEN"
 | --- | --- |
 | `versions` | Project, access, releases, open branches, returned candidates, questions. Start here |
 | `read_spec` | Without arguments, an outline of areas and processes. `area` returns its full items page by page, `query` and `kind` a paged index with sources, `item` one card with its incoming links, `items` up to 60 cards at once with the IDs that are `missing`. `source` finds the items that name a file of the code. If no item has all words of `query`, `near` lists the closest ones. Pass `next` to continue in the same version |
-| `review` | What is missing, with the fix for each gap. Also the exact checks, changes, impact and semantic questions of a branch revision or a candidate, those to start with first. For a candidate also the areas that the owner has read |
+| `review` | What is missing, with the fix for each gap. Also the exact checks, changes, impact and semantic questions of a branch revision or a candidate, those to start with first. For a candidate also the areas that the owner has read. Pass `next` to continue. If the review has changed since its first page, for example because a check has found something, the next page is refused and you read it again from the first one. A reply to a discussion does not count |
 | `preview` | A prototype of selected branch revisions before a candidate is built. To try one part of a large product, pass `scope` with an area or a process from `scopes` |
 | `try_change` | What a `save` or `patch` would do, without saving. Needs the right to prepare |
 | `prepare` | Changes a branch, asks a question, builds or rechecks a candidate. Needs the right to prepare |
@@ -179,4 +179,4 @@ Call `versions` again. Tell the owner what `work.approval` says: a connected exe
 | 401, or a request to sign in with OAuth | The Bearer header, the variable, the token's end date and whether it was revoked |
 | 403 | The host, the user and the role. After a change of role create a new token |
 | No `prepare` | The token is read only or for work |
-| 409 | Read the message. Either the branch changed, so read the latest version and compare, or an ID already belongs to another item. If it is a further page of `development`, read it again from the beginning |
+| 409 | Read the message. Either the branch changed, so read the latest version and compare, or an ID already belongs to another item. If it is a further page of `development` or `review`, read it again from the beginning |
