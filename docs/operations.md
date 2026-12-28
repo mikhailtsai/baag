@@ -51,23 +51,40 @@ The tool creates a new database with archived projects. It uses current owners a
 
 **After a full restore.** `./baag restore` and `scripts/volume.sh restore` bring back the state of the day of the copy, and BAAG cannot see that anything is missing. So the restore closes all sessions, connections and invitations of the copy, and a project with releases needs a new answer of the product before anything can be approved. A project that had no release in the copy looks like a new one: if its address had never named a release by then, BAAG lets you approve R1 while the address is silent, and a blocked R1 of the copy can go on without an answer of the product. If the product already runs a release that was approved after the copy, the new R1 would then look implemented at once. So open the version address yourself before you approve anything there. The restore keeps the members of that day, because it cannot know whom you have removed since. It cannot know what was deleted since either: a whole backup can bring an erased project back, and one that awaits deletion can be open again. So the operator compares members and deletions **before anybody from outside can reach the studio**:
 
-1. List the projects with their members, and the projects that were erased, before you start the studio. An empty `state` means that the project is open, and `closing` that it awaits deletion.
+1. List the projects with their members, and the projects that were erased, before you start the studio. An empty `state` means that the project is open, and `closing` that it awaits deletion until `deadline`. **The first start of a studio erases for good every project whose `deadline` has passed.**
 
 ```sh
 list='const { DatabaseSync } = require("node:sqlite")
 const db = new DatabaseSync(process.argv[1], { readOnly: true })
-const show = (sql) => console.table(db.prepare(sql).all())
-show(`SELECT p.name AS project, p.id, l.state, u.name AS member, m.role FROM projects p
+for (const [name, columns] of [["lifecycle", "project, state, deadline"], ["tombstones", "project"]])
+  if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name = ?").get(name))
+    db.exec(`CREATE TEMP TABLE ${name}(${columns})`)
+const day = (time) => (time ? new Date(time).toISOString() : null)
+const show = (sql) =>
+  console.table(db.prepare(sql).all().map((r) => ("deadline" in r ? { ...r, deadline: day(r.deadline) } : r)))
+show(`SELECT p.name AS project, p.id, l.state, l.deadline, u.name AS member, m.role FROM projects p
   LEFT JOIN lifecycle l ON l.project = p.id LEFT JOIN members m ON m.project = p.id
   LEFT JOIN users u ON u.id = m.user ORDER BY p.name, p.id, u.name`)
 show("SELECT project AS erased FROM tombstones")'
 docker compose run --rm -T --no-deps studio node -e "$list" /app/.data/baag.sqlite
 ```
 
-2. Compare the list with what you know. If you still have the volume from before, stop its studio, run the same command with its `COMPOSE_PROJECT_NAME` and compare both lists: a project that is erased or `closing` there must not be open here.
-3. If the copy has somebody or something that should not be there, keep the studio closed to the outside until it is corrected. An owner of the project removes the member under **Settings**, or archives the project and schedules its deletion again. If no owner can do it, use the conservative recovery above with the current database instead. It leaves deleted projects out.
-4. Sign in and connect the clients that you still trust.
-5. Compare the latest release with what the product names under **Release progress**. If the product names a release that the copy does not know, BAAG refuses every approval, because the new release would look implemented at once. Publish the product with the number of the latest release that the copy knows in its manifest. Then approve the lost release again: it gets its number back and goes into development. While the product does not answer, approvals wait.
+2. Compare the list with what you know. If you still have the volume from before, stop its studio, run the same command with its `COMPOSE_PROJECT_NAME` and compare both lists: a project that is erased or `closing` there must not be open here, and one that is `closing` here must be `closing` there with the same `deadline`.
+3. If a project is `closing` here but its deletion was cancelled or has a later date by now, give it another date **before you start the studio**, or the studio can erase it too early. Take the `id` from the list, and as the date the `deadline` of the volume from before. If the project no longer awaits deletion, take a day that leaves you time: an owner then chooses **Restore project** in the studio. Run the list again to see the new date.
+
+```sh
+keep='const { DatabaseSync } = require("node:sqlite")
+const [, file, project, date] = process.argv
+const time = Date.parse(date)
+if (!(time > Date.now())) throw Error("Give a date in the future")
+const change = "UPDATE lifecycle SET deadline = ? WHERE project = ? AND deadline > 0"
+if (!new DatabaseSync(file).prepare(change).run(time, project).changes) throw Error("No such project awaits deletion")'
+docker compose run --rm -T --no-deps studio node -e "$keep" /app/.data/baag.sqlite "$project" "$date"
+```
+
+4. If the copy has somebody or something that should not be there, keep the studio closed to the outside until it is corrected. An owner of the project removes the member under **Settings**, or archives the project and schedules its deletion again. If no owner can do it, use the conservative recovery above with the current database instead. It leaves deleted projects out.
+5. Sign in and connect the clients that you still trust.
+6. Compare the latest release with what the product names under **Release progress**. If the product names a release that the copy does not know, BAAG refuses every approval, because the new release would look implemented at once. Publish the product with the number of the latest release that the copy knows in its manifest. Then approve the lost release again: it gets its number back and goes into development. While the product does not answer, approvals wait.
 
 **Files that are put back in another way.** An archive of the volume, a snapshot of the disk or a copied database still has the sessions, connections and invitations of its day, and they would work again. So close them first. Do not put the files into the volume of the studio. Unpack them into a private folder that the container user can read and write, with the model key `baag.sqlite.model-key` next to `baag.sqlite` if there is one. Then let this command put them into an empty volume, with the studio stopped:
 

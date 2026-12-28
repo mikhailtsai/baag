@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, posix } from 'node:path'
@@ -9,7 +9,7 @@ import { projectHistory } from '../scripts/project.ts'
 import { releaseNotes } from '../scripts/release-notes.ts'
 import { historySchema } from '../src/history.ts'
 import { restoreEmpty } from '../src/installation.ts'
-import { purge } from '../src/lifecycle.ts'
+import { purge, transition } from '../src/lifecycle.ts'
 import { Store } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
 import { verifyHistory } from '../src/transfer.ts'
@@ -89,6 +89,102 @@ test(
     assert.doesNotMatch(list(file), /Erased|former/)
     assert.ok(list(file).includes(erased))
     assert.match(list(back), /Erased[^]*'owner'[^]*'former'/)
+  },
+)
+test(
+  'I4 the documented comparison shows when a deletion is due, and the date can be corrected before the start',
+  { skip: partial },
+  (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'baag-deadline-'))
+    t.after(() => rmSync(dir, { recursive: true, force: true }))
+    const day = 86400000
+    const now = Date.now()
+    const file = join(dir, 'now.sqlite')
+    const store = new Store(file)
+    store.run("INSERT INTO users VALUES('u','owner','',NULL)")
+    store.run("INSERT INTO platform(singleton,owner) VALUES(1,'u')")
+    const owner = { user: 'u', name: 'owner', role: 'owner', channel: 'web' } as const
+    const [again, cancelled] = ['Again', 'Cancelled'].map((name) => {
+      const p = initialize(name, studio(), owner, 'en')
+      store.save(p)
+      store.run("INSERT INTO members VALUES(?,'u','owner')", p.id)
+      return p.id
+    })
+    const say = (id: string, op: 'archiveProject' | 'closeProject' | 'restoreProject', time: number) => {
+      const p = store.read(id)
+      transition(store, p, 'u', { op, revision: store.lifecycle(id).revision, name: p.name }, time)
+    }
+    for (const id of [again, cancelled]) {
+      say(id, 'archiveProject', now - 31 * day)
+      say(id, 'closeProject', now - 31 * day)
+    }
+    store.run('PRAGMA wal_checkpoint(TRUNCATE)')
+    const old = join(dir, 'old.sqlite')
+    cpSync(file, old)
+    for (const id of [again, cancelled]) say(id, 'restoreProject', now - 10 * day)
+    say(again, 'closeProject', now - 9 * day)
+    const { deadline } = store.lifecycle(again)
+    store.db.close()
+
+    const text = readFileSync('docs/operations.md', 'utf8')
+    const code = (name: string) => text.match(new RegExp(`^${name}='([^']+)'$`, 'm'))![1]
+    const list = (path: string) =>
+      execFileSync(process.execPath, ['-e', code('list'), path], { encoding: 'utf8' })
+    const keep = (path: string, project: string, date: string) =>
+      spawnSync(process.execPath, ['-e', code('keep'), path, project, date], { encoding: 'utf8' })
+    const date = new Date(deadline).toISOString()
+    assert.ok(list(file).includes(date))
+    const back = join(dir, 'back.sqlite')
+    restoreEmpty(old, back)
+    const passed = new Date(now - day).toISOString()
+    assert.equal(list(back).split(passed).length, 3)
+    assert.ok(!list(back).includes(date))
+    // Without a correction the first start erases both.
+    const lost = join(dir, 'lost.sqlite')
+    cpSync(back, lost)
+    const started = new Store(lost)
+    purge(started, now)
+    assert.equal(started.all('SELECT id FROM projects').length, 0)
+    started.db.close()
+
+    assert.equal(keep(back, again, date).status, 0)
+    assert.ok(list(back).includes(date))
+    assert.equal(keep(back, cancelled, new Date(now + 3 * day).toISOString()).status, 0)
+    assert.notEqual(keep(back, 'unknown', date).status, 0)
+    assert.notEqual(keep(back, again, passed).status, 0)
+    const next = new Store(back)
+    t.after(() => next.db.close())
+    purge(next, now)
+    assert.equal(next.lifecycle(again).deadline, deadline)
+    const p = next.read(cancelled)
+    const { revision } = next.lifecycle(cancelled)
+    transition(next, p, 'u', { op: 'restoreProject', revision, name: p.name }, now)
+    assert.equal(next.lifecycle(cancelled).state, 'archived')
+    purge(next, deadline)
+    assert.deepEqual(
+      next.all<{ name: string }>('SELECT name FROM projects').map((x) => x.name),
+      ['Cancelled'],
+    )
+  },
+)
+test(
+  'the documented comparison reads files from before projects could be deleted',
+  { skip: partial },
+  (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'baag-early-'))
+    t.after(() => rmSync(dir, { recursive: true, force: true }))
+    const file = join(dir, 'early.sqlite')
+    const store = new Store(file)
+    store.run("INSERT INTO users VALUES('u','owner','',NULL)")
+    store.run("INSERT INTO projects VALUES('p','Shop','{}')")
+    store.run("INSERT INTO members VALUES('p','u','owner')")
+    store.db.exec('DROP TABLE lifecycle; DROP TABLE tombstones')
+    store.db.close()
+    const code = readFileSync('docs/operations.md', 'utf8').match(/^list='([^']+)'$/m)![1]
+    assert.match(
+      execFileSync(process.execPath, ['-e', code, file], { encoding: 'utf8' }),
+      /Shop[^]*'owner'/,
+    )
   },
 )
 test(

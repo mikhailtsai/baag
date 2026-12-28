@@ -80,7 +80,26 @@ export const studioId = 0x42414147 // BAAG
 // would let the owner approve the next one in the middle of it.
 export const executesNothing = 4
 export const schemaVersion = 5
-export const readableSchema = (version: unknown) => [1, 2, 3, 4, schemaVersion].includes(Number(version))
+// Zero is from the time before schemas had a number, or a new file.
+export const readableSchema = (version: unknown) =>
+  [0, 1, 2, 3, 4, schemaVersion].includes(Number(version))
+// What a file is, for the studio and for the maintenance commands alike. `known` means that it is a
+// database of BAAG, also one from before it named itself.
+export function identify(db: DatabaseSync) {
+  const id = db.prepare('PRAGMA application_id').get()?.application_id
+  const version = Number(db.prepare('PRAGMA user_version').get()?.user_version)
+  const tables = new Set(
+    db
+      .prepare("SELECT name FROM sqlite_schema WHERE type='table'")
+      .all()
+      .map((row) => String(row.name)),
+  )
+  const unnamed = id === 0 && version === 0
+  const known =
+    (id === studioId || unnamed) &&
+    ['users', 'projects', 'members', 'keys', 'receipts'].every((name) => tables.has(name))
+  return { version, tables, unnamed, known }
+}
 
 // The operator can name one text that must never reach the studio, whoever sends it.
 export function refuseSecret(sent: unknown, message = 'The change contains a secret and was not stored') {
@@ -116,27 +135,12 @@ export class Store {
     }
     this.db = new DatabaseSync(file)
     try {
-      const id = this.db.prepare('PRAGMA application_id').get()?.application_id
-      const version = this.db.prepare('PRAGMA user_version').get()?.user_version
-      const tables = new Set(
-        this.all<{ name: string }>("SELECT name FROM sqlite_schema WHERE type='table'").map(
-          (row) => row.name,
-        ),
-      )
-      // Recognize unversioned BAAG installations without adopting unrelated databases.
-      const legacy = ['users', 'projects', 'members', 'keys', 'receipts'].every((name) =>
-        tables.has(name),
-      )
+      const { version, tables, unnamed, known } = identify(this.db)
+      // A new file is taken too, but no database of something else.
+      ensure(known || (unnamed && !tables.size), 'Not a BAAG studio database')
+      ensure(readableSchema(version), 'Unsupported studio schema. Use a matching release.')
       ensure(
-        (id === studioId && legacy) || (id === 0 && version === 0 && (legacy || !tables.size)),
-        'Not a BAAG studio database',
-      )
-      ensure(
-        version === 0 || readableSchema(version),
-        'Unsupported studio schema. Use a matching release.',
-      )
-      ensure(
-        !legacy || version === schemaVersion || upgrade,
+        !known || version === schemaVersion || upgrade,
         `This version changes the database from schema ${version} to ${schemaVersion}, and no earlier version can open it then. Nothing was changed. Make a backup and start with BAAG_END_EXECUTION=1.`,
         409,
       )
@@ -179,8 +183,8 @@ export class Store {
         this.db.exec("ALTER TABLE keys ADD COLUMN label TEXT NOT NULL DEFAULT 'MCP'")
       if (!columns.some((c) => c.name === 'lastUsed'))
         this.db.exec('ALTER TABLE keys ADD COLUMN lastUsed INTEGER')
-      if (id === 0) this.db.exec('PRAGMA application_id=' + studioId)
-      if (legacy && Number(version) < executesNothing) endExecution(this.db, Date.now())
+      if (unnamed) this.db.exec('PRAGMA application_id=' + studioId)
+      if (known && version < executesNothing) endExecution(this.db, Date.now())
       if (version !== schemaVersion) this.db.exec('PRAGMA user_version=' + schemaVersion)
       this.db.exec('COMMIT')
     } catch (error) {

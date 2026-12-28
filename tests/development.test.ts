@@ -1258,7 +1258,7 @@ test('a state that fits is answered whole, as ever', async (t) => {
   same((await reader.raw('development')).text)
   same(
     (await work.raw('development')).text,
-    'Read what to build with changes and items with read_spec. Name the mark that you begin with in every report, or none if there is no mark here. If a report is refused with 409, read the release again with development. Write the tasks with report before you begin, say at each step who works on what, and block the release with a reason if it cannot be built as described. Never change or skip a requirement in silence. It is implemented only when the product names this release and edition in its version manifest.',
+    'Read what to build with changes and items with read_spec. Name the mark that you begin with in every report, or none if there is no mark here. If a report is refused with 409, read the release again with development. If uncovered is empty before there is any task, nothing has to be built: write no tasks, check the release and publish the product with its number. Otherwise write the tasks with report before you begin. Say at each step who works on what, and block the release with a reason if it cannot be built as described. Never change or skip a requirement in silence. It is implemented only when the product names this release and edition in its version manifest.',
   )
 })
 
@@ -1550,6 +1550,33 @@ test('T28 a release with nothing to build needs no tasks and is implemented like
   reads({ release: 2 })
   assert.equal(releaseState(p, 2), 'implemented')
   assert.deepEqual(developmentOf(p, 0)!.tasks, [])
+})
+
+test('T28 whoever follows the guidance of development builds a release with nothing to build', async (t) => {
+  const f = await team(t)
+  await f.approve(await f.build())
+  await f.reports({ release: 1 })
+  await f.change({ op: 'branch', name: 'Source', base: 1 })
+  const patch = { op: 'patch', item: 'refund', fields: { source: 'Talk with the bank' }, note: 'E' }
+  await f.change({ ...patch, branch: ref(f.project().branches.at(-1)!) })
+  await f.approve(await f.build())
+  const work = await f.connect('work', 'Roam')
+  const { state, tasks, uncovered, guidance } = await work.call('development')
+  assert.deepEqual([state, tasks, uncovered], ['development', [], []])
+  assert.deepEqual((await work.call('changes')).changes, [])
+  assert.match(
+    guidance,
+    /If uncovered is empty before there is any task, nothing has to be built: write no tasks, check the release and publish the product with its number\. Otherwise write the tasks/,
+  )
+  const about = { release: 2, edition: 1 }
+  // That is why nobody may be told to write tasks here.
+  assert.ok(
+    (await work.raw('report', { intent: 'none', report: { op: 'tasks', ...about, tasks: [] } })).failed,
+  )
+  for (const step of ['check', 'publish', 'waiting'])
+    await work.call('report', { intent: step, report: { op: 'step', ...about, step } })
+  await f.reports({ release: 2 })
+  assert.equal((await work.call('development')).state, 'implemented')
 })
 
 test('T28 a release that changes only an explanation lists the change and needs no tasks', () => {

@@ -275,7 +275,7 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
         ...(works && {
           guidance:
             found?.state === 'development'
-              ? 'Read what to build with changes and items with read_spec. Name the mark that you begin with in every report, or none if there is no mark here. If a report is refused with 409, read the release again with development. Write the tasks with report before you begin, say at each step who works on what, and block the release with a reason if it cannot be built as described. Never change or skip a requirement in silence. It is implemented only when the product names this release and edition in its version manifest.'
+              ? 'Read what to build with changes and items with read_spec. Name the mark that you begin with in every report, or none if there is no mark here. If a report is refused with 409, read the release again with development. If uncovered is empty before there is any task, nothing has to be built: write no tasks, check the release and publish the product with its number. Otherwise write the tasks with report before you begin. Say at each step who works on what, and block the release with a reason if it cannot be built as described. Never change or skip a requirement in silence. It is implemented only when the product names this release and edition in its version manifest.'
               : 'Nothing is in development. There is nothing to do until the owner approves or sends a release.',
         }),
       }
