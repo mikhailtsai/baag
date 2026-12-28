@@ -3934,20 +3934,24 @@ test('a check of corrections sends back what is new only if its risk is high', {
 })
 
 // Writes down each run of the tests, which fail on a file with the word broken.
-const counted = (c: Awaited<ReturnType<typeof container>>) => {
-  const file = join(c.home, 'runs')
+const counted = (t: TestContext, c: Awaited<ReturnType<typeof container>>) => {
+  // The tests can run as another user, and the container closes its own home for all others.
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), 'baag-runs-')))
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  chmodSync(folder, 0o755)
+  const file = join(folder, 'runs')
   writeFileSync(file, '')
-  // The tests can run as another user.
   chmodSync(file, 0o666)
   c.settings({ test: `echo run >> '${file}'; ! grep -rq broken --include=*.txt .` })
   let before = 0
   // How often they ran since the last question.
-  return () => {
+  const since = () => {
     const now = readFileSync(file, 'utf8').split('\n').length - 1
-    const since = now - before
+    const more = now - before
     before = now
-    return since
+    return more
   }
+  return Object.assign(since, { file })
 }
 const highRisk = plan({ number: 1, title: 'All', items: all, careful: true })
 const says = (proof?: object[]) => ({ answer: { done: true, answer: 'Done', proof } })
@@ -3956,7 +3960,7 @@ test('an answer without a proof is a refused attempt and starts no check', { ski
   const blank = (field: string) => [...shown, { ...shown[0], [field]: ' \n' }]
   for (const proof of [undefined, [], blank('claim'), blank('command'), blank('output')]) {
     const c = await container(t)
-    const runs = counted(c)
+    const runs = counted(t, c)
     await c.runs(['plan'], [whole], /Next: baag do 1/)
     await c.runs(
       ['do'],
@@ -3982,7 +3986,7 @@ test('an answer without a proof is a refused attempt and starts no check', { ski
 
 test('three answers without a proof end like three refused attempts', { skip }, async (t) => {
   const c = await container(t)
-  const runs = counted(c)
+  const runs = counted(t, c)
   await c.runs(['plan'], [whole], /Next: baag do 1/)
   const work = builds('echo two > app.txt', says([]))
   await c.runs(['do'], [work, work, work], /was not accepted 3 times[^]*The proof is missing/)
@@ -3998,7 +4002,7 @@ test(
   { skip },
   async (t) => {
     const c = await container(t)
-    const runs = counted(c)
+    const runs = counted(t, c)
     await c.runs(['plan'], [whole], /Next: baag do 1/)
     const signedOut = { role: 'tester', by: 'codex', fails: 'Please sign in' }
     await c.runs(['do'], [builds('echo two > app.txt'), signedOut], /Please sign in/)
@@ -4033,7 +4037,7 @@ test(
 
 test('the tests run before every check', { skip }, async (t) => {
   const c = await container(t)
-  const runs = counted(c)
+  const runs = counted(t, c)
   const task = (number: number, item: string, careful = false) => ({
     number,
     title: 'Task ' + number,
@@ -4077,7 +4081,7 @@ test('the tests run before every check', { skip }, async (t) => {
 
 test('another tester who takes over goes on with the same check', { skip }, async (t) => {
   const c = await container(t)
-  const runs = counted(c)
+  const runs = counted(t, c)
   const { test: command } = settingsOf(c)
   const tester = ['first', 'second'].map((model) => ({ program: 'codex', model, effort: 'high' }))
   c.settings({ test: command, roles: { tester } })
@@ -4093,10 +4097,10 @@ test('another tester who takes over goes on with the same check', { skip }, asyn
 
 test('tests that fail before the second look send the work back', { skip }, async (t) => {
   const c = await container(t)
-  const runs = counted(c)
+  const runs = counted(t, c)
   const { test: command } = settingsOf(c)
   // Only the second run fails.
-  c.settings({ test: `${command} && [ "$(wc -l < '${join(c.home, 'runs')}')" != 2 ]` })
+  c.settings({ test: `${command} && [ "$(wc -l < '${runs.file}')" != 2 ]` })
   await c.runs(['plan'], [highRisk], /Next: baag do 1/)
   await c.runs(
     ['do'],
