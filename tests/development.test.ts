@@ -184,7 +184,7 @@ test('the table of rule DV1 is what an approval does', () => {
   assert.equal(now(), says('Transferred from elsewhere'))
 })
 
-// The approved table of DV3 in R13.2. The file of that release is not in the repository yet.
+// The approved table of DV3 in R13.2.
 const proven = 'This release, proven for its latest edition'
 const unproven = [
   'Another edition of this release',
