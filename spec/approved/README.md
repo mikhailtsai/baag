@@ -1,9 +1,10 @@
 # Approved BAAG specifications
 
-BAAG describes itself in its own format. The owner approved R1 to R8. Claude approved R9 to R12 [with the owner's permission](#changes-in-r9). **R12** is current. It is written in plain English and has no gaps.
+BAAG describes itself in its own format. The owner approved R1 to R8. Claude approved R9 to R12 [with the owner's permission](#changes-in-r9). R13 and R13.2 were approved [in a studio](#changes-in-r13). **R13.2** is current. If `static/version.json` names a later release, this page lags behind. It is written in plain English and has no gaps.
 
 | Release | Graph            | Review copy        | Scope                                         |
 | ------- | ---------------- | ------------------ | --------------------------------------------- |
+| R13.2   | [JSON](R13.json) | None               | 431 items, 2,220 links, 8 domains, 5 modules  |
 | R12     | [JSON](R12.json) | [Markdown](R12.md) | 424 items, 2,207 links, 8 domains, 5 modules  |
 | R11     | [JSON](R11.json) | [Markdown](R11.md) | 423 items, 2,206 links, 8 domains, 5 modules  |
 | R10     | [JSON](R10.json) | [Markdown](R10.md) | 422 items, 2,201 links, 8 domains, 5 modules  |
@@ -33,6 +34,15 @@ Two things in it are not exact. A blocked edition has the text of the last editi
 To start again at R1 from a single release, import its JSON graph from the table above instead. The Markdown file next to it is its text copy.
 
 The snapshot contains the name, source number, language and authored graph. Account settings, discussions, release presentations, decisions made during approval, keys and runners stay outside it. The [private project transfer](../../docs/operations.md#move-a-project-or-retire-it) preserves release numbers, presentations and drafts. A [private backup](../../docs/install.md#backup-and-restore) restores the installation. Keep both outside Git.
+
+## Changes in R13
+
+R13 gives every sending of a release a mark of its own, and R13.2 gives the findings of a check a level and the check an end. Together they add T29, DV3-5, DV3-6, C3-1, WK1-5, EX2-3 and EX2-4, update 35 items and remove none.
+
+**Who approved it.** The owner of the BAAG project in its own studio, which records both approvals for the owner's account: R13 on 27 December 2026 at 14:10 (UTC) and R13.2 on the same day at 23:19 (UTC). R13.2 corrects R13 in itself, so it has the same number.
+
+- **Record.** The executor of BAAG wrote `R13.json` when the release was finished. It has the text of R13.2. The text of the first edition is only in the studio.
+- **Subject.** SHA-256 of `R13.json`: `3af54f9951d92331f12314fd0f8572c5eac8a1bbe106a4df77fa2438d0db2075`.
 
 ## Changes in R12
 

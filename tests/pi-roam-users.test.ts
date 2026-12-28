@@ -61,6 +61,17 @@ test('a copy of the volume is whole or refused, and never mixed with another', {
   assert.equal(statSync(join(home, '.git')).mode & 0o777, 0o700)
   assert.equal(statSync(home).uid, 1000)
 
+  // A copy that was moved can have lost its owner. Then nobody could read the volume.
+  chownSync(join(second, 'files'), 0, 0)
+  assert.match(copy('back', second, home)[1], /damaged. Nothing was changed/)
+  assert.deepEqual(content(), [['.git', 'link', 'obsolete', 'settings'], 'one'])
+  chownSync(join(second, 'files'), 1000, 1000)
+  // A copy of an earlier version does not say whose it was, and it still comes back.
+  const list = readFileSync(join(second, 'list'), 'utf8')
+  assert.match(list, /^d 755 1000 1000 \. $/m)
+  writeFileSync(join(second, 'list'), list.replace(/^d 755 1000 1000 \. \n/m, ''))
+  assert.match(copy('back', second, home)[1], /^The volume is as it was[^]*Now it is 1000:1000\.$/)
+  assert.equal(copy('back', first, home)[0], 0)
   writeFileSync(join(second, 'files/settings'), 'bad')
   assert.match(copy('back', second, home)[1], /damaged. Nothing was changed/)
   rmSync(join(second, 'list'))

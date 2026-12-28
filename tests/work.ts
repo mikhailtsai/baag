@@ -92,7 +92,45 @@ export async function development(browser: Browser) {
       { number: 2, title: 'Return a credit', text, items: [c], state: 'checking', careful: true },
       { number: 3, title: 'Class card', text, items: [d], after: [2] },
     ]
+    // What is left is also there before anybody has planned it.
+    const words = {
+      en: { left: 'Covered by no task · ', later: 'not confirmed by a version yet' },
+      ru: { left: 'Нет ни в одной задаче · ', later: 'версией пока не подтверждено' },
+    }
+    const leftOver = async (n: number) => {
+      for (const lang of ['en', 'ru'] as const) {
+        await show(lang)
+        await page
+          .locator('main .work summary')
+          .filter({ hasText: words[lang].left + n })
+          .waitFor()
+      }
+    }
+    f.store.save(p)
+    await leftOver(developmentOf(p, Date.now())!.uncovered.length)
     say({ op: 'tasks', tasks })
+    // An item that a done task gets later is not in the version that it names.
+    const planned = structuredClone(p)
+    say({ op: 'tasks', tasks: [{ number: 3, items: [] }] })
+    say({ op: 'tasks', tasks: [{ number: 1, items: [a, b, d] }] })
+    f.store.save(p)
+    await leftOver(developmentOf(p, Date.now())!.uncovered.length)
+    for (const lang of ['en', 'ru'] as const) {
+      const { later } = words[lang]
+      await show(lang)
+      const done = page.locator('main .work details').filter({ hasText: '1 · Cancel a class' })
+      await done
+        .locator('summary')
+        .filter({ hasText: later + ': 1' })
+        .click()
+      const title = releaseGraph(p).find((n) => n.id === d)!.title
+      assert.deepEqual(await done.locator('small.workAlert').allInnerTexts(), [title + ' · ' + later])
+      await shot('later-' + lang)
+    }
+    await page.setViewportSize({ width: 390, height: 900 })
+    await fits()
+    await page.setViewportSize({ width: 1350, height: 950 })
+    p.development = planned.development
     say({ op: 'finding', task: 1, level: 'High risk', text: 'A class can be cancelled twice.' })
     say({
       op: 'finding',

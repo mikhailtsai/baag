@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useState } from 'react'
 import { ArrowRight, CheckCircle2, CircleDashed, Clock3, TriangleAlert } from 'lucide-react'
 import {
   approvalOf,
@@ -19,6 +19,7 @@ import {
 import type { EarlierResult } from '../src/earlier.ts'
 import type { workConnections } from '../src/store.ts'
 import type { runningVersion } from '../src/version.ts'
+import { uid } from '../src/graph.ts'
 import { releaseGraph, type Project } from '../src/workflow.ts'
 import { api, when, type Me, type Workspace } from './api.ts'
 import { Confirmation, type OwnerRequest } from './confirm.tsx'
@@ -377,9 +378,11 @@ function Sending({
 }: {
   blocked: boolean
   wait?: NonNullable<Status['sending']>
-  send: (note: string) => Promise<void>
+  send: (intent: string, note: string) => Promise<void>
 }) {
   const [note, write] = useState('')
+  // The same decision keeps its number, also if its answer was lost and it is sent once more.
+  const [intent, renew] = useState(() => uid())
   const [busy, hold] = useState(false)
   return (
     <form
@@ -387,12 +390,17 @@ function Sending({
       onSubmit={(e) => {
         e.preventDefault()
         hold(true)
-        void send(note.trim()).finally(() => hold(false))
+        void send(intent, note.trim()).finally(() => hold(false))
       }}
     >
       <label>
         {msg('Note for the executor, if needed')}
-        <textarea maxLength={4000} rows={3} value={note} onChange={(e) => write(e.target.value)} />
+        <textarea
+          maxLength={4000}
+          rows={3}
+          value={note}
+          onChange={(e) => (write(e.target.value), renew(uid()))}
+        />
       </label>
       {wait && wait !== 'ahead' && <p className="notice warning">{msg(unread[wait])}</p>}
       <div>
@@ -452,11 +460,19 @@ export default function Work({
   )
   const items = new Map(releaseGraph(work.p).map((n) => [n.id, n]))
   const title = (id: string) => items.get(id)?.title ?? id
-  async function send(note: string) {
+  // Items of a done task that its version does not prove: they came later, or the owner has corrected
+  // them since.
+  const open = (t: Task) =>
+    t.state === 'done'
+      ? t.items.filter((id) => t.unproven?.includes(id) || latest?.uncovered.includes(id))
+      : []
+  async function send(intent: string, note: string) {
     fail('')
     try {
-      const { release, edition } = latest!
-      await api('projects/' + pid + '/development', { release, edition, ...(note ? { note } : {}) })
+      // The handover that this page shows. If there is a later one, its block may have another reason.
+      const { release, edition, mark, attempt } = latest!
+      const about = { release, edition, mark, attempt }
+      await api('projects/' + pid + '/development', { intent, ...about, ...(note ? { note } : {}) })
       await refresh()
     } catch (e) {
       fail((e as Error).message)
@@ -550,7 +566,7 @@ export default function Work({
               ))}
             {owner && (latest.state === 'blocked' || (latest.state === 'idle' && !latest.imported)) && (
               <Sending
-                key={latest.state}
+                key={[latest.state, latest.edition, latest.sent?.time].join()}
                 blocked={latest.state === 'blocked'}
                 wait={state.sending ?? undefined}
                 send={send}
@@ -587,7 +603,11 @@ export default function Work({
                       <span>
                         {t.number} · {t.title}
                       </span>
-                      <small>{msg(taskStates[t.state])}</small>
+                      <small>
+                        {msg(taskStates[t.state])}
+                        {open(t).length > 0 &&
+                          ' · ' + msg('not confirmed by a version yet') + ': ' + open(t).length}
+                      </small>
                     </summary>
                     <div className="stack">
                       <p className="workText">{t.text}</p>
@@ -601,17 +621,24 @@ export default function Work({
                           <Finding key={i} found={f} release={latest.release} />
                         ))}
                       {t.careful && <small>{msg('High-risk task')}</small>}
-                      {t.items.map((id) =>
-                        items.has(id) ? (
-                          <button key={id} type="button" className="textBtn" onClick={() => read(id)}>
-                            <Tag kind={items.get(id)!.kind} iconOnly /> {title(id)}
-                          </button>
-                        ) : (
-                          <small key={id}>
-                            {id} · {msg('To be removed from the product')}
-                          </small>
-                        ),
-                      )}
+                      {t.items.map((id) => (
+                        <Fragment key={id}>
+                          {items.has(id) ? (
+                            <button type="button" className="textBtn" onClick={() => read(id)}>
+                              <Tag kind={items.get(id)!.kind} iconOnly /> {title(id)}
+                            </button>
+                          ) : (
+                            <small>
+                              {id} · {msg('To be removed from the product')}
+                            </small>
+                          )}
+                          {open(t).includes(id) && (
+                            <small className="workAlert">
+                              {title(id)} · {msg('not confirmed by a version yet')}
+                            </small>
+                          )}
+                        </Fragment>
+                      ))}
                       <small>
                         {t.author} · {when(t.time)}
                         {t.edition && ' · ' + nameOf({ release: latest.release, edition: t.edition })}
@@ -623,7 +650,7 @@ export default function Work({
               </Rows>
             </section>
           )}
-          {!!latest.tasks.length && !!latest.uncovered.length && (
+          {!!latest.uncovered.length && (
             <details className="panel">
               <summary>
                 {msg('Covered by no task')} · {latest.uncovered.length}

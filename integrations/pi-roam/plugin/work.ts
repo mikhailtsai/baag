@@ -3,7 +3,7 @@
 // another in a copy of the product, checks what they did and publishes the finished release.
 // Every command can be repeated after an interruption and goes on where it was.
 import { execFile } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
@@ -118,6 +118,10 @@ type State = {
   // The task under way. Its commits lie on top of `accepted`.
   open?: {
     task: number
+    // What Baag said about it when this work began: its revision, and a digest of its words. If
+    // somebody changes them, nothing that was built or found before counts for it.
+    rev?: number
+    asked?: string
     author?: Name
     attempts: number
     findings: Finding[]
@@ -131,8 +135,12 @@ type State = {
     causes?: Cause[]
     // The developer could not do it.
     stuck?: boolean
-    // It is accepted and lies in `accepted`. Baag may not know yet.
-    passed?: { careful: boolean }
+    // It is accepted and lies in `accepted`. Baag may not know yet. If Baag does not take it any
+    // more, the work goes back to what was there before.
+    passed?: { careful: boolean; before?: string; conflict?: string }
+    // The report about it that is on its way, exactly as it was sent. Until Baag has answered,
+    // nobody knows whether it has arrived.
+    telling?: { intent: string; report: { tasks: Own[]; [name: string]: unknown } }
   }
   // What was wrong with all of them together.
   wrong?: Finding[]
@@ -153,14 +161,17 @@ type State = {
   // again.
   unusable?: string
   authors: Name[]
-  // The finished commit that was accepted, and the commit of the branch in it.
-  checked?: { commit: string; base: string }
+  // The finished commit that was accepted, the commit of the branch in it, and everything else
+  // that this rests on. An earlier container did not keep that, so its commit is checked again.
+  checked?: { commit: string; base: string; accepted?: string; basis?: string }
   pushed?: string
   // The last commit for which the command in `publish` has finished.
   published?: string
 }
 // What the team lead has to know. It is no fault of the command.
 class Stop extends Error {}
+// Somebody has changed the task under way in Baag.
+class Changed extends Stop {}
 // Going on would only cost more, so the release is blocked and the owner decides.
 class Spent extends Error {
   // What programs have printed. It stays in the container.
@@ -303,11 +314,111 @@ const step = (
   step: string,
   more: { role?: string; program?: string; task?: number; note?: string } = {},
 ) => baag.report({ op: 'step', ...about(), step, ...more })
-async function tell(tasks: (Partial<Omit<Task, 'careful'>> & { number: number; careful?: boolean })[]) {
+type Told = Partial<Omit<Task, 'careful'>> & { number: number; careful?: boolean }
+type Own = Told & { state: Task['state'] }
+async function tell(tasks: Told[]) {
   const { uncovered } = await baag.report({ op: 'tasks', ...about(), tasks })
   d = await baag.development()
   // An answer that was too large only says that the report is saved.
   return uncovered ?? d.uncovered
+}
+const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+const askedOf = ({ title, text, items }: Task) => digest([title, text, items])
+const over = (t: Task) => t.state === 'done' || t.state === 'dropped'
+// The tasks without what only tells of the progress.
+const planOf = ({ tasks }: Development) =>
+  digest(
+    tasks.map((t) => [
+      ...[t.number, t.title, t.text, t.items, t.after ?? [], t.version],
+      over(t) ? t.state : 'open',
+    ]),
+  )
+// What the check of the whole release rests on, apart from the commits.
+const basisOf = () => digest([planOf(d), s.test, s.manifest, s.spec])
+// Whether Baag still has the task under way as this work began with it. If the release itself is
+// another one now, that is for the next report to find out.
+function stillAsked() {
+  const { task, rev, asked } = state.open!
+  if (!madeFor(state, d)) return true
+  const now = d.tasks.find((t) => t.number === task)
+  if (!now || now.state === 'dropped' || (asked && askedOf(now) !== asked)) return false
+  // An earlier Baag does not count the changes.
+  return rev === undefined || now.rev === undefined || now.rev === rev
+}
+// Nothing that was built or found for the earlier task counts for the present one.
+function startOver() {
+  const { task, careful, passed } = state.open!
+  if (passed?.before) {
+    state.accepted = passed.before
+    if (passed.conflict) state.conflict = passed.conflict
+  }
+  const one = state.seen?.[task]
+  if (one) Object.assign(one, { looked: 0, at: undefined, findings: [] })
+  const now = d.tasks.find((t) => t.number === task)
+  if (!now || over(now)) delete state.open
+  else state.open = { task, attempts: 0, findings: [], ...(careful && { careful }) }
+  save()
+}
+function changed() {
+  const { task } = state.open!
+  startOver()
+  return new Changed(
+    `Task ${task} was changed in Baag meanwhile, so what was built for it before does not count.\n\n${overview()}`,
+  )
+}
+// A report about the task under way. It counts only for the task that the work began with.
+async function tellOwn(task: Own) {
+  const { rev } = state.open!
+  const counts = () =>
+    rev !== undefined && d.tasks.find((t) => t.number === task.number)?.rev !== undefined
+  if (!counts()) {
+    // An earlier Baag cannot refuse it, so it is asked first.
+    d = await baag.development()
+    if (!stillAsked()) throw changed()
+  }
+  const report = { op: 'tasks', ...about(), tasks: [{ ...task, ...(counts() && { rev }) }] }
+  const telling = { intent: randomUUID(), report }
+  state.open!.telling = telling
+  save()
+  try {
+    await baag.report(report, telling.intent)
+  } catch (e) {
+    if (!(e instanceof Refused) || e.closed) throw e
+    delete state.open!.telling
+    d = await baag.development()
+    throw stillAsked() ? e : changed()
+  }
+  await heard(task)
+}
+async function heard({ number, state: now }: Own) {
+  d = await baag.development()
+  delete state.open!.telling
+  // Progress is no change, but this report has closed the round itself.
+  if (now === 'planned') state.open!.rev = d.tasks.find((t) => t.number === number)?.rev
+  if (now === 'done') delete state.open
+  save()
+}
+// A command can end before it hears the answer. Baag knows a report by its intent, so the same one
+// comes once more. Otherwise the container would take its own report for a change by somebody else.
+async function heardBefore() {
+  const { telling } = state.open ?? {}
+  if (!telling) return
+  const [task] = telling.report.tasks
+  // An earlier Baag would write it over what has changed since.
+  const safe = task.rev !== undefined || stillAsked()
+  const arrived =
+    safe &&
+    (await baag.report(telling.report, telling.intent).then(
+      () => true,
+      (e) => {
+        if (!(e instanceof Refused) || e.closed) throw e
+        return false
+      },
+    ))
+  if (arrived) return heard(task)
+  // It never arrived, and what follows sends a new one if it still holds.
+  delete state.open!.telling
+  save()
 }
 
 // The branch of the release gets a new start. Its commits stay in the clone.
@@ -456,11 +567,15 @@ async function open(works: boolean, goes: boolean) {
     }
     save()
   }
-  if (!goes) return settle()
+  // A block has to reach the owner, also if Baag does not take what is left from before.
+  if (!goes)
+    return settled().catch((e) => {
+      if (!(e instanceof Refused) || e.closed) throw e
+    })
   away = left(state, d, s) || (await published(d, s, true))
   if (!works) return
   await unlock(tree, 'index', 'HEAD', 'ORIG_HEAD')
-  await settle()
+  await settled()
   const at = state.look || state.forgot ? await stands() : undefined
   // The edition that the branch names, for tasks that only Baag remembers.
   const names = at && state.forgot ? ((await sendings(d, s).named(at.now))?.edition ?? 0) : Infinity
@@ -554,20 +669,32 @@ async function startsAgain() {
 // done there and missing here.
 async function settle() {
   await tellFindings()
+  // Baag has it already. That holds also if it does not know the report again, because the
+  // container has another connection now.
+  const { task, passed } = state.open ?? {}
+  const known = passed && d.tasks.find((t) => t.number === task)
+  if (known && known.state === 'done' && known.version === state.accepted) {
+    delete state.open
+    save()
+    return
+  }
+  await heardBefore()
   const now = state.open
   if (!now?.passed) return
-  await tell([
-    {
-      number: now.task,
-      state: 'done',
-      version: state.accepted,
-      note: '',
-      ...(now.passed.careful ? { careful: true } : {}),
-    },
-  ])
-  delete state.open
-  save()
+  await tellOwn({
+    number: now.task,
+    state: 'done',
+    version: state.accepted,
+    note: '',
+    ...(now.passed.careful ? { careful: true } : {}),
+  })
 }
+
+// Also what an earlier command has left. If its task was changed since, the work begins anew.
+const settled = () =>
+  settle().catch((e) => {
+    if (!(e instanceof Changed)) throw e
+  })
 
 // The owner reads in Baag what was wrong, also after it is corrected.
 async function found(findings: Finding[], task?: number) {
@@ -755,6 +882,7 @@ const planned = object({
   ),
 })
 async function plan(note: string) {
+  await stillHere()
   // Without an answer of the server this is what the clone knows, and planning needs no more.
   await stands()
   await filesFit()
@@ -868,8 +996,19 @@ async function plan(note: string) {
       unusable(say('There are no tasks', 'Нет ни одной задачи'))
       continue
     }
+    // The tech lead has worked for a long time and does not know what others have written since.
+    const now = await baag.development()
+    if (madeFor(state, now) && planOf(now) !== planOf(d)) {
+      d = now
+      throw new Stop(
+        'The tasks were changed in Baag while the tech lead planned, so this plan was not used.\n\nRun: baag plan',
+      )
+    }
+    const counted = d.tasks.some((t) => t.rev !== undefined)
+    const revOf = (number: number) => d.tasks.find((t) => t.number === number)?.rev ?? 0
     try {
-      const missing = unplanned(list.length ? await tell(list) : d.uncovered)
+      const known = list.map((t) => ({ ...t, ...(counted && { rev: revOf(t.number) }) }))
+      const missing = unplanned(list.length ? await tell(known) : d.uncovered)
       if (missing.length) {
         unusable(
           say(
@@ -955,6 +1094,17 @@ function check(tasks: Plan['tasks'], finished: Task[]) {
     ready.add(t.number)
   }
   return ''
+}
+const another =
+  'Usually the rest belongs to the next release: end your turn. Only if the product must not have it like this and does not name it yet, run: baag block "what is missing". Then the owner decides, and it gets a new mark if it is sent again.'
+// The product can name a release at any moment once it has left the container, and then it is
+// implemented. So what is built after that could be missing in it, and both would have the same mark.
+async function stillHere() {
+  // Only the server knows whether the last push has arrived.
+  if (state.pushing) away = !(await stands()).unanswered && left(state, d, s)
+  if (!away) return
+  await stands()
+  throw new Stop(`${d.name} is already published, so nothing new is built for it. ${another}`)
 }
 // Nothing is built or published while the tech lead has to look at it first.
 function ready() {
@@ -1179,6 +1329,10 @@ async function conflicts() {
 }
 async function build(number?: number) {
   ready()
+  await stillHere()
+  // Somebody can have changed the task between two commands.
+  if (state.open && (!stillAsked() || over(d.tasks.find((t) => t.number === state.open!.task)!)))
+    startOver()
   const under = state.open
   if (under?.stuck)
     throw new Stop(`Task ${under.task} is not done. ${full(under.findings)}\n\nRun: baag plan`)
@@ -1198,7 +1352,10 @@ async function build(number?: number) {
   const early = (task.after ?? []).find((n) => d.tasks.find((t) => t.number === n)?.state !== 'done')
   if (early) throw new Stop(`Task ${task.number} comes after task ${early}`)
   const now = (state.open ??= { task: task.number, attempts: 0, findings: [] })
+  Object.assign(now, { rev: task.rev, asked: askedOf(task) })
   if (now.careful) task.careful = true
+  // New work has to be checked, pushed and published like the first, also without a new plan.
+  for (const name of ['pushed', 'checked'] as const) delete state[name]
   const within = (commit: string) => succeeds('merge-base', '--is-ancestor', state.conflict!, commit)
   if (state.conflict && (await within(state.accepted))) delete state.conflict
   save()
@@ -1242,7 +1399,7 @@ async function build(number?: number) {
       const lines = status.split('\n').filter((l) => l.startsWith('+'))
       // Once an attempt has committed the folder, Git sees no difference any more.
       if (lines.length) now.outdated = lines.join('\n')
-      await tell([{ number: task.number, state: 'working', ...(now.careful && { careful: true }) }])
+      await tellOwn({ number: task.number, state: 'working', ...(now.careful && { careful: true }) })
       const begin = async (p: Program) => {
         // One task has one author, so that the other program can check it.
         const same = now.author === p.program
@@ -1297,7 +1454,7 @@ async function build(number?: number) {
         now.stuck = true
         seenOf(task).past.push(told(now.findings))
         await found(now.findings, task.number)
-        await tell([{ number: task.number, state: 'planned', note: answer.answer.slice(0, 4000) }])
+        await tellOwn({ number: task.number, state: 'planned', note: answer.answer.slice(0, 4000) })
         return `Task ${task.number} is not done. The developer says:\n\n${answer.answer}\n\nThe tech lead has to change the tasks. Run: baag plan`
       }
       now.causes = [...(now.causes ?? []), ...(answer.causes ?? [])]
@@ -1322,7 +1479,7 @@ async function build(number?: number) {
       now.proof = answer.proof?.map((p) => ({ ...p, output: tail(p.output, 2000) }))
       save()
     }
-    await tell([{ number: task.number, state: 'checking' }])
+    await tellOwn({ number: task.number, state: 'checking' })
     // Work that was built before the branch has moved on does not have it. The next task merges it.
     const merged = !!state.conflict && (await within(now.built))
     const result = await judge(
@@ -1345,7 +1502,18 @@ async function build(number?: number) {
     )
     if (result.careful) now.careful = task.careful = true
     if (!result.findings.length) {
-      now.passed = { careful: !!task.careful }
+      // The check can take hours, and others can change the task meanwhile.
+      d = await baag.development()
+      if (!stillAsked()) throw changed()
+      if (!task.careful && d.tasks.find((t) => t.number === task.number)?.careful) {
+        task.careful = true
+        continue
+      }
+      now.passed = {
+        careful: !!task.careful,
+        before: state.accepted,
+        ...(merged && { conflict: state.conflict }),
+      }
       state.accepted = now.built
       if (merged) delete state.conflict
       if (!state.authors.includes(now.author!)) state.authors.push(now.author!)
@@ -1356,14 +1524,12 @@ async function build(number?: number) {
     await rejected(result.findings, result.judged)
   }
   const note = full(now.findings)
-  await tell([
-    {
-      number: task.number,
-      state: 'planned',
-      note: tail(told(now.findings), 4000),
-      ...(now.careful && { careful: true }),
-    },
-  ])
+  await tellOwn({
+    number: task.number,
+    state: 'planned',
+    note: tail(told(now.findings), 4000),
+    ...(now.careful && { careful: true }),
+  })
   return `Task ${task.number} was not accepted ${attempts} times. The last findings:\n\n${note}\n\nThe tech lead has to change the tasks. Run: baag plan`
 }
 
@@ -1374,6 +1540,12 @@ async function finish(): Promise<string> {
   if (d.uncovered.length) throw new Stop('No task covers ' + d.uncovered.join(', ') + '. Run: baag plan')
   write(changesFile, (await baag.changes()).changes, 0o644)
   for (let i = 0; i < 5 || state.pushed; i++) {
+    // The push has arrived, but the command in `publish` has not finished, and what the check rests
+    // on is no longer the same. So the commit is checked again before the product changes.
+    if (state.pushed && !left(state, d, s) && state.checked?.basis !== basisOf()) {
+      for (const name of ['pushed', 'checked'] as const) delete state[name]
+      save()
+    }
     if (!state.pushed) {
       await step('publish')
       const at = await stands()
@@ -1385,8 +1557,15 @@ async function finish(): Promise<string> {
       await back(state.accepted)
       const base = at.now
       // The same parts, put together once more, would be another commit. If the push was
-      // refused, the one that was checked is published and nobody pays for it again.
-      const known = state.checked?.base === base && state.checked
+      // refused, the one that was checked is published and nobody pays for it again. That holds
+      // only for the same work, the same tasks and the same settings.
+      const basis = basisOf()
+      const { checked } = state
+      const known =
+        checked?.base === base &&
+        checked.accepted === state.accepted &&
+        checked.basis === basis &&
+        checked
       // One that an earlier container has checked can lack the mark.
       const again = known && (await sendings(d, s).expected(known.commit)) && known
       if (again) await back(again.commit)
@@ -1446,15 +1625,15 @@ async function finish(): Promise<string> {
           await tellFindings()
           return `The release as a whole was not accepted:\n\n${full(state.wrong)}\n\nThe tech lead has to make tasks of it. Run: baag plan`
         }
-        state.checked = { commit, base }
+        state.checked = { commit, base, accepted: state.accepted, basis }
         delete state.wrong
         save()
         await tellFindings()
       }
       // The check can take hours. Only what the owner still wants to have is published.
-      const now = await baag.development()
-      if (now.state !== 'development' || !madeFor(state, now))
-        throw new Stop(`${d.name} was changed in Baag during the check. Run: baag status`)
+      await unchanged(await baag.development())
+      if (!(await succeeds('merge-base', '--is-ancestor', state.accepted, commit)))
+        throw Error('The commit that was checked does not have all the work that was accepted')
       await step('publish')
       // Saved first: if nobody hears how the push ends, only the branch can tell it.
       state.pushing = commit
@@ -1495,6 +1674,9 @@ async function finish(): Promise<string> {
       // The last moment before the product changes for everybody.
       const at = await stands()
       if (at.unanswered) throw unanswered(at)
+      const now = await baag.development()
+      // The push alone can be enough for the product to name it.
+      if (now.state !== 'implemented') await unchanged(now)
       const { code, out, err } = await shell(['bash', '-c', s.publish], fresh, s.minutes)
       if (code !== 0)
         throw new Stop(
@@ -1504,9 +1686,25 @@ async function finish(): Promise<string> {
       save()
     }
     await step('waiting', { note: say('Published as ', 'Опубликован как ') + state.pushed.slice(0, 12) })
+    // Between the last look and the push somebody can still have written a task.
+    d = await baag.development()
+    if (d.state === 'development' && waiting().length)
+      return `${d.name} is published without these tasks, which came into Baag too late for it: ${waiting()
+        .map((t) => `${t.number}. ${t.title}`)
+        .join(', ')}. ${another}`
     return `${d.name} is published. Baag marks it as implemented when the product itself names it. End your turn.`
   }
   throw new Stop(`The branch ${s.branch} moves on faster than it can be checked. End your turn.`)
+}
+// Others can change the release while a command works.
+async function unchanged(now: Development) {
+  if (now.state !== 'development' || !madeFor(state, now))
+    throw new Stop(`${d.name} was changed in Baag during the check. Run: baag status`)
+  if (planOf(now) === planOf(d)) return
+  d = now
+  throw new Stop(
+    `The tasks of ${d.name} were changed in Baag during the check, so nothing more was published.\n\n${overview()}`,
+  )
 }
 const wrong = (why: string, name: 'manifest' | 'spec' = 'manifest') =>
   new Stop(`The setting ${name} (${s[name]}) ${why}. Tell the person and end your turn.`)
@@ -1702,11 +1900,15 @@ function overview() {
           : waiting().length
             ? 'baag plan'
             : 'baag finish'
+  // What came after the push is built only once the release was sent again.
+  const late = away && d.tasks.some((t) => !over(t))
   return [
     `${d.name} of ${d.project.name}, ${d.difference.since ? 'after R' + d.difference.since : 'the first release'}`,
     ...d.tasks.filter((t) => t.state !== 'dropped').map(mark),
     ...(state.failure ? [lastFailure + state.failure] : []),
-    `Next: ${away && d.active?.step === 'waiting' ? 'nothing. The product has to name the release. End your turn.' : next}`,
+    late
+      ? `Next: ${d.name} is already published, so nothing new is built for it. ${another}`
+      : `Next: ${away && d.active?.step === 'waiting' ? 'nothing. The product has to name the release. End your turn.' : next}`,
   ].join('\n')
 }
 // With the output that Baag does not get.

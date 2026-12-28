@@ -15,14 +15,14 @@ import {
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { type TestContext } from 'node:test'
-import { developmentOf, implement, send } from '../src/development.ts'
+import { developmentOf, implement } from '../src/development.ts'
 import { uid } from '../src/graph.ts'
 import { hash } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
 import { type VersionManifest } from '../src/version.ts'
 import { apply, initialize, publish, ref, type Agent } from '../src/workflow.ts'
 import { fixture } from './fixture.ts'
-import { withMark } from './released.ts'
+import { withMark, sendNow as send } from './released.ts'
 
 // What the tests of the container for Pi Roam share. Each of their files runs in a process of
 // its own, so that they run side by side.
@@ -122,10 +122,10 @@ export async function shop(t: TestContext) {
   approve()
   f.store.run("INSERT INTO users VALUES('u','Owner','',NULL)")
   f.store.run("INSERT INTO members VALUES(?,'u','owner')", p.id)
-  const key = (scope: string, project = p.id) => {
+  const key = (scope: string, project = p.id, label = scope) => {
     const token = uid()
     const sql = 'INSERT INTO keys(token,project,user,scope,label,expires) VALUES(?,?,?,?,?,?)'
-    f.store.run(sql, hash(token), project, 'u', scope, scope, Date.now() + 600000)
+    f.store.run(sql, hash(token), project, 'u', scope, label, Date.now() + 600000)
     return token
   }
   return {
@@ -301,6 +301,16 @@ export function inside(t: TestContext, c: { home: string; work: string }) {
   process.env.BAAG_WORK = c.work
 }
 
+// Plays the end of a push: the line runs in place of the first one, with the real Git in $git.
+export const pushes = (c: { home: string }, line: string) => {
+  const real = execFileSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+  const file = join(c.home, 'bin/git')
+  writeFileSync(
+    file,
+    `#!/usr/bin/env bash\ngit=${real}\n[ "$1" = push ] || exec $git "$@"\nrm "$0"\n${line}\n`,
+  )
+  chmodSync(file, 0o755)
+}
 // Somebody else with a clone of the product. What they do is a command for the shell, so that a
 // program can do it too in the middle of its work.
 export const somebody = (c: { home: string; remote: string }, first: string) => {

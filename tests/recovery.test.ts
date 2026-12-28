@@ -6,18 +6,12 @@ import { mkdtempSync, rmSync, statSync, existsSync } from 'node:fs'
 import { Store, verifyPassword } from '../src/store.ts'
 import { uid } from '../src/graph.ts'
 import { studio } from '../src/studio.ts'
-import {
-  accept,
-  implement,
-  marksOf,
-  next,
-  releaseState,
-  report as reported,
-  send,
-} from '../src/development.ts'
+import { accept, implement, marksOf, next, releaseState, report as reported } from '../src/development.ts'
 import { initialize, apply, publish, ref } from '../src/workflow.ts'
+import { checkInstallation } from '../src/installation.ts'
 import { purge } from '../src/lifecycle.ts'
 import { snapshot, recover, resetAccount } from '../src/recovery.ts'
+import { sendNow as send } from './released.ts'
 
 test('cold recovery consults current owners and deletions, drops grants and quarantines work', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'baag-recovery-'))
@@ -99,6 +93,29 @@ test('cold recovery consults current owners and deletions, drops grants and quar
   lost.branches[0].versions[0].base = 99
   db.run('UPDATE projects SET body=? WHERE id=?', JSON.stringify(lost), project.id)
   await assert.rejects(snapshot(file, old), /base that is not there/)
+  // The same for the work on a release, which the page and the executor read.
+  const damaged: [string, (d: Record<string, unknown>) => void][] = [
+    ['no tasks', (d) => delete d.tasks],
+    ['no blocks', (d) => delete d.blocks],
+    ['tasks that are no list', (d) => (d.tasks = {})],
+    ['a task that is nothing', (d) => (d.tasks = [null])],
+    ['a task without its items', (d) => (d.tasks = [{ number: 1, state: 'planned' }])],
+    ['findings that are no list', (d) => (d.findings = {})],
+    ['sendings that are no list', (d) => (d.earlier = {})],
+  ]
+  for (const [what, damage] of damaged) {
+    const broken = JSON.parse(body)
+    damage(broken.development[1])
+    db.run('UPDATE projects SET body=? WHERE id=?', JSON.stringify(broken), project.id)
+    await assert.rejects(snapshot(file, old), /work on R1 of a project cannot be read/, what)
+  }
+  // One from before the lists for findings and earlier sendings is whole, and so is none at all.
+  for (const names of [['findings', 'earlier', 'older'], ['development']]) {
+    const early = JSON.parse(body)
+    for (const name of names) delete (name in early ? early : early.development[1])[name]
+    db.run('UPDATE projects SET body=? WHERE id=?', JSON.stringify(early), project.id)
+    assert.deepEqual(checkInstallation(file).releases, 3)
+  }
   db.run('UPDATE projects SET body=? WHERE id=?', body, project.id)
   assert.deepEqual(await snapshot(file, old), { releases: 3 })
   await assert.rejects(snapshot(file, old))
