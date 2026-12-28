@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -456,18 +456,100 @@ test('the tech lead looks again if the tasks are others', { skip }, async (t) =>
   await c.runs(['finish'], [broken], /No program could do the step/)
   await writes(c, { number: 1, text: 'Something else' })
   await c.runs(['finish'], [yes, broken], /No program could do the step/)
-  // Somebody writes a task while it looks, with the number that it would have used.
-  await writes(c, { number: 1, text: 'And something else' })
-  const missed = (number: number) => {
-    const test = { number, title: 'Test', text: 'Do it', items: ['refund'], after: [], careful: false }
-    return looks({ answer: { accepted: false, missing: 'No test', tasks: [test] } })
+  // Somebody opens a task and writes another one while it looks, with the number that it would have
+  // used. Whatever it says then, it says about other tasks.
+  const missed = looks({
+    answer: {
+      accepted: false,
+      missing: 'No test',
+      tasks: [{ number: 2, title: 'Test', text: 'Do it', items: ['refund'], after: [], careful: false }],
+    },
+  })
+  const before = c.git('rev-parse', 'main')
+  for (const [answer, title] of [
+    [missed, 'Next'],
+    [yes, 'Another'],
+  ] as const) {
+    await writes(c, { number: 1, text: 'As before ' + title })
+    const adds = () => writes(c, { ...next, title })
+    const said = await during(c, ['finish'], [{ ...answer, run: waits }], adds)
+    assert.match(said, /The tasks of R1 were changed in Baag/)
+    assert.match(said, new RegExp(`2\\. \\[planned\\] ${title}\\nNext: baag do 2`))
+    await writes(c, { number: 2, state: 'dropped' })
   }
-  const adds = () => writes(c, next)
-  const said = await during(c, ['finish'], [{ ...missed(2), run: waits }, missed(3)], adds)
-  assert.match(said, /has not accepted the release[^]*2\. \[planned\] Next\n3\. \[planned\] Test/)
-  assert.match(c.asked().at(-1)!.prompt, /could not be used[^]*Task 2 was changed since/)
-  assert.match(c.asked().at(-1)!.prompt, /Change two to three/)
-  assert.equal(c.memory().seen[0].failed, 1)
+  assert.equal(c.git('rev-parse', 'main'), before)
+  assert.equal(c.memory().seen?.[0]?.failed ?? 0, 0)
+  await c.runs(['finish'], [yes, accepts()], /^R1 is published/)
+})
+
+test('a task after a plan without any is accepted too', { skip }, async (t) => {
+  const c = await first(t)
+  await c.runs(['finish'], [accepts()], /^R1 is published/)
+  c.reads(JSON.parse(c.git('show', 'main:public/version.json')))
+  c.approve('Other words', 'desk')
+  await c.runs(['plan'], [plan()], /Next: baag finish/)
+  await writes(c, { ...next, number: 1 })
+  await c.runs(['do'], [builds('echo three > app.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /^R2 is published/)
+  assert.equal(c.shown().runs.filter((r) => r.node === 'accept').length, 1)
+})
+
+test('the command for publishing runs also if the push alone is enough', { skip }, async (t) => {
+  const c = await first(t)
+  c.settings({ publish: 'touch "$HOME/published"' })
+  pushes(c, `$git "$@"; ${waits.replaceAll('$HOME', c.outside)}`)
+  await during(c, ['finish'], [accepts()], async () => {
+    c.reads(JSON.parse(c.git('show', 'main:public/version.json')))
+  })
+  assert.equal(c.state().state, 'implemented')
+  assert.ok(existsSync(join(c.home, 'published')))
+})
+
+test('the scheme shows how a command has really ended', { skip }, async (t) => {
+  const c = await first(t)
+  const last = () => c.shown().runs.at(-1)!
+  // The server of the product does not answer.
+  renameSync(c.remote, c.remote + '-away')
+  await c.runs(['finish'], [], /gave no answer/)
+  assert.deepEqual(last().went, ['leadfin-there', 'there-no', 'server-no'])
+  renameSync(c.remote + '-away', c.remote)
+  // The container ends in the middle of a push that does not arrive.
+  for (const [command, step, went] of [
+    ['plan', 'leadplan', ['lateplan-no', 'where-no']],
+    ['do', 'leaddo', ['latetask-no', 'arrived-no']],
+  ] as const) {
+    const c = await first(t)
+    c.settings({ publish: 'true' })
+    pushes(c, 'kill -9 $PPID')
+    await c.runs(['finish'], [accepts()], /^$/)
+    if (command === 'do') await writes(c, next)
+    assert.match(await c.baag(command), /R1 is blocked/)
+    const { went: ways } = c.shown().runs.findLast((r) => r.node === step)!
+    assert.deepEqual(ways!.slice(1), went)
+  }
+  // A limit stops the plan after the team lead did not agree. It did not agree afterwards either.
+  const other = await container(t)
+  const no = { possible: false, reason: 'No bank', items: ['refund'], tasks: [] }
+  await other.runs(['plan'], [{ role: 'techlead', answer: no }], /cannot be built/)
+  writeFileSync(join(other.home, '.baag/work.json'), JSON.stringify({ ...other.memory(), plans: 6 }))
+  assert.match(await other.baag('plan', 'There is one'), /R1 is blocked/)
+  assert.ok(!other.shown().runs.some((r) => r.went?.includes('right-yes')))
+})
+
+test('what the branch has already is named to whoever checks', { skip }, async (t) => {
+  const c = await first(t)
+  const yes = { role: 'accept', answer: { accepted: true, missing: '', tasks: [] } }
+  c.settings({ publish: 'exit 1' })
+  await c.runs(['finish'], [yes, accepts()], /Publishing failed/)
+  const has = /has earlier work of R1 already/
+  for (const a of c.asked().slice(-2)) assert.doesNotMatch(a.prompt, has)
+  c.settings({ publish: 'true', test: 'grep -q two app.txt' })
+  await c.runs(['finish'], [yes, accepts()], /^R1 is published/)
+  for (const a of c.asked().slice(-2)) assert.match(a.prompt, has)
+  // The note stays also if the container has lost its memory.
+  rmSync(join(c.home, '.baag/work.json'))
+  await c.runs(['plan'], [], /R1 is already published/)
+  assert.equal(c.state().active!.note, 'Published as ' + c.git('rev-parse', 'main').slice(0, 12))
 })
 
 test('tasks that change between the push and the command for publishing', { skip }, async (t) => {

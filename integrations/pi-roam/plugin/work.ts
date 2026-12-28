@@ -1387,13 +1387,13 @@ const another =
 // The product can name a release at any moment once it has left the container, and then it is
 // implemented. So what is built after that could be missing in it, and both would have the same mark.
 async function stillHere(from: 'leadplan' | 'leaddo') {
-  const late = from === 'leadplan' ? 'lateplan' : 'latetask'
+  const [late, there] = from === 'leadplan' ? ['lateplan', 'where'] : ['latetask', 'arrived']
   const look = () =>
     stands().catch((e) => {
       if (e instanceof Spent) {
         walk.come(from)
-        walk.answer(late, true)
-        walk.answer('held', false)
+        walk.answer(late, away)
+        walk.answer(away ? 'held' : there, false)
       }
       throw e
     })
@@ -1704,6 +1704,7 @@ async function build(number?: number) {
     if (!waiting().length) return 'No task is open. Run: baag finish'
     walk.come('leaddo')
     walk.answer('latetask', false)
+    walk.answer('arrived', true)
     walk.answer('halfway', false)
     walk.answer('ready', false)
     return 'Every open task waits for another one. Run: baag plan'
@@ -1714,11 +1715,12 @@ async function build(number?: number) {
   if (early) throw new Stop(`Task ${task.number} comes after task ${early}`)
   walk.come('leaddo')
   walk.answer('latetask', false)
+  walk.answer('arrived', true)
   const now = (state.open ??= { task: task.number, attempts: 0, findings: [] })
   Object.assign(now, { rev: task.rev, asked: askedOf(task) })
   if (now.careful) task.careful = true
-  // New work has to be checked, pushed and published like the first, also without a new plan.
-  for (const name of ['pushed', 'checked'] as const) delete state[name]
+  // New work has to be accepted, checked, pushed and published like the first, also without a new plan.
+  for (const name of ['pushed', 'checked', 'nothing'] as const) delete state[name]
   const within = (commit: string) => succeeds('merge-base', '--is-ancestor', state.conflict!, commit)
   if (state.conflict && (await within(state.accepted))) delete state.conflict
   save()
@@ -1934,7 +1936,12 @@ function completes() {
 }
 // The tech lead looks at all tasks together. Answers with what comes next, if something is missing.
 // It is the version that is published, already with what others have changed in the branch.
-async function approve(base: string, commit: string, parts: string): Promise<string | undefined> {
+async function approve(
+  base: string,
+  commit: string,
+  parts: string,
+  before: string,
+): Promise<string | undefined> {
   let wrong = ''
   for (let i = 0; i < rounds; i++) {
     const { answer } = await work<Acceptance>(
@@ -1955,7 +1962,7 @@ async function approve(base: string, commit: string, parts: string): Promise<str
         pastOf(state.seen?.[0] ? [state.seen[0]] : []) +
         data(
           'All that was built',
-          `git diff ${base} ${commit}\n\nThis command tests the product. It has not run on exactly this version yet, and it does after your answer: ${s.test}`,
+          `git diff ${base} ${commit}\n\nThis command tests the product. It has not run on exactly this version yet, and it does after your answer: ${s.test}${before}`,
         ) +
         (await description()) +
         (wrong && data('Your last answer could not be used', wrong)),
@@ -1963,6 +1970,10 @@ async function approve(base: string, commit: string, parts: string): Promise<str
       async () => void (await checkout(commit)),
       fresh,
     )
+    // It looks for a long time. An answer about other tasks than the present ones says nothing.
+    const now = await baag.development()
+    walk.answer('lasting', isSame(now))
+    await unchanged(now)
     // Whoever names something that is missing has not accepted it, whatever else the answer says.
     const { accepted, tasks } = answer
     const lacks = answer.missing.trim() || tasks.map((t) => t.title).join(', ')
@@ -1970,6 +1981,7 @@ async function approve(base: string, commit: string, parts: string): Promise<str
       state.approved = parts
       save()
       walk.say({ result: say('Accepted', 'Принято') })
+      walk.answer('clear', true)
       walk.answer('fit', true)
       return
     }
@@ -1980,6 +1992,7 @@ async function approve(base: string, commit: string, parts: string): Promise<str
     if (last || (!accepted && answer.missing.trim() && seenOf().failed + 1 >= attempts)) {
       const missing = [{ text: notAccepted(lacks) }]
       walk.say({ result: say('Not accepted', 'Не принято') })
+      walk.answer('clear', true)
       walk.answer('fit', false)
       walk.answer('enough', true)
       sentBackByLead(missing)
@@ -1995,9 +2008,12 @@ async function approve(base: string, commit: string, parts: string): Promise<str
       // The next look is a new conversation and has to decide about this too.
       if (lacks) wrong += '\n\n' + JSON.stringify({ missing: answer.missing, tasks }, null, 2)
       walk.say({ result: say('The answer could not be used', 'Ответ не подошёл') })
+      walk.answer('clear', false)
+      walk.answer('unclear', i + 1 >= rounds)
       continue
     }
     walk.say({ result: say('New tasks: ', 'Новых задач: ') + answer.tasks.length })
+    walk.answer('clear', true)
     walk.answer('fit', false)
     walk.answer('enough', false)
     completes()
@@ -2046,10 +2062,8 @@ async function more({ accepted, tasks, missing }: Acceptance) {
     if (!(e instanceof Refused)) throw e
     delete state.returned
     save()
-    // The next answer needs the tasks as they are now, for example if a number is taken meanwhile.
-    const now = await baag.development()
-    if (!isSent(now)) throw e
-    d = now
+    // Somebody else can have taken the number at this moment.
+    await unchanged(await baag.development())
     return e.message
   }
   return ''
@@ -2063,7 +2077,9 @@ function checkedStill() {
 }
 // The container has done its part, and the product has to name the release now.
 async function waitsNow() {
-  const note = state.pushed && say('Published as ', 'Опубликован как ') + state.pushed.slice(0, 12)
+  // Without the memory it is where the branch was found.
+  const at = state.pushed ?? state.stood
+  const note = at && say('Published as ', 'Опубликован как ') + at.slice(0, 12)
   await step(say(waitingWords.en, waitingWords.ru), { note }).catch(async (e) => {
     if (!(e instanceof Refused)) throw e
     // An earlier Baag knows only this word for it.
@@ -2083,16 +2099,22 @@ async function finish(): Promise<string> {
       const at = await stands().catch((e) => {
         if (e instanceof Spent) {
           walk.answer('there', false)
+          walk.answer('server', true)
           walk.answer('stays', false)
         }
         throw e
       })
-      if (at.unanswered) throw unanswered(at)
+      if (at.unanswered) {
+        walk.answer('there', false)
+        walk.answer('server', false)
+        throw unanswered(at)
+      }
       // It can have been the first look after the sending, and then there may be nothing left of it.
       ready()
       // The connection or the command ended between an earlier push and its answer.
       checkedStill()
       if (walk.answer('there', !!state.pushed)) continue
+      walk.answer('server', true)
       walk.answer('stays', true)
       await back(state.accepted)
       const base = at.now
@@ -2106,8 +2128,12 @@ async function finish(): Promise<string> {
         checked.accepted === state.accepted &&
         checked.basis === basis &&
         checked
+      const { expected, named } = sendings(d, s)
       // One that an earlier container has checked can lack the mark.
-      const again = known && (await sendings(d, s).expected(known.commit)) && known
+      const again = known && (await expected(known.commit)) && known
+      const before = (await named(base))
+        ? `\n\nThe branch has earlier work of ${d.name} already, so this shows only what was added since, and that can be nothing. Compare the whole folder with the description.`
+        : ''
       if (walk.answer('before', !!again) && again) await back(again.commit)
       else {
         walk.enter('merge')
@@ -2142,7 +2168,7 @@ async function finish(): Promise<string> {
         if (!(await succeeds('diff', '--cached', '--quiet')))
           await keep('-m', `Name ${d.name} in the version manifest`)
         if (!walk.answer('seen', !!state.nothing || state.approved === parts)) {
-          const more = await approve(base, await head(), parts)
+          const more = await approve(base, await head(), parts, before)
           if (more) {
             await back(state.accepted)
             return more
@@ -2160,7 +2186,7 @@ async function finish(): Promise<string> {
           ) +
             data(
               'The change',
-              `git diff ${base} ${commit}\n\nAll tests have just passed on exactly this version, so do not run all of them again: ${s.test}`,
+              `git diff ${base} ${commit}\n\nAll tests have just passed on exactly this version, so do not run all of them again: ${s.test}${before}`,
             ) +
             (await description()),
           commit,
@@ -2202,8 +2228,8 @@ async function finish(): Promise<string> {
       )
       if (refused) {
         const at = await standing(d, s, state)
-        if (at.unanswered && !at.arrived) throw unanswered(at)
         if (walk.answer('pushed', at.arrived)) accept(at)
+        else if (!walk.answer('server2', !at.unanswered)) throw unanswered(at)
         else {
           delete state.pushing
           save()
@@ -2225,15 +2251,21 @@ async function finish(): Promise<string> {
       // The last moment before the product changes for everybody.
       const missing = await checkout(state.pushed)
       const at = await stands().catch((e) => {
-        if (e instanceof Spent) walk.answer('intact', false)
+        if (e instanceof Spent) {
+          walk.answer('server3', true)
+          walk.answer('intact', false)
+        }
         throw e
       })
-      if (at.unanswered) throw unanswered(at)
+      if (!walk.answer('server3', !at.unanswered)) throw unanswered(at)
       walk.answer('intact', true)
       // The push alone can be enough for the product to name it.
       const now = await baag.development()
       if (!walk.answer('agrees', now.state === 'implemented' || isSame(now))) await unchanged(now)
-      await starts('publish')
+      // Then Baag takes no reports any more, and the command has to run all the same.
+      await starts('publish').catch(async (e) => {
+        if (!(e instanceof Refused) || (await baag.development()).state !== 'implemented') throw e
+      })
       if (missing) walk.answer('published', false)
       if (missing) throw new Stop(full([missing]))
       const { code, out, err } = await shell(['bash', '-c', s.publish], fresh, s.minutes)
@@ -2435,9 +2467,10 @@ async function ownFiles(base: string): Promise<Finding | undefined> {
     return refusals().filter
 }
 
-async function block(reason: string) {
+// Asked by the team lead, or by the container itself if a limit is used up.
+async function block(reason: string, asked = false) {
   const known = state.impossible
-  if (known) {
+  if (known && asked) {
     walk.come('agree')
     walk.answer('right', true)
     walk.end()
@@ -2529,7 +2562,7 @@ const commands: Record<string, () => Promise<string> | string> = {
   plan: () => plan(args.join(' ').trim()),
   do: () => build(args[0] ? Number(args[0]) : undefined),
   finish,
-  block: () => block(args.join(' ').trim()),
+  block: () => block(args.join(' ').trim(), true),
 }
 if (!Object.hasOwn(commands, name)) console.log(usage)
 else

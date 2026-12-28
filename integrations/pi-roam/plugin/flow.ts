@@ -251,7 +251,17 @@ export const parts: Part[] = [
         'Goes on with the one under way or takes the next one of the plan.',
         'Продолжает начатую или берёт следующую по плану.',
       ]),
-      asks('latetask', ['Is it already published?', 'Релиз уже опубликован?'], 'held', 'halfway', late),
+      asks('latetask', ['Is it already published?', 'Релиз уже опубликован?'], 'held', 'arrived', late),
+      asks(
+        'arrived',
+        ['Is {branch} where it was left?', '{branch} там, где её оставили?'],
+        'halfway',
+        'owner',
+        [
+          'The container asks the server here only if an earlier push broke off and nobody knows how it ended.',
+          'Здесь контейнер спрашивает сервер, только если прошлый пуш оборвался и неизвестно, чем он кончился.',
+        ],
+      ),
       asks('halfway', ['Is it already built?', 'Начатая задача уже собрана?'], 'first', 'ready', [
         'If the work was interrupted at the tests or the check, no developer is started a second time. If somebody has changed the task in BAAG since, it is built anew.',
         'Если работа прервалась на тестах или проверке, разработчика не запускают второй раз. Если задачу с тех пор изменили в BAAG, её строят заново.',
@@ -378,12 +388,16 @@ export const parts: Part[] = [
         'there',
         ['Does {branch} have the finished release?', '{branch} уже содержит готовый релиз?'],
         'cmd',
-        'stays',
+        'server',
         [
           'Such as if the connection ended right after the push. If the command for publishing is still left to run, and the tasks or the settings have changed since the check, it is checked again first.',
           'Так бывает, если связь пропала сразу после пуша. Если команда публикации ещё не выполнена, а задачи или настройки с проверки изменились, сначала проверяют снова.',
         ],
       ),
+      asks('server', ['Does the server of the code answer?', 'Сервер кода отвечает?'], 'stays', 'stop', [
+        'Without an answer nothing is published, and it goes on later from here.',
+        'Без ответа ничего не выходит, а позже работа продолжится с этого места.',
+      ]),
       asks(
         'stays',
         ['Is {branch} where it was left?', '{branch} там, где её оставили?'],
@@ -430,10 +444,37 @@ export const parts: Part[] = [
           'Один и тот же код не смотрят дважды. Если с тех пор изменились {branch}, задачи или настройки, это уже другая версия. Если строить было нечего, то и принимать нечего.',
         ],
       ),
-      agent('accept', techlead, ['accepts the release', 'принимает релиз'], 'fit', [
+      agent('accept', techlead, ['accepts the release', 'принимает релиз'], 'lasting', [
         'Compares the whole release, together with {branch}, with the description and looks whether integration tests cover its cases. Writes what is missing as new tasks.',
         'Сверяет весь релиз вместе со свежей {branch} с описанием и смотрит, покрывают ли его случаи интеграционные тесты. Чего не хватает, записывает новыми задачами.',
       ]),
+      asks(
+        'lasting',
+        ['Is the release still the same in BAAG?', 'Релиз в BAAG всё ещё тот же?'],
+        'clear',
+        'msg',
+        [
+          'If somebody has changed it or its tasks meanwhile, the answer does not count.',
+          'Если релиз или его задачи тем временем изменили, ответ не считается.',
+        ],
+      ),
+      asks('clear', ['Can the answer be used?', 'Ответ годится?'], 'fit', 'unclear', [
+        'Not if it contradicts itself, names nothing that is missing, or its tasks cannot be used.',
+        'Не годится, если он противоречит себе, не называет, чего не хватает, или его задачи нельзя взять.',
+      ]),
+      asks(
+        'unclear',
+        [
+          `Is it the ${rounds}rd unusable answer in a row?`,
+          rounds === 3 ? 'Третий негодный ответ подряд?' : `Уже ${rounds} негодных ответа подряд?`,
+        ],
+        '<leadfin',
+        '<accept',
+        [
+          'No: the tech lead answers once more and hears why. Yes: the command ends, and the team lead starts it anew.',
+          'Нет: техлид сразу отвечает ещё раз и знает почему. Да: команда кончается, тимлид запускает сборку заново.',
+        ],
+      ),
       asks('fit', ['Is the tech lead content?', 'Техлид принял?'], 'retest', 'enough', [
         'No: it writes tasks for what is missing.',
         'Нет: он записывает новые задачи на то, чего не хватает.',
@@ -473,7 +514,11 @@ export const parts: Part[] = [
         'Exactly the commit that was checked.',
         'Ровно тот коммит, который проверен.',
       ]),
-      asks('pushed', ['Has {branch} taken it?', '{branch} приняла?'], 'cmd', 'moved'),
+      asks('pushed', ['Has {branch} taken it?', '{branch} приняла?'], 'cmd', 'server2'),
+      asks('server2', ['Does the server of the code answer?', 'Сервер кода отвечает?'], 'moved', 'stop', [
+        'Without an answer nothing is published, and it goes on later from here.',
+        'Без ответа ничего не выходит, а позже работа продолжится с этого места.',
+      ]),
       asks('moved', ['Has {branch} moved on?', '{branch} изменилась?'], 'five', 'stop', [
         'No: the branch does not take the push.',
         'Нет: ветка просто не принимает пуш.',
@@ -491,11 +536,21 @@ export const parts: Part[] = [
       asks(
         'cmd',
         ['Is a command for publishing left to run?', 'Осталась команда публикации?'],
-        'intact',
+        'server3',
         'wait',
         [
           'A setting of the container for products that a push does not publish. It runs once for a commit.',
           'Настройка контейнера для продуктов, которым мало пуша в ветку. Для одного коммита выполняется один раз.',
+        ],
+      ),
+      asks(
+        'server3',
+        ['Does the server of the code answer?', 'Сервер кода отвечает?'],
+        'intact',
+        'stop',
+        [
+          'Without an answer nothing is published, and it goes on later from here.',
+          'Без ответа ничего не выходит, а позже работа продолжится с этого места.',
         ],
       ),
       asks(
