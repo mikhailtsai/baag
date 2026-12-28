@@ -53,6 +53,7 @@ import { runningVersion } from './version.ts'
 import { readingPlan } from './reading.ts'
 import { requirements } from './requirements.ts'
 import { maxAnswerBytes, maxProjectBytes } from './limits.ts'
+import { stableJson } from './stable.ts'
 import { id, ensure, kinds, type Graph } from './graph.ts'
 
 // Candidates that wait for the owner and lack edits of this branch.
@@ -581,16 +582,17 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
     'review',
     {
       description:
-        'Inspect a pinned draft before building, or a candidate before sending its web URL to the owner. Returns formal issues, semantic checks by priority, prototype advice, changes since return, overall changes and impact without the full graph. Share semantic.ownerUrl for personal review. Never contacts a provider or approves.',
+        'Inspect a pinned draft before building, or a candidate before sending its web URL to the owner. Returns formal issues, semantic checks by priority, prototype advice, changes since return, overall changes and impact without the full graph. Share semantic.ownerUrl for personal review. offset and limit page all lists at once, and total counts each whole list. Pass next to continue. If something in the lists has changed since the first page, such as an answer of a check, the next page is refused: then begin again without next. Never contacts a provider or approves.',
       inputSchema: {
         branch: id.optional(),
         revision: z.number().int().positive().optional(),
         candidate: id.optional(),
         offset: z.number().int().min(0).default(0),
         limit: z.number().int().min(1).max(50).default(15),
+        snapshot: z.string().max(64).optional(),
       },
     },
-    ({ branch, revision, candidate, offset, limit }) => {
+    ({ branch, revision, candidate, offset, limit, snapshot }) => {
       ensure(
         candidate ? !branch && !revision : branch && revision,
         'Choose a candidate, or a branch with its version',
@@ -660,13 +662,14 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
       function priority(v?: string) {
         return v === 'conflict' ? 0 : v === 'missing' ? 1 : v === 'uncertain' ? 2 : !v ? 3 : 4
       }
-      const slice = <T>(items: T[]) => ({
-        total: items.length,
-        items: items.slice(offset, offset + limit),
-      })
+      const lists: unknown[][] = []
+      const slice = <T>(items: T[]) => {
+        lists.push(items)
+        return { total: items.length, items: items.slice(offset, offset + limit) }
+      }
       const changes = (list: typeof report.changes) =>
         slice(list.map(({ id, kind, from, to }) => ({ id, kind, title: (to ?? from)!.title })))
-      return reply({
+      const answer = {
         project: p.id,
         base,
         refs,
@@ -754,6 +757,24 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
         after: slice(report.paths.after),
         limits:
           'Formal checks cover explicit constraints. Semantic findings are advice on the reported scope. Only the owner can approve in the UI.',
+      }
+      // The same revision can get answers, questions and edits after it while somebody reads
+      // it, and findings move to the front. A page of other lists would leave some out.
+      const more = lists.some((items) => items.length > offset + limit)
+      const mark = (offset || more) && hash(stableJson(lists))
+      ensure(
+        !offset || snapshot,
+        'Pass next of the page before to continue. An offset alone is not enough.',
+      )
+      ensure(
+        !offset || snapshot === mark,
+        'The review has changed since its first page. Read it again from the first page, without offset and snapshot. Findings come first there.',
+        409,
+      )
+      const pin = c ? { candidate: c.id } : { branch, revision }
+      return reply({
+        ...answer,
+        ...(more && { next: { ...pin, offset: offset + limit, limit, snapshot: mark } }),
       })
     },
   )
