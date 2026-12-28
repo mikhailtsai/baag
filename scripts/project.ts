@@ -8,9 +8,9 @@ import { versionManifest } from '../src/version.ts'
 import { approved, readArtifact } from './artifact.ts'
 
 // When each release was decided, or archived if its record does not say it. The build runs
-// without Git, and the same product gives the same file. A release that is not here gets the
-// time of the one before it.
-const times: Record<number, string> = {
+// without Git, and the same product gives the same file. A release or an edition that is not
+// here gets the time of the one before it.
+const times: Record<string, string> = {
   1: '2026-12-22T07:59:47Z',
   2: '2026-12-22T07:59:47Z',
   3: '2026-12-22T07:59:47Z',
@@ -23,6 +23,8 @@ const times: Record<number, string> = {
   10: '2026-12-26T09:48:31Z',
   11: '2026-12-26T15:18:08Z',
   12: '2026-12-26T18:08:30Z',
+  13: '2026-12-27T14:10:16Z',
+  '13.2': '2026-12-27T23:19:03Z',
 }
 
 // One file with every approved release and an open draft, if there are proposals.
@@ -50,10 +52,11 @@ export function projectHistory(root = '.') {
   for (let release = 1; release <= latest.release; release++) {
     const { graph, edition: editions = 1 } = readArtifact(join(dir, 'R' + release + '.json'))
     const presentation = proposal(release)?.presentation
-    if (times[release]) time = Date.parse(times[release])
     const kept = nameOf({ release, edition: editions })
     for (let edition = 1; edition <= editions; edition++) {
       const own = nameOf({ release, edition })
+      const at = times[own.slice(1)]
+      if (at) time = Date.parse(at)
       releases.push({
         number: releases.length + 1,
         name:
