@@ -187,4 +187,4 @@ What was done after the update stays in the volume `baag-pi-roam_keeper`, with i
 
 ## Development
 
-`tests/pi-roam.test.ts` plays whole releases with stand-ins for the programs, a real BAAG and real Git.
+The files `tests/pi-roam*.test.ts` play whole releases with stand-ins for the programs, a real BAAG and real Git. `node --test` runs them side by side, and `tests/pi-roam.ts` has what they share.
