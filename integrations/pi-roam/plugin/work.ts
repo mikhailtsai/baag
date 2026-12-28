@@ -1484,14 +1484,6 @@ async function put(
       ...(added && { log: tail(added, 2000) }),
     }
 }
-// Whether the version file of a commit already says what it has to. If nothing was built on the
-// branch, any mark of the edition will do, because Baag expects each of them.
-async function fits(commit: string, base: string) {
-  const { named, expected } = sendings(d, { ...s, folder: tree })
-  if (commit === base) return expected(commit)
-  const now = await named(commit)
-  return now?.edition === d.edition && now.mark === d.mark
-}
 // The number is written here and by nobody else, exactly as Baag compares it.
 const manifest = () =>
   put(s.manifest, (text = '{}') => {
@@ -1508,7 +1500,13 @@ const manifest = () =>
       ...(isCommit(known.commit) && { commit: undefined }),
     })
   })
-const refusals = (): Record<NonNullable<ReturnType<typeof unreadable>>, Finding> => ({
+const refusals = (): Record<NonNullable<ReturnType<typeof unreadable>> | 'filter', Finding> => ({
+  filter: {
+    text: say(
+      `The product would not name this release: a filter of Git changes ${s.manifest} when Git stores the file or checks it out. The fields \`release\`, \`edition\` and \`mark\` have to stay as the container writes them. The file .gitattributes says which filter it is.`,
+      `Продукт не назовёт этот релиз: фильтр Git меняет ${s.manifest}, когда Git сохраняет или извлекает этот файл. Поля \`release\`, \`edition\` и \`mark\` должны остаться такими, как их записывает контейнер. Какой это фильтр, указано в файле .gitattributes.`,
+    ),
+  },
   json: {
     text: say(
       `The container writes the number of the release into ${s.manifest}. So this file has to be a JSON object.`,
@@ -1538,7 +1536,17 @@ async function copy() {
 }
 // Both files, as Git publishes them. `base` is the commit of the branch that is in HEAD.
 async function ownFiles(base: string): Promise<Finding | undefined> {
-  const way = ((await fits(await head(), base)) ? undefined : await manifest()) ?? (await copy())
+  const { names, named, expects } = sendings(d, { ...s, folder: tree })
+  const present = (now: ReturnType<typeof names>) => now?.edition === d.edition && now.mark === d.mark
+  // If nothing was built on the branch, any mark of the edition will do, because Baag expects
+  // each of them.
+  let fits = (await head()) === base ? expects : present
+  if (!fits(await named('HEAD'))) {
+    const way = await manifest()
+    if (way) return way
+    fits = present
+  }
+  const way = await copy()
   if (way) return way
   // Baag reads what the product checks out, and that can be longer than what Git keeps. With a
   // file that it does not read the release would wait for ever.
@@ -1548,7 +1556,10 @@ async function ownFiles(base: string): Promise<Finding | undefined> {
     maxBuffer: 64 * 2 ** 20,
   })
   const why = unreadable(stdout)
-  return why && refusals()[why]
+  if (why) return refusals()[why]
+  // What is published has to name the release, as Git keeps it and as it checks it out.
+  if (!fits(await named(await git('write-tree'))) || !fits(names(String(stdout))))
+    return refusals().filter
 }
 
 async function block(reason: string) {

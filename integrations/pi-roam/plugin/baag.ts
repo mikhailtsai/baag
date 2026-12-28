@@ -148,6 +148,7 @@ const saved = (release: number, edition: number) => {
 // because every connection for work can write one.
 export const left = (m: Memory | undefined, d: Development, s: Pick<Settings, 'publish'>) =>
   !!m?.pushed && (!s.publish || m.published === m.pushed) && madeFor(m, d)
+type Named = { edition: number; mark?: string }
 // What the version file of a commit says about this release.
 export function sendings(d: Development, s: Pick<Settings, 'folder' | 'manifest'>) {
   // The marks of each edition. One that was sent without a mark has `undefined` among them.
@@ -157,22 +158,29 @@ export function sendings(d: Development, s: Pick<Settings, 'folder' | 'manifest'
     if (known) known.add(mark)
     else marks.set(edition, new Set([mark]))
   }
-  // Which sending it names. With any other mark the same number is another release.
-  const named = async (commit: string): Promise<{ edition: number; mark?: string } | undefined> => {
+  // Which sending this text names. With any other mark the same number is another release.
+  const names = (text: string): Named | undefined => {
     try {
-      const args = ['show', `${commit}:${s.manifest}`]
-      const { stdout } = await execute('git', args, { cwd: s.folder, timeout: 60000 })
-      const { release, edition = 1, mark } = JSON.parse(stdout)
+      const { release, edition = 1, mark } = JSON.parse(text)
       if (release === d.release && marks.get(edition)?.has(mark)) return { edition, mark }
+    } catch {}
+  }
+  // The same for the file in a commit or a tree of Git. Only an ordinary file counts: of a link
+  // Git would give the target as its text.
+  const named = async (commit: string) => {
+    const git = async (...args: string[]) =>
+      (await execute('git', args, { cwd: s.folder, timeout: 60000 })).stdout
+    try {
+      if ((await git('ls-tree', '--full-tree', commit, '--', s.manifest)).startsWith('100'))
+        return names(await git('show', `${commit}:${s.manifest}`))
     } catch {}
   }
   // Whether it names the release as Baag expects it: the present edition with any of its marks,
   // or without one if this edition never had any.
-  const expected = async (commit: string) => {
-    const now = await named(commit)
-    return now?.edition === d.edition && (now.mark !== undefined || marks.get(d.edition)!.size === 1)
-  }
-  return { named, expected }
+  const expects = (now: Named | undefined) =>
+    now?.edition === d.edition && (now.mark !== undefined || marks.get(d.edition)!.size === 1)
+  const expected = async (commit: string) => expects(await named(commit))
+  return { names, named, expects, expected }
 }
 // The same without the memory, which a new volume or another clone does not have: Baag waits
 // for the product, and its published branch names this release.

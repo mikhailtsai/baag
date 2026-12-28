@@ -1324,6 +1324,71 @@ test(
   },
 )
 
+test('a link is no version file, also if its target reads like one', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  const link = () => `rm -rf public; mkdir public; ln -s '{"release":1,"mark":"${c.state().mark}"}' `
+  await c.runs(['do'], [builds(link() + 'public/version.json'), accepts()], /Next: baag finish/)
+  const before = c.git('rev-parse', 'main')
+  await c.runs(['finish'], [], /public\/version\.json has to be an ordinary file there, and no link/)
+  assert.equal(c.git('rev-parse', 'main'), before)
+  await c.runs(['plan'], [plan({ number: 2, title: 'File', items: ['step'] })], /Next: baag do 2/)
+  await c.runs(['do'], [builds('rm -r public; echo 2 > two.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.deepEqual(JSON.parse(versionOf(c)), { release: 1, mark: c.state().mark })
+
+  // Somebody puts such a link into the branch, and nothing was built since.
+  execFileSync('git', ['pull', '--quiet', 'origin', 'main'], { cwd: c.folder })
+  execFileSync('bash', ['-c', link() + 'public/version.json'], { cwd: c.folder })
+  c.commit(c.folder, 'app.txt', 'link\n')
+  assert.match(c.git('ls-tree', 'main', 'public/version.json'), /^120000 /)
+  const main = c.git('rev-parse', 'main')
+  const s = { folder: c.folder, branch: 'main', manifest: 'public/version.json' }
+  assert.equal(await published(c.state() as unknown as Development, s, true), false)
+  await c.baag('block', 'Again')
+  resend(c)
+  await c.runs(['plan'], [plan()], /Next: baag finish/)
+  await c.runs(['finish'], [], /has to be an ordinary file there, and no link/)
+  assert.equal(c.git('rev-parse', 'main'), main)
+})
+
+for (const way of ['clean', 'smudge'])
+  test(`a filter of Git (${way}) that changes the mark is found before the push`, { skip }, async (t) => {
+    const c = await container(t)
+    const filter = (run: string) =>
+      execFileSync('git', ['config', 'filter.meta.' + way, run], { cwd: c.folder })
+    const attributes = '*.json filter=meta\n'
+    filter(`sed -E 's/("mark": *)"[^"]*"/\\1"other"/'`)
+    c.commit(c.folder, '.gitattributes', attributes)
+    await c.runs(['plan'], [], /a filter of Git changes/)
+    assert.ok(!existsSync(join(c.outside, 'asked.jsonl')))
+    // Without the filter the work begins, and a task brings it back.
+    c.commit(c.folder, '.gitattributes', '')
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    const work = `echo '${attributes.trim()}' > .gitattributes`
+    await c.runs(['do'], [builds(work), accepts()], /Next: baag finish/)
+    const main = c.git('rev-parse', 'main')
+    await c.runs(['finish'], [], /a filter of Git changes/)
+    assert.equal(c.git('rev-parse', 'main'), main)
+    // One that leaves the three fields alone does no harm.
+    filter(`sed -E 's/"name"/"title"/'`)
+    await c.runs(['plan'], [plan({ number: 2, title: 'More', items: ['step'] })], /Next: baag do 2/)
+    await c.runs(['do'], [builds('echo 2 > two.txt'), accepts()], /Next: baag finish/)
+    await c.runs(['finish'], [accepts()], /R1 is published/)
+    assert.equal(JSON.parse(versionOf(c)).mark, c.state().mark)
+
+    // The published release is sent again without new work, and now the filter does harm.
+    const last = c.git('rev-parse', 'main')
+    filter(`sed -E 's/"release": *1/"release": 7/'`)
+    await c.baag('block', 'Again')
+    resend(c)
+    await c.runs(['plan'], [plan()], /Next: baag finish/)
+    if (way === 'smudge') await c.runs(['finish'], [], /a filter of Git changes/)
+    // What the branch already has is not stored once more.
+    else await c.runs(['finish'], [accepts()], /R1 is published/)
+    assert.equal(c.git('rev-parse', 'main'), last)
+  })
+
 test('a commit that an earlier container has checked gets the mark first', { skip }, async (t) => {
   const c = await container(t)
   await c.runs(['plan'], [whole], /Next: baag do 1/)
