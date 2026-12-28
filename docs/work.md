@@ -196,7 +196,7 @@ Nothing goes into development by an upgrade. Releases that were approved before 
 - `backlog`, `events`, `product`, `observe` and `GET /api/events` are gone, and so are questions from work. Use `development`, `changes` and `report`.
 - Earlier tasks and statements about the product stay in the database and are not shown.
 
-Before you upgrade, [back up](install.md#backup-and-restore), because no earlier version can open the database afterwards. `./baag up` says so and stops before it changes anything, until you repeat it with `BAAG_END_EXECUTION=1`.
+Before you upgrade, [back up](install.md#backup-and-restore). From 0.4 or earlier no earlier version can open the database afterwards. `./baag up` says so and stops before it changes anything, until you repeat it with `BAAG_END_EXECUTION=1`. From 0.5.0 the database keeps its form, so 0.5.0 would still open it, but it does not know the marks of releases. [Go back only with the copy](install.md#go-back-to-the-earlier-version).
 
 From 0.4 or earlier: BAAG used to plan, build and check a release itself. `./baag up` also says what the new version will end.
 

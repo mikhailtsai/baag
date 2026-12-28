@@ -53,7 +53,7 @@ The tool checks a consistent SQLite snapshot and bundles the local model key whe
 
 Use full restore only for a trusted, recent copy of this installation when owners, deletions, permissions and external work have not changed. It closes sessions, connections and invitations, but it can reinstate a member or an owner whom you have removed since, and it can bring an erased project back. If eligibility has changed, use [conservative specification recovery](operations.md#back-up-and-recover) with current ownership and deletion records. Before you connect an executor again, compare the latest release with [what the product names](operations.md#back-up-and-recover).
 
-For a controlled restore, stop clients and executors, isolate external access and retain the original volume. Use the matching release, the original origin and a **new, unused** Compose project. Set `copy` to the absolute path of the trusted file.
+For a controlled restore, stop clients and executors, isolate external access and retain the original volume. Use version 0.6.0 or later, also for a copy that an earlier version has made, the original origin and a **new, unused** Compose project. Set `copy` to the absolute path of the trusted file.
 
 ```sh
 ./baag stop
