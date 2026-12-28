@@ -78,7 +78,14 @@ BAAG refuses a report that is about anything but the release in development. It 
 
 If `development` names no `mark`, send none, because a report with one is refused. Such a report may name the `attempt`, and is refused if that is an earlier one.
 
-**Tasks.** Use your own numbers from 1. A later report about a number changes only the fields that it has. The states are `planned`, `working`, `checking`, `done`, and `dropped`. `done` needs the `version` of the code, such as its commit. A task that is opened again loses it. `careful` marks a high-risk task, one that touches money, access or the deletion of data. `uncovered` in the answer lists the items that no task names yet, also those that the owner corrected after their task was done for an earlier edition. If you repeat a report with so many tasks that the answer would be long, it has `taskCount` instead of `tasks`.
+**Tasks.** Use your own numbers from 1. A later report about a number changes only the fields that it has. The states are `planned`, `working`, `checking`, `done`, and `dropped`. `done` needs the `version` of the code, such as its commit. A task that is opened again loses it. `careful` marks a high-risk task, one that touches money, access or the deletion of data. If you repeat a report with so many tasks that the answer would be long, it has `taskCount` instead of `tasks`.
+
+`uncovered` in the answer lists the items that no task covers. An open task covers all its items, also if it was opened again. A done one covers them only as they were when you named its `version` last: `edition` says for which edition that was, and `added` lists the items that the task got since. So these stay `uncovered` until a report names the `version` again:
+
+- an item that the owner has corrected since,
+- an item that the done task got since, also one that was taken out and came back.
+
+A report that names the `version` of a done task covers all its items again, also without `state`. One that only repeats `done` is refused as a whole if the task has such an item. If it has none, the report is accepted and changes neither the version nor its edition. A new title or note covers nothing.
 
 ```json
 {

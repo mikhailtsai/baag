@@ -50,9 +50,11 @@ export type Task = {
   state: (typeof taskStates)[number]
   note?: string
   version?: string
-  // Of the release, when the state was reported last. A task that was done for an earlier
-  // edition says nothing about what the owner corrected since.
+  // Of the release, when the version was named last. It says nothing about what the owner
+  // corrected since. A task from before this was kept has none, and that is the first one.
   edition?: number
+  // The items that the task got since then. The version says nothing about them either.
+  added?: string[]
   time: number
   author: string
 }
@@ -361,13 +363,16 @@ export function difference(
 }
 // Examples, terms and actors explain. These have to exist in the product.
 const built: Kind[] = ['step', 'rule', 'constraint', 'screen', 'object', 'exchange']
+// The edition for which a done task has built an item. Zero is none yet.
+const builtFor = (t: Pick<Task, 'edition' | 'added'>, item: string) =>
+  t.added?.includes(item) ? 0 : (t.edition ?? 1)
 export function uncovered(changes: Change[], tasks: Task[], reworked: Rework[] = []) {
   // The edition whose text a task of the item knows. An open one is built from the latest.
   const known = new Map<string, number>()
   for (const t of tasks)
     if (t.state !== 'dropped')
       for (const i of t.items)
-        known.set(i, Math.max(known.get(i) ?? 0, t.state === 'done' ? (t.edition ?? 1) : Infinity))
+        known.set(i, Math.max(known.get(i) ?? 0, t.state === 'done' ? builtFor(t, i) : Infinity))
   const needed = new Map(
     changes.map(({ item: { id, kind } }) => [id, { id, kind, edition: 1 as number }] as const),
   )
@@ -489,8 +494,9 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
   if (x.op === 'tasks') {
     ensure(new Set(x.tasks.map((t) => t.number)).size === x.tasks.length, 'A task is there twice')
     const tasks = new Map(d.tasks.map((t) => [t.number, t]))
+    const corrected = new Map(reworked.map((r) => [r.id, r.edition]))
     for (const { careful, ...sent } of x.tasks) {
-      const { careful: was, ...before }: Partial<Task> = tasks.get(sent.number) ?? {}
+      const { careful: was, added: late, ...before }: Partial<Task> = tasks.get(sent.number) ?? {}
       const merged = { state: 'planned' as const, ...before, ...sent }
       const { title, text, items } = merged
       ensure(title && text && items, 'A new task needs a title, a text and its items: ' + sent.number)
@@ -502,13 +508,32 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
         merged.state !== 'done' || merged.version,
         'A task that is done needs the version of the code: ' + sent.number,
       )
+      // Only a report that names the version says for which edition and which items it is.
+      if (sent.version) merged.edition = x.edition
+      else if (!merged.version) delete merged.edition
+      const own = [...new Set(items)]
+      const added =
+        merged.version && !sent.version
+          ? own.filter((i) => late?.includes(i) || !before.items?.includes(i))
+          : []
+      const old =
+        sent.state === 'done'
+          ? own.filter((i) => builtFor({ ...merged, added }, i) < (corrected.get(i) ?? 1))
+          : []
+      ensure(
+        !old.length,
+        'The version of the code is missing. Task ' +
+          sent.number +
+          ' has items that are new or were corrected since it was named: ' +
+          old.join(', '),
+      )
       tasks.set(sent.number, {
         ...merged,
         title,
         text,
-        items: [...new Set(items)],
+        items: own,
         ...((careful ?? was) ? { careful: true as const } : {}),
-        ...(sent.state ? { edition: x.edition } : {}),
+        ...(added.length ? { added } : {}),
         time,
         author,
       })

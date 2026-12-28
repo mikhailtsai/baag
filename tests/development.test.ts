@@ -411,6 +411,124 @@ test('a task that was done for an earlier edition does not cover a correction', 
   assert.deepEqual(left(), [])
 })
 
+// A project whose first release is in development, with short ways to report and read its tasks.
+const working = () => {
+  const all = start()
+  all.approve()
+  const tasks = (edition: number, ...list: object[]) =>
+    all.say({ op: 'tasks', release: 1, edition, tasks: list })
+  const left = () => developmentOf(all.p, 0)!.uncovered.sort()
+  const one = () => developmentOf(all.p, 0)!.tasks[0]
+  // The owner corrects an item after a block.
+  const correct = (edition: number, item = 'step') => {
+    all.say(block(1, edition))
+    all.draft({ item, fields: { title: 'Corrected ' + uid() } })
+    all.approve()
+  }
+  return { ...all, tasks, left, one, correct, items: left() }
+}
+const missing = /The version of the code is missing. Task 1 /
+
+test('WK1-5: done that is only repeated does not cover a correction', () => {
+  const { p, tasks, left, one, correct, items } = working()
+  tasks(1, task(1, { items, state: 'done', version: 'a' }))
+  correct(1)
+  assert.deepEqual(left(), ['step'])
+  const saved = structuredClone(p)
+  // The whole report is refused, whatever else it says.
+  for (const more of [{}, { title: 'New' }, { note: 'Fine' }, { careful: true }])
+    assert.throws(() => tasks(2, task(2), { number: 1, state: 'done', ...more }), missing)
+  assert.deepEqual(p, saved)
+  // What says nothing about the state is accepted and covers nothing.
+  tasks(2, { number: 1, title: 'New', note: 'Fine', careful: true })
+  assert.deepEqual([left(), one().version, one().edition], [['step'], 'a', 1])
+  tasks(2, { number: 1, state: 'done', version: 'b' })
+  assert.deepEqual([left(), one().version, one().edition], [[], 'b', 2])
+  // The next correction needs it once more, and the version alone is enough.
+  correct(2)
+  assert.deepEqual(left(), ['step'])
+  assert.throws(() => tasks(3, { number: 1, state: 'done' }), missing)
+  tasks(3, { number: 1, version: 'c' })
+  assert.deepEqual([left(), one().state, one().edition], [[], 'done', 3])
+})
+
+test('an item that a done task gets later is uncovered until the version is named', () => {
+  const { tasks, left, one, items } = working()
+  const others = items.filter((i) => i !== 'step')
+  tasks(1, task(1, { items: others, state: 'done', version: 'a' }))
+  assert.deepEqual(left(), ['step'])
+  assert.throws(() => tasks(1, { number: 1, items, state: 'done' }), missing)
+  tasks(1, { number: 1, items })
+  assert.deepEqual([left(), one().added], [['step'], ['step']])
+  // It stays so after other reports.
+  tasks(1, { number: 1, items, title: 'New' })
+  assert.deepEqual(left(), ['step'])
+  assert.throws(() => tasks(1, { number: 1, state: 'done' }), missing)
+  tasks(1, { number: 1, version: 'b' })
+  assert.deepEqual([left(), one().added], [[], undefined])
+  // One that was taken out and comes back is new.
+  tasks(1, { number: 1, items: others })
+  tasks(1, { number: 1, state: 'done' })
+  tasks(1, { number: 1, items })
+  assert.deepEqual(left(), ['step'])
+  // Another task can cover it as well.
+  tasks(1, task(2, { items: ['step'] }))
+  assert.deepEqual(left(), [])
+  tasks(1, { number: 2, state: 'dropped' }, { number: 1, items, state: 'done', version: 'c' })
+  assert.deepEqual(left(), [])
+})
+
+test('done can be repeated while nothing is new, and that changes no evidence', () => {
+  const { tasks, left, one, correct, items } = working()
+  tasks(1, task(1, { items: ['refund'], state: 'done', version: 'a' }))
+  tasks(1, task(2, { items: items.filter((i) => i !== 'refund') }))
+  tasks(1, { number: 1, state: 'done' })
+  correct(1)
+  // Another item was corrected, so this task still stands.
+  tasks(2, { number: 1, state: 'done', title: 'New' })
+  assert.deepEqual([left(), one().version, one().edition, one().title], [[], 'a', 1, 'New'])
+  correct(2, 'refund')
+  assert.deepEqual(left(), ['refund'])
+})
+
+test('a task that is opened again covers its items as a plan and needs a version to be done', () => {
+  const { tasks, left, one, correct, items } = working()
+  const others = items.filter((i) => i !== 'step')
+  tasks(1, task(1, { items: others, state: 'done', version: 'a' }))
+  tasks(1, { number: 1, items })
+  correct(1, 'refund')
+  assert.deepEqual(left(), ['refund', 'step'])
+  for (const state of ['planned', 'working', 'checking']) {
+    tasks(2, { number: 1, state })
+    assert.deepEqual([left(), one().version, one().added], [[], undefined, undefined])
+    assert.throws(() => tasks(2, { number: 1, state: 'done' }), /needs the version of the code: 1/)
+  }
+  tasks(2, { number: 1, state: 'done', version: 'b' })
+  assert.deepEqual([left(), one().edition], [[], 2])
+  // A version that was named during the check counts for what was there then.
+  tasks(2, { number: 1, state: 'checking', version: 'c' })
+  tasks(2, { number: 1, state: 'done' })
+  assert.deepEqual([left(), one().version, one().edition], [[], 'c', 2])
+  tasks(2, { number: 1, state: 'checking', version: 'd' })
+  correct(2)
+  assert.throws(() => tasks(3, { number: 1, state: 'done' }), missing)
+  tasks(3, { number: 1, state: 'done', version: 'e' })
+  assert.deepEqual(left(), [])
+})
+
+test('a task that was stored by an earlier version counts for the first edition', () => {
+  const { p, tasks, left, one, correct, items } = working()
+  tasks(1, task(1, { items, state: 'done', version: 'a' }))
+  delete p.development![1].tasks[0].edition
+  tasks(1, { number: 1, state: 'done' })
+  assert.deepEqual([left(), one().edition], [[], undefined])
+  correct(1)
+  assert.deepEqual(left(), ['step'])
+  assert.throws(() => tasks(2, { number: 1, state: 'done' }), missing)
+  tasks(2, { number: 1, version: 'b' })
+  assert.deepEqual([left(), one().edition], [[], 2])
+})
+
 test('the difference counts from the last implemented release and names what a rework changed', () => {
   const { p, approve, draft, say, reads, send } = start()
   const title = studio().find((n) => n.id === 'step')!.title
