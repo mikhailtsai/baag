@@ -10,6 +10,7 @@ This version follows [R12](spec/approved/README.md#changes-in-r12).
 - **Extremes stop no release any more.** Every finding of the container has a level. What real use does not reach goes into the report of the release, which the owner reads in the studio. An executor of your own decides this itself: it can send `level` in its own words and `stops` with a finding.
 - The developer in the container proves every part of its work with a command before it is done, and the check begins with this proof.
 - In the container an answer of the developer without a proof is a refused attempt, and the tests of the product run before every check, so twice for a high-risk task.
+- In the container six plans and the limit of program starts count for one edition, also if it is sent again, and after a new plan the whole release gets one look at everything again.
 - The tech lead in the container gives a task one result and at most 5000 characters. When it plans again, it reads everything that was sent back so far and not only the last finding.
 - `baag setup` in the container asks for the settings, checks them and says what is missing.
 - With the new setting `spec` the container puts an exact copy of every finished release into the product.

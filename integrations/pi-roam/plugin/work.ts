@@ -107,8 +107,9 @@ type State = {
   forgot?: boolean
   // The tech lead has looked and there is nothing to build, such as after a transfer.
   nothing?: boolean
+  // How often the tech lead has planned this edition.
   plans: number
-  // Programs that were started, and those since the last answer.
+  // Programs that were started for this edition, and those since the last answer.
   runs?: number
   silent?: number
   impossible?: { reason: string; items: string[] }
@@ -145,7 +146,8 @@ type State = {
   printed?: string
   // How a program failed last.
   failure?: string
-  // Why the last plan could not be used.
+  // Why the last plan could not be used, or what stood in the way before the same edition was sent
+  // again.
   unusable?: string
   authors: Name[]
   // The finished commit that was accepted, and the commit of the branch in it.
@@ -316,6 +318,13 @@ async function aside(branch: string) {
   )
 }
 
+// What was paid for counts for one edition, however often it is sent. The reason stays with it, so
+// that the owner reads it again if a limit is used up.
+const spent = (m: State | undefined) =>
+  m?.approval.edition === d.edition
+    ? { plans: m.plans ?? 0, runs: m.runs, unusable: trouble(m) }
+    : { plans: 0 }
+
 // Reads the release and prepares the copy of the product for it. A block asks nobody but Baag,
 // because it has to reach the owner whatever the server of the product does. The next command does
 // the rest.
@@ -382,7 +391,7 @@ async function open(works: boolean, goes: boolean) {
       ...(own && (own.look || !madeFor(own, d)) && { look: true }),
       forgot: true,
       replan: true,
-      plans: 0,
+      ...spent(own),
       authors: [],
     } as Partial<State> as State
     save()
@@ -418,12 +427,13 @@ async function open(works: boolean, goes: boolean) {
       ...(forgot && { forgot }),
       ...(waited && { waited }),
       look: true,
-      plans: 0,
+      ...spent(state),
       authors,
       printed,
       // The same commit is not published twice.
       published,
-      // The owner has decided, so everything is counted anew. What was wrong is still known.
+      // The owner has decided, so the looks and failures are counted anew. What was wrong is still
+      // known.
       seen: Object.fromEntries(
         Object.entries(seen ?? {}).map(([n, one]) => [
           n,
@@ -662,8 +672,8 @@ async function work<T>(
     if (runs > most())
       throw new Spent(
         say(
-          `${about}, although programs were already started ${runs - 1} times for it. ${trouble()}`,
-          `${about}, хотя программы запускались для него уже ${runs - 1} раз. ${trouble()}`,
+          `${about}, although programs were already started ${runs - 1} times for it. ${sameCount()} ${trouble()}`,
+          `${about}, хотя программы запускались для него уже ${runs - 1} раз. ${sameCount()} ${trouble()}`,
         ),
         full(state.wrong ?? state.open?.findings ?? []),
       )
@@ -794,8 +804,8 @@ async function plan(note: string) {
     if (state.plans >= plans)
       throw new Spent(
         say(
-          `The tech lead has planned ${d.name} ${plans} times, and it still could not be finished. ${trouble()}`,
-          `Техлид планировал ${d.name} уже ${plans} раз, но закончить его не удалось. ${trouble()}`,
+          `The tech lead has planned ${d.name} ${plans} times, and it still could not be finished. ${sameCount()} ${trouble()}`,
+          `Техлид планировал ${d.name} уже ${plans} раз, но закончить его не удалось. ${sameCount()} ${trouble()}`,
         ),
         full(state.wrong ?? state.open?.findings ?? []),
       )
@@ -877,9 +887,8 @@ async function plan(note: string) {
       continue
     }
     delete state.open
-    // The open tasks are built from the start, so somebody has to look at all of it again.
-    for (const [number, one] of Object.entries(state.seen ?? {}))
-      if (Number(number)) Object.assign(one, { looked: 0, at: undefined })
+    // Somebody has to look at all of it again, also at the whole release.
+    for (const one of Object.values(state.seen ?? {})) Object.assign(one, { looked: 0, at: undefined })
     delete state.impossible
     delete state.wrong
     delete state.replan
@@ -894,12 +903,13 @@ async function plan(note: string) {
   throw new Stop('The tech lead gave no usable plan. ' + wrong + '\n\nRun: baag plan')
 }
 // What stands in the way, in the words of whoever found it last.
-const trouble = () =>
-  state.impossible?.reason ||
-  told(state.wrong ?? []) ||
-  told(state.open?.findings ?? []) ||
-  state.unusable ||
-  ''
+const trouble = (m = state) =>
+  m.impossible?.reason || told(m.wrong ?? []) || told(m.open?.findings ?? []) || m.unusable || ''
+const sameCount = () =>
+  say(
+    'Sending this edition again does not begin a new count, but a next edition does.',
+    'Повторная отправка этой редакции не начинает новый счёт, его начинает следующая редакция.',
+  )
 function check(tasks: Plan['tasks'], finished: Task[]) {
   const done = new Set(finished.map((t) => t.number))
   const numbers = tasks.map((t) => t.number)
