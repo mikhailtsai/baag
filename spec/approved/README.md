@@ -23,10 +23,10 @@ BAAG describes itself in its own format. The owner approved R1 to R8. Claude app
 
 Two things in it are not exact. A blocked edition has the text of the last edition of its release, because its own text is not kept, and its name says so. A release without a recorded time has the date of the one before it.
 
-1. Run `./baag up` and open [the studio](http://localhost:7410). For a separate installation with its own data use `COMPOSE_PROJECT_NAME=baag-rehearsal BAAG_PORT=7412 ./baag up` and open the studio and the file at port 7412.
+1. Run `./baag up` and open [the studio](http://localhost:7410). Stay at port 7410, because a studio that is started like this can read its own version address only there. If yours has another port, start it with `BAAG_PORT=7410 ./baag up` and its other settings as before. It keeps its data. For a separate installation with its own data stop yours with `./baag stop`, then use `COMPOSE_PROJECT_NAME=baag-rehearsal BAAG_PORT=7410 ./baag up`.
 2. Register an owner or choose **New project**. Select **Start with → Import snapshot or history (JSON)** and open the saved file. Check that the last release is the one that `/version.json` names, then choose **Create project**.
 3. Open the last release. **Compare** shows every difference from the one before.
-4. Set the [version address](../../docs/running-version.md#enter-the-address). It can be that of the same studio: `http://localhost:7410/version.json`, also if you chose another port, because the studio reads it from inside its container. The last release then becomes implemented.
+4. Set the [version address](../../docs/running-version.md#enter-the-address). It can be that of the same studio: `http://localhost:7410/version.json`. The last release then becomes implemented.
 5. For MCP, create a token under **Connections**. A useful first request is “Read versions and the current release. Explain DV1 and QG1.”
 6. To change something, open a branch from the last release, build a candidate, read its report and decide.
 

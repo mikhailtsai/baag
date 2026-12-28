@@ -133,7 +133,7 @@ It grew in four steps, which are described below as they were written. Their fil
 
 One gap is explained: the visitor uses the published product directly, so nobody performs that step inside the studio before it.
 
-To read it, save `http://localhost:7410/baag-project.json` from your own running studio, create a project, choose **Start with → Import snapshot or history (JSON)** and select the saved file. It holds every approved release. A blocked edition has the text of the last one, and a release without a recorded time has the date of the one before. The version address of the project can be [that of the same studio](../approved/README.md#continue-the-baag-project), and the next approval is the release after the one it names. **Compare** shows the difference between any two.
+To read it, save `http://localhost:7410/baag-project.json` from your own running studio, create a project, choose **Start with → Import snapshot or history (JSON)** and select the saved file. It holds every approved release. A blocked edition has the text of the last one, and a release without a recorded time has the date of the one before. The version address of the project can be [that of the same studio](../approved/README.md#continue-the-baag-project), if it runs at this port, and the next approval is the release after the one it names. **Compare** shows the difference between any two.
 
 ## The next proposal
 

@@ -38,6 +38,34 @@ test('repository links lead to existing files', { skip: partial }, () => {
     }
   }
 })
+test(
+  'the instructions for the BAAG project keep the studio at the one port where it reads itself',
+  {
+    skip: partial,
+  },
+  () => {
+    // The container listens at one port, and a studio answers only under its own address. So at
+    // another port it cannot read its own version file, at no address.
+    const [, outside, inside] = readFileSync('compose.yaml', 'utf8').match(
+      /127\.0\.0\.1:\$\{BAAG_PORT:-(\d+)\}:(\d+)/,
+    )!
+    assert.equal(outside, inside)
+    const section = (file: string, title: string) =>
+      readFileSync(file, 'utf8').split(`\n## ${title}\n`)[1].split('\n## ')[0]
+    const all = [
+      section('README.md', 'See BAAG describe itself'),
+      section('spec/approved/README.md', 'Continue the BAAG project'),
+      readFileSync('spec/proposals/README.md', 'utf8'),
+    ]
+    for (const text of all) {
+      assert.ok(text.includes(`http://localhost:${inside}/baag-project.json`))
+      for (const [, port] of text.matchAll(/(?:localhost:|BAAG_PORT=|\bport )(\d+)/g))
+        assert.equal(port, inside)
+    }
+    for (const text of all.slice(0, 2))
+      assert.ok(text.includes(`http://localhost:${inside}/version.json`))
+  },
+)
 test('the documents install the version of this code', { skip: partial }, () => {
   const read = (file: string) => readFileSync(file, 'utf8')
   const { version } = manifest
