@@ -201,8 +201,9 @@ type State = {
   out?: string
   // The last commit for which the command in `publish` has finished.
   published?: string
-  // The last commit that has arrived and for which that command has not finished yet.
-  due?: string
+  // The last commit that has arrived and for which that command has not finished yet, or null if
+  // there is none. An earlier container did not write it.
+  due?: string | null
 }
 // What the team lead has to know. It is no fault of the command.
 class Stop extends Error {}
@@ -383,6 +384,8 @@ const earlier: Record<string, { step: string; role?: string }> = {
   checkall: { step: 'check', role: 'tester' },
   accept: { step: 'check', role: 'techlead' },
 }
+const dueOf = (m: State) =>
+  m.due !== undefined ? m.due : m.pushed && m.pushed !== m.published ? m.pushed : null
 async function tellRuns() {
   const told = new Set(state.told)
   for (const { run } of walk.news.values()) told.add(run)
@@ -390,7 +393,8 @@ async function tellRuns() {
     state.told = [...told]
     save()
   }
-  const runs = [...walk.news.values()].map(({ went, ...r }): Run => {
+  const news = [...walk.news]
+  const runs = news.map(([, { went, ...r }]): Run => {
     const ended = r.state === 'done' || r.state === 'failed'
     return { ...r, ...(ended && went?.length ? { went: went.slice(-100) } : {}) }
   })
@@ -399,7 +403,15 @@ async function tellRuns() {
   if (process.env.BAAG_FLOW)
     for (const { went } of runs)
       if (went) appendFileSync(process.env.BAAG_FLOW, went.map((w) => w + '\n').join(''))
-  for (let i = 0; i < runs.length && shows; i += 50) await tellSome(runs.slice(i, i + 50))
+  try {
+    for (let i = 0; i < runs.length && shows; i += 50) await tellSome(runs.slice(i, i + 50))
+  } catch (e) {
+    // The next report says it, unless there is something newer about the same run.
+    const newer = [...walk.news]
+    walk.news.clear()
+    for (const [run, about] of [...news, ...newer]) walk.news.set(run, about)
+    throw e
+  }
   const ended = new Set(runs.filter((r) => r.state === 'done' || r.state === 'failed').map((r) => r.run))
   if (!ended.size) return
   state.told = [...told].filter((run) => !ended.has(run))
@@ -677,20 +689,21 @@ async function open(works: boolean, goes: boolean) {
     const last = d.state === 'blocked' ? own : undefined
     // The push alone was enough for the product, and then this command was interrupted.
     // While it runs, nobody has to do anything.
-    const unsaid =
-      d.state === 'implemented' &&
-      s.publish &&
-      own &&
-      (own.due || own.pushing) &&
-      (works || !(await busy()))
-    const sent = unsaid && own.pushing && (await standing(d, s, own).catch(() => undefined))?.arrived
-    const late = unsaid && (sent ? own.pushing : own.due)
+    const unsaid = d.state === 'implemented' && s.publish && own && (works || !(await busy()))
+    const at = unsaid && own.pushing ? await standing(d, s, own).catch(() => undefined) : undefined
+    const late = unsaid && (at?.arrived ? own.pushing : dueOf(own))
+    const maybe = unsaid && !late && own.pushing && (!at || at.unanswered) && own.pushing
     throw new Stop(
       [
         ended,
         ...(late
           ? [
               `The product names it already, but the command in \`publish\` has not finished for the commit ${late.slice(0, 12)}: ${s.publish}. Tell the person, who has to run it.`,
+            ]
+          : []),
+        ...(maybe
+          ? [
+              `The product names it already, but the server of the product gave no answer, so nobody knows whether the commit ${maybe.slice(0, 12)} has arrived and the command in \`publish\` is left to run for it. Run \`baag status\` again later: ${s.publish}`,
             ]
           : []),
         ...(last?.failure ? [lastFailure + last.failure] : []),
@@ -778,7 +791,6 @@ async function open(works: boolean, goes: boolean) {
       untold,
       printed,
       published,
-      due,
       pushing,
       forgot,
       waited,
@@ -807,7 +819,7 @@ async function open(works: boolean, goes: boolean) {
       ...(same && { approved }),
       // The same commit is not published twice.
       published,
-      ...(due && { due }),
+      due: dueOf(state),
       // Whoever checks still has to know that the branch has earlier work of the release.
       out: state.out ?? state.pushed,
       ...(same && { untold }),
@@ -881,8 +893,8 @@ const stands = async () =>
   state.look || state.forgot ? startsAgain() : accept(await standing(d, s, state))
 function sentOut(commit: string) {
   state.out = commit
-  if (s.publish) state.due = commit
-  else delete state.due
+  // The same commit can arrive again after another sending.
+  state.due = s.publish && state.published !== commit ? commit : null
 }
 function accept(at: Standing) {
   if (!at.holds) throw new Spent(movedAway(d, s, at))
@@ -919,9 +931,8 @@ async function startsAgain(): Promise<Standing & { undone: boolean }> {
       ),
     )
     await back(now)
-    for (const name of ['open', 'pushing', 'conflict', 'waited', 'out', 'due'] as const)
-      delete state[name]
-    Object.assign(state, { accepted: now, stood: now, replan: true })
+    for (const name of ['open', 'pushing', 'conflict', 'waited', 'out'] as const) delete state[name]
+    Object.assign(state, { accepted: now, stood: now, replan: true, due: null })
   } else {
     accept(at)
     const within = await succeeds('merge-base', '--is-ancestor', state.accepted, now)
@@ -2126,6 +2137,7 @@ function checkedStill() {
   if (!state.pushed || left(state, d, s) || state.checked?.basis === basisOf()) return
   // An earlier container has not kept it.
   state.out ??= state.pushed
+  state.due = dueOf(state)
   for (const name of ['pushed', 'checked'] as const) delete state[name]
   save()
 }
@@ -2286,7 +2298,12 @@ async function finish(): Promise<string> {
       const push = ['push', '--quiet', lease, 'origin', `${commit}:${refs}`]
       const refused = await runsNow('push', () =>
         execute('git', push, limit).then(
-          () => undefined,
+          () => {
+            state.pushed = state.accepted = state.stood = commit
+            sentOut(commit)
+            delete state.pushing
+            save()
+          },
           (e: Error) => e,
         ),
       )
@@ -2307,30 +2324,35 @@ async function finish(): Promise<string> {
         continue
       }
       walk.answer('pushed', true)
-      state.pushed = state.accepted = state.stood = commit
-      sentOut(commit)
-      delete state.pushing
-      save()
     } else if (walk.at !== 'cmd') walk.answer('there', true)
     if (walk.answer('cmd', !!s.publish && state.published !== state.pushed) && s.publish) {
       // It can be set only since the push.
       state.due = state.pushed
       save()
-      const missing = await checkout(state.pushed)
+      const missing = await checkout(state.pushed!)
       const refusal = await announces('soon')
       // The last moment before the product changes for everybody. Nothing that waits for the network
       // may come between the last answer and the command.
-      const at = await stands().catch((e) => {
-        if (e instanceof Spent) {
-          walk.answer('server3', true)
-          walk.answer('intact', false)
-        }
-        throw e
-      })
-      if (!walk.answer('server3', !at.unanswered)) throw unanswered(at)
+      const looks = () =>
+        stands().catch((e) => {
+          if (e instanceof Spent) {
+            walk.answer('server3', true)
+            walk.answer('intact', false)
+          }
+          throw e
+        })
+      let at = await looks()
+      let now: Development | undefined
+      // If Baag takes long to answer, what the branch had before is old by then.
+      for (let i = 0; !at.unanswered && !now; i++) {
+        const since = Date.now()
+        const answer = await baag.development()
+        if (i < 2 && Date.now() - since > 1500) at = await looks()
+        else now = answer
+      }
+      if (!walk.answer('server3', !!now) || !now) throw unanswered(at)
       walk.answer('intact', true)
       // The push alone can be enough for the product to name it.
-      const now = await baag.development()
       if (!walk.answer('agrees', now.state === 'implemented' || isSame(now))) await unchanged(now)
       // Then Baag takes no reports any more, and the command has to run all the same.
       if (refusal && now.state !== 'implemented') throw refusal
@@ -2344,7 +2366,7 @@ async function finish(): Promise<string> {
         // Saved at once, so that an interruption does not run it a second time.
         if (ended.code === 0) {
           state.published = state.pushed
-          delete state.due
+          state.due = null
           save()
         }
         return ended

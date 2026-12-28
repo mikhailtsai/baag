@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { existsSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -665,7 +666,7 @@ const unfinished = /`publish` has not finished for the commit/
 test('the person hears of the command for publishing only if it is left to run', { skip }, async (t) => {
   // It is still running.
   const c = await first(t)
-  c.settings({ publish: waits })
+  c.settings({ publish: `HOME=${c.outside}; ${waits}` })
   await during(c, ['finish'], [accepts()], async () => {
     c.reads(version(c))
     const said = await c.baag('status')
@@ -697,6 +698,41 @@ test('the person hears of the command for publishing only if it is left to run',
     const said = await c.baag('status')
     assert.match(said, /R1 is implemented/)
     assert.doesNotMatch(said, unfinished)
+  }
+  // The same commit was sent again after the command had finished.
+  {
+    const c = await first(t)
+    c.settings({ publish: 'true' })
+    await c.runs(['finish'], [accepts()], /^R1 is published/)
+    await c.baag('block', 'Look again')
+    resend(c)
+    await c.runs(['plan'], [plan()], /Next: baag finish/)
+    await c.runs(['finish'], [accepts()], /^R1 is published/)
+    c.reads(version(c))
+    assert.doesNotMatch(await c.baag('status'), unfinished)
+  }
+  // An earlier container has only written what it pushed.
+  {
+    const c = await first(t)
+    c.settings({ publish: 'exit 1' })
+    await c.runs(['finish'], [accepts()], /Publishing failed/)
+    remember(c, { due: undefined, out: undefined })
+    c.reads(version(c))
+    assert.match(await c.baag('status'), unfinished)
+  }
+  // The container ended before the clone knew of the push, and the server is silent.
+  {
+    const c = await first(t)
+    c.settings({ publish: 'true' })
+    pushes(c, kill)
+    const before = c.git('rev-parse', 'main')
+    await c.runs(['finish'], [accepts()], /^$/)
+    execFileSync('git', ['-C', c.folder, 'update-ref', 'refs/remotes/origin/main', before])
+    c.reads(version(c))
+    renameSync(c.remote, c.remote + '-away')
+    assert.match(await c.baag('status'), /nobody knows whether the commit [0-9a-f]{12} has arrived/)
+    renameSync(c.remote + '-away', c.remote)
+    assert.match(await c.baag('status'), unfinished)
   }
   // It has failed, and then the commit did not pass a check with other settings.
   {
@@ -775,4 +811,42 @@ test('work of a task that was dropped after an empty plan is accepted too', { sk
   const yes = { role: 'accept', answer: { accepted: true, missing: '', tasks: [] } }
   await c.runs(['finish'], [yes, accepts()], /is published/)
   assert.equal(app(c), 'three')
+})
+
+test('the branch is looked at again if BAAG has taken long to answer', { skip }, async (t) => {
+  const c = await first(t)
+  const from = c.git('rev-parse', 'main')
+  const o = somebody(c, from)
+  let soon = false
+  let lost = false
+  await between(
+    t,
+    c,
+    async (_, pass, report) => {
+      if (report?.runs?.some((r) => r.node === 'soon')) soon = true
+      if (!soon || lost || report) return pass()
+      lost = true
+      o.run(o.undo['undone by a new commit'])
+      return { status: 503, text: '{}' }
+    },
+    { publish: 'touch "$HOME/published"' },
+  )
+  await c.runs(['finish'], [accepts()], /R1 is blocked/)
+  assert.ok(lost)
+  assert.equal(existsSync(join(c.home, 'published')), false)
+})
+
+test('a report that is lost while a step runs is sent with the next one', { skip }, async (t) => {
+  const c = await first(t)
+  let lost = false
+  await between(t, c, async (_, pass, report) => {
+    if (lost || !report?.runs?.some((r) => r.node === 'push')) return pass()
+    lost = true
+    // Nothing that Baag would say, so it is not repeated.
+    return { status: 200, text: '{"result":{}}' }
+  })
+  await c.runs(['finish'], [accepts()], /^R1 is published/)
+  assert.ok(lost)
+  for (const node of ['ahead', 'push'])
+    assert.equal(c.shown().runs.findLast((r) => r.node === node)!.state, 'done')
 })
