@@ -78,7 +78,7 @@ BAAG refuses a report that is about anything but the release in development. It 
 
 If `development` names no `mark`, send none, because a report with one is refused. Such a report may name the `attempt`, and is refused if that is an earlier one.
 
-**Tasks.** Use your own numbers from 1. A later report about a number changes only the fields that it has. The states are `planned`, `working`, `checking`, `done`, and `dropped`. `done` needs the `version` of the code, such as its commit. A task that is opened again loses it. `careful` marks a task that touches money, access or the deletion of data. `uncovered` in the answer lists the items that no task names yet, also those that the owner corrected after their task was done for an earlier edition. If you repeat a report with so many tasks that the answer would be long, it has `taskCount` instead of `tasks`.
+**Tasks.** Use your own numbers from 1. A later report about a number changes only the fields that it has. The states are `planned`, `working`, `checking`, `done`, and `dropped`. `done` needs the `version` of the code, such as its commit. A task that is opened again loses it. `careful` marks a high-risk task, one that touches money, access or the deletion of data. `uncovered` in the answer lists the items that no task names yet, also those that the owner corrected after their task was done for an earlier edition. If you repeat a report with so many tasks that the answer would be long, it has `taskCount` instead of `tasks`.
 
 ```json
 {
@@ -119,7 +119,7 @@ If `development` names no `mark`, send none, because a report with one is refuse
 }
 ```
 
-**What a check has found.** One report for each check that did not accept the work, in words and without the output of programs, because that can have code or keys in it. Without a `task` it is about the whole release. It stays readable after the task is done.
+**What a check has found.** In words and without the output of programs, because that can have code or keys in it. Without a `task` it is about the whole release. BAAG has no levels of its own. If you have some, say in `level` how serious it is, in your own words, and BAAG shows them as they are. If the work went on all the same, send `stops` with `false`: the owner then reads it in the report of the release. Without it the work was sent back. All findings stay readable after the task is done.
 
 ```json
 {
@@ -130,6 +130,7 @@ If `development` names no `mark`, send none, because a report with one is refuse
     "edition": 1,
     "mark": "0b0e7f5c-2f0e-4d53-9f0c-6a4f5a3f1c27",
     "task": 1,
+    "level": "Medium risk",
     "text": "A delivery can be moved to a day in the past. How to see it: choose yesterday."
   }
 }

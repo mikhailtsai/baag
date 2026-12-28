@@ -1491,8 +1491,7 @@ export default {
   changed: 'изменить',
   removed: 'убрать',
   'nothing was implemented before': 'раньше ничего не было реализовано',
-  'Touches money, access or deletion of data. Checked twice.':
-    'Касается денег, доступа или удаления данных. Проверяется дважды.',
+  'High-risk task': 'Высокорискованная задача',
   'Covered by no task': 'Нет ни в одной задаче',
   'Earlier blocks': 'Прежние блокировки',
   'Only the latest are kept. Older ones that are not here any more':
@@ -1503,6 +1502,9 @@ export default {
   'The file does not have discussions, tasks and earlier versions of released drafts. The new project says how many.':
     'В файле нет обсуждений, задач и прежних версий выпущенных черновиков. Новый проект покажет, сколько их было.',
   'What the checks have found': 'Что нашли проверки',
+  'Report of the release': 'Отчёт по релизу',
+  'The checks have found this too, and it stopped nothing.':
+    'Это проверки тоже нашли, но релиз оно не остановило.',
   'What the checks of the whole release have found': 'Что нашли проверки всего релиза',
   'BAAG could once build and check a release itself. These results stay readable and do not make a release implemented.':
     'Раньше BAAG сам собирал и проверял релизы. Эти результаты можно прочитать, но реализованным релиз они не делают.',

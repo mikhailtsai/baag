@@ -6,11 +6,17 @@ This container builds the releases that you approve in BAAG. [Pi Roam](https://g
 
 1. You approve a release in BAAG. Within ten seconds the team lead has it, in a session of its own.
 2. The tech lead reads the code and what the release changes. It splits the release into tasks, or says that it cannot be built as described.
-3. A developer does one task after another. After each one the tests run, and a tester of the other program checks it. A task that touches money, access or the deletion of data is checked twice.
-4. The finished release is merged with your branch, checked once more as a whole and pushed. The container writes the number of the release into the product. It refuses a file that BAAG would not read, and leaves out the full `commit` of an earlier build.
+3. A developer does one task after another. It runs a command for every part of the task and shows what came out before it says that it is done. Then the tests run, and a tester of the other program checks the task. The first check begins with that proof.
+4. The finished release is merged with your branch, checked once more as a whole, and pushed. The container writes the number of the release into the product. It refuses a file that BAAG would not read, and leaves out the full `commit` of an earlier build.
 5. BAAG reads that number in the running product. The release is implemented, and you can approve the next one.
 
-If something turns out to be impossible, the tech lead changes the tasks. Work that gets nowhere does not go on forever: after six plans, ten runs of the programs in a row without an answer, or 30 runs and ten more for each task, the release is blocked with the reason, and you decide. If the description itself cannot be built, the release is blocked in BAAG with the reason. Correct it there and approve it again: the same session goes on, and what was accepted stays.
+### How a check comes to an end
+
+- **A level for every finding.** Level 1, a high risk, and level 2, a medium one, send the work back. Level 3, a low risk, stops nothing and goes into the report of the release. It is what real use does not reach. The tester says how a user gets there and counts what hardly ever happens on that way. Two such things together are always level 3.
+- **One look at everything.** The tester looks at all of a task once and names all that is wrong. A high-risk task, one that touches money, access or the deletion of data, gets a second look at everything by a tester who does not know what the first one found. Every other check only asks whether the findings are corrected and whether the correction has broken something. What is new there sends the work back only at level 1. The release as a whole is checked in the same way.
+- **Three attempts, one other plan, then you.** After three refused attempts the tech lead reads all findings so far and chooses another way. If the same work fails three times again, or the whole release is sent back three times, the tech lead asks you one question with two or three answers, and the release is blocked until you decide.
+
+A new plan has the code looked at once more, because it was built anew. Whatever happens, a release is also blocked with the reason after six plans, ten runs of the programs in a row without an answer, or 30 runs and ten more for each task. If the description itself cannot be built, it is blocked too. Correct it in BAAG and approve it again: the same session goes on, and what was accepted stays. If the branch has got other commits meanwhile, the next task begins with them.
 
 **Release progress** in BAAG shows who works at which step. The conversations of the team lead are in Pi Roam. `docker compose exec pi-roam pi-roam login --link` prints a link that opens it on this computer.
 

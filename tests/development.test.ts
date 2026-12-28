@@ -357,6 +357,11 @@ test('what a check has found stays after the task is done and in the next editio
       [1, undefined, 'Both together fail'],
     ],
   )
+  // The level is whatever the executor calls it. Only what stopped nothing is marked.
+  finding({ level: 'Cosmetic', stops: false }, 2)
+  assert.deepEqual([all().at(-1)!.level, all().at(-1)!.stops], ['Cosmetic', false])
+  finding({ stops: true }, 2)
+  assert.ok(!('stops' in all().at(-1)!))
   for (let i = 0; i < 100; i++) finding({ text: 'Again ' + i }, 2)
   assert.deepEqual([all().length, all()[0].text], [100, 'Again 0'])
 })
@@ -1303,6 +1308,29 @@ test('a repeated report with an earlier mark gets its earlier answer', async (t)
   // The same words in a new report are too late.
   assert.match((await work.raw('report', { ...late, intent: 'new' })).text, /names another mark/)
   assert.equal(releaseState(f.project(), 1), 'development')
+})
+
+test('a finding with its level is stored with the present mark and refused with an earlier one', async (t) => {
+  const f = await team(t)
+  await f.approve(await f.build())
+  const work = await f.connect('work', 'Roam')
+  const { mark: earlier } = await work.call('development')
+  await work.call('report', { intent: 'block', report: block(1) })
+  await f.web(f.on + 'development', { release: 1, edition: 1 })
+  const { mark } = await work.call('development')
+  assert.notEqual(mark, earlier)
+  const said = { level: 'Low risk', stops: false, text: 'The page fails with 130,000 classes.' }
+  const finding = { op: 'finding', release: 1, edition: 1, ...said }
+  const late = await work.raw('report', { intent: 'late', report: { ...finding, mark: earlier } })
+  assert.ok(late.failed)
+  assert.ok(late.text.endsWith('The report names another mark than R1. ' + readAgain), late.text)
+  assert.deepEqual((await work.call('development')).findings, [])
+  await work.call('report', { intent: 'present', report: { ...finding, mark } })
+  const { findings } = await work.call('development')
+  assert.equal(findings.length, 1)
+  const { author: _, time: __, ...kept } = findings[0]
+  // The mark is not stored with it.
+  assert.deepEqual(kept, { edition: 1, ...said })
 })
 
 test('a task is done only with the version of its code, and an open one has none', () => {

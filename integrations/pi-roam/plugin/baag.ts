@@ -213,7 +213,10 @@ export type Change = {
 export type Rework = { id: string; kind: string; title: string; change: string; edition: number }
 
 // Baag understood and says no. Asking again gives the same answer.
-export class Refused extends Error {}
+// With `closed` it does not let the container in at all, and otherwise it refuses only this.
+export class Refused extends Error {
+  closed = false
+}
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
 
 export class Baag {
@@ -240,7 +243,8 @@ export class Baag {
         })
         if (r.ok) return await r.json()
         const text = (await r.text()).slice(0, 300)
-        if (r.status < 500 && r.status !== 429) throw new Refused(`Baag answered ${r.status}: ${text}`)
+        if (r.status < 500 && r.status !== 429)
+          throw Object.assign(new Refused(`Baag answered ${r.status}: ${text}`), { closed: true })
         trouble = r.status + ' ' + text
       } catch (e) {
         if (e instanceof Refused) throw e
