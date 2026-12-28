@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
-import type { Browser } from 'playwright-core'
+import type { Browser, Locator } from 'playwright-core'
 import { studio } from '../src/studio.ts'
 import { connectionId } from '../src/store.ts'
 import { manage } from '../src/manage.ts'
-import { accept, developmentOf, implement, report } from '../src/development.ts'
+import { accept, begin, developmentOf, report } from '../src/development.ts'
 import { uid } from '../src/graph.ts'
-import { apply, publish, ref, type Agent } from '../src/workflow.ts'
-import { readVersions } from '../src/version.ts'
+import { apply, publish, ref, releaseGraph, type Agent } from '../src/workflow.ts'
+import { readVersions, versionManifest } from '../src/version.ts'
 import { fixture } from './fixture.ts'
+import { withMark } from './released.ts'
 
 // The owner sees who works, at which step, and why the next release has to wait.
 export async function development(browser: Browser) {
@@ -16,6 +17,7 @@ export async function development(browser: Browser) {
     viewport: { width: 1350, height: 950 },
     locale: 'en-US',
     baseURL: f.origin,
+    permissions: ['clipboard-read', 'clipboard-write'],
   })
   const page = await context.newPage()
   const errors: string[] = []
@@ -81,7 +83,8 @@ export async function development(browser: Browser) {
       connection: connectionId(user, 'work', 'Roam'),
     }
     const about = { release: 1, edition: 1 }
-    const say = (x: object, time = Date.now()) => accept(p, roam, report.parse({ ...about, ...x }), time)
+    const say = (x: object, time = Date.now()) =>
+      accept(p, roam, report.parse({ ...about, mark: p.development![1].sent!.mark, ...x }), time)
     const [a, b, c, d] = developmentOf(p, Date.now())!.uncovered
     const text = 'Write it and a test for it.'
     const tasks = [
@@ -136,6 +139,45 @@ export async function development(browser: Browser) {
         }
     }
     await everywhere('development', 'Checks the task', 'Проверяет задачу')
+    // Everybody can copy what the manifest has to name for the release in development.
+    const panel = page.locator('section.running')
+    const naming = panel.getByText('The manifest has to name this for the release in development')
+    const copied = async () => {
+      await page.evaluate(() => navigator.clipboard.writeText('nothing'))
+      await panel.getByRole('button', { name: 'Copy', exact: true }).click()
+      await panel.getByRole('button', { name: 'Copied', exact: true }).waitFor()
+      const text = await page.evaluate(() => navigator.clipboard.readText())
+      assert.equal(await panel.locator('.snippet pre').innerText(), text)
+      return text
+    }
+    const role = (to: string) =>
+      f.store.db.prepare('UPDATE members SET role=? WHERE project=? AND user=?').run(to, id, user)
+    const markOf = (release: number) => f.store.read(id).development![release].sent!.mark
+    await show()
+    const first = await copied()
+    assert.deepEqual(JSON.parse(first), { release: 1, mark: markOf(1) })
+    role('viewer')
+    await show()
+    assert.equal(await copied(), first)
+    assert.equal(await panel.locator('details').count(), 0)
+    role('owner')
+    // If copying is refused, the text stays and can be selected.
+    await page.evaluate(() => {
+      navigator.clipboard.writeText = () => Promise.reject(new Error('Refused'))
+    })
+    await panel.getByRole('button', { name: 'Copy', exact: true }).click()
+    await panel.getByRole('button', { name: 'Select manually' }).waitFor()
+    await panel.locator('.snippet pre').selectText()
+    assert.equal(await page.evaluate(() => String(getSelection()).trim()), first)
+    // A release that was sent before marks existed has none.
+    p = f.store.read(id)
+    const { mark: known } = p.development![1].sent!
+    delete p.development![1].sent!.mark
+    f.store.save(p)
+    await show()
+    assert.deepEqual(JSON.parse(await copied()), { release: 1 })
+    p.development![1].sent!.mark = known
+    f.store.save(p)
     const review = '/?project=' + id + '&candidate=' + waiting
     await everywhere(
       'gate',
@@ -151,6 +193,10 @@ export async function development(browser: Browser) {
     say({ op: 'block', reason: 'The payment service cannot return a part.', items: [c] })
     f.store.save(p)
     await everywhere('blocked', 'Why it cannot be built', 'Почему его нельзя')
+    await show()
+    await panel.waitFor()
+    assert.equal(await naming.count(), 0)
+    assert.equal(await panel.locator('.snippet').count(), 0)
     // The owner sends the same release again with an explanation.
     await page.setViewportSize({ width: 390, height: 1400 })
     await show()
@@ -168,7 +214,33 @@ export async function development(browser: Browser) {
     await page.getByText('Waits for the executor to take it.').waitFor()
     await page.getByText('Use the second service').waitFor()
     assert.equal(f.store.read(id).development![1].sent!.note, 'Use the second service')
+    // The present sending is above the earlier one, which had no note. Each has its own mark.
+    const present = page.locator('section .workTask').filter({ hasText: 'Sent to development' })
+    const sendings = page.locator('details').filter({ hasText: 'Earlier sendings of this release' })
+    // One text for each line, also for an empty one.
+    const lines = (box: Locator) => box.locator(':scope > *').allInnerTexts()
+    const listed = async () => Promise.all((await sendings.locator('.workTask').all()).map(lines))
+    // Closed until somebody opens it.
+    const openList = async () => {
+      assert.equal(await sendings.getAttribute('open'), null)
+      await sendings.locator('summary').click()
+    }
+    await openList()
     p = f.store.read(id)
+    const [before] = p.development![1].earlier!
+    const now = p.development![1].sent!
+    assert.ok(before.mark && now.mark && before.mark !== now.mark)
+    const shown = await lines(present)
+    assert.equal(shown.length, 4)
+    assert.match(shown[1], /\d.* · founder$/)
+    assert.deepEqual(shown.slice(2), ['Mark · ' + now.mark, 'Note of the owner · Use the second service'])
+    const [one, ...others] = await listed()
+    assert.deepEqual([one.length, others.length], [3, 0])
+    assert.match(one[1], /\d.* · founder$/)
+    assert.deepEqual([one[0], one[2]], ['R1', 'Mark · ' + before.mark])
+    assert.ok((await present.boundingBox())!.y < (await sendings.boundingBox())!.y)
+    await fits()
+    await shot('sendings')
     say({ op: 'block', reason: 'Not possible either.' })
     release()
     f.store.save(p)
@@ -176,9 +248,33 @@ export async function development(browser: Browser) {
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await page.getByRole('heading', { name: 'R1.2', exact: true }).waitFor()
     await page.getByText('Earlier blocks').waitFor()
-    // The first note, and all that has to be built with its text.
-    await page.getByText('Earlier notes of the owner').click()
-    await page.getByText('Use the second service').waitFor()
+    // The list names the edition of each sending, the latest first.
+    await present.getByText('Mark · ' + markOf(1)).waitFor()
+    assert.equal((await lines(present)).length, 3)
+    const names = (all: string[][]) => all.map(([name, , ...rest]) => [name, ...rest])
+    const noted = ['R1', 'Mark · ' + now.mark, 'Note of the owner · Use the second service']
+    assert.deepEqual(names(await listed()), [noted, ['R1', 'Mark · ' + before.mark]])
+    // Each task shows the edition for which it was reported, and an old one without it nothing. One
+    // that is opened again covers nothing until it is done.
+    say({ op: 'tasks', edition: 2, tasks: [{ number: 1, state: 'working' }] })
+    delete p.development![1].tasks[2].edition
+    f.store.save(p)
+    await show()
+    const lineOf = async (n: number) => {
+      const one = page.locator('details.workItem').filter({ hasText: n + ' · ' + tasks[n - 1].title })
+      await one.locator('summary').click()
+      return one.locator('.stack > small').last().innerText()
+    }
+    assert.match(await lineOf(1), /^founder · Roam · .* · R1\.2$/)
+    assert.match(await lineOf(2), / · R1$/)
+    assert.doesNotMatch(await lineOf(3), /R1/)
+    const open = page.locator('details').filter({ hasText: 'Covered by no task' })
+    await open.locator('summary').click()
+    const titles = new Map(releaseGraph(p).map((n) => [n.id, n.title]))
+    for (const id of [a, b]) await open.getByText(titles.get(id)!, { exact: true }).waitFor()
+    await fits()
+    await shot('editions')
+    // All that has to be built, with its text.
     await page.getByText('To build: added', { exact: false }).click()
     await page.getByText('Changes ·', { exact: false }).first().waitFor()
     await page.getByText('Corrected after a block').waitFor()
@@ -187,11 +283,59 @@ export async function development(browser: Browser) {
     await page.locator('.delta.after').filter({ hasText: 'After · Cancel in one step' }).waitFor()
     await fits()
     await shot('difference')
+    // After one more sending of the second edition. The first is from before marks existed, and
+    // an earlier version has left out others.
+    const kept = f.store.read(id)
     p = f.store.read(id)
-    assert.ok(implement(p, { ...about, edition: 2, version: '1.4.0' }, Date.now()))
+    const d1 = p.development![1]
+    const last = d1.sent!
+    delete d1.earlier![0].mark
+    d1.older = { earlier: 2 }
+    say({ op: 'block', edition: 2, reason: 'Not yet.' })
+    begin(p, 'founder', Date.now())
+    f.store.save(p)
+    for (const [lang, title, mark, note, older] of [
+      ['en', 'Earlier sendings of this release', 'Mark', 'Note of the owner', 'not here any more: 2'],
+      ['ru', 'Прежние отправки этого релиза', 'Метка', 'Пояснение владельца', 'здесь уже нет: 2'],
+    ]) {
+      await show(lang)
+      const list = page.locator('details').filter({ hasText: title })
+      await list.locator('summary').click()
+      const all = await Promise.all((await list.locator('.workTask').all()).map(lines))
+      assert.deepEqual(names(all), [
+        ['R1.2', mark + ' · ' + last.mark],
+        ['R1', mark + ' · ' + now.mark, note + ' · Use the second service'],
+        ['R1'],
+      ])
+      await list.getByText(older, { exact: false }).waitFor()
+      await fits()
+      await shot('sendings-' + lang)
+    }
+    // Only the count is left. Then it is still said.
+    d1.earlier = []
     f.store.save(p)
     await show()
+    await openList()
+    assert.deepEqual(await listed(), [])
+    await sendings.getByText('not here any more: 2', { exact: false }).waitFor()
+    // One from before marks existed is shown without a line for it.
+    delete d1.sent!.mark
+    f.store.save(p)
+    await show()
+    await present.waitFor()
+    assert.equal((await lines(present)).length, 2)
+    f.store.save(kept)
+    await show()
+    const second = await copied()
+    assert.deepEqual(JSON.parse(second), { release: 1, edition: 2, mark: markOf(1) })
+    assert.notEqual(markOf(1), JSON.parse(first).mark)
+    // The product answers with exactly this text, and nothing else is needed.
+    source(2)
+    await readVersions(f.store, Date.now, async () => versionManifest.parse(JSON.parse(second)))
+    await show()
     await page.getByText('The product reported this release.', { exact: false }).waitFor()
+    assert.equal(await panel.locator('.snippet').count(), 0)
+    source(3, null)
     await shot('implemented')
     // Which releases are implemented is said next to every release.
     await page.setViewportSize({ width: 1350, height: 900 })
@@ -206,7 +350,7 @@ export async function development(browser: Browser) {
     const address = page.getByLabel('Version address')
     await page.getByText('Set the version address').click()
     await address.fill('https://shop.example.com/half')
-    source(2)
+    source(4)
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await page.getByText('Change the address').waitFor()
     assert.equal(await address.inputValue(), 'https://shop.example.com/half')
@@ -221,14 +365,14 @@ export async function development(browser: Browser) {
     await other.waitFor({ state: 'detached' })
     assert.equal(await save.isDisabled(), false)
     assert.equal(await address.inputValue(), 'https://shop.example.com/half')
-    source(3, null)
+    source(5, null)
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await page.getByText('The saved address has been removed meanwhile.').waitFor()
     await page.getByRole('button', { name: 'Discard what I typed' }).click()
     assert.equal(await address.inputValue(), '')
 
     // The owner waits on the page of the next candidate. The button follows the reason.
-    source(4)
+    source(6)
     p = f.store.read(id)
     apply(p, { op: 'branch', name: 'Third', base: 2 }, owner)
     edit('Cancel at once')
@@ -237,13 +381,26 @@ export async function development(browser: Browser) {
     await page.goto('/?project=' + id + '&candidate=' + third + '&lang=en')
     const approval = page.getByRole('button', { name: 'Approve release', exact: true })
     await page.getByText('There is no fresh answer from the version address yet').waitFor()
+    await page.getByText('the same number could be given to another text', { exact: false }).waitFor()
     assert.equal(await approval.isDisabled(), true)
+    await page.goto('/?project=' + id + '&candidate=' + third + '&lang=ru')
+    await page.getByText('тот же номер мог бы достаться другому тексту', { exact: false }).waitFor()
+    await fits()
+    await page.goto('/?project=' + id + '&candidate=' + third + '&lang=en')
+    await page.getByText('There is no fresh answer from the version address yet').waitFor()
     const clock = Date.now()
-    const answers = (release: number, edition: number) =>
+    // Without a mark here it names the right one, and with null it names none.
+    const answers = (release: number, edition: number, mark?: string | null) =>
       readVersions(
         f.store,
         () => clock,
-        async () => ({ release, edition, version: '0.0.0' }),
+        async () =>
+          withMark(f.store.read(id), {
+            release,
+            edition,
+            version: '0.0.0',
+            ...(mark !== undefined && { mark: mark ?? undefined }),
+          }),
       )
     await answers(1, 2)
     await page.waitForFunction(
@@ -274,24 +431,78 @@ export async function development(browser: Browser) {
     const decision = page.locator('#owner-decision')
     await decision.getByText('R3', { exact: false }).first().waitFor()
     p = f.store.read(id)
-    accept(p, roam, report.parse({ op: 'block', release: 2, edition: 1, reason: 'No' }))
+    const { mark } = p.development![2].sent!
+    accept(p, roam, report.parse({ op: 'block', release: 2, edition: 1, mark, reason: 'No' }))
     f.store.save(p)
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await decision.getByText('R2.2', { exact: false }).first().waitFor({ timeout: 15000 })
     // So has the dialog, before it has asked for anything.
-    source(5, null)
-    source(6)
+    source(7, null)
+    source(8)
     await answers(1, 2)
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await approval.click()
     await page.getByRole('dialog').getByText('R2.2', { exact: false }).first().waitFor()
     assert.equal(await page.getByRole('dialog').getByText(/R3/).count(), 0)
-    source(7, null)
-    source(8)
+    // The right number alone is no proof, and the page says what is wrong with the mark.
+    const reasons = {
+      en: [
+        'The product names a release with this number that this studio does not know: R2.',
+        'The product names this release without its mark, so it is not proven that it is the current one.',
+      ],
+      ru: [
+        'Продукт называет релиз с этим номером, которого эта студия не знает: R2.',
+        'Продукт называет этот релиз без его метки, поэтому не доказано, что это текущий релиз.',
+      ],
+    }
+    const says = async (at: number | undefined, name: string) => {
+      for (const lang of ['en', 'ru'] as const)
+        for (const width of [1350, 390]) {
+          await page.setViewportSize({ width, height: 1400 })
+          await show(lang)
+          await panel.getByText('R2 · ', { exact: false }).first().waitFor()
+          for (const [i, text] of reasons[lang].entries())
+            assert.equal(await panel.getByText(text, { exact: true }).count(), i === at ? 1 : 0, text)
+          // Only the proven one is green, and nothing looks like a failure or like another release.
+          assert.equal(await panel.locator('.pill.ready').count(), at === undefined ? 1 : 0)
+          assert.equal(await panel.locator('.warning').count(), 0)
+          assert.equal(await panel.getByText(/Latest release|Последний релиз/).count(), 0)
+          await fits()
+          await shot(name + '-' + lang + '-' + width)
+        }
+    }
+    source(9)
+    await answers(2, 1, 'other-studio')
+    await says(0, 'mark-unknown')
+    source(10)
+    await answers(2, 1, null)
+    await says(1, 'mark-missing')
+    source(11)
     await answers(2, 1)
+    await says(undefined, 'mark-right')
+    await page.setViewportSize({ width: 1350, height: 900 })
     await show()
     await page.getByText('The product already names this release', { exact: false }).waitFor()
     assert.equal(await page.getByRole('button', { name: 'Send again as it is' }).isDisabled(), true)
+    await fits()
+    // A studio put back from a copy: the product has an edition that nobody approved here. A next
+    // edition would be refused too, so the page does not advise it.
+    source(12, null)
+    source(13)
+    await answers(2, 2, 'other-studio')
+    await show()
+    const unknown = 'The product names a release that this project does not know · R2.2.'
+    await page.getByText(unknown, { exact: false }).waitFor()
+    assert.equal(await page.getByText('already published', { exact: false }).count(), 0)
+    assert.equal(await page.getByText('approve it as the next edition', { exact: false }).count(), 0)
+    assert.equal(await page.getByRole('button', { name: 'Send again as it is' }).isDisabled(), true)
+    await fits()
+    await shot('ahead')
+    await show('ru')
+    await page
+      .getByText('Продукт называет релиз, которого нет в этом проекте · R2.2.', { exact: false })
+      .waitFor()
+    assert.equal(await page.getByText('уже опубликован', { exact: false }).count(), 0)
     await fits()
     assert.deepEqual(errors, [])
     console.log(

@@ -3,13 +3,13 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { approved, readArtifact, releaseDocument } from '../scripts/artifact.ts'
 import { acceptance } from '../src/acceptance.ts'
-import { releaseState } from '../src/development.ts'
+import { accept, marksOf, releaseState, report, send } from '../src/development.ts'
 import { uid } from '../src/graph.ts'
 import { hash, Store } from '../src/store.ts'
 import { stableJson } from '../src/stable.ts'
 import { studio } from '../src/studio.ts'
 import { historyBundle, historyFile, importHistory, packHistory, verifyHistory } from '../src/transfer.ts'
-import { apply, initialize, ref, releaseGraph } from '../src/workflow.ts'
+import { apply, initialize, publish as approve, ref, releaseGraph } from '../src/workflow.ts'
 import { publish } from './released.ts'
 
 const latest = approved('spec/approved')!
@@ -206,4 +206,119 @@ test('a small project with many large notes stays portable, and the file says wh
   bad((c) => (c.bank[0].credentials = 'x'))
   bad((c) => (c.releases[0].graph = []) && (c.credentials = 'x'))
   assert.equal(db.all('SELECT id FROM projects').length, 2)
+})
+
+test('the marks of each edition go along, and the sendings are only counted', (t) => {
+  const db = database()
+  t.after(() => db.db.close())
+  const p = initialize('Marks', studio(), owner, 'ru')
+  const branch = () => ref(p.branches.at(-1)!)
+  apply(p, { op: 'build', name: 'V', base: 0, branches: [branch()] }, owner)
+  publish(p, p.candidates.at(-1)!, owner, 'first', 1000)
+  const sent = (edition: number, mark?: string) => ({
+    edition,
+    time: edition,
+    author: 'Somebody',
+    note: 'A private note',
+    ...(mark ? { mark } : {}),
+  })
+  const record = { blocks: [], tasks: [] }
+  // One sending is from before marks existed.
+  p.development = { 1: { ...record, earlier: [sent(1), sent(1, 'a-1')], sent: sent(1, 'B2') } }
+  const file = JSON.parse(JSON.stringify(historyFile(p)))
+  assert.deepEqual(file.contents.releases[0].marks, ['a-1', 'B2'])
+  assert.equal(file.left.sendings, 3)
+  assert.ok(!/private note|Somebody/.test(JSON.stringify(file)))
+
+  const { id } = importHistory(db, owner.user, { name: 'Copy', history: file })
+  assert.deepEqual(importHistory(db, owner.user, { name: 'Copy', history: file }), { id, repeated: true })
+  const copy = db.read(id)
+  assert.match(copy.events[0].what, /отправки в разработку: 3/)
+  assert.deepEqual([releaseState(copy, 1), copy.development], ['idle', undefined])
+  const again = JSON.parse(JSON.stringify(historyFile(copy)))
+  assert.deepEqual(again.contents.releases, file.contents.releases)
+  assert.equal(again.left.sendings, undefined)
+
+  // A damaged mark refuses the whole file, in both formats and with a right checksum too.
+  const projects = () => db.all('SELECT id FROM projects').length
+  for (const whole of [file, JSON.parse(JSON.stringify(historyBundle(p)))]) {
+    const marked = (marks: unknown, sign = true) => {
+      const data = structuredClone(whole)
+      data.contents.releases[0].marks = marks
+      if (sign) data.digest = hash(stableJson(data.contents))
+      delete data.seal
+      return { name: 'File', history: data }
+    }
+    for (const bad of [[''], ['a b'], ['a_b'], ['a\n'], ['ж'], ['x'.repeat(81)], [7], [null], [], 'a-1'])
+      assert.throws(() => importHistory(db, owner.user, marked(bad)), JSON.stringify(bad))
+    assert.throws(() => importHistory(db, owner.user, marked(['a-2', 'B2'], false)), /integrity/)
+  }
+  assert.equal(projects(), 1)
+
+  // Without marks there is no such field, and the file is the same as before marks existed.
+  delete p.development
+  for (const plain of [historyFile(p), historyBundle(p)]) {
+    assert.ok(!('marks' in plain.contents.releases[0]))
+    const imported = importHistory(db, owner.user, { name: 'Earlier', history: plain })
+    assert.equal(imported.repeated, false)
+    assert.ok(!('marks' in db.read(imported.id).releases[0]))
+  }
+  assert.equal(projects(), 3)
+})
+
+test('a file in which a mark is there twice is refused, whether in one edition or in two', (t) => {
+  const db = database()
+  t.after(() => db.db.close())
+  const p = initialize('Twice', studio(), owner, 'en')
+  apply(p, { op: 'build', name: 'V', base: 0, branches: [ref(p.branches.at(-1)!)] }, owner)
+  approve(p, p.candidates.at(-1)!, owner, 'first', 1000)
+  // R1 was sent, blocked, sent again and blocked again. Then the owner approved R1.2.
+  const block = () => {
+    const { mark } = p.development![1].sent!
+    const input = { op: 'block', release: 1, edition: 1, reason: 'Unclear', mark }
+    accept(p, { ...owner, channel: 'mcp', works: true }, report.parse(input))
+  }
+  block()
+  send(p, owner, { release: 1, edition: 1 })
+  block()
+  apply(p, { op: 'branch', name: 'Next', base: 1 }, owner)
+  const fields = { text: 'Another text' }
+  const branch = ref(p.branches.at(-1)!)
+  apply(p, { op: 'patch', branch, item: 'refund', fields, note: 'Edit' }, owner)
+  apply(p, { op: 'build', name: 'V', base: 1, branches: [ref(p.branches.at(-1)!)] }, owner)
+  approve(p, p.candidates.at(-1)!, owner, 'second', 2000)
+  const [[a, b], [c]] = [marksOf(p, 1), marksOf(p, 2)]
+  assert.equal(new Set([a, b, c]).size, 3)
+
+  for (const whole of [historyFile(p), historyBundle(p)]) {
+    const saved = db.all('SELECT id FROM projects').length
+    // Everything else about the file is right, also its checksum and its seal.
+    const file = (first: string[], second: string[]) => {
+      const data = JSON.parse(JSON.stringify(whole))
+      data.contents.releases[0].marks = first
+      data.contents.releases[1].marks = second
+      data.digest = hash(stableJson(data.contents))
+      if (data.seal) data.seal = hash(stableJson({ digest: data.digest, left: data.left }))
+      return { name: 'File', history: data }
+    }
+    for (const [first, second] of [
+      [[a, b], [a]],
+      [
+        [a, b],
+        [c, b],
+      ],
+      [[a, a], [c]],
+      [
+        [a, b],
+        [c, c],
+      ],
+    ])
+      assert.throws(() => importHistory(db, owner.user, file(first, second)), /mark is there twice/)
+    assert.equal(db.all('SELECT id FROM projects').length, saved)
+    assert.equal(db.all('SELECT project FROM imports').length, saved)
+    // The same file with its own marks is accepted, and each edition has its own.
+    const { id } = importHistory(db, owner.user, file([a, b], [c]))
+    const copy = db.read(id)
+    assert.deepEqual([marksOf(copy, 1), marksOf(copy, 2)], [[a, b], [c]])
+  }
 })

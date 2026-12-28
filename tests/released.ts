@@ -1,12 +1,22 @@
-import { editions, implement } from '../src/development.ts'
+import { editions, implement, marksOf } from '../src/development.ts'
 import type { Graph } from '../src/graph.ts'
 import type { Store } from '../src/store.ts'
+import type { VersionManifest } from '../src/version.ts'
 import { publish as approve, type Project } from '../src/workflow.ts'
 
+// What a product names that was built from its present sending: also the mark, if the edition has
+// one. A test that gives a mark itself, also `undefined`, keeps it.
+export function withMark<T extends VersionManifest>(p: Project, seen: T): T {
+  if ('mark' in seen) return seen
+  const { release, edition = 1 } = seen
+  const num = editions(p.releases).findIndex((e) => e.release === release && e.edition === edition)
+  const mark = num < 0 ? undefined : marksOf(p, num + 1).at(-1)
+  return mark ? { ...seen, mark } : seen
+}
 // As if the product had named the latest release, so that the next one can follow.
 export function built(p: Project) {
   const last = editions(p.releases).at(-1)
-  if (last) implement(p, last, Date.now())
+  if (last) implement(p, withMark(p, last), Date.now())
 }
 export function builtIn(store: Store, pid: string) {
   const p = store.read(pid)

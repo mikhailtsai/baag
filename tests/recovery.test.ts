@@ -6,7 +6,15 @@ import { mkdtempSync, rmSync, statSync, existsSync } from 'node:fs'
 import { Store, verifyPassword } from '../src/store.ts'
 import { uid } from '../src/graph.ts'
 import { studio } from '../src/studio.ts'
-import { next, releaseState } from '../src/development.ts'
+import {
+  accept,
+  implement,
+  marksOf,
+  next,
+  releaseState,
+  report as reported,
+  send,
+} from '../src/development.ts'
 import { initialize, apply, publish, ref } from '../src/workflow.ts'
 import { purge } from '../src/lifecycle.ts'
 import { snapshot, recover, resetAccount } from '../src/recovery.ts'
@@ -31,6 +39,32 @@ test('cold recovery consults current owners and deletions, drops grants and quar
   }
   const project = add(),
     removed = add()
+  // The first edition is sent twice, and the second one is in development.
+  const block = () =>
+    accept(
+      project,
+      { ...a, channel: 'mcp', works: true },
+      reported.parse({
+        op: 'block',
+        release: 1,
+        edition: 1,
+        reason: 'Unclear',
+        mark: project.development![1].sent!.mark,
+      }),
+    )
+  block()
+  send(project, a, { release: 1, edition: 1, note: 'Once more' })
+  block()
+  apply(project, { op: 'branch', name: 'Next', base: 1 }, a)
+  const fields = { text: 'Another text' }
+  const edited = ref(project.branches.at(-1)!)
+  apply(project, { op: 'patch', branch: edited, item: 'refund', fields, note: 'Edit' }, a)
+  const branches = [ref(project.branches.at(-1)!)]
+  apply(project, { op: 'build', base: 1, name: 'Second', branches }, a)
+  publish(project, project.candidates.at(-1)!, a, uid(), Date.now())
+  db.save(project)
+  const marks = [marksOf(project, 1), marksOf(project, 2)]
+  assert.deepEqual([marks[0].length, marks[1].length, new Set(marks.flat()).size], [2, 1, 3])
   const sid = db.createSession(user)
   db.challenge(db.session(sid)!.sid, { pid: project.id })
   db.run(
@@ -66,7 +100,7 @@ test('cold recovery consults current owners and deletions, drops grants and quar
   db.run('UPDATE projects SET body=? WHERE id=?', JSON.stringify(lost), project.id)
   await assert.rejects(snapshot(file, old), /base that is not there/)
   db.run('UPDATE projects SET body=? WHERE id=?', body, project.id)
-  assert.deepEqual(await snapshot(file, old), { releases: 2 })
+  assert.deepEqual(await snapshot(file, old), { releases: 3 })
   await assert.rejects(snapshot(file, old))
   assert.equal(statSync(old).mode & 0o077, 0)
   db.run("INSERT INTO lifecycle VALUES(?,'closing',2,1)", removed.id)
@@ -82,7 +116,7 @@ test('cold recovery consults current owners and deletions, drops grants and quar
   const report = (await recover(old, file, output)) as Record<string, number>
   assert.equal(report.restored, 1)
   assert.equal(report.skipped, 1)
-  assert.equal(report.releases, 1)
+  assert.equal(report.releases, 2)
   assert.equal(report.unconfirmed, 1)
   const restored = new Store(output)
   try {
@@ -91,7 +125,19 @@ test('cold recovery consults current owners and deletions, drops grants and quar
     // Nobody builds it there, although it was in development in the copy.
     const recovered = restored.read(project.id)
     assert.equal(releaseState(recovered, 1), 'idle')
+    // Its marks are still there, each with its edition.
+    assert.deepEqual([marksOf(recovered, 1), marksOf(recovered, 2)], marks)
+    assert.deepEqual(
+      recovered.development![1].earlier!.map((s) => [s.edition, s.mark]),
+      [...marks[0].map((m) => [1, m]), [2, marks[1][0]]],
+    )
     assert.deepEqual(next(recovered, { state: 'unset', failed: false }).wait, { reason: 'unset' })
+    // So the product that was built before makes it implemented, and nothing without its mark does.
+    const named = { release: 1, edition: 2 }
+    for (const mark of [undefined, uid(), marks[0][0]])
+      assert.equal(implement(recovered, { ...named, mark }, Date.now()), false)
+    assert.equal(implement(recovered, { ...named, mark: marks[1][0] }, Date.now()), true)
+    assert.equal(releaseState(recovered, 1), 'implemented')
     assert.ok(await verifyPassword(password, restored.user(user).password))
     assert.throws(() => restored.read(removed.id))
     assert.throws(() => restored.save(removed))
