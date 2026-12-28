@@ -1,9 +1,27 @@
-import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { graphSchema } from '../src/graph.ts'
 import { packHistory } from '../src/transfer.ts'
 import { checkHistory } from '../src/history.ts'
 import { approved, readArtifact } from './artifact.ts'
+
+// When each release was approved, or archived if nobody noted that. A release keeps its time for
+// ever: with another one BAAG takes the same history for a new project. So never take a time from
+// Git, where it depends on the clone. That is how R1 to R3 got the time of a later commit. It
+// stays, because it is published with 0.5.0.
+const times = [
+  '2026-12-22T07:59:47Z', // R1
+  '2026-12-22T07:59:47Z', // R2
+  '2026-12-22T07:59:47Z', // R3
+  '2026-12-22T22:56:53Z', // R4
+  '2026-12-23T13:34:04Z', // R5
+  '2026-12-24T01:33:42Z', // R6
+  '2026-12-24T01:59:06Z', // R7
+  '2026-12-25T21:16:55Z', // R8
+  '2026-12-26T04:06:15Z', // R9
+  '2026-12-26T09:48:31Z', // R10
+  '2026-12-26T15:18:08Z', // R11
+  '2026-12-26T18:08:30Z', // R12
+].map((time) => Date.parse(time))
 
 const proposal = (n: number) => {
   const file = 'spec/proposals/r' + n + '.json'
@@ -13,8 +31,9 @@ const proposal = (n: number) => {
 // One file with every approved release and an open draft, if there are proposals.
 // Each proposal is a version of that draft, so the latest one holds them all.
 // BAAG imports the file as its own project.
-export function projectHistory(times: number[]) {
-  const releases = times.map((time, i) => {
+export function projectHistory(count: number) {
+  if (!times[count - 1]) throw Error(`Add the time of the approval of R${count} to scripts/project.ts`)
+  const releases = times.slice(0, count).map((time, i) => {
     const presentation = proposal(i + 1)?.presentation
     return {
       number: i + 1,
@@ -54,26 +73,6 @@ export function projectHistory(times: number[]) {
   return bundle
 }
 if (import.meta.main) {
-  // When it was decided, if the record of the release says it.
-  const decided: Record<number, string> = {
-    8: '2026-12-25T21:16:55Z',
-    9: '2026-12-26T04:06:15Z',
-    10: '2026-12-26T09:48:31Z',
-    11: '2026-12-26T15:18:08Z',
-    12: '2026-12-26T18:08:30Z',
-  }
-  // Another release has no time of its own in Git. Use the commit that archived it.
-  const added = (n: number) => {
-    if (decided[n]) return Date.parse(decided[n])
-    const log = execFileSync(
-      'git',
-      ['log', '--diff-filter=A', '--format=%at', '--', `spec/approved/R${n}.json`],
-      { encoding: 'utf8' },
-    ).trim()
-    if (!log) throw Error('Commit R' + n + '.json first')
-    return Number(log.split('\n').at(-1)) * 1000
-  }
   const { release } = approved('spec/approved')!
-  const times = Array.from({ length: release }, (_, i) => added(i + 1))
-  writeFileSync('spec/baag-project.json', JSON.stringify(projectHistory(times)) + '\n')
+  writeFileSync('spec/baag-project.json', JSON.stringify(projectHistory(release)) + '\n')
 }
