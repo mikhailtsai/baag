@@ -137,27 +137,47 @@ const saved = (release: number, edition: number) => {
 // because every connection for work can write one.
 export const left = (m: Memory | undefined, d: Development, s: Pick<Settings, 'publish'>) =>
   !!m?.pushed && (!s.publish || !!m.published) && madeFor(m, d)
+// What the version file of a commit says about this release.
+export function sendings(d: Development, s: Pick<Settings, 'folder' | 'manifest'>) {
+  // The marks of each edition. One that was sent without a mark has `undefined` among them.
+  const marks = new Map<unknown, Set<unknown>>()
+  for (const { edition, mark } of [...(d.earlier ?? []), d]) {
+    const known = marks.get(edition)
+    if (known) known.add(mark)
+    else marks.set(edition, new Set([mark]))
+  }
+  // Which sending it names. With any other mark the same number is another release.
+  const named = async (commit: string): Promise<{ edition: number; mark?: string } | undefined> => {
+    try {
+      const args = ['show', `${commit}:${s.manifest}`]
+      const { stdout } = await execute('git', args, { cwd: s.folder, timeout: 60000 })
+      const { release, edition = 1, mark } = JSON.parse(stdout)
+      if (release === d.release && marks.get(edition)?.has(mark)) return { edition, mark }
+    } catch {}
+  }
+  // Whether it names the release as Baag expects it: the present edition with any of its marks,
+  // or without one if this edition never had any.
+  const expected = async (commit: string) => {
+    const now = await named(commit)
+    return now?.edition === d.edition && (now.mark !== undefined || marks.get(d.edition)!.size === 1)
+  }
+  return { named, expected }
+}
 // The same without the memory, which a new volume or another clone does not have: Baag waits
-// for the product, and its published branch names this release and edition.
+// for the product, and its published branch names this release.
 export async function published(
   d: Development,
   s: Pick<Settings, 'folder' | 'branch' | 'manifest'>,
   refresh = false,
 ) {
   if (d.active?.step !== 'waiting') return false
-  const git = (...args: string[]) => execute('git', args, { cwd: s.folder, timeout: 60000 })
-  const names = async () => {
-    try {
-      const { stdout } = await git('show', `origin/${s.branch}:${s.manifest}`)
-      const { release, edition = 1 } = JSON.parse(stdout)
-      return release === d.release && edition === d.edition
-    } catch {
-      return false
-    }
-  }
   // Without an answer of the server the last one counts.
-  if (refresh) await git('fetch', '--quiet', 'origin', s.branch).catch(() => {})
-  return names()
+  if (refresh)
+    await execute('git', ['fetch', '--quiet', 'origin', s.branch], {
+      cwd: s.folder,
+      timeout: 60000,
+    }).catch(() => {})
+  return sendings(d, s).expected('origin/' + s.branch)
 }
 const inGit = (folder: string) => {
   const git = async (...args: string[]) =>

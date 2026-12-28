@@ -25,6 +25,7 @@ import {
   read,
   Refused,
   type Role,
+  sendings,
   settings,
   type Settings,
   stateFile,
@@ -32,7 +33,7 @@ import {
   write,
   undone,
 } from './baag.ts'
-import { isCommit, unreadable } from './manifest.ts'
+import { isCommit, replaced, unreadable } from './manifest.ts'
 import { ask, endAll, rests, restsUntil, shell } from './programs.ts'
 import { setup } from './setup.ts'
 import { calm, close, exposed, gitFolder, keepSecrets, take } from './users.ts'
@@ -1288,7 +1289,9 @@ async function finish(): Promise<string> {
       const base = await git('rev-parse', 'origin/' + s.branch)
       // The same parts, put together once more, would be another commit. If the push was
       // refused, the one that was checked is published and nobody pays for it again.
-      const again = state.checked?.base === base && state.checked
+      const known = state.checked?.base === base && state.checked
+      // One that an earlier container has checked can lack the mark.
+      const again = known && (await sendings(d, s).expected(known.commit)) && known
       if (again) await back(again.commit)
       else {
         const merged = await git(...unhooked, 'merge', '--no-edit', '--no-verify', '--quiet', base).then(
@@ -1309,7 +1312,7 @@ async function finish(): Promise<string> {
           await found(state.wrong)
           return text + '\n\nRun: baag plan'
         }
-        const way = await ownFiles()
+        const way = await ownFiles(base)
         if (way) {
           await back(state.accepted)
           state.wrong = [way]
@@ -1401,11 +1404,12 @@ function inside(name: 'manifest' | 'spec', file: string) {
 // Known before anything is paid for.
 async function filesFit() {
   const built = d.tasks.some((t) => t.state === 'done')
+  const branch = 'origin/' + s.branch
   // Nothing is built yet, so the release starts from the product as it is now. The owner can
   // have corrected there what was refused here before.
   if (!built && !state.open) {
     await git('fetch', '--quiet', 'origin', s.branch)
-    const now = await git('rev-parse', 'origin/' + s.branch)
+    const now = await git('rev-parse', branch)
     if (await succeeds('merge-base', '--is-ancestor', state.accepted, now)) {
       await back(now)
       state.accepted = now
@@ -1419,7 +1423,7 @@ async function filesFit() {
       throw wrong('is ignored by Git, so it would not be published', name)
   }
   // Once something is built, a developer can correct this, and `finish` says it if nobody has.
-  const way = !built && (await ownFiles())
+  const way = !built && (await ownFiles(await git('rev-parse', branch)))
   await back(await head())
   if (way) throw new Stop(full([way]) + '\nTell the person and end your turn.')
 }
@@ -1440,7 +1444,10 @@ async function commitWorks() {
 }
 // Writes a file of the container into the product. A program or the owner can have put a link
 // or something else there. Nothing is written through that and nothing of it is replaced.
-function put(file: string, text: (before: string | undefined) => string | Finding): Finding | undefined {
+async function put(
+  file: string,
+  text: (before: string | undefined) => string | Finding,
+): Promise<Finding | undefined> {
   const parts = relative(tree, resolve(tree, file)).split(sep)
   const path = join(tree, ...parts)
   for (let n = 1; n <= parts.length; n++) {
@@ -1462,44 +1469,63 @@ function put(file: string, text: (before: string | undefined) => string | Findin
   const mode = lstatSync(path, { throwIfNoEntry: false })?.mode
   rmSync(path, { force: true })
   writeFileSync(path, now, { flag: 'wx', mode })
+  const added = await git('add', '--force', '-A', '--', file).then(
+    () => '',
+    (e: Error) => e.message,
+  )
+  if (added || !(await git('ls-files', '--stage', '--', file)).startsWith('100'))
+    return {
+      text: say(
+        `Git does not take the file ${file} that the container writes into the product. \`baag status\` in the container shows what it printed.`,
+        `Git не принимает файл ${file}, который контейнер записывает в продукт. Его вывод показывает \`baag status\` в контейнере.`,
+      ),
+      ...(added && { log: tail(added, 2000) }),
+    }
 }
-// The number is written here and by nobody else, exactly as Baag compares it. Baag would not
-// read a file with another mistake in it, and the release would wait for ever.
+// Whether the version file of a commit already says what it has to. If nothing was built on the
+// branch, any mark of the edition will do, because Baag expects each of them.
+async function fits(commit: string, base: string) {
+  const { named, expected } = sendings(d, { ...s, folder: tree })
+  if (commit === base) return expected(commit)
+  const now = await named(commit)
+  return now?.edition === d.edition && now.mark === d.mark
+}
+// The number is written here and by nobody else, exactly as Baag compares it.
 const manifest = () =>
   put(s.manifest, (text = '{}') => {
     let known
     try {
       known = JSON.parse(text)
     } catch {}
-    if (typeof known !== 'object' || !known || Array.isArray(known))
-      return {
-        text: say(
-          `The container writes the number of the release into ${s.manifest}. So this file has to be a JSON object.`,
-          `Контейнер записывает в ${s.manifest} номер релиза. Поэтому в этом файле должен быть объект JSON.`,
-        ),
-      }
-    const { edition: _, ...before } = known
-    // It names an earlier build. No file can name the commit that it is in.
-    if (isCommit(before.commit)) delete before.commit
-    const now = { ...before, release: d.release, ...(d.edition > 1 ? { edition: d.edition } : {}) }
-    const finished = JSON.stringify(now, null, 2) + '\n'
-    const wrong = unreadable(finished)
-    if (wrong === 'version')
-      return {
-        text: say(
-          `Baag does not read ${s.manifest} as it is: \`version\` has to be a text of 1 to 90 characters without control characters, or not be there.`,
-          `Baag не прочитает ${s.manifest} в таком виде: \`version\` должно быть текстом от 1 до 90 символов без управляющих символов, или этого поля не должно быть.`,
-        ),
-      }
-    if (wrong)
-      return {
-        text: say(
-          `Baag does not read ${s.manifest} as it is: it reads up to 16 KiB, and this file is larger.`,
-          `Baag не прочитает ${s.manifest} в таком виде: он читает до 16 КиБ, а этот файл больше.`,
-        ),
-      }
-    return finished
+    if (typeof known !== 'object' || !known || Array.isArray(known)) return refusals().json
+    return replaced(text, {
+      release: d.release,
+      edition: d.edition > 1 ? d.edition : undefined,
+      mark: d.mark,
+      // It names an earlier build. No file can name the commit that it is in.
+      ...(isCommit(known.commit) && { commit: undefined }),
+    })
   })
+const refusals = (): Record<NonNullable<ReturnType<typeof unreadable>>, Finding> => ({
+  json: {
+    text: say(
+      `The container writes the number of the release into ${s.manifest}. So this file has to be a JSON object.`,
+      `Контейнер записывает в ${s.manifest} номер релиза. Поэтому в этом файле должен быть объект JSON.`,
+    ),
+  },
+  version: {
+    text: say(
+      `Baag does not read ${s.manifest} as it is: \`version\` has to be a text of 1 to 90 characters without control characters, or not be there.`,
+      `Baag не прочитает ${s.manifest} в таком виде: \`version\` должно быть текстом от 1 до 90 символов без управляющих символов, или этого поля не должно быть.`,
+    ),
+  },
+  size: {
+    text: say(
+      `Baag does not read ${s.manifest} as it is: it reads up to 16 KiB, and this file is larger when Git checks it out, with the fields of the release and an indentation of two spaces.`,
+      `Baag не прочитает ${s.manifest} в таком виде: он читает до 16 КиБ, а этот файл больше, когда Git извлекает его с полями релиза и отступом в два пробела.`,
+    ),
+  },
+})
 // The approved text goes into the product with the release that was built from it. It comes
 // from Baag and not from the file that the programs read, which they could have changed.
 const copied = () => join(s.spec!, `R${d.release}.json`)
@@ -1508,24 +1534,19 @@ async function copy() {
   const text = JSON.stringify(await baag.file(d.release!, d.edition), null, 2) + '\n'
   return put(copied(), () => text)
 }
-// Both files, as Git publishes them.
-async function ownFiles(): Promise<Finding | undefined> {
-  const way = manifest() ?? (await copy())
+// Both files, as Git publishes them. `base` is the commit of the branch that is in HEAD.
+async function ownFiles(base: string): Promise<Finding | undefined> {
+  const way = ((await fits(await head(), base)) ? undefined : await manifest()) ?? (await copy())
   if (way) return way
-  for (const file of [s.manifest, ...(s.spec ? [copied()] : [])]) {
-    const added = await git('add', '--force', '-A', '--', file).then(
-      () => '',
-      (e: Error) => e.message,
-    )
-    if (added || !(await git('ls-files', '--stage', '--', file)).startsWith('100'))
-      return {
-        text: say(
-          `Git does not take the file ${file} that the container writes into the product. \`baag status\` in the container shows what it printed.`,
-          `Git не принимает файл ${file}, который контейнер записывает в продукт. Его вывод показывает \`baag status\` в контейнере.`,
-        ),
-        ...(added && { log: tail(added, 2000) }),
-      }
-  }
+  // Baag reads what the product checks out, and that can be longer than what Git keeps. With a
+  // file that it does not read the release would wait for ever.
+  const { stdout } = await execute('git', ['cat-file', '--filters', ':./' + s.manifest], {
+    cwd: tree,
+    encoding: 'buffer',
+    maxBuffer: 64 * 2 ** 20,
+  })
+  const why = unreadable(stdout)
+  return why && refusals()[why]
 }
 
 async function block(reason: string) {

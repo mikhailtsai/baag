@@ -28,11 +28,13 @@ import {
   type Development,
   keyOf,
   left,
+  published,
+  sendings,
   withdrawn,
 } from '../integrations/pi-roam/plugin/baag.ts'
 import { news } from '../integrations/pi-roam/plugin/news.ts'
 import { begins, longest, message, type Lead } from '../integrations/pi-roam/plugin/lead.ts'
-import { isCommit, unreadable } from '../integrations/pi-roam/plugin/manifest.ts'
+import { isCommit, replaced, unreadable } from '../integrations/pi-roam/plugin/manifest.ts'
 
 import { named, rest, usedUp } from '../integrations/pi-roam/plugin/limits.ts'
 import { released } from '../src/artifact.ts'
@@ -378,7 +380,7 @@ test('a release goes from the approval to the published product', { skip: togeth
   await c.runs(['do'], [builds('true'), accepts()], /Next: baag finish/)
   await c.runs(['finish'], [accepts()], /R1 is published/)
   const file = JSON.parse(c.git('show', 'main:public/version.json'))
-  assert.deepEqual(file, { name: 'shop', release: 1 })
+  assert.deepEqual(file, { name: 'shop', release: 1, mark: c.state().mark })
   assert.equal(c.git('show', 'main:app.txt'), 'two')
   assert.equal(c.git('show', 'main:refund.txt'), 'refund')
   assert.throws(() => c.git('show', 'main:half.txt'))
@@ -463,7 +465,13 @@ test(
     const merge = 'grep -q "<<<<<<<" app.txt && echo both > app.txt'
     await c.runs(['do'], [builds(merge), accepts()], /Next: baag finish/)
     await c.runs(['finish'], [accepts()], /R1\.2 is published/)
-    assert.deepEqual(JSON.parse(c.git('show', 'main:public/version.json')), { release: 1, edition: 2 })
+    const { mark } = c.state()
+    assert.ok(mark)
+    assert.deepEqual(JSON.parse(c.git('show', 'main:public/version.json')), {
+      release: 1,
+      edition: 2,
+      mark,
+    })
     assert.equal(c.git('show', 'main:app.txt'), 'both')
     assert.equal(c.git('show', 'main:screen.txt'), 'screen')
     assert.ok(!c.reads({ release: 1 }))
@@ -1127,7 +1135,183 @@ test('a manifest that Baag would not read costs nothing', { skip }, async (t) =>
   assert.deepEqual(JSON.parse(c.git('show', 'main:public/version.json')), {
     version: '1.4.2',
     release: 1,
+    mark: c.state().mark,
   })
+})
+
+const versionOf = (c: Awaited<ReturnType<typeof container>>) =>
+  execFileSync('git', ['show', 'main:public/version.json'], { cwd: c.remote, encoding: 'utf8' })
+test('a release that is sent again without new work makes no new commit', { skip }, async (t) => {
+  const c = await container(t)
+  const file = join(c.home, 'published.txt')
+  c.settings({ spec: 'spec', publish: `echo once >> ${file}; test -e ${c.home}/ready` })
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /Publishing failed/)
+  const first = c.state().mark
+  assert.equal(JSON.parse(versionOf(c)).mark, first)
+  // Somebody has only written the file in another way.
+  execFileSync('git', ['pull', '--quiet', 'origin', 'main'], { cwd: c.folder })
+  const text = `{"mark":"${first}",\r\n\t"release" : 1, "size": 1.0}`
+  c.commit(c.folder, 'public/version.json', text)
+  const main = c.git('rev-parse', 'main')
+
+  await c.baag('block', 'No right to publish')
+  resend(c)
+  assert.notEqual(c.state().mark, first)
+  await c.runs(['plan'], [plan()], /Next: baag finish/)
+  // The publishing still fails, and is repeated until it has finished.
+  await c.runs(['finish'], [accepts()], /Publishing failed/)
+  assert.equal(c.git('rev-parse', 'main'), main)
+  writeFileSync(join(c.home, 'ready'), '')
+  await c.runs(['finish'], [], /R1 is published/)
+  assert.equal(readFileSync(file, 'utf8'), 'once\n'.repeat(3))
+  assert.equal(c.git('rev-parse', 'main'), main)
+  assert.equal(versionOf(c), text)
+  // Without the memory the branch still says that this release is published.
+  const { size } = statSync(file)
+  rmSync(join(c.home, '.baag'), { recursive: true })
+  assert.match(await c.baag('status'), /Next: nothing/)
+  assert.equal(statSync(file).size, size)
+
+  // With new work it gets the mark that it has now.
+  await c.baag('block', 'More')
+  resend(c)
+  await c.runs(['plan'], [plan({ number: 2, title: 'More', items: ['step'] })], /Next: baag do 2/)
+  await c.runs(['do'], [builds('echo 2 > two.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.equal(versionOf(c), `{\n  "mark": "${c.state().mark}",\n  "release": 1,\n  "size": 1.0\n}\n`)
+  assert.notEqual(c.state().mark, first)
+})
+
+test('a version file that names this sending stays as it is, also with new work', { skip }, async (t) => {
+  const c = await container(t)
+  c.settings({ publish: 'test -e two.txt' })
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /Publishing failed/)
+  await c.runs(['plan'], [plan({ number: 2, title: 'Fix', items: ['step'] })], /Next: baag do 2/)
+  const text = `{ "release": 1,\n\t\t"mark": "${c.state().mark}" }`
+  const work = `echo 2 > two.txt; printf '%s' '${text}' > public/version.json`
+  await c.runs(['do'], [builds(work), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.equal(versionOf(c), text)
+})
+
+test('a release without a mark removes an old one, and other values stay', { skip }, async (t) => {
+  const c = await container(t)
+  c.change((q) => delete q.development![1].sent!.mark)
+  mkdirSync(join(c.folder, 'public'))
+  const commit = c.git('rev-parse', 'main')
+  const before = `{"build":12345678901234567890123,"ratio":1.0,"release":9,"mark":"old","edition":4,"commit":"${commit}","more":{"a":[1e2,"\\u0416",null]}}`
+  c.commit(c.folder, 'public/version.json', before)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.equal(
+    versionOf(c),
+    `{
+  "build": 12345678901234567890123,
+  "ratio": 1.0,
+  "release": 1,
+  "more": {
+    "a": [
+      1e2,
+      "\\u0416",
+      null
+    ]
+  }
+}
+`,
+  )
+  rmSync(join(c.home, '.baag'), { recursive: true })
+  assert.match(await c.baag('status'), /Next: nothing/)
+})
+
+test(
+  'a version file that is too large only when it is checked out costs nothing',
+  { skip },
+  async (t) => {
+    const c = await container(t)
+    mkdirSync(join(c.folder, 'public'))
+    // Two bytes for each line are the indentation, and one more is the line end.
+    const lines = Object.fromEntries(Array.from({ length: 1180 }, (_, i) => ['k' + i, 1]))
+    const text = replaced(JSON.stringify(lines), { release: 1, mark: c.state().mark })
+    assert.ok(text.length < 16384 && text.length + 1180 > 16384)
+    c.commit(c.folder, '.gitattributes', '*.json text eol=crlf\n')
+    c.commit(c.folder, 'public/version.json', JSON.stringify(lines))
+    await c.runs(['plan'], [], /reads up to 16 KiB/)
+    assert.ok(!existsSync(join(c.outside, 'asked.jsonl')))
+    // The same file fits without these line ends.
+    c.commit(c.folder, '.gitattributes', '')
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    // A task can bring them back, and then nothing is published.
+    const work = "echo '*.json text eol=crlf' > .gitattributes"
+    await c.runs(['do'], [builds(work), accepts()], /Next: baag finish/)
+    const main = c.git('rev-parse', 'main')
+    await c.runs(['finish'], [], /reads up to 16 KiB/)
+    assert.equal(c.git('rev-parse', 'main'), main)
+  },
+)
+
+test('a commit that an earlier container has checked gets the mark first', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag finish/)
+  // It has stopped before the push.
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: c.folder, encoding: 'utf8' }).trim()
+  const memory = c.memory()
+  const base = git('rev-parse', 'origin/main')
+  git('checkout', '--quiet', '--detach', memory.accepted)
+  mkdirSync(join(c.folder, 'public'))
+  writeFileSync(join(c.folder, 'public/version.json'), '{"release":1}')
+  git('add', '-A')
+  git('commit', '--quiet', '-m', 'Name R1')
+  const checked = { commit: git('rev-parse', 'HEAD'), base }
+  writeFileSync(join(c.home, '.baag/work.json'), JSON.stringify({ ...memory, checked }))
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.deepEqual(JSON.parse(versionOf(c)), { release: 1, mark: c.state().mark })
+})
+
+test('the branch names a release only with a mark that its edition had', { skip }, async (t) => {
+  const c = await container(t)
+  mkdirSync(join(c.folder, 'public'))
+  const s = { folder: c.folder, branch: 'main', manifest: 'public/version.json' }
+  const d = {
+    release: 1,
+    edition: 2,
+    mark: 'c',
+    sent: { time: 4, mark: 'c' },
+    earlier: [
+      { edition: 1, time: 1 },
+      { edition: 1, time: 2, mark: 'a' },
+      { edition: 2, time: 3, mark: 'b' },
+    ],
+    active: { step: 'waiting' },
+  } as Development
+  const unmarked = { ...d, mark: undefined, sent: { time: 4 }, earlier: d.earlier!.slice(0, 2) }
+  const partly = { ...unmarked, mark: 'c' }
+  partly.earlier = [...partly.earlier, { edition: 2, time: 3 }]
+  for (const [file, of, names, is] of [
+    [{ release: 1, edition: 2, mark: 'c' }, d, { edition: 2, mark: 'c' }, true],
+    [{ release: 1, edition: 2, mark: 'b' }, d, { edition: 2, mark: 'b' }, true],
+    [{ release: 1, edition: 2, mark: 'x' }, d, undefined, false],
+    [{ release: 1, edition: 2, mark: 'a' }, d, undefined, false],
+    [{ release: 1, edition: 2, mark: null }, d, undefined, false],
+    [{ release: 1, edition: 2 }, d, undefined, false],
+    [{ release: 2, edition: 2, mark: 'c' }, d, undefined, false],
+    [{ release: 1, mark: 'a' }, d, { edition: 1, mark: 'a' }, false],
+    [{ release: 1 }, d, { edition: 1, mark: undefined }, false],
+    [{ release: 1, edition: 2 }, unmarked, { edition: 2, mark: undefined }, true],
+    [{ release: 1, edition: 2, mark: 'x' }, unmarked, undefined, false],
+    [{ release: 1, edition: 2 }, partly, { edition: 2, mark: undefined }, false],
+  ] as const) {
+    // The names of the test make every commit another one.
+    c.commit(c.folder, 'public/version.json', JSON.stringify({ ...file, test: [file, of, is] }))
+    const what = JSON.stringify([file, of.mark])
+    assert.deepEqual(await sendings(of, s).named('origin/main'), names, what)
+    assert.equal(await published(of, s, true), is, what)
+  }
 })
 
 // As BAAG 0.5.0 has written it.
@@ -1695,7 +1879,12 @@ test('the owner corrects in the product what a first plan has refused', { skip }
   await c.runs(['plan'], [whole], /Next: baag do 1/)
   await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
   await c.runs(['finish'], [accepts()], /R1 is published/)
-  assert.deepEqual(JSON.parse(c.git('show', 'main:public/version.json')), { name: 'shop', release: 1 })
+  const { mark } = c.state()
+  assert.deepEqual(JSON.parse(c.git('show', 'main:public/version.json')), {
+    name: 'shop',
+    release: 1,
+    mark,
+  })
   assert.equal(c.git('show', 'main:web/index.html'), 'shop')
 })
 const approved = (c: Awaited<ReturnType<typeof container>>) => {
@@ -1745,6 +1934,7 @@ for (const [what, run, says] of [
       assert.deepEqual(JSON.parse(c.git('show', 'main:public/version.json')), {
         name: 'shop',
         release: 1,
+        mark: c.state().mark,
       })
       assert.equal(readFileSync(join(c.home, 'mine'), 'utf8'), '{"name":"mine"}')
       assert.deepEqual(readdirSync(join(c.home, 'ours')), [])
@@ -2881,6 +3071,7 @@ test('the container refuses exactly the manifests that Baag does not read', () =
     const readable = versionManifest.safeParse(JSON.parse(JSON.stringify(file))).success
     assert.equal(unreadable(JSON.stringify(file)), readable ? undefined : 'version', String(version))
   }
+  for (const text of ['', 'no', '[]', 'null', '1']) assert.equal(unreadable(text), 'json')
   const long = (bytes: number) => JSON.stringify({ a: 'x'.repeat(bytes - 8) })
   assert.equal(long(16384).length, 16384)
   assert.equal(unreadable(long(16384)), undefined)
