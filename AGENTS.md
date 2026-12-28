@@ -41,7 +41,7 @@ Node.js 24.10 or later, and `npm ci` first. There is nothing to start: the tests
 
 ## What never changes
 
-- `R1.json` and all later ones in `spec/approved/`, with their copies: these are approved texts. If the code and the specification differ, do not adjust the specification. Say so. The `README.md` next to them is the record of the releases, and a new release adds to it.
+- `R1.json` and all later ones in `spec/approved/`, with their copies: these are approved texts. If the code and the specification differ, do not adjust the specification. Say so. The `README.md` next to them says who approved what. It is written separately and can lag behind: `static/version.json` names the latest release.
 - The times of earlier releases in `scripts/project.ts`. `npm run build` makes `dist/baag-project.json` from them, the history of BAAG for import. A release without a line there gets the time of the one before it.
 - `static/version.json` names the release that the product contains. It is written when a release is finished, not with a task.
 - `version` in `package.json` and everything in `.github/` stay as they are unless the task names them. A new version is published by itself after the merge, and a finished release that changes `.github/` waits for a person.
