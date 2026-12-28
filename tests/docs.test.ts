@@ -5,12 +5,14 @@ import { tmpdir } from 'node:os'
 import { join, posix } from 'node:path'
 import test from 'node:test'
 import { isDeepStrictEqual } from 'node:util'
+import { approved, readArtifact } from '../scripts/artifact.ts'
 import { projectHistory } from '../scripts/project.ts'
 import { releaseNotes } from '../scripts/release-notes.ts'
-import { historySchema } from '../src/history.ts'
+import { editions } from '../src/development.ts'
 import { restoreEmpty } from '../src/installation.ts'
 import { purge, transition } from '../src/lifecycle.ts'
-import { Store } from '../src/store.ts'
+import { stableJson } from '../src/stable.ts'
+import { hash, Store } from '../src/store.ts'
 import { studio } from '../src/studio.ts'
 import { verifyHistory } from '../src/transfer.ts'
 import { initialize } from '../src/workflow.ts'
@@ -212,12 +214,44 @@ test('current documents and the proposal are in English', () => {
   for (const n of [6, 7, 8, 9, 10, 11])
     assert.doesNotMatch(readFileSync(`spec/proposals/r${n}.json`, 'utf8'), /\p{Script=Cyrillic}/u)
 })
-test('the importable BAAG project holds exactly the approved releases and any open proposal', () => {
-  const saved = historySchema.parse(JSON.parse(readFileSync('spec/baag-project.json', 'utf8')))
-  verifyHistory(saved)
-  // A printed difference of two whole histories needs gigabytes of memory.
-  assert.ok(
-    isDeepStrictEqual(saved, projectHistory(saved.contents.releases.map((r) => r.time))),
-    'Rebuild spec/baag-project.json with npm run spec:project',
+test('the importable BAAG project holds every approved release with its text and time', () => {
+  const made = projectHistory()
+  verifyHistory(made)
+  const { releases } = made.contents
+  // The times and texts of the last file that was kept in the repository.
+  const early = [
+    ['2026-12-22T07:59:47Z', 1],
+    ['2026-12-22T07:59:47Z', 2],
+    ['2026-12-22T07:59:47Z', 3],
+    ['2026-12-22T22:56:53Z', 4],
+    ['2026-12-23T13:34:04Z', 5],
+    ['2026-12-24T01:33:42Z', 6],
+    ['2026-12-24T01:59:06Z', 7],
+    ['2026-12-25T21:16:55Z', 8],
+    ['2026-12-26T04:06:15Z', 9],
+    ['2026-12-26T09:48:31Z', 10],
+    ['2026-12-26T15:18:08Z', 11],
+    ['2026-12-26T18:08:30Z', 12],
+  ] as const
+  assert.deepEqual(
+    releases.slice(0, 12).map((r) => [r.time, r.name]),
+    early.map(([time, n]) => [Date.parse(time), 'BAAG R' + n]),
   )
+  // A printed difference of two whole histories needs gigabytes of memory.
+  assert.equal(
+    hash(stableJson(releases.slice(0, 12))),
+    'c7e764734eb3fbc701e9311ce405c407459f69f86cad9fabec530e9502b5910e',
+  )
+  const last = approved('spec/approved')!
+  const texts = editions(releases).map(
+    ({ release }) => readArtifact(`spec/approved/R${release}.json`).graph,
+  )
+  assert.ok(
+    isDeepStrictEqual(
+      releases.map((r) => r.graph),
+      texts,
+    ),
+  )
+  assert.deepEqual(editions(releases).at(-1), { release: last.release, edition: last.edition ?? 1 })
+  assert.ok(isDeepStrictEqual(made, projectHistory()), 'two runs are equal')
 })

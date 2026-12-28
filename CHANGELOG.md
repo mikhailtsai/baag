@@ -15,6 +15,7 @@ This version follows [R12](spec/approved/README.md#changes-in-r12).
 - `baag setup` in the container asks for the settings, checks them and says what is missing.
 - With the new setting `spec` the container puts an exact copy of every finished release into the product.
 - A studio names the release of BAAG that it contains at `/version.json`. The k3s manifests open this path next to `/mcp`.
+- Every studio offers the BAAG project that fits this release at `/baag-project.json`. The build makes it, and `spec/baag-project.json` is no longer in the repository. [How to continue the project](spec/approved/README.md#continue-the-baag-project).
 - **A full restore lets nobody in.** It closes the sessions, connections and invitations of the copy, and a project with releases approves nothing until the product has answered again. If the copy has no release of a project yet, or a blocked first one, [compare it with the product yourself](docs/operations.md#back-up-and-recover) first. Sign in and connect your clients anew.
 - **No unasked change of the database.** The studio and the maintenance commands refuse a database of an earlier version until `BAAG_END_EXECUTION=1` is set, however they are started. Wrong TLS settings are found before the database is opened.
 - Stopping a deletion returns the project to the archive. Opening it for its members is a second decision.

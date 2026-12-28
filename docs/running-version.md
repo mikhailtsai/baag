@@ -28,7 +28,7 @@ While a release is in development, everybody in the project can copy its `releas
 
 Let the file ship inside the product, and change its number and its mark only in the commit that finishes the release. Then it also tells the truth after a rollback. The [container for Pi Roam](../integrations/pi-roam/README.md) writes them itself, not one of its agents.
 
-A studio does the same for BAAG itself: its `/version.json` names the release of [BAAG's own specification](../spec/approved/README.md) that it contains.
+A studio does the same for BAAG itself: its `/version.json` names the release of [BAAG's own specification](../spec/approved/README.md) that it contains. Next to it, `/baag-project.json` is the [project to import](../spec/approved/README.md#continue-the-baag-project) with every approved release up to this one.
 
 ## Enter the address
 
