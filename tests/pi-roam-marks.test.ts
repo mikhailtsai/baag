@@ -15,7 +15,6 @@ import {
 import { news } from '../integrations/pi-roam/plugin/news.ts'
 import { message, type Lead } from '../integrations/pi-roam/plugin/lead.ts'
 import { replaced } from '../integrations/pi-roam/plugin/manifest.ts'
-import { send } from '../src/development.ts'
 import { uid } from '../src/graph.ts'
 import { studio } from '../src/studio.ts'
 import { apply, initialize, publish, ref } from '../src/workflow.ts'
@@ -35,6 +34,7 @@ import {
   older,
   inside,
 } from './pi-roam.ts'
+import { sendNow as send } from './released.ts'
 
 // The studio was put back to a time before the approval, and the owner approved the same words.
 const lose = (c: Awaited<ReturnType<typeof container>>) =>

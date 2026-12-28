@@ -50,6 +50,10 @@ const asks = (id: string, title: Text, yes: string, no: string, text?: Text): St
 })
 const end = (id: string, title: Text, text?: Text): Step => ({ id, kind: 'end', title, text })
 
+const late: Text = [
+  'Nothing new is built after that, because the product can name the release at any moment. What came later belongs to the next release, or the team lead blocks this one.',
+  'После этого для релиза ничего не строят: продукт может назвать его в любой момент. Что пришло позже, уходит в следующий релиз, или тимлид блокирует этот.',
+]
 export const parts: Part[] = [
   {
     id: 'start',
@@ -138,10 +142,11 @@ export const parts: Part[] = [
     id: 'plan',
     title: ['Plan', 'План'],
     steps: [
-      agent('leadplan', lead, ['starts the planning', 'запускает план'], 'where', [
+      agent('leadplan', lead, ['starts the planning', 'запускает план'], 'lateplan', [
         'Can pass a note to the tech lead.',
         'Может передать техлиду пояснение.',
       ]),
+      asks('lateplan', ['Is it already published?', 'Релиз уже опубликован?'], 'held', 'where', late),
       asks(
         'where',
         ['Is {branch} where it was left?', '{branch} там, где её оставили?'],
@@ -190,7 +195,7 @@ export const parts: Part[] = [
           'Делит релиз на задачи или меняет прежние. Видит все прежние замечания, причины блокировок и пояснение тимлида.',
         ],
       ),
-      asks('can', ['Can the release be built?', 'Релиз можно построить?'], 'usable', 'agree', [
+      asks('can', ['Can the release be built?', 'Релиз можно построить?'], 'alone', 'agree', [
         'The tech lead can answer that the description cannot be met.',
         'Техлид может ответить, что описание невыполнимо.',
       ]),
@@ -205,6 +210,16 @@ export const parts: Part[] = [
         'Yes: the release is blocked. No: the tech lead plans again with a note.',
         'Да: релиз заблокирован. Нет: техлид планирует снова с пояснением.',
       ]),
+      asks(
+        'alone',
+        ['Are the tasks in BAAG still the same?', 'Задачи в BAAG всё ещё те же?'],
+        'usable',
+        '<leadplan',
+        [
+          'If somebody has changed them while the tech lead worked, this plan would write over that.',
+          'Если их изменили, пока техлид работал, этот план затёр бы чужие изменения.',
+        ],
+      ),
       asks('usable', ['Can the plan be used?', 'План годится?'], 'todo', 'bad', [
         'All changes are in tasks, no number is there twice, the order works, and BAAG has taken it. An empty plan does not do if something was found wrong with the whole release.',
         'Все изменения входят в задачи, номера не повторяются, порядок верный, BAAG принял план. Пустой план не годится, если есть замечания ко всему релизу.',
@@ -232,13 +247,14 @@ export const parts: Part[] = [
     id: 'task',
     title: ['Each task', 'Каждая задача'],
     steps: [
-      agent('leaddo', lead, ['starts a task', 'запускает задачу'], 'halfway', [
+      agent('leaddo', lead, ['starts a task', 'запускает задачу'], 'latetask', [
         'Goes on with the one under way or takes the next one of the plan.',
         'Продолжает начатую или берёт следующую по плану.',
       ]),
+      asks('latetask', ['Is it already published?', 'Релиз уже опубликован?'], 'held', 'halfway', late),
       asks('halfway', ['Is it already built?', 'Начатая задача уже собрана?'], 'first', 'ready', [
-        'If the work was interrupted at the tests or the check, no developer is started a second time.',
-        'Если работа прервалась на тестах или проверке, разработчика не запускают второй раз.',
+        'If the work was interrupted at the tests or the check, no developer is started a second time. If somebody has changed the task in BAAG since, it is built anew.',
+        'Если работа прервалась на тестах или проверке, разработчика не запускают второй раз. Если задачу с тех пор изменили в BAAG, её строят заново.',
       ]),
       asks(
         'ready',
@@ -299,9 +315,9 @@ export const parts: Part[] = [
           'Отказ без причины тоже возвращает работу.',
         ],
       ),
-      asks('big', ['Is it a high-risk task?', 'Задача высоко\u00adрискованная?'], 'tests2', 'ok', [
-        'The tech lead has marked it, or a tester. It gets a second look at everything once, and not after each correction.',
-        'Так её отметил техлид или проверяющий. Вторая полная проверка бывает один раз, а не после каждого исправления.',
+      asks('big', ['Is it a high-risk task?', 'Задача высоко\u00adрискованная?'], 'tests2', 'asked', [
+        'The tech lead has marked it, a tester, or somebody in BAAG. It gets a second look at everything once, and not after each correction.',
+        'Так её отметил техлид, проверяющий или кто-то в BAAG. Вторая полная проверка бывает один раз, а не после каждого исправления.',
       ]),
       program('tests2', ['Tests once more', 'Тесты ещё раз'], 'pass2', [
         'They run before every check, so that no tester looks at a version that fails.',
@@ -319,7 +335,17 @@ export const parts: Part[] = [
         'risk2',
         ['Findings of level 1 or 2?', 'Есть замечания 1\u2060–\u20602 уровня?'],
         'third',
+        'asked',
+      ),
+      asks(
+        'asked',
+        ['Is the task in BAAG still the same?', 'Задача в BAAG всё ещё та же?'],
         'ok',
+        '<leaddo',
+        [
+          'If somebody has changed it while it was built and checked, what was built does not count, and it begins anew.',
+          'Если её изменили, пока её строили и проверяли, сделанное не считается и её начинают заново.',
+        ],
       ),
       program('ok', ['Accepts the task', 'Принимает задачу'], 'left', [
         'The next task is built on it.',
@@ -354,8 +380,8 @@ export const parts: Part[] = [
         'cmd',
         'stays',
         [
-          'Such as if the connection ended right after the push.',
-          'Так бывает, если связь пропала сразу после пуша.',
+          'Such as if the connection ended right after the push. If the command for publishing is still left to run, and the tasks or the settings have changed since the check, it is checked again first.',
+          'Так бывает, если связь пропала сразу после пуша. Если команда публикации ещё не выполнена, а задачи или настройки с проверки изменились, сначала проверяют снова.',
         ],
       ),
       asks(
@@ -370,12 +396,12 @@ export const parts: Part[] = [
       ),
       asks(
         'before',
-        ['Was it checked with this {branch}?', 'Релиз уже проверен с этой {branch}?'],
+        ['Was exactly this checked already?', 'Именно это уже проверено?'],
         'still',
         'merge',
         [
-          'A commit that was checked is not put together and checked a second time.',
-          'Проверенный коммит не собирают и не проверяют второй раз.',
+          'The same work with the same {branch}, tasks and settings. Then the commit is not put together and checked a second time.',
+          'Та же работа с той же {branch}, теми же задачами и настройками. Тогда коммит не собирают и не проверяют второй раз.',
         ],
       ),
       program('merge', ['Merges {branch} into the release', 'Сливает свежую {branch} в релиз'], 'joined'),
@@ -400,8 +426,8 @@ export const parts: Part[] = [
         'retest',
         'accept',
         [
-          'The same code is not looked at twice. If {branch} or the command of the tests has changed since, it is another version. If there was nothing to build, there is nothing to accept either.',
-          'Один и тот же код не смотрят дважды. Если с тех пор изменилась {branch} или команда тестов, это уже другая версия. Если строить было нечего, то и принимать нечего.',
+          'The same code is not looked at twice. If {branch}, the tasks or the settings have changed since, it is another version. If there was nothing to build, there is nothing to accept either.',
+          'Один и тот же код не смотрят дважды. Если с тех пор изменились {branch}, задачи или настройки, это уже другая версия. Если строить было нечего, то и принимать нечего.',
         ],
       ),
       agent('accept', techlead, ['accepts the release', 'принимает релиз'], 'fit', [
@@ -439,9 +465,9 @@ export const parts: Part[] = [
         'leadplan',
         'still',
       ),
-      asks('still', ['Is the release the same in BAAG?', 'Владелец не менял релиз?'], 'push', 'msg', [
-        'The check takes long, so BAAG is asked once more.',
-        'Проверка идёт долго, поэтому BAAG спрашивают ещё раз.',
+      asks('still', ['Is the release the same in BAAG?', 'Релиз в BAAG всё ещё тот же?'], 'push', 'msg', [
+        'The check takes long, so BAAG is asked once more about the release and its tasks.',
+        'Проверка идёт долго, поэтому BAAG ещё раз спрашивают о релизе и его задачах.',
       ]),
       program('push', ['Sends the release to {branch}', 'Отправляет релиз в {branch}'], 'pushed', [
         'Exactly the commit that was checked.',
@@ -475,11 +501,21 @@ export const parts: Part[] = [
       asks(
         'intact',
         ['Is {branch} still where it was left?', '{branch} всё ещё там, где её оставили?'],
-        'publish',
+        'agrees',
         'owner',
         [
           'Asked at the last moment before the product changes for everybody.',
           'Последний взгляд перед тем, как продукт изменится для всех.',
+        ],
+      ),
+      asks(
+        'agrees',
+        ['Is the release still the same in BAAG?', 'Релиз в BAAG всё ещё тот же?'],
+        'publish',
+        'msg',
+        [
+          'Nothing goes to everybody if the release or its tasks have changed meanwhile.',
+          'Если релиз или его задачи тем временем изменились, для всех ничего не выходит.',
         ],
       ),
       program(
@@ -488,7 +524,10 @@ export const parts: Part[] = [
         'published',
       ),
       asks('published', ['Did it work?', 'Команда сработала?'], 'wait', 'stop'),
-      program('wait', ['Tells BAAG that it is published', 'Сообщает BAAG: опубликован'], 'reads'),
+      program('wait', ['Tells BAAG that it is published', 'Сообщает BAAG: опубликован'], 'reads', [
+        'If a task came into BAAG too late, the container names it to the team lead.',
+        'Если какая-то задача попала в BAAG слишком поздно, контейнер называет её тимлиду.',
+      ]),
     ],
   },
   {
@@ -573,8 +612,8 @@ export const parts: Part[] = [
         'Контейнер пробует 8 раз примерно за 10 минут.',
       ]),
       asks('nowdev', ['Is it still in development?', 'Релиз ещё в разработке?'], 'kept', '<msg', [
-        'BAAG also refuses in the middle of a step if the release has changed.',
-        'BAAG отказывает и посреди шага, если релиз уже изменился.',
+        'BAAG also refuses in the middle of a step if the release or its task has changed.',
+        'BAAG отказывает и посреди шага, если релиз или его задача уже изменились.',
       ]),
       asks(
         'kept',

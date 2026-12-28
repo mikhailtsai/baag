@@ -14,8 +14,8 @@ import {
   next,
   releaseName,
   releaseState,
+  send,
   report,
-  send as sendRelease,
   shownOf,
   silentAfter,
   withoutShown,
@@ -42,7 +42,7 @@ import {
   type Project,
 } from '../src/workflow.ts'
 import { fixture } from './fixture.ts'
-import { withMark } from './released.ts'
+import { withMark, sendNow as sendRelease } from './released.ts'
 
 const owner: Agent = { user: 'u', name: 'Owner', role: 'owner', channel: 'web' }
 const executor: Agent = {
@@ -1185,6 +1185,99 @@ test('the last runs are kept, and an open one always', () => {
   assert.throws(() => runs(many('b')), /Up to 100 runs/)
 })
 
+test('an answer of the owner to one block never lifts the next one', async (t) => {
+  const f = await team(t)
+  const work = await f.connect('work', 'Roam')
+  await f.approve(await f.build())
+  const blocks = (reason: string) =>
+    work.call('report', { intent: uid(), report: { ...block(1), reason } })
+  await blocks('Question A')
+  // Two pages show the same block. Its answer is lost on the way back.
+  const { mark } = (await f.status()).latest
+  const first = { intent: uid(), release: 1, edition: 1, mark, note: 'Only about A' }
+  const other = { ...first, intent: uid(), note: 'From the other page' }
+  await f.web(f.on + 'development', first)
+  const { latest } = await f.status()
+  assert.deepEqual([latest.state, latest.sent.note], ['development', 'Only about A'])
+  assert.match((await f.web(f.on + 'development', other, 409)).error, /was sent again since you read it/)
+  await blocks('Question B')
+  // The same request gets its earlier answer and changes nothing. With another content it is refused.
+  await f.web(f.on + 'development', first)
+  await f.web(f.on + 'development', { ...first, note: 'Also about B' }, 409)
+  for (const late of [other, { ...other, mark: undefined }])
+    assert.match((await f.web(f.on + 'development', late, 409)).error, /was sent again since you read it/)
+  const now = (await f.status()).latest
+  assert.deepEqual([now.state, now.blocked.reason, now.earlier.length], ['blocked', 'Question B', 1])
+  await f.resend({ note: 'About B' })
+  assert.equal((await f.status()).latest.sent.note, 'About B')
+})
+
+test('a block of a release from before marks existed is answered by its attempt', () => {
+  const { p, approve, say } = start()
+  approve()
+  const d = p.development![1]
+  delete d.sent!.mark
+  const { attempt } = developmentOf(p, 0)!
+  say({ ...block(1), mark: undefined, attempt })
+  const about = { release: 1, edition: 1 }
+  for (const x of [about, { ...about, attempt: attempt! - 1 }, { ...about, attempt, mark: 'x' }])
+    assert.throws(() => send(p, owner, x), /was sent again since you read it/)
+  send(p, owner, { ...about, attempt })
+  assert.ok(d.sent!.mark)
+  // The one that was never sent has neither, and an answer to that page works once too.
+  say(block(1))
+  assert.throws(() => send(p, owner, about), /was sent again since you read it/)
+})
+
+test('a report for an earlier state of a task is refused, and progress is no other state', () => {
+  const { p, approve, say } = start()
+  approve()
+  const at = (n = 1) => developmentOf(p, 0)!.tasks.find((t) => t.number === n)!
+  const tasks = (...list: object[]) => say({ op: 'tasks', release: 1, edition: 1, tasks: list })
+  const changed = /Task 1 was changed since you read it, so nothing was written\. Read the release again/
+  tasks(task(1, { rev: 0 }))
+  assert.equal(at().rev, 1)
+  // Somebody else has written it meanwhile.
+  assert.throws(() => tasks(task(1, { rev: 0, title: 'Mine' })), changed)
+  const goesOn = [
+    { state: 'working' },
+    { state: 'checking', note: 'x' },
+    { state: 'working', careful: true },
+  ]
+  for (const x of goesOn) tasks({ number: 1, rev: 1, ...x })
+  assert.equal(at().rev, 1)
+  const done = { number: 1, rev: 1, state: 'done', version: 'a' }
+  // Each of these is another task for whoever works on it, and nothing of the report is written.
+  let rev = 1
+  for (const x of [
+    { text: 'Another text' },
+    { title: 'Another title' },
+    { items: ['step'] },
+    { state: 'planned' },
+    { state: 'dropped' },
+  ]) {
+    tasks({ number: 1, ...x })
+    assert.equal(at().rev, ++rev, JSON.stringify(x))
+    assert.throws(() => tasks(task(2), { ...done, rev: rev - 1 }), changed)
+    assert.equal(at(2), undefined)
+  }
+  tasks({ ...done, rev })
+  assert.deepEqual([at().rev, at().state], [++rev, 'done'])
+  // The same words again change nothing, and another version or opening it again does.
+  tasks({ number: 1, state: 'done', items: ['step'] })
+  assert.equal(at().rev, rev)
+  tasks({ number: 1, state: 'done', version: 'b' })
+  assert.equal(at().rev, ++rev)
+  tasks({ number: 1, state: 'working' })
+  assert.equal(at().rev, ++rev)
+  // Who names none is not held up, as before. One from before this was counted is the first.
+  tasks({ number: 1, state: 'planned', text: 'Without' })
+  delete p.development![1].tasks[0].rev
+  assert.equal(at().rev, 1)
+  tasks({ number: 1, rev: 1, text: 'Counted' })
+  assert.equal(at().rev, 2)
+})
+
 test('the table of rule WK1 says when there is no news', () => {
   const table = spec.find((n) => n.id === 'WK1')!.table!
   assert.equal(table.rows[0].max! * 3600000, silentAfter)
@@ -1294,6 +1387,12 @@ async function team(t: TestContext) {
   }
   const get = (path: string) => ask('GET', path)
   const status = () => get(on + 'development')
+  // The owner has just read the page, unless the test says what they have read.
+  const resend = async (more: object = {}, code?: number) => {
+    const { mark, attempt } = (await status()).latest
+    const about = { intent: uid(), release: 1, edition: 1, mark, attempt }
+    return web(on + 'development', { ...about, ...more }, code)
+  }
   // The product answers at its address, as if a minute had passed each time.
   setVersionSource(f.store, id, 'Owner', 0, 'https://shop.example.com/version.json')
   const reports = (seen: Seen) => {
@@ -1302,7 +1401,7 @@ async function team(t: TestContext) {
   }
   // Before its first release a new product has nothing to answer with.
   await readVersions(f.store, Date.now, () => Promise.reject(Error('404')))
-  return { ...f, id, on, web, get, project, build, approve, draft, connect, status, reports, change }
+  return { ...f, id, on, web, get, project, build, approve, draft, connect, status, resend, reports, change }
 }
 
 test('through MCP a version that was named during the check does not make a corrected task done', async (t) => {
@@ -1435,9 +1534,9 @@ test('a release goes from the approval to the product through the studio and MCP
   await f.reports({ release: 2 })
   assert.equal((await f.status()).latest.state, 'blocked')
   await f.reports({ release: 1 })
-  await f.web(f.on + 'development', { release: 2, edition: 1, note: 'Try again' })
+  await f.resend({ release: 2, note: 'Try again' })
   assert.equal((await work.call('development')).sent.note, 'Try again')
-  await f.web(f.on + 'development', { release: 2, edition: 1 }, 409)
+  await f.resend({ release: 2 }, 409)
   await work.call('report', { intent: 'four', report: block(2) })
   await f.draft()
   const third = await f.build()
@@ -1483,7 +1582,7 @@ test('an approval is bound to the number that the owner confirmed', async (t) =>
   const { code, target } = await f.web(f.on + 'confirm', asked)
   assert.equal(target, 'R1.2')
   // Another owner sends the release again, and the product reports it at once.
-  await f.web(f.on + 'development', { release: 1, edition: 1 })
+  await f.resend()
   await f.reports({ release: 1 })
   const { error } = await f.web(f.on + 'publish', { ...asked, code, password: 'x'.repeat(12) }, 403)
   assert.ok(error)
@@ -1672,7 +1771,7 @@ test('a state that is too long for one answer is read in pages', async (t) => {
   for (let i = 0; i < 4; i++) await say('f' + i, { op: 'finding', text: '错'.repeat(4000) })
   await say('b', { op: 'block', reason: 'No' })
   const note = '再'.repeat(4000)
-  await f.web(f.on + 'development', { ...about, note })
+  await f.resend({ ...about, note })
   const ask = asking(f, work.token)
   const before = f.project().development![1].earlier![0].mark
   let mark: string | undefined
@@ -2069,7 +2168,7 @@ test('every late report is told to read the release again', async (t) => {
   await told(one, 'R2 is in development now')
   await report(first)
   await told(first, 'R2 is blocked until the owner decides')
-  await f.web(f.on + 'development', { release: 2, edition: 1 })
+  await f.resend({ release: 2 })
   assert.equal(await says(first), 'The report names another mark than R2. ' + readAgain)
   const none = { ...first, mark: undefined }
   assert.equal(await says(none), 'The report does not name the mark of R2. ' + readAgain)
@@ -2098,7 +2197,7 @@ test('a repeated report with an earlier mark gets its earlier answer', async (t)
   const { mark } = await work.call('development')
   const late = { intent: 'late', report: { ...block(1), mark } }
   const first = await work.call('report', late)
-  await f.web(f.on + 'development', { release: 1, edition: 1 })
+  await f.resend()
   // The studio shows the marks too.
   const now = (await f.status()).latest
   assert.ok(now.mark && now.mark !== mark)
@@ -2117,7 +2216,7 @@ test('a finding with its level is stored with the present mark and refused with 
   const work = await f.connect('work', 'Roam')
   const { mark: earlier } = await work.call('development')
   await work.call('report', { intent: 'block', report: block(1) })
-  await f.web(f.on + 'development', { release: 1, edition: 1 })
+  await f.resend()
   const { mark } = await work.call('development')
   assert.notEqual(mark, earlier)
   const said = { level: 'Low risk', stops: false, text: 'The page fails with 130,000 classes.' }

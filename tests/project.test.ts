@@ -143,9 +143,11 @@ test('only the mark that the version file names for the last approved edition is
   ])
     assert.deepEqual(marks(other), [undefined, undefined, undefined], JSON.stringify(other))
 })
-test('a release without a recorded time has the time of the one before', (t) => {
-  const { root } = product(t, [...Array(12).fill(1), 2, 1], { release: 14 })
+test('a release or an edition without a recorded time has the time of the one before', (t) => {
+  const { root } = product(t, [...Array(12).fill(1), 3, 2, 1], { release: 15 })
   const times = releasesOf(root).map((r) => r.time)
-  assert.equal(times.length, 15)
-  assert.deepEqual(times.slice(11), Array(4).fill(Date.parse('2026-12-26T18:08:30Z')))
+  assert.equal(times.length, 18)
+  assert.deepEqual(times.slice(11, 13), ['2026-12-26T18:08:30Z', '2026-12-27T14:10:16Z'].map(Date.parse))
+  // R13.2 and everything after it.
+  assert.deepEqual(times.slice(13), Array(5).fill(Date.parse('2026-12-27T23:19:03Z')))
 })

@@ -276,7 +276,7 @@ test('a return that was interrupted still counts and gives its reason', { skip }
   // The last look at the whole release begins with it.
   assert.match(c.asked().at(-1)!.prompt, /What an earlier check has sent back[^]*: No test/)
   // Asking for another task changes nothing about a release that is published.
-  assert.match(await c.baag('do'), /No task is open/)
+  assert.match(await c.baag('do'), /already published, so nothing new is built/)
   assert.equal(c.state().active!.step, waitingWords.en)
 })
 

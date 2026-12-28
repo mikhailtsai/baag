@@ -82,6 +82,9 @@ export type Task = {
   // For which `version` was named, or an open task was reported last. An earlier BAAG does not
   // say it.
   edition?: number
+  // Rises when somebody has changed what the task says or whether it is open. An earlier BAAG does
+  // not say it.
+  rev?: number
 }
 export type Development = {
   project: { id: string; name: string; language: string }

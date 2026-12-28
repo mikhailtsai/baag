@@ -71,12 +71,13 @@ The work runs on your own computer, not in the cluster. Create a connection with
 ```sh
 umask 077
 copy="studio-$(date -u +%Y%m%d-%H%M%S).tgz"
-kubectl -n baag exec deploy/studio -c studio -- sh scripts/volume.sh backup > "$copy.part" &&
-  kubectl -n baag exec -i deploy/studio -c studio -- sh scripts/volume.sh verify < "$copy.part" &&
-  mv -n "$copy.part" "$copy"
+part=$(mktemp "$copy.part.XXXXXX") &&
+  kubectl -n baag exec deploy/studio -c studio -- sh scripts/volume.sh backup > "$part" &&
+  kubectl -n baag exec -i deploy/studio -c studio -- sh scripts/volume.sh verify < "$part" &&
+  ln "$part" "$copy" && rm "$part"
 ```
 
-Every copy gets a name of its own, and it has that name only after it was checked. A file that ends in `.part` is no backup. The copy contains credentials. Encrypt it and keep it off the server. The `local-path` volume lives on one node, and deleting the claim `data` or the namespace deletes the database.
+Every copy gets a name of its own, and it has that name only after it was checked. If there is one with this name already, `ln` refuses and the block fails. A file with `.part` in its name is no backup. The copy contains credentials. Encrypt it and keep it off the server. The `local-path` volume lives on one node, and deleting the claim `data` or the namespace deletes the database.
 
 ## Move an existing installation, or restore
 
@@ -91,6 +92,8 @@ kubectl apply -f deploy/k3s/maintenance.yaml
 kubectl -n baag wait --for=condition=Ready pod/maintenance
 kubectl -n baag exec -i maintenance -- sh scripts/volume.sh restore < studio.tgz
 ```
+
+The answer has to end with `closed` and count the sessions, connections and invitations that were closed. If it does not have `closed`, the image is 0.5.0 or older and has left all of them open. Then do not go on. Delete the pod and what it has put into the volume, and restore with an image of the newest code.
 
 4. The copy has the members of its day, and it can bring an erased project back. So compare members and deletions now, while nobody from outside can reach the studio. Set `list` as in [the steps after a full restore](operations.md#back-up-and-recover) and run it here:
 

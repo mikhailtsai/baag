@@ -61,6 +61,8 @@ export COMPOSE_PROJECT_NAME=baag-recovered
 ./baag restore "$copy"
 ```
 
+**Look at the answer first. It has to end with `closed`** and count the sessions, connections and invitations that were closed. If it does not have `closed`, nothing was closed: the archive 0.5.0 and everything before it restores the copy as it was, and access that you have ended since would work again. `./baag status` does not tell the two apart, because newer code from a checkout calls itself 0.5.0 too. In that case do not start this studio. Restore the copy again into another new Compose project from a [checkout of the newest code](../README.md#install), and [go on with the version that you had](#go-back-to-the-earlier-version) if you want to stay with it.
+
 Restore rejects a running or occupied database. It closes every session, connection and invitation, and keeps the members of that day. Before anybody from outside can reach the studio, [compare the members and the deletions](operations.md#back-up-and-recover). Then run `./baag up`, sign in again and verify the release history before you connect clients or enable access. With `compose.https.yaml`, set `BAAG_PRIVATE_IP=127.0.0.1` as long as something has to be corrected, and let the name of the studio lead there on this computer. Persist the new Compose project name in the operator environment. A separate directory alone will reuse the old default volume.
 
 If you put the files back in another way, such as from an archive of the volume, [close the sessions and connections first](operations.md#back-up-and-recover).

@@ -66,6 +66,10 @@ export type Task = {
   // gave away later, and all of one that was opened again, also if it has them no more. A task that
   // was never done has no such list.
   unproven?: string[]
+  // Rises when the task says something else, or is opened, finished or dropped, so that a report
+  // about an earlier state of it can be told. The progress in between does not count. One from
+  // before this was counted has none, which is the first.
+  rev?: number
   time: number
   author: string
 }
@@ -147,6 +151,10 @@ export function releaseState(p: Project, release: number): State {
   return d.implemented ? 'implemented' : d.blocked ? 'blocked' : d.sent ? 'development' : 'idle'
 }
 const latest = (p: Project) => editions(p.releases).at(-1)
+// What tells the present handover from every other one. There is only one of the two, so nobody
+// has to choose.
+const handover = ({ sent }: Development): { mark?: string; attempt?: number } =>
+  sent?.mark ? { mark: sent.mark } : sent ? { attempt: sent.time } : {}
 // The marks of one approval: first those that came with a transfer, then those of its sendings
 // here from the first to the last.
 export function marksOf(p: Project, num: number): string[] {
@@ -279,6 +287,10 @@ export const sending = z
     release: z.number().int().positive(),
     edition: z.number().int().positive(),
     note: z.string().trim().min(1).max(4000).optional(),
+    // The handover that the owner has read about, as the page shows it: by its mark, or by its
+    // attempt if it was sent before marks existed. A release that was never sent has neither.
+    mark: z.string().optional(),
+    attempt: z.number().int().positive().optional(),
   })
   .strict()
 // Why the latest release cannot be sent as it is, although its state allows it.
@@ -311,6 +323,14 @@ export function send(
   ensure(
     last?.release === x.release && last.edition === x.edition,
     'Another release is the latest one now. Refresh the page.',
+    409,
+  )
+  // A block belongs to its handover, and the next one can have another reason. So an answer to an
+  // earlier one, that comes late or once more, decides nothing about it.
+  const { mark, attempt } = handover(recordOf(p, x.release))
+  ensure(
+    x.mark === mark && x.attempt === attempt,
+    'This release was sent again since you read it. Refresh the page and read its present state.',
     409,
   )
   const state = releaseState(p, x.release)
@@ -444,6 +464,9 @@ export const report = z.discriminatedUnion('op', [
               state: z.enum(taskStates).optional(),
               note: z.string().trim().max(4000).optional(),
               version: place.optional(),
+              // The state of the task that the report was written for, as `development` names it.
+              // Zero is a task that is not there yet.
+              rev: z.number().int().min(0).optional(),
             })
             .strict(),
         )
@@ -484,6 +507,21 @@ export const report = z.discriminatedUnion('op', [
     .strict(),
 ])
 export type WorkReport = z.infer<typeof report>
+
+const revOf = (t?: Task) => (t ? (t.rev ?? 1) : 0)
+const ended = (state: Task['state']) => state === 'done' || state === 'dropped'
+// Whether it is another task now for somebody who works on it, and not only further.
+function another(before: Task, now: Omit<Task, 'time' | 'author'>) {
+  const { title, text, items, after = [], version } = before
+  const goesOn = !ended(before.state) && (now.state === 'working' || now.state === 'checking')
+  return (
+    !equal(
+      [title, text, items, after, version],
+      [now.title, now.text, now.items, now.after ?? [], now.version],
+    ) ||
+    (before.state !== now.state && !goesOn)
+  )
+}
 
 // Why a report is not about the release as it is in development now.
 function outdated(p: Project, x: WorkReport) {
@@ -529,14 +567,16 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
     ensure(new Set(x.tasks.map((t) => t.number)).size === x.tasks.length, 'A task is there twice')
     const tasks = new Map(d.tasks.map((t) => [t.number, t]))
     const corrected = new Map(reworked.map((r) => [r.id, r.edition]))
-    for (const { careful, ...sent } of x.tasks) {
-      const {
-        careful: was,
-        version,
-        edition,
-        unproven,
-        ...before
-      }: Partial<Task> = tasks.get(sent.number) ?? {}
+    for (const { careful, rev, ...sent } of x.tasks) {
+      const present = tasks.get(sent.number)
+      ensure(
+        rev === undefined || rev === revOf(present),
+        'Task ' +
+          sent.number +
+          ' was changed since you read it, so nothing was written. Read the release again with development.',
+        409,
+      )
+      const { careful: was, version, edition, unproven, rev: _, ...before }: Partial<Task> = present ?? {}
       const { version: named, ...merged } = { state: 'planned' as const, ...before, ...sent }
       const { title, text, items } = merged
       ensure(title && text && items, 'A new task needs a title, a text and its items: ' + sent.number)
@@ -579,13 +619,17 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
           ' has items that are new or were corrected since it was named: ' +
           old.join(', '),
       )
-      tasks.set(sent.number, {
+      const now = {
         ...merged,
         title,
         text,
         items: own,
         ...((careful ?? was) ? { careful: true as const } : {}),
         ...evidence,
+      }
+      tasks.set(sent.number, {
+        ...now,
+        rev: revOf(present) + Number(!present || another(present, now)),
         time,
         author,
       })
@@ -714,20 +758,14 @@ export function developmentOf(p: Project, now: number, release?: number) {
   // Only who has shown something of the work can go silent, and then every report is news.
   const heard = showed && Math.max(showed, last(...d.tasks, ...(d.findings ?? [])))
   const silent = state === 'development' && heard > 0 && now - heard >= silentAfter
-  // A report names it, so that one from before the release was sent again changes nothing.
-  // There is only one of the two, so nobody has to choose.
-  const named: { mark?: string; attempt?: number } = d.sent?.mark
-    ? { mark: d.sent.mark }
-    : d.sent
-      ? { attempt: d.sent.time }
-      : {}
   return {
     ...known,
     name: nameOf(known),
     state,
     imported: !!p.releases[approvalOf(p, known.release) - 1].imported,
     sent: d.sent,
-    ...named,
+    // A report names it, so that one from before the release was sent again changes nothing.
+    ...handover(d),
     earlier: d.earlier ?? [],
     blocked: d.blocked,
     blocks: d.blocks,
@@ -738,7 +776,7 @@ export function developmentOf(p: Project, now: number, release?: number) {
     // Who works at this moment. `shownOf` has the scheme and all runs.
     open,
     ...(silent ? { silentSince: heard } : {}),
-    tasks: d.tasks,
+    tasks: d.tasks.map((t) => ({ ...t, rev: revOf(t) })),
     difference: {
       since,
       added: count('added'),
@@ -777,8 +815,8 @@ export type DevelopmentView = NonNullable<ReturnType<typeof developmentOf>>
 export const listNames = ['uncovered', 'tasks', 'earlier', 'blocks', 'findings'] as const
 export type Entry = { list: (typeof listNames)[number]; value: unknown }
 export function entriesOf(d: Pick<DevelopmentView, (typeof listNames)[number]>): Entry[] {
-  const ended = (t: Task) => t.state === 'done' || t.state === 'dropped'
-  const tasks = [...d.tasks.filter((t) => !ended(t)), ...d.tasks.filter(ended)]
+  const over = (t: Task) => ended(t.state)
+  const tasks = [...d.tasks.filter((t) => !over(t)), ...d.tasks.filter(over)]
   return listNames.flatMap((list) =>
     (list === 'tasks' ? tasks : d[list]).map((value) => ({ list, value })),
   )

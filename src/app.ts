@@ -70,6 +70,7 @@ import { runningVersion } from './version.ts'
 import { mcp, specFile } from './mcp.ts'
 import { receive, turns, type Place } from './turns.ts'
 import { maxRequestBytes, maxUploadBytes } from './limits.ts'
+import { stableJson } from './stable.ts'
 
 const loginName = z
   .string()
@@ -460,15 +461,21 @@ export function createApp(store: Store, origin: string, localPassword = false, l
   })
   app.post('/api/projects/:project/development', (req, res) => {
     const { pid, a } = access(req)
-    const body = sending.parse(req.body)
+    const { intent, ...body } = sending.extend({ intent: id }).parse(req.body)
+    ensure(a.role === 'owner', 'Owner only', 403)
     refuseSecret(body)
-    store.tx(() => {
-      const p = store.read(pid)
-      const now = Date.now()
-      send(p, a, body, now, runningVersion(store, p, true, now))
-      // A decision of the owner works in a full project too.
-      store.save(p)
-    })
+    const request = { type: 'send', digest: hash(stableJson(body)) }
+    store.tx(() =>
+      // If its answer was lost, the same decision comes again and decides nothing twice.
+      store.once(pid, a, intent, request, () => {
+        const p = store.read(pid)
+        const now = Date.now()
+        send(p, a, body, now, runningVersion(store, p, true, now))
+        // A decision of the owner works in a full project too.
+        store.save(p)
+        return {}
+      }),
+    )
     res.json({})
   })
   type UserSession = ReturnType<typeof requireUser>
@@ -672,6 +679,7 @@ export function createApp(store: Store, origin: string, localPassword = false, l
       const p = store.read(pid),
         key = secret()
       let token = ''
+      let keysLeft = 0
       if (body.op === 'invite') {
         personal(a)
         ensure(
@@ -753,6 +761,7 @@ export function createApp(store: Store, origin: string, localPassword = false, l
           label,
           Date.now(),
         )!
+        keysLeft = keys
         store.access(pid, u.name, 'revoked', { ...connected(user, scope, label), ...(keys && { keys }) })
       }
       logEvent(
@@ -762,7 +771,7 @@ export function createApp(store: Store, origin: string, localPassword = false, l
           invite: 'Invitation created',
           role: 'Member access updated',
           key: 'MCP token created',
-          revoke: 'MCP disconnected',
+          revoke: keysLeft ? 'One key of an MCP connection revoked' : 'MCP disconnected',
         }[body.op],
       )
       store.save(p)

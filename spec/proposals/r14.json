@@ -10426,7 +10426,7 @@
       "id": "BO1",
       "kind": "object",
       "title": "Task",
-      "text": "**Fields.** Number within the release, title, what has to be done, the items it covers, tasks that come before it, whether the executor calls it a high-risk task, state, the edition for which it was reported, note, version of the code and time.\n\n**States.** Planned → in work → being checked → done. A task that is no longer needed is dropped.\n\n**Stored with** the release, through all its editions.",
+      "text": "**Fields.** Number within the release, title, what has to be done, the items it covers, tasks that come before it, whether the executor calls it a high-risk task, state, the edition for which it was reported, note, version of the code, time, and a number that rises when the task says something else or is opened, finished or dropped.\n\n**States.** Planned → in work → being checked → done. A task that is no longer needed is dropped.\n\n**Stored with** the release, through all its editions.",
       "links": [],
       "context": "Development",
       "source": ""
@@ -10791,19 +10791,41 @@
           "label": "Build it",
           "outcome": "The executor plans the tasks, builds and checks them one by one and publishes the version. The product reports the release, and it is implemented.",
           "source": "AG3",
-          "path": ["S19", "S20", "S21", "S74", "S71", "S75", "S76", "S77", "S66"]
+          "path": [
+            "S19",
+            "S20",
+            "S21",
+            "S74",
+            "S71",
+            "S75",
+            "S76",
+            "S77",
+            "S66"
+          ]
         },
         {
           "label": "Find out that it cannot be built",
           "outcome": "The release is blocked with a reason. The owner sends it again or approves its next edition.",
           "source": "AG3",
-          "path": ["S19", "S20", "S21", "S74", "S71", "S78", "S79"]
+          "path": [
+            "S19",
+            "S20",
+            "S21",
+            "S74",
+            "S71",
+            "S78",
+            "S79"
+          ]
         },
         {
           "label": "Save the specification without an executor",
           "outcome": "The approved release waits in development until an executor takes it.",
           "source": "AG3",
-          "path": ["S19", "S20", "S21"]
+          "path": [
+            "S19",
+            "S20",
+            "S21"
+          ]
         }
       ]
     },
@@ -11004,7 +11026,10 @@
           {
             "id": "browser",
             "name": "Browser",
-            "values": ["Known", "New"]
+            "values": [
+              "Known",
+              "New"
+            ]
           },
           {
             "id": "failed",
@@ -11016,7 +11041,9 @@
           {
             "id": "known-ok",
             "when": {
-              "browser": ["Known"],
+              "browser": [
+                "Known"
+              ],
               "failed": {
                 "min": null,
                 "lower": false,
@@ -11029,7 +11056,9 @@
           {
             "id": "known-wait",
             "when": {
-              "browser": ["Known"],
+              "browser": [
+                "Known"
+              ],
               "failed": {
                 "min": 20,
                 "lower": true,
@@ -11042,7 +11071,9 @@
           {
             "id": "new-ok",
             "when": {
-              "browser": ["New"],
+              "browser": [
+                "New"
+              ],
               "failed": {
                 "min": null,
                 "lower": false,
@@ -11055,7 +11086,9 @@
           {
             "id": "new-wait",
             "when": {
-              "browser": ["New"],
+              "browser": [
+                "New"
+              ],
               "failed": {
                 "min": 10,
                 "lower": true,
@@ -12275,51 +12308,76 @@
           {
             "id": "item",
             "name": "The ID in this branch",
-            "values": ["Free", "Taken, same content", "Taken, other content"]
+            "values": [
+              "Free",
+              "Taken, same content",
+              "Taken, other content"
+            ]
           },
           {
             "id": "named",
             "name": "Named for replacement",
-            "values": ["Yes", "No"]
+            "values": [
+              "Yes",
+              "No"
+            ]
           }
         ],
         "rows": [
           {
             "id": "new",
             "when": {
-              "item": ["Free"],
-              "named": ["No"]
+              "item": [
+                "Free"
+              ],
+              "named": [
+                "No"
+              ]
             },
             "result": "Added"
           },
           {
             "id": "nothing",
             "when": {
-              "item": ["Free"],
-              "named": ["Yes"]
+              "item": [
+                "Free"
+              ],
+              "named": [
+                "Yes"
+              ]
             },
             "result": "Refused, there is nothing to replace"
           },
           {
             "id": "same",
             "when": {
-              "item": ["Taken, same content"]
+              "item": [
+                "Taken, same content"
+              ]
             },
             "result": "Left as it is"
           },
           {
             "id": "foreign",
             "when": {
-              "item": ["Taken, other content"],
-              "named": ["No"]
+              "item": [
+                "Taken, other content"
+              ],
+              "named": [
+                "No"
+              ]
             },
             "result": "Refused, the ID belongs to another item"
           },
           {
             "id": "replace",
             "when": {
-              "item": ["Taken, other content"],
-              "named": ["Yes"]
+              "item": [
+                "Taken, other content"
+              ],
+              "named": [
+                "Yes"
+              ]
             },
             "result": "Replaced"
           }
@@ -12647,30 +12705,44 @@
           {
             "id": "edit",
             "when": {
-              "event": ["An edit"]
+              "event": [
+                "An edit"
+              ]
             },
             "result": "The candidate stays ready"
           },
           {
             "id": "question",
             "when": {
-              "event": ["A question to the owner"],
-              "item": ["Same as in the candidate"]
+              "event": [
+                "A question to the owner"
+              ],
+              "item": [
+                "Same as in the candidate"
+              ]
             },
             "result": "The candidate is out of date"
           },
           {
             "id": "later",
             "when": {
-              "event": ["A question to the owner"],
-              "item": ["New or changed since", "Planned or removed in the candidate"]
+              "event": [
+                "A question to the owner"
+              ],
+              "item": [
+                "New or changed since",
+                "Planned or removed in the candidate"
+              ]
             },
             "result": "The candidate stays ready"
           },
           {
             "id": "closed",
             "when": {
-              "event": ["A newer candidate", "The branch is archived"]
+              "event": [
+                "A newer candidate",
+                "The branch is archived"
+              ]
             },
             "result": "The candidate is out of date"
           }
@@ -12923,12 +12995,18 @@
           {
             "id": "marked",
             "name": "Marked by the owner",
-            "values": ["Yes", "No"]
+            "values": [
+              "Yes",
+              "No"
+            ]
           },
           {
             "id": "area",
             "name": "The area since then",
-            "values": ["The same", "Changed"]
+            "values": [
+              "The same",
+              "Changed"
+            ]
           }
         ],
         "first": true,
@@ -12936,14 +13014,18 @@
           {
             "id": "never",
             "when": {
-              "marked": ["No"]
+              "marked": [
+                "No"
+              ]
             },
             "result": "Unread"
           },
           {
             "id": "changed",
             "when": {
-              "area": ["Changed"]
+              "area": [
+                "Changed"
+              ]
             },
             "result": "Unread again"
           },
@@ -13825,21 +13907,30 @@
           {
             "id": "next",
             "when": {
-              "state": ["None yet", "Implemented", "Transferred from elsewhere"]
+              "state": [
+                "None yet",
+                "Implemented",
+                "Transferred from elsewhere"
+              ]
             },
             "result": "A new release, and it goes into development"
           },
           {
             "id": "wait",
             "when": {
-              "state": ["In development"]
+              "state": [
+                "In development"
+              ]
             },
             "result": "Refused until the latest release is implemented"
           },
           {
             "id": "edition",
             "when": {
-              "state": ["Blocked", "Not sent"]
+              "state": [
+                "Blocked",
+                "Not sent"
+              ]
             },
             "result": "The next edition of the latest release, and it goes into development"
           }
@@ -13952,7 +14043,7 @@
       "id": "DV2",
       "kind": "rule",
       "title": "A blocked release is finished in itself",
-      "text": "If a release cannot be built as it is described, the executor blocks it and says why in plain words, with the items concerned. BAAG shows the reason to everybody in the project. The executor never changes the specification and never leaves something out in silence.\n\nThe owner then has two ways:\n\n- **Rework it.** Authors correct the draft, and the owner approves it. It becomes the next [edition](#item=T27) of the same release. The difference is still counted from the last implemented release, so nothing that was not built gets lost. It also names what changed since the previous edition.\n- **Send it again as it is,** for example after something outside the specification was settled. The owner can add a note for the executor. This is refused while the product already names this edition in a way that [counts](#item=DV3), because then it is already published. Then the owner corrects the description, or the product is published with an earlier number.\n\nThere is no third way: a later release does not replace a blocked one. The tasks of the release stay with it through all editions.\n\nIf the executor finds during the work that a task cannot be done, it first plans the tasks again. It blocks the release only if no other tasks lead to the described result.",
+      "text": "If a release cannot be built as it is described, the executor blocks it and says why in plain words, with the items concerned. BAAG shows the reason to everybody in the project. The executor never changes the specification and never leaves something out in silence.\n\nThe owner then has two ways:\n\n- **Rework it.** Authors correct the draft, and the owner approves it. It becomes the next [edition](#item=T27) of the same release. The difference is still counted from the last implemented release, so nothing that was not built gets lost. It also names what changed since the previous edition.\n- **Send it again as it is,** for example after something outside the specification was settled. The owner can add a note for the executor. This answers only the block that the owner has read. If the release was sent again meanwhile, nothing changes and the page says so. This is refused while the product already names this edition in a way that [counts](#item=DV3), because then it is already published. Then the owner corrects the description, or the product is published with an earlier number.\n\nThere is no third way: a later release does not replace a blocked one. The tasks of the release stay with it through all editions.\n\nIf the executor finds during the work that a task cannot be done, it first plans the tasks again. It blocks the release only if no other tasks lead to the described result.",
       "links": [
         {
           "type": "ref",
@@ -14063,15 +14154,24 @@
           {
             "id": "state",
             "name": "This release is",
-            "values": ["In development or not sent", "Blocked", "Implemented"]
+            "values": [
+              "In development or not sent",
+              "Blocked",
+              "Implemented"
+            ]
           }
         ],
         "rows": [
           {
             "id": "done",
             "when": {
-              "read": ["This release, proven for its latest edition"],
-              "state": ["In development or not sent", "Implemented"]
+              "read": [
+                "This release, proven for its latest edition"
+              ],
+              "state": [
+                "In development or not sent",
+                "Implemented"
+              ]
             },
             "result": "Implemented"
           },
@@ -14083,14 +14183,18 @@
                 "This release, but its mark does not fit",
                 "Another release or none"
               ],
-              "state": ["Implemented"]
+              "state": [
+                "Implemented"
+              ]
             },
             "result": "Implemented"
           },
           {
             "id": "blocked",
             "when": {
-              "state": ["Blocked"]
+              "state": [
+                "Blocked"
+              ]
             },
             "result": "Blocked until the owner decides"
           },
@@ -14102,7 +14206,9 @@
                 "This release, but its mark does not fit",
                 "Another release or none"
               ],
-              "state": ["In development or not sent"]
+              "state": [
+                "In development or not sent"
+              ]
             },
             "result": "Not implemented yet"
           }
@@ -14267,7 +14373,7 @@
       "id": "WK1",
       "kind": "rule",
       "title": "See the tasks and who works on them",
-      "text": "BAAG is the only place where the tasks of a release are kept. The executor writes them after it has [looked at the code](#item=S71), and changes them during the work. Each task names the items of the release that it covers. A task that is done names the version of the code, and BAAG keeps with it for which [edition](#item=T27) this was said. If the task is opened again, gets another item, or if the owner has corrected one of its items since, it covers its items, or the new or corrected one, only after a new report names the version of the code again. An item that no task covers is shown.\n\nThe executor can also show [how it works](#item=WK2), or say in its own words what it does now. BAAG shows this as it was sent, with the time since when, in the studio and through MCP. What it says that it does now stays until it says something else or a new run begins. If the executor says nothing about it, the tasks and their states are shown alone.\n\nIf a check finds something wrong, the executor says it in words: about a task, or about the whole release. It decides itself whether the work goes back, and it can say in its own words how serious the finding is. BAAG has no levels of its own and shows these words as they were sent. The owner reads a finding with its task, also after it is corrected and the task is done. If the executor says that a finding has stopped nothing, the owner reads it in the report of the release.\n\nPeople and agents that prepare the specification can read all this and change nothing. There are no priorities, deadlines, comments or people to assign. What the programs print stays with the executor, also if it belongs to a finding.\n\nThe table says when the owner sees that an executor which has shown something of its work brings no news. If it has shown nothing, nothing is marked. Silence never changes a state and never starts anything.",
+      "text": "BAAG is the only place where the tasks of a release are kept. The executor writes them after it has [looked at the code](#item=S71), and changes them during the work. Each task names the items of the release that it covers. A task that is done names the version of the code, and BAAG keeps with it for which [edition](#item=T27) this was said. If the task is opened again, gets another item, or if the owner has corrected one of its items since, it covers its items, or the new or corrected one, only after a new report names the version of the code again. An item that no task covers is shown. A report can name the number of the state that it was written for. If the task has changed since, the whole report is refused, so nobody finishes a task whose words they have not read.\n\nThe executor can also show [how it works](#item=WK2), or say in its own words what it does now. BAAG shows this as it was sent, with the time since when, in the studio and through MCP. What it says that it does now stays until it says something else or a new run begins. If the executor says nothing about it, the tasks and their states are shown alone.\n\nIf a check finds something wrong, the executor says it in words: about a task, or about the whole release. It decides itself whether the work goes back, and it can say in its own words how serious the finding is. BAAG has no levels of its own and shows these words as they were sent. The owner reads a finding with its task, also after it is corrected and the task is done. If the executor says that a finding has stopped nothing, the owner reads it in the report of the release.\n\nPeople and agents that prepare the specification can read all this and change nothing. There are no priorities, deadlines, comments or people to assign. What the programs print stays with the executor, also if it belongs to a finding.\n\nThe table says when the owner sees that an executor which has shown something of its work brings no news. If it has shown nothing, nothing is marked. Silence never changes a state and never starts anything.",
       "links": [
         {
           "type": "uses",
@@ -14619,7 +14725,7 @@
       "id": "EX2",
       "kind": "rule",
       "title": "The executor that comes with BAAG",
-      "text": "BAAG comes with a ready executor. It is a separate program with its own [connection for work](#item=EX1), and a project can use another one instead. It runs in one container with [Pi Roam](https://github.com/earendil-works/pi-roam), Claude Code and Codex. The person who runs it signs in to these programs inside the container and decides which code it works on. BAAG never sees the keys, the code or the logs. One container builds one product. One command asks for its settings and checks the address of BAAG, the kind of the connection, the sign-in to the server of the code and the sign-ins of the two programs. It says what is still missing, and that a rule of the server can still refuse a release, because Git does not tell this beforehand.\n\nIt notices an approved release by itself, and the same session of the team lead goes with the release through all its editions. It keeps the [mark](#item=T29) with its work. Work for a mark that the release never had, such as for another text under the same number, never gets into the release.\n\nIt remembers the last commit of the branch that it has seen. It asks the server of the code before it plans, before it merges and before it publishes, and also while it waits for the product. If the branch is gone, does not contain this commit any more, or names another edition or mark than this commit does, nothing is published and the release is blocked, so that the owner decides. If the owner sends it again, the executor starts from what the branch has now and builds the release again. If the person adds a command of their own for publishing, this command has all rights of the container, so it must not run code of the product.\n\n| Role | Does | Model | If it is not available |\n| --- | --- | --- | --- |\n| Team lead | Takes the release, leads the steps in their order, blocks a release that cannot be built | DeepSeek Flash | Waits |\n| Tech lead | Reads the difference and the code, says whether the release can be built and splits it into tasks | Opus 5.6, reasoning high | Astra 6.3 |\n| Developer | Builds one task | Opus 5.6 | Astra 6.3 |\n| Tester | Checks the task against the specification | Astra 6.3 | Opus 5.6 |\n\nThese are the settings it comes with, and the person who runs it can change them.\n\n- Tasks are built one after another in one branch of the code that belongs to the release. The tests of the project run before every check. Tests and checks see only what gets published.\n- The developer and the tester of a task are never the same program. If only the program that built a task is available for its check, the work waits.\n- The tech lead marks a task that touches money, access or the deletion of data as a high-risk task. The tester can do it too. Such a task is checked twice, and the second check does not know what the first one found.\n- The developer finishes a task only after running a command for every part of it and showing what came out. An answer without this proof counts as a refusal, and nobody tests or checks it. The first check begins with the proof, and the fresh second one does not get it.\n- The tester gives everything it finds one of three levels, for a task and for the whole release. Level 1 is a high risk: real use leads there, and it harms data, money, access, a backup or the way back, or stops the product. It is also level 1 if somebody without the right to it can bring such harm about on purpose. Level 2 is a medium risk: real use leads there, and something else is wrong for the users. Level 3 is a low risk: real use does not lead there, however bad it would be. Whatever needs two or more things together that hardly ever happen is always level 3.\n- Levels 1 and 2 send the work back. Level 3 stops nothing and goes into the report of the release. Failed tests, a conflict in the code and a tester that accepts nothing and names no reason always send the work back.\n- The tester looks at all of the work once and names everything that is wrong. A high-risk task gets the second look at everything. Every other check only asks whether the findings are corrected and whether the correction has broken something. What is new there sends the work back only at level 1, and otherwise goes into the report. After a new plan and in the next edition, one look at everything is due again. If the whole release is sent back, a new plan always follows, so the whole release is looked at completely every time. It begins with what was wrong before, and if an item has moved to another task, the finding goes with it.\n- A task has one result and a text of at most 5000 characters. If it is refused three times, the tech lead reads everything that was sent back so far and chooses another way with fewer cases. If the same work is then refused three times again, or the whole release is sent back three times, the tech lead writes one question to the owner with two or three ways to go on, and the release is blocked until the owner decides.\n- Every time the tech lead plans counts, also if the plan could not be used. After six times for one edition the release is blocked. It is also blocked if the programs give no answer ten times in a row, or if they were started 30 times and ten more for each task and it is still not finished. The reason says which it was. The tech lead cannot change the specification.\n- After the last task the tech lead compares the whole release with the specification and looks whether integration tests cover its cases. If something is missing, it writes new tasks. This counts as planning and also as sending the whole release back, just as if the tester had refused it. The third time nobody writes new tasks, and the owner gets the question instead. Nobody writes new tasks either once the six plans of the edition are used up, and the release is blocked for that reason. It does not look at the same accepted code twice, and there is no such step if nothing had to be built. Then the whole release is tested and checked once more. Then the program itself, not a model, writes the number, the edition and the [mark](#item=T29), if the release has one, into the manifest. If the person who runs it names a folder of the product for that, it also puts an exact copy of the approved release there. The copy comes from BAAG and is no work of a model.\n- The models and the tests of the product reach neither the key of BAAG nor the sign-in to the server of the code, and cannot change the results of the checks. Each part of the container runs as a user of its own. Only the program that leads the steps commits and publishes, and only the commit that was checked.\n- After an interruption the work goes on at the step where it stopped. If the branch has got other commits before the next edition, the next task begins with them.\n- It sends a [scheme of its work](#item=WK2) and its runs. The scheme is made from one description. The container names each of its own steps from this description when it takes it, and a test goes through every link of this part. What BAAG, the owner and the team lead do, and the steps after the publishing, which run elsewhere, are only described in it.\n- The full record of a run stays in the container for 30 days, of a program as well as of the tests. BAAG gets its result in a few words.",
+      "text": "BAAG comes with a ready executor. It is a separate program with its own [connection for work](#item=EX1), and a project can use another one instead. It runs in one container with [Pi Roam](https://github.com/earendil-works/pi-roam), Claude Code and Codex. The person who runs it signs in to these programs inside the container and decides which code it works on. BAAG never sees the keys, the code or the logs. One container builds one product. One command asks for its settings and checks the address of BAAG, the kind of the connection, the sign-in to the server of the code and the sign-ins of the two programs. It says what is still missing, and that a rule of the server can still refuse a release, because Git does not tell this beforehand.\n\nIt notices an approved release by itself, and the same session of the team lead goes with the release through all its editions. It keeps the [mark](#item=T29) with its work. Work for a mark that the release never had, such as for another text under the same number, never gets into the release.\n\nIt remembers the last commit of the branch that it has seen. It asks the server of the code before it plans, before it merges and before it publishes, and also while it waits for the product. If the branch is gone, does not contain this commit any more, or names another edition or mark than this commit does, nothing is published and the release is blocked, so that the owner decides. If the owner sends it again, the executor starts from what the branch has now and builds the release again. If the person adds a command of their own for publishing, this command has all rights of the container, so it must not run code of the product.\n\n| Role | Does | Model | If it is not available |\n| --- | --- | --- | --- |\n| Team lead | Takes the release, leads the steps in their order, blocks a release that cannot be built | DeepSeek Flash | Waits |\n| Tech lead | Reads the difference and the code, says whether the release can be built and splits it into tasks | Opus 5.6, reasoning high | Astra 6.3 |\n| Developer | Builds one task | Opus 5.6 | Astra 6.3 |\n| Tester | Checks the task against the specification | Astra 6.3 | Opus 5.6 |\n\nThese are the settings it comes with, and the person who runs it can change them.\n\n- Tasks are built one after another in one branch of the code that belongs to the release. The tests of the project run before every check. Tests and checks see only what gets published.\n- The developer and the tester of a task are never the same program. If only the program that built a task is available for its check, the work waits.\n- The tech lead marks a task that touches money, access or the deletion of data as a high-risk task. The tester can do it too. Such a task is checked twice, and the second check does not know what the first one found.\n- The developer finishes a task only after running a command for every part of it and showing what came out. An answer without this proof counts as a refusal, and nobody tests or checks it. The first check begins with the proof, and the fresh second one does not get it.\n- The tester gives everything it finds one of three levels, for a task and for the whole release. Level 1 is a high risk: real use leads there, and it harms data, money, access, a backup or the way back, or stops the product. It is also level 1 if somebody without the right to it can bring such harm about on purpose. Level 2 is a medium risk: real use leads there, and something else is wrong for the users. Level 3 is a low risk: real use does not lead there, however bad it would be. Whatever needs two or more things together that hardly ever happen is always level 3.\n- Levels 1 and 2 send the work back. Level 3 stops nothing and goes into the report of the release. Failed tests, a conflict in the code and a tester that accepts nothing and names no reason always send the work back.\n- The tester looks at all of the work once and names everything that is wrong. A high-risk task gets the second look at everything. Every other check only asks whether the findings are corrected and whether the correction has broken something. What is new there sends the work back only at level 1, and otherwise goes into the report. After a new plan and in the next edition, one look at everything is due again. If the whole release is sent back, a new plan always follows, so the whole release is looked at completely every time. It begins with what was wrong before, and if an item has moved to another task, the finding goes with it.\n- A task has one result and a text of at most 5000 characters. If it is refused three times, the tech lead reads everything that was sent back so far and chooses another way with fewer cases. If the same work is then refused three times again, or the whole release is sent back three times, the tech lead writes one question to the owner with two or three ways to go on, and the release is blocked until the owner decides.\n- Every time the tech lead plans counts, also if the plan could not be used. After six times for one edition the release is blocked. It is also blocked if the programs give no answer ten times in a row, or if they were started 30 times and ten more for each task and it is still not finished. The reason says which it was. The tech lead cannot change the specification.\n- After the last task the tech lead compares the whole release with the specification and looks whether integration tests cover its cases. If something is missing, it writes new tasks. This counts as planning and also as sending the whole release back, just as if the tester had refused it. The third time nobody writes new tasks, and the owner gets the question instead. Nobody writes new tasks either once the six plans of the edition are used up, and the release is blocked for that reason. It does not look at the same accepted code twice, and there is no such step if nothing had to be built. Then the whole release is tested and checked once more. Then the program itself, not a model, writes the number, the edition and the [mark](#item=T29), if the release has one, into the manifest. If the person who runs it names a folder of the product for that, it also puts an exact copy of the approved release there. The copy comes from BAAG and is no work of a model.\n- If somebody else changes the task that is being built, it is built again for its new words. A release is published only after a check with exactly its present tasks, its text and the settings. If one of them changes after that, everything is checked again. Once a release is published, nothing more is built for it, and a task that came too late is named.\n- The models and the tests of the product reach neither the key of BAAG nor the sign-in to the server of the code, and cannot change the results of the checks. Each part of the container runs as a user of its own. Only the program that leads the steps commits and publishes, and only the commit that was checked.\n- After an interruption the work goes on at the step where it stopped. If the branch has got other commits before the next edition, the next task begins with them.\n- It sends a [scheme of its work](#item=WK2) and its runs. The scheme is made from one description. The container names each of its own steps from this description when it takes it, and a test goes through every link of this part. What BAAG, the owner and the team lead do, and the steps after the publishing, which run elsewhere, are only described in it.\n- The full record of a run stays in the container for 30 days, of a program as well as of the tests. BAAG gets its result in a few words.",
       "links": [
         {
           "type": "uses",
@@ -14960,35 +15066,52 @@
         "stage": "available",
         "outcome": "The page draws the scheme and the runs that an executor sends: who works now, on which task and how often the work went back.",
         "example": "The tester has sent a task back twice. The owner sees it on the scheme and reads both results.",
-        "items": ["WK2", "O37", "O38", "WK2-1", "WK2-2"]
+        "items": [
+          "WK2",
+          "O37",
+          "O38",
+          "WK2-1",
+          "WK2-2"
+        ]
       },
       {
         "title": "Nothing is expected",
         "stage": "available",
         "outcome": "BAAG has no roles and no steps of its own. The tasks and the state of a release never depend on what an executor shows.",
         "example": "A small team sends only its tasks. The page shows them, without an empty scheme and without a warning.",
-        "items": ["WK1", "WK2", "BE1"]
+        "items": [
+          "WK1",
+          "WK2",
+          "BE1"
+        ]
       },
       {
         "title": "The tech lead accepts the whole release",
         "stage": "available",
         "outcome": "After the last task the tech lead of the container compares the release with the specification and its tests, and writes tasks for what is missing.",
         "example": "No test covers a refund on the last day. The tech lead writes a task for it before the release goes out.",
-        "items": ["EX2"]
+        "items": [
+          "EX2"
+        ]
       },
       {
         "title": "The container asks before it goes on",
         "stage": "available",
         "outcome": "It asks the server of the code before it plans, merges and publishes. If the branch is gone, was undone or names something else, the release is blocked and the owner decides. A developer who shows no proof has not finished the task.",
         "example": "Somebody has undone the branch by hand. Nothing is published, and the owner reads why.",
-        "items": ["EX2"]
+        "items": [
+          "EX2"
+        ]
       },
       {
         "title": "Deleted means deleted here",
         "stage": "available",
         "outcome": "After 30 days a deleted project is erased from this installation. A whole backup can still have it, so the text no longer says that it is gone for good.",
         "example": "The operator puts an older backup back and compares what was deleted since.",
-        "items": ["I4", "I4-2"]
+        "items": [
+          "I4",
+          "I4-2"
+        ]
       }
     ],
     "consideration": "A scheme says how the executor works in its own words. It proves nothing and gives no rights."
