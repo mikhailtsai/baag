@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import type { Browser } from 'playwright-core'
+import type { Browser, Locator } from 'playwright-core'
 import { studio } from '../src/studio.ts'
 import { connectionId } from '../src/store.ts'
 import { manage } from '../src/manage.ts'
-import { accept, developmentOf, report } from '../src/development.ts'
+import { accept, begin, developmentOf, report } from '../src/development.ts'
 import { uid } from '../src/graph.ts'
 import { apply, publish, ref, type Agent } from '../src/workflow.ts'
 import { readVersions, versionManifest } from '../src/version.ts'
@@ -214,7 +214,33 @@ export async function development(browser: Browser) {
     await page.getByText('Waits for the executor to take it.').waitFor()
     await page.getByText('Use the second service').waitFor()
     assert.equal(f.store.read(id).development![1].sent!.note, 'Use the second service')
+    // The present sending is above the earlier one, which had no note. Each has its own mark.
+    const present = page.locator('section .workTask').filter({ hasText: 'Sent to development' })
+    const sendings = page.locator('details').filter({ hasText: 'Earlier sendings of this release' })
+    // One text for each line, also for an empty one.
+    const lines = (box: Locator) => box.locator(':scope > *').allInnerTexts()
+    const listed = async () => Promise.all((await sendings.locator('.workTask').all()).map(lines))
+    // Closed until somebody opens it.
+    const openList = async () => {
+      assert.equal(await sendings.getAttribute('open'), null)
+      await sendings.locator('summary').click()
+    }
+    await openList()
     p = f.store.read(id)
+    const [before] = p.development![1].earlier!
+    const now = p.development![1].sent!
+    assert.ok(before.mark && now.mark && before.mark !== now.mark)
+    const shown = await lines(present)
+    assert.equal(shown.length, 4)
+    assert.match(shown[1], /\d.* · founder$/)
+    assert.deepEqual(shown.slice(2), ['Mark · ' + now.mark, 'Note of the owner · Use the second service'])
+    const [one, ...others] = await listed()
+    assert.deepEqual([one.length, others.length], [3, 0])
+    assert.match(one[1], /\d.* · founder$/)
+    assert.deepEqual([one[0], one[2]], ['R1', 'Mark · ' + before.mark])
+    assert.ok((await present.boundingBox())!.y < (await sendings.boundingBox())!.y)
+    await fits()
+    await shot('sendings')
     say({ op: 'block', reason: 'Not possible either.' })
     release()
     f.store.save(p)
@@ -222,9 +248,13 @@ export async function development(browser: Browser) {
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await page.getByRole('heading', { name: 'R1.2', exact: true }).waitFor()
     await page.getByText('Earlier blocks').waitFor()
-    // The first note, and all that has to be built with its text.
-    await page.getByText('Earlier notes of the owner').click()
-    await page.getByText('Use the second service').waitFor()
+    // The list names the edition of each sending, the latest first.
+    await present.getByText('Mark · ' + markOf(1)).waitFor()
+    assert.equal((await lines(present)).length, 3)
+    const names = (all: string[][]) => all.map(([name, , ...rest]) => [name, ...rest])
+    const noted = ['R1', 'Mark · ' + now.mark, 'Note of the owner · Use the second service']
+    assert.deepEqual(names(await listed()), [noted, ['R1', 'Mark · ' + before.mark]])
+    // All that has to be built, with its text.
     await page.getByText('To build: added', { exact: false }).click()
     await page.getByText('Changes ·', { exact: false }).first().waitFor()
     await page.getByText('Corrected after a block').waitFor()
@@ -233,6 +263,49 @@ export async function development(browser: Browser) {
     await page.locator('.delta.after').filter({ hasText: 'After · Cancel in one step' }).waitFor()
     await fits()
     await shot('difference')
+    // After one more sending of the second edition. The first is from before marks existed, and
+    // an earlier version has left out others.
+    const kept = f.store.read(id)
+    p = f.store.read(id)
+    const d1 = p.development![1]
+    const last = d1.sent!
+    delete d1.earlier![0].mark
+    d1.older = { earlier: 2 }
+    say({ op: 'block', edition: 2, reason: 'Not yet.' })
+    begin(p, 'founder', Date.now())
+    f.store.save(p)
+    for (const [lang, title, mark, note, older] of [
+      ['en', 'Earlier sendings of this release', 'Mark', 'Note of the owner', 'not here any more: 2'],
+      ['ru', 'Прежние отправки этого релиза', 'Метка', 'Пояснение владельца', 'здесь уже нет: 2'],
+    ]) {
+      await show(lang)
+      const list = page.locator('details').filter({ hasText: title })
+      await list.locator('summary').click()
+      const all = await Promise.all((await list.locator('.workTask').all()).map(lines))
+      assert.deepEqual(names(all), [
+        ['R1.2', mark + ' · ' + last.mark],
+        ['R1', mark + ' · ' + now.mark, note + ' · Use the second service'],
+        ['R1'],
+      ])
+      await list.getByText(older, { exact: false }).waitFor()
+      await fits()
+      await shot('sendings-' + lang)
+    }
+    // Only the count is left. Then it is still said.
+    d1.earlier = []
+    f.store.save(p)
+    await show()
+    await openList()
+    assert.deepEqual(await listed(), [])
+    await sendings.getByText('not here any more: 2', { exact: false }).waitFor()
+    // One from before marks existed is shown without a line for it.
+    delete d1.sent!.mark
+    f.store.save(p)
+    await show()
+    await present.waitFor()
+    assert.equal((await lines(present)).length, 2)
+    f.store.save(kept)
+    await show()
     const second = await copied()
     assert.deepEqual(JSON.parse(second), { release: 1, edition: 2, mark: markOf(1) })
     assert.notEqual(markOf(1), JSON.parse(first).mark)

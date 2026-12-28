@@ -308,21 +308,37 @@ function Older({ count }: { count?: number }) {
     </small>
   )
 }
-function Sendings({ sent }: { sent: Sent[] }) {
-  const noted = sent.filter((s) => s.note)
-  if (!noted.length) return null
+// One time that the release was given to the executor. What it does not have gets no line.
+function Handover({ title, sent }: { title: string; sent: Sent }) {
+  return (
+    <div className="workTask">
+      <b>{title}</b>
+      <small>
+        {when(sent.time)} · {sent.author}
+      </small>
+      {sent.mark && (
+        <small>
+          {msg('Mark')} · <code>{sent.mark}</code>
+        </small>
+      )}
+      {sent.note && (
+        <p className="workText">
+          <b>{msg('Note of the owner')}</b> · {sent.note}
+        </p>
+      )}
+    </div>
+  )
+}
+function Sendings({ latest: { release, earlier, older } }: { latest: DevelopmentView }) {
+  if (!earlier.length && !older?.earlier) return null
   return (
     <details className="panel">
-      <summary>{msg('Earlier notes of the owner')}</summary>
+      <summary>{msg('Earlier sendings of this release')}</summary>
       <div className="stack">
-        {noted.toReversed().map((s) => (
-          <div className="workTask" key={s.time}>
-            <p className="workText">{s.note}</p>
-            <small>
-              {s.author} · {when(s.time)}
-            </small>
-          </div>
+        {earlier.toReversed().map((s) => (
+          <Handover key={s.time} title={nameOf({ release, edition: s.edition })} sent={s} />
         ))}
+        <Older count={older?.earlier} />
       </div>
     </details>
   )
@@ -540,11 +556,7 @@ export default function Work({
                 send={send}
               />
             )}
-            {latest.sent?.note && (
-              <p className="workText">
-                <b>{msg('Note of the owner')}</b> · {latest.sent.note}
-              </p>
-            )}
+            {latest.sent && <Handover title={msg('Sent to development')} sent={latest.sent} />}
             {!state.connections.length && latest.state !== 'implemented' && (
               <div className="callout spread">
                 <span>{msg('No executor is connected. Create a connection for work.')}</span>
@@ -652,7 +664,7 @@ export default function Work({
               </div>
             </details>
           )}
-          <Sendings sent={latest.earlier} />
+          <Sendings latest={latest} />
           {latest.blocks.length > (latest.blocked ? 1 : 0) && (
             <details className="panel">
               <summary>{msg('Earlier blocks')}</summary>

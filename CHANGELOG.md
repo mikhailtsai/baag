@@ -63,6 +63,7 @@ This version follows [R12](spec/approved/README.md#changes-in-r12).
 - The container works with products whose Git has identifiers of 64 characters.
 - The way back to an earlier version closes the sessions, connections and invitations of the copy too, also those of the machines of 0.4 and earlier. [Go back to the earlier version](docs/install.md#go-back-to-the-earlier-version). It also takes the files of builds from before `./baag backup` existed.
 - An update of the container from 0.5.0 goes on after an interruption at any point. `copy.sh` keeps a copy of its volume, checks that it is whole and puts it back.
+- **Release progress** shows every sending of the release with its edition, time, author, mark and note, and not only the notes.
 
 ## [0.5.0](https://github.com/mikhailtsai/baag/releases/tag/v0.5.0) · 2026-12-26
 
