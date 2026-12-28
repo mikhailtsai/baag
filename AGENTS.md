@@ -30,19 +30,19 @@ Node.js 24.10 or later, and `npm ci` first. There is nothing to start: the tests
 | `npm run build`                                                     | BAAG's own specification, the types and the pages                  | 15 seconds    |
 | `node --test tests/api.test.ts`                                     | One file. Most take less than 5 seconds, `limits.test.ts` takes 40 | Seconds       |
 | `node --test --test-name-pattern='submodule' tests/pi-roam.test.ts` | Some tests of a file, by words of their names                      | Half a minute |
-| `node --test $(ls tests/*.test.ts \| grep -v pi-roam)`              | All of them without the container                                  | 1 minute      |
+| `node --test 'tests/!(pi-roam).test.ts'`                            | All of them without the container                                  | 1 minute      |
 | `npm test`                                                          | All tests without the browser and Docker                           | 6 minutes     |
 
 - While you work, run the files that belong to your change.
 - At the end run `npm run build` and all tests once. Leave out `tests/pi-roam.test.ts`, which alone takes more than 5 minutes, unless you changed `integrations/pi-roam/` or what the container reads from the studio. Then run `npm test`, with at least 10 minutes for the command. CI always runs everything.
-- A run can succeed without having tested anything. `tests/pi-roam.test.ts` skips everything without Git and Bash, and seven of its tests without root. A name that fits no test is no error either. So look for your tests by name in the output, and for `skipped 0`. If something was skipped, say so. `tests/pi-roam.sh` runs these tests in Docker.
+- A run can succeed without having tested anything. `tests/pi-roam.test.ts` skips almost everything without Git and Bash, and seven of its tests without root. A name that fits no test is no error either. So look for your tests by name in the output, and for `skipped 0`. If something was skipped, say so. `tests/pi-roam.sh` runs these tests in Docker.
 - `npm test` does not look at the pages. For a change in `web/` run `npm run build`, then `CHROMIUM_PATH=/path/to/chromium npm run test:browser`, which takes over a minute.
 - `npx prettier --check FILE` shows the style of the code. Format only files that you change. If a file failed before your change, leave its other lines alone.
 
 ## What never changes
 
 - `R1.json`, `R1.md` and all later ones in `spec/approved/`: these are approved texts. If the code and the specification differ, do not adjust the specification. Say so. The `README.md` next to them is the record of the releases, and a new release adds to it.
-- `spec/baag-project.json`: do not edit it, and run `npm run spec:project` only if the task is about a new release. It takes the dates of the first releases from Git and can change them, which `tests/docs.test.ts` does not notice. Compare the dates before and after.
+- `spec/baag-project.json`: do not edit it, and run `npm run spec:project` only if the task is about a new release. It takes the dates of the first releases from Git and can change them, which `tests/docs.test.ts` does not notice. The dates of earlier releases have to stay. If they change, try it in a full clone. If they still change, do not commit the file and say so.
 - `static/version.json` names the release that the product contains. It is written when a release is finished, not with a task.
 - `version` in `package.json` and everything in `.github/` stay as they are unless the task names them. A new version is published by itself after the merge, and a finished release that changes `.github/` waits for a person.
 - The repository is public. No keys, internal addresses or data of real projects, also not in tests.
