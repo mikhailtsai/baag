@@ -1033,3 +1033,16 @@ test('trouble of the programs is told and changes nothing', { skip }, async (t) 
     await assert.rejects(baag(scope).onlyWork(), /connection with Do the work/)
   await assert.rejects(baag('work').call('prepare', {}), /not found/)
 })
+
+test('the container waits when its key has asked too often', async (t) => {
+  let asked = 0
+  const server = createServer((_, r) => {
+    const body = { result: { content: [{ text: '{"saved":true}' }] } }
+    r.writeHead(++asked === 1 ? 429 : 200).end(JSON.stringify(body))
+  }).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => server.close())
+  const { port } = server.address() as { port: number }
+  await new Baag({ baag: 'http://127.0.0.1:' + port, key: 'k' }, [1]).report({})
+  assert.equal(asked, 2)
+})
