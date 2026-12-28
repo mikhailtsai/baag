@@ -192,15 +192,19 @@ export function sendings(d: Development, s: Pick<Settings, 'folder' | 'manifest'
   const expected = async (commit: string) => expects(await named(commit))
   return { names, named, expects, expected }
 }
+// The branch of the product as the clone knows it. Always by its whole name, because a tag can have
+// the same short one, and Git would take the tag.
+export const branchOf = (s: Pick<Settings, 'branch'>) => 'refs/remotes/origin/' + s.branch
 // Asks the server for the branch. If that fails, it says what Git has printed, and whether the
 // server has answered that there is no such branch. Otherwise it gave no answer, and its last one
 // counts.
 async function fetched(s: Pick<Settings, 'folder' | 'branch'>) {
   const git = (...args: string[]) => execute('git', args, { cwd: s.folder, timeout: 60000 })
+  const theirs = 'refs/heads/' + s.branch
   try {
-    await git('fetch', '--quiet', 'origin', s.branch)
+    await git('fetch', '--quiet', 'origin', `+${theirs}:${branchOf(s)}`)
   } catch (e) {
-    const missing = await git('ls-remote', '--exit-code', 'origin', 'refs/heads/' + s.branch).then(
+    const missing = await git('ls-remote', '--exit-code', 'origin', theirs).then(
       () => false,
       // Git keeps this number for a server that has answered and has nothing of that name.
       (e: { code?: unknown }) => e.code === 2,
@@ -217,7 +221,7 @@ export async function published(
 ) {
   if (d.active?.step !== 'waiting') return false
   if (refresh) await fetched(s)
-  return sendings(d, s).expected('origin/' + s.branch)
+  return sendings(d, s).expected(branchOf(s))
 }
 // The commit in the note of the step `waiting`, as the container reports it.
 export const noted = (d: Development) =>
@@ -253,12 +257,10 @@ export async function standing(
     (await execute('git', args, { cwd: s.folder, timeout: 60000 })).stdout.trim()
   const { failed, missing = false } = (await fetched(s)) ?? {}
   const unanswered = missing ? undefined : failed
-  const now = await git('rev-parse', '--verify', `refs/remotes/origin/${s.branch}^{commit}`).catch(
-    (e) => {
-      if (missing) return ''
-      throw failed ? Error(failed) : e
-    },
-  )
+  const now = await git('rev-parse', '--verify', branchOf(s) + '^{commit}').catch((e) => {
+    if (missing) return ''
+    throw failed ? Error(failed) : e
+  })
   // A commit that the clone does not have is in no history.
   const has = (commit: string) =>
     git('merge-base', '--is-ancestor', commit, now).then(
@@ -443,4 +445,27 @@ export class Baag {
     }
   }
   #text = async (release: number, edition: number) => textOf((await this.file(release, edition)).graph)
+}
+// The memory of the command, for everybody who reads it. What an earlier container has written is
+// brought to the present form first, so that nobody overlooks what it knows of this release.
+export async function remembered<T extends Memory>(baag: Baag, d: Development): Promise<T | undefined> {
+  const file = stateFile('work.json')
+  const stored = read<T & { release?: number }>(file)
+  if (!stored) return
+  let known = marked(stored)
+  if (!known.approval && known.release === d.release) {
+    const { release, ...rest } = known
+    const key = release + '.' + known.key
+    const approval = await baag.earlier(key, d)
+    if (approval) known = { ...rest, approval, key } as typeof known
+  }
+  // Work from before marks existed belongs to the release by its text, and has the mark from now on.
+  const { approval } = known
+  if (approval && !approval.mark && d.mark && (await baag.follows(approval, d)))
+    known = { ...known, approval: { ...approval, mark: d.mark } }
+  if (known === stored) return known
+  // Another command can have written it meanwhile, and then that one knows better.
+  if (JSON.stringify(read(file)) !== JSON.stringify(stored)) return remembered(baag, d)
+  write(file, known)
+  return known
 }

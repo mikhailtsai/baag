@@ -5,12 +5,12 @@ import {
   keyOf,
   left,
   madeFor,
-  marked,
   type Memory,
   movedAway,
   noted,
   published,
   read,
+  remembered,
   settings,
   standing,
   stateFile,
@@ -40,8 +40,7 @@ export async function news(lead: Lead): Promise<News | undefined> {
   if (!d.release || d.state !== 'development') return
   if (d.active?.step === 'waiting') {
     const file = stateFile('work.json')
-    const stored = read<Memory>(file)
-    const work = stored && marked(stored)
+    const work = await remembered<Memory>(baag, d)
     if (Date.now() - looked >= often) {
       looked = Date.now()
       // What the memory knows of exactly this sending. Until a command goes on with it, that lies
@@ -56,7 +55,7 @@ export async function news(lead: Lead): Promise<News | undefined> {
         stood: at.holds ? at.now : stood,
       }
       // A command can have written it meanwhile, and then that one knows better.
-      if (seen?.stood !== kept.stood && JSON.stringify(read(file)) === JSON.stringify(stored))
+      if (seen?.stood !== kept.stood && JSON.stringify(read(file)) === JSON.stringify(work))
         write(file, own || !work ? kept : { ...work, waited: kept })
       if (!at.holds) {
         const { release, edition, mark, attempt } = d

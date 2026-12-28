@@ -12,20 +12,20 @@ import { promisify } from 'node:util'
 import {
   type Approval,
   Baag,
+  branchOf,
   type Change,
   type Development,
   keyOf,
   left,
   madeFor,
-  marked,
   type Memory,
   movedAway,
   openFile,
   type Name,
   type Program,
   published,
-  read,
   Refused,
+  remembered,
   type Role,
   sendings,
   settings,
@@ -316,26 +316,12 @@ async function aside(branch: string) {
   )
 }
 
-async function remembered() {
-  const stored = read<State>(file)
-  const known = stored && marked(stored)
-  if (known && known !== stored) write(file, known)
-  const before = known as { release?: number } | undefined
-  if (!known || known.approval || before?.release !== d.release) return known
-  const { release, ...rest } = known as State & { release: number }
-  const key = release + '.' + known.key
-  const approval = await baag.earlier(key, d)
-  if (!approval) return known
-  const now = { ...rest, approval, key }
-  write(file, now)
-  return now
-}
-// Reads the release and prepares the copy of the product for it. Only a command that goes on
-// with the work needs the branch of the product for that. A block has to reach the owner also
-// if the server does not answer, and the next command looks then.
+// Reads the release and prepares the copy of the product for it. A block asks nobody but Baag,
+// because it has to reach the owner whatever the server of the product does. The next command does
+// the rest.
 async function open(works: boolean, goes: boolean) {
   d = await baag.development()
-  const known = await remembered()
+  const known = await remembered<State>(baag, d)
   if (!d.release || d.state !== 'development') {
     const ended = `${d.release ? d.name + ' is ' + d.state : 'There is no release'}. Nothing is in development, so end your turn.`
     // The reason of a block sends the owner here for what the programs have printed.
@@ -362,13 +348,7 @@ async function open(works: boolean, goes: boolean) {
       rmSync(resolve(cwd, stdout.trim()), { force: true })
     }
   }
-  await unlock(
-    s.folder,
-    'config',
-    'packed-refs',
-    'refs/heads/' + branch,
-    'refs/remotes/origin/' + s.branch,
-  )
+  await unlock(s.folder, 'config', 'packed-refs', 'refs/heads/' + branch, branchOf(s))
   // The work of another project, or of a lost approval with the same number, must not get
   // into this release. It stays in the clone under a name of its own.
   const has = (commit: string) =>
@@ -380,55 +360,49 @@ async function open(works: boolean, goes: boolean) {
   const waited = (await follows(known?.waited)) ? known!.waited : undefined
   // Without work for this release there can still be what was seen of its branch.
   const own = (await follows(known)) ? { ...known!, waited } : (waited as State | undefined)
-  if (own && (await has(own.accepted))) {
+  if (own?.accepted && (await has(own.accepted))) {
     state = own
-    // An earlier container has not remembered it. Then it is what the clone knows of the branch.
-    if (!state.stood) {
-      const known = ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${s.branch}`]
-      const at = await execute('git', known, { cwd: s.folder }).catch(() => undefined)
-      state.stood = stoodOf(own, d) ?? at?.stdout.trim()
-      save()
-    }
     if (works) {
       calm('build')
       calm('check')
     }
     // The copy is only a place to work. What was committed is in the clone.
-    if (works && (!gitFolder(s.folder, tree) || !existsSync(join(tree, '.git')))) {
+    if (works && goes && (!gitFolder(s.folder, tree) || !existsSync(join(tree, '.git')))) {
       const from = state.open?.built ?? state.accepted
       await folder(s.folder, tree, '-B', branch, tree, (await has(from)) ? from : state.accepted)
-    } else if (works) take(s.folder, tree)
+    } else if (works && goes) take(s.folder, tree)
   } else {
-    const approval = await baag.approval(d)
-    // Without the server this is what the clone knows of the branch, if it knows it at all.
-    const run = (...args: string[]) => execute('git', args, { cwd: s.folder })
-    await run('fetch', '--quiet', 'origin', s.branch).catch((e) =>
-      run('rev-parse', '--verify', '--quiet', `refs/remotes/origin/${s.branch}`).catch(() => {
-        throw e
-      }),
-    )
-    await aside(branch)
-    await folder(s.folder, tree, '-B', branch, tree, 'origin/' + s.branch)
-    const accepted = await head()
+    // Until `accepted` is there, every command that goes on begins here once more.
     state = {
-      approval,
+      approval: await baag.approval(d),
       key,
-      accepted,
-      stood: stoodOf(own, d) ?? accepted,
+      stood: stoodOf(own, d),
       ...(own?.pushing && { pushing: own.pushing }),
       ...(own?.waited && { waited: own.waited }),
-      ...(own && !madeFor(own, d) && { look: true }),
+      ...(own && (own.look || !madeFor(own, d)) && { look: true }),
       forgot: true,
       replan: true,
       plans: 0,
       authors: [],
+    } as Partial<State> as State
+    save()
+    // Without the server this is what the clone knows of the branch, if it knows it at all.
+    const at = goes ? await standing(d, s, state) : undefined
+    // To look at the status decides nothing.
+    if (at?.missing && works) throw new Spent(movedAway(d, s, at))
+    if (at && !at.missing) {
+      await aside(branch)
+      await folder(s.folder, tree, '-B', branch, tree, at.now)
+      state.accepted = at.now
+      save()
     }
+  }
+  // Nobody has remembered where the branch was. Then it is what the clone knows of it now.
+  if (!state.stood) {
+    const run = execute('git', ['rev-parse', '--verify', '--quiet', branchOf(s)], { cwd: s.folder })
+    state.stood = stoodOf(state, d) ?? (await run.catch(() => undefined))?.stdout.trim()
     save()
   }
-  // Work from before marks existed belongs to the release by its text, and has the mark from now
-  // on. If its sending is another one, this is saved with what follows from that.
-  const unmarked = !state.approval.mark && d.mark
-  if (unmarked) state.approval = { ...state.approval, mark: d.mark }
   if (!madeFor(state, d)) {
     const { accepted, authors, open, untold, printed, seen, published, pushing, forgot, waited } = state
     const same = state.approval.edition === d.edition
@@ -460,12 +434,13 @@ async function open(works: boolean, goes: boolean) {
       ...(goesOn ? { open } : { replan: true }),
     }
     save()
-  } else if (unmarked) save()
+  }
+  if (!goes) return settle()
   away = left(state, d, s) || (await published(d, s, true))
   if (!works) return
   await unlock(tree, 'index', 'HEAD', 'ORIG_HEAD')
   await settle()
-  const at = goes && (state.look || state.forgot) ? await stands() : undefined
+  const at = state.look || state.forgot ? await stands() : undefined
   // The edition that the branch names, for tasks that only Baag remembers.
   const names = at && state.forgot ? ((await sendings(d, s).named(at.now))?.edition ?? 0) : Infinity
   // A task is done only if its work is here. A new volume does not have it, and after a rollback
@@ -1430,7 +1405,10 @@ async function finish(): Promise<string> {
       // if the branch is not there any more, also if somebody has put it back.
       const refs = `refs/heads/${s.branch}`
       const lease = `--force-with-lease=${refs}:${base}`
-      const refused = await git('push', '--quiet', lease, 'origin', `${commit}:${refs}`).then(
+      // One that hangs would also keep every other command waiting, and with it a block.
+      const limit = { cwd: tree, timeout: s.minutes * minute }
+      const push = ['push', '--quiet', lease, 'origin', `${commit}:${refs}`]
+      const refused = await execute('git', push, limit).then(
         () => undefined,
         (e: Error) => e,
       )
@@ -1482,7 +1460,7 @@ function inside(name: 'manifest' | 'spec', file: string) {
 // Known before anything is paid for.
 async function filesFit() {
   const built = d.tasks.some((t) => t.state === 'done')
-  const branch = 'origin/' + s.branch
+  const branch = branchOf(s)
   // Nothing is built yet, so the release starts from the product as it is now. The owner can
   // have corrected there what was refused here before.
   if (!built && !state.open) {
