@@ -142,27 +142,54 @@ test('a commit whose check does not say what it rests on is checked again', { sk
   await c.runs(['finish'], [accepts()], /^R1 is published/)
 })
 
-// A Baag from before the changes of a task were counted.
-async function earlier(t: TestContext, c: Container) {
+// What stands between the container and Baag. `act` can answer in the place of Baag, or change its
+// answer.
+type Task = { number: number; state?: string; rev?: number }
+async function between(
+  t: TestContext,
+  c: Container,
+  act: (
+    tasks: Task[],
+    pass: () => Promise<{ status: number; text: string }>,
+  ) => Promise<{
+    status: number
+    text: string
+  }>,
+) {
   const server = createServer(async (req, res) => {
     let body = ''
     for await (const part of req) body += part
     const called = body && JSON.parse(body)
-    const tasks = called?.params?.arguments?.report?.tasks ?? []
-    if (tasks.some((x: object) => 'rev' in x)) {
-      res.end(JSON.stringify({ error: { message: 'Unrecognized key: "rev"' } }))
-      return
-    }
     const headers = Object.fromEntries(
       Object.entries(req.headers).filter(([k]) => !['host', 'connection', 'content-length'].includes(k)),
     ) as Record<string, string>
-    const r = await fetch(c.origin + req.url, { method: req.method, headers, ...(body && { body }) })
-    const text = (await r.text()).replaceAll(/,?\\"rev\\":\d+/g, '')
-    res.writeHead(r.status, { 'Content-Type': 'application/json' }).end(text)
+    const { status, text } = await act(called?.params?.arguments?.report?.tasks ?? [], async () => {
+      const r = await fetch(c.origin + req.url, { method: req.method, headers, ...(body && { body }) })
+      return { status: r.status, text: await r.text() }
+    })
+    res.writeHead(status, { 'Content-Type': 'application/json' }).end(text)
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
   t.after(() => server.close())
   c.settings({ baag: `http://127.0.0.1:${(server.address() as AddressInfo).port}` })
+}
+// A Baag from before the changes of a task were counted.
+const earlier = (t: TestContext, c: Container) =>
+  between(t, c, async (tasks, pass) => {
+    if (tasks.some((x) => 'rev' in x))
+      return { status: 200, text: JSON.stringify({ error: { message: 'Unrecognized key: "rev"' } }) }
+    const { status, text } = await pass()
+    return { status, text: text.replaceAll(/,?\\"rev\\":\d+/g, '') }
+  })
+// Baag writes the report about this state, but the command ends before it hears the answer.
+async function breaksAt(t: TestContext, c: Container, state: string) {
+  let breaks = true
+  await between(t, c, async (tasks, pass) => {
+    const answer = await pass()
+    if (!breaks || !tasks.some((x) => x.state === state)) return answer
+    breaks = false
+    return { status: 401, text: '{}' }
+  })
 }
 
 for (const old of [false, true])
@@ -271,4 +298,105 @@ test('a plan does not write over what others have written meanwhile', { skip }, 
   assert.equal(c.state().tasks[0].title, 'Of somebody else')
   await c.runs(['plan'], [whole], /Next: baag do 1/)
   assert.match(c.asked().at(-1)!.prompt, /Of somebody else/)
+})
+
+test('a report whose answer was lost is no change by somebody else', { skip }, async (t) => {
+  // What was accepted stays accepted, and nobody builds it again.
+  for (const next of ['finish', 'status']) {
+    const c = await container(t)
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    await breaksAt(t, c, 'done')
+    c.plays([builds('echo two > app.txt'), accepts()])
+    await c.baag('do')
+    const [task] = c.state().tasks
+    assert.equal(task.state, 'done')
+    assert.ok(c.memory().open.telling)
+    if (next === 'status') assert.match(await c.baag('status'), /1. \[done\]/)
+    await c.runs(['finish'], [accepts()], /^R1 is published/)
+    assert.deepEqual([c.state().tasks[0].version, c.state().tasks[0].rev], [task.version, task.rev])
+    assert.equal(c.memory().open, undefined)
+    whatIsDone(c)
+  }
+  // Somebody opens it again before the next command. It is built on what was accepted.
+  {
+    const c = await container(t)
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    await breaksAt(t, c, 'done')
+    c.plays([builds('echo two > app.txt'), accepts()])
+    await c.baag('do')
+    await writes(c, { number: 1, state: 'planned', text: 'Change two to three' })
+    const run = 'grep -q two app.txt && echo three > app.txt'
+    await c.runs(['do'], [builds(run), accepts()], /Next: baag finish/)
+    await c.runs(['finish'], [accepts()], /^R1 is published/)
+    assert.equal(app(c), 'three')
+    whatIsDone(c)
+  }
+  // Refused three times is refused three times.
+  {
+    const c = await container(t)
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    await breaksAt(t, c, 'planned')
+    c.plays([1, 2, 3].flatMap((n) => [builds(`echo ${n} > app.txt`), finds('Wrong ' + n)]))
+    await c.baag('do')
+    await c.runs(['do'], [], /was not accepted 3 times/)
+  }
+  // The same if the developer could not do it.
+  {
+    const c = await container(t)
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    await breaksAt(t, c, 'planned')
+    c.plays([{ ...builds(''), answer: { done: false, answer: 'No way', causes: [], proof: [] } }])
+    await c.baag('do')
+    await c.runs(['do'], [], /Task 1 is not done[^]*No way[^]*Run: baag plan/)
+  }
+})
+
+test('nothing is published by its command without a check that still holds', { skip }, async (t) => {
+  const publish = 'touch "$HOME/published"'
+  const fails = async () => {
+    const c = await first(t)
+    c.settings({ publish: 'exit 1' })
+    await c.runs(['finish'], [accepts()], /Publishing failed/)
+    c.settings({ publish })
+    return c
+  }
+  const published = (c: Container) => existsSync(join(c.home, 'published'))
+  // Without a change nobody pays for it again.
+  await (await fails()).runs(['finish'], [], /^R1 is published/)
+  {
+    const c = await fails()
+    c.settings({ publish, test: 'grep -q three app.txt' })
+    await c.runs(['finish'], [], /The tests of the product failed/)
+    assert.equal(published(c), false)
+    await c.runs(['plan'], [plan({ number: 2, title: 'Three', items: ['step'] })], /Next: baag do 2/)
+    await c.runs(['do'], [builds('echo three > app.txt'), accepts()], /Next: baag finish/)
+    await c.runs(['finish'], [accepts()], /^R1 is published/)
+    assert.equal(app(c), 'three')
+    whatIsDone(c)
+  }
+  {
+    const c = await fails()
+    c.settings({ publish, manifest: 'other/version.json', spec: 'doc/spec' })
+    await c.runs(['finish'], [accepts()], /^R1 is published/)
+    assert.equal(JSON.parse(c.git('show', 'main:other/version.json')).mark, c.state().mark)
+    assert.ok(c.git('show', 'main:doc/spec/R1.json').includes('"graph"'))
+  }
+  {
+    const c = await fails()
+    await writes(c, { number: 1, text: 'Something else' })
+    await c.runs(['finish'], [accepts()], /^R1 is published/)
+  }
+})
+
+test('a block reaches an earlier Baag whatever is left from before', { skip }, async (t) => {
+  const c = await first(t)
+  const memory = c.memory()
+  const about = { release: 1, edition: 1, mark: c.state().mark }
+  const task = { number: 1, state: 'done', version: memory.accepted, rev: 1 }
+  const telling = { intent: 'left-over', report: { op: 'tasks', ...about, tasks: [task] } }
+  const open = { task: 1, rev: 1, attempts: 0, findings: [], passed: { careful: false }, telling }
+  writeFileSync(join(c.home, '.baag/work.json'), JSON.stringify({ ...memory, open }))
+  await earlier(t, c)
+  assert.match(await c.baag('block', 'It cannot be done'), /R1 is blocked/)
+  assert.equal(c.state().state, 'blocked')
 })
