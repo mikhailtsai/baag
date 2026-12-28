@@ -168,6 +168,8 @@ test('a return that was interrupted still counts and gives its reason', { skip }
   writeFileSync(file, JSON.stringify({ ...c.memory(), returned: { missing: 'x', tasks: [7] } }))
   await c.runs(['finish'], [accepts()], /R1 is published/)
   assert.equal(c.state().findings.length, told + 1)
+  // The last look at the whole release begins with it.
+  assert.match(c.asked().at(-1)!.prompt, /What an earlier check has sent back[^]*: No test/)
   // Asking for another task changes nothing about a release that is published.
   assert.match(await c.baag('do'), /No task is open/)
   assert.equal(c.state().active!.step, waitingWords.en)
@@ -201,10 +203,19 @@ test('a record that cannot be kept stops nothing, and an old one goes by itself'
   await looks(c)
   assert.ok(!existsSync(record))
   resend(c)
+  // The team lead is still told about the release if the memory is broken.
+  const memory = join(c.home, '.baag/work.json')
+  writeFileSync(memory, '')
+  assert.ok((await looks(c)).news)
+  rmSync(memory)
   rmSync(records, { recursive: true })
   // A place where nothing can be written, also not by root.
   symlinkSync('/proc/none', records)
   await c.runs(['plan'], [whole], /Next: baag do 1[^]*was not kept/)
+  // Nor does one that is no folder.
+  rmSync(records)
+  writeFileSync(records, '')
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
 })
 
 test(

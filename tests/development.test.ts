@@ -965,14 +965,16 @@ test('tasks are kept in one place, say who works, and nothing else can write the
 
   // The time since when somebody works on something starts anew with every step only.
   const step = { op: 'step', ...at, step: 'build', role: 'developer', program: 'opus', task: 1 }
-  say(step, 1000)
-  say({ ...step, note: 'Half done' }, 5000)
-  assert.deepEqual([p.development![1].active!.since, p.development![1].active!.time], [1000, 5000])
-  assert.equal(developmentOf(p, 5000 + silentAfter - 1)!.active!.silent, false)
-  assert.equal(developmentOf(p, 5000 + silentAfter)!.active!.silent, true)
+  const from = Date.now()
+  say(step, from + 1000)
+  say({ ...step, note: 'Half done' }, from + 5000)
+  const { since, time } = p.development![1].active!
+  assert.deepEqual([since - from, time - from], [1000, 5000])
+  assert.equal(developmentOf(p, from + 5000 + silentAfter - 1)!.active!.silent, false)
+  assert.equal(developmentOf(p, from + 5000 + silentAfter)!.active!.silent, true)
   assert.equal(releaseState(p, 1), 'development')
-  say({ ...step, step: 'check', role: 'tester' }, 6000)
-  assert.equal(p.development![1].active!.since, 6000)
+  say({ ...step, step: 'check', role: 'tester' }, from + 6000)
+  assert.equal(p.development![1].active!.since, from + 6000)
   say(block(1))
   assert.equal(p.development![1].active, undefined)
   // Tasks stay with the release through all its editions.
@@ -1109,11 +1111,15 @@ test('an executor that has shown only its scheme can have no news too', () => {
   say(scheme(), now)
   assert.equal(developmentOf(p, now + silentAfter)!.silentSince, now)
   assert.equal(developmentOf(p, now + silentAfter - 1)!.silentSince, undefined)
+  // Who has shown something goes on with every report, also one about a task.
+  say({ op: 'tasks', release: 1, edition: 1, tasks: [task(1)] }, now + 1000)
+  assert.equal(developmentOf(p, now + silentAfter)!.silentSince, undefined)
+  assert.equal(developmentOf(p, now + 1000 + silentAfter)!.silentSince, now + 1000)
   // After another sending the earlier scheme says nothing about who has it now.
-  say(block(1), now + 1)
+  say(block(1), now + 1001)
   again(1, 1)
-  p.development![1].sent!.time = now + 2
-  assert.equal(developmentOf(p, now + 2 + silentAfter)!.silentSince, undefined)
+  p.development![1].sent!.time = now + 1002
+  assert.equal(developmentOf(p, now + 1002 + silentAfter)!.silentSince, undefined)
 })
 
 test('a link can be called like something that every object has', () => {
@@ -1367,7 +1373,7 @@ test('a release goes from the approval to the product through the studio and MCP
   }))
   f.store.save(filled)
   const cut = await reader.call('development', { show: 'runs' })
-  assert.ok(cut.runs.length > 800 && cut.runs.length < 1000, String(cut.runs.length))
+  assert.ok(cut.runs.length > 900 && cut.runs.length < 1000, String(cut.runs.length))
   assert.equal(cut.runs.length + cut.olderRuns, 1000)
   assert.equal(cut.runs.at(-1).run, 'r999')
   // The studio does not need these links.

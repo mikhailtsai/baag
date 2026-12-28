@@ -1698,6 +1698,13 @@ function sentBack(findings: Finding[]) {
 const notAccepted = (missing: string) =>
   say('Accepting the release: ', 'Приёмка релиза: ') +
   (missing.trim() || say('no reason was given', 'причина не названа'))
+// The last check of the whole release begins with it, like with what a tester has found.
+function sentBackByLead(missing: Finding[]) {
+  sentBack(missing)
+  const one = seenOf()
+  one.findings = [...one.findings, ...missing]
+  one.looked = 0
+}
 // The return counts and gets its reason once Baag has the tasks, also after an interruption.
 function completes() {
   const { returned } = state
@@ -1705,7 +1712,7 @@ function completes() {
   delete state.returned
   if (returned.tasks.every((n) => d.tasks.some((t) => t.number === n))) {
     const missing = [{ text: notAccepted(returned.missing) }]
-    sentBack(missing)
+    sentBackByLead(missing)
     queue(missing)
     for (const name of ['checked', 'nothing'] as const) delete state[name]
   }
@@ -1757,7 +1764,7 @@ async function approve(): Promise<string | undefined> {
       walk.say({ result: say('Not accepted', 'Не принято') })
       walk.answer('fit', false)
       walk.answer('enough', true)
-      sentBack(missing)
+      sentBackByLead(missing)
       state.wrong = missing
       await found(missing)
       return `The release as a whole was not accepted:\n\n${full(missing)}\n\n${state.ask ? 'The tech lead has to ask the owner.' : 'The limit of plans is used up.'} Run: baag plan`

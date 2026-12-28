@@ -46,8 +46,11 @@ export async function news(lead: Lead): Promise<News | undefined> {
   }
   const { s, baag, d } = await latest()
   if (!d.release || d.state !== 'development') return
-  // Baag shows the runs, but which one was last is known here.
-  d.at = read<Memory>(stateFile('work.json'))?.at
+  // Baag shows the runs, but which one was last is known here. It only serves the reminders, and
+  // `baag status` tells the team lead if this file cannot be read.
+  try {
+    d.at = read<Memory>(stateFile('work.json'))?.at
+  } catch {}
   if (waits(d)) {
     const file = stateFile('work.json')
     const work = await remembered<Memory>(baag, d)

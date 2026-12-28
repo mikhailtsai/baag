@@ -219,9 +219,10 @@ function shownBy(p: Project, release: number, show: 'scheme' | 'runs', bytes: (v
   const { scheme, runs, taken, older } = shownOf(p, release)
   if (show === 'scheme') return { scheme: scheme ?? null, taken }
   const from = (left: number) => ({ runs: runs.slice(left), olderRuns: older + left })
-  let left = 0
-  while (left < runs.length && bytes(from(left)) > maxAnswerBytes)
-    left = Math.min(runs.length, left + Math.ceil(runs.length / 20))
+  let left = runs.length
+  let size = bytes(from(left))
+  // Each one also has a comma.
+  while (left && (size += added(runs[left - 1]) + 1) <= maxAnswerBytes) left--
   return from(left)
 }
 // What the comparison in `running` means, for both tools that have it.

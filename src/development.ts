@@ -707,11 +707,12 @@ export function developmentOf(p: Project, now: number, release?: number) {
   const count = (change: Change['change']) => changes.filter((c) => c.change === change).length
   const state = releaseState(p, known.release)
   const open = (d.runs ?? []).filter(isOpen)
-  // Any word about the work since the release was sent is news.
-  const words = [...(d.runs ?? []), ...(d.scheme ? [d.scheme] : [])]
-    .map((x) => x.time)
-    .filter((time) => time >= (d.sent?.time ?? Infinity))
-  const heard = words.reduce((a, b) => Math.max(a, b), d.active?.time ?? 0)
+  // The last of these words since the release was sent.
+  const last = (...said: { time: number }[]) =>
+    said.reduce((a, { time }) => (time >= (d.sent?.time ?? Infinity) ? Math.max(a, time) : a), 0)
+  const showed = Math.max(d.active?.time ?? 0, last(...(d.runs ?? []), ...(d.scheme ? [d.scheme] : [])))
+  // Only who has shown something of the work can go silent, and then every report is news.
+  const heard = showed && Math.max(showed, last(...d.tasks, ...(d.findings ?? [])))
   const silent = state === 'development' && heard > 0 && now - heard >= silentAfter
   // A report names it, so that one from before the release was sent again changes nothing.
   // There is only one of the two, so nobody has to choose.

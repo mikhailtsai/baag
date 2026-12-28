@@ -1,7 +1,6 @@
 // Runs Claude Code and Codex, each time in a new conversation, and reads their answer.
 import { spawn, type SpawnOptions } from 'node:child_process'
 import {
-  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -202,11 +201,22 @@ export function keepRecord(run: string, text: string) {
   }
 }
 export function dropRecords(now = Date.now()) {
-  if (!existsSync(records())) return
-  for (const name of readdirSync(records())) {
-    const path = join(records(), name)
-    if (statSync(path).mtimeMs < now - month) rmSync(path, { force: true })
+  // The keeper and a command can do this at once, and neither may fail because of it.
+  const tries = (run: () => void) => {
+    try {
+      run()
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT')
+        console.error('Old records were not deleted: ' + (e as Error).message)
+    }
   }
+  tries(() => {
+    for (const name of readdirSync(records()))
+      tries(() => {
+        const path = join(records(), name)
+        if (statSync(path).mtimeMs < now - month) rmSync(path, { force: true })
+      })
+  })
 }
 
 // How long each program rests, because its account is used up.
