@@ -197,6 +197,8 @@ type State = {
   // that this rests on. An earlier container did not keep that, so its commit is checked again.
   checked?: { commit: string; base: string; accepted?: string; basis?: string }
   pushed?: string
+  // The last commit of this release that has arrived, also if more was built since.
+  out?: string
   // The last commit for which the command in `publish` has finished.
   published?: string
 }
@@ -647,15 +649,22 @@ async function open(works: boolean, goes: boolean) {
   if (!d.release || d.state !== 'development') {
     const ended = `${d.release ? d.name + ' is ' + d.state : 'There is no release'}. Nothing is in development, so end your turn.`
     // The reason of a block sends the owner here for what the programs have printed.
-    const last =
-      d.state === 'blocked' &&
-      known?.approval?.release === d.release &&
-      known.approval.project === d.project.id
+    const own =
+      known?.approval?.release === d.release && known.approval.project === d.project.id
         ? known
         : undefined
+    const last = d.state === 'blocked' ? own : undefined
+    // The push alone was enough for the product, and then this command was interrupted.
+    const arrived = own?.pushed ?? own?.pushing
+    const late = d.state === 'implemented' && s.publish && arrived !== own?.published && arrived
     throw new Stop(
       [
         ended,
+        ...(late
+          ? [
+              `The product names it already, but the command in \`publish\` has not finished for the commit ${late.slice(0, 12)}: ${s.publish}. Tell the person, who has to run it.`,
+            ]
+          : []),
         ...(last?.failure ? [lastFailure + last.failure] : []),
         ...(last?.printed ? [lastPrinted + last.printed] : []),
       ].join('\n'),
@@ -843,6 +852,7 @@ function accept(at: Standing) {
   if (at.arrived) {
     // Only as long as nothing new was planned since. Otherwise it is a commit of the branch.
     if (state.checked?.commit === state.pushing) state.pushed = state.accepted = state.pushing!
+    state.out = state.pushing
     delete state.pushing
   }
   state.stood = at.now
@@ -2104,15 +2114,15 @@ async function finish(): Promise<string> {
         }
         throw e
       })
-      if (at.unanswered) {
+      // The connection or the command ended between an earlier push and its answer.
+      checkedStill()
+      if (at.unanswered && !state.pushed) {
         walk.answer('there', false)
         walk.answer('server', false)
         throw unanswered(at)
       }
       // It can have been the first look after the sending, and then there may be nothing left of it.
       ready()
-      // The connection or the command ended between an earlier push and its answer.
-      checkedStill()
       if (walk.answer('there', !!state.pushed)) continue
       walk.answer('server', true)
       walk.answer('stays', true)
@@ -2131,9 +2141,11 @@ async function finish(): Promise<string> {
       const { expected, named } = sendings(d, s)
       // One that an earlier container has checked can lack the mark.
       const again = known && (await expected(known.commit)) && known
-      const before = (await named(base))
-        ? `\n\nThe branch has earlier work of ${d.name} already, so this shows only what was added since, and that can be nothing. Compare the whole folder with the description.`
-        : ''
+      const has = state.out && (await succeeds('merge-base', '--is-ancestor', state.out, base))
+      const before =
+        has || (await named(base))
+          ? `\n\nThe branch has earlier work of ${d.name} already, so this shows only what was added since, and that can be nothing. Compare the whole folder with the description.`
+          : ''
       if (walk.answer('before', !!again) && again) await back(again.commit)
       else {
         walk.enter('merge')
@@ -2167,7 +2179,9 @@ async function finish(): Promise<string> {
         }
         if (!(await succeeds('diff', '--cached', '--quiet')))
           await keep('-m', `Name ${d.name} in the version manifest`)
-        if (!walk.answer('seen', !!state.nothing || state.approved === parts)) {
+        // An earlier container did not forget it when a task came after that plan.
+        const nothing = !!state.nothing && !d.tasks.some((t) => t.state === 'done')
+        if (!walk.answer('seen', nothing || state.approved === parts)) {
           const more = await approve(base, await head(), parts, before)
           if (more) {
             await back(state.accepted)
@@ -2243,7 +2257,7 @@ async function finish(): Promise<string> {
         continue
       }
       walk.answer('pushed', true)
-      state.pushed = state.accepted = state.stood = commit
+      state.pushed = state.accepted = state.stood = state.out = commit
       delete state.pushing
       save()
     } else if (walk.at !== 'cmd') walk.answer('there', true)

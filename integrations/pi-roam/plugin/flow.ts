@@ -258,8 +258,8 @@ export const parts: Part[] = [
         'halfway',
         'owner',
         [
-          'The container asks the server here only if an earlier push broke off and nobody knows how it ended.',
-          'Здесь контейнер спрашивает сервер, только если прошлый пуш оборвался и неизвестно, чем он кончился.',
+          'The container asks the server here only if an earlier push broke off and nobody knows how it ended. Without an answer the work goes on.',
+          'Здесь контейнер спрашивает сервер, только если прошлый пуш оборвался и неизвестно, чем он кончился. Без ответа работа идёт дальше.',
         ],
       ),
       asks('halfway', ['Is it already built?', 'Начатая задача уже собрана?'], 'first', 'ready', [
@@ -395,8 +395,8 @@ export const parts: Part[] = [
         ],
       ),
       asks('server', ['Does the server of the code answer?', 'Сервер кода отвечает?'], 'stays', 'stop', [
-        'Without an answer nothing is published, and it goes on later from here.',
-        'Без ответа ничего не выходит, а позже работа продолжится с этого места.',
+        'Without an answer nothing is published. The next command asks again.',
+        'Без ответа ничего не выходит. Следующая команда спросит снова.',
       ]),
       asks(
         'stays',
@@ -459,8 +459,8 @@ export const parts: Part[] = [
         ],
       ),
       asks('clear', ['Can the answer be used?', 'Ответ годится?'], 'fit', 'unclear', [
-        'Not if it contradicts itself, names nothing that is missing, or its tasks cannot be used.',
-        'Не годится, если он противоречит себе, не называет, чего не хватает, или его задачи нельзя взять.',
+        'Not if it contradicts itself, names nothing that is missing, or its tasks cannot be used. If no plan or no return is left, this is not asked, and the release counts as sent back.',
+        'Не годится, если он противоречит себе, не называет, чего не хватает, или его задачи нельзя взять. Если планы или возвраты уже кончились, это не проверяют: релиз считается возвращённым.',
       ]),
       asks(
         'unclear',
@@ -514,10 +514,10 @@ export const parts: Part[] = [
         'Exactly the commit that was checked.',
         'Ровно тот коммит, который проверен.',
       ]),
-      asks('pushed', ['Has {branch} taken it?', '{branch} приняла?'], 'cmd', 'server2'),
+      asks('pushed', ['Has {branch} surely taken it?', '{branch} точно приняла?'], 'cmd', 'server2'),
       asks('server2', ['Does the server of the code answer?', 'Сервер кода отвечает?'], 'moved', 'stop', [
-        'Without an answer nothing is published, and it goes on later from here.',
-        'Без ответа ничего не выходит, а позже работа продолжится с этого места.',
+        'Without an answer nobody knows whether the push has arrived. The next command looks at the branch first.',
+        'Без ответа неизвестно, дошёл ли пуш. Следующая команда сначала посмотрит на ветку.',
       ]),
       asks('moved', ['Has {branch} moved on?', '{branch} изменилась?'], 'five', 'stop', [
         'No: the branch does not take the push.',
@@ -549,8 +549,8 @@ export const parts: Part[] = [
         'intact',
         'stop',
         [
-          'Without an answer nothing is published, and it goes on later from here.',
-          'Без ответа ничего не выходит, а позже работа продолжится с этого места.',
+          'The push has arrived, but without an answer the command does not run. The next command tries again as long as the release is in development.',
+          'Пуш уже дошёл, но без ответа команда не выполняется. Следующая команда попробует снова, пока релиз в разработке.',
         ],
       ),
       asks(

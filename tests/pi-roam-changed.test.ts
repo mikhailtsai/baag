@@ -491,7 +491,17 @@ test('a task after a plan without any is accepted too', { skip }, async (t) => {
   await writes(c, { ...next, number: 1 })
   await c.runs(['do'], [builds('echo three > app.txt'), accepts()], /Next: baag finish/)
   await c.runs(['finish'], [accepts()], /^R2 is published/)
-  assert.equal(c.shown().runs.filter((r) => r.node === 'accept').length, 1)
+  const looks = () => c.shown().runs.filter((r) => r.node === 'accept').length
+  assert.equal(looks(), 1)
+  // The container before this one has remembered the empty plan also behind the task.
+  c.reads(JSON.parse(c.git('show', 'main:public/version.json')))
+  c.approve('Again other words', 'desk')
+  await c.runs(['plan'], [plan()], /Next: baag finish/)
+  await writes(c, { ...next, number: 1 })
+  await c.runs(['do'], [builds('echo four > app.txt'), accepts()], /Next: baag finish/)
+  writeFileSync(join(c.home, '.baag/work.json'), JSON.stringify({ ...c.memory(), nothing: true }))
+  await c.runs(['finish'], [accepts()], /^R3 is published/)
+  assert.equal(looks(), 1)
 })
 
 test('the command for publishing runs also if the push alone is enough', { skip }, async (t) => {
@@ -503,6 +513,18 @@ test('the command for publishing runs also if the push alone is enough', { skip 
   })
   assert.equal(c.state().state, 'implemented')
   assert.ok(existsSync(join(c.home, 'published')))
+  assert.doesNotMatch(await c.baag('status'), /has not finished/)
+
+  // If the container ends in between, nobody runs it any more, so the person has to know.
+  const other = await first(t)
+  other.settings({ publish: 'touch "$HOME/published"' })
+  pushes(other, '$git "$@"\nkill -9 $PPID')
+  await other.runs(['finish'], [accepts()], /^$/)
+  other.reads(JSON.parse(other.git('show', 'main:public/version.json')))
+  assert.match(
+    await other.baag('finish'),
+    /R1 is implemented[^]*`publish` has not finished for the commit/,
+  )
 })
 
 test('the scheme shows how a command has really ended', { skip }, async (t) => {
@@ -513,6 +535,19 @@ test('the scheme shows how a command has really ended', { skip }, async (t) => {
   await c.runs(['finish'], [], /gave no answer/)
   assert.deepEqual(last().went, ['leadfin-there', 'there-no', 'server-no'])
   renameSync(c.remote + '-away', c.remote)
+  // The clone knows that the push has arrived, so only the command for publishing has to wait.
+  {
+    const c = await first(t)
+    c.settings({ publish: 'true' })
+    pushes(c, '$git "$@"\nkill -9 $PPID')
+    await c.runs(['finish'], [accepts()], /^$/)
+    renameSync(c.remote, c.remote + '-away')
+    await c.runs(['finish'], [], /gave no answer/)
+    const { went } = c.shown().runs.at(-1)!
+    assert.deepEqual(went, ['leadfin-there', 'there-yes', 'cmd-yes', 'server3-no'])
+    renameSync(c.remote + '-away', c.remote)
+    await c.runs(['finish'], [], /^R1 is published/)
+  }
   // The container ends in the middle of a push that does not arrive.
   for (const [command, step, went] of [
     ['plan', 'leadplan', ['lateplan-no', 'where-no']],
@@ -543,7 +578,7 @@ test('what the branch has already is named to whoever checks', { skip }, async (
   await c.runs(['finish'], [yes, accepts()], /Publishing failed/)
   const has = /has earlier work of R1 already/
   for (const a of c.asked().slice(-2)) assert.doesNotMatch(a.prompt, has)
-  c.settings({ publish: 'true', test: 'grep -q two app.txt' })
+  c.settings({ publish: 'true', manifest: 'other/version.json' })
   await c.runs(['finish'], [yes, accepts()], /^R1 is published/)
   for (const a of c.asked().slice(-2)) assert.match(a.prompt, has)
   // The note stays also if the container has lost its memory.
