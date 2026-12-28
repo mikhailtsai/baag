@@ -14,8 +14,8 @@ export default {
     'Утвердить можно и так. Утверждение распространяется и на них.',
   'What to try': 'Что попробовать',
   'The whole product': 'Весь продукт',
-  'Start from the top. Exact values and steps that most depends on come first.':
-    'Начните сверху. Первыми стоят точные значения и шаги, от которых больше всего зависит.',
+  'Start from the top. Rules with tables and items that most depends on come first.':
+    'Начните сверху. Первыми стоят правила с таблицами и пункты, от которых больше всего зависит.',
   'These questions are advice. You can release without finishing them.':
     'Эти вопросы лишь рекомендации. Выпустить версию можно и без них.',
   'The first matching case from the top decides': 'Решает первый подходящий случай сверху',
@@ -182,16 +182,20 @@ export default {
   'What happens on a second attempt?': 'Что будет при повторной попытке?',
   'Would a prototype clarify this change?': 'Поможет ли прототип оценить изменение?',
   'Possible conflict': 'Возможен конфликт',
-  'Consistent for this case': 'Согласовано для этого случая',
+  'No contradiction found': 'Противоречия не найдено',
   'Look at these places: the texts contradict each other, or one of them is unclear.':
     'Проверьте эти места: тексты спорят или один из них сказан неясно.',
+  'Look at these places: the texts contradict each other, one of them is unclear, or nothing says what happens on failure.':
+    'Проверьте эти места: тексты спорят, один из них сказан неясно или не сказано, что будет при неудаче.',
+  'The texts are long, so the model was not asked about every change apart. Compare the changes yourself.':
+    'Тексты длинные, поэтому модель не спрашивали отдельно о каждом изменении. Сравните изменения сами.',
   'Look at these places: they do not say what happens on failure.':
     'Проверьте эти места: в них не сказано, что будет при неудаче.',
   'In our trials about half of the marked places were real problems, and about one contradiction in seven stayed unnoticed.':
     'В наших пробах настоящей проблемой была примерно половина отмеченных мест, а примерно каждое седьмое противоречие осталось незамеченным.',
   'What changed in': 'Что изменилось в',
   'Outcome missing': 'Исход не описан',
-  'Outcome described': 'Исход описан',
+  'No missing outcome found': 'Пропущенного исхода не найдено',
   'Not applicable here': 'Неприменимо',
   'Try a prototype': 'Стоит сделать прототип',
   'No mock suggested': 'Прототип не требуется',

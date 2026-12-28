@@ -160,6 +160,70 @@ test('a pair is asked about as a whole, about what is new and about what held be
   )
   assert.deepEqual(Object.keys(batch(both, [0]).questions), ['q0'])
   assert.equal(inspectionStatus(both, {}).oversized, 0)
+  assert.equal(inspectionStatus(both, {}).results[0].fewer, true)
+  // If one change still fits, only the other one is left out.
+  const half = 'Text. '.repeat(2000)
+  const some = inspectionPlan(
+    [],
+    [
+      { ...free, text: 'A ' + half },
+      { ...late, text: 'B ' + half },
+    ],
+  )
+  assert.deepEqual(Object.keys(batch(some, [0]).questions), ['q0', 'q0_part_a'])
+  assert.equal(inspectionStatus(some, {}).results[0].fewer, true)
+  assert.equal(inspectionStatus(plan, {}).results[0].fewer, undefined)
+})
+
+test('a new title is a new sentence, and a table and a step show what changed too', () => {
+  const item = { context: '', source: '', links: [] }
+  const rule: Item = {
+    ...{ ...item, id: 'r', kind: 'rule', title: 'Free until 2 h before', text: 'Call us.' },
+    table: {
+      unit: 'h',
+      rows: [{ id: 'x', min: null, lower: false, max: null, upper: false, result: 'Free' }],
+    },
+  }
+  const step: Item = {
+    ...{ ...item, id: 's', kind: 'step', title: 'Cancel', text: 'Ask first. Then cancel.' },
+    links: [{ type: 'applies', to: 'r' }],
+  }
+  const plan = inspectionPlan(
+    [rule, step],
+    [
+      { ...rule, title: 'Free until 3 h before' },
+      { ...step, text: 'Ask first. Then stop.' },
+    ],
+  )
+  const by = (kind: string) => plan.checks.find((c) => c.kind === kind)!
+  const title = { now: 'Free until 3 h before', gone: 'Free until 2 h before' }
+  const { now, gone } = by('agreement').changes![0]
+  assert.deepEqual({ now, gone }, title)
+  assert.deepEqual(
+    by('table').shown!.map(({ now, gone }) => ({ now, gone })),
+    [title],
+  )
+  assert.deepEqual(
+    by('failure').shown!.map(({ now, gone }) => ({ now, gone })),
+    [{ now: 'Then stop.', gone: 'Then cancel.' }],
+  )
+  // Only shown to a person: the model is asked one question about each.
+  for (const kind of ['table', 'failure']) {
+    const { questions } = batch(plan, [plan.checks.indexOf(by(kind))])
+    assert.equal(Object.keys(questions).length, 1)
+    assert.doesNotMatch(JSON.stringify(questions), /2 h before|Then cancel/)
+  }
+})
+
+test('a screen is not compared with the data that it shows, also if its text names it', () => {
+  const item = { context: '', source: '' }
+  const data: Item = { ...item, id: 'o', kind: 'object', title: 'Visit', text: 'Has a time.', links: [] }
+  const screen: Item = {
+    ...{ ...item, id: 'e', kind: 'screen', title: 'Visits', text: 'Lists every [visit](#item=o).' },
+    links: [{ type: 'shows', to: 'o' }],
+  }
+  assert.equal(inspectionPlan([], [data, screen]).checks.length, 0)
+  assert.equal(inspectionPlan([], [data, { ...screen, links: [] }]).checks.length, 1)
 })
 
 test('several weak signs together are a finding, and one strong sign alone is not', () => {

@@ -38,10 +38,10 @@ const purpose = {
 }
 const outcome: Record<Verdict, string> = {
   conflict: msg('Possible conflict'),
-  consistent: msg('Consistent for this case'),
+  consistent: msg('No contradiction found'),
   unrelated: msg('Nothing to compare'),
   missing: msg('Outcome missing'),
-  covered: msg('Outcome described'),
+  covered: msg('No missing outcome found'),
   irrelevant: msg('Not applicable here'),
   prototype: msg('Try a prototype'),
   skip: msg('No mock suggested'),
@@ -392,6 +392,7 @@ export function Inspection({
     oversized,
     earlier,
     noTables,
+    fewer,
   }: Status['results'][number]) => {
     const check = plan.checks[index]
     return (
@@ -431,7 +432,7 @@ export function Inspection({
                 <p>{check.b || '—'}</p>
               </>
             )}
-            {check.changes?.map(({ of, title, now, gone, fresh }) =>
+            {(check.changes ?? check.shown)?.map(({ of, title, now, gone, fresh }) =>
               fresh ? null : (
                 <div key={of} className="probeChange">
                   <small>
@@ -447,6 +448,13 @@ export function Inspection({
                 {msg('This exact question was answered before:')} {place(earlier.from!)} ·{' '}
                 {when(earlier.time)} · {earlier.author} · {earlier.model}.{' '}
                 {msg('Nothing that the model saw has changed since.')}
+              </small>
+            )}
+            {fewer && (
+              <small>
+                {msg(
+                  'The texts are long, so the model was not asked about every change apart. Compare the changes yourself.',
+                )}
               </small>
             )}
             {noTables && (
@@ -703,16 +711,22 @@ export function Inspection({
       )}
       {s.remaining > 6 && (
         <small>
-          {msg('Start from the top. Exact values and steps that most depends on come first.')}{' '}
+          {msg('Start from the top. Rules with tables and items that most depends on come first.')}{' '}
           {!strict && msg('These questions are advice. You can release without finishing them.')}
         </small>
       )}
       {!!findings.length && (
         <div className="inspectionRows">
           <b>
-            {s.conflicts
-              ? msg('Look at these places: the texts contradict each other, or one of them is unclear.')
-              : msg('Look at these places: they do not say what happens on failure.')}
+            {!s.conflicts
+              ? msg('Look at these places: they do not say what happens on failure.')
+              : findings.some((r) => r.verdict === 'missing')
+                ? msg(
+                    'Look at these places: the texts contradict each other, one of them is unclear, or nothing says what happens on failure.',
+                  )
+                : msg(
+                    'Look at these places: the texts contradict each other, or one of them is unclear.',
+                  )}
           </b>
           <Rows items={findings}>{probe}</Rows>
         </div>

@@ -27,8 +27,12 @@ export type Probe = {
   subject?: Item['kind']
   // The rules went along without their tables, because these were too long.
   noTables?: boolean
+  // Not everything that changed is asked about apart, because it was too long together.
+  fewer?: boolean
   // What the release changes in one of the two texts.
   readonly changes?: Change[]
+  // The same for a question that is asked only as a whole, to show it to a person.
+  readonly shown?: Change[]
   // Marks of everything that is sent, for the mark of the question.
   readonly marks?: string[]
 }
@@ -40,6 +44,13 @@ export type Change = {
   gone: string
   // The whole item is new, so nothing was said before.
   fresh: boolean
+}
+// A change belongs to every pair of its item, so its mark is worked out once.
+const changeMarks = new WeakMap<Change, string>()
+function markOfChange(change: Change) {
+  let mark = changeMarks.get(change)
+  if (!mark) changeMarks.set(change, (mark = sha256(JSON.stringify(change))))
+  return mark
 }
 export type Verdict =
   | 'conflict'
@@ -114,20 +125,27 @@ export function probe(
   about: Pick<Probe, 'kind' | 'item' | 'other' | 'subject' | 'noTables'>,
   a: Text,
   b: Text,
-  changes: Change[] = [],
+  all: Change[] = [],
 ): Probe {
-  let size = a.size + b.size
-  for (const c of changes) {
-    const other = (c.of === 'a' ? b : a).size + c.title.length
-    size += c.now ? c.now.length + other : 0
-    size += c.fresh ? 0 : c.gone.length + c.now.length + other
+  const sized = (changes: Change[]) => {
+    let size = a.size + b.size
+    for (const c of changes) {
+      const other = (c.of === 'a' ? b : a).size + c.title.length
+      size += c.now ? c.now.length + other : 0
+      size += c.fresh ? 0 : c.gone.length + c.now.length + other
+    }
+    return size
   }
-  // Two long texts are at least compared as a whole.
-  const fits = !changes.length || costOf({ kind: about.kind, size, changes }).size <= maxText
+  // Two long texts are at least compared as a whole, and with what fits of the changes.
+  const changes = [all, ...(all.length > 1 ? all.map((c) => [c]) : []), []].find(
+    (some) =>
+      !some.length || costOf({ kind: about.kind, size: sized(some), changes: some }).size <= maxText,
+  )!
   return {
     ...about,
-    size: fits ? size : a.size + b.size,
-    ...(fits && changes.length && { changes }),
+    size: sized(changes),
+    ...(changes.length && { changes }),
+    ...(changes.length < all.length && { fewer: true }),
     get a() {
       return a.read()
     },
@@ -135,7 +153,7 @@ export function probe(
       return b.read()
     },
     get marks() {
-      return [a.mark(), b.mark(), ...(fits && changes.length ? [sha256(JSON.stringify(changes))] : [])]
+      return [a.mark(), b.mark(), ...changes.map(markOfChange)]
     },
   }
 }
@@ -195,15 +213,18 @@ function pairsOf(graph: Graph) {
   const pairs = new Map<string, [Item, Item]>()
   for (const item of graph) {
     if (!comparable.has(item.kind)) continue
+    const data = new Set(
+      item.links.filter((l) => l.type === 'shows' && items.get(l.to)?.kind === 'object').map((l) => l.to),
+    )
     const named = [
-      ...item.links.filter((l) => compared.has(l.type)),
-      ...[...item.text.matchAll(/\]\(#item=([^)\s]+)\)/g)].map(([, to]) => ({ to, type: 'ref' })),
+      ...item.links.filter((l) => compared.has(l.type)).map((l) => l.to),
+      ...[...item.text.matchAll(/\]\(#item=([^)\s]+)\)/g)].map(([, to]) => to),
     ]
-    for (const { to, type } of named) {
+    for (const to of named) {
       const target = items.get(to)
       if (!target || target === item || !comparable.has(target.kind)) continue
       // A screen that shows an object states no outcome that could differ.
-      if (type === 'shows' && target.kind === 'object') continue
+      if (data.has(to)) continue
       const key = [item.id, to].sort().join()
       if (!pairs.has(key)) pairs.set(key, [target, item])
     }
@@ -429,6 +450,30 @@ export function inspectionPlan(
     if (!neighbors.has(a.id)) neighbors.set(a.id, new Set())
     neighbors.get(a.id)!.add(b)
   }
+  // What the release changes in an item, as the first and as the second text of a pair.
+  const changeOf = memoized((item: Item): Record<Change['of'], Change> | undefined => {
+    const from = previous.get(item.id)
+    const to = describe(item)
+    const then = from && describeBefore(from)
+    if (to.size > most || (then && then.size > most)) return
+    const [title, ...rest] = sentences(to.read())
+    const both = (change: Omit<Change, 'of' | 'title'>) => ({
+      a: { of: 'a' as const, title, ...change },
+      b: { of: 'b' as const, title, ...change },
+    })
+    if (!then) return both({ now: rest.join('\n'), gone: '', fresh: true })
+    const old = sentences(then.read())
+    const was = new Set(old)
+    const is = new Set([title, ...rest])
+    const now = [title, ...rest].filter((s) => !was.has(s)).join('\n')
+    const gone = old.filter((s) => !is.has(s)).join('\n')
+    return now || gone ? both({ now, gone, fresh: false }) : undefined
+  })
+  // A question about one text as a whole still shows a person what changed in it.
+  const showing = (check: Probe, item: Item): Probe => {
+    const change = linkedOnly ? undefined : changeOf(item)
+    return change ? Object.assign(check, { shown: [change.a] }) : check
+  }
   const calculated = (item: Item | undefined, rule: string) =>
     item?.sample?.rule === rule || item?.facts?.rule === rule
   const wholeTable = once((item) => tableText(item, language))
@@ -437,7 +482,9 @@ export function inspectionPlan(
   if (!earlier)
     for (const item of after)
       if (wording.has(item.id) && (item.table || item.conditions))
-        exact.push(probe({ kind: 'table', item: item.id }, textOf(prose(item)), wholeTable(item)))
+        exact.push(
+          showing(probe({ kind: 'table', item: item.id }, textOf(prose(item)), wholeTable(item)), item),
+        )
   for (const item of after)
     for (const l of item.links) {
       const target = current.get(l.to)
@@ -479,26 +526,12 @@ export function inspectionPlan(
       }
     }
   if (!linkedOnly) {
-    const changeOf = memoized((item: Item): Omit<Change, 'of'> | undefined => {
-      const from = previous.get(item.id)
-      const to = describe(item)
-      const then = from && describeBefore(from)
-      if (to.size > most || (then && then.size > most)) return
-      const [title, ...rest] = sentences(to.read())
-      if (!then) return { title, now: rest.join('\n'), gone: '', fresh: true }
-      const old = sentences(then.read())
-      const was = new Set(old)
-      const is = new Set([title, ...rest])
-      const now = rest.filter((s) => !was.has(s)).join('\n')
-      const gone = old.filter((s) => !is.has(s)).join('\n')
-      return now || gone ? { title, now, gone, fresh: false } : undefined
-    })
     const then = pairsOf(before)
     for (const [key, [target, item]] of pairsOf(after))
       if (!then.has(key) || revisit([item.id, target.id])) {
         const changes = (['a', 'b'] as const).flatMap((of, i) => {
           const change = changeOf([target, item][i])
-          return change ? [{ of, ...change }] : []
+          return change ? [change[of]] : []
         })
         linked.push(
           probe(
@@ -522,7 +555,9 @@ export function inspectionPlan(
     const noTables = short && step.size + short.size <= most
     const context = noTables ? short : whole
     for (const kind of linkedOnly ? (['failure', 'repeat'] as const) : (['failure'] as const))
-      gaps.push(probe({ kind, item: item.id, ...(noTables && { noTables }) }, step, context))
+      gaps.push(
+        showing(probe({ kind, item: item.id, ...(noTables && { noTables }) }, step, context), item),
+      )
   }
   // The rules, constraints, examples and processes of a step can change without a word
   // of the step: a link has another type, or it starts at the other item.
@@ -777,7 +812,7 @@ export function judge(plan: Plan, indices: number[], chances: Record<string, num
       ? (whole + (ways.get('part') ?? whole) + (ways.get('stale') ?? whole)) / 3
       : whole
     const score = 1 / (1 + Math.exp(-mean))
-    const found = Math.round(score * 1000) >= limits[check.kind] * 10
+    const found = Math.round(score * 1e6) >= limits[check.kind] * 1e4
     const verdict: Verdict =
       check.kind === 'failure' ? (found ? 'missing' : 'covered') : found ? 'conflict' : 'consistent'
     return { index, verdict, score }
@@ -875,6 +910,7 @@ export function inspectionStatus(plan: Plan, subject: Reviewable) {
       score: answer?.score,
       reason: answer?.reason,
       ...(long && { oversized: true }),
+      ...(plan.checks[index].fewer && { fewer: true }),
       ...((answer ? answer.noTables : noTables) && { noTables: true }),
       // The earlier check that gave this answer.
       ...(origins.has(index) && { earlier: origins.get(index)! }),
