@@ -11,6 +11,10 @@ This version follows [R14](spec/approved/README.md#changes-in-r14).
 - **The tech lead accepts the whole release.** After the last task it compares the release with every change and with the tests that cover them, and writes tasks for what is missing.
 - **A block that BAAG has confirmed stops the push and the command in `publish`.** The container asks about the release as the last thing before each of them, also if an answer of BAAG was lost just before.
 - `baag status` asks for the command in `publish` only if it was left to run and nobody runs it now.
+- **Semantic checks give an answer.** Before, the model often could not decide. Now BAAG asks short yes or no questions about exactly what a change adds, what it takes away and what the other text still says, and shows a short list of places to look at with the change next to them. In a set of 89 known contradictions they mark 77, and one of 44 harmless edits. [What was measured](docs/quality/decision-review.md).
+- More pairs are compared: also items that name each other in the text, links with `uses` and `explains`, and the words of examples that BAAG calculates.
+- The questions about a second attempt and about a prototype are gone, and so is asking again in other words. `semantic` in `review` therefore has no `needsContext`, `canClarify` and `prototype` any more.
+- **Assign the model `jev-1.16.0`** in **Connections → Models**. The limits were measured with it, and the page says if another one is assigned. Open drafts and candidates have to be checked once more, because the questions are new.
 
 ## [0.6.0](https://github.com/mikhailtsai/baag/releases/tag/v0.6.0) · 2026-12-28
 

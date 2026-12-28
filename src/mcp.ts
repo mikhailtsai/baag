@@ -760,7 +760,11 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
       )
       const rank = new Map(plan.order.map((index, i) => [index, i]))
       const checks = review.results.toSorted(
-        (a, b) => priority(a.verdict) - priority(b.verdict) || rank.get(a.index)! - rank.get(b.index)!,
+        (a, b) =>
+          priority(a.verdict) - priority(b.verdict) ||
+          // The most certain findings first.
+          (['conflict', 'missing'].includes(a.verdict!) ? b.score! - a.score! : 0) ||
+          rank.get(a.index)! - rank.get(b.index)!,
       )
       function priority(v?: string) {
         return v === 'conflict' ? 0 : v === 'missing' ? 1 : v === 'uncertain' ? 2 : !v ? 3 : 4
@@ -848,15 +852,12 @@ export async function mcp(req: Request, res: Response, body: unknown, store: Sto
           answeredBefore: review.carried,
           ...(review.outdated && { outdatedRounds: review.outdated, outdatedConflicts: review.lost }),
           ...(review.lostAbout.length && { outdatedConflictItems: review.lostAbout.slice(0, 20) }),
-          needsContext: review.needsContext,
-          canClarify: review.canClarify,
           remaining: review.remaining,
           manual: review.oversized,
-          prototype: review.prototype,
           screenEvidence: sliceMoving(plan.screens),
           checks: sliceMoving(checks),
           guidance:
-            'checks start with findings, then with the open questions that matter most. Unless strict is true they are advice, and nobody has to finish them. Use item and other with read_spec. For insufficient_evidence ask the owner for missing context. For low_score the owner can try a different wording if canClarify is positive. Review conflicts, failure and repeat cases with the owner. Prototype means try a mock, skip means no mock suggested. Unrelated means that the two texts have nothing to compare. A check with oversized is too long to send, so read both texts. A check with noTables was asked without the tables of its rules, because they are too long, so look for the outcome there too. answeredBefore counts answers that an earlier check gave to exactly the same question. Such a check names it in earlier. If outdatedRounds is there, the questions have changed since and their answers no longer count, outdatedConflicts of them were contradictions. outdatedConflictItems names up to 20 of them. In strict mode these hold the candidate until exactly those questions are asked again. If there is no such question any more, only the owner can settle them. Unchecked or uncertain is not approval. No external call is made by review.',
+            'checks start with findings, then with the open questions that matter most. Unless strict is true they are advice, and nobody has to finish them. A conflict means that two items may contradict each other or that one of them is unclear, or that the text of a rule says something else than its table. Missing means that the outcome of a failure is not described. Read both items with read_spec, using item and other, and decide yourself whether the finding is real: about half of them are. Then change the text that is wrong or unclear, or tell the owner why both hold. Not every contradiction is found, so no finding is no proof. The verdicts uncertain, unrelated, prototype and skip exist only in reviews that were closed with earlier questions. A check with oversized is too long to send, so read both texts. A check with noTables was asked without the tables of its rules, because they are too long, so look for the outcome there too. answeredBefore counts answers that an earlier check gave to exactly the same question. Such a check names it in earlier. If outdatedRounds is there, the questions have changed since and their answers no longer count, outdatedConflicts of them were contradictions. outdatedConflictItems names up to 20 of them. In strict mode these hold the candidate until exactly those questions are asked again. If there is no such question any more, only the owner can settle them. Unchecked is not approval. No external call is made by review.',
           ownerUrl: link(p.id, c ? 'candidate' : 'branch', c?.id ?? branch!) + '#view=checks',
         },
         comparisons: c?.advice,

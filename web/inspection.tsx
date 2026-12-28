@@ -12,7 +12,7 @@ import {
   blocked,
 } from '../src/workflow.ts'
 import { uid } from '../src/graph.ts'
-import { batch, type Origin, type Verdict, type inspectionStatus } from '../src/inspection.ts'
+import { batch, evaluated, type Origin, type Verdict, type inspectionStatus } from '../src/inspection.ts'
 import { semanticReview } from '../src/carry.ts'
 import { Rows } from './ui.tsx'
 import { versionLabel } from './terms.ts'
@@ -23,7 +23,7 @@ import {
   stop,
   useRun,
   fingerprint,
-  type Packet,
+  type Call,
   type Run,
 } from './checks-run.ts'
 import './inspection.css'
@@ -93,9 +93,6 @@ function Summary({ s }: { s: Status }) {
       )}
       {!!s.outdated && s.remaining > 0 && (
         <span className="missing">{msg('The questions have changed. Run the checks again.')}</span>
-      )}
-      {s.prototype !== 'uncertain' && (
-        <span className="visual">{s.prototype === 'prototype' ? outcome.prototype : outcome.skip}</span>
       )}
     </div>
   )
@@ -217,7 +214,7 @@ function Group({
 type Offer = {
   all: boolean
   round: number
-  calls: { packet: Packet; questions: number }[]
+  calls: Call[]
   size: number
   withoutTables: number
   later: number
@@ -281,7 +278,7 @@ export function Inspection({
       all,
       round: rounds.length,
       calls: asked.map((indices) => ({
-        packet: batch(plan, indices, route?.provider, s.followUp),
+        packet: batch(plan, indices, route?.provider),
         questions: indices.length,
       })),
       size: checks.reduce((n, c) => n + c.size, 0),
@@ -289,7 +286,7 @@ export function Inspection({
       later: all ? s.batches.slice(asked.length).flat().length : 0,
     })
   }
-  const more = !s.followUp && s.batches.length > 1
+  const more = s.batches.length > 1
   const path = 'projects/' + p.id + '/'
   const title = (id: string) =>
     subject.graph.find((n) => n.id === id)?.title ??
@@ -316,10 +313,7 @@ export function Inspection({
       },
       ...{ revision, round, routeKey: route!.key },
     }
-    void start(
-      at,
-      calls.map((c) => c.packet),
-    )
+    void start(at, calls)
   }
   async function send(what: { cmd: unknown } | { offer: Offer }, done?: () => void) {
     if (busy || going) return
@@ -358,7 +352,11 @@ export function Inspection({
   const rank = new Map(plan.order.map((index, i) => [index, i]))
   const rows = s.results.toSorted((a, b) => rank.get(a.index)! - rank.get(b.index)!)
   const of = (...verdicts: Verdict[]) => rows.filter((r) => r.verdict && verdicts.includes(r.verdict))
-  const findings = [...of('conflict'), ...of('missing')]
+  // The most certain ones first.
+  const findings = (['conflict', 'missing'] as const).flatMap((v) =>
+    of(v).sort((a, b) => b.score! - a.score!),
+  )
+  const measured = route?.provider === evaluated.provider && route.model === evaluated.model
   // Everything else takes one line and opens on request.
   const groups = [
     {
@@ -432,6 +430,17 @@ export function Inspection({
                 {kind === 'table' && <small>{msg('Table')}</small>}
                 <p>{check.b || '—'}</p>
               </>
+            )}
+            {check.changes?.map(({ of, title, now, gone, fresh }) =>
+              fresh ? null : (
+                <div key={of} className="probeChange">
+                  <small>
+                    {msg('What changed in')} «{title}»
+                  </small>
+                  {gone && <p className="delta before">{gone}</p>}
+                  {now && <p className="delta after">{now}</p>}
+                </div>
+              ),
             )}
             {earlier && (
               <small>
@@ -534,21 +543,14 @@ export function Inspection({
               : msg('They hold the candidate until they are asked again or you record a manual review.'))}
         </p>
       )}
-      {strict && active && !c?.signoff && (external ? s.undecided : s.unresolved) > 0 && (
-        <small>
-          {msg('Strict review: what the model could not decide or read waits for the owner.')}
-        </small>
+      {strict && active && !c?.signoff && s.oversized > 0 && (
+        <small>{msg('Strict review: what is too long to send waits for the owner.')}</small>
       )}
-      {owner && external && s.followUp && (
-        <small>
-          {msg(
-            'Only questions that the model could not decide will be rephrased. The evidence stays the same. One new call requires your confirmation.',
-          )}
-        </small>
-      )}
-      {owner && external && !s.next.length && s.uncertain > s.needsContext && (
-        <small>
-          {msg('A second wording still left open questions. Review the sources or refine the draft.')}
+      {owner && external && !measured && (
+        <small className="missing">
+          {msg('These questions were tried out with another model, so its answers can be worse:')}{' '}
+          {route.name} · {route.model}. {msg('An administrator can choose the model in Connections:')}{' '}
+          {evaluated.model}
         </small>
       )}
       {mine && <Progress run={mine} />}
@@ -593,13 +595,7 @@ export function Inspection({
                   disabled={!left || busy || going}
                   onClick={() => prepare(false)}
                 >
-                  {busy
-                    ? msg('Checking…')
-                    : s.followUp
-                      ? msg('Review rephrased questions')
-                      : more
-                        ? msg('Only the first call')
-                        : msg('Review batch')}
+                  {busy ? msg('Checking…') : more ? msg('Only the first call') : msg('Review batch')}
                 </button>
               </div>
             )}
@@ -713,10 +709,22 @@ export function Inspection({
       )}
       {!!findings.length && (
         <div className="inspectionRows">
+          <b>
+            {s.conflicts
+              ? msg('Look at these places: the texts contradict each other, or one of them is unclear.')
+              : msg('Look at these places: they do not say what happens on failure.')}
+          </b>
           <Rows items={findings}>{probe}</Rows>
         </div>
       )}
       {s.clear && <p>{msg('The model found no contradiction and no missing outcome.')}</p>}
+      {active && s.checked > 0 && (
+        <small>
+          {msg(
+            'In our trials about half of the marked places were real problems, and about one contradiction in seven stayed unnoticed.',
+          )}
+        </small>
+      )}
       {groups.map((g) => (
         <Group key={g.title} {...g}>
           <Rows items={g.rows}>{probe}</Rows>
@@ -748,7 +756,7 @@ export function Inspection({
           <div className="stack">
             <p>
               {msg(
-                'Review all conflicts, uncertain answers and unchecked items. Record why the current requirements are acceptable. Formal errors still block release.',
+                'Review all conflicts and unchecked items. Record why the current requirements are acceptable. Formal errors still block release.',
               )}
             </p>
             <label>
@@ -782,7 +790,7 @@ export function Inspection({
           <div className="stack">
             <small>
               {msg(
-                'Strict mode requires a full pass without conflicts or unresolved evidence, or a written manual review. Missing outcomes and prototype suggestions are warnings. Changing this setting resets manual reviews on open candidates.',
+                'Strict mode requires a full pass without conflicts, or a written manual review. Missing outcomes are warnings. Changing this setting resets manual reviews on open candidates.',
               )}
             </small>
             <div>

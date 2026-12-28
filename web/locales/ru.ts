@@ -137,11 +137,10 @@ export default {
   'The requirements are unchanged. Check the owner’s feedback before deciding.':
     'Требования не изменились. Перед решением проверьте замечание владельца.',
   'More context needed': 'Не хватает данных',
-  'Only questions that the model could not decide will be rephrased. The evidence stays the same. One new call requires your confirmation.':
-    'Переформулируем только вопросы, которые модель не смогла решить. Исходные условия останутся прежними. Для одного нового вызова нужно ваше подтверждение.',
-  'A second wording still left open questions. Review the sources or refine the draft.':
-    'После уточнения остались сомнения. Проверьте исходные условия или дополните черновик.',
-  'Review rephrased questions': 'Посмотреть уточнённые вопросы',
+  'These questions were tried out with another model, so its answers can be worse:':
+    'Вопросы подбирались на другой модели, поэтому ответы этой могут быть хуже:',
+  'An administrator can choose the model in Connections:':
+    'Модель меняет администратор в подключениях. Нужна',
   'These changes raise no question for a model.': 'Эти правки не дают вопросов для модели.',
   'The model could not decide': 'Модель не смогла решить',
   'If the place matters, read both texts yourself.': 'Если место важное, прочитайте оба текста сами.',
@@ -166,8 +165,8 @@ export default {
   'Contradictions in answers that no longer count': 'Противоречий в ответах, которые не засчитываются',
   'Another version of BAAG also checked this. It asked other questions, so its answers do not count here.':
     'Это проверяла и другая версия BAAG. Она задавала другие вопросы, поэтому её ответы здесь не засчитываются.',
-  'Strict review: what the model could not decide or read waits for the owner.':
-    'Строгий режим: то, что модель не решила или не смогла прочитать, ждёт владельца.',
+  'Strict review: what is too long to send waits for the owner.':
+    'Строгий режим: то, что слишком длинное для отправки, ждёт владельца.',
   'Does the text of the rule agree with its table?': 'Совпадает ли текст правила с его таблицей?',
   Rephrased: 'Повтор с уточнением',
   'Scope is the first specification': 'Первая версия спецификации',
@@ -184,6 +183,13 @@ export default {
   'Would a prototype clarify this change?': 'Поможет ли прототип оценить изменение?',
   'Possible conflict': 'Возможен конфликт',
   'Consistent for this case': 'Согласовано для этого случая',
+  'Look at these places: the texts contradict each other, or one of them is unclear.':
+    'Проверьте эти места: тексты спорят или один из них сказан неясно.',
+  'Look at these places: they do not say what happens on failure.':
+    'Проверьте эти места: в них не сказано, что будет при неудаче.',
+  'In our trials about half of the marked places were real problems, and about one contradiction in seven stayed unnoticed.':
+    'В наших пробах настоящей проблемой была примерно половина отмеченных мест, а примерно каждое седьмое противоречие осталось незамеченным.',
+  'What changed in': 'Что изменилось в',
   'Outcome missing': 'Исход не описан',
   'Outcome described': 'Исход описан',
   'Not applicable here': 'Неприменимо',
@@ -270,13 +276,13 @@ export default {
     'Если на точно такой же вопрос модель уже ответила, BAAG берёт тот ответ и не платит за него снова. Такие ответы помечены.',
   'Review rounds': 'История проверок',
   'Record a manual review': 'Зафиксировать ручную проверку',
-  'Review all conflicts, uncertain answers and unchecked items. Record why the current requirements are acceptable. Formal errors still block release.':
-    'Изучите конфликты, сомнения и непроверенные вопросы. Укажите, почему считаете требования приемлемыми. Формальные ошибки по-прежнему блокируют выпуск.',
+  'Review all conflicts and unchecked items. Record why the current requirements are acceptable. Formal errors still block release.':
+    'Изучите конфликты и непроверенные вопросы. Укажите, почему считаете требования приемлемыми. Формальные ошибки по-прежнему блокируют выпуск.',
   'Review rationale': 'Обоснование решения',
   'Save review without releasing': 'Сохранить проверку без выпуска',
   'Project review policy': 'Правила проверки проекта',
-  'Strict mode requires a full pass without conflicts or unresolved evidence, or a written manual review. Missing outcomes and prototype suggestions are warnings. Changing this setting resets manual reviews on open candidates.':
-    'В строгом режиме нужно проверить все вопросы и устранить противоречия и сомнения по требованиям либо записать результат личной проверки. Пропущенные исходы и рекомендации по прототипам остаются предупреждениями. Смена режима сбрасывает ручные решения открытых кандидатов.',
+  'Strict mode requires a full pass without conflicts, or a written manual review. Missing outcomes are warnings. Changing this setting resets manual reviews on open candidates.':
+    'В строгом режиме нужно проверить все вопросы и устранить противоречия либо записать результат личной проверки. Пропущенные исходы остаются предупреждениями. Смена режима сбрасывает ручные решения открытых кандидатов.',
   'Use advisory review': 'Перейти к рекомендациям',
   'Require semantic review': 'Включить строгий режим',
   'Daily limits per model and project': 'Суточные лимиты для каждой модели в каждом проекте',

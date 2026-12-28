@@ -5,7 +5,7 @@ import { routing } from './providers.ts'
 import { policy, reserveCall } from './integrations.ts'
 import { find, fresh, head, personal, logEvent, semanticPlan, type Agent } from './workflow.ts'
 import { semanticReview } from './carry.ts'
-import { inspectionRubric, questionMark, batch, separate, type Reviewable } from './inspection.ts'
+import { inspectionRubric, questionMark, batch, judge, separate, type Reviewable } from './inspection.ts'
 import { decide } from './decision.ts'
 
 export const requestSchema = z
@@ -60,9 +60,9 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
   const { p, task, target } = pinned()
   const { language } = p
   const { plan, status } = semanticReview(p, target, true, task)
-  const { next: questions, followUp } = status
+  const { next: questions } = status
   ensure(questions.length > 0, 'There are no pending questions.')
-  const packet = batch(plan, questions, task.provider, followUp)
+  const packet = batch(plan, questions, task.provider)
   ensure(hash(JSON.stringify(packet)) === body.disclosure, 'Run checks again', 409)
   const key = pid + ':' + body.type + ':' + body.id
   ensure(!inFlight.has(key), 'Request accepted already. Open the model log.', 409)
@@ -79,7 +79,8 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
   inFlight.add(key)
   let sent = false
   try {
-    const result = await decide(store, task, packet, () => (sent = true))
+    const { model, chances } = await decide(store, task, packet, () => (sent = true))
+    const found = judge(plan, questions, chances)
     // Where the next call of the same run goes on.
     const next = store.tx(() => {
       const user = access()
@@ -91,25 +92,24 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
       // the project a table reads differently. Then only a conflict is kept.
       const now = semanticPlan(p, target, true)
       const mark = (at: typeof plan, i: number) => questionMark(at, i, task.provider)
-      const answers = result.answers.filter(
+      const answers = found.filter(
         ({ index, verdict }) => verdict === 'conflict' || mark(now, index) === mark(plan, index),
       )
       target.rounds ??= []
       target.rounds.push({
         provider: task.provider,
-        model: result.model ?? task.model,
+        model: model ?? task.model,
         rubric: inspectionRubric,
         requestedModel: task.model,
-        wording: followUp ? 'clarify-1' : 'focused-1',
         author: a.name,
         time: Date.now(),
         language: language ?? 'ru',
-        ...(result.model && !separate(task.provider) && { saw: questions.map((i) => mark(plan, i)!) }),
+        ...(model && !separate(task.provider) && { saw: questions.map((i) => mark(plan, i)!) }),
         answers: answers.map((a) => ({
           ...a,
           ...(plan.checks[a.index].noTables && { noTables: true }),
           // Without the name of the model nobody can say later whether it is the same.
-          ...(result.model && { asked: mark(plan, a.index) }),
+          ...(model && { asked: mark(plan, a.index) }),
         })),
       })
       // A release challenge issued before these results is no longer valid.
@@ -124,7 +124,7 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
           ' · ' +
           task.model +
           ' · ' +
-          result.answers.length,
+          found.length,
       )
       store.save(p)
       store.run("UPDATE evaluations SET status='ok' WHERE id=?", body.intent)
