@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 
 export type Name = 'claude' | 'codex'
@@ -62,7 +62,9 @@ export function settings(): Settings {
   if (!s) throw Error('There are no settings yet. Run baag setup in the container.')
   for (const name of ['baag', 'key', 'folder', 'branch', 'test', 'manifest'] as const)
     if (typeof s[name] !== 'string' || !s[name]) throw Error(settingsFile() + ' needs ' + name)
-  return { minutes: 90, ...s, roles: { ...team, ...s.roles } } as Settings
+  // Git finds a file in a commit only by its shortest path, without `//` or `/./`.
+  const manifest = join(dirname(s.manifest!), basename(s.manifest!))
+  return { minutes: 90, ...s, manifest, roles: { ...team, ...s.roles } } as Settings
 }
 
 export type Task = {
@@ -111,11 +113,20 @@ export type Approval = {
 }
 export const keyOf = (d: Development) => `${d.release}.${d.edition}.${d.sent?.time}`
 // What the memory of the command says about its release. `baag` in the container writes it.
-export type Memory = { approval?: Approval; key: string; pushed?: string; published?: boolean }
-// The mark was kept beside the approval before. Now it is only in it.
+export type Memory = {
+  approval?: Approval
+  key: string
+  // The commit of this sending that the branch has.
+  pushed?: string
+  // The last commit for which the command in `publish` has finished, in whatever sending.
+  published?: string
+}
+// The mark was kept beside the approval before. Now it is only in it. And `published` only said
+// that the command had finished for the commit in `pushed`.
 export function marked<T extends Memory>(known: T): T {
   const { mark, ...rest } = known as T & { mark?: string }
-  return (mark && rest.approval ? { ...rest, approval: { ...rest.approval, mark } } : known) as T
+  const now = (mark && rest.approval ? { ...rest, approval: { ...rest.approval, mark } } : known) as T
+  return typeof now.published === 'boolean' ? { ...now, published: now.pushed } : now
 }
 // Whether something was made for exactly this sending.
 export const madeFor = (
@@ -136,7 +147,7 @@ const saved = (release: number, edition: number) => {
 // Whether the finished release left this container. A step in Baag is no evidence of it,
 // because every connection for work can write one.
 export const left = (m: Memory | undefined, d: Development, s: Pick<Settings, 'publish'>) =>
-  !!m?.pushed && (!s.publish || !!m.published) && madeFor(m, d)
+  !!m?.pushed && (!s.publish || m.published === m.pushed) && madeFor(m, d)
 // What the version file of a commit says about this release.
 export function sendings(d: Development, s: Pick<Settings, 'folder' | 'manifest'>) {
   // The marks of each edition. One that was sent without a mark has `undefined` among them.

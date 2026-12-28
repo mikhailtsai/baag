@@ -28,6 +28,7 @@ import {
   type Development,
   keyOf,
   left,
+  marked,
   published,
   sendings,
   withdrawn,
@@ -1182,6 +1183,75 @@ test('a release that is sent again without new work makes no new commit', { skip
   await c.runs(['finish'], [accepts()], /R1 is published/)
   assert.equal(versionOf(c), `{\n  "mark": "${c.state().mark}",\n  "release": 1,\n  "size": 1.0\n}\n`)
   assert.notEqual(c.state().mark, first)
+})
+
+test('a publishing that has finished is not repeated for the same commit', { skip }, async (t) => {
+  const c = await container(t)
+  const file = join(c.home, 'published.txt')
+  const times = () => readFileSync(file, 'utf8').split('once').length - 1
+  c.settings({ publish: 'echo once >> ' + file })
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  const main = c.git('rev-parse', 'main')
+  const again = async () => {
+    await c.baag('block', 'The product does not name it')
+    resend(c)
+  }
+  // The first time with what an earlier container has remembered, and then twice more.
+  const memory = { ...c.memory(), published: true }
+  writeFileSync(join(c.home, '.baag/work.json'), JSON.stringify(memory))
+  assert.match(await c.baag('status'), /Next: nothing/)
+  for (let i = 0; i < 2; i++) {
+    await again()
+    await c.runs(['plan'], [plan()], /Next: baag finish/)
+    await c.runs(['finish'], [accepts()], /R1 is published/)
+    assert.equal(c.state().active!.step, 'waiting')
+    assert.match(await c.baag('status'), /Next: nothing/)
+  }
+  // New work was planned, and the owner decided against it before it was built.
+  await again()
+  await c.runs(['plan'], [plan({ number: 2, title: 'More', items: ['step'] })], /Next: baag do 2/)
+  await again()
+  await c.runs(['plan'], [plan()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.equal(c.git('rev-parse', 'main'), main)
+  assert.equal(times(), 1)
+  // New work is another commit, so it is published.
+  await again()
+  await c.runs(['plan'], [plan({ number: 3, title: 'More', items: ['step'] })], /Next: baag do 3/)
+  await c.runs(['do'], [builds('echo 2 > two.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.notEqual(c.git('rev-parse', 'main'), main)
+  assert.equal(times(), 2)
+})
+
+test('the path of the version file can be written in other ways', { skip }, async (t) => {
+  const c = await container(t)
+  c.settings({ manifest: 'public//version.json' })
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  const main = c.git('rev-parse', 'main')
+  for (const manifest of [
+    'public//version.json',
+    'public/./version.json',
+    './public/version.json',
+    'public/../public/version.json',
+    'public/version.json/',
+  ]) {
+    c.settings({ manifest })
+    await c.baag('block', 'Again')
+    resend(c)
+    await c.runs(['plan'], [plan()], /Next: baag finish/)
+    await c.runs(['finish'], [accepts()], /R1 is published/)
+    assert.equal(c.git('rev-parse', 'main'), main, manifest)
+  }
+  // Without the memory it still finds the release there.
+  rmSync(join(c.home, '.baag'), { recursive: true })
+  assert.match(await c.baag('status'), /Next: nothing/)
+  c.settings({ manifest: 'public/../../version.json' })
+  assert.match(await c.baag('plan'), /has to be inside of the product/)
 })
 
 test('a version file that names this sending stays as it is, also with new work', { skip }, async (t) => {
@@ -3033,7 +3103,14 @@ test('only what has left the container waits for the product', () => {
   const sent = { approval, key: '2.1.5', pushed: 'c' }
   assert.equal(left(sent, d, {}), true)
   assert.equal(left(sent, d, { publish: 'deploy' }), false)
-  assert.equal(left({ ...sent, published: true }, d, { publish: 'deploy' }), true)
+  assert.equal(left({ ...sent, published: 'c' }, d, { publish: 'deploy' }), true)
+  // The command has finished for an earlier commit and not yet for this one.
+  assert.equal(left({ ...sent, published: 'b' }, d, { publish: 'deploy' }), false)
+  // An earlier container has only remembered that it did.
+  const published = true as unknown as string
+  assert.equal(left(marked({ ...sent, published }), d, { publish: 'deploy' }), true)
+  const planned = marked({ ...sent, pushed: undefined, published })
+  assert.equal(left({ ...planned, pushed: 'd' }, d, { publish: 'deploy' }), false)
   assert.equal(left(undefined, d, {}), false)
   assert.equal(left({ ...sent, pushed: undefined }, d, {}), false)
   assert.equal(left({ ...sent, key: '2.1.4' }, d, {}), false)

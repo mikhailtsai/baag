@@ -138,7 +138,8 @@ type State = {
   // The finished commit that was accepted, and the commit of the branch in it.
   checked?: { commit: string; base: string }
   pushed?: string
-  published?: boolean
+  // The last commit for which the command in `publish` has finished.
+  published?: string
 }
 // What the team lead has to know. It is no fault of the command.
 class Stop extends Error {}
@@ -395,7 +396,7 @@ async function open(works: boolean, goes: boolean) {
   const unmarked = !state.approval.mark && d.mark
   if (unmarked) state.approval = { ...state.approval, mark: d.mark }
   if (!madeFor(state, d)) {
-    const { accepted, authors, open, untold, printed, seen } = state
+    const { accepted, authors, open, untold, printed, seen, published } = state
     const same = state.approval.edition === d.edition
     // The same edition without a word of the owner: a task that is built and waits for its
     // check goes on there. Anything else is a matter for the tech lead.
@@ -408,6 +409,8 @@ async function open(works: boolean, goes: boolean) {
       plans: 0,
       authors,
       printed,
+      // The same commit is not published twice.
+      published,
       // The owner has decided, so everything is counted anew. What was wrong is still known.
       seen: Object.fromEntries(
         Object.entries(seen ?? {}).map(([n, one]) => [
@@ -844,8 +847,7 @@ async function plan(note: string) {
     if (nothing) state.nothing = true
     else delete state.nothing
     // New work has to be checked, pushed and published like the first.
-    if (answer.tasks.length)
-      for (const name of ['pushed', 'published', 'checked'] as const) delete state[name]
+    if (answer.tasks.length) for (const name of ['pushed', 'checked'] as const) delete state[name]
     save()
     return overview()
   }
@@ -1378,7 +1380,7 @@ async function finish(): Promise<string> {
       state.pushed = state.accepted = commit
       save()
     }
-    if (s.publish && !state.published) {
+    if (s.publish && state.published !== state.pushed) {
       const missing = await checkout(state.pushed)
       if (missing) throw new Stop(full([missing]))
       const { code, out, err } = await shell(['bash', '-c', s.publish], fresh, s.minutes)
@@ -1386,7 +1388,7 @@ async function finish(): Promise<string> {
         throw new Stop(
           `Publishing failed (${s.publish}). Tell the person and end your turn.\n${tail(out + '\n' + err)}`,
         )
-      state.published = true
+      state.published = state.pushed
       save()
     }
     await step('waiting', { note: say('Published as ', 'Опубликован как ') + state.pushed.slice(0, 12) })

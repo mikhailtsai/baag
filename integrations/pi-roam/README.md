@@ -20,7 +20,7 @@ This container builds the releases that you approve in BAAG. [Pi Roam](https://g
 
 All other values stay as they are written. Only the full `commit` of an earlier build is left out, and the file is indented with two spaces. A file that already names the edition and the mark is not touched.
 
-If you send a published release again and nothing was built since, there is no new commit as long as the branch names the edition with one of its marks. The commit of the branch is tested and checked, and the command in `publish` runs again if it did not finish.
+If you send a published release again and nothing was built since, there is no new commit as long as the branch names the edition with one of its marks. The commit of the branch is tested and checked, and the command in `publish` runs again if it did not finish. If it has finished for this commit, it is not repeated, so run it yourself if you want that. Only a container that has lost its memory cannot know it and runs the command again.
 
 BAAG reads up to 16 KiB, as Git checks the file out. The container refuses a larger file, also if only the indentation or the line ends make it larger, and one with a `version` that BAAG does not accept. If nothing is built yet, it says so before it starts a program.
 
