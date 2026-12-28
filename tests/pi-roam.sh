@@ -81,11 +81,13 @@ tests() {
   docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
     --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add KILL --cap-add SETGID --cap-add SETUID \
     --init -e HOME=/root -e BAAG_TEST_APART="$1" -v "$PWD:/repo:ro" -w /repo "$image" \
-    env -u BAAG_USERS -u BAAG_WORK node --test --test-reporter=spec tests/pi-roam.test.ts
+    env -u BAAG_USERS -u BAAG_WORK BAAG_FLOW=/tmp/flow bash -c "$2"
 }
+all='node --test --test-reporter=spec tests/pi-roam*.test.ts'
 results=$(mktemp -d)
-tests '' > "$results/together" 2>&1 & together=$!
-tests 1 > "$results/apart" 2>&1 & apart=$!
+# Together they also take every step that the container shows of itself.
+tests '' "$all && node tests/pi-roam-flow.ts" > "$results/together" 2>&1 & together=$!
+tests 1 "$all" > "$results/apart" 2>&1 & apart=$!
 bad=0
 wait "$together" || bad=1
 wait "$apart" || bad=1
