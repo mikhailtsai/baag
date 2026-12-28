@@ -19,15 +19,18 @@ BAAG describes itself in its own format. The owner approved R1 to R8. Claude app
 
 ## Continue the BAAG project
 
-**Import [`spec/baag-project.json`](../baag-project.json).** It holds the approved releases R1 to R12. They come as history, so nobody builds them, and your next approval creates R13.
+**Get the file from your own running studio at `http://localhost:7410/baag-project.json`, save it and import it.** It holds every approved release up to the one that this studio names at `/version.json`. They come as history, so nobody builds them. The next approval is the release after the one it names.
 
-1. Run `./baag up` and open [the studio](http://localhost:7410). For a separate installation with its own data use `COMPOSE_PROJECT_NAME=baag-rehearsal BAAG_PORT=7412 ./baag up`.
-2. Register an owner or choose **New project**. Select **Start with → Import snapshot or history (JSON)** and open the file. Check twelve releases, then choose **Create project**.
-3. Open R12. **Compare** shows every difference from R11.
-4. For MCP, create a token under **Connections**. A useful first request is “Read versions and the current release. Explain DV1 and QG1.”
-5. To change something, open a branch from R12, build a candidate, read its report and decide.
+Two things in it are not exact. A blocked edition has the text of the last edition of its release, because its own text is not kept, and its name says so. A release without a recorded time has the date of the one before it.
 
-To start again at R1 from a single release, import [R12.json](R12.json) instead. [R12.md](R12.md) is its text copy.
+1. Run `./baag up` and open [the studio](http://localhost:7410). Stay at port 7410, because a studio that is started like this can read its own version address only there. If yours has another port, start it with `BAAG_PORT=7410 ./baag up` and its other settings as before. It keeps its data. For a separate installation with its own data stop yours with `./baag stop`, then use `COMPOSE_PROJECT_NAME=baag-rehearsal BAAG_PORT=7410 ./baag up`.
+2. Register an owner or choose **New project**. Select **Start with → Import snapshot or history (JSON)** and open the saved file. Check that the last release is the one that `/version.json` names, then choose **Create project**.
+3. Open the last release. **Compare** shows every difference from the one before.
+4. Set the [version address](../../docs/running-version.md#enter-the-address). It can be that of the same studio: `http://localhost:7410/version.json`. The last release then becomes implemented.
+5. For MCP, create a token under **Connections**. A useful first request is “Read versions and the current release. Explain DV1 and QG1.”
+6. To change something, open a branch from the last release, build a candidate, read its report and decide.
+
+To start again at R1 from a single release, import its JSON graph from the table above instead. The Markdown file next to it is its text copy.
 
 The snapshot contains the name, source number, language and authored graph. Account settings, discussions, release presentations, decisions made during approval, keys and runners stay outside it. The [private project transfer](../../docs/operations.md#move-a-project-or-retire-it) preserves release numbers, presentations and drafts. A [private backup](../../docs/install.md#backup-and-restore) restores the installation. Keep both outside Git.
 

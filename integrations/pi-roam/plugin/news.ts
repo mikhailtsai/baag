@@ -4,12 +4,18 @@ import {
   type Development,
   keyOf,
   left,
+  madeFor,
   type Memory,
+  movedAway,
+  noted,
   published,
   read,
+  remembered,
   settings,
+  standing,
   stateFile,
-  withdrawn,
+  stoodOf,
+  write,
 } from './baag.ts'
 import { begins, type Lead } from './lead.ts'
 import { apart } from './users.ts'
@@ -32,29 +38,42 @@ async function latest() {
 export async function news(lead: Lead): Promise<News | undefined> {
   const { s, baag, d } = await latest()
   if (!d.release || d.state !== 'development') return
-  // Only the product can say now that the release is done.
-  if (d.active?.step === 'waiting')
-    if (left(read<Memory>(stateFile('work.json')), d, s) || (await published(d, s))) {
-      if (Date.now() - looked < often) return
+  if (d.active?.step === 'waiting') {
+    const file = stateFile('work.json')
+    const work = await remembered<Memory>(baag, d)
+    if (Date.now() - looked >= often) {
       looked = Date.now()
-      if (await withdrawn(d, s)) {
-        const { release, edition, attempt } = d
-        const about = { release, edition, ...(attempt && { attempt }) }
-        await baag.report({ op: 'block', ...about, reason: reasonOf(d, s) })
+      // What the memory knows of exactly this sending. Until a command goes on with it, that lies
+      // next to the work of the earlier one, which stays as it is for the first look.
+      const own = work && madeFor(work, d) && !work.look
+      const seen = own ? work : madeFor(work?.waited, d) ? work?.waited : undefined
+      const stood = stoodOf(seen, d)
+      const at = await standing(d, s, { stood, pushing: seen?.pushing })
+      // Saved before anything else, also before a block: the note in Baag is gone after it.
+      const kept: Memory = {
+        ...(seen ?? { approval: await baag.approval(d), key: keyOf(d) }),
+        stood: at.holds ? at.now : stood,
       }
-      return
-    }
+      // A command can have written it meanwhile, and then that one knows better.
+      if (seen?.stood !== kept.stood && JSON.stringify(read(file)) === JSON.stringify(work))
+        write(file, own || !work ? kept : { ...work, waited: kept })
+      if (!at.holds) {
+        const { release, edition, mark, attempt } = d
+        const about = { release, edition, ...(mark ? { mark } : attempt && { attempt }) }
+        await baag.report({ op: 'block', ...about, reason: movedAway(d, s, at) })
+        return
+      }
+    } else if (noted(d)) return
+    // Only the product can say now that the release is done.
+    if (left(work, d, s) || (await published(d, s))) return
+  }
   // The team lead writes no code. In the container it does not see the clone either.
   const folder = apart ? '/home/node/product' : s.folder
-  if (lead.key === keyOf(d) && lead.approval?.project === d.project.id) return { d, lead, folder }
+  if (madeFor(lead, d)) return { d, lead, folder }
   const approval = lead.approval ?? (await baag.earlier(lead.key, d))
   const follows = await baag.follows(approval, d)
   return { d, lead: begins({ ...lead, approval }, await baag.approval(d), follows), folder }
 }
-const reasonOf = (d: Development, s: { branch: string }) =>
-  d.project.language === 'ru'
-    ? `${d.name} опубликован, но ветка ${s.branch} продукта больше не называет этот релиз. Кто-то отменил публикацию или изменил файл версии. Решите, нужен ли этот релиз в продукте, и отправьте его ещё раз.`
-    : `${d.name} was published, but the branch ${s.branch} of the product does not name this release any more. Somebody has undone it or changed the version file. Decide whether the product should have it, and send it again.`
 // Asked once more before a message, now also of the server of the product.
 export async function gone() {
   const { s, d } = await latest()

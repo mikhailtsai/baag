@@ -3,8 +3,8 @@ import { request as http, type RequestOptions } from 'node:http'
 import { request as https } from 'node:https'
 import { BlockList, isIP, type LookupFunction } from 'node:net'
 import { z } from 'zod'
-import { editions, implement, namedBy, nameOf } from './development.ts'
-import { ensure } from './graph.ts'
+import { editionOf, implement, marksOf, namedBy, nameOf, proves } from './development.ts'
+import { ensure, mark } from './graph.ts'
 import type { Store } from './store.ts'
 import type { Project } from './workflow.ts'
 
@@ -42,6 +42,9 @@ export const versionManifest = z
     release: z.number().int().positive().safe().optional(),
     // Without it, `release` means the first edition.
     edition: z.number().int().positive().safe().optional(),
+    // Which sending was built. A wrong one spoils the whole answer. Without it the release could
+    // count as one from before marks existed, although the manifest names a mark.
+    mark: mark.optional(),
     // A short or another value says too little. The rest of the answer still counts.
     commit: fullCommit.optional().catch(undefined),
   })
@@ -81,10 +84,22 @@ export function setVersionSource(
   delete before.tried
   save(db, pid, { ...before, ...known, ...(seen && { seen }), revision: revision + 1, owner })
 }
+// Why a release with the right number and edition is not proven to be the current one: the product
+// names no mark, one that this studio does not know, or one although the release has none.
+export type Unproven = 'missing' | 'unknown' | 'unexpected'
+function compare(p: Project, seen: VersionManifest): { current: boolean; unproven?: Unproven } {
+  const num = p.releases.length
+  if (proves(p, num, seen)) return { current: true }
+  const known = num ? editionOf(p, num) : undefined
+  // Another release or edition runs.
+  if (known?.release !== seen.release || known?.edition !== (seen.edition ?? 1)) return { current: false }
+  if (seen.mark === undefined) return { current: false, unproven: 'missing' }
+  return { current: false, unproven: marksOf(p, num).length ? 'unknown' : 'unexpected' }
+}
 export function runningVersion(db: Store, p: Project, owner: boolean, now: number) {
   const { revision, url, seen, failed, answered } = read(db, p.id)
-  const last = editions(p.releases).at(-1)
   const recent = !!seen && seen.time <= now && now - seen.time < currentFor
+  const compared = recent && seen.release !== undefined ? compare(p, seen) : undefined
   return {
     revision,
     url: owner ? url : undefined,
@@ -103,10 +118,9 @@ export function runningVersion(db: Store, p: Project, owner: boolean, now: numbe
       seen?.release === undefined
         ? undefined
         : nameOf({ release: seen.release, edition: seen.edition ?? 1 }),
-    current:
-      recent && seen.release !== undefined
-        ? !!last && seen.release === last.release && (seen.edition ?? 1) === last.edition
-        : undefined,
+    // Without a release, or with an old reading, there is no comparison.
+    current: compared?.current,
+    unproven: compared?.unproven,
   }
 }
 
