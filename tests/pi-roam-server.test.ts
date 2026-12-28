@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
-import { chmodSync, mkdtempSync, renameSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, renameSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { type AddressInfo, createServer as createMute, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -24,19 +24,10 @@ import {
   ways,
   looks,
   linesOf,
+  pushes,
 } from './pi-roam.ts'
 import { sendNow as send } from './released.ts'
 
-// Plays the end of a push: the line runs in place of the first one, with the real Git in $git.
-const pushes = (c: { home: string }, line: string) => {
-  const real = execFileSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
-  const file = join(c.home, 'bin/git')
-  writeFileSync(
-    file,
-    `#!/usr/bin/env bash\ngit=${real}\n[ "$1" = push ] || exec $git "$@"\nrm "$0"\n${line}\n`,
-  )
-  chmodSync(file, 0o755)
-}
 test('a push whose end nobody knows is decided by the server alone', { skip }, async (t) => {
   const built = async () => {
     const c = await container(t)

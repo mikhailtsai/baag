@@ -5,7 +5,18 @@ import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { Baag } from '../integrations/pi-roam/plugin/baag.ts'
-import { accepts, builds, container, finds, plan, resend, settingsOf, skip, whole } from './pi-roam.ts'
+import {
+  accepts,
+  builds,
+  container,
+  finds,
+  plan,
+  pushes,
+  resend,
+  settingsOf,
+  skip,
+  whole,
+} from './pi-roam.ts'
 
 type Container = Awaited<ReturnType<typeof container>>
 
@@ -317,6 +328,17 @@ test('a report whose answer was lost is no change by somebody else', { skip }, a
     assert.equal(c.memory().open, undefined)
     whatIsDone(c)
   }
+  // The same if the container has got another connection since, which Baag tells apart.
+  {
+    const c = await container(t)
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    await breaksAt(t, c, 'done')
+    c.plays([builds('echo two > app.txt'), accepts()])
+    await c.baag('do')
+    c.settings({ key: c.key('work', undefined, 'Another') })
+    await c.runs(['finish'], [accepts()], /^R1 is published/)
+    whatIsDone(c)
+  }
   // Somebody opens it again before the next command. It is built on what was accepted.
   {
     const c = await container(t)
@@ -351,6 +373,19 @@ test('a report whose answer was lost is no change by somebody else', { skip }, a
   }
 })
 
+test('a task that is dropped is not done afterwards, also with an earlier Baag', { skip }, async (t) => {
+  const c = await first(t)
+  const before = c.git('rev-parse', 'main')
+  const memory = c.memory()
+  await earlier(t, c)
+  await writes(c, { number: 1, state: 'dropped' })
+  const open = { task: 1, attempts: 0, findings: [], passed: { careful: false, before } }
+  writeFileSync(join(c.home, '.baag/work.json'), JSON.stringify({ ...memory, open }))
+  await c.runs(['finish'], [], /Run: baag plan/)
+  assert.equal(c.state().tasks[0].state, 'dropped')
+  assert.equal(c.memory().accepted, before)
+})
+
 test('nothing is published by its command without a check that still holds', { skip }, async (t) => {
   const publish = 'touch "$HOME/published"'
   const fails = async () => {
@@ -373,6 +408,17 @@ test('nothing is published by its command without a check that still holds', { s
     await c.runs(['finish'], [accepts()], /^R1 is published/)
     assert.equal(app(c), 'three')
     whatIsDone(c)
+  }
+  // The push has arrived, but the command ended before it knew that.
+  {
+    const c = await first(t)
+    c.settings({ publish })
+    pushes(c, '$git "$@"\nkill -9 $PPID')
+    await c.runs(['finish'], [accepts()], /^$/)
+    assert.equal(c.memory().pushing, c.git('rev-parse', 'main'))
+    c.settings({ publish, test: 'grep -q three app.txt' })
+    await c.runs(['finish'], [], /The tests of the product failed/)
+    assert.equal(published(c), false)
   }
   {
     const c = await fails()

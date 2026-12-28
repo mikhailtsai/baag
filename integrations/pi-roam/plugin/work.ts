@@ -341,7 +341,7 @@ function stillAsked() {
   const { task, rev, asked } = state.open!
   if (!madeFor(state, d)) return true
   const now = d.tasks.find((t) => t.number === task)
-  if (!now || (asked && askedOf(now) !== asked)) return false
+  if (!now || now.state === 'dropped' || (asked && askedOf(now) !== asked)) return false
   // An earlier Baag does not count the changes.
   return rev === undefined || now.rev === undefined || now.rev === rev
 }
@@ -669,6 +669,15 @@ async function startsAgain() {
 // done there and missing here.
 async function settle() {
   await tellFindings()
+  // Baag has it already. That holds also if it does not know the report again, because the
+  // container has another connection now.
+  const { task, passed } = state.open ?? {}
+  const known = passed && d.tasks.find((t) => t.number === task)
+  if (known && known.state === 'done' && known.version === state.accepted) {
+    delete state.open
+    save()
+    return
+  }
   await heardBefore()
   const now = state.open
   if (!now?.passed) return
@@ -1530,13 +1539,13 @@ async function finish(): Promise<string> {
     throw new Stop('Not every task is done. ' + overview())
   if (d.uncovered.length) throw new Stop('No task covers ' + d.uncovered.join(', ') + '. Run: baag plan')
   write(changesFile, (await baag.changes()).changes, 0o644)
-  // The push has arrived, but the command in `publish` has not finished, and what the check rests
-  // on is no longer the same. So the commit is checked again before the product changes.
-  if (state.pushed && !left(state, d, s) && state.checked?.basis !== basisOf()) {
-    for (const name of ['pushed', 'checked'] as const) delete state[name]
-    save()
-  }
   for (let i = 0; i < 5 || state.pushed; i++) {
+    // The push has arrived, but the command in `publish` has not finished, and what the check rests
+    // on is no longer the same. So the commit is checked again before the product changes.
+    if (state.pushed && !left(state, d, s) && state.checked?.basis !== basisOf()) {
+      for (const name of ['pushed', 'checked'] as const) delete state[name]
+      save()
+    }
     if (!state.pushed) {
       await step('publish')
       const at = await stands()
