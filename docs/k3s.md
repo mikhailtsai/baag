@@ -11,7 +11,7 @@ You need a DNS name that points to the server, a TLS certificate for it, `kubect
 Versioned images are at `ghcr.io/mikhailtsai/baag`. If the version you need is not there, build it from a checkout and copy it to the server. No registry is involved.
 
 ```sh
-tag=0.5.0-$(git rev-parse --short=12 HEAD)
+tag=0.6.0-$(git rev-parse --short=12 HEAD)
 docker build -t ghcr.io/mikhailtsai/baag:$tag .
 docker save ghcr.io/mikhailtsai/baag:$tag | ssh root@server k3s ctr images import -
 echo "newTag: $tag"
@@ -93,7 +93,7 @@ kubectl -n baag wait --for=condition=Ready pod/maintenance
 kubectl -n baag exec -i maintenance -- sh scripts/volume.sh restore < studio.tgz
 ```
 
-The answer has to end with `closed` and count the sessions, connections and invitations that were closed. If it does not have `closed`, the image is 0.5.0 or older and has left all of them open. Then do not go on. Delete the pod and what it has put into the volume, and restore with an image of the newest code.
+The answer has to end with `closed` and count the sessions, connections and invitations that were closed. If it does not have `closed`, the image is 0.5.0 or older and has left all of them open. Then do not go on. Delete the pod and what it has put into the volume, and restore with the image 0.6.0 or later.
 
 4. The copy has the members of its day, and it can bring an erased project back. So compare members and deletions now, while nobody from outside can reach the studio. Set `list` as in [the steps after a full restore](operations.md#back-up-and-recover) and run it here:
 

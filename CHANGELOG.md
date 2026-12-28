@@ -4,7 +4,17 @@ Software versions identify the code that runs a BAAG installation. Each project 
 
 ## Unreleased
 
+- **See how a release is built.** An executor can send a scheme of its work and its runs, and **Release progress** draws them: who works now, on which task, and how often the work went back. BAAG has no roles and no steps of its own. What an executor does not send is not missed.
+- The container shows its whole process this way. The full record of each run stays with it for 30 days.
+- **The tech lead accepts the whole release.** After the last task it compares the release with every change and with the tests that cover them, and writes tasks for what is missing.
+
+## [0.6.0](https://github.com/mikhailtsai/baag/releases/tag/v0.6.0) · 2026-12-28
+
 This version follows [R13.2](spec/approved/README.md#changes-in-r13).
+
+**Restore every full copy with this version, also one that 0.5.0 has made.** With 0.5.0 the sessions, connections and invitations of the copy work again, also those that you have ended since. This version closes them and says so: its answer ends with `closed`. If you already run a studio that 0.5.0 has restored, the upgrade alone does not close them: back it up and restore that copy with this version. [Backup and restore](docs/install.md#backup-and-restore).
+
+**Before you upgrade from 0.5.0.** [Back up](docs/install.md#backup-and-restore) as always. The database keeps schema 5, so nothing is ended. For the same reason 0.5.0 would open it afterwards without a warning, but it does not know the marks and could show a release as implemented that is not. So go back [only with the copy](docs/install.md#go-back-to-the-earlier-version). Update the [container for Pi Roam](integrations/pi-roam/README.md#update-it) before you approve or send the next release, and keep a copy of its volume first, because an earlier container cannot read the new ones. An executor of your own has to name the `mark` in its reports and in the version file if `development` names one, name the `version` of the code when it reports a task as done, and pass `next` to go on in `development`, `changes` and `read_spec`. [Connect the work](docs/work.md).
 
 - **The container publishes only what was accepted and checked last.** If somebody opens a task again, adds one or changes its words while the container works, what was built before no longer counts. If the tasks, the command for the tests, the version file or the approved text have changed since the last check, the release is checked again before it is published. Nothing new is built for a release that is already published. If the command ends before BAAG has answered, the next one goes on with what was accepted. [What the container does then](integrations/pi-roam/README.md#what-it-writes-into-the-version-file).
 - **A report can say which state of a task it is about.** `development` names a `rev` with each task, and a report with an earlier one is refused as a whole. So nobody finishes a task whose words have changed meanwhile. Without `rev` everything works as before. [Report](docs/work.md#report).
@@ -22,9 +32,6 @@ This version follows [R13.2](spec/approved/README.md#changes-in-r13).
 - In the container six plans and the limit of program starts count for one edition, also if it is sent again, and after a new plan the whole release gets one look at everything again.
 - For every finding about a task the developer first names the cause, the rule that was broken and what the correction covers. The next check looks whether the cause is gone, and a cause that did not hold is passed on. The tester has examples of what is a high, a medium and a low risk.
 - The tech lead in the container gives a task one result and at most 5000 characters. When it plans again, it reads everything that was sent back so far and not only the last finding.
-- **See how a release is built.** An executor can send a scheme of its work and its runs, and **Release progress** draws them: who works now, on which task, and how often the work went back. BAAG has no roles and no steps of its own. What an executor does not send is not missed.
-- The container shows its whole process this way. The full record of each run stays with it for 30 days.
-- **The tech lead accepts the whole release.** After the last task it compares the release with every change and with the tests that cover them, and writes tasks for what is missing.
 - `baag setup` in the container asks for the settings, checks them and says what is missing.
 - With the new setting `spec` the container puts an exact copy of every finished release into the product.
 - A studio names the release of BAAG that it contains at `/version.json`. The k3s manifests open this path next to `/mcp`.
