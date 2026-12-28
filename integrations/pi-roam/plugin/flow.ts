@@ -251,7 +251,17 @@ export const parts: Part[] = [
         'Goes on with the one under way or takes the next one of the plan.',
         'Продолжает начатую или берёт следующую по плану.',
       ]),
-      asks('latetask', ['Is it already published?', 'Релиз уже опубликован?'], 'held', 'arrived', late),
+      asks('latetask', ['Is it already published?', 'Релиз уже опубликован?'], 'held', 'known', late),
+      asks(
+        'known',
+        ['Is it known how the last push ended?', 'Известно, чем кончился прошлый пуш?'],
+        'arrived',
+        'stop',
+        [
+          'If a push alone publishes the product and it broke off, the server has to say whether it arrived. Without an answer nothing new is built, because it could be missing in the product.',
+          'Если продукт выходит одним пушем и пуш оборвался, сервер должен сказать, дошёл ли он. Без ответа новое не строят: в продукт оно могло бы уже не попасть.',
+        ],
+      ),
       asks(
         'arrived',
         ['Is {branch} where it was left?', '{branch} там, где её оставили?'],
@@ -506,9 +516,13 @@ export const parts: Part[] = [
         'leadplan',
         'ahead',
       ),
-      program('ahead', ['Tells BAAG that the push is next', 'Сообщает BAAG: дальше отправка'], 'still', [
+      program('ahead', ['Tells BAAG that the push is next', 'Сообщает BAAG: дальше отправка'], 'quick', [
         'Before the last question, so that nothing waits for the network between its answer and the push.',
         'До последнего вопроса, чтобы между ответом и отправкой уже ничего не ждало сеть.',
+      ]),
+      asks('quick', ['Did BAAG answer quickly?', 'BAAG ответил быстро?'], 'still', 'stop', [
+        `An answer that was long on its way can be out of date. After ${tries} slow ones in a row nothing is sent, and the next command tries again.`,
+        `Пока ответ долго идёт, он устаревает. После ${tries} медленных подряд ничего не отправляют, а следующая команда пробует снова.`,
       ]),
       asks('still', ['Is the release the same in BAAG?', 'Релиз в BAAG всё ещё тот же?'], 'push', 'msg', [
         'The check takes long, so BAAG is asked once more about the release and its tasks.',
@@ -559,13 +573,17 @@ export const parts: Part[] = [
       asks(
         'server3',
         ['Does the server of the code answer?', 'Сервер кода отвечает?'],
-        'intact',
+        'quick2',
         'stop',
         [
           'The push has arrived, but without an answer the command does not run. The next command tries again as long as the release is in development.',
           'Пуш уже дошёл, но без ответа команда не выполняется. Следующая команда попробует снова, пока релиз в разработке.',
         ],
       ),
+      asks('quick2', ['Did both answer quickly?', 'Оба ответили быстро?'], 'intact', 'stop', [
+        `The server of the code and BAAG. If one of them is slow, both are asked again. After ${tries} times the command does not run, and the next one tries again.`,
+        `Сервер кода и BAAG. Если кто-то отвечает медленно, спрашивают снова обоих. После ${tries} раз команду не выполняют, следующая пробует снова.`,
+      ]),
       asks(
         'intact',
         ['Is {branch} still where it was left?', '{branch} всё ещё там, где её оставили?'],
@@ -582,8 +600,8 @@ export const parts: Part[] = [
         'publish',
         'msg',
         [
-          'Nothing goes to everybody if the release or its tasks have changed meanwhile.',
-          'Если релиз или его задачи тем временем изменились, для всех ничего не выходит.',
+          'Nothing goes to everybody if the release or its tasks have changed meanwhile. If the product names exactly this release already, that is fine.',
+          'Если релиз или его задачи тем временем изменились, для всех ничего не выходит. Если продукт уже назвал именно этот релиз, всё в порядке.',
         ],
       ),
       program(

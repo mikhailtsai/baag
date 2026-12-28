@@ -204,6 +204,9 @@ type State = {
   // The last commit that has arrived and for which that command has not finished yet, or null if
   // there is none. An earlier container did not write it.
   due?: string | null
+  // The commit of the last push if that command was set then, or null. An earlier container did not
+  // write it either.
+  calls?: string | null
 }
 // What the team lead has to know. It is no fault of the command.
 class Stop extends Error {}
@@ -387,7 +390,7 @@ const earlier: Record<string, { step: string; role?: string }> = {
 const dueOf = (m: State) => {
   const at = m.due !== undefined ? m.due : m.pushed
   // An earlier container that worked in between has only written that the command has finished.
-  return at && at !== m.published ? at : null
+  return at && !(m.published && [at, m.pushed].includes(m.published)) ? at : null
 }
 async function tellRuns() {
   const told = new Set(state.told)
@@ -695,12 +698,14 @@ async function open(works: boolean, goes: boolean) {
       known?.approval?.release === d.release && known.approval.project === d.project.id
         ? known
         : undefined
+    // The command of an earlier edition would put that one back in the place of this one.
+    const same = own?.approval.edition === d.edition
     const last = d.state === 'blocked' ? own : undefined
     // The push alone was enough for the product, and then this command was interrupted.
     // While it runs, nobody has to do anything.
-    const unsaid = d.state === 'implemented' && s.publish && own && (works || !(await busy()))
+    const unsaid = d.state === 'implemented' && s.publish && own && same && (works || !(await busy()))
     // The same commit can be pushed again after another sending, when the command has finished for it.
-    const open = unsaid && own.pushing !== own.published && own.pushing
+    const open = unsaid && own.calls !== null && own.pushing !== own.published && own.pushing
     const at = open ? await standing(d, s, own).catch(() => undefined) : undefined
     const late = unsaid && (at?.arrived ? open : dueOf(own))
     const maybe = !late && open && (!at || at.unanswered) && open
@@ -830,7 +835,9 @@ async function open(works: boolean, goes: boolean) {
       ...(same && { approved }),
       // The same commit is not published twice.
       published,
-      due: dueOf(state),
+      // Nobody runs the command for an earlier edition any more.
+      due: same ? dueOf(state) : null,
+      calls: same ? state.calls : null,
       // Whoever checks still has to know that the branch has earlier work of the release.
       out: state.out ?? state.pushed,
       ...(same && { untold }),
@@ -905,7 +912,8 @@ const stands = async () =>
 function sentOut(commit: string) {
   state.out = commit
   // The same commit can arrive again after another sending.
-  state.due = s.publish && state.published !== commit ? commit : null
+  const calls = state.calls === undefined ? !!s.publish : state.calls === commit
+  state.due = calls && state.published !== commit ? commit : null
 }
 function accept(at: Standing) {
   if (!at.holds) throw new Spent(movedAway(d, s, at))
@@ -1463,6 +1471,7 @@ async function stillHere(from: 'leadplan' | 'leaddo') {
       if (e instanceof Spent) {
         walk.come(from)
         walk.answer(late, away)
+        if (!away && from === 'leaddo') walk.answer('known', true)
         walk.answer(away ? 'held' : there, false)
       }
       throw e
@@ -1470,8 +1479,16 @@ async function stillHere(from: 'leadplan' | 'leaddo') {
   // Only the server knows whether the last push has arrived.
   // If it gives no answer, the clone can know it still.
   if (state.pushing) {
-    await look()
+    const at = await look()
     away = left(state, d, s)
+    // If a push alone publishes the product, it can name the release already. What is built now
+    // would be done and missing in it.
+    if (from === 'leaddo' && state.pushing && !s.publish && (state.open || waiting().length)) {
+      walk.come(from)
+      walk.answer(late, false)
+      walk.answer('known', false)
+      throw unanswered(at)
+    }
   }
   if (away) await look()
   if (from === 'leaddo' && !away) return
@@ -1778,6 +1795,7 @@ async function build(number?: number) {
     if (!waiting().length) return 'No task is open. Run: baag finish'
     walk.come('leaddo')
     walk.answer('latetask', false)
+    walk.answer('known', true)
     walk.answer('arrived', true)
     walk.answer('halfway', false)
     walk.answer('ready', false)
@@ -1789,6 +1807,7 @@ async function build(number?: number) {
   if (early) throw new Stop(`Task ${task.number} comes after task ${early}`)
   walk.come('leaddo')
   walk.answer('latetask', false)
+  walk.answer('known', true)
   walk.answer('arrived', true)
   const now = (state.open ??= { task: task.number, attempts: 0, findings: [] })
   Object.assign(now, { rev: task.rev, asked: askedOf(task) })
@@ -2293,12 +2312,14 @@ async function finish(): Promise<string> {
       const refusal = await announces('ahead')
       // The check can take hours. Only what the owner still wants to have is published. Nothing
       // that waits for the network may come between this and the push.
-      const now = await baag.development()
+      const now = await lastLook(isSame)
+      if (!walk.answer('quick', !!now) || !now) throw tooSlow()
       walk.answer('still', isSame(now))
       await unchanged(now)
       if (refusal) throw refusal
       // Saved first: if nobody hears how the push ends, only the branch can tell it.
       state.pushing = commit
+      state.calls = s.publish ? commit : null
       save()
       // The base is in the history of the commit, so nothing is forced. The push is only refused
       // if the branch is not there any more, also if somebody has put it back.
@@ -2344,27 +2365,27 @@ async function finish(): Promise<string> {
       const refusal = await announces('soon')
       // The last moment before the product changes for everybody. Nothing that waits for the network
       // may come between the last answer and the command.
-      const looks = () =>
-        stands().catch((e) => {
+      const looks = async () => {
+        const at = await stands().catch((e) => {
           if (e instanceof Spent) {
             walk.answer('server3', true)
+            walk.answer('quick2', true)
             walk.answer('intact', false)
           }
           throw e
         })
-      let at = await looks()
-      let now: Development | undefined
-      // If Baag takes long to answer, what the branch had before is old by then.
-      for (let i = 0; !at.unanswered && !now; i++) {
-        const since = Date.now()
-        const answer = await baag.development()
-        if (i < 2 && Date.now() - since > 1500) at = await looks()
-        else now = answer
+        if (at.unanswered) walk.answer('server3', false)
+        return at
       }
-      if (!walk.answer('server3', !!now) || !now) throw unanswered(at)
+      // The push alone can be enough for the product to name it. But if it names another edition or
+      // another sending, the command would put the earlier one back in its place.
+      const agrees = (now: Development) =>
+        isSame(now) || (now.state === 'implemented' && madeFor(state, now))
+      const now = await lastLook(agrees, looks)
+      walk.answer('server3', true)
+      if (!walk.answer('quick2', !!now) || !now) throw tooSlow()
       walk.answer('intact', true)
-      // The push alone can be enough for the product to name it.
-      if (!walk.answer('agrees', now.state === 'implemented' || isSame(now))) await unchanged(now)
+      if (!walk.answer('agrees', agrees(now))) await unchanged(now)
       // Then Baag takes no reports any more, and the command has to run all the same.
       if (refusal && now.state !== 'implemented') throw refusal
       if (missing) {
@@ -2392,16 +2413,38 @@ async function finish(): Promise<string> {
     walk.end()
     await tellRuns()
     await waitsNow()
-    // Between the last look and the push somebody can still have written a task.
+    // Between the last look and the push somebody can still have written a task, or have sent
+    // another edition.
+    const { name } = d
     d = await baag.development()
-    if (d.state === 'development' && waiting().length)
-      return `${d.name} is published without these tasks, which came into Baag too late for it: ${waiting()
+    if (d.state === 'development' && madeFor(state, d) && waiting().length)
+      return `${name} is published without these tasks, which came into Baag too late for it: ${waiting()
         .map((t) => `${t.number}. ${t.title}`)
         .join(', ')}. ${another}`
-    return `${d.name} is published. Baag marks it as implemented when the product itself names it. End your turn.`
+    return `${name} is published. Baag marks it as implemented when the product itself names it. End your turn.`
   }
   throw new Stop(`The branch ${s.branch} moves on faster than it can be checked. End your turn.`)
 }
+// The last look before something that cannot be taken back. An answer says how it was when the
+// question was read, and on a slow line that can be long ago. So an answer that lets the work go on
+// counts only for a moment, and otherwise both are asked again. One that stops it counts always.
+// The server of the code needs longer, because every question opens a connection of its own.
+const [soonBaag, soonCode] = [1500, 10000]
+async function lastLook(agrees: (now: Development) => boolean, branch?: () => Promise<Standing>) {
+  for (let i = 0; i < tries; i++) {
+    const began = Date.now()
+    const at = await branch?.()
+    if (at?.unanswered) throw unanswered(at)
+    const asked = Date.now()
+    const now = await baag.development()
+    const quick = Date.now() - asked <= soonBaag && asked - began <= soonCode
+    if (quick || !agrees(now)) return now
+  }
+}
+const tooSlow = () =>
+  new Stop(
+    `Baag or the server of the product answers too slowly, so nobody knows how it is now, and nothing goes on. ${tries} tries were made, with at most ${soonBaag / 1000} seconds for Baag and ${soonCode / 1000} for the server. End your turn, and run baag finish again later. If it stays like this, tell the person.`,
+  )
 // Others can change the release while a command works.
 const isSent = (now: Development) => now.state === 'development' && madeFor(state, now)
 const isSame = (now: Development) => isSent(now) && planOf(now) === planOf(d)
