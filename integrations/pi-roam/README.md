@@ -6,7 +6,7 @@ This container builds the releases that you approve in BAAG. [Pi Roam](https://g
 
 1. You approve a release in BAAG. Within ten seconds the team lead has it, in a session of its own.
 2. The tech lead reads the code and what the release changes. It splits the release into tasks, or says that it cannot be built as described.
-3. A developer does one task after another. It runs a command for every part of the task and shows what came out before it says that it is done. An answer without this proof is a refused attempt. Then the tests run, and a tester of the other program checks the task. The first check begins with that proof. The tests run before every check, so twice for a high-risk task.
+3. A developer does one task after another. It runs a command for every part of the task and shows what came out before it says that it is done. An answer without this proof is a refused attempt. What a check has sent back it corrects at its cause, which it names first. Then the tests run, and a tester of the other program checks the task. The first check begins with that proof. The tests run before every check, so twice for a high-risk task.
 4. After the last task the tech lead compares the whole release with every change of the description, and looks whether the tests of the product cover them. If something is missing, it writes new tasks, and you read why among the findings.
 5. The accepted release is merged with your branch, checked once more as a whole, and pushed. The container writes [which release it is](#what-it-writes-into-the-version-file) into the product.
 6. BAAG reads that in the running product. The release is implemented, and you can approve the next one.

@@ -252,8 +252,8 @@ export const parts: Part[] = [
         'Пробный коммит перед каждой работой разработчика, чтобы не платить за неё зря.',
       ]),
       agent('build', developer, ['writes the code', 'пишет код'], 'able', [
-        'Corrects what the last check has found, and proves every part with a command. If {branch} has moved on, also resolves the conflicts. Whoever has begun a task goes on with it, and the other program begins it anew.',
-        'Исправляет замечания прошлой проверки и доказывает каждую часть командой. Если {branch} разошлась с релизом, разрешает и конфликт слияния. Задачу продолжает тот, кто начал, а запасной начинает её заново.',
+        'Names the cause of what the last check has found and corrects it there, and proves every part with a command. If {branch} has moved on, also resolves the conflicts. Whoever has begun a task goes on with it, and the other program begins it anew.',
+        'Называет причину замечаний прошлой проверки, исправляет её и доказывает каждую часть командой. Если {branch} разошлась с релизом, разрешает и конфликт слияния. Задачу продолжает тот, кто начал, а запасной начинает её заново.',
       ]),
       asks('able', ['Could the developer do it?', 'Разработчик справился?'], 'took', 'leadplan', [
         'No: the developer says that the task cannot be done like this.',

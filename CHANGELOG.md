@@ -11,6 +11,7 @@ This version follows [R12](spec/approved/README.md#changes-in-r12).
 - The developer in the container proves every part of its work with a command before it is done, and the check begins with this proof.
 - In the container an answer of the developer without a proof is a refused attempt, and the tests of the product run before every check, so twice for a high-risk task.
 - In the container six plans and the limit of program starts count for one edition, also if it is sent again, and after a new plan the whole release gets one look at everything again.
+- For every finding about a task the developer first names the cause, the rule that was broken and what the correction covers. The next check looks whether the cause is gone, and a cause that did not hold is passed on. The tester has examples of what is a high, a medium and a low risk.
 - The tech lead in the container gives a task one result and at most 5000 characters. When it plans again, it reads everything that was sent back so far and not only the last finding.
 - **See how a release is built.** An executor can send a scheme of its work and its runs, and **Release progress** draws them: who works now, on which task, and how often the work went back. BAAG has no roles and no steps of its own. What an executor does not send is not missed.
 - The container shows its whole process this way. The full record of each run stays with it for 30 days.
