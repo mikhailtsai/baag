@@ -1207,3 +1207,64 @@ test('without the version that was sent back everything is looked at again', { s
   await c.runs(['finish'], [accepts()], /R1 is published/)
   assert.match(c.asked().at(-1)!.prompt, /^You check work[^]*No button/)
 })
+
+test('what has sent the work back is not old in a later look at everything', { skip }, async (t) => {
+  const c = await container(t)
+  const lost = (more = {}) => finds('Money is lost', 'high', { old: true, ...more })
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(
+    ['do'],
+    [1, 2, 3].flatMap((n) => [builds(`echo ${n}${n} > app.txt`), finds('Money is lost', 'high')]),
+    /Run: baag plan/,
+  )
+  await c.runs(['plan'], [whole], /Next: baag do/)
+  await c.runs(
+    ['do'],
+    [builds('echo four > app.txt'), lost(), builds('echo five > app.txt'), accepts()],
+    /Next: baag finish/,
+  )
+  assert.match(c.asked().at(-3)!.prompt, /^You check work[^]*`again` is true for each[^]*Money is lost/)
+  await c.runs(['finish'], [finds('Old', 'high', { old: true, again: false })], /R1 is published/)
+})
+
+test(
+  'after a refusal without a reason the next check still sees all that changed',
+  { skip },
+  async (t) => {
+    const c = await container(t)
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+    await c.runs(['finish'], [finds('No button')], /Run: baag plan/)
+    const { at } = c.memory().seen[0]
+    const nothing = { role: 'tester', answer: { accepted: false, careful: false, findings: [] } }
+    for (const [n, answer, says] of [
+      [2, nothing, /Run: baag plan/],
+      [3, accepts(), /R1 is published/],
+    ] as const) {
+      await c.runs(['plan'], [plan({ number: n, title: 'Button', items: ['step'] })], /Next: baag do/)
+      await c.runs(['do'], [builds(`echo ${n} > ${n}.txt`), accepts()], /Next: baag finish/)
+      await c.runs(['finish'], [answer], says)
+      assert.ok(c.asked().at(-1)!.prompt.includes(`What has changed since that check\n\ngit diff ${at} `))
+    }
+  },
+)
+
+test('work of the release that somebody has changed is not from before it', { skip }, async (t) => {
+  const c = await container(t)
+  const { run, other } = somebody(c, c.git('rev-parse', 'main'))
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.match(await c.baag('block', 'Harm'), /R1 is blocked/)
+  run(`cd ${other} && git fetch -q && git reset -q --hard origin/main && echo '{}' > public/version.json`)
+  run(`cd ${other} && git commit -qam x && git push -q origin HEAD:main`)
+  resend(c)
+  await c.runs(['plan'], [whole], /Next: baag do/)
+  await c.runs(['do'], [builds('echo a > b.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [finds('Harm', 'high', { old: true, again: false })], /Run: baag plan/)
+  for (const { prompt } of c
+    .asked()
+    .slice(-3)
+    .filter((a) => a.role === 'tester'))
+    assert.match(prompt, /`old` is always false/)
+})

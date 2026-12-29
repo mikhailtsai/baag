@@ -201,6 +201,8 @@ type State = {
   pushed?: string
   // The last commit of this release that has arrived, also if more was built since.
   out?: string
+  // Somebody has undone or changed what arrived, so the branch can still have some of it.
+  mixed?: boolean
   // The last commit for which the command in `publish` has finished.
   published?: string
   // The last commit that has arrived and for which that command has not finished yet, or null if
@@ -849,6 +851,7 @@ async function open(works: boolean, goes: boolean) {
       calls: same ? state.calls : '',
       // Whoever checks still has to know that the branch has earlier work of the release.
       out: state.out ?? state.pushed,
+      ...(state.mixed && { mixed: true }),
       ...(same && { untold }),
       // The open task has its own findings, and they end with it.
       ...(goesOn ? { open, unusable: undefined } : { replan: true }),
@@ -959,6 +962,7 @@ async function startsAgain(): Promise<Standing & { undone: boolean }> {
       ),
     )
     await back(now)
+    if (state.out) state.mixed = true
     for (const name of ['open', 'pushing', 'conflict', 'waited', 'out'] as const) delete state[name]
     Object.assign(state, { accepted: now, stood: now, replan: true, due: null })
   } else {
@@ -1702,7 +1706,7 @@ async function judge(
       programs,
       task?.number,
       prompt,
-      verdict(narrow ? { again: { type: 'boolean' } } : {}),
+      verdict(before.length ? { again: { type: 'boolean' } } : {}),
       begin,
       fresh,
     )
@@ -1713,7 +1717,8 @@ async function judge(
       const unusual = f.unusual.filter((u) => u.trim())
       const rare = unusual.length > 1 || f.risk === 'low'
       // The product gets no worse by the release, and holding it back corrects nothing.
-      const old = !!origin && f.old && !still
+      // Whoever has sent the work back for it has seen that it was not so.
+      const old = !!origin && f.old && !(before.length && f.again)
       const risk = !rare ? f.risk : still ? 'medium' : 'low'
       const blocks = risk === 'high' || (!rare && f.broken)
       const stops = !old && (blocks || (!last && (still || (risk === 'medium' && !narrow))))
@@ -1728,7 +1733,8 @@ async function judge(
     const rest = findings.filter((f) => f.stops === false)
     if (rest.length) queue(rest, task?.number)
     const serious = findings.filter((f) => f.stops !== false)
-    one.at = commit
+    // After a refusal without a reason the next check still has to see all that changed.
+    if (serious.length || rest.length || answer.accepted) one.at = commit
     if (!narrow) one.looked++
     walk.say({
       result: findings.length
@@ -2054,13 +2060,13 @@ async function build(number?: number) {
 // Nobody builds anything more if it is sent back now: it is the third time, or no plan is left.
 const lastReturn = () => seenOf().failed + 1 >= attempts || state.plans >= plans
 // The release goes out with these findings, so nobody sends it back for them once more.
-async function reported() {
+async function reported(origin?: string) {
   const { findings = [] } = await baag.development()
   const known = findings.filter((f) => f.stops === false && f.edition === d.edition)
   return known.length
     ? data(
         'In the report of the release already',
-        `Whoever found these has judged that they do not block, so the release goes out with them, and the owner reads them. Do not name them again. Only if you see that one of them does block, name it: it does harm, or something that the release promises does not work in ordinary use.\n\n${known.map((f) => `- ${f.level ? f.level + ': ' : ''}${f.text}`).join('\n')}`,
+        `Whoever found these has judged that they do not block, so the release goes out with them, and the owner reads them. Do not name them again. Only if you see that one of them does block, name it: it does harm, or something that the release promises does not work in ordinary use.${origin ? ' What was wrong before the release already does not block, also if it does harm.' : ''}\n\n${known.map((f) => `- ${f.level ? f.level + ': ' : ''}${f.text}`).join('\n')}`,
       )
     : ''
 }
@@ -2118,7 +2124,7 @@ async function approve(
         ) +
         data('The tasks', d.tasks) +
         pastOf(state.seen?.[0] ? [state.seen[0]] : []) +
-        (await reported()) +
+        (await reported(before || state.mixed ? undefined : base)) +
         data(
           'All that was built',
           `git diff ${base} ${commit}\n\nThis command tests the product. It has not run on exactly this version yet, and it does after your answer: ${s.test}${before}`,
@@ -2269,10 +2275,11 @@ async function waitsNow() {
 const hasWork = async (commit: string) =>
   (!!state.out && (await succeeds('merge-base', '--is-ancestor', state.out, commit))) ||
   !!(await sendings(d, s).named(commit))
-// The last commit of the branch below this one, if it has nothing of the release yet.
+// The last commit of the branch below this one, if the branch has nothing of the release yet.
 async function untouched(branch: string, commit: string) {
+  if (state.mixed || (await hasWork(branch))) return
   const base = await git('merge-base', branch, commit).catch(() => '')
-  return base && !(await hasWork(base)) ? base : undefined
+  return base || undefined
 }
 async function finish(): Promise<string> {
   ready()
@@ -2370,7 +2377,8 @@ async function finish(): Promise<string> {
       const commit = await head()
       if (!again) {
         const only = state.authors.length === 1 && state.authors[0]
-        const [report, text] = [await reported(), await description()]
+        const origin = before || state.mixed ? undefined : base
+        const [report, text] = [await reported(origin), await description()]
         const { findings } = await judge(
           s.roles.tester.filter((p) => p.program !== only),
           (narrow) =>
@@ -2388,7 +2396,7 @@ async function finish(): Promise<string> {
             report +
             text,
           commit,
-          before ? undefined : base,
+          origin,
         )
         if (findings.length) {
           state.wrong = findings
