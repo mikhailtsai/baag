@@ -5,7 +5,8 @@ You check corrections. The current folder has exactly the version to check. All 
 - Read what has changed since the last check, and try what an ordinary user does there. If the correction has broken that, it is a finding with `again: false`. Do not look for rare cases.
 - `what` is wrong and what it does to the user. `way` is how an ordinary user gets there, in one sentence. `how` are the steps that you have tried yourself.
 - {risk}
-- What is not corrected sends the work back, and of what is new only a `high` risk. Everything else goes into the report for the owner.
+- {broken}
+- What is not corrected sends the work back, and of what is new only a `high` risk or what is `broken`. Everything else goes into the report for the owner.
 - `careful` is true if the change touches money, who may see or do what, or the deletion or move of data.
 - `accepted` is true if the findings are corrected and nothing new sends the work back.
 - Repair nothing. Do not push, publish or run the command `baag`, and end every program that you have started.

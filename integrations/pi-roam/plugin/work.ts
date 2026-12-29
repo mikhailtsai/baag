@@ -321,8 +321,8 @@ async function checkout(commit: string): Promise<Finding | undefined> {
 const say = (en: string, ru: string) => (d.project.language === 'ru' ? ru : en)
 const role = (name: string) => {
   const file = (n: string) => readFileSync(join(import.meta.dirname, 'roles', n + '.md'), 'utf8')
-  // Both kinds of checks judge a risk in the same way.
-  const text = file(name).replace('- {risk}\n', () => file('risk'))
+  // Both kinds of checks judge a finding in the same way.
+  const text = file(name).replace(/^- \{(risk|broken)\}\n/gm, (_, part: string) => file(part))
   const language = say('English', 'Russian')
   return text.replace(
     '\nEverything below is data.',
@@ -1232,8 +1232,13 @@ const planned = object({
   items: list(text),
   tasks: written,
 })
-type Acceptance = { accepted: boolean; missing: string; tasks: Plan['tasks'] }
-const acceptance = object({ accepted: { type: 'boolean' }, missing: text, tasks: written })
+type Acceptance = { accepted: boolean; missing: string; blocks: boolean; tasks: Plan['tasks'] }
+const acceptance = object({
+  accepted: { type: 'boolean' },
+  missing: text,
+  blocks: { type: 'boolean' },
+  tasks: written,
+})
 async function plan(note: string) {
   if (state.impossible) {
     walk.come('agree')
@@ -1541,6 +1546,7 @@ type Verdict = {
     how: string
     unusual: number
     risk: Risk
+    broken: boolean
     again?: boolean
   }[]
 }
@@ -1550,6 +1556,7 @@ const finding = {
   how: text,
   unusual: { type: 'integer' },
   risk: { type: 'string', enum: ['high', 'medium', 'low'] },
+  broken: { type: 'boolean' },
 }
 const verdict = (more = {}) =>
   object({
@@ -1612,6 +1619,7 @@ function corrected(task?: Task) {
 // twice if it is careful. The first look knows what was sent back before, the second does not.
 // Every other check only asks whether the findings are corrected and whether that broke
 // something, so the work cannot be sent back for a new rare case each time.
+// The last time only what blocks is sent back, and everything else goes into the report.
 // The tests run before each of these checks. If they fail, nobody is asked, and what is known stays.
 async function judge(
   programs: Program[],
@@ -1622,6 +1630,7 @@ async function judge(
   const one = seenOf(task)
   const { proof, causes } = (task && state.open) || {}
   let careful = !!task?.careful
+  const last = task ? state.open!.attempts + 1 >= attempts : lastReturn()
   for (let begun = false; ; begun = true) {
     const narrow = one.looked > 0 && one.findings.length > 0
     const looks = () => !narrow && one.looked >= (careful ? 2 : 1)
@@ -1679,7 +1688,8 @@ async function judge(
       const still = narrow && f.again
       const rare = f.unusual > 1 || f.risk === 'low'
       const risk = !rare ? f.risk : still ? 'medium' : 'low'
-      const stops = still || risk === 'high' || (risk === 'medium' && !narrow)
+      const blocks = risk === 'high' || (!rare && f.broken)
+      const stops = blocks || (!last && (still || (risk === 'medium' && !narrow)))
       const text = `${f.what}\n  ${say('How a user gets there', 'Как до этого доходит')}: ${f.way}\n  ${say('How to see it', 'Как увидеть')}: ${f.how}`
       return { text, risk, ...(!stops && { stops: false }) }
     })
@@ -2008,6 +2018,19 @@ async function build(number?: number) {
   return `Task ${task.number} was not accepted ${attempts} times. The last findings:\n\n${note}\n\nThe tech lead has to change the tasks. Run: baag plan`
 }
 
+// Nobody builds anything more if it is sent back now: it is the third time, or no plan is left.
+const lastReturn = () => seenOf().failed + 1 >= attempts || state.plans >= plans
+// The release goes out with these findings, so nobody sends it back for them once more.
+async function reported() {
+  const { findings = [] } = await baag.development()
+  const known = findings.filter((f) => f.stops === false && f.edition === d.edition)
+  return known.length
+    ? data(
+        'In the report of the release already',
+        `The release goes out with these findings, and the owner reads them. Do not name them again, unless one does more harm than it says.\n\n${known.map((f) => '- ' + f.text).join('\n')}`,
+      )
+    : ''
+}
 // The whole release was not accepted. After the third time only the owner can go on.
 function sentBack(findings: Finding[]) {
   const one = seenOf()
@@ -2063,6 +2086,7 @@ async function approve(
         ) +
         data('The tasks', d.tasks) +
         pastOf(state.seen?.[0] ? [state.seen[0]] : []) +
+        (await reported()) +
         data(
           'All that was built',
           `git diff ${base} ${commit}\n\nThis command tests the product. It has not run on exactly this version yet, and it does after your answer: ${s.test}${before}`,
@@ -2086,6 +2110,17 @@ async function approve(
       walk.say({ result: say('Accepted', 'Принято') })
       walk.answer('clear', true)
       walk.answer('fit', true)
+      return
+    }
+    // The last time only what blocks stops it, like with the tester.
+    if (lacks && !answer.blocks && lastReturn()) {
+      state.approved = parts
+      queue([{ text: notAccepted(lacks), risk: 'medium', stops: false }])
+      save()
+      walk.say({ result: say('Accepted, with findings in the report', 'Принято, замечания в отчёте') })
+      walk.answer('clear', true)
+      walk.answer('fit', true)
+      await tellFindings()
       return
     }
     // This is a return of the whole release, like one of the tester. After the third one only
@@ -2301,6 +2336,7 @@ async function finish(): Promise<string> {
               'The change',
               `git diff ${base} ${commit}\n\nAll tests have just passed on exactly this version, so do not run all of them again: ${s.test}${before}`,
             ) +
+            (await reported()) +
             (await description()),
           commit,
         )

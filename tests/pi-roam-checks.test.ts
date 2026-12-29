@@ -478,7 +478,7 @@ test('a corrected task is not looked at from the start again', { skip }, async (
     // It is still wrong. Something else that is new and not high only goes into the report.
     finds('No button'),
     builds('echo four > app.txt'),
-    finds('A new wish', 'medium', { again: false }),
+    finds('A new wish', 'medium', { again: false, broken: false }),
     // The fresh look of a high-risk task comes once, and two rare things together are no risk.
     finds('Lost after two crashes', 'high', { unusual: 2 }),
   ])
@@ -512,37 +512,49 @@ test('a corrected task is not looked at from the start again', { skip }, async (
   const more = { number: 2, title: 'Both', items: ['refund'], after: [1] }
   await c.runs(['plan'], [plan(more)], /Next: baag do 2/)
   await c.runs(['do'], [builds('echo five > app.txt'), accepts()], /Next: baag finish/)
-  await c.runs(['finish'], [finds('Money is lost', 'medium', { again: false })], /Run: baag plan/)
+  await c.runs(
+    ['finish'],
+    [finds('Money is lost', 'medium', { again: false, broken: false })],
+    /Run: baag plan/,
+  )
   assert.ok(!narrow())
 })
 
-test('a check of corrections sends back what is new only if its risk is high', { skip }, async (t) => {
-  const c = await container(t)
-  await c.runs(['plan'], [whole], /Next: baag do 1/)
-  await c.runs(
-    ['do'],
-    [
-      builds('echo two > app.txt'),
-      finds('No button'),
-      builds('echo three > app.txt'),
-      finds('Money is lost', 'high', { again: false }),
-      builds('echo four > app.txt'),
-      finds('A new wish', 'medium', { again: false }),
-    ],
-    /Task 1 is accepted/,
+for (const [risk, broken, level] of [
+  ['high', false, 'Level 1'],
+  ['medium', true, 'Level 2'],
+] as const)
+  test(
+    `a check of corrections sends back what is new only if it blocks (${risk})`,
+    { skip },
+    async (t) => {
+      const c = await container(t)
+      await c.runs(['plan'], [whole], /Next: baag do 1/)
+      await c.runs(
+        ['do'],
+        [
+          builds('echo two > app.txt'),
+          finds('No button'),
+          builds('echo three > app.txt'),
+          finds('Money is lost', risk, { again: false, broken }),
+          builds('echo four > app.txt'),
+          finds('A new wish', 'medium', { again: false, broken: false }),
+        ],
+        /Task 1 is accepted/,
+      )
+      const asked = c.asked()
+      assert.match(asked[4].prompt, /^You check corrections/)
+      assert.match(asked[5].prompt, /What a check has found\n\nMoney is lost/)
+      assert.deepEqual(
+        c.state().findings.map((f) => [f.text.split('\n')[0], f.level?.slice(0, 7), f.stops]),
+        [
+          ['No button', 'Level 2', undefined],
+          ['Money is lost', level, undefined],
+          ['A new wish', 'Level 2', false],
+        ],
+      )
+    },
   )
-  const asked = c.asked()
-  assert.match(asked[4].prompt, /^You check corrections/)
-  assert.match(asked[5].prompt, /What a check has found\n\nMoney is lost/)
-  assert.deepEqual(
-    c.state().findings.map((f) => [f.text.split('\n')[0], f.level?.slice(0, 7), f.stops]),
-    [
-      ['No button', 'Level 2', undefined],
-      ['Money is lost', 'Level 1', undefined],
-      ['A new wish', 'Level 2', false],
-    ],
-  )
-})
 
 // Writes down each run of the tests, which fail on a file with the word broken.
 const counted = (t: TestContext, c: Awaited<ReturnType<typeof container>>) => {
@@ -1047,3 +1059,57 @@ test('the container waits when its key has asked too often', async (t) => {
   await new Baag({ baag: 'http://127.0.0.1:' + port, key: 'k' }, [1]).report({})
   assert.equal(asked, 2)
 })
+
+const harmless = { broken: false }
+test('the last time only what blocks sends a task back', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [highRisk], /Next: baag do 1/)
+  const twice = [1, 2].flatMap((n) => [
+    builds(`echo ${n} > app.txt`),
+    finds('A wrong hint', 'medium', harmless),
+  ])
+  // It still gets the second look, and this one is the last time too.
+  const third = [builds('echo 3 > app.txt'), finds('A wrong hint', 'medium', harmless)]
+  await c.runs(
+    ['do'],
+    [...twice, ...third, finds('A slow page', 'medium', harmless)],
+    /Task 1 is accepted[^]*Next: baag finish/,
+  )
+  // The owner reads what it goes out with, and what was sent back before.
+  assert.deepEqual(
+    c.state().findings.map((f) => [f.text.split('\n')[0], f.level, f.stops]),
+    [
+      ['A wrong hint', 'Level 2, medium risk', undefined],
+      ['A wrong hint', 'Level 2, medium risk', undefined],
+      ['A wrong hint', 'Level 2, medium risk', false],
+      ['A slow page', 'Level 2, medium risk', false],
+    ],
+  )
+  // The last check does not begin with them again.
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  const [, before] = c.asked().at(-1)!.prompt.split('In the report of the release already')
+  assert.match(before, /A wrong hint[^]*A slow page/)
+})
+
+for (const [what, risk, more, stops] of [
+  ['harm', 'high', harmless, true],
+  ['something that does not work', 'medium', {}, true],
+  ['harm that real use does not reach', 'high', { unusual: 2 }, false],
+  ['a small thing', 'medium', harmless, false],
+] as const)
+  test(`the third check of the release decides about ${what}`, { skip }, async (t) => {
+    const c = await container(t)
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+    for (const n of [2, 3]) {
+      await c.runs(['finish'], [finds('A wrong hint', 'medium', harmless)], /not accepted[^]*baag plan/)
+      await c.runs(['plan'], [plan({ number: n, title: 'Hint', items: ['step'] })], /Next: baag do/)
+      await c.runs(['do'], [builds(`echo ${n} > app.txt`), accepts()], /Next: baag finish/)
+    }
+    const last = finds('The last one', risk, more)
+    await c.runs(['finish'], [last], stops ? /not accepted[^]*Run: baag plan/ : /R1 is published/)
+    assert.equal(c.memory().ask, stops || undefined)
+    const { text, stops: stopped } = c.state().findings.at(-1)!
+    assert.match(text, /^The last one/)
+    assert.equal(stopped, stops ? undefined : false)
+  })
