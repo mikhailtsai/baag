@@ -100,12 +100,9 @@ type Seen = {
   // How often somebody has looked at all of it, and the commit of the last check.
   looked: number
   at?: string
-  // What was sent back last and is not corrected yet.
+  // What was sent back last and is not corrected yet. After a new plan or a new sending it is all
+  // of `past`.
   findings: Finding[]
-  // The same for each item that has moved to another task, as it was when this one was judged
-  // without it. After a new sending every item has what was found while the task had it, and an empty
-  // ID, which no item can have, stands for those that the task gets only later.
-  left?: Record<string, Finding[]>
   // All that was ever sent back, in its order. Whoever plans or builds it again sees the pattern
   // and not only the last case.
   past: string[]
@@ -599,10 +596,7 @@ function startOver() {
     if (passed.conflict) state.conflict = passed.conflict
   }
   const one = state.seen?.[task]
-  if (one) {
-    Object.assign(one, { looked: 0, at: undefined })
-    replaceFindings(one, [], task)
-  }
+  if (one) Object.assign(one, { looked: 0, at: undefined, findings: [] })
   const now = d.tasks.find((t) => t.number === task)
   if (!now || over(now)) delete state.open
   else state.open = { task, attempts: 0, findings: [], ...(careful && { careful }) }
@@ -745,32 +739,19 @@ const kept = (m: State | undefined) => {
   }
 }
 // After a new sending only what Baag has counts. Nobody has to know what is corrected already. The
-// items that a task had here stay with it, so that a finding goes along with one that has moved. So
-// do those that Baag names with its findings, because the task can have lost them elsewhere, unless
-// they are done since. A finding goes only with the items that its task had when it was found. If Baag
-// does not say them, it goes with every one, also with one that the task gets later.
+// items that a task had here stay with it, so that its history goes along with one that has moved. So
+// do those that Baag names with its findings, because the task can have lost them elsewhere,
+// unless they are done since.
 function foundBefore(all: NonNullable<Development['findings']>, seen: State['seen'] = {}) {
   const stopped = all.filter((f) => f.stops !== false)
-  const done = d.tasks.flatMap((t) => (t.state === 'done' ? t.items : []))
-  // The items that its findings name.
-  const named = (task?: number) => stopped.flatMap((f) => (f.task === task && f.items) || [])
   const entry = (items: string[], task?: number): Seen => {
-    const own = stopped.filter((f) => f.task === task)
-    const findings = (some: typeof own) => some.map(({ text }) => ({ text }))
-    const about = (item: string) => findings(own.filter((f) => f.items?.includes(item) ?? true))
-    return {
-      items,
-      looked: 0,
-      findings: findings(own),
-      left: Object.fromEntries(['', ...items, ...named(task)].map((i) => [i, about(i)])),
-      past: own.map((f) => f.text),
-      failed: 0,
-    }
+    const past = stopped.filter((f) => f.task === task).map((f) => f.text)
+    return { items, looked: 0, findings: asFindings(past), past, failed: 0 }
   }
   const now: Record<number, Seen> = { 0: entry([]) }
   for (const { number, state, items } of d.tasks) {
-    const lost = named(number).filter((i) => !done.includes(i))
-    const had = [...new Set([...(seen[number]?.items ?? []), ...lost])]
+    const named = stopped.flatMap((f) => (f.task === number && f.items) || [])
+    const had = [...new Set([...(seen[number]?.items ?? []), ...named.filter((i) => !isBuilt(i))])]
     // Of a done task only what others have to build now.
     const own = state === 'done' ? moved(number, had) : [...new Set([...items, ...had])]
     // An open task can have no items at all.
@@ -1539,8 +1520,12 @@ async function plan(note: string) {
       continue
     }
     delete state.open
-    // Somebody has to look at all of it again, also at the whole release.
-    for (const one of Object.values(state.seen ?? {})) Object.assign(one, { looked: 0, at: undefined })
+    // Somebody has to look at all of it again, also at the whole release. Nobody works out which
+    // finding belongs to which item of a task, so each look at a task begins with all of them.
+    for (const [number, one] of Object.entries(state.seen ?? {})) {
+      Object.assign(one, { looked: 0, at: undefined })
+      if (Number(number)) one.findings = asFindings(one.past)
+    }
     delete state.impossible
     delete state.wrong
     delete state.replan
@@ -1669,6 +1654,11 @@ function ready() {
 }
 
 const waiting = () => d.tasks.filter((t) => t.state !== 'done' && t.state !== 'dropped')
+// Whether an item is done and no open task has it any more. Only then it leaves the history of the
+// tasks that had it. One that somebody has taken out of a task and nobody has built yet stays.
+const isBuilt = (item: string) =>
+  d.tasks.some((t) => t.state === 'done' && t.items.includes(item)) &&
+  !waiting().some((t) => t.items.includes(item))
 // What still needs a plan. An opened task covers its items only when it is done again, but it is
 // there to build them.
 const unplanned = (uncovered = d.uncovered) =>
@@ -1732,24 +1722,11 @@ const seenOf = (task?: Task) => {
   if (task) one.items = [...new Set([...one.items, ...task.items])]
   return one
 }
-// What was kept for an item that has left this task. Its ID can be a name that every object already
-// has something under, such as `constructor`.
-const leftFor = ({ left }: Seen, item: string) =>
-  left && Object.hasOwn(left, item) ? left[item] : left?.['']
-// What is wrong with a task now. That says nothing about the items that have left it.
-function replaceFindings(one: Seen, findings: Finding[], number?: number) {
-  const gone = number ? moved(number, one.items) : []
-  one.left = Object.fromEntries(gone.map((i) => [i, leftFor(one, i) ?? one.findings]))
-  one.findings = findings
-}
-// What the first look at a task begins with, also from others that had its items before.
+const asFindings = (past: string[]): Finding[] => past.map((text) => ({ text }))
+// What the first look at a task begins with, also all from others that had its items before.
 function wrongBefore(one: Seen, task?: Task) {
-  const all = known(task).flatMap((k) => {
-    const { items, findings } = k
-    const here = items.filter((i) => task?.items.includes(i))
-    const own = k === one || here.some((i) => !leftFor(k, i))
-    return [...(own ? findings : []), ...here.flatMap((i) => leftFor(k, i) ?? [])]
-  })
+  const others = known(task).filter((k) => k !== one)
+  const all = [...one.findings, ...others.flatMap((k) => asFindings(k.past))]
   return all.filter((f, i) => all.findIndex((o) => o.text === f.text) === i)
 }
 const pastOf = (seen: Seen[]) => {
@@ -1758,7 +1735,7 @@ const pastOf = (seen: Seen[]) => {
     ? data('All that was sent back so far, in its order', past.map((p, i) => `${i + 1}. ${p}`).join('\n'))
     : ''
 }
-// Accepted, so nobody has to look at it again, except for items that others still have to build.
+// Accepted, so nobody has to look at it again, except for items that an open task still has.
 // A task that is still open can have no items at all, and what is known about it stays.
 function corrected(task?: Task) {
   const all = state.seen ?? {}
@@ -1767,11 +1744,7 @@ function corrected(task?: Task) {
     for (const [key, entry] of Object.entries(all)) {
       const number = Number(key)
       if (!number) continue
-      const gone = moved(number, entry.items)
-      entry.items =
-        number === task.number
-          ? gone
-          : entry.items.filter((i) => !(gone.includes(i) && task.items.includes(i)))
+      entry.items = entry.items.filter((i) => !isBuilt(i))
       if (!entry.items.length && !waiting().some((t) => t.number === number)) delete all[number]
     }
 }
@@ -1870,7 +1843,7 @@ async function judge(
     walk.answer(serves, narrow ? !refused : refused)
     if (refused) {
       // A refusal without a reason does not replace what was found before.
-      if (serious.length) replaceFindings(one, serious, task?.number)
+      if (serious.length) one.findings = serious
       else if (!narrow) one.looked--
       const unnamed = say(
         'The tester did not accept it and named no reason.',
@@ -1883,7 +1856,7 @@ async function judge(
         ...(serious.length && { judged: { again: narrow && answer.findings.some((f) => f.again) } }),
       }
     }
-    replaceFindings(one, [], task?.number)
+    one.findings = []
     // The tester sees more than the plan knew. Baag keeps it, so that an interruption
     // does not lose the second look.
     const found = !!task && answer.careful && !careful

@@ -314,7 +314,9 @@ test('the first look knows what was sent back, and the second one does not', { s
   await c.runs(['plan'], [plan(careful)], /Next: baag do 1/)
   let from = c.asked().length
   await c.runs(['do'], [builds('true'), accepts(), accepts()], /Next: baag finish/)
-  assert.deepEqual(looks(from), ['No label', undefined])
+  assert.deepEqual(looks(from), ['No button', undefined])
+  const again = c.asked().slice(from)
+  assert.match(again[1].prompt, /What an earlier check has sent back\n\nNo button\n[^]*\nNo label\n/)
   from = c.asked().length
   await c.runs(['finish'], [finds('Both fail')], /Run: baag plan/)
   await c.runs(
@@ -405,7 +407,7 @@ test(
     const rest = { number: 3, title: 'Rest', items: ['balance', 'screen', 'refund'] }
     await c.runs(['plan'], [plan(other, rest)], /Next: baag do 2/)
     await c.runs(['do'], [builds('true'), accepts()], /Next: baag do 3/)
-    assert.match(last()!, /^No three\n/)
+    assert.match(last()!, /^No two\n[^]*\nNo three\n/)
     assert.match(await c.baag('block', 'It cannot be'), /is blocked/)
     c.approve('Cancel at once')
     const again = { number: 4, title: 'Step', items: ['step'] }

@@ -433,8 +433,8 @@ for (const way of ['resent', 'refused three times'] as const)
     assert.match(prompts(c, 'developer').at(-1)!, /sent back[^]*Refund is paid twice/)
     const { prompt } = c.asked().at(-1)!
     assert.match(prompt, /What an earlier check has sent back\n\nRefund is paid twice/)
-    // It was found in the other task after they had parted, and is corrected there.
-    assert.doesNotMatch(prompt, /No button/)
+    // The whole history of the other task goes along, also what was found after they had parted.
+    assert.match(prompt, /What an earlier check has sent back[^]*No button/)
     assert.deepEqual(c.memory().seen, {})
   })
 
@@ -466,15 +466,15 @@ for (const id of ['constructor', '__proto__']) {
         resend(c, 2)
       } else await c.runs(['do'], [...lost, ...lost, ...lost], /not accepted 3 times/)
       await c.runs(['plan'], [plan(one, gets)], /Next: baag do 1/)
-      // Each check of task 1 writes anew what was kept for the item, the last one in a command of
-      // its own.
+      // No check of task 1 takes away what is known about the item, also not the last one in a
+      // command of its own.
       const out = { role: 'developer', by: 'claude', fails: 'Please sign in' }
       const first = [builds('true'), finds('No button'), out, { ...out, by: 'codex' }]
       await c.runs(['do'], first, /sign in/)
       const kept = () => {
-        const { left } = c.memory().seen[1]
-        assert.deepEqual(Object.keys(left), [id])
-        assert.match(left[id][0].text, /^Voucher is paid twice/)
+        const { items, past } = c.memory().seen[1]
+        assert.ok(items.includes(id))
+        assert.match(past[0], /^Voucher is paid twice/)
       }
       kept()
       await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag do 2/)
@@ -484,7 +484,7 @@ for (const id of ['constructor', '__proto__']) {
       assert.deepEqual([developer.role, tester.role], ['developer', 'tester'])
       assert.match(developer.prompt, /sent back[^]*Voucher is paid twice/)
       assert.match(tester.prompt, /What an earlier check has sent back\n\nVoucher is paid twice/)
-      assert.doesNotMatch(tester.prompt, /No button/)
+      assert.match(tester.prompt, /What an earlier check has sent back[^]*No button/)
       for (const { prompt } of [developer, tester]) assert.doesNotMatch(prompt, /undefined/)
       assert.deepEqual(c.memory().seen, {})
     })
@@ -503,16 +503,13 @@ for (const id of ['constructor', '__proto__']) {
       [plan({ ...two, items: [id] }, { ...two, number: 3, items: all })],
       /baag do 2/,
     )
-    // It was found while task 1 had all of its items, so it is kept for each of them, and for no
-    // item that task 1 would get later.
-    const { '': later, ...left } = c.memory().seen[1].left
-    assert.deepEqual(later, [])
-    assert.deepEqual(Object.keys(left).sort(), [...all, id].sort())
-    for (const kept of Object.values<{ text: string }[]>(left))
-      assert.deepEqual(
-        kept.map((f) => f.text.split('\n')[0]),
-        ['Voucher is paid twice'],
-      )
+    // It goes along with each item that task 1 had.
+    const { items, past } = c.memory().seen[1]
+    assert.deepEqual(items.toSorted(), [...all, id].sort())
+    assert.deepEqual(
+      past.map((text: string) => text.split('\n')[0]),
+      ['Voucher is paid twice'],
+    )
     await c.runs(['do'], [builds('echo 2 > two.txt'), accepts()], /Next: baag do 3/)
     const [developer, tester] = c.asked().slice(-2)
     assert.match(developer.prompt, /sent back[^]*Voucher is paid twice/)
@@ -540,18 +537,21 @@ test('a finding goes with an item that somebody else gives to another task', { s
   assert.match(c.asked().at(-1)!.prompt, /What an earlier check has sent back\n\nRefund is paid twice/)
 })
 
-// BAAG keeps with each finding which items its task had, so what was found after an item had left
-// does not go with it.
+// All that was sent back in a task goes along with each item that it had, also what was found after
+// an item had left.
 const rest = { number: 1, title: 'Balance', items: ['balance'] }
 const gone = { number: 2, title: 'Refund', items: ['refund', 'screen', 'step'] }
 const twice = [builds('true'), finds('Refund paid twice', 'high')]
 const signedOut = ['claude', 'codex'].map((by) => ({ role: 'developer', by, fails: 'Please sign in' }))
-const sentBefore = (c: Container) => {
-  const { role, prompt } = c.asked().at(-1)!
-  assert.equal(role, 'tester')
+const sentBeforeIn = (prompt: string) => {
   assert.doesNotMatch(prompt, /undefined/)
   const [, before = ''] = prompt.split('What an earlier check has sent back')
   return ['Refund paid twice', 'Balance button missing'].filter((x) => before.includes(x))
+}
+const sentBefore = (c: Container) => {
+  const { role, prompt } = c.asked().at(-1)!
+  assert.equal(role, 'tester')
+  return sentBeforeIn(prompt)
 }
 const split = async (c: Container) => {
   await c.runs(['plan'], [whole], /Next: baag do 1/)
@@ -561,7 +561,7 @@ const split = async (c: Container) => {
 for (const [way, sends] of Object.entries(ways)) {
   for (const stored of ['with its items', 'by an earlier BAAG'])
     test(
-      `only what was found before an item left goes with it: ${way}, ${stored}`,
+      `the whole history of a task goes with an item that left it: ${way}, ${stored}`,
       { skip },
       async (t) => {
         const c = await container(t)
@@ -573,8 +573,8 @@ for (const [way, sends] of Object.entries(ways)) {
           accepts(),
         ]
         await c.runs(['do'], first, /Next: baag do 2/)
-        const old = stored === 'by an earlier BAAG'
-        if (old) c.change((q) => q.development![1].findings!.forEach((f) => delete f.items))
+        if (stored === 'by an earlier BAAG')
+          c.change((q) => q.development![1].findings!.forEach((f) => delete f.items))
         stops(c)
         sends(c)
         await c.runs(['plan'], [plan(gone)], /Next: baag do 2/)
@@ -582,28 +582,24 @@ for (const [way, sends] of Object.entries(ways)) {
         assert.match(prompts(c, 'techlead').at(-1)!, /Refund paid twice[^]*Balance button missing/)
         await c.runs(['do'], [builds('echo 2 > two.txt'), accepts()], /Next: baag finish/)
         assert.match(prompts(c, 'developer').at(-1)!, /Refund paid twice[^]*Balance button missing/)
-        assert.deepEqual(sentBefore(c), ['Refund paid twice', ...(old ? ['Balance button missing'] : [])])
+        assert.deepEqual(sentBefore(c), ['Refund paid twice', 'Balance button missing'])
         assert.deepEqual(c.memory().seen, {})
       },
     )
 
-  test(
-    `each item of a dropped task takes what was found while it was there: ${way}`,
-    { skip },
-    async (t) => {
-      const c = await container(t)
-      await split(c)
-      await c.runs(['do'], [builds('true'), finds('Balance button missing'), ...signedOut], /sign in/)
-      stops(c)
-      sends(c)
-      await c.runs(['plan'], [plan(gone, { ...rest, number: 3 })], /Next: baag do 2/)
-      await c.runs(['do'], [builds('echo 2 > two.txt'), accepts()], /Next: baag do 3/)
-      assert.deepEqual(sentBefore(c), ['Refund paid twice'])
-      await c.runs(['do'], [builds('echo 3 > three.txt'), accepts()], /Next: baag finish/)
-      assert.deepEqual(sentBefore(c), ['Refund paid twice', 'Balance button missing'])
-      assert.deepEqual(c.memory().seen, {})
-    },
-  )
+  test(`each item of a dropped task takes its whole history: ${way}`, { skip }, async (t) => {
+    const c = await container(t)
+    await split(c)
+    await c.runs(['do'], [builds('true'), finds('Balance button missing'), ...signedOut], /sign in/)
+    stops(c)
+    sends(c)
+    await c.runs(['plan'], [plan(gone, { ...rest, number: 3 })], /Next: baag do 2/)
+    await c.runs(['do'], [builds('echo 2 > two.txt'), accepts()], /Next: baag do 3/)
+    assert.deepEqual(sentBefore(c), ['Refund paid twice', 'Balance button missing'])
+    await c.runs(['do'], [builds('echo 3 > three.txt'), accepts()], /Next: baag finish/)
+    assert.deepEqual(sentBefore(c), ['Refund paid twice', 'Balance button missing'])
+    assert.deepEqual(c.memory().seen, {})
+  })
 }
 
 // A plan after the new sending can also give a task an item that it did not have before, and the next
@@ -618,8 +614,8 @@ for (const [way, sends] of Object.entries(ways))
         await c.runs(['plan'], [plan(rest, gone)], /Next: baag do 1/)
         const missing = [builds('true'), finds('Balance button missing')]
         await c.runs(['do'], [...missing, ...missing, ...missing], /not accepted 3 times/)
-        const old = stored === 'by an earlier BAAG'
-        if (old) c.change((q) => q.development![1].findings!.forEach((f) => delete f.items))
+        if (stored === 'by an earlier BAAG')
+          c.change((q) => q.development![1].findings!.forEach((f) => delete f.items))
         stops(c)
         sends(c)
         await c.runs(['plan'], [plan(whole.answer.tasks[0])], /Next: baag do 1/)
@@ -631,7 +627,7 @@ for (const [way, sends] of Object.entries(ways))
         await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag do 3/)
         assert.deepEqual(sentBefore(c), ['Balance button missing'])
         await c.runs(['do'], [builds('echo 3 > three.txt'), accepts()], /Next: baag finish/)
-        assert.deepEqual(sentBefore(c), old ? ['Balance button missing'] : [])
+        assert.deepEqual(sentBefore(c), ['Balance button missing'])
         assert.match(prompts(c, 'developer').at(-1)!, /sent back[^]*Balance button missing/)
         assert.deepEqual(c.memory().seen, {})
       },
@@ -671,12 +667,104 @@ for (const [way, sends] of Object.entries(ways))
         const first = [builds('true'), finds('No button'), builds('echo 1 > one.txt'), accepts()]
         await c.runs(['do'], first, /Next: baag do 3/)
         await c.runs(['do'], [builds('echo 3 > three.txt'), accepts()], /Next: baag finish/)
-        assert.deepEqual(sentBefore(c), ['Refund paid twice'])
-        assert.doesNotMatch(c.asked().at(-1)!.prompt, /No button/)
+        assert.deepEqual(sentBefore(c), ['Refund paid twice', 'Balance button missing'])
+        assert.match(c.asked().at(-1)!.prompt, /What an earlier check has sent back[^]*No button/)
         assert.match(prompts(c, 'developer').at(-1)!, /Refund paid twice[^]*Balance button missing/)
         assert.deepEqual(c.memory().seen, {})
       },
     )
+
+// The tech lead divides task 1, with and without a new sending after that.
+const second = { number: 2, title: 'Refund', items: ['refund', 'screen'] }
+const third = { number: 3, title: 'Refund by phone', items: ['refund', 'balance', 'step'] }
+for (const [way, sends] of Object.entries({ 'without a sending': undefined, ...ways })) {
+  // Once task 2 is accepted, task 3 still has the refund to build.
+  test(`a finding goes with an item to both tasks that have it: ${way}`, { skip }, async (t) => {
+    const c = await container(t)
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    await c.runs(['do'], [...twice, ...twice, ...twice], /not accepted 3 times/)
+    await c.runs(['plan'], [plan(second, third)], /Next: baag do 2/)
+    if (!sends) {
+      // An earlier container under development kept findings by item, which counts for nothing now.
+      const { seen } = c.memory()
+      remember(c, { seen: { ...seen, 1: { ...seen[1], left: { '': [], refund: [] } } } })
+    }
+    await c.runs(['do'], [builds('echo 2 > two.txt'), accepts()], /Next: baag do 3/)
+    assert.deepEqual(sentBefore(c), ['Refund paid twice'])
+    assert.ok(c.memory().seen[1].items.includes('refund'))
+    if (sends) {
+      stops(c)
+      sends(c)
+      await c.runs(['plan'], [plan(third)], /Next: baag do 3/)
+    }
+    await c.runs(['do'], [builds('echo 3 > three.txt'), accepts()], /Next: baag finish/)
+    assert.deepEqual(sentBefore(c), ['Refund paid twice'])
+    assert.match(prompts(c, 'developer').at(-1)!, /sent back[^]*Refund paid twice/)
+    // No open task has an item of task 1 any more.
+    assert.deepEqual(c.memory().seen, {})
+  })
+
+  test(`a finding goes with an item to another task and back: ${way}`, { skip }, async (t) => {
+    const c = await container(t)
+    await split(c)
+    const { answer } = builds('true')
+    const stuck = { role: 'developer', answer: { ...answer, done: false, answer: 'Too much' } }
+    const missing = [builds('true'), finds('Balance button missing')]
+    await c.runs(['do'], [...missing, stuck], /Task 1 is not done/)
+    if (sends) {
+      stops(c)
+      sends(c)
+    }
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag finish/)
+    assert.deepEqual(sentBefore(c), ['Refund paid twice', 'Balance button missing'])
+    assert.deepEqual(c.memory().seen, {})
+  })
+}
+
+test('the rest of a divided task is accepted without a new sending', { skip }, async (t) => {
+  const c = await container(t)
+  await split(c)
+  // Its first look begins with all that was sent back, and the check of the correction only with
+  // what is not corrected yet.
+  const missing = [builds('true'), finds('Balance button missing')]
+  await c.runs(['do'], [...missing, ...signedOut], /sign in/)
+  assert.deepEqual(sentBeforeIn(prompts(c, 'tester').at(-1)!), ['Refund paid twice'])
+  await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag do 2/)
+  assert.deepEqual(sentBefore(c), ['Balance button missing'])
+  await c.runs(['do'], [builds('echo 2 > two.txt'), accepts()], /Next: baag finish/)
+  assert.deepEqual(sentBefore(c), ['Refund paid twice', 'Balance button missing'])
+  assert.deepEqual(c.memory().seen, {})
+})
+
+test('a check of corrections gets only what is not corrected yet', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [...twice, builds('echo 1 > one.txt'), accepts()], /Next: baag finish/)
+  assert.match(c.asked().at(-1)!.prompt, /^You check corrections/)
+  assert.deepEqual(sentBefore(c), ['Refund paid twice'])
+  assert.deepEqual(c.memory().seen, {})
+  const d = await container(t)
+  await d.runs(['plan'], [whole], /Next: baag do 1/)
+  const other = [builds('true'), finds('Balance button missing', 'high', { again: false })]
+  await d.runs(['do'], [...twice, ...other, builds('echo 1 > one.txt'), accepts()], /baag finish/)
+  assert.deepEqual(sentBefore(d), ['Balance button missing'])
+})
+
+test('a finding stays with an item that somebody else takes out of a task', { skip }, async (t) => {
+  const c = await container(t)
+  await split(c)
+  const other = new Baag({ ...settingsOf(c), key: c.key('work', undefined, 'Another') })
+  const { release, edition, mark } = await other.development()
+  const tasks = [{ number: 2, items: ['screen', 'step'] }]
+  await other.report({ op: 'tasks', release, edition, mark, tasks })
+  // Nobody has the refund while task 1 is accepted, and it is not built yet.
+  await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Task 1 is accepted/)
+  await c.runs(['plan'], [plan({ ...gone, number: 3 })], /Next: baag do 3/)
+  await c.runs(['do'], [builds('echo 3 > three.txt'), accepts()], /Next: baag finish/)
+  assert.deepEqual(sentBefore(c), ['Refund paid twice'])
+  assert.deepEqual(c.memory().seen, {})
+})
 
 test('a finding does not go with an item that is done since', { skip }, async (t) => {
   const c = await container(t)

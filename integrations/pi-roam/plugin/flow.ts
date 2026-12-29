@@ -167,8 +167,8 @@ export const parts: Part[] = [
         'question',
         'planning',
         [
-          `Yes: ${attempts} attempts of the same work failed again, or the whole release was sent back ${attempts} times. Then only the owner can go on.`,
-          `Да: та же работа снова не прошла ${attempts} раза или весь релиз вернули ${attempts} раза. Дальше решает только владелец.`,
+          `Yes: ${attempts} attempts of the same work failed again, or the whole release was sent back ${attempts} times. Then only the owner can go on. After a new plan the refusals of an earlier task may go along with each of its items, so this can come earlier.`,
+          `Да: та же работа снова не прошла ${attempts} раза или весь релиз вернули ${attempts} раза. Дальше решает только владелец. После нового плана возвраты прежней задачи могут перейти с каждым её пунктом, поэтому вопрос может прийти раньше.`,
         ],
       ),
       agent('question', techlead, ['asks the owner one question', 'готовит вопрос владельцу'], 'can', [
