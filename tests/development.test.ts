@@ -1682,6 +1682,33 @@ test('every new block keeps the words of the run that was reported last', () => 
       }
 })
 
+test('the words of the executor arrive through MCP and stay in the block exactly as sent', async (t) => {
+  const f = await team(t)
+  const work = await f.connect('work', 'Roam')
+  await f.approve(await f.build())
+  const about = { release: 1, edition: 1 }
+  const report = (x: object) => ({ intent: uid(), report: { ...about, ...x } })
+  const step = (note: string) => report({ op: 'step', step: 'Checks', note })
+  const run = (state: string) => (result: string) =>
+    report({ op: 'runs', runs: [{ run: uid(), state, result }] })
+  const words = '    Build\n        Compile\n        Test\n'
+  const kinds = [step, ...['open', 'waiting', 'done', 'failed'].map(run)]
+  for (const [i, says] of kinds.entries()) {
+    const limit = i ? 600 : 1200
+    for (const text of [words, ' '.repeat(limit - 2) + 'x\n']) {
+      await work.call('report', says(text))
+      const { mark } = (await f.status()).latest
+      await f.web(f.on + 'development/stop', { intent: uid(), ...about, mark })
+      const { blocked, blocks } = await work.call('development')
+      assert.deepEqual([blocked.said.note, blocks.at(-1).said.note], [text, text])
+      await f.resend({})
+    }
+    // The limit counts all that is sent, and a text without a word is none.
+    for (const text of ['x'.repeat(limit) + '\n', '', ' \n '])
+      assert.ok((await work.raw('report', says(text))).failed)
+  }
+})
+
 test('an earlier sending says whether a block has ended it, whatever the clock says', () => {
   const { p, approve, draft } = start()
   approve()

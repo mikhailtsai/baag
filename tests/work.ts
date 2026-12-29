@@ -931,6 +931,7 @@ export async function stopping(browser: Browser) {
     const { development: before } = f.store.read(id)
     const slot = 'Waiting for a deployment slot'
     const long = 'The first line\n' + 'and many more words '.repeat(25).trim() + '\n' + 'x'.repeat(80)
+    const spaces = '  Expected: a  b\n  Actual:   a b'
     const said = async (place: Locator, lang: 'en' | 'ru', name: string, text?: string) => {
       const last = words[lang].last.split(':')[0] + ': '
       const line = place.locator('.workTask > small').filter({ hasText: last })
@@ -948,6 +949,7 @@ export async function stopping(browser: Browser) {
       const cases = [
         ['slot', '', slot],
         ['long', '', long],
+        ['spaces', '', spaces],
         ['wordless', run, undefined],
         ['stored', run, undefined],
       ] as const

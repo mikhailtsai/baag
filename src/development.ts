@@ -6,6 +6,7 @@ import {
   isOpen,
   keepRuns,
   keepScheme,
+  ownWords,
   runsReport,
   schemeReport,
   type Run,
@@ -598,7 +599,7 @@ export const report = z.discriminatedUnion('op', [
       role: place.optional(),
       program: place.optional(),
       task: number.optional(),
-      note: z.string().trim().min(1).max(1200).optional(),
+      note: ownWords(1200).optional(),
     })
     .strict(),
   z.object({ op: z.literal('scheme'), ...about, ...schemeReport }).strict(),
