@@ -928,7 +928,7 @@ test('slow answers hold a release up and lose nothing', { skip }, async (t) => {
       ['finish'],
       [accepts()],
       step === 'ahead'
-        ? /^Nothing was pushed or published\. Baag [^]* answers too slowly/
+        ? /^Nothing more was pushed or published\. Baag [^]* answers too slowly/
         : /^The commit [0-9a-f]{12} is in the branch main already, and only the command in `publish` has not begun[^]* answers too slowly/,
     )
     const after = c.git('rev-parse', 'main')
@@ -1013,10 +1013,29 @@ test(
       assert.match(said, late)
       const status = await c.baag('status')
       assert.match(status, unfinished)
+      assert.match(status, /who decides whether to run it/)
       assert.match(status, /These tasks are not done here: 2\. Next\./)
     }
   },
 )
+test('a late task is named also if the product needs no command', { skip }, async (t) => {
+  const c = await first(t)
+  let done = false
+  await between(t, c, async (_, pass, report) => {
+    if (!done && !report && c.git('rev-parse', 'main') === c.memory().checked?.commit) {
+      done = true
+      await writes(c, next)
+      assert.ok(c.reads(version(c)))
+    }
+    return pass()
+  })
+  await c.runs(
+    ['finish'],
+    [accepts()],
+    /^R1 is implemented\. These tasks came into Baag too late for it and are not in it: 2\. Next\./,
+  )
+  assert.ok(done)
+})
 test('a push of an earlier edition is not to be published by hand', { skip }, async (t) => {
   // Also if the memory of the container was lost in between.
   for (const lost of [false, true]) {
@@ -1048,6 +1067,15 @@ test('a command that is set after the push is named as the next step', { skip },
   assert.match(await c.baag('status'), /Next: nothing/)
   c.settings({ publish: 'touch "$HOME/published"', manifest: 'version.json' })
   assert.match(await c.baag('status'), /Next: baag finish/)
+  // With a late task nothing goes on by itself, but the person hears of the command.
+  await writes(c, next)
+  for (const command of ['status', 'plan', 'do', 'finish']) {
+    const said = await c.baag(command)
+    assert.match(said, /R1 is already published/)
+    assert.match(said, unfinished)
+  }
+  assert.equal(existsSync(join(c.home, 'published')), false)
+  await writes(c, { ...next, state: 'dropped' })
   await c.runs(['finish'], [accepts()], /^R1 is published/)
   assert.ok(existsSync(join(c.home, 'published')))
   assert.match(await c.baag('status'), /Next: nothing/)
@@ -1274,5 +1302,7 @@ test('the short question notices that there is no release any more', { skip }, a
   })
   const now = await baag.latest()
   assert.equal(now.release, null)
+  // Not the whole at once, because the difference would be very long.
+  assert.equal(now.earlier, undefined)
   assert.deepEqual({ ...now, now: 0 }, { ...(await baag.development()), now: 0 })
 })

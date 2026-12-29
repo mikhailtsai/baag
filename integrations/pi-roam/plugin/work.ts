@@ -726,7 +726,7 @@ async function open(works: boolean, goes: boolean) {
         ended,
         ...(late
           ? [
-              `The product names it already, but the command in \`publish\` has not finished for the commit ${late.slice(0, 12)}: ${s.publish}. Tell the person, who has to run it.`,
+              `The product names it already, but the command in \`publish\` has not finished for the commit ${late.slice(0, 12)}: ${s.publish}. Tell the person, who ${waiting().length ? 'decides whether' : 'has'} to run it.`,
             ]
           : []),
         ...(maybe
@@ -1487,6 +1487,11 @@ function check(tasks: Plan['tasks'], finished: Task[]) {
 }
 const another =
   'Usually the rest belongs to the next release: end your turn. Only if the product must not have it like this and does not name it yet, run: baag block "what is missing". Then the owner decides, and it gets a new mark if it is sent again.'
+// It can be set after the push. With a late task no command of the container comes to it any more.
+const notRun = () =>
+  s.publish && state.pushed && state.published !== state.pushed && waiting().length
+    ? ` The command in \`publish\` has not finished for the commit ${state.pushed.slice(0, 12)}: ${s.publish}. If the product needs it, tell the person, who decides whether to run it.`
+    : ''
 // The product can name a release at any moment once it has left the container, and then it is
 // implemented. So what is built after that could be missing in it, and both would have the same mark.
 async function stillHere(from: 'leadplan' | 'leaddo') {
@@ -1527,7 +1532,7 @@ async function stillHere(from: 'leadplan' | 'leaddo') {
     await tellRuns()
     await waitsNow()
   }
-  throw new Stop(`${d.name} is already published, so nothing new is built for it. ${another}`)
+  throw new Stop(`${d.name} is already published, so nothing new is built for it. ${another}${notRun()}`)
 }
 // Nothing is built or published while the tech lead has to look at it first.
 function ready() {
@@ -2347,7 +2352,7 @@ async function finish(): Promise<string> {
       // The check can take hours. Only what the owner still wants to have is published. Nothing
       // that waits for the network may come between this and the push.
       const now = await lastLook(isSame)
-      if (!walk.answer('quick', !!now) || !now) throw tooSlow('Nothing was pushed or published.')
+      if (!walk.answer('quick', !!now) || !now) throw tooSlow('Nothing more was pushed or published.')
       walk.answer('still', isSame(now))
       await unchanged(now)
       if (refusal) throw refusal
@@ -2718,7 +2723,7 @@ function overview() {
     ...d.tasks.filter((t) => t.state !== 'dropped').map(mark),
     ...(state.failure ? [lastFailure + state.failure] : []),
     late
-      ? `Next: ${d.name} is already published, so nothing new is built for it. ${another}`
+      ? `Next: ${d.name} is already published, so nothing new is built for it. ${another}${notRun()}`
       : `Next: ${away && waits(d) && !left ? 'nothing. The product has to name the release. End your turn.' : next}`,
   ].join('\n')
 }
