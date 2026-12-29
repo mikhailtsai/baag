@@ -99,7 +99,17 @@ test('the first message says why the release comes again', () => {
   is(text(2, { earlier: twice(1), blocks: [why] }), corrected, facts, begin)
   // A container without its session hears it too.
   const approved = 'The owner has approved R6.2 of Shop. Lead its development.'
-  is(text(2, { earlier, blocks: [why] }, {}), approved, facts, stopped, begin)
+  const now = approved + ' The owner has corrected the description.'
+  is(text(2, { earlier, blocks: [why] }, {}), now, facts, stopped, begin)
+  is(text(2, { earlier }, {}), now, facts, begin)
+  const unchanged = approved.replace('R6.2', 'R6') + ' The owner has sent the same description again.'
+  is(text(1, { earlier, blocks: [block] }, {}), unchanged, facts, blocked, begin)
+  // Nothing was sent before the first time.
+  is(text(1, {}, {}), approved.replace('R6.2', 'R6'), facts, begin)
+  // BAAG says whether a block has ended a sending, whatever clock it had.
+  const over = (blocked: boolean) => [{ edition: 1, time: 10, blocked }]
+  is(text(2, { earlier: over(true), blocks: [{ ...why, time: 5 }] }), corrected, facts, stopped, begin)
+  is(text(2, { earlier: over(false), blocks: [why] }), corrected, facts, begin)
 })
 
 test('a lead begins anew with another approval under the same number', () => {

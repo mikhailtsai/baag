@@ -58,12 +58,18 @@ export function message(
 function opening(d: Development, again: boolean) {
   const { since, added, changed, removed } = d.difference
   const before = d.earlier?.at(-1)
-  // Only the block that ended the last sending is why the release comes again.
-  const block = d.blocks.findLast((b) => before && b.time >= before.time)
+  const last = d.blocks.at(-1)
+  // Only a block that ended the last sending is why the release comes again. If BAAG does not say
+  // whether one did, the times do.
+  const block = before && last && (before.blocked ?? last.time >= before.time) ? last : undefined
   return [
-    again
-      ? `${d.name} is in development again. The owner ${before && before.edition < d.edition ? 'has corrected the description' : 'has sent the same description again'}.`
-      : `The owner has approved ${d.name} of ${d.project.name}. Lead its development.`,
+    (again
+      ? `${d.name} is in development again.`
+      : `The owner has approved ${d.name} of ${d.project.name}. Lead its development.`) +
+      // Also for a new session, which has not seen the sending before.
+      (before
+        ? ` The owner has ${before.edition < d.edition ? 'corrected the description' : 'sent the same description again'}.`
+        : ''),
     `Compared with ${since ? 'R' + since + ', the last implemented release' : 'nothing, because no release was implemented yet'}: ${added} items added, ${changed} changed, ${removed} removed.`,
     ...(block?.stopped
       ? [block.reason ? `The owner had stopped it because: ${block.reason}` : 'The owner had stopped it.']

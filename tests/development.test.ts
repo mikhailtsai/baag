@@ -1642,6 +1642,28 @@ test('every new block keeps what the executor said last in this sending', () => 
   assert.equal(p.development![1].blocks.length, 3)
 })
 
+test('an earlier sending says whether a block has ended it, whatever the clock says', () => {
+  const { p, approve, draft } = start()
+  approve()
+  const at = { release: 1, edition: 1 }
+  const sent = () => p.development![1].sent!
+  const ended = () => developmentOf(p, 0)!.earlier.map((s) => s.blocked)
+  stop(p, owner, { ...at, mark: sent().mark }, sent().time - 60000)
+  sendRelease(p, owner, { ...at, mark: sent().mark })
+  assert.deepEqual(ended(), [true])
+  // Replaced by a next edition, and given up by a recovery.
+  draft()
+  approve()
+  halt(p)
+  assert.deepEqual(ended(), [true, false, false])
+  sendRelease(p, owner, { release: 1, edition: 2 })
+  stop(p, owner, { release: 1, edition: 2, mark: sent().mark })
+  halt(p)
+  sendRelease(p, owner, { release: 1, edition: 2, mark: sent().mark })
+  assert.deepEqual(ended(), [true, false, false, true])
+  assert.equal('blocked' in developmentOf(p, 0)!.sent!, false)
+})
+
 test('the clock of the server does not decide what was said last', () => {
   const { p, approve, say } = start()
   approve()

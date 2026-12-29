@@ -127,6 +127,9 @@ export type Sent = {
   // The run that was reported last about it, null before the first one. One that an earlier version
   // stored does not say it.
   run?: string | null
+  // Only of one that is over: whether a block has ended it, because the clock can be set back. One
+  // that an earlier version stored does not say it.
+  blocked?: boolean
 }
 export type Development = {
   // When this edition was given to the executor. Without it nothing starts.
@@ -336,7 +339,7 @@ function keep<T>(d: Development, name: 'blocks' | 'findings', all: T[]) {
   return all.slice(-max)
 }
 function keepSent(d: Development) {
-  if (d.sent) d.earlier = [...(d.earlier ?? []), d.sent]
+  if (d.sent) d.earlier = [...(d.earlier ?? []), { ...d.sent, blocked: !!d.blocked }]
   delete d.sent
 }
 // An approved release goes into development at once.

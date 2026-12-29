@@ -8,7 +8,7 @@ import { uid } from '../src/graph.ts'
 import { apply, publish, ref } from '../src/workflow.ts'
 import { withMark, sendNow as send } from './released.ts'
 import { Baag } from '../integrations/pi-roam/plugin/baag.ts'
-import { message } from '../integrations/pi-roam/plugin/lead.ts'
+import { type Lead, message } from '../integrations/pi-roam/plugin/lead.ts'
 import {
   skip,
   together,
@@ -91,10 +91,13 @@ async function stopped(t: TestContext, reason?: string) {
   assert.match(said, /R1 is blocked/)
   return { c, third: three[2] }
 }
-// What the team lead reads first about the present sending, in the session of the release.
-const first = async (c: Awaited<ReturnType<typeof container>>) => {
+// What the team lead reads first about the present sending, in the session of the release or a new one.
+const first = async (
+  c: Awaited<ReturnType<typeof container>>,
+  sessions: Lead['sessions'] = { 1: 's' },
+) => {
   const d = await new Baag(settingsOf(c)).development()
-  return message({ sessions: { 1: 's' }, count: 0, at: 0, tries: 0 }, d, 'none', 1)!.text
+  return message({ sessions, count: 0, at: 0, tries: 0 }, d, 'none', 1)!.text
 }
 const states = (c: Awaited<ReturnType<typeof container>>) => c.state().tasks.map((x) => x.state)
 
@@ -159,6 +162,31 @@ test('an edition without a block begins with a plan too', { skip }, async (t) =>
   await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag finish/)
   await c.runs(['finish'], [accepts()], /R1\.2 is published/)
 })
+
+test(
+  'a stop is told in every session, also if the clock of the studio went back',
+  { skip },
+  async (t) => {
+    const c = await container(t)
+    const ends = (reason: string) =>
+      c.change((q) => {
+        const { mark, time } = q.development![1].sent!
+        stop(q, owner, { release: 1, edition: 1, mark, reason }, time - 60000)
+      })
+    ends('The bank is closed')
+    resend(c)
+    const both: Lead['sessions'][] = [{ 1: 's' }, {}]
+    const same =
+      /The owner has sent the same description again\.\n[^]*\n\nThe owner had stopped it because: The bank/
+    for (const sessions of both) assert.match(await first(c, sessions), same)
+    ends('A rule is missing')
+    c.approve('Cancel by phone')
+    const now =
+      /The owner has corrected the description\.\n[^]*\n\nThe owner had stopped it because: A rule is missing\n/
+    for (const sessions of both) assert.match(await first(c, sessions), now)
+    assert.match(await first(c, {}), /^The owner has approved R1\.2 of Shop\. Lead its development\. The/)
+  },
+)
 
 test('the tech lead reads a stop of the owner and a block apart', { skip }, async (t) => {
   const c = await container(t)

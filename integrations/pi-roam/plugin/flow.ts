@@ -64,8 +64,8 @@ export const parts: Part[] = [
         'Лично подтверждает релиз. С этого всё начинается. Пока о релизе ничего не сообщили, можно утвердить дополнение как его следующую редакцию.',
       ]),
       asks('free', ['May this release begin?', 'Можно начать этот релиз?'], 'dev', '<approve', [
-        'Not while a release is in development about which something was already reported, while the product has no version address or gives no fresh answer there, or if it already names this number or a later one. The first release of a new product needs no answer.',
-        'Нельзя, пока в разработке релиз, о котором уже что-то сообщили, у продукта нет адреса версии или свежего ответа с него, или продукт уже называет этот номер либо более поздний. Для первого релиза нового продукта ответ не нужен.',
+        'Not while a release is in development about which something was already reported, while the product has no version address or gives no fresh answer there, or if it already names this edition of the release or something later. The first release of a new product needs no answer.',
+        'Нельзя, пока в разработке релиз, о котором уже что-то сообщили, у продукта нет адреса версии или свежего ответа с него, или продукт уже называет эту редакцию релиза либо что-то более позднее. Для первого релиза нового продукта ответ не нужен.',
       ]),
       program(
         'dev',
@@ -133,8 +133,8 @@ export const parts: Part[] = [
         'Да: владелец утверждает следующую редакцию, например R2.2. Нет: отправляет ту же ещё раз, можно с пояснением.',
       ]),
       asks('again', ['May it be sent again?', 'Можно отправить снова?'], '<dev', '<owner', [
-        'It needs a fresh answer of the product that names no later release, and this one only if the owner has stopped it.',
-        'Нужен свежий ответ продукта без более позднего релиза. Этот релиз он может называть, только если его остановил владелец.',
+        'It needs a fresh answer of the product that names nothing later than this edition. It can name this edition with one of its marks only if the owner has stopped it. The first release of a new product needs only the address, as long as nothing has ever answered there.',
+        'Нужен свежий ответ продукта, где нет ничего позже этой редакции. Её саму с одной из её меток он может называть, только если релиз остановил владелец. Первому релизу нового продукта хватает адреса, пока там ещё ни разу не ответили.',
       ]),
     ],
   },

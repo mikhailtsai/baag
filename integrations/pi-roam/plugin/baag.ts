@@ -97,7 +97,8 @@ export type Development = {
   mark?: string
   // Only without a mark. An earlier BAAG does not know it either.
   attempt?: number
-  earlier?: { edition: number; time: number; mark?: string }[]
+  // `blocked` says whether a block has ended it. An earlier BAAG does not say it.
+  earlier?: { edition: number; time: number; mark?: string; blocked?: boolean }[]
   active?: { step: string; task?: number; note?: string }
   // Runs that go on. An earlier BAAG does not know them.
   open?: { run: string }[]
