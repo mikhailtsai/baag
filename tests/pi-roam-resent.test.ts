@@ -778,6 +778,91 @@ test('a finding does not go with an item that is done since', { skip }, async (t
   assert.deepEqual(sentBefore(c), [])
 })
 
+// Task 1 has built the refund before the finding, also as it was before the owner changed it.
+for (const [way, sends] of Object.entries({
+  'without a sending': undefined,
+  'in the same edition': undefined,
+  ...ways,
+}))
+  test(`an earlier done task does not correct a later finding: ${way}`, { skip }, async (t) => {
+    const c = await container(t)
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag finish/)
+    const same = way === 'in the same edition'
+    if (!same) {
+      stops(c)
+      c.approve('Refund by phone', 'refund')
+    }
+    await c.runs(['plan'], [plan({ ...whole.answer.tasks[0], number: 2 })], /Next: baag do 2/)
+    await c.runs(['do'], [...twice, ...twice, ...twice], /not accepted 3 times/)
+    const others = { number: 2, title: 'Rest', items: ['step', 'balance', 'screen'] }
+    const refund = { number: 3, title: 'Refund', items: ['refund'] }
+    await c.runs(['plan'], [plan(others, refund)], /Next: baag do 2/)
+    const other = new Baag({ ...settingsOf(c), key: c.key('work', undefined, 'Another') })
+    const { release, edition, mark } = await other.development()
+    const tasks = [{ number: 3, items: [] }]
+    await other.report({ op: 'tasks', release, edition, mark, tasks })
+    assert.deepEqual((await other.development()).uncovered, same ? [] : ['refund'])
+    await c.runs(['do'], [builds('echo 2 > two.txt'), accepts()], /Task 2 is accepted/)
+    if (sends) {
+      stops(c)
+      if (way === 'resent') resend(c, 2)
+      else sends(c)
+    }
+    // The next edition has also changed the step.
+    const last = { ...refund, number: 4, items: ['refund', 'step'] }
+    await c.runs(['plan'], [plan(last)], /Next: baag do 4/)
+    await c.runs(['do'], [builds('echo 4 > four.txt'), accepts()], /Next: baag finish/)
+    assert.deepEqual(sentBefore(c), ['Refund paid twice'])
+    assert.match(prompts(c, 'developer').at(-1)!, /sent back[^]*Refund paid twice/)
+    assert.deepEqual(c.memory().seen, {})
+  })
+
+// Task 2 has built all items of task 1, and task 3 is not needed any more.
+for (const [way, sends] of Object.entries({ 'without a sending': undefined, ...ways }))
+  test(`the history of a built item ends with its last open task: ${way}`, { skip }, async (t) => {
+    const c = await container(t)
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    await c.runs(['do'], [...twice, ...twice, ...twice], /not accepted 3 times/)
+    const refund = { number: 3, title: 'Refund', items: ['refund'] }
+    const both = plan({ ...whole.answer.tasks[0], number: 2 }, refund)
+    await c.runs(['plan'], [both], /Next: baag do 2/)
+    await c.runs(['do'], [builds('echo 2 > two.txt'), accepts()], /Next: baag do 3/)
+    assert.deepEqual(c.memory().seen[1].items, ['refund'])
+    await c.runs(['plan'], [plan()], /Next: baag finish/)
+    assert.deepEqual(c.memory().seen, {})
+    if (sends) {
+      stops(c)
+      sends(c)
+    }
+    await c.runs(['plan'], [plan({ ...gone, number: 4 })], /Next: baag do 4/)
+    const again = [builds('true'), finds('Balance button missing')]
+    await c.runs(['do'], [...again, ...again, ...again], /not accepted 3 times/)
+    for (const role of ['developer', 'tester'])
+      assert.doesNotMatch(prompts(c, role).at(-1)!, /Refund paid twice/, role)
+    // These are the first refusals of this work, so the owner is not asked yet.
+    assert.equal(c.memory().ask, undefined)
+  })
+
+test('only what is not built yet keeps the history after a new sending', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [...twice, ...twice, ...twice], /not accepted 3 times/)
+  const step = { number: 2, title: 'Step', items: ['step'] }
+  const refund = { number: 3, title: 'Refund', items: ['balance', 'refund', 'screen'] }
+  await c.runs(['plan'], [plan(step, refund)], /Next: baag do 2/)
+  await c.runs(['do'], [builds('echo 2 > two.txt'), accepts()], /Next: baag do 3/)
+  stops(c)
+  resend(c)
+  // Task 2 has built the step, and the refund is still open.
+  await c.runs(['plan'], [plan({ ...step, number: 4 }, refund)], /Next: baag do 3/)
+  await c.runs(['do', '4'], [builds('echo 4 > four.txt'), accepts()], /Next: baag do 3/)
+  assert.deepEqual(sentBefore(c), [])
+  await c.runs(['do'], [builds('echo 3 > three.txt'), accepts()], /Next: baag finish/)
+  assert.deepEqual(sentBefore(c), ['Refund paid twice'])
+  assert.deepEqual(c.memory().seen, {})
+})
+
 // An earlier container wrote the author and the acceptance before BAAG had the report, and it did
 // not say so.
 for (const first of [[], ['codex'], ['claude'], ['claude', 'codex'], ['codex', 'claude']])
