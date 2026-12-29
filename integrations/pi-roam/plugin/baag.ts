@@ -335,12 +335,18 @@ const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
 export class Baag {
   readonly #s: Pick<Settings, 'baag' | 'key'>
   readonly #waits: number[]
+  readonly #ends: () => AbortSignal
   // The last state that came in pages, and the question for no more than its last entry.
   #paged?: { whole: Development; tail: object }
-  // How long to wait before each further try while Baag does not answer.
-  constructor(s: Pick<Settings, 'baag' | 'key'>, waits: number[] = []) {
+  // How long to wait before each further try while Baag does not answer, and what ends one try.
+  constructor(
+    s: Pick<Settings, 'baag' | 'key'>,
+    waits: number[] = [],
+    ends = () => AbortSignal.timeout(60000),
+  ) {
     this.#s = s
     this.#waits = waits
+    this.#ends = ends
   }
   async #ask(path: string, body?: object): Promise<any> {
     for (let i = 0; ; i++) {
@@ -348,7 +354,7 @@ export class Baag {
       try {
         const r = await fetch(new URL(path, this.#s.baag), {
           method: body ? 'POST' : 'GET',
-          signal: AbortSignal.timeout(60000),
+          signal: this.#ends(),
           headers: {
             Authorization: 'Bearer ' + this.#s.key,
             'Content-Type': 'application/json',

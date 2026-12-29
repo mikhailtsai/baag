@@ -84,6 +84,8 @@ const longest = 5000
 // How often programs may start for one edition.
 const runsAtMost = () => most.all + most.each * d.tasks.filter((t) => t.state !== 'dropped').length
 const minute = 60000
+// How often Baag is asked while a program or the tests work. The tests of the container ask sooner.
+const often = Number(process.env.BAAG_OFTEN ?? minute / 2)
 const tree = openFile('tree')
 const fresh = openFile('check')
 const file = stateFile('work.json')
@@ -691,7 +693,6 @@ async function open(works: boolean, goes: boolean) {
   d = await baag.development()
   const known = await remembered<State>(baag, d)
   if (!d.release || d.state !== 'development') {
-    const ended = `${d.release ? d.name + ' is ' + d.state : 'There is no release'}. Nothing is in development, so end your turn.`
     // The reason of a block sends the owner here for what the programs have printed.
     const own =
       known?.approval?.release === d.release && known.approval.project === d.project.id
@@ -720,7 +721,7 @@ async function open(works: boolean, goes: boolean) {
     const maybe = !due && open && !arrived && (!at || at.unanswered) && open
     throw new Stop(
       [
-        ended,
+        nothingNow(d),
         ...(late
           ? [
               `The product names it already, but the command in \`publish\` has not finished for the commit ${late.slice(0, 12)}: ${s.publish}. Tell the person, who has to run it.`,
@@ -1078,6 +1079,48 @@ const riskIn = (risk: Risk) =>
     low: say('Level 3, low risk', 'Уровень 3, низкий риск'),
   })[risk]
 
+const nothingNow = (now: Development) =>
+  `${now.release ? now.name + ' is ' + now.state : 'There is no release'}. Nothing is in development, so end your turn.`
+// A program or the tests at work. Baag calls nobody, so it is asked meanwhile, and they end once it
+// says that the release is not in development with this mark any more. That is no result of theirs.
+// Any trouble with the question is no answer, and the work goes on: before anything is published
+// Baag is asked again in any case.
+async function attended<T>(act: (stop: AbortSignal) => Promise<T>) {
+  const [stop, over] = [new AbortController(), new AbortController()]
+  // The usual connection can try again for minutes. A question ends before the next one is due.
+  const asks = new Baag(s, [], () => AbortSignal.any([over.signal, AbortSignal.timeout(25000)]))
+  let gone = undefined as Stop | undefined
+  let asking = false
+  const look = async () => {
+    if (asking || gone) return
+    asking = true
+    try {
+      const now = await asks.latest()
+      // Something without a state is no answer of Baag.
+      if (!now.state || isSent(now) || over.signal.aborted) return
+      gone = new Stop(
+        now.state === 'development'
+          ? `The owner has sent the release again since, and ${now.name} is in development now. What was under way has ended and does not count. Run: baag status`
+          : nothingNow(now),
+      )
+      stop.abort()
+    } catch {
+      // The next question comes.
+    } finally {
+      asking = false
+    }
+  }
+  const watch = setInterval(() => void look(), often)
+  // Baag says when it has heard nothing for hours.
+  const alive = setInterval(() => void stillAt(), 30 * minute)
+  const result = await act(stop.signal).finally(() => {
+    clearInterval(watch)
+    clearInterval(alive)
+    over.abort()
+  })
+  return { result, gone }
+}
+
 // One role does one step. If a program has reached its limit or fails, the next one takes
 // over. If all of them rest, the command waits here.
 async function work<T>(
@@ -1148,15 +1191,20 @@ async function work<T>(
     await begin?.(next)
     walk.say({ state: 'open', program: next.model, result: undefined })
     await goesOn()
-    // Baag says when it has heard nothing for hours.
-    const alive = setInterval(() => void stillAt(), 30 * minute)
     const record = new RunRecord(walk.now!.run, `${prompt}\n\n---\n\n`)
-    const result = await ask<T>(next, prompt, schema, cwd, s.minutes, record).finally(() =>
-      clearInterval(alive),
+    const { result, gone } = await attended((stop) =>
+      ask<T>(next, prompt, schema, cwd, s.minutes, record, stop),
     )
     if (cwd === tree) take(s.folder, tree)
-    await record.end('failed' in result ? '\n\n---\n\n' + result.failed : '')
+    const why = gone?.message ?? ('failed' in result && result.failed)
+    await record.end(why ? '\n\n---\n\n' + why : '')
     walk.say({ tokens: result.tokens })
+    if (!walk.answer('indev', !gone)) {
+      // It was started and paid for, but it has not failed.
+      state.silent = silent - 1
+      save()
+      throw gone
+    }
     if (!walk.answer('replied', 'answer' in result)) walk.answer('limited', 'limit' in result)
     if ('limit' in result) {
       // The account did not let it work.
@@ -1742,17 +1790,13 @@ async function tests(
     passed(false)
     return missing
   }
-  const alive = setInterval(() => void stillAt(), 30 * minute)
   const record = new RunRecord(walk.now!.run, s.test + '\n\n')
-  const { code, out, err, late } = await shell(
-    ['bash', '-c', s.test],
-    fresh,
-    s.minutes,
-    '',
-    'check',
-    record,
-  ).finally(() => clearInterval(alive))
-  await record.end()
+  const { result, gone } = await attended((stop) =>
+    shell(['bash', '-c', s.test], fresh, s.minutes, '', 'check', record, stop),
+  )
+  await record.end(gone && '\n\n---\n\n' + gone.message)
+  if (gone) throw gone
+  const { code, out, err, late } = result
   if (passed(code === 0)) return
   return {
     text:
@@ -2785,8 +2829,7 @@ async function said(e: Error) {
     if (e instanceof Refused) {
       // The product can name the release while the command is still at work.
       const now = await baag.development()
-      if (now.release && now.state !== 'development')
-        return `${now.name} is ${now.state}. Nothing is in development, so end your turn.`
+      if (now.release && now.state !== 'development') return nothingNow(now)
     }
   } catch (other) {
     return `It did not work: ${e.message}\n${(other as Error).message}`

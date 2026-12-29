@@ -308,8 +308,8 @@ export const parts: Part[] = [
         'После перерыва ту же проверку не делают дважды. После нового плана задачу смотрят заново целиком.',
       ]),
       program('tests', ['Tests in a clean copy', 'Тесты на чистой копии'], 'pass', [
-        'Takes only what is in the commit. A copy that cannot be put together, and tests that do not end in time, count as failed.',
-        'Берёт только то, что попало в коммит. Копия, которую нельзя собрать, и тесты дольше предела считаются непрошедшими.',
+        'Takes only what is in the commit. A copy that cannot be put together, and tests that do not end in time, count as failed. If the release is not in development with its mark any more, they are ended and do not count.',
+        'Берёт только то, что попало в коммит. Копия, которую нельзя собрать, и тесты дольше предела считаются непрошедшими. Если релиз уже не в разработке с этой меткой, их обрывают и они не считаются.',
       ]),
       asks('pass', ['Did the tests pass?', 'Тесты прошли?'], 'narrow', 'third'),
       asks('narrow', ['Did a check send it back?', 'Проверка уже возвращала?'], 'recheck', 'check', [
@@ -340,8 +340,8 @@ export const parts: Part[] = [
         'Так её отметил техлид, проверяющий или кто-то в BAAG. Вторая полная проверка бывает один раз, а не после каждого исправления.',
       ]),
       program('tests2', ['Tests once more', 'Тесты ещё раз'], 'pass2', [
-        'They run before every check, so that no tester looks at a version that fails.',
-        'Они идут перед каждой проверкой, чтобы проверяющий не смотрел версию, которая не работает.',
+        'They run before every check, so that no tester looks at a version that fails. If the release is not in development with its mark any more, they are ended and do not count.',
+        'Они идут перед каждой проверкой, чтобы проверяющий не смотрел версию, которая не работает. Если релиз уже не в разработке с этой меткой, их обрывают и они не считаются.',
       ]),
       asks('pass2', ['Did the tests pass?', 'Тесты прошли?'], 'second', 'third'),
       agent(
@@ -502,8 +502,8 @@ export const parts: Part[] = [
         ],
       ),
       program('retest', ['Tests of the whole release', 'Тесты всего релиза'], 'repass', [
-        'In a clean copy together with {branch}.',
-        'На чистой копии вместе со свежей {branch}.',
+        'In a clean copy together with {branch}. If the release is not in development with its mark any more, they are ended and do not count.',
+        'На чистой копии вместе со свежей {branch}. Если релиз уже не в разработке с этой меткой, их обрывают и они не считаются.',
       ]),
       asks('repass', ['Did the tests pass?', 'Тесты прошли?'], 'checkall', 'leadplan'),
       agent('checkall', tester, ['checks the whole release', 'смотрит весь релиз'], 'good', [
@@ -755,12 +755,22 @@ export const parts: Part[] = [
         'Проверяет хотя бы раз в 15 минут.',
       ]),
       {
-        ...agent('works', ['Agent', 'Агент'], ['does its step', 'делает свой шаг'], 'replied', [
-          'Up to {minutes} minutes. BAAG hears every 30 minutes that the work goes on.',
-          'До {minutes} минут. Раз в 30 минут BAAG узнаёт, что работа идёт.',
+        ...agent('works', ['Agent', 'Агент'], ['does its step', 'делает свой шаг'], 'indev', [
+          'Up to {minutes} minutes. BAAG hears every 30 minutes that the work goes on, and is asked every 30 seconds whether it still may.',
+          'До {minutes} минут. Раз в 30 минут BAAG узнаёт, что работа идёт, а раз в 30 секунд его спрашивают, нужна ли она ещё.',
         ]),
         uses: undefined,
       },
+      asks(
+        'indev',
+        ['Is the release still in development?', 'Релиз ещё в разработке?'],
+        'replied',
+        '<msg',
+        [
+          'With the mark of this sending. If not, the program is ended at once. Nothing of its work is kept, it counts as no failure, and no other program takes over. Without an answer of BAAG the work goes on.',
+          'С меткой этой отправки. Если нет, программу сразу обрывают. От её работы ничего не остаётся, сбоем это не считается, и запасная её не заменяет. Без ответа BAAG работа идёт дальше.',
+        ],
+      ),
       asks('replied', ['Has the agent answered?', 'Агент ответил?'], 'given', 'limited'),
       asks('limited', ['Has it reached its limit?', 'Дошёл до лимита?'], 'mark', 'broke'),
       program('mark', ['Notes when the limit ends', 'Запоминает, когда кончится лимит'], '<many', [

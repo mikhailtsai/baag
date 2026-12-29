@@ -44,14 +44,15 @@ export async function shell(
   input = '',
   user?: User,
   record?: RunRecord,
+  stop?: AbortSignal,
 ) {
-  if (!user || !apart) return run(command, cwd, minutes, input, {}, record)
+  if (!user || !apart) return run(command, cwd, minutes, input, {}, record, stop)
   // One that was left behind by a command that was killed must not meet the new one.
   calm(user)
   const home = user === 'check' ? homeFor(user) : undefined
   give(cwd, user)
   try {
-    return await run(command, cwd, minutes, input, as(user, home), record)
+    return await run(command, cwd, minutes, input, as(user, home), record, stop)
   } finally {
     calm(user)
     if (home) rmSync(home, { recursive: true, force: true })
@@ -64,6 +65,7 @@ function run(
   input: string,
   who: SpawnOptions = {},
   record?: RunRecord,
+  stop?: AbortSignal,
 ) {
   return new Promise<{ code: number | null; out: string; err: string; late: boolean }>((done, fail) => {
     const child = spawn('sh', ['-c', watched, 'sh', ...command], {
@@ -89,6 +91,10 @@ function run(
       late = true
       if (group) end(group)
     }, minutes * 60000)
+    // Not after its end, when the system can have given the number to somebody else.
+    stop?.addEventListener('abort', () => {
+      if (group && running.has(group)) end(group)
+    })
     child.on('error', fail)
     let code: number | null = null
     const finish = () => {
@@ -138,6 +144,7 @@ export async function ask<T>(
   cwd: string,
   minutes: number,
   record?: RunRecord,
+  stop?: AbortSignal,
 ): Promise<Answer<T>> {
   const dir = mkdtempSync(join(tmpdir(), 'baag-'))
   const file = (name: string) => join(dir, name)
@@ -158,7 +165,7 @@ export async function ask<T>(
             ...['--output-schema', file('schema.json'), '-o', file('answer.json'), '-'],
           ]
     give(dir, 'build')
-    const { code, out, err, late } = await shell(command, cwd, minutes, prompt, 'build', record)
+    const { code, out, err, late } = await shell(command, cwd, minutes, prompt, 'build', record, stop)
     if (late) return { failed: `${p.model} did not finish within ${minutes} minutes` }
     // Both write one event in each line, and the last ones say how it ended.
     const events = out.split('\n').flatMap((line) => parsed<Line<T>>(line) ?? [])
