@@ -104,13 +104,13 @@ const decide = (table: NonNullable<Item['conditions']>, values: Record<string, s
   assert.equal(found.length, 1, JSON.stringify(values))
   return found[0].result
 }
-const rule = (id: string) => spec.find((n) => n.id === id)!.conditions!
 
 test('releases go one after another, and a blocked one is finished in itself', () => {
   const { p, approve, draft, say, reads, again, names } = start()
   assert.equal(developmentOf(p, 0), undefined)
   approve()
   assert.equal(releaseState(p, 1), 'development')
+  say({ op: 'step', release: 1, edition: 1, step: 'plan' })
   draft()
   assert.throws(() => approve(), /R1 is in development/)
   // Refused as a whole: the draft and its candidate stay as they were.
@@ -141,6 +141,7 @@ test('releases go one after another, and a blocked one is finished in itself', (
   draft()
   approve({ release: 1 })
   assert.deepEqual(names(), ['R1', 'R2', 'R2.2'])
+  say({ op: 'step', release: 2, edition: 2, step: 'plan' })
   assert.deepEqual(next(p), { release: 3, edition: 1, wait: { release: 'R2.2', reason: 'development' } })
   assert.equal(p.development![2].blocks.length, 2)
   assert.equal(p.development![2].sent!.note, undefined)
@@ -157,21 +158,54 @@ test('releases go one after another, and a blocked one is finished in itself', (
   assert.deepEqual(names(), ['R1', 'R2', 'R2.2', 'R3'])
 })
 
+// The approved table of DV1 in R15.
+const [fresh, refused, rework] = [
+  'A new release, and it goes into development',
+  'Refused until the latest release is implemented',
+  'The next edition of the latest release, and it goes into development',
+]
+const [unreported, reported] = [
+  'In development, nothing reported yet',
+  'In development, work was reported',
+]
+const dv1: NonNullable<Item['conditions']> = {
+  facts: [
+    {
+      id: 'state',
+      name: 'The latest release',
+      values: [
+        'None yet',
+        'Implemented',
+        unreported,
+        reported,
+        'Blocked',
+        'Not sent',
+        'Transferred from elsewhere',
+      ],
+    },
+  ],
+  rows: [
+    {
+      id: 'next',
+      when: { state: ['None yet', 'Implemented', 'Transferred from elsewhere'] },
+      result: fresh,
+    },
+    { id: 'wait', when: { state: [reported] }, result: refused },
+    { id: 'edition', when: { state: [unreported, 'Blocked', 'Not sent'] }, result: rework },
+  ],
+}
 test('the table of rule DV1 is what an approval does', () => {
   const { p, approve, draft, say, reads } = start()
-  const table = rule('DV1')
-  const says = (state: string) => decide(table, { state })
+  const says = (state: string) => decide(dv1, { state })
   const now = () => {
     const { edition, wait } = next(p)
-    return wait
-      ? 'Refused until the latest release is implemented'
-      : edition === 1
-        ? 'A new release, and it goes into development'
-        : 'The next edition of the latest release, and it goes into development'
+    return wait ? refused : edition === 1 ? fresh : rework
   }
   assert.equal(now(), says('None yet'))
   approve()
-  assert.equal(now(), says('In development'))
+  assert.equal(now(), says(unreported))
+  say({ op: 'step', release: 1, edition: 1, step: 'plan' })
+  assert.equal(now(), says(reported))
   say(block(1))
   assert.equal(now(), says('Blocked'))
   draft()
@@ -182,6 +216,155 @@ test('the table of rule DV1 is what an approval does', () => {
   assert.equal(now(), says('Not sent'))
   p.releases.at(-1)!.imported = true
   assert.equal(now(), says('Transferred from elsewhere'))
+})
+
+// Every kind of report that leaves the release in development.
+const kinds = {
+  tasks: { op: 'tasks', tasks: [task(1)] },
+  step: { op: 'step', step: 'plan' },
+  scheme: {
+    op: 'scheme',
+    groups: [{ id: 'g', title: 'G' }],
+    nodes: [{ id: 'n', group: 'g', kind: 'agent', title: 'N' }],
+    links: [],
+  },
+  runs: { op: 'runs', runs: [{ run: 'a', state: 'open' }] },
+  finding: { op: 'finding', text: 'No button' },
+}
+test('DV1-5 more is added before the work begins', () => {
+  const { p, approve, draft, reads, names } = start()
+  approve()
+  reads({ release: 1 })
+  draft()
+  approve()
+  const item = p.branches
+    .at(-1)!
+    .versions.at(-1)!
+    .graph.find((n) => n.id === 'refund')!
+  const marks = [developmentOf(p, 0)!.mark]
+  for (const edition of [2, 3]) {
+    // Reading is no report.
+    developmentOf(p, Date.now())
+    draft({ item: 'step', fields: { title: 'Cancel ' + edition } })
+    approve({ release: 1 })
+    const now = developmentOf(p, 0)!
+    assert.deepEqual([now.release, now.edition, now.state], [2, edition, 'development'])
+    marks.push(now.mark)
+    assert.deepEqual(
+      now.earlier.map((s) => s.mark),
+      marks.slice(0, -1),
+    )
+    // From the last implemented release, so what came with the first edition is still in it.
+    const { since, changes, reworked } = difference(p, 2)
+    assert.equal(since, 1)
+    assert.deepEqual(changes.map((c) => c.item.id).sort(), ['refund', 'step'])
+    assert.equal(changes.find((c) => c.item.id === 'refund')!.item.text, item.text)
+    assert.deepEqual(
+      reworked.map((r) => [r.id, r.edition]),
+      [['step', edition]],
+    )
+  }
+  assert.equal(new Set(marks).size, 3)
+  assert.deepEqual(names(), ['R1', 'R2', 'R2.2', 'R2.3'])
+})
+
+test('the first accepted report of any kind ends the time for a next edition', () => {
+  for (const [kind, x] of Object.entries(kinds)) {
+    const { p, approve, draft, say } = start()
+    approve()
+    draft()
+    const at = { release: 1, edition: 1 }
+    // Refused ones leave everything as it is.
+    assert.throws(() => say({ ...x, ...at, mark: uid() }), /names another mark/)
+    assert.throws(() => say({ op: 'step', ...at, step: 'x', task: 9 }), /no task 9/)
+    assert.equal(next(p).wait, undefined, kind)
+    say({ ...x, ...at })
+    assert.throws(() => approve(), /R1 is in development/, kind)
+    assert.deepEqual([p.releases.length, p.branches.at(-1)!.state], [1, 'open'])
+  }
+})
+
+test('a next edition before any report needs the same answer of the product as after a block', () => {
+  const at = (state: Reading['state'], more: Partial<Reading> = {}): Reading => ({
+    ...{ state, failed: false },
+    ...more,
+  })
+  const seen = { release: 1 }
+  const cases: [Reading, string | undefined, string | undefined][] = [
+    // Release 1 is the exception as long as nothing has ever answered.
+    [at('unset'), undefined, 'unset'],
+    [at('unknown', { failed: true }), undefined, 'unread'],
+    [at('unknown', { failed: true, answered: true }), 'unread', 'unread'],
+    [at('running', { seen }), undefined, undefined],
+    [at('running', { seen: { release: 2, edition: 2 } }), 'ahead', 'ahead'],
+  ]
+  for (const [reading, first, second] of cases)
+    for (const halted of [false, true]) {
+      const { p, approve, draft, say, reads } = start()
+      approve()
+      if (halted) say(block(1))
+      assert.equal(next(p, reading).wait?.reason, first)
+      if (halted) send(p, owner, { release: 1, edition: 1, mark: marksOf(p, 1)[0] })
+      reads({ release: 1 })
+      draft()
+      approve()
+      if (halted) say(block(2))
+      assert.equal(next(p, reading).wait?.reason, second)
+    }
+})
+
+test('C3-2 and DV3-7: nothing about the replaced edition counts for the new one', () => {
+  const { p, approve, draft, say, reads, names } = start()
+  approve()
+  reads({ release: 1 })
+  draft()
+  approve()
+  const { mark } = developmentOf(p, 0)!
+  draft()
+  approve()
+  for (const x of Object.values(kinds)) {
+    assert.throws(() => say({ ...x, release: 2, edition: 1, mark }), /R2\.2 is in development now/)
+    assert.throws(() => say({ ...x, release: 2, edition: 2, mark }), /names another mark than R2\.2/)
+  }
+  assert.equal(implement(p, { release: 2, mark }, Date.now()), false)
+  assert.equal(releaseState(p, 2), 'development')
+  draft()
+  approve({ release: 2, mark })
+  assert.deepEqual(names(), ['R1', 'R2', 'R2.2', 'R2.3'])
+})
+
+test('for a sending of an earlier version the times say whether work was reported', () => {
+  const at = { release: 1, edition: 1 }
+  for (const [kind, x] of Object.entries(kinds))
+    for (const [late, waits] of [
+      [-1, false],
+      [0, true],
+      [1, true],
+    ] as const) {
+      const { p, approve, say } = start()
+      approve()
+      const { sent } = p.development![1]
+      say({ ...x, ...at }, sent!.time + late)
+      // As the earlier version has stored it, with and without a mark.
+      delete sent!.reported
+      if (late) delete sent!.mark
+      const stored: Project = JSON.parse(JSON.stringify(p))
+      assert.equal(!!next(stored).wait, waits, kind + ' ' + late)
+    }
+  // What was reported before a block says nothing about the sending after it.
+  const { p, approve, draft, say, again, names } = start()
+  approve()
+  const old = Date.now() - 1000
+  p.development![1].sent!.time = old - 1
+  for (const x of Object.values(kinds)) say({ ...x, ...at }, old)
+  say(block(1), old)
+  again(1, 1)
+  const d = p.development![1]
+  for (const s of [d.sent!, ...d.earlier!]) delete s.reported
+  draft()
+  approve()
+  assert.deepEqual(names(), ['R1', 'R1.2'])
+  assert.equal(d.sent!.reported, false)
 })
 
 // The approved table of DV3 in R13.2.
@@ -249,11 +432,12 @@ test('the table of rule DV3 is what a reading does', () => {
 })
 
 test('DV3-1 the product names the release with its mark, and the next one can be approved', () => {
-  const { p, approve, draft } = start()
+  const { p, approve, draft, say } = start()
   approve()
   implement(p, withMark(p, { release: 1 }), Date.now())
   draft()
   approve(withMark(p, { release: 1 }))
+  say({ op: 'step', release: 2, edition: 1, step: 'plan' })
   const [mark] = marksOf(p, 2)
   const running = { release: 2, mark }
   draft()
@@ -1401,7 +1585,22 @@ async function team(t: TestContext) {
   }
   // Before its first release a new product has nothing to answer with.
   await readVersions(f.store, Date.now, () => Promise.reject(Error('404')))
-  return { ...f, id, on, web, get, project, build, approve, draft, connect, status, resend, reports, change }
+  return {
+    ...f,
+    id,
+    on,
+    web,
+    get,
+    project,
+    build,
+    approve,
+    draft,
+    connect,
+    status,
+    resend,
+    reports,
+    change,
+  }
 }
 
 test('through MCP a version that was named during the check does not make a corrected task done', async (t) => {
@@ -1587,6 +1786,47 @@ test('an approval is bound to the number that the owner confirmed', async (t) =>
   const { error } = await f.web(f.on + 'publish', { ...asked, code, password: 'x'.repeat(12) }, 403)
   assert.ok(error)
   assert.equal(f.project().releases.length, 1)
+})
+
+test('DV1-6 the first report during the confirmation refuses the approval', async (t) => {
+  const f = await team(t)
+  const work = await f.connect('work', 'Roam')
+  const password = 'x'.repeat(12)
+  f.store.run('UPDATE users SET password=?', await passwordHash(password))
+  const first = await f.build()
+  const asks = (asked: object) => f.web(f.on + 'confirm', asked)
+  const publishes = (asked: object, code: string, status?: number) =>
+    f.web(f.on + 'publish', { ...asked, code, password }, status)
+  const { code: one, replaces: none } = await asks(first)
+  assert.equal(none, undefined)
+  await publishes(first, one)
+  await f.draft()
+  const asked = await f.build()
+  // Whoever only reads begins nothing.
+  assert.ok(!('reported' in (await work.call('development')).sent))
+  const { code, target, replaces } = await asks(asked)
+  assert.deepEqual([target, replaces], ['R1.2', 'R1'])
+  const step = { op: 'step', release: 1, edition: 1, step: 'plan' }
+  await work.call('report', { intent: 'a', report: step })
+  const before = f.project()
+  assert.match((await publishes(asked, code, 409)).error, /R1 is in development/)
+  assert.deepEqual(f.project(), before)
+  assert.equal(before.branches.at(-1)!.state, 'open')
+  assert.match((await f.web(f.on + 'confirm', asked, 409)).error, /R1 is in development/)
+
+  // A blocked one is replaced without a word, so if it was sent again since, the owner looks anew.
+  await work.call('report', { intent: 'b', report: block(1) })
+  const blocked = await asks(asked)
+  assert.deepEqual([blocked.target, blocked.replaces], ['R1.2', undefined])
+  await f.reports({ version: '1' })
+  await f.resend()
+  assert.match((await publishes(asked, blocked.code, 409)).error, /Conditions changed/)
+  // A block in between allows the next edition too.
+  const again = await asks(asked)
+  assert.equal(again.replaces, 'R1')
+  await work.call('report', { intent: 'c', report: block(1) })
+  await publishes(asked, again.code)
+  assert.deepEqual((await f.status()).latest.name, 'R1.2')
 })
 
 test('an approval is bound to the connections that the owner saw', async (t) => {

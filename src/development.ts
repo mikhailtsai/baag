@@ -14,7 +14,8 @@ import {
 import type { runningVersion, VersionManifest } from './version.ts'
 
 // Releases are built strictly one after another. The latest one is in development
-// until the product names it, or it is blocked and reworked in itself.
+// until the product names it. It gets a next edition if it is blocked and reworked in itself, or
+// as long as nobody has reported about it.
 
 // A release is one number for people and agents. Each approval of it that did not
 // lead to a product is an edition. `num` stays the number of the approval, on which
@@ -113,6 +114,8 @@ export type Sent = {
   // Tells this handover from every other one, in any project and after any restore. One from
   // before marks existed has none and never gets one.
   mark?: string
+  // Whether a report about it was accepted. One that an earlier version stored does not say it.
+  reported?: boolean
 }
 export type Development = {
   // When this edition was given to the executor. Without it nothing starts.
@@ -151,6 +154,19 @@ export function releaseState(p: Project, release: number): State {
   return d.implemented ? 'implemented' : d.blocked ? 'blocked' : d.sent ? 'development' : 'idle'
 }
 const latest = (p: Project) => editions(p.releases).at(-1)
+// Whether the work on the present sending has begun, as far as BAAG knows. Only for a sending
+// without a note about it the times decide.
+function wasReported({ sent, tasks, active, scheme, runs = [], findings = [] }: Development) {
+  if (!sent) return false
+  const said = [...tasks, ...runs, ...findings, ...(active ? [active] : []), ...(scheme ? [scheme] : [])]
+  return sent.reported ?? said.some((x) => x.time >= sent.time)
+}
+// The edition in development that an approval would replace, because nobody has reported about it.
+export function replaceable(p: Project) {
+  const last = latest(p)
+  if (!last || releaseState(p, last.release) !== 'development') return
+  return wasReported(recordOf(p, last.release)) ? undefined : nameOf(last)
+}
 // What tells the present handover from every other one. There is only one of the two, so nobody
 // has to choose.
 const handover = ({ sent }: Development): { mark?: string; attempt?: number } =>
@@ -200,12 +216,12 @@ function unknown(p: Project, target: Edition, r: Reading) {
 export function next(p: Project, reading?: Reading): Next {
   const last = latest(p)
   const state = last && releaseState(p, last.release)
+  const begun = state === 'development' && !replaceable(p)
   const target: Edition =
-    !last || state === 'implemented' || state === 'development' || p.releases.at(-1)!.imported
+    !last || state === 'implemented' || begun || p.releases.at(-1)!.imported
       ? { release: (last?.release ?? 0) + 1, edition: 1 }
       : { release: last.release, edition: last.edition + 1 }
-  if (state === 'development')
-    return { ...target, wait: { release: nameOf(last!), reason: 'development' } }
+  if (begun) return { ...target, wait: { release: nameOf(last!), reason: 'development' } }
   const reason = reading && unknown(p, target, reading)
   if (reason) return { ...target, wait: { reason } }
   const seen = reading?.seen
@@ -277,6 +293,7 @@ export function begin(p: Project, author: string, time: number) {
     time: Math.max(time, (d.earlier?.at(-1)?.time ?? 0) + 1),
     author,
     mark: uid(),
+    reported: false,
   }
   delete d.blocked
   delete d.active
@@ -690,6 +707,8 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
     breakOff(d, time)
     logEvent(p, author, local(p, 'Blocked', 'Заблокирован') + ' · ' + nameOf(x))
   }
+  // Only here every check has passed.
+  d.sent!.reported = true
 }
 
 // What a report has led to, short enough to stay with it. The same report again gets this and
@@ -742,6 +761,8 @@ export function handedOver(p: Project, works: boolean | undefined) {
   )
 }
 
+// Without the note about reports. A step would change it between two pages of one state.
+const asShown = ({ reported: _, ...sent }: Sent): Sent => sent
 // What everybody in the project can see, in the studio and through MCP.
 export function developmentOf(p: Project, now: number, release?: number) {
   const known = release ? editionOf(p, approvalOf(p, release)) : latest(p)
@@ -763,10 +784,10 @@ export function developmentOf(p: Project, now: number, release?: number) {
     name: nameOf(known),
     state,
     imported: !!p.releases[approvalOf(p, known.release) - 1].imported,
-    sent: d.sent,
+    sent: d.sent && asShown(d.sent),
     // A report names it, so that one from before the release was sent again changes nothing.
     ...handover(d),
-    earlier: d.earlier ?? [],
+    earlier: (d.earlier ?? []).map(asShown),
     blocked: d.blocked,
     blocks: d.blocks,
     findings: d.findings ?? [],

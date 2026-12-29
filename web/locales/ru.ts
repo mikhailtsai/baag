@@ -1424,8 +1424,12 @@ export default {
     'Одному исполнителю нужно одно подключение. Этот токен получает исполнитель, который идёт вместе с BAAG.',
   'The executor reads releases, writes the tasks and says at which step it is. It can block a release that cannot be built. It cannot see or change drafts.':
     'Исполнитель читает релизы, ведёт задачи и сообщает, на каком он шаге. Релиз, который нельзя сделать, он может заблокировать. Черновиков он не видит и менять их не может.',
-  'BAAG saves a new version, closes the included branches without later edits and gives the release to development at once. The next release waits until the product reports this one.':
-    'BAAG сохранит новую версию, закроет вошедшие ветки без более поздних правок и сразу отдаст релиз в разработку. Следующий релиз ждёт, пока продукт не сообщит об этом.',
+  'BAAG saves a new version, closes the included branches without later edits and gives the release to development at once. Until the first report about its work a next edition of it can be approved. The next release waits until the product reports this one.':
+    'BAAG сохранит новую версию, закроет вошедшие ветки без более поздних правок и сразу отдаст релиз в разработку. До первого отчёта о работе можно утвердить его следующую редакцию. Следующий релиз ждёт, пока продукт не сообщит об этом.',
+  'Nobody has reported about this edition yet, and the approval replaces it':
+    'Об этой редакции ещё никто не отчитался, и утверждение заменит её',
+  'BAAG cannot see whether somebody builds it without reports. Whoever does has to read the release again.':
+    'BAAG не видит, делает ли её кто-то без отчётов. Тому, кто делает, нужно прочитать релиз заново.',
   'These connections get the release and may start the work at once.':
     'Релиз получат эти подключения и смогут сразу начать работу.',
   'The release goes into development at once. The confirmation shows who gets it.':
@@ -1480,7 +1484,7 @@ export default {
     'Сначала BAAG должен увидеть, какой релиз работает в продукте. Иначе тот же номер мог бы достаться другому тексту.',
   'Correct the manifest of the product or the version address first. Until then no release can be approved or sent.':
     'Сначала исправьте манифест продукта или адрес версии. До этого ни один релиз нельзя ни утвердить, ни отправить.',
-  'Corrected after a block': 'Исправлено после блокировки',
+  'Changed in the next editions': 'Изменено в следующих редакциях',
   'Replaced by a next edition': 'Заменён следующей редакцией',
   'Sent to development': 'Отправлен в разработку',
   Mark: 'Метка',

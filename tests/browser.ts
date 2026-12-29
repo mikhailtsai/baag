@@ -313,6 +313,8 @@ try {
   await click('Собрать кандидата')
   await click('Собрать и проверить')
   await button('Утвердить релиз').waitFor()
+  // It stays off until the server has said what an approval does now.
+  await button('Утвердить релиз').click({ trial: true })
   assert.ok(await button('Утвердить релиз').isEnabled())
   assert.equal(await page.locator('.phase.available').count(), 0)
   await page.locator('.decisionScope').getByText('1', { exact: true }).waitFor()

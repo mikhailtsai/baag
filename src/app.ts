@@ -47,6 +47,7 @@ import {
 import {
   developmentOf,
   mayApprove,
+  replaceable,
   nameOf,
   next,
   send,
@@ -836,6 +837,7 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     const target = nameOf(mayApprove(p, runningVersion(store, p, true, Date.now())))
     ensure(body.review === c.review, 'The review has changed', 409)
     const connections = workConnections(store, pid, Date.now())
+    const replaces = replaceable(p)
     const options = await confirmationOptions(u)
     res.json({
       ...store.challenge(u.sid, {
@@ -843,10 +845,13 @@ export function createApp(store: Store, origin: string, localPassword = false, l
         ...body,
         pid,
         target,
+        replaces: replaces ?? null,
         takers: connections.map((k) => k.id),
         challenge: options?.challenge ?? null,
       }),
       target,
+      // Whoever builds this edition without reports has to read the release again.
+      ...(replaces && { replaces }),
       // The release goes into development at once, and these take it.
       connections,
       // The page can be older than the draft, so the owner sees what is true now.
@@ -927,6 +932,8 @@ export function createApp(store: Store, origin: string, localPassword = false, l
           'Conditions changed',
           409,
         )
+        // It was blocked when the owner confirmed, and was sent again since.
+        ensure(!replaceable(p) || proof.replaces, 'Conditions changed', 409)
         // The owner has confirmed who takes the release, and saw exactly these.
         ensure(
           equal(

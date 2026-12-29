@@ -252,7 +252,7 @@ function ToBuild({ p, latest }: { p: Project; latest: DevelopmentView }) {
       <div className="stack">
         {!!reworked.length && (
           <div>
-            <b>{msg('Corrected after a block')}</b>
+            <b>{msg('Changed in the next editions')}</b>
             <ul>
               {reworked.map((r) => (
                 <li key={r.id}>

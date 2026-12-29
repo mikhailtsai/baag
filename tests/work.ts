@@ -382,7 +382,7 @@ export async function development(browser: Browser) {
     // All that has to be built, with its text.
     await page.getByText('To build: added', { exact: false }).click()
     await page.getByText('Changes ·', { exact: false }).first().waitFor()
-    await page.getByText('Corrected after a block').waitFor()
+    await page.getByText('Changed in the next editions').waitFor()
     await page.getByRole('listitem').filter({ hasText: 'Cancel in one step · R1.2' }).waitFor()
     await page.locator('main details summary').filter({ hasText: 'Cancel in one step' }).click()
     await page.locator('.delta.after').filter({ hasText: 'After · Cancel in one step' }).waitFor()
@@ -531,6 +531,70 @@ export async function development(browser: Browser) {
     await page.getByText('Последний релиз: R2 · В разработке').waitFor()
     await fits()
     await shot('running')
+    // Nobody has reported about R2, so an approval replaces it, and the dialog says so before the
+    // confirmation. Until the server has answered, the button stays off.
+    const dialog = page.getByRole('dialog')
+    const replacing = [
+      {
+        lang: 'en',
+        approve: 'Approve release',
+        ask: 'Request confirmation',
+        replaces: 'Nobody has reported about this edition yet, and the approval replaces it · R2.',
+        again: 'Whoever does has to read the release again.',
+        waits: 'Until the first report about its work a next edition of it can be approved.',
+      },
+      {
+        lang: 'ru',
+        approve: 'Утвердить релиз',
+        ask: 'Запросить подтверждение',
+        replaces: 'Об этой редакции ещё никто не отчитался, и утверждение заменит её · R2.',
+        again: 'Тому, кто делает, нужно прочитать релиз заново.',
+        waits: 'До первого отчёта о работе можно утвердить его следующую редакцию.',
+      },
+    ]
+    const status = '**/api/projects/' + id + '/development*'
+    // Opens the dialog and asks for the confirmation, which is not given.
+    const asks = async ({ lang, approve, ask }: (typeof replacing)[number]) => {
+      let answer = () => {}
+      const held = new Promise<void>((done) => (answer = done))
+      await page.route(status, async (route) => {
+        await held
+        await route.continue()
+      })
+      await page.goto('/?project=' + id + '&candidate=' + fourth + '&lang=' + lang)
+      const button = page.getByRole('button', { name: approve, exact: true })
+      await button.waitFor()
+      assert.equal(await button.isDisabled(), true)
+      answer()
+      await button.click()
+      await page.unroute(status)
+      await dialog.getByRole('checkbox').check()
+      await dialog.getByRole('button', { name: ask, exact: true }).click()
+      await dialog.locator('input[type=password]').waitFor()
+    }
+    for (const now of replacing) {
+      for (const width of [1350, 390]) {
+        await page.setViewportSize({ width, height: 1400 })
+        await asks(now)
+        assert.match(await dialog.innerText(), /R2\.2/)
+        for (const text of [now.replaces, now.again, now.waits])
+          await dialog.getByText(text, { exact: false }).waitFor()
+        await fits()
+        await shot('replaces-' + now.lang + '-' + width)
+      }
+    }
+    await page.setViewportSize({ width: 1350, height: 900 })
+    // The first report ends this.
+    p = f.store.read(id)
+    const begun = {
+      op: 'step',
+      release: 2,
+      edition: 1,
+      mark: p.development![2].sent!.mark,
+      step: 'Plans',
+    }
+    accept(p, roam, report.parse(begun))
+    f.store.save(p)
     // An open page has the new name of the release as soon as the button works again.
     await page.goto('/?project=' + id + '&candidate=' + fourth + '&lang=en')
     const decision = page.locator('#owner-decision')
@@ -549,6 +613,12 @@ export async function development(browser: Browser) {
     await approval.click()
     await page.getByRole('dialog').getByText('R2.2', { exact: false }).first().waitFor()
     assert.equal(await page.getByRole('dialog').getByText(/R3/).count(), 0)
+    // Everybody knows that a blocked release is corrected, so nothing is said about replacing it.
+    for (const now of replacing) {
+      await asks(now)
+      assert.equal(await dialog.getByText(now.replaces, { exact: false }).count(), 0)
+      assert.equal(await dialog.getByText(now.again, { exact: false }).count(), 0)
+    }
     // The right number alone is no proof, and the page says what is wrong with the mark.
     const reasons = {
       en: [

@@ -39,7 +39,7 @@ import {
   waiting,
   targetOf,
 } from '../src/workflow.ts'
-import { next, releaseName } from '../src/development.ts'
+import { releaseName } from '../src/development.ts'
 import { api, when, words, type Me } from './api.ts'
 import { Dialog, Message, Rows, Tag } from './ui.tsx'
 import { acceptance } from '../src/acceptance.ts'
@@ -392,9 +392,20 @@ export function ReleaseDialog({
           ))}
           <small>
             {msg(
-              'BAAG saves a new version, closes the included branches without later edits and gives the release to development at once. The next release waits until the product reports this one.',
+              'BAAG saves a new version, closes the included branches without later edits and gives the release to development at once. Until the first report about its work a next edition of it can be approved. The next release waits until the product reports this one.',
             )}
           </small>
+          {proof?.replaces && (
+            <div className="notice warning">
+              <p>
+                {msg('Nobody has reported about this edition yet, and the approval replaces it')} ·{' '}
+                <b>{proof.replaces}</b>.{' '}
+                {msg(
+                  'BAAG cannot see whether somebody builds it without reports. Whoever does has to read the release again.',
+                )}
+              </p>
+            </div>
+          )}
           {!!proof?.connections?.length && (
             <div className="notice warning">
               <p>{msg('These connections get the release and may start the work at once.')}</p>
@@ -501,8 +512,9 @@ export function Report({
   copy: () => void
 }) {
   const needsReview = blocked(p, c)
-  // What this page has can be older than what the gate has just read.
-  const [held, hold] = useState<{ waits: boolean; name?: string }>(() => ({ waits: !!next(p).wait }))
+  // What this page has can be older than what the gate has just read, and lacks the scheme and the
+  // runs. So nothing can be approved until the gate has answered.
+  const [held, hold] = useState<{ waits: boolean; name?: string }>({ waits: true })
   const from = releaseGraph(p, c.base)
   const base = reviewBase(p, c)
   const report = useMemo(() => summary(base.graph, c.graph), [base.graph, c.graph])
