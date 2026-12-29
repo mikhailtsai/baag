@@ -342,12 +342,12 @@ export function inside(t: TestContext, c: { home: string; work: string }) {
 }
 
 // Plays the end of a push: the line runs in place of the first one, with the real Git in $git.
-export const pushes = (c: { home: string }, line: string) => {
+export const pushes = (c: { home: string }, line: string, command = 'push') => {
   const real = execFileSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
   const file = join(c.home, 'bin/git')
   writeFileSync(
     file,
-    `#!/usr/bin/env bash\ngit=${real}\n[ "$1" = push ] || exec $git "$@"\nrm "$0"\n${line}\n`,
+    `#!/usr/bin/env bash\ngit=${real}\n[ "$1" = ${command} ] || exec $git "$@"\nrm "$0"\n${line}\n`,
   )
   chmodSync(file, 0o755)
 }

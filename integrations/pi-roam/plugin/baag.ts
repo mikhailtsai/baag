@@ -111,7 +111,7 @@ export type Development = {
 // A state that is too long for one answer comes in pages, each with a part of the lists that
 // `total` names. An earlier BAAG does not know them.
 type Page = Development & { total?: Record<string, number>; next?: object }
-const listNames = ['uncovered', 'tasks', 'earlier', 'blocks', 'findings']
+const listNames = ['uncovered', 'tasks', 'earlier', 'blocks', 'findings'] as const
 // Which approval something here was made for. The number of a release alone does not say it:
 // the container can get another project, and a studio that was put back from an old copy gives
 // the same number to another text. The mark tells the sending from every other one. A release
@@ -136,6 +136,10 @@ export type Memory = {
   stood?: string
   // The commit of a push whose end is not known yet.
   pushing?: string
+  // The commit of the last push if a command in `publish` was set then. It is null if the push alone
+  // publishes the product, and empty if the push was for another edition. An earlier container did
+  // not write it.
+  calls?: string | null
   // The step that the work has reached.
   at?: string
   // The release was sent since, and nobody has looked yet at what became of the branch.
@@ -177,7 +181,7 @@ const saved = (release: number, edition: number) => {
 // Whether the finished release left this container. A step in Baag is no evidence of it,
 // because every connection for work can write one.
 export const left = (m: Memory | undefined, d: Development, s: Pick<Settings, 'publish'>) =>
-  !!m?.pushed && (!s.publish || m.published === m.pushed) && madeFor(m, d)
+  !!m?.pushed && (!s.publish || m.calls === null || m.published === m.pushed) && madeFor(m, d)
 type Named = { edition: number; mark?: string }
 // What the version file of a commit says about this release.
 export function sendings(d: Development, s: Pick<Settings, 'folder' | 'manifest'>) {
@@ -331,6 +335,8 @@ const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
 export class Baag {
   readonly #s: Pick<Settings, 'baag' | 'key'>
   readonly #waits: number[]
+  // The last state that came in pages, and the question for no more than its last entry.
+  #paged?: { whole: Development; tail: object }
   // How long to wait before each further try while Baag does not answer.
   constructor(s: Pick<Settings, 'baag' | 'key'>, waits: number[] = []) {
     this.#s = s
@@ -394,6 +400,25 @@ export class Baag {
       }
     }
   }
+  // The same, as fast as it can be. A state in pages takes several long answers, and the first of
+  // them is old when the last one comes. If it was read before, one short question is enough: BAAG
+  // refuses it if anything but a step or a run has changed since.
+  async latest(): Promise<Development> {
+    if (this.#paged) {
+      const { whole, tail } = this.#paged
+      try {
+        const { total: _, next: __, ...head } = await this.call<Page>('development', tail)
+        const lists = Object.fromEntries(
+          listNames.map((name) => [name, (whole as unknown as Record<string, unknown>)[name]]),
+        )
+        return { ...head, ...lists, tasks: structuredClone(whole.tasks) }
+      } catch (e) {
+        if (!(e instanceof Refused) || e.closed) throw e
+        this.#paged = undefined
+      }
+    }
+    return this.development()
+  }
   async #rest(first: Page): Promise<Development> {
     const pages = [first]
     for (let next = first.next; next; next = pages.at(-1)!.next)
@@ -411,7 +436,16 @@ export class Baag {
       return [name, all]
     })
     const whole: Development = { ...head, ...Object.fromEntries(lists) }
-    return { ...whole, tasks: whole.tasks.toSorted((a, b) => a.number - b.number) }
+    const tasks = whole.tasks.toSorted((a, b) => a.number - b.number)
+    const count = lists.reduce((sum, [, all]) => sum + all.length, 0)
+    // Whoever works with the tasks can change them, so these are its own.
+    if (first.next && count)
+      this.#paged = {
+        whole: { ...whole, tasks: structuredClone(tasks) },
+        // Without its number, so that a next release does not count as this one.
+        tail: { ...first.next, release: undefined, offset: count - 1 },
+      }
+    return { ...whole, tasks }
   }
   // The same intent on every try, so that a lost answer writes nothing twice.
   report = (report: object, intent: string = randomUUID()) =>
