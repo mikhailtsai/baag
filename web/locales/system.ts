@@ -10,6 +10,7 @@ const messages: [en: string, ru: string][] = [
   ['The report contains a secret and was not stored', 'В отчёте есть секрет, он не сохранён'],
   ['The change contains a secret and was not stored', 'В правке есть секрет, она не сохранена'],
   ['The connections that take the release have changed. Look at them and confirm again.', 'Подключения, которые получат релиз, изменились. Посмотрите на них и подтвердите ещё раз.'],
+  ['The latest release has changed since you requested the confirmation. Release progress shows its present state. You can confirm again.', 'Последний релиз изменился после того, как вы запросили подтверждение. Его текущее состояние показывает «Ход релиза». Вы можете подтвердить ещё раз.'],
   ['The owner has not approved a release here yet. A connection for work gets the text after that.', 'Владелец ещё не утвердил здесь ни одного релиза. Подключение для работы получит текст после этого.'],
   ['No result of an earlier version', 'Нет результата прежней версии'],
   ['A connection for work reads releases only', 'Подключение для работы читает только релизы'],

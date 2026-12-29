@@ -2207,6 +2207,8 @@ test('an approval is bound to the number that the owner confirmed', async (t) =>
   assert.equal(f.project().releases.length, 1)
 })
 
+const releaseChanged = /^The latest release has changed since you requested the confirmation/
+
 test('DV1-6 the first report during the confirmation refuses the approval', async (t) => {
   const f = await team(t)
   const work = await f.connect('work', 'Roam')
@@ -2233,19 +2235,123 @@ test('DV1-6 the first report during the confirmation refuses the approval', asyn
   assert.equal(before.branches.at(-1)!.state, 'open')
   assert.match((await f.web(f.on + 'confirm', asked, 409)).error, /R1 is in development/)
 
-  // A blocked one is replaced without a word, so if it was sent again since, the owner looks anew.
+  // The old confirmation does not count after a block either, although R1.2 would be allowed now.
   await work.call('report', { intent: 'b', report: block(1) })
-  const blocked = await asks(asked)
-  assert.deepEqual([blocked.target, blocked.replaces], ['R1.2', undefined])
-  await f.reports({ version: '1' })
-  await f.resend()
-  assert.match((await publishes(asked, blocked.code, 409)).error, /Conditions changed/)
-  // A block in between allows the next edition too.
+  const stopped = f.project()
+  assert.match((await publishes(asked, code, 409)).error, releaseChanged)
+  assert.deepEqual(f.project(), stopped)
+  assert.deepEqual([stopped.releases.length, stopped.branches.at(-1)!.state], [1, 'open'])
+  // The owner confirms again, and nobody has to be told that an edition is replaced.
   const again = await asks(asked)
-  assert.equal(again.replaces, 'R1')
-  await work.call('report', { intent: 'c', report: block(1) })
-  await publishes(asked, again.code)
-  assert.deepEqual((await f.status()).latest.name, 'R1.2')
+  assert.deepEqual([again.target, again.replaces], ['R1.2', undefined])
+  const approved = await publishes(asked, again.code)
+  assert.equal((await f.status()).latest.name, 'R1.2')
+  // A repeated request returns its receipt, whatever has happened since.
+  await work.call('report', { intent: 'c', report: block(1, 2) })
+  assert.deepEqual(await publishes(asked, again.code), approved)
+  assert.equal(f.project().releases.length, 2)
+})
+
+test('an approval counts only for the state of the release that the owner confirmed', async (t) => {
+  const password = 'x'.repeat(12)
+  // R1 is in development with nothing reported, and a next edition waits for its approval.
+  const opened = async () => {
+    const f = await team(t)
+    const work = await f.connect('work', 'Roam')
+    f.store.run('UPDATE users SET password=?', await passwordHash(password))
+    const asks = (asked: object) => f.web(f.on + 'confirm', asked)
+    const publishes = (asked: object, code: string, status?: number) =>
+      f.web(f.on + 'publish', { ...asked, code, password }, status)
+    const first = await f.build()
+    await publishes(first, (await asks(first)).code)
+    await f.reports({ version: '1' })
+    await f.draft()
+    const asked = await f.build()
+    const blocks = (release = 1) => work.call('report', { intent: uid(), report: block(release) })
+    const stops = async () => {
+      const { mark } = (await f.status()).latest
+      await f.web(f.on + 'development/stop', { intent: uid(), release: 1, edition: 1, mark })
+    }
+    // The old confirmation changes nothing, and a new one works.
+    const refused = async (code: string) => {
+      const before = f.project()
+      assert.match((await publishes(asked, code, 409)).error, releaseChanged)
+      assert.deepEqual(f.project(), before)
+      assert.deepEqual([before.releases.length, before.branches.at(-1)!.state], [1, 'open'])
+      const { code: fresh, target } = await asks(asked)
+      assert.equal(target, 'R1.2')
+      await publishes(asked, fresh)
+      assert.equal((await f.status()).latest.name, 'R1.2')
+    }
+    return { f, asked, asks, publishes, blocks, stops, refused }
+  }
+  await t.test('the first report is itself the block', async () => {
+    const { asked, asks, blocks, refused } = await opened()
+    const { code } = await asks(asked)
+    await blocks()
+    await refused(code)
+  })
+  await t.test('a blocked release was sent again', async () => {
+    const { f, asked, asks, blocks, refused } = await opened()
+    await blocks()
+    const { code } = await asks(asked)
+    await f.resend()
+    await refused(code)
+  })
+  await t.test('a blocked release was sent again and blocked once more', async () => {
+    const { f, asked, asks, blocks, refused } = await opened()
+    await blocks()
+    const { code } = await asks(asked)
+    await f.resend()
+    await blocks()
+    await refused(code)
+  })
+  await t.test('the owner stopped it in another window', async () => {
+    const { asked, asks, stops, refused } = await opened()
+    const { code } = await asks(asked)
+    await stops()
+    await refused(code)
+  })
+  await t.test('the confirmation was opened before the update of the studio', async () => {
+    const { f, asked, asks, refused } = await opened()
+    const { code } = await asks(asked)
+    f.store.run("UPDATE challenges SET data=json_set(json_remove(data,'$.latest'),'$.replaces','R1')")
+    await refused(code)
+  })
+  await t.test('a release from before marks existed is known by its attempt', async () => {
+    const { f, asked, asks, blocks, publishes } = await opened()
+    await blocks()
+    const p = f.project()
+    delete p.development![1].sent!.mark
+    delete p.development![1].sent!.reported
+    f.store.save(p)
+    const { code } = await asks(asked)
+    const later = f.project()
+    later.development![1].sent!.time++
+    f.store.save(later)
+    assert.match((await publishes(asked, code, 409)).error, releaseChanged)
+    f.store.save(p)
+    const same = await asks(asked)
+    await publishes(asked, same.code)
+    assert.equal((await f.status()).latest.name, 'R1.2')
+  })
+  await t.test('nothing has changed', async () => {
+    // Opened is the approval of a first release, and this one replaces what nobody has reported about.
+    const { f, asked, asks, blocks, publishes } = await opened()
+    const goes = async (asked: object, name: string) => {
+      const { code, target } = await asks(asked)
+      assert.equal(target, name)
+      await publishes(asked, code)
+      assert.equal((await f.status()).latest.name, name)
+    }
+    await goes(asked, 'R1.2')
+    await f.reports({ release: 1, edition: 2, version: '1' })
+    await f.draft()
+    await goes(await f.build(), 'R2')
+    await blocks(2)
+    await f.draft()
+    await goes(await f.build(), 'R2.2')
+  })
 })
 
 test('an approval is bound to the connections that the owner saw', async (t) => {

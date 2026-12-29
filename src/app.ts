@@ -48,6 +48,7 @@ import {
   developmentOf,
   mayApprove,
   replaceable,
+  standing,
   nameOf,
   next,
   send,
@@ -864,7 +865,7 @@ export function createApp(store: Store, origin: string, localPassword = false, l
         ...body,
         pid,
         target,
-        replaces: replaces ?? null,
+        latest: standing(p),
         takers: connections.map((k) => k.id),
         challenge: options?.challenge ?? null,
       }),
@@ -945,14 +946,16 @@ export function createApp(store: Store, origin: string, localPassword = false, l
           c = find(p.candidates, body.candidate)
         const now = Date.now()
         const reading = runningVersion(store, p, true, now)
-        // A next edition can have become a next release meanwhile, or the other way.
+        ensure(c.review === body.review, 'Conditions changed', 409)
+        const target = nameOf(mayApprove(p, reading))
+        // Any change counts, also one after which the approval would be allowed and get the same number.
+        // A confirmation of an earlier version of the studio does not say how the release was.
         ensure(
-          c.review === body.review && nameOf(mayApprove(p, reading)) === proof.target,
-          'Conditions changed',
+          equal(standing(p), proof.latest),
+          'The latest release has changed since you requested the confirmation. Release progress shows its present state. You can confirm again.',
           409,
         )
-        // It was blocked when the owner confirmed, and was sent again since.
-        ensure(!replaceable(p) || proof.replaces, 'Conditions changed', 409)
+        ensure(target === proof.target, 'Conditions changed', 409)
         // The owner has confirmed who takes the release, and saw exactly these.
         ensure(
           equal(

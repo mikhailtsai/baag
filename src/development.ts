@@ -185,6 +185,14 @@ export function replaceable(p: Project) {
 // has to choose.
 const handover = ({ sent }: Development): { mark?: string; attempt?: number } =>
   sent?.mark ? { mark: sent.mark } : sent ? { attempt: sent.time } : {}
+// How the latest release is now. A confirmation keeps it, and the approval counts only for the same.
+export function standing(p: Project) {
+  const last = latest(p)
+  if (!last) return null
+  const d = recordOf(p, last.release)
+  const state = releaseState(p, last.release)
+  return { ...last, state, ...handover(d), ...(state === 'development' && { reported: wasReported(d) }) }
+}
 // The marks of one approval: first those that came with a transfer, then those of its sendings
 // here from the first to the last.
 export function marksOf(p: Project, num: number): string[] {
