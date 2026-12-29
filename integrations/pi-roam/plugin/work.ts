@@ -187,6 +187,9 @@ type State = {
   // What the tech lead has accepted: the files of all tasks together with those of the branch, and
   // everything else that a check of the release rests on.
   approved?: string
+  // `authors` and `approved` have only what Baag has taken. An earlier container wrote both before
+  // that, and does not say this.
+  confirmed?: true
   // What was here when the release was sent, until its first command has shown that.
   begun?: 'new' | 'again'
   // The scheme that Baag has, by its digest.
@@ -448,9 +451,10 @@ async function starts(node: string, more: Pick<Run, 'task' | 'program'> = {}) {
   reached(node, more.task)
   await goesOn()
   // Baag has taken a report that was sent after the tech lead had accepted the release.
-  if (!accepting) return
-  state.approved = accepting
+  if (!accepting && state.confirmed) return
+  if (accepting) state.approved = accepting
   accepting = undefined
+  state.confirmed = true
   save()
 }
 // The reminders of the team lead look whether the work has moved on.
@@ -648,6 +652,18 @@ function closeTask() {
   if (task) corrected(task)
   delete state.open
 }
+// What an earlier container wrote before Baag had the report does not count.
+function onlyConfirmed() {
+  if (state.confirmed) return
+  // Before the plan of a new sending nobody can tell any more whether Baag has got it.
+  if (state.replan || !madeFor(state, d)) delete state.approved
+  // Whoever has written the task under way joins them when it is done. If there is nobody else,
+  // the other tasks that are done are by the same program.
+  const { task, passed, author } = state.open ?? {}
+  const others = state.authors.filter((a) => !passed || a !== author)
+  const done = d.tasks.some((t) => t.state === 'done' && t.number !== task)
+  if (others.length || !done) state.authors = done ? others : []
+}
 // A command can end before it hears the answer. Baag knows a report by its intent, so the same one
 // comes once more. Otherwise the container would take its own report for a change by somebody else.
 async function heardBefore() {
@@ -720,7 +736,8 @@ function foundBefore(all: NonNullable<Development['findings']>, seen: State['see
     const had = seen[number]?.items ?? []
     // Of a done task only what others have to build now.
     const own = state === 'done' ? moved(number, had) : [...new Set([...items, ...had])]
-    if (own.length) now[number] = entry(own, number)
+    // An open task can have no items at all.
+    if (own.length || state !== 'done') now[number] = entry(own, number)
   }
   return Object.fromEntries(Object.entries(now).filter(([, one]) => one.past.length))
 }
@@ -799,6 +816,7 @@ async function open(works: boolean, goes: boolean) {
   const own = (await follows(known)) ? { ...known!, waited } : (waited as State | undefined)
   if (own?.accepted && (await has(own.accepted))) {
     state = own
+    onlyConfirmed()
     if (works) {
       if (madeFor(state, d)) completes()
       calm('build')
@@ -823,6 +841,7 @@ async function open(works: boolean, goes: boolean) {
       ...kept(own),
       begun: 'new',
       authors: [],
+      confirmed: true,
     } as Partial<State> as State
     save()
     // Without the server this is what the clone knows of the branch, if it knows it at all.
@@ -867,6 +886,7 @@ async function open(works: boolean, goes: boolean) {
       begun: 'again',
       ...kept(state),
       authors,
+      confirmed: true,
       printed,
       scheme,
       // The tech lead has compared it with the text of this edition only.
@@ -1677,6 +1697,7 @@ const pastOf = (seen: Seen[]) => {
     : ''
 }
 // Accepted, so nobody has to look at it again, except for items that others still have to build.
+// A task that is still open can have no items at all, and what is known about it stays.
 function corrected(task?: Task) {
   const all = state.seen ?? {}
   if (!task) delete all[0]
@@ -1689,7 +1710,7 @@ function corrected(task?: Task) {
         number === task.number
           ? gone
           : entry.items.filter((i) => !(gone.includes(i) && task.items.includes(i)))
-      if (!entry.items.length) delete all[number]
+      if (!entry.items.length && !waiting().some((t) => t.number === number)) delete all[number]
     }
 }
 // A tester never judges what its own program has written. All of the work is looked at once, and
@@ -2579,15 +2600,22 @@ async function filesFit() {
     }
   }
   const files = [['manifest', s.manifest] as const, ...(s.spec ? [['spec', copied()] as const] : [])]
-  for (const [name, file] of files) {
-    inside(name, file)
-    if (await succeeds('check-ignore', '--quiet', file))
-      throw wrong('is ignored by Git, so it would not be published', name)
+  // A plan begins from what was accepted, whatever a task that was given up or refused has left in
+  // the folder. If there is no new plan yet, that task goes on from there.
+  const start = await head()
+  await back(state.accepted)
+  try {
+    for (const [name, file] of files) {
+      inside(name, file)
+      if (await succeeds('check-ignore', '--quiet', file))
+        throw wrong('is ignored by Git, so it would not be published', name)
+    }
+    // Once something is built, a developer can correct this, and `finish` says it if nobody has.
+    const way = !built && (await ownFiles(await git('rev-parse', branch)))
+    if (way) throw new Stop(full([way]) + '\nTell the person and end your turn.')
+  } finally {
+    await back(start)
   }
-  // Once something is built, a developer can correct this, and `finish` says it if nobody has.
-  const way = !built && (await ownFiles(await git('rev-parse', branch)))
-  await back(await head())
-  if (way) throw new Stop(full([way]) + '\nTell the person and end your turn.')
 }
 // Without a name or with a signature that nobody can give, no work could be kept. That is
 // found out before a program is paid for it.

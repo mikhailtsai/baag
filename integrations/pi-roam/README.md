@@ -30,10 +30,10 @@ You can [stop a release](../../docs/work.md#stop-a-release) in BAAG at any time.
 After you have sent the release again, or approved its next edition, the container goes on only from what BAAG has, whether you stopped it or it was blocked:
 
 - The tech lead always plans first, also if you send the same edition without a note.
-- The task under way is given up with its build, its attempts and all that was found but not reported. A task that was built and waited for its check is planned and built again.
+- The plan begins from the accepted work. The task under way is given up with its build, its attempts and all that was found but not reported. A task that was built and waited for its check is planned and built again.
 - A task is accepted only if BAAG has it as done with exactly this version. If the answer to that report was lost, it still counts. If BAAG has refused the report, the work goes back to what was there before.
 - What checks have found before comes from BAAG, for the whole release and for every task that is not done. The tech lead and the next developer and tester read it again, also what is corrected already. BAAG keeps the last 100 findings of a release.
-- The tech lead's acceptance of the whole release counts only if BAAG has taken a later report. Otherwise the tech lead looks once more.
+- The tech lead's acceptance of the whole release counts only if BAAG has taken a later report. Otherwise the tech lead looks once more, also if an earlier version of the container has kept the acceptance, because it did not keep whether BAAG had it.
 
 If BAAG gives no answer or an incomplete one, or refuses the key, the work goes on, but nothing is published without a fresh answer. While the work only waits for the limit of an account, the next report ends it.
 

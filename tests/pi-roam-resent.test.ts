@@ -243,6 +243,105 @@ test('the tech lead accepts the release again only if BAAG has not heard of it',
   }
 })
 
+for (const why of ['stopped', 'refused three times'] as const)
+  test(`the next plan does not look at the files of a task that was ${why}`, { skip }, async (t) => {
+    const c = await container(t)
+    const breaks = await at(t, c)
+    await c.runs(['plan'], [plan(one, two)], /Next: baag do 1/)
+    await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag do 2/)
+    const ignores = builds('echo public/ > .gitignore')
+    if (why === 'stopped') {
+      await breaks('stop', says('checking'), ['do'], [ignores])
+      resend(c)
+    } else {
+      const again = [builds('true'), finds('No')]
+      await c.runs(['do'], [ignores, finds('No'), ...again, ...again], /not accepted 3 times/)
+    }
+    await c.runs(['plan'], [plan(two)], /\[done\] One[^]*Next: baag do 2/)
+    await c.runs(['do'], [builds('test ! -e .gitignore && echo 2 > two.txt'), accepts()], /baag finish/)
+    await c.runs(['finish'], [accepts()], /^R1 is published/)
+  })
+
+test('a finding of a task without items stays until this task is done', { skip }, async (t) => {
+  const c = await container(t)
+  const breaks = await at(t, c)
+  const both = plan({ number: 1, title: 'Together', items: [] }, { number: 2, title: 'All', items: all })
+  await c.runs(['plan'], [both], /Next: baag do 1/)
+  await breaks(
+    'stop',
+    (r) => texts(c).length > 0 && says('working')(r),
+    ['do'],
+    [builds('true'), finds('It loses money', 'high')],
+  )
+  resend(c)
+  await c.runs(['plan'], [both], /Next: baag do 1/)
+  assert.match(prompts(c, 'techlead').at(-1)!, /All that was sent back so far[^]*It loses money/)
+  // Another task is done first, and that corrects nothing here.
+  await c.runs(['do', '2'], [builds('echo 2 > two.txt'), accepts()], /Next: baag do 1/)
+  for (const role of ['developer', 'tester'])
+    assert.doesNotMatch(prompts(c, role).at(-1)!, /It loses money/, role)
+  await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag finish/)
+  for (const role of ['developer', 'tester'])
+    assert.match(prompts(c, role).at(-1)!, /sent back[^]*It loses money/, role)
+  assert.deepEqual(c.memory().seen, {})
+})
+
+// An earlier container wrote the author and the acceptance before BAAG had the report, and it did
+// not say so.
+test('an author from an earlier container counts only with a task that is done', { skip }, async (t) => {
+  for (const first of [undefined, 'codex', 'claude'] as const) {
+    const c = await container(t)
+    const breaks = await at(t, c)
+    const by = (name: string) => [
+      ...(name === 'codex' ? [{ role: 'developer', by: 'claude', fails: 'Broken pipe' }] : []),
+      builds(`echo ${name} >> app.txt`, { by: name }),
+      accepts({ by: name === 'codex' ? 'claude' : 'codex' }),
+    ]
+    const tasks = first ? [one, two] : [{ number: 2, title: 'All', items: all }]
+    await c.runs(['plan'], [plan(...tasks)], /Next: baag do/)
+    if (first) await c.runs(['do'], by(first), /Next: baag do 2/)
+    await breaks('stop', says('done'), ['do'], by('claude'))
+    const authors = [...new Set([...(first ? [first] : []), 'claude'])]
+    remember(c, { authors, confirmed: undefined })
+    resend(c)
+    await c.runs(['plan'], [plan(tasks.at(-1)!)], /Next: baag do 2/)
+    assert.deepEqual(c.memory().authors, first ? [first] : [])
+    await c.runs(['do'], by('codex'), /Next: baag finish/)
+    assert.deepEqual(c.memory().authors, first === 'claude' ? ['claude', 'codex'] : ['codex'])
+    await c.runs(
+      ['finish'],
+      [accepts({ by: first === 'claude' ? 'codex' : 'claude' })],
+      /^R1 is published/,
+    )
+  }
+})
+
+test('an acceptance of the release by an earlier container', { skip }, async (t) => {
+  for (const again of ['resent', 'resent before the update', 'the same mark']) {
+    const c = await container(t)
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+    // This is what it had, whether BAAG knew it or not.
+    const signedOut = { role: 'tester', by: 'codex', fails: 'Please sign in' }
+    await c.runs(['finish'], [signedOut], /Please sign in/)
+    assert.ok(c.memory().approved)
+    assert.equal(looks(c), 1)
+    remember(c, { confirmed: undefined })
+    if (again !== 'the same mark') {
+      stops(c)
+      resend(c)
+    }
+    if (again === 'resent before the update') {
+      const { approved } = c.memory()
+      await c.baag('status')
+      remember(c, { approved, confirmed: undefined })
+    }
+    if (again !== 'the same mark') await c.runs(['plan'], [plan()], /Next: baag finish/)
+    await c.runs(['finish'], [accepts()], /^R1 is published/)
+    assert.equal(looks(c), again === 'the same mark' ? 1 : 2, again)
+  }
+})
+
 test('what an earlier BAAG or container does not say stays as it is', { skip }, async (t) => {
   const c = await container(t)
   // This BAAG has no list of findings.
