@@ -1255,14 +1255,15 @@ async function work<T>(
       )
       continue
     }
-    // Counted before it starts, so that no way to end can hide it.
-    const [runs, silent] = [(state.runs ?? 0) + 1, (state.silent ?? 0) + 1]
-    Object.assign(state, { runs, silent })
-    save()
     await begin?.(next)
     walk.say({ state: 'open', program: next.model, result: undefined })
     await goesOn()
     const record = new RunRecord(walk.now!.run, `${prompt}\n\n---\n\n`)
+    // Counted as the last thing before it starts: whatever ends the command earlier has started
+    // nothing, and no way to end can hide a start.
+    const [runs, silent] = [(state.runs ?? 0) + 1, (state.silent ?? 0) + 1]
+    Object.assign(state, { runs, silent })
+    save()
     const { result, gone } = await attended((stop) =>
       ask<T>(next, prompt, schema, cwd, s.minutes, record, stop),
     )

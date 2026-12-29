@@ -266,6 +266,64 @@ test('the tech lead may accept the release once more after an interruption', { s
   assert.equal(c.git('show', 'main:app.txt'), 'two')
 })
 
+// Both numbers of the starts, as the container keeps them.
+const starts = (c: Container) => [c.memory().runs, c.memory().silent]
+
+for (const [before, node] of ['planning', 'build', 'check', 'accept', 'checkall'].entries())
+  test(`a program that the stop kept from starting does not count: ${node}`, { skip }, async (t) => {
+    const c = await container(t)
+    const breaks = await at(t, c)
+    const accepted = { role: 'accept', answer: { accepted: true, missing: '', tasks: [] } }
+    // The commands up to this program, with an answer for each one that starts before it.
+    const developer = builds('echo two > app.txt')
+    if (before > 0) await c.runs(['plan'], [whole], /Next: baag do 1/)
+    if (before > 2) await c.runs(['do'], [developer, accepts()], /Next: baag finish/)
+    const [name, answers] = {
+      planning: ['plan', []],
+      build: ['do', []],
+      check: ['do', [developer]],
+      accept: ['finish', []],
+      checkall: ['finish', [accepted]],
+    }[node] as [string, object[]]
+    await breaks('stop', run(node, 'open'), [name], answers)
+    const counted = () => starts(c).map((n) => n ?? 0)
+    assert.deepEqual(counted(), [before, 0])
+    resend(c)
+    assert.match(await c.baag('status'), /Next: baag plan/)
+    assert.deepEqual(counted(), [before, 0])
+    await c.runs(['plan'], [before > 2 ? plan() : whole], /Next: baag/)
+    assert.deepEqual(counted(), [before + 1, 0])
+    assert.equal(c.asked().length, before + 1)
+  })
+
+test('a tester that never started does not use up the last start', { skip }, async (t) => {
+  const c = await container(t)
+  const breaks = await at(t, c)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  remember(c, { runs: 38 })
+  await breaks('stop', run('check', 'open'), ['do'], [builds('echo two > app.txt')])
+  assert.deepEqual(starts(c), [39, 0])
+  resend(c)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  assert.deepEqual(starts(c), [40, 0])
+  // This was the 40th start, and the limit is what it was.
+  await c.runs(['do'], [], /already started 40 times/)
+})
+
+test('a program counts once if the answer to the report before it was lost', { skip }, async (t) => {
+  const c = await container(t)
+  const breaks = await at(t, c)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await breaks('lose', run('check', 'open'), ['do'], [builds('echo two > app.txt')])
+  assert.deepEqual(starts(c), [2, 0])
+  await c.runs(['do'], [accepts()], /Next: baag finish/)
+  assert.deepEqual(starts(c), [3, 0])
+  assert.deepEqual(
+    c.asked().map((a) => a.role),
+    ['techlead', 'developer', 'tester'],
+  )
+})
+
 for (const why of ['stopped', 'refused three times'] as const)
   test(`the next plan does not look at the files of a task that was ${why}`, { skip }, async (t) => {
     const c = await container(t)
