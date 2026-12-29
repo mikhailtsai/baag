@@ -52,7 +52,7 @@ As the project owner open **Release progress → Set the version address**. BAAG
 
 Over MCP `development` has the same in `running`, and `versions` in `work.running`: `current` is `true` only if the latest release is proven, and otherwise `false`. If only the proof is absent, `unproven` says why: `missing`, `unknown` or `unexpected`, which is a mark for a release that has none. An old reading, or one without `release`, is compared with nothing and has neither field.
 
-A blocked release stays blocked, whatever the product names. An implemented release stays implemented, also when an older version runs again after a rollback: the studio then shows both.
+A blocked release stays blocked, whatever the product names, also if the owner has stopped it. If the product is proven to run a release that the owner has stopped, the page says so. The owner can then approve a next edition or [send it again as it is](work.md#stop-a-release), and the next reading makes it implemented. An implemented release stays implemented, also when an older version runs again after a rollback: the studio then shows both.
 
 ## What this says and what not
 

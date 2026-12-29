@@ -676,6 +676,9 @@ export default function Work({
               <>
                 {!latest.blocked.stopped && <h3>{msg('Why it cannot be built')}</h3>}
                 <Reason block={latest.blocked} title={title} />
+                {latest.blocked.stopped && running.current && (
+                  <p className="notice warning">{msg('The product runs this release all the same.')}</p>
+                )}
                 {ahead || (
                   <p>
                     {msg(

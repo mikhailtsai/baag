@@ -727,6 +727,9 @@ export async function stopping(browser: Browser) {
       refused: 'Nothing was stopped, because',
       changed: 'This release was implemented, blocked or sent again since you opened this question.',
       cancel: 'Cancel',
+      runs: 'The product runs this release all the same.',
+      published: 'The product already names this release, so it is already published.',
+      states: ['In development', 'Implemented'],
     },
     ru: {
       stop: 'Остановить этот релиз',
@@ -745,6 +748,9 @@ export async function stopping(browser: Browser) {
       changed:
         'С тех пор как вы открыли этот вопрос, релиз реализовали, заблокировали или отправили ещё раз.',
       cancel: 'Отмена',
+      runs: 'Этот релиз всё равно уже работает в продукте.',
+      published: 'Продукт уже называет этот релиз, значит, он уже опубликован.',
+      states: ['В разработке', 'Реализован'],
     },
   }
   try {
@@ -930,6 +936,65 @@ export async function stopping(browser: Browser) {
     assert.match(facts[1], /^founder · since /)
     assert.ok(facts[2].startsWith(words.en.goesOn))
     await shot('silent')
+    // The product names the stopped release all the same.
+    const set = { op: 'versionSource' as const, revision: 0, url: 'https://shop.example.com/v.json' }
+    f.store.tx(() => manage(f.store, f.store.read(id), owner, set, Date.now()))
+    const { mark } = now().sent!
+    const reads = (seen: object, ago = 0) => {
+      f.store.run("UPDATE version_sources SET body=json_remove(body,'$.tried')")
+      const time = Date.now() - ago
+      return readVersions(
+        f.store,
+        () => time,
+        async () => versionManifest.parse(seen),
+      )
+    }
+    for (const lang of ['en', 'ru'] as const) {
+      const w = words[lang]
+      const again = page.getByRole('button', { name: w.again, exact: true })
+      const says = block.getByText(w.runs, { exact: true })
+      // None of these proves that the product runs it.
+      const others: [object, number?][] = [
+        [{ version: '1' }],
+        [{ release: 1 }],
+        [{ release: 1, mark: uid() }],
+        [{ release: 1, mark }, 6 * 60000],
+      ]
+      for (const [seen, ago] of others) {
+        await reads(seen, ago)
+        await show(lang)
+        await block.getByText(w.stopped).waitFor()
+        assert.equal(await says.count(), 0)
+        assert.equal(await again.isDisabled(), !!ago)
+      }
+      await reads({ release: 1, mark })
+      for (const who of ['viewer', 'owner'])
+        for (const width of [1350, 390]) {
+          role(who)
+          await page.setViewportSize({ width, height: 950 })
+          await show(lang)
+          await says.waitFor()
+          assert.equal(await page.getByText(w.published, { exact: false }).count(), 0)
+          await fits()
+          await shot('runs-' + who + '-' + lang + '-' + width)
+        }
+      const stopped = f.store.read(id)
+      await again.click()
+      await block.locator('.pill').getByText(w.states[0], { exact: true }).waitFor()
+      assert.equal(releaseState(f.store.read(id), 1), 'development')
+      const sent = f.store.read(id)
+      await reads({ release: 1, mark })
+      await show(lang)
+      await block.locator('.pill').getByText(w.states[1], { exact: true }).waitFor()
+      // Blocked by the executor, it cannot be sent again.
+      f.store.save(sent)
+      change((p) => say(p, { op: 'block', reason: 'Of the executor' }))
+      await show(lang)
+      await block.getByText(w.published, { exact: false }).waitFor()
+      assert.equal(await says.count(), 0)
+      assert.equal(await again.isDisabled(), true)
+      f.store.save(stopped)
+    }
     assert.deepEqual(errors, [])
     console.log('OK: the owner stops a release, with a lost answer and an old page, EN/RU, phone')
   } catch (e) {

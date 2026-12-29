@@ -381,8 +381,11 @@ export function sendingWait(p: Project, reading?: Reading) {
   // The product names a later one that was never approved here, so a next edition is refused too.
   if (next(p, reading).wait?.reason === 'ahead') return 'ahead' as const
   // It is already published. The same number and edition without a mark of this one is something
-  // else, and the new sending gets a mark of its own.
-  if (reading.seen && proves(p, p.releases.length, reading.seen)) return 'named' as const
+  // else, and the new sending gets a mark of its own. If the owner has stopped it, nothing was wrong
+  // with it, and the next reading after the sending makes it implemented.
+  const { blocked } = recordOf(p, last.release)
+  if (!blocked?.stopped && reading.seen && proves(p, p.releases.length, reading.seen))
+    return 'named' as const
 }
 // The owner sends the latest release as it is: a blocked one again, or one that was
 // approved before BAAG handed releases over by itself.

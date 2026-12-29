@@ -1471,6 +1471,7 @@ export default {
   'What the executor said last before': 'Что исполнитель сообщил последним до этого',
   'A publishing that has already begun goes on. BAAG cannot call it back.':
     'Публикация, которая уже началась, продолжится. BAAG не может её отозвать.',
+  'The product runs this release all the same.': 'Этот релиз всё равно уже работает в продукте.',
   'Stop this release': 'Остановить этот релиз',
   'Stop now': 'Остановить сейчас',
   'The executor gives up the work under way. The release is blocked at once, and then you approve a next edition of it or send it again.':

@@ -133,8 +133,8 @@ export const parts: Part[] = [
         'Да: владелец утверждает следующую редакцию, например R2.2. Нет: отправляет ту же ещё раз, можно с пояснением.',
       ]),
       asks('again', ['May it be sent again?', 'Можно отправить снова?'], '<dev', '<owner', [
-        'It needs a fresh answer of the product that does not name this release or a later one yet.',
-        'Нужен свежий ответ продукта, и он не должен уже называть этот релиз или более поздний.',
+        'It needs a fresh answer of the product that names no later release, and this one only if the owner has stopped it.',
+        'Нужен свежий ответ продукта без более позднего релиза. Этот релиз он может называть, только если его остановил владелец.',
       ]),
     ],
   },
