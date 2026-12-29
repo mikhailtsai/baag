@@ -1081,6 +1081,15 @@ const riskIn = (risk: Risk) =>
 
 const nothingNow = (now: Development) =>
   `${now.release ? now.name + ' is ' + now.state : 'There is no release'}. Nothing is in development, so end your turn.`
+// Whether an answer says everything that `isSent` compares. What is missing is no reason to end
+// anything. That there is no release at all is a whole answer too.
+const isWhole = ({ project, release, edition, state, sent, mark }: Development) =>
+  !!project?.id &&
+  (release === null ||
+    (!!release &&
+      !!edition &&
+      !!state &&
+      (state !== 'development' || (!!sent?.time && sent.mark === mark))))
 // A program or the tests at work. Baag calls nobody, so it is asked meanwhile, and they end once it
 // says that the release is not in development with this mark any more. That is no result of theirs.
 // Any trouble with the question is no answer, and the work goes on: before anything is published
@@ -1096,8 +1105,7 @@ async function attended<T>(act: (stop: AbortSignal) => Promise<T>) {
     asking = true
     try {
       const now = await asks.latest()
-      // Something without a state is no answer of Baag.
-      if (!now.state || isSent(now) || over.signal.aborted) return
+      if (!isWhole(now) || isSent(now) || over.signal.aborted) return
       gone = new Stop(
         now.state === 'development'
           ? `The owner has sent the release again since, and ${now.name} is in development now. What was under way has ended and does not count. Run: baag status`

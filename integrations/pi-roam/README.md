@@ -25,9 +25,9 @@ Somebody else can change the tasks in BAAG while the container works, with anoth
 
 ### What a stop ends
 
-You can [stop a release](../../docs/work.md#stop-a-release) in BAAG at any time. While a program or the tests of the product work, the container asks BAAG every 30 seconds whether the release is still in development with its mark. If it was blocked, sent again, approved as another edition or implemented, the container ends them within about a minute, with everything that they have started. Changed tasks do not end them. Nothing of this attempt is kept or published, and it counts neither as a refused attempt nor as a failure of the program. It stays counted as a start. What was accepted before stays, and after the next edition is approved the tech lead first writes a new plan.
+You can [stop a release](../../docs/work.md#stop-a-release) in BAAG at any time. While a program or the tests of the product work, the container asks BAAG every 30 seconds whether the release is still in development with its mark. If it was blocked, sent again, approved as another edition or implemented, or if BAAG says that there is no release at all, the container ends them within about a minute, with everything that they have started. Changed tasks do not end them. Nothing of this attempt is kept or published, and it counts neither as a refused attempt nor as a failure of the program. It stays counted as a start. What was accepted before stays, and after the next edition is approved the tech lead first writes a new plan.
 
-If BAAG gives no answer, or refuses the key, the work goes on, but nothing is published without a fresh answer. While the work only waits for the limit of an account, the next report ends it.
+If BAAG gives no answer or an incomplete one, or refuses the key, the work goes on, but nothing is published without a fresh answer. While the work only waits for the limit of an account, the next report ends it.
 
 ### When something comes late
 

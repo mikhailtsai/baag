@@ -155,7 +155,7 @@ for (const who of ['tests', 'tester'] as const)
   })
 
 test(
-  'a program ends also for another sending, another edition and an implemented release',
+  'a program ends also for another sending, another edition, an implemented release and none at all',
   { skip },
   async (t) => {
     const again = (name: string) =>
@@ -175,6 +175,11 @@ test(
       ],
       [(c) => (stops(c), c.approve('Other words', 'desk')), again('R1\\.2')],
       [(c) => void c.reads({ release: 1 }), /^R1 is implemented\. Nothing is in development/],
+      // The studio was put back from a copy that is older than the first approval.
+      [
+        (c) => c.change((q) => Object.assign(q, { releases: [], development: undefined })),
+        /^There is no release\. Nothing is in development/,
+      ],
     ]
     await Promise.all(
       cases.map(async ([act, says]) => {
@@ -245,6 +250,50 @@ for (const [name, answer] of Object.entries(silence))
     quiet = false
     await c.runs(['finish'], [], /^R1 is published/)
   })
+
+// Without one of these fields nobody can tell whether the release is still in development with its
+// mark, so it is no answer.
+test('an incomplete answer of BAAG does not end a program', { skip }, async (t) => {
+  const c = await quick(t)
+  const cuts: ((now: any) => void)[] = [
+    (now) => delete now.sent,
+    (now) => delete now.sent.time,
+    (now) => delete now.sent.mark,
+    (now) => delete now.mark,
+    (now) => delete now.release,
+    (now) => delete now.edition,
+    (now) => delete now.project,
+    (now) => delete now.state,
+    (now) => (Object.assign(now, { state: 'blocked' }), delete now.release),
+  ]
+  let cut = undefined as (typeof cuts)[number] | undefined
+  let given = 0
+  await between(t, c, async (_, pass, report) => {
+    const { status, text } = await pass()
+    if (!cut || report) return { status, text }
+    const answer = JSON.parse(text)
+    const [content] = answer.result.content
+    const now = JSON.parse(content.text)
+    cut(now)
+    content.text = JSON.stringify(now)
+    given++
+    return { status, text: JSON.stringify(answer) }
+  })
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  const answers = [builds(waits + '; echo two > app.txt'), accepts()]
+  const said = await during(c, ['do'], answers, async () => {
+    for (const next of cuts) {
+      const before = given
+      cut = next
+      // The answer to the second question has come after the first one was read.
+      for (let i = 0; given < before + 2 && i < 100; i++) await pause(50)
+      assert.ok(given >= before + 2, `It was ended by ${next}`)
+    }
+    cut = undefined
+  })
+  assert.match(said, /Next: baag finish/)
+  assert.equal(c.asked().filter((a) => a.role === 'developer').length, 1)
+})
 
 test('C3-3 a report that arrives after the stop is refused and ends the work', { skip }, async (t) => {
   // The program has finished before the container asks.
