@@ -1557,6 +1557,43 @@ test('every new block keeps what the executor said last in this sending', () => 
   assert.equal(p.development![1].blocks.length, 3)
 })
 
+test('the clock of the server does not decide what was said last', () => {
+  const { p, approve, say } = start()
+  approve()
+  const at = { release: 1, edition: 1 }
+  const d = () => p.development![1]
+  const runs = (time: number, ...list: object[]) => say({ op: 'runs', ...at, runs: list }, time)
+  const halted = (time: number) => {
+    stop(p, owner, { ...at, mark: d().sent!.mark }, time)
+    return d().blocked!.said
+  }
+  const again = (time: number) => sendRelease(p, owner, { ...at, mark: d().sent!.mark }, time)
+  const first = d().sent!.time
+  runs(first + 10, { run: 'a', state: 'done', who: 'Developer' })
+  assert.deepEqual(halted(first + 11), { who: 'Developer', time: first + 10 })
+  // Set back before the release is sent again: the run of the sending before is not of this one.
+  again(first + 5)
+  assert.equal(halted(first + 7), undefined)
+  // Set back during a sending: the last report counts, and not the latest time.
+  again(first + 20)
+  runs(first + 30, { run: 'b', state: 'done', who: 'Developer' })
+  runs(first + 2, { run: 'c', state: 'open', who: 'Tester' })
+  // The page and the connections do not get what only BAAG needs.
+  assert.deepEqual(Object.keys(developmentOf(p, 0)!.sent!).sort(), ['author', 'edition', 'mark', 'time'])
+  assert.deepEqual(halted(first + 3), { who: 'Tester', time: first + 2 })
+})
+
+test('a release that an earlier version has sent keeps the run that was reported last', () => {
+  const { p, approve, say } = start()
+  approve()
+  const at = { release: 1, edition: 1 }
+  const { sent } = p.development![1]
+  say({ op: 'runs', ...at, runs: [{ run: 'a', state: 'open', who: 'Developer' }] }, sent!.time + 5)
+  delete sent!.run
+  stop(p, owner, { ...at, mark: sent!.mark }, sent!.time + 6)
+  assert.deepEqual(p.development![1].blocked!.said, { who: 'Developer', time: sent!.time + 5 })
+})
+
 test('only the owner in the studio can stop a release, also in a full project', async (t) => {
   const f = await team(t)
   await f.approve(await f.build())

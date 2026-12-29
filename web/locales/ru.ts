@@ -1476,6 +1476,8 @@ export default {
   'The executor gives up the work under way. The release is blocked at once, and then you approve a next edition of it or send it again.':
     'Исполнитель бросит начатую работу. Релиз сразу будет заблокирован, а затем вы утвердите его следующую редакцию или отправите его снова.',
   'Reason, if you want to give one': 'Причина, если хотите её назвать',
+  'This release was implemented, blocked or sent again since you opened this question. Close it and read the present state. Your reason stays in the field.':
+    'С тех пор как вы открыли этот вопрос, релиз реализовали, заблокировали или отправили ещё раз. Закройте вопрос и прочитайте, что с релизом сейчас. Ваша причина останется в поле.',
   'Correct the description and approve it as the next edition of this release, or send it again as it is.':
     'Исправьте описание и утвердите его как следующую редакцию этого релиза или отправьте релиз снова без изменений.',
   'Open the drafts': 'Открыть черновики',

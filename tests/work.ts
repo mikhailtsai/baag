@@ -725,6 +725,8 @@ export async function stopping(browser: Browser) {
       again: 'Send again as it is',
       earlier: 'Earlier blocks',
       refused: 'Nothing was stopped, because',
+      changed: 'This release was implemented, blocked or sent again since you opened this question.',
+      cancel: 'Cancel',
     },
     ru: {
       stop: 'Остановить этот релиз',
@@ -740,6 +742,9 @@ export async function stopping(browser: Browser) {
       again: 'Отправить снова без изменений',
       earlier: 'Прежние блокировки',
       refused: 'Ничего не остановлено:',
+      changed:
+        'С тех пор как вы открыли этот вопрос, релиз реализовали, заблокировали или отправили ещё раз.',
+      cancel: 'Отмена',
     },
   }
   try {
@@ -861,7 +866,7 @@ export async function stopping(browser: Browser) {
       change((p) => begin(p, 'founder', Date.now()))
       await show(lang)
       await earlier(w.earlier).locator('summary').click()
-      for (const text of [w.stopped, w.since, reason, w.last])
+      for (const text of [w.stopped, w.since, reason, w.last, w.goesOn])
         await earlier(w.earlier).getByText(text, { exact: false }).first().waitFor()
       await fits()
       await shot('earlier-' + lang)
@@ -880,6 +885,39 @@ export async function stopping(browser: Browser) {
       assert.equal(now().blocked!.reason, 'Of the executor')
       await shot('refused-' + lang)
       change((p) => begin(p, 'founder', Date.now()))
+      // The release goes another way while the owner writes. The page reads this by itself, and the
+      // question stays with its reason and says so.
+      const other = reason + ' 2'
+      const { blocks } = now()
+      await show(lang)
+      await stop.click()
+      await dialog.getByLabel(w.reason).fill(other)
+      change((p) => {
+        say(p, { op: 'block', reason: 'Of the executor' })
+        // The other decision about it is not in the way of the next round.
+        p.development![1].blocks = blocks
+      })
+      const reread = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      await reread()
+      await page.getByRole('heading', { name: w.why, includeHidden: true }).waitFor()
+      await dialog.getByRole('alert').filter({ hasText: w.changed }).waitFor()
+      change((p) => begin(p, 'founder', Date.now()))
+      await reread()
+      await page.getByRole('heading', { name: w.why, includeHidden: true }).waitFor({ state: 'detached' })
+      await dialog.getByRole('alert').filter({ hasText: w.changed }).waitFor()
+      assert.equal(await dialog.getByLabel(w.reason).inputValue(), other)
+      await fits()
+      await shot('changed-' + lang)
+      // It still means the sending that it was opened for.
+      await dialog.getByRole('button', { name: w.now }).click()
+      await dialog.waitFor({ state: 'detached' })
+      await page.getByRole('alert').filter({ hasText: w.refused }).waitFor()
+      assert.equal(releaseState(f.store.read(id), 1), 'development')
+      // Opened again it means the present one, and the reason is still there.
+      await stop.click()
+      assert.equal(await dialog.getByRole('alert').count(), 0)
+      assert.equal(await dialog.getByLabel(w.reason).inputValue(), other)
+      await dialog.getByRole('button', { name: w.cancel }).click()
     }
     // Nobody has said anything, and the owner gives no reason.
     await page.setViewportSize({ width: 390, height: 900 })
@@ -888,8 +926,9 @@ export async function stopping(browser: Browser) {
     await dialog.getByRole('button', { name: words.en.now }).click()
     await block.getByText(words.en.stopped).waitFor()
     const facts = await block.locator('.workTask').first().locator(':scope > *').allInnerTexts()
-    assert.equal(facts.length, 2)
+    assert.equal(facts.length, 3)
     assert.match(facts[1], /^founder · since /)
+    assert.ok(facts[2].startsWith(words.en.goesOn))
     await shot('silent')
     assert.deepEqual(errors, [])
     console.log('OK: the owner stops a release, with a lost answer and an old page, EN/RU, phone')

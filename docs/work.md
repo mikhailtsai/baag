@@ -25,7 +25,7 @@ Before a release goes into development, BAAG has to know what the product runs n
 
 The owner can stop a release in development under **Release progress**, for example to add something to it, and can say why. Nobody else can, and no key can: MCP has no tool for it. The release is blocked at once. The page shows who stopped it, since when, the reason if there is one, and what the executor said last before. Then the owner approves a next edition or sends the release again, as after any other block. Tasks, findings and earlier sendings stay.
 
-This holds only for the sending that the page showed. If the release was implemented, blocked or sent again meanwhile, nothing changes and the page says so.
+This holds only for the sending that the page showed. If the release was implemented, blocked or sent again meanwhile, nothing changes and the page says so. A question that is still open says it too, and keeps the reason that the owner has written.
 
 BAAG calls nobody, so it cannot end the programs of the executor, and a publishing that has already begun goes on. [What an executor does then](#after-a-stop).
 
