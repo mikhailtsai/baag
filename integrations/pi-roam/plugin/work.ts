@@ -362,7 +362,7 @@ const save = () => write(file, state)
 // here, unless the release is not in the work any more.
 async function onlyShown(e: unknown) {
   if (!(e instanceof Refused)) throw e
-  const now = await baag.development()
+  const now = hears(await baag.development())
   if (now.state !== 'development' || now.project.id !== d.project.id || keyOf(now) !== state.key) throw e
 }
 const step = (
@@ -552,11 +552,30 @@ async function tellScheme() {
   delete state.told
   save()
 }
-// How the release is now, while a command works on it.
+// Every answer of Baag about the release while a command works comes through here, also one that only
+// decides whether something goes on. Somebody else can take an item away from a task again, and what
+// was sent back in the task still goes along with it.
+function hears(now: Development) {
+  if (!madeFor(state, now)) return now
+  const before = JSON.stringify(state.seen)
+  for (const task of now.tasks) seenOf(task)
+  if (JSON.stringify(state.seen) !== before) save()
+  return now
+}
 async function reads() {
-  d = await baag.development()
+  d = hears(await baag.development())
   learns()
 }
+// Whether these words have all lines of the others, one after another. A part of a line can be
+// another finding: "Unpaid orders disappear" does not say that paid ones do. Baag cuts the spaces
+// around a finding, and the container the end of a long one.
+const linesIn = (text: string) =>
+  text
+    .split('\n')
+    .map((l) => l.trim())
+    .join('\n')
+const says = (words: string, others: string, cut = false) =>
+  `\n${linesIn(words)}\n`.includes('\n' + linesIn(cut ? others.slice(0, -1) : others) + (cut ? '' : '\n'))
 // Whatever Baag says of a task belongs to its history at once, because somebody else can change it
 // again. The findings of an earlier Baag have no items, and can have their level in the text. They
 // count only after a new sending.
@@ -569,7 +588,10 @@ function learns() {
       one.items = [...new Set([...one.items, ...f.items])]
       if (f.stops === false) continue
       // Most of them are from here. Baag has a long one without its end.
-      const isNew = ({ text }: Finding) => !one.past.some((p) => p.includes(text.replace(/…$/, '')))
+      const isNew = ({ text }: Finding) =>
+        !one.past.some(
+          (p) => says(p, text) || (f.text.length === 4000 && text.endsWith('…') && says(p, text, true)),
+        )
       const news = asFindings([f.text]).filter(isNew)
       if (!news.length) continue
       one.past.push(told(news))
@@ -1188,7 +1210,7 @@ async function attended<T>(act: (stop: AbortSignal) => Promise<T>) {
     asking = true
     try {
       const now = await asks.latest()
-      if (!isWhole(now) || isSent(now) || over.signal.aborted) return
+      if (!isWhole(now) || over.signal.aborted || isSent(hears(now))) return
       gone = new Stop(
         now.state === 'development'
           ? `The owner has sent the release again since, and ${now.name} is in development now. What was under way has ended and does not count. Run: baag status`
@@ -1433,7 +1455,7 @@ async function plan(note: string) {
       ? data(`What was found wrong with task ${state.open.task}`, full(state.open.findings))
       : '') +
     (state.wrong ? data('What was found wrong with the whole release', full(state.wrong)) : '') +
-    pastOf(Object.values(state.seen ?? {})) +
+    pastOf() +
     (state.conflict
       ? data(
           'The branch has moved on',
@@ -1477,7 +1499,7 @@ async function plan(note: string) {
       return `The tech lead says that ${d.name} cannot be built as described:\n\n${state.impossible.reason}\n\nIf that is right, run: baag block\nIf you have something that it did not know, run: baag plan "what it did not know"`
     }
     // The tech lead has worked for a long time and does not know what others have written since.
-    const now = await baag.development()
+    const now = hears(await baag.development())
     if (!walk.answer('alone', !madeFor(state, now) || planOf(now) === planOf(d))) {
       d = now
       throw new Stop(
@@ -1755,11 +1777,11 @@ function beginAnew(task: number) {
 function wrongBefore(one: Seen, task?: Task) {
   const others = known(task).filter((k) => k !== one)
   const all = [...one.findings, ...others.flatMap((k) => asFindings(k.past))]
-  return all.filter((f, i) => all.findIndex((o) => o.text.includes(f.text)) === i)
+  return all.filter((f, i) => all.findIndex((o) => says(o.text, f.text)) === i)
 }
 const wayWords = () => say('How a user gets there', 'Как до этого доходит')
 const causeWords = 'Named before as the cause of'
-const pastOf = (seen: Seen[]) => {
+const pastOf = (seen = Object.values(state.seen ?? {})) => {
   const past = seen.flatMap((one) => one.past)
   return past.length
     ? data('All that was sent back so far, in its order', past.map((p, i) => `${i + 1}. ${p}`).join('\n'))
@@ -2217,7 +2239,7 @@ async function approve(
           `The file ${changesFile} has every change with its full text, and a changed item also as it was \`before\`.`,
         ) +
         data('The tasks', d.tasks) +
-        pastOf(state.seen?.[0] ? [state.seen[0]] : []) +
+        pastOf() +
         data(
           'All that was built',
           `git diff ${base} ${commit}\n\nThis command tests the product. It has not run on exactly this version yet, and it does after your answer: ${s.test}${before}`,
@@ -2229,7 +2251,7 @@ async function approve(
       fresh,
     )
     // It looks for a long time. An answer about other tasks than the present ones says nothing.
-    const now = await baag.development()
+    const now = hears(await baag.development())
     walk.answer('lasting', isSame(now))
     await unchanged(now)
     // Whoever names something that is missing has not accepted it, whatever else the answer says.
@@ -2320,7 +2342,7 @@ async function more({ accepted, tasks, missing }: Acceptance) {
     delete state.returned
     save()
     // Somebody else can have taken the number at this moment.
-    await unchanged(await baag.development())
+    await unchanged(hears(await baag.development()))
     return e.message
   }
   return ''
@@ -2584,7 +2606,7 @@ async function finish(): Promise<string> {
     // Between the last look and the push somebody can still have written a task, or have sent
     // another edition.
     const { name } = d
-    d = await baag.development()
+    await reads()
     if (d.state === 'implemented' && madeFor(state, d))
       return `${name} is implemented. Nothing is in development, so end your turn.`
     if (d.state !== 'development')
@@ -2612,7 +2634,7 @@ async function lastLook(agrees: (now: Development) => boolean, branch?: () => Pr
     const at = await branch?.()
     if (at?.unanswered) throw unanswered(at)
     const asked = Date.now()
-    const now = await baag.latest()
+    const now = hears(await baag.latest())
     const quick = Date.now() - asked <= soonBaag && asked - began <= soonCode
     if (quick || !agrees(now)) return now
   }

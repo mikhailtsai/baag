@@ -13,6 +13,7 @@ import {
   between,
   builds,
   container,
+  during,
   finds,
   owner,
   plan,
@@ -21,6 +22,7 @@ import {
   settingsOf,
   skip,
   stays,
+  waits,
   whole,
 } from './pi-roam.ts'
 
@@ -1211,6 +1213,126 @@ for (const [way, sends] of Object.entries({ 'without a sending': undefined, ...w
     assert.equal(history.split(names[0]).length - 1 - Number(!sends), 2)
     stays(c)
   })
+
+// Only the same words are the same finding, not words that are a part of others.
+for (const by of ['somebody else', 'a tester'])
+  test(
+    `a finding inside the words of an earlier one is a finding of its own: by ${by}`,
+    { skip },
+    async (t) => {
+      const c = await container(t)
+      const others = { number: 4, title: 'Rest', items: ['step', 'balance', 'screen'] }
+      await c.runs(['plan'], [plan(refunds(1), refunds(2), refunds(3), others)], /Next: baag do 1/)
+      const corrected = (what: string, n: number) => [
+        ...[builds('true'), finds(what)],
+        ...[builds(`echo ${n} > ${n}.txt`), accepts()],
+      ]
+      await c.runs(['do'], corrected('Unpaid orders disappear', 1), /Next: baag do 2/)
+      if (by === 'somebody else') {
+        const says = await another(c)
+        await says({ op: 'finding', task: 1, text: 'paid orders disappear' })
+        await says({ op: 'finding', task: 1, text: 'Unpaid orders…' })
+        await c.runs(['do'], [builds('echo 2 > 2.txt'), accepts()], /Next: baag do 3/)
+      } else await c.runs(['do'], corrected('paid orders disappear', 2), /Next: baag do 3/)
+      await c.runs(['do'], [builds('echo 3 > 3.txt'), accepts()], /Next: baag do 4/)
+      for (const role of ['developer', 'tester']) {
+        const lines = prompts(c, role).at(-1)!.split('\n')
+        const said =
+          by === 'somebody else' ? ['paid orders disappear', 'Unpaid orders…'] : ['paid orders disappear']
+        for (const text of ['Unpaid orders disappear', ...said])
+          assert.equal(
+            lines.filter((l) => l.replace(/^\d+\. /, '') === text).length,
+            1,
+            `${role}: ${text}`,
+          )
+      }
+      stays(c)
+    },
+  )
+
+// BAAG cuts the spaces around a finding, and the container the end of a long one.
+for (const [what, text] of Object.entries({
+  long: 'Refund paid twice ' + 'x'.repeat(5000),
+  'with spaces': ' Refund paid twice',
+}))
+  test(`the container knows its own finding again: ${what}`, { skip }, async (t) => {
+    const c = await container(t)
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    const wrong = [builds('true'), finds(text, 'medium', { how: 'Look ' })]
+    await c.runs(['do'], [...wrong, builds('echo 1 > one.txt'), accepts()], /Next: baag finish/)
+    const { past, findings } = c.memory().seen[1]
+    assert.deepEqual([past.length, findings.length], [1, 1])
+    assert.equal(prompts(c, 'developer').at(-1)!.split('Refund paid twice').length, 3)
+    assert.equal(prompts(c, 'tester').at(-1)!.split('Refund paid twice').length, 2)
+  })
+
+// Task 1 has a finding about the balance, and it has the refund only while a program works.
+for (const when of ['a plan', 'a plan that ends later', 'the acceptance'])
+  test(`an item that a done task had only during ${when} keeps its history`, { skip }, async (t) => {
+    const c = await container(t)
+    // How often the container asks while a program works.
+    Object.assign(c.env, { BAAG_OFTEN: '150' })
+    const accept = when === 'the acceptance'
+    const first = accept ? { ...whole.answer.tasks[0], items: ['balance'] } : { ...rest, number: 1 }
+    const others = { number: 9, title: 'Rest', items: ['step', 'refund', 'screen'] }
+    await c.runs(
+      ['plan'],
+      [
+        accept
+          ? plan(first, others)
+          : plan(first, refunds(9), { ...gone, number: 8, items: ['step', 'screen'] }),
+      ],
+      /Next: baag do 1/,
+    )
+    const missing = [builds('true'), finds('Balance button missing')]
+    await c.runs(['do'], [...missing, builds('echo 1 > one.txt'), accepts()], /Next: baag do/)
+    if (accept) await c.runs(['do'], [builds('echo 9 > nine.txt'), accepts()], /Next: baag finish/)
+    const says = await another(c)
+    const has = (...items: string[]) => says({ op: 'tasks', tasks: [{ number: 1, items }] })
+    const next = plan(refunds(2), { ...gone, number: 8, items: ['step', 'screen'] })
+    if (accept) {
+      const look = { role: 'accept', run: waits, answer: { accepted: true, missing: '', tasks: [] } }
+      const said = await during(c, ['finish'], [look], async () => {
+        await has('balance', 'refund')
+      })
+      assert.match(said, /changed in Baag during the check/)
+    } else {
+      const said = await during(c, ['plan'], [{ ...next, run: waits }], async () => {
+        await has('balance', 'refund')
+        if (when === 'a plan') return
+        // The container asks while the program works.
+        await new Promise((done) => setTimeout(done, 1500))
+        await has('balance')
+      })
+      if (when === 'a plan') assert.match(said, /changed in Baag while the tech lead planned/)
+    }
+    await has('balance')
+    assert.deepEqual(c.memory().seen[1].items.toSorted(), ['balance', 'refund'])
+    await c.runs(['plan'], [accept ? plan(refunds(2)) : next], /Next: baag do/)
+    await c.runs(['do', '2'], [builds('echo 2 > two.txt'), accepts()], /Task 2 is accepted/)
+    assert.deepEqual(sentBefore(c), ['Balance button missing'])
+    assert.match(prompts(c, 'developer').at(-1)!, /sent back[^]*Balance button missing/)
+  })
+
+test('the tech lead accepts the release with the history of all tasks', { skip }, async (t) => {
+  const c = await container(t)
+  const others = { number: 2, title: 'Rest', items: ['step', 'balance', 'screen'] }
+  await c.runs(['plan'], [plan(refunds(1), others)], /Next: baag do 1/)
+  await c.runs(['do'], [...twice, builds('echo 1 > one.txt'), accepts()], /Next: baag do 2/)
+  const missing = [builds('true'), finds('Balance button missing')]
+  await c.runs(['do'], [...missing, builds('echo 2 > two.txt'), accepts()], /Next: baag finish/)
+  const tasks = [{ text: 'Do it', after: [], careful: false, ...refunds(3) }]
+  const lacks = { role: 'accept', answer: { accepted: false, missing: 'No test of the refund', tasks } }
+  await c.runs(['finish'], [lacks], /Next: baag do 3/)
+  const history = /All that was sent back so far[^]*Refund paid twice[^]*Balance button missing/
+  assert.match(prompts(c, 'accept').at(-1)!, history)
+  await c.runs(['do'], [builds('echo 3 > three.txt'), accepts()], /Next: baag finish/)
+  assert.deepEqual(sentBefore(c), ['Refund paid twice'])
+  const accepted = { role: 'accept', answer: { accepted: true, missing: '', tasks: [] } }
+  await c.runs(['finish'], [accepted, accepts()], /^R1 is published/)
+  assert.match(prompts(c, 'accept').at(-1)!, history)
+  assert.match(prompts(c, 'accept').at(-1)!, /No test of the refund/)
+})
 
 // An earlier container wrote the author and the acceptance before BAAG had the report, and it did
 // not say so.
