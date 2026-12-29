@@ -703,6 +703,7 @@ async function open(works: boolean, goes: boolean) {
       !!own &&
       own.approval.edition === d.edition &&
       [d, ...(d.earlier ?? [])].some((x) => x.edition === d.edition && x.mark === own.approval.mark)
+    const asChecked = !!own?.checked && own.checked.basis === basisOf()
     const last = d.state === 'blocked' ? own : undefined
     // The push alone was enough for the product, and then this command was interrupted.
     // While it runs, nobody has to do anything.
@@ -726,7 +727,7 @@ async function open(works: boolean, goes: boolean) {
         ended,
         ...(late
           ? [
-              `The product names it already, but the command in \`publish\` has not finished for the commit ${late.slice(0, 12)}: ${s.publish}. Tell the person, who ${waiting().length ? 'decides whether' : 'has'} to run it.`,
+              `The product names it already, but the command in \`publish\` has not finished for the commit ${late.slice(0, 12)}: ${s.publish}. Tell the person, who ${asChecked ? 'has' : 'decides whether'} to run it.`,
             ]
           : []),
         ...(maybe
@@ -872,6 +873,7 @@ async function open(works: boolean, goes: boolean) {
       if (!(e instanceof Refused) || e.closed) throw e
     })
   away = left(state, d, s) || (await published(d, s, true))
+  await seesUnrun(works)
   if (!works) return
   await unlock(tree, 'index', 'HEAD', 'ORIG_HEAD')
   if (goes) await tellScheme()
@@ -1487,11 +1489,18 @@ function check(tasks: Plan['tasks'], finished: Task[]) {
 }
 const another =
   'Usually the rest belongs to the next release: end your turn. Only if the product must not have it like this and does not name it yet, run: baag block "what is missing". Then the owner decides, and it gets a new mark if it is sent again.'
-// It can be set after the push. With a late task no command of the container comes to it any more.
-const notRun = () =>
-  s.publish && state.pushed && state.published !== state.pushed && waiting().length
-    ? ` The command in \`publish\` has not finished for the commit ${state.pushed.slice(0, 12)}: ${s.publish}. If the product needs it, tell the person, who decides whether to run it.`
-    : ''
+// The command can be set after the push. As long as a late task is open, no command of the container
+// comes to it. It is not named while it runs, or if somebody has undone its commit in the branch.
+let unrun = ''
+async function seesUnrun(works: boolean) {
+  unrun = ''
+  const { pushed, published } = state
+  if (!away || !s.publish || !pushed || published === pushed || !waiting().length) return
+  if (!works && (await busy())) return
+  const at = await standing(d, s, { stood: stoodOf(state, d) }).catch(() => undefined)
+  if (at && !at.unanswered && !at.holds) return
+  unrun = ` The command in \`publish\` has not finished for the commit ${pushed.slice(0, 12)}: ${s.publish}. If the product needs it, tell the person, who decides whether to run it.`
+}
 // The product can name a release at any moment once it has left the container, and then it is
 // implemented. So what is built after that could be missing in it, and both would have the same mark.
 async function stillHere(from: 'leadplan' | 'leaddo') {
@@ -1532,7 +1541,8 @@ async function stillHere(from: 'leadplan' | 'leaddo') {
     await tellRuns()
     await waitsNow()
   }
-  throw new Stop(`${d.name} is already published, so nothing new is built for it. ${another}${notRun()}`)
+  await seesUnrun(true)
+  throw new Stop(`${d.name} is already published, so nothing new is built for it. ${another}${unrun}`)
 }
 // Nothing is built or published while the tech lead has to look at it first.
 function ready() {
@@ -2723,7 +2733,7 @@ function overview() {
     ...d.tasks.filter((t) => t.state !== 'dropped').map(mark),
     ...(state.failure ? [lastFailure + state.failure] : []),
     late
-      ? `Next: ${d.name} is already published, so nothing new is built for it. ${another}${notRun()}`
+      ? `Next: ${d.name} is already published, so nothing new is built for it. ${another}${unrun}`
       : `Next: ${away && waits(d) && !left ? 'nothing. The product has to name the release. End your turn.' : next}`,
   ].join('\n')
 }
