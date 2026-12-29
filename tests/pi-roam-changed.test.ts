@@ -1115,3 +1115,26 @@ for (const does of ['nothing', 'blocks'])
       assert.equal(c.git('rev-parse', 'main') !== before, published)
     },
   )
+
+test('the short question tells every change, also the next release', { skip }, async (t) => {
+  const c = await first(t)
+  c.change((q) => {
+    const d = q.development![1]
+    d.earlier = Array.from({ length: 130000 }, (_, i) => ({ ...d.sent!, time: i + 1, mark: 'mark-' + i }))
+  })
+  const baag = new Baag({ ...settingsOf(c), baag: c.origin })
+  await baag.development()
+  const is = async (state: string, name = 'R1') => {
+    const now = await baag.latest()
+    assert.deepEqual([now.name, now.state], [name, state])
+    return now
+  }
+  assert.equal((await is('development')).tasks.length, 1)
+  await writes(c, next)
+  assert.equal((await is('development')).tasks.length, 2)
+  assert.ok(c.reads({ release: 1, edition: 1, mark: c.state().mark }))
+  await is('implemented')
+  await is('implemented')
+  c.approve('Other words', 'desk')
+  await is('development', 'R2')
+})

@@ -442,7 +442,8 @@ export class Baag {
     if (first.next && count)
       this.#paged = {
         whole: { ...whole, tasks: structuredClone(tasks) },
-        tail: { ...first.next, offset: count - 1 },
+        // Without its number, so that a next release does not count as this one.
+        tail: { ...first.next, release: undefined, offset: count - 1 },
       }
     return { ...whole, tasks }
   }
