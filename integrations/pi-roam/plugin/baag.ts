@@ -111,7 +111,14 @@ export type Development = {
   // What checks have found, of a task or of the whole release. With `stops: false` the work went on
   // all the same. An earlier BAAG does not know them.
   findings?: { task?: number; stops?: false; text: string }[]
-  difference: { since: number | null; added: number; changed: number; removed: number }
+  // `sinceName` is the exact edition that it is counted from. An earlier BAAG says only the number.
+  difference: {
+    since: number | null
+    sinceName?: string
+    added: number
+    changed: number
+    removed: number
+  }
   uncovered: string[]
 }
 // A state that is too long for one answer comes in pages, each with a part of the lists that

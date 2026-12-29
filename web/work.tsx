@@ -247,7 +247,7 @@ const holds = (p: Project, { release, edition }: DevelopmentView) =>
 // All that has to be built, with the text of every item.
 function ToBuild({ p, latest }: { p: Project; latest: DevelopmentView }) {
   const [open, show] = useState(false)
-  const { added, changed, removed, since } = latest.difference
+  const { added, changed, removed, since, sinceName } = latest.difference
   const here = holds(p, latest)
   function list() {
     const { changes, reworked } = difference(p, latest.release, since ?? 0)
@@ -285,7 +285,7 @@ function ToBuild({ p, latest }: { p: Project; latest: DevelopmentView }) {
       <summary>
         <span>
           {msg('To build')}: {msg('added')} {added} · {msg('changed')} {changed} · {msg('removed')}{' '}
-          {removed} · {since ? msg('since') + ' R' + since : msg('nothing was implemented before')}
+          {removed} · {sinceName ? msg('since') + ' ' + sinceName : msg('nothing was implemented before')}
         </span>
       </summary>
       {open && (here ? list() : <p>{msg('Please wait…')}</p>)}

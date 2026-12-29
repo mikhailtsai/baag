@@ -2809,6 +2809,7 @@ async function block(reason: string, asked = false) {
 }
 
 function overview() {
+  const { since, sinceName = 'R' + since } = d.difference
   const mark = (t: Task) =>
     `${t.number}. [${t.state}] ${t.title}${t.after?.length ? ' (after ' + t.after.join(', ') + ')' : ''}${t.careful ? ' (checked twice)' : ''}`
   const next = state.impossible
@@ -2825,7 +2826,7 @@ function overview() {
   // What came after the push is built only once the release was sent again.
   const late = away && d.tasks.some((t) => !over(t))
   return [
-    `${d.name} of ${d.project.name}, ${d.difference.since ? 'after R' + d.difference.since : 'the first release'}`,
+    `${d.name} of ${d.project.name}, ${since ? 'after ' + sinceName : 'the first release'}`,
     ...d.tasks.filter((t) => t.state !== 'dropped').map(mark),
     ...(state.failure ? [lastFailure + state.failure] : []),
     late

@@ -104,8 +104,16 @@ export async function development(browser: Browser) {
     ]
     // What is left is also there before anybody has planned it.
     const words = {
-      en: { left: 'Covered by no task · ', later: 'not confirmed by a version yet' },
-      ru: { left: 'Нет ни в одной задаче · ', later: 'версией пока не подтверждено' },
+      en: {
+        left: 'Covered by no task · ',
+        later: 'not confirmed by a version yet',
+        before: ' · nothing was implemented before',
+      },
+      ru: {
+        left: 'Нет ни в одной задаче · ',
+        later: 'версией пока не подтверждено',
+        before: ' · раньше ничего не было реализовано',
+      },
     }
     const leftOver = async (n: number) => {
       for (const lang of ['en', 'ru'] as const) {
@@ -114,6 +122,7 @@ export async function development(browser: Browser) {
           .locator('main .work summary')
           .filter({ hasText: words[lang].left + n })
           .waitFor()
+        await page.locator('main summary').filter({ hasText: words[lang].before }).waitFor()
       }
     }
     f.store.save(p)
@@ -1297,6 +1306,29 @@ export async function nextEditions(browser: Browser) {
       change((p) => say(p, first[0]))
       await opened()
       await shot('finding-' + lang)
+    }
+    // The difference is counted from the edition that the product runs, and the page names it so.
+    const counted = async (name: string, from: string) => {
+      for (const [lang, build, since] of [
+        ['en', 'To build: ', ' · since '],
+        ['ru', 'Нужно сделать: ', ' · с '],
+      ] as const) {
+        await page.goto('/?project=' + id + '&view=work&lang=' + lang)
+        await page.getByRole('heading', { name, exact: true }).waitFor()
+        const line = await page.locator('main summary').filter({ hasText: build }).innerText()
+        assert.ok(line.endsWith(since + from), line)
+        await shot('since-' + name + '-' + lang)
+      }
+    }
+    reopen()
+    await counted('R6.4', 'R5')
+    // The next reading does not wait for its minute.
+    f.store.run("UPDATE version_sources SET body=json_remove(body,'$.tried')")
+    await readVersions(f.store, Date.now, async () => withMark(now(), { release: 6, edition: 4 }))
+    for (const name of ['R7', 'R7.2']) {
+      change((p) => publish(p, build(p, 'For ' + name), owner, uid(), Date.now()))
+      await counted(name, 'R6.4')
+      await page.locator('section.running').getByText('R6.4', { exact: false }).first().waitFor()
     }
     assert.deepEqual(errors, [])
     console.log('OK: next editions before the first report have the same name everywhere, EN/RU')

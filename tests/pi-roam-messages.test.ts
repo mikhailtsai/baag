@@ -77,6 +77,18 @@ test('the first message says why the release comes again', () => {
   const same = 'R6 is in development again. The owner has sent the same description again.'
   const facts = 'Compared with R5, the last implemented release: 2 items added, 1 changed, 0 removed.'
   const begin = 'Begin with `baag status`.'
+  const compared = (difference: object) =>
+    text(1, { difference: { since: 5, added: 2, changed: 1, removed: 0, ...difference } }, {}).split(
+      '\n\n',
+    )[1]
+  // An earlier BAAG says only the number of the release.
+  assert.equal(compared({}), facts)
+  assert.equal(compared({ sinceName: 'R5' }), facts)
+  assert.equal(compared({ sinceName: 'R5.2' }), facts.replace('R5', 'R5.2'))
+  assert.equal(
+    compared({ since: null }),
+    'Compared with nothing, because no release was implemented yet: 2 items added, 1 changed, 0 removed.',
+  )
   const is = (said: string, ...parts: string[]) => assert.equal(said, parts.join('\n\n'))
   const earlier = [{ edition: 1, time: 10 }]
   const stop = { edition: 1, reason: '', stopped: true as const, time: 20 }

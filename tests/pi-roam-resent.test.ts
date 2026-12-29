@@ -392,6 +392,23 @@ test('an acceptance of the release by an earlier container', { skip }, async (t)
   }
 })
 
+test('the status names the edition that was implemented before', { skip }, async (t) => {
+  const c = await container(t)
+  assert.match(await c.baag('status'), /^R1 of Shop, the first release\n/)
+  c.approve('Cancel at once')
+  assert.ok(c.reads({ release: 1, edition: 2 }))
+  c.approve('Cancel by phone')
+  assert.match(await c.baag('status'), /^R2 of Shop, after R1\.2\n/)
+  c.approve('Cancel by letter')
+  assert.match(await c.baag('status'), /^R2\.2 of Shop, after R1\.2\n/)
+  // An earlier BAAG says only the number.
+  await between(t, c, async (_, pass) => {
+    const { status, text } = await pass()
+    return { status, text: text.replace(/\\"sinceName\\":\\"R1\.2\\",/, '') }
+  })
+  assert.match(await c.baag('status'), /^R2\.2 of Shop, after R1\n/)
+})
+
 test('what an earlier BAAG or container does not say stays as it is', { skip }, async (t) => {
   const c = await container(t)
   // This BAAG has no list of findings.

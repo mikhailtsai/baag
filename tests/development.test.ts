@@ -1190,6 +1190,42 @@ test('the difference counts from the last implemented release and names what a r
   assert.deepEqual(difference(p, 2, undefined, 1).reworked, [])
 })
 
+test('the difference names the exact edition that it is counted from', () => {
+  const { p, approve, draft, say, reads } = start()
+  const from = () => {
+    const { since, sinceName } = developmentOf(p, 0)!.difference
+    return [since, sinceName]
+  }
+  approve()
+  // Nothing was implemented before.
+  assert.equal(developmentOf(p, 0)!.difference.since, null)
+  assert.ok(!('sinceName' in developmentOf(p, 0)!.difference))
+  reads({ release: 1 })
+  draft()
+  approve({ release: 1 })
+  assert.deepEqual(from(), [1, 'R1'])
+  say(block(2))
+  draft()
+  approve({ release: 1 })
+  // The first edition of R2 was never implemented.
+  assert.deepEqual(from(), [1, 'R1'])
+  reads({ release: 2, edition: 2 })
+  draft({ item: 'step', fields: { title: 'Ask once' } })
+  approve({ release: 2, edition: 2 })
+  assert.deepEqual(from(), [2, 'R2.2'])
+  // It is the edition whose text counts, so what came with R2.2 is not in it.
+  assert.deepEqual(
+    difference(p, 3).changes.map((c) => [c.item.id, c.before]),
+    [['step', releaseGraph(p, 3).find((n) => n.id === 'step')]],
+  )
+  draft()
+  approve({ release: 2, edition: 2 })
+  assert.equal(developmentOf(p, 0)!.name, 'R3.2')
+  assert.deepEqual(from(), [2, 'R2.2'])
+  // An earlier release keeps its own.
+  assert.equal(developmentOf(p, 0, 2)!.difference.sinceName, 'R1')
+})
+
 test('tasks are kept in one place, say who works, and nothing else can write them', () => {
   const { p, approve, say } = start()
   approve()

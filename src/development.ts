@@ -520,9 +520,12 @@ export function difference(
 ) {
   const num = approvalOf(p, release, edition)
   const graph = releaseGraph(p, num)
+  const from = since && approvalOf(p, since)
   return {
     since: since || null,
-    changes: between(since ? releaseGraph(p, approvalOf(p, since)) : [], graph),
+    // The name of the approval whose text it is counted from.
+    ...(from && { sinceName: releaseName(p, from) }),
+    changes: between(from ? releaseGraph(p, from) : [], graph),
     // What the owner corrected in the next editions up to this one, and in which one last.
     reworked: reworked(p, release, edition),
     planned: graph.flatMap((n) => (n.later ? [n.id] : [])),
@@ -862,7 +865,7 @@ export function developmentOf(p: Project, now: number, release?: number) {
   const known = release ? editionOf(p, approvalOf(p, release)) : latest(p)
   if (!known) return
   const d = recordOf(p, known.release)
-  const { since, changes, reworked, planned } = difference(p, known.release)
+  const { since, sinceName, changes, reworked, planned } = difference(p, known.release)
   const count = (change: Change['change']) => changes.filter((c) => c.change === change).length
   const state = releaseState(p, known.release)
   const open = (d.runs ?? []).filter(isOpen)
@@ -894,6 +897,7 @@ export function developmentOf(p: Project, now: number, release?: number) {
     tasks: d.tasks.map((t) => ({ ...t, rev: revOf(t) })),
     difference: {
       since,
+      ...(sinceName && { sinceName }),
       added: count('added'),
       changed: count('changed'),
       removed: count('removed'),
