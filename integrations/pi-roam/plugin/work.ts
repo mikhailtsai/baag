@@ -103,7 +103,8 @@ type Seen = {
   // What was sent back last and is not corrected yet.
   findings: Finding[]
   // The same for each item that has moved to another task, as it was when this one was judged
-  // without it. After a new sending every item has what was found while the task had it.
+  // without it. After a new sending every item has what was found while the task had it, and an empty
+  // ID, which no item can have, stands for those that the task gets only later.
   left?: Record<string, Finding[]>
   // All that was ever sent back, in its order. Whoever plans or builds it again sees the pattern
   // and not only the last case.
@@ -746,7 +747,7 @@ const kept = (m: State | undefined) => {
 // After a new sending only what Baag has counts. Nobody has to know what is corrected already. The
 // items that a task had here stay with it, so that a finding goes along with one that has moved. It
 // goes only with the items that its task had when it was found. If Baag does not say them, it goes
-// with every one.
+// with every one, also with one that the task gets later.
 function foundBefore(all: NonNullable<Development['findings']>, seen: State['seen'] = {}) {
   const stopped = all.filter((f) => f.stops !== false)
   const entry = (items: string[], task?: number): Seen => {
@@ -757,7 +758,7 @@ function foundBefore(all: NonNullable<Development['findings']>, seen: State['see
       items,
       looked: 0,
       findings: findings(own),
-      left: Object.fromEntries(items.map((i) => [i, about(i)])),
+      left: Object.fromEntries(['', ...items].map((i) => [i, about(i)])),
       past: own.map((f) => f.text),
       failed: 0,
     }
@@ -1729,7 +1730,7 @@ const seenOf = (task?: Task) => {
 // What was kept for an item that has left this task. Its ID can be a name that every object already
 // has something under, such as `constructor`.
 const leftFor = ({ left }: Seen, item: string) =>
-  left && Object.hasOwn(left, item) ? left[item] : undefined
+  left && Object.hasOwn(left, item) ? left[item] : left?.['']
 // What is wrong with a task now. That says nothing about the items that have left it.
 function replaceFindings(one: Seen, findings: Finding[], number?: number) {
   const gone = number ? moved(number, one.items) : []

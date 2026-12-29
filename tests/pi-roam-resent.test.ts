@@ -503,8 +503,10 @@ for (const id of ['constructor', '__proto__']) {
       [plan({ ...two, items: [id] }, { ...two, number: 3, items: all })],
       /baag do 2/,
     )
-    // It was found while task 1 had all of its items, so it is kept for each of them.
-    const { left } = c.memory().seen[1]
+    // It was found while task 1 had all of its items, so it is kept for each of them, and for no
+    // item that task 1 would get later.
+    const { '': later, ...left } = c.memory().seen[1].left
+    assert.deepEqual(later, [])
     assert.deepEqual(Object.keys(left).sort(), [...all, id].sort())
     for (const kept of Object.values<{ text: string }[]>(left))
       assert.deepEqual(
@@ -603,6 +605,37 @@ for (const [way, sends] of Object.entries(ways)) {
     },
   )
 }
+
+// A plan after the new sending can also give a task an item that it did not have before, and the next
+// one takes it out again.
+for (const [way, sends] of Object.entries(ways))
+  for (const stored of ['with its items', 'by an earlier BAAG'])
+    test(
+      `what goes with an item that a task only gets after the sending: ${way}, ${stored}`,
+      { skip },
+      async (t) => {
+        const c = await container(t)
+        await c.runs(['plan'], [plan(rest, gone)], /Next: baag do 1/)
+        const missing = [builds('true'), finds('Balance button missing')]
+        await c.runs(['do'], [...missing, ...missing, ...missing], /not accepted 3 times/)
+        const old = stored === 'by an earlier BAAG'
+        if (old) c.change((q) => q.development![1].findings!.forEach((f) => delete f.items))
+        stops(c)
+        sends(c)
+        await c.runs(['plan'], [plan(whole.answer.tasks[0])], /Next: baag do 1/)
+        const { answer } = builds('true')
+        const stuck = { role: 'developer', answer: { ...answer, done: false, answer: 'Too much' } }
+        await c.runs(['do'], [stuck], /Task 1 is not done/)
+        await c.runs(['plan'], [plan(rest, { ...gone, number: 3 })], /Next: baag do 1/)
+        // Task 1 reads all that was found under its own number.
+        await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag do 3/)
+        assert.deepEqual(sentBefore(c), ['Balance button missing'])
+        await c.runs(['do'], [builds('echo 3 > three.txt'), accepts()], /Next: baag finish/)
+        assert.deepEqual(sentBefore(c), old ? ['Balance button missing'] : [])
+        assert.match(prompts(c, 'developer').at(-1)!, /sent back[^]*Balance button missing/)
+        assert.deepEqual(c.memory().seen, {})
+      },
+    )
 
 // An earlier container wrote the author and the acceptance before BAAG had the report, and it did
 // not say so.
