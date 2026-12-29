@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, renameSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -922,13 +922,135 @@ test('slow answers hold a release up and lose nothing', { skip }, async (t) => {
   for (const step of ['ahead', 'soon'] as const) {
     const c = await first(t)
     await slow(t, c, step, 0, () => {})
-    await c.runs(['finish'], [accepts()], /answers too slowly/)
+    const before = c.git('rev-parse', 'main')
+    pushes(c, `echo push >> "${c.outside}/pushes"; $git "$@"`)
+    await c.runs(
+      ['finish'],
+      [accepts()],
+      step === 'ahead'
+        ? /^Nothing was pushed or published\. Baag [^]* answers too slowly/
+        : /^The commit [0-9a-f]{12} is in the branch main already, and only the command in `publish` has not begun[^]* answers too slowly/,
+    )
+    const after = c.git('rev-parse', 'main')
+    assert.equal(after === before, step === 'ahead')
+    if (step === 'soon') assert.equal(after, c.memory().pushed)
     assert.equal(existsSync(join(c.home, 'published')), false)
     assert.equal(c.state().state, 'development')
     // Nothing is checked a second time.
     await c.runs(['finish'], [], /^R1 is published/)
     assert.ok(existsSync(join(c.home, 'published')))
+    if (step === 'soon') assert.equal(c.git('rev-parse', 'main'), after)
+    assert.equal(readFileSync(join(c.outside, 'pushes'), 'utf8'), 'push\n')
   }
+})
+
+test('a project without a release gets the usual answer', { skip }, async (t) => {
+  const c = await container(t, { approved: false })
+  for (const command of ['status', 'plan', 'do', 'finish', 'block', 'spec'])
+    assert.equal(
+      (await c.baag(command)).trim(),
+      'There is no release. Nothing is in development, so end your turn.',
+    )
+})
+// The push has arrived, but the clone does not know it.
+async function breaksOff(c: Container) {
+  const before = c.git('rev-parse', 'main')
+  pushes(c, kill)
+  await c.runs(['finish'], [accepts()], /^$/)
+  execFileSync('git', ['-C', c.folder, 'update-ref', 'refs/remotes/origin/main', before])
+}
+test('a plan without the server does not forget what the last push had in it', { skip }, async (t) => {
+  for (const publish of [undefined, 'true']) {
+    const c = await first(t)
+    c.settings({ publish })
+    await breaksOff(c)
+    renameSync(c.remote, c.remote + '-away')
+    await c.runs(['plan'], [plan({ ...next, state: undefined })], /2\. \[planned\] Next/)
+    renameSync(c.remote + '-away', c.remote)
+    if (publish) {
+      // The product does not have the release yet, so the task still gets into it.
+      await c.runs(['do'], [builds('echo three > app.txt'), accepts()], /Next: baag finish/)
+      await c.runs(['finish'], [accepts()], /^R1 is published/)
+      whatIsDone(c)
+      continue
+    }
+    const said = await c.baag('do', '2')
+    assert.match(said, /R1 is already published/)
+    assert.equal(c.state().tasks[1].state, 'planned')
+    assert.equal(app(c), 'two')
+  }
+})
+test(
+  'a new task stops the command also if the product names the release already',
+  { skip },
+  async (t) => {
+    for (const changes of [true, false]) {
+      const c = await first(t)
+      let done = false
+      await between(
+        t,
+        c,
+        async (_, pass, report) => {
+          if (!done && !report && c.memory().pushed) {
+            done = true
+            if (changes) await writes(c, next)
+            assert.ok(c.reads(version(c)))
+          }
+          return pass()
+        },
+        { publish: 'touch "$HOME/published"' },
+      )
+      const late = /too late for it and are not in it: 2\. Next\./
+      c.plays([accepts()])
+      const said = await c.baag('finish')
+      assert.ok(done)
+      assert.equal(existsSync(join(c.home, 'published')), !changes)
+      if (!changes) {
+        assert.match(said, /^R1 is implemented\. Nothing/)
+        continue
+      }
+      assert.match(said, /its tasks were changed in Baag since the check/)
+      assert.match(said, late)
+      const status = await c.baag('status')
+      assert.match(status, unfinished)
+      assert.match(status, /These tasks are not done here: 2\. Next\./)
+    }
+  },
+)
+test('a push of an earlier edition is not to be published by hand', { skip }, async (t) => {
+  // Also if the memory of the container was lost in between.
+  for (const lost of [false, true]) {
+    const c = await first(t)
+    c.settings({ publish: 'true' })
+    await breaksOff(c)
+    renameSync(c.remote, c.remote + '-away')
+    await blocks(c)
+    c.approve('Other words', 'desk')
+    if (lost) {
+      remember(c, { accepted: undefined })
+      await c.baag('status')
+    } else await c.runs(['plan'], [plan({ ...next, state: undefined })], /baag do 2/)
+    assert.equal(c.memory().calls, '')
+    c.reads({ release: 1, edition: 2, mark: c.state().mark })
+    for (const back of [false, true]) {
+      if (back) renameSync(c.remote + '-away', c.remote)
+      for (const command of ['status', 'do']) {
+        const said = await c.baag(command)
+        assert.match(said, /is implemented/)
+        assert.doesNotMatch(said, /`publish`/)
+      }
+    }
+  }
+})
+test('a command that is set after the push is named as the next step', { skip }, async (t) => {
+  const c = await first(t)
+  await c.runs(['finish'], [accepts()], /^R1 is published/)
+  assert.match(await c.baag('status'), /Next: nothing/)
+  c.settings({ publish: 'touch "$HOME/published"', manifest: 'version.json' })
+  assert.match(await c.baag('status'), /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /^R1 is published/)
+  assert.ok(existsSync(join(c.home, 'published')))
+  assert.match(await c.baag('status'), /Next: nothing/)
 })
 
 test('the command for publishing never puts an earlier edition back', { skip }, async (t) => {
@@ -1137,4 +1259,20 @@ test('the short question tells every change, also the next release', { skip }, a
   await is('implemented')
   c.approve('Other words', 'desk')
   await is('development', 'R2')
+})
+test('the short question notices that there is no release any more', { skip }, async (t) => {
+  const c = await first(t)
+  c.change((q) => {
+    const d = q.development![1]
+    d.earlier = Array.from({ length: 130000 }, (_, i) => ({ ...d.sent!, time: i + 1, mark: 'mark-' + i }))
+  })
+  const baag = new Baag({ ...settingsOf(c), baag: c.origin })
+  assert.equal((await baag.development()).tasks.length, 1)
+  c.change((q) => {
+    q.releases = []
+    q.development = {}
+  })
+  const now = await baag.latest()
+  assert.equal(now.release, null)
+  assert.deepEqual({ ...now, now: 0 }, { ...(await baag.development()), now: 0 })
 })

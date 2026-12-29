@@ -600,8 +600,8 @@ export const parts: Part[] = [
         'publish',
         'msg',
         [
-          'Nothing goes to everybody if the release or its tasks have changed meanwhile. If the product names exactly this release already, that is fine.',
-          'Если релиз или его задачи тем временем изменились, для всех ничего не выходит. Если продукт уже назвал именно этот релиз, всё в порядке.',
+          'Nothing goes to everybody if the release or its tasks have changed meanwhile. If the product names exactly this release already and its tasks are the same, that is fine.',
+          'Если релиз или его задачи тем временем изменились, для всех ничего не выходит. Если продукт уже назвал именно этот релиз и задачи те же, всё в порядке.',
         ],
       ),
       program(

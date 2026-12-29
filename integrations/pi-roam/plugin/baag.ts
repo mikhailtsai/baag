@@ -407,7 +407,9 @@ export class Baag {
     if (this.#paged) {
       const { whole, tail } = this.#paged
       try {
-        const { total: _, next: __, ...head } = await this.call<Page>('development', tail)
+        const { total, next: _, ...head } = await this.call<Page>('development', tail)
+        // The project has no release any more, and then BAAG does not compare anything.
+        if (!total) throw new Refused('No pages')
         const lists = Object.fromEntries(
           listNames.map((name) => [name, (whole as unknown as Record<string, unknown>)[name]]),
         )
