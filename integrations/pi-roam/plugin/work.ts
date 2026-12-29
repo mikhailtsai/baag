@@ -1715,19 +1715,23 @@ const seenOf = (task?: Task) => {
   if (task) one.items = [...new Set([...one.items, ...task.items])]
   return one
 }
+// What was kept for an item that has left this task. Its ID can be a name that every object already
+// has something under, such as `constructor`.
+const leftFor = ({ left }: Seen, item: string) =>
+  left && Object.hasOwn(left, item) ? left[item] : undefined
 // What is wrong with a task now. That says nothing about the items that have left it.
 function replaceFindings(one: Seen, findings: Finding[], number?: number) {
   const gone = number ? moved(number, one.items) : []
-  one.left = Object.fromEntries(gone.map((i) => [i, one.left?.[i] ?? one.findings]))
+  one.left = Object.fromEntries(gone.map((i) => [i, leftFor(one, i) ?? one.findings]))
   one.findings = findings
 }
 // What the first look at a task begins with, also from others that had its items before.
 function wrongBefore(one: Seen, task?: Task) {
   const all = known(task).flatMap((k) => {
-    const { items, findings, left = {} } = k
+    const { items, findings } = k
     const here = items.filter((i) => task?.items.includes(i))
-    const own = k === one || here.some((i) => !left[i])
-    return [...(own ? findings : []), ...here.flatMap((i) => left[i] ?? [])]
+    const own = k === one || here.some((i) => !leftFor(k, i))
+    return [...(own ? findings : []), ...here.flatMap((i) => leftFor(k, i) ?? [])]
   })
   return all.filter((f, i) => all.findIndex((o) => o.text === f.text) === i)
 }

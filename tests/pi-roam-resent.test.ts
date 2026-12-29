@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { Baag } from '../integrations/pi-roam/plugin/baag.ts'
 import { stop } from '../src/development.ts'
+import { uid } from '../src/graph.ts'
+import { apply, publish, ref } from '../src/workflow.ts'
 import {
   accepts,
   all,
@@ -435,6 +437,81 @@ for (const way of ['resent', 'refused three times'] as const)
     assert.doesNotMatch(prompt, /No button/)
     assert.deepEqual(c.memory().seen, {})
   })
+
+// An ID can be a name that every object in JavaScript already has something under.
+const adds = (c: Container, id: string) =>
+  c.change((q) => {
+    const base = q.releases.length
+    apply(q, { op: 'branch', name: 'Next', base }, owner)
+    const { graph } = q.branches.at(-1)!.versions.at(-1)!
+    const item = { ...graph.find((n) => n.id === 'balance')!, id, title: 'Voucher' }
+    const branch = ref(q.branches.at(-1)!)
+    apply(q, { op: 'save', branch, items: [item], remove: [], note: 'Voucher' }, owner)
+    apply(q, { op: 'build', name: 'V', base, branches: [ref(q.branches.at(-1)!)] }, owner)
+    publish(q, q.candidates.at(-1)!, owner, uid(), Date.now())
+  })
+for (const id of ['constructor', '__proto__']) {
+  const had = { ...one, items: [...one.items, id] }
+  const gets = { ...two, items: [...two.items, id] }
+  for (const way of ['resent', 'refused three times'] as const)
+    test(`a finding goes with the item ${id} to another task: ${way}`, { skip }, async (t) => {
+      const c = await container(t)
+      const breaks = await at(t, c)
+      adds(c, id)
+      await c.runs(['plan'], [plan(had, two)], /Next: baag do 1/)
+      const lost = [builds('true'), finds('Voucher is paid twice', 'high')]
+      if (way === 'resent') {
+        await breaks('lose', finding('Voucher is paid twice'), ['do'], lost)
+        stops(c)
+        resend(c, 2)
+      } else await c.runs(['do'], [...lost, ...lost, ...lost], /not accepted 3 times/)
+      await c.runs(['plan'], [plan(one, gets)], /Next: baag do 1/)
+      // Each check of task 1 writes anew what was kept for the item, the last one in a command of
+      // its own.
+      const out = { role: 'developer', by: 'claude', fails: 'Please sign in' }
+      const first = [builds('true'), finds('No button'), out, { ...out, by: 'codex' }]
+      await c.runs(['do'], first, /sign in/)
+      const kept = () => {
+        const { left } = c.memory().seen[1]
+        assert.deepEqual(Object.keys(left), [id])
+        assert.match(left[id][0].text, /^Voucher is paid twice/)
+      }
+      kept()
+      await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag do 2/)
+      kept()
+      await c.runs(['do'], [builds('echo 2 > two.txt'), accepts()], /Next: baag finish/)
+      const [developer, tester] = c.asked().slice(-2)
+      assert.deepEqual([developer.role, tester.role], ['developer', 'tester'])
+      assert.match(developer.prompt, /sent back[^]*Voucher is paid twice/)
+      assert.match(tester.prompt, /What an earlier check has sent back\n\nVoucher is paid twice/)
+      assert.doesNotMatch(tester.prompt, /No button/)
+      for (const { prompt } of [developer, tester]) assert.doesNotMatch(prompt, /undefined/)
+      assert.deepEqual(c.memory().seen, {})
+    })
+
+  test(`a finding goes with the item ${id} from a task that is dropped`, { skip }, async (t) => {
+    const c = await container(t)
+    const breaks = await at(t, c)
+    adds(c, id)
+    await c.runs(['plan'], [plan({ ...one, items: [...all, id] })], /Next: baag do 1/)
+    const lost = [builds('true'), finds('Voucher is paid twice', 'high')]
+    await breaks('lose', finding('Voucher is paid twice'), ['do'], lost)
+    stops(c)
+    resend(c, 2)
+    // Nobody checks task 1 again, so nothing is kept for the item alone.
+    await c.runs(
+      ['plan'],
+      [plan({ ...two, items: [id] }, { ...two, number: 3, items: all })],
+      /baag do 2/,
+    )
+    assert.equal(c.memory().seen[1].left, undefined)
+    await c.runs(['do'], [builds('echo 2 > two.txt'), accepts()], /Next: baag do 3/)
+    const [developer, tester] = c.asked().slice(-2)
+    assert.match(developer.prompt, /sent back[^]*Voucher is paid twice/)
+    assert.match(tester.prompt, /What an earlier check has sent back\n\nVoucher is paid twice/)
+    for (const { prompt } of [developer, tester]) assert.doesNotMatch(prompt, /undefined/)
+  })
+}
 
 test('a finding goes with an item that somebody else gives to another task', { skip }, async (t) => {
   const c = await container(t)
