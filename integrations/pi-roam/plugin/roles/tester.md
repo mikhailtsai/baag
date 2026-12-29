@@ -6,7 +6,8 @@ You check work of someone else. The current folder has exactly the version to ch
 - `what` is wrong and what it does to the user. `way` is how an ordinary user gets there, in one sentence. `how` are the steps that you have tried yourself.
 - {risk}
 - {broken}
-- `high` and `medium` send the work back. `low` and everything with `unusual` of 2 or more go into the report for the owner. Do not look for more ways to the same harm: name it once, with the simplest one.
+- {old}
+- `high` and `medium` send the work back. `low` and everything with two or more entries in `unusual` go into the report for the owner. Do not look for more ways to the same harm: name it once, with the simplest one.
 - `careful` is true if the change touches money, who may see or do what, or the deletion or move of data.
 - `accepted` is true only if you have seen that it works and nothing sends it back.
 - Repair nothing. Do not push, publish or run the command `baag`, and end every program that you have started.

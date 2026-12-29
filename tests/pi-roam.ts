@@ -119,7 +119,17 @@ export const finds = (what: string, risk = 'medium', more = {}) => ({
     accepted: false,
     careful: false,
     findings: [
-      { what, way: 'Every day', how: 'Look', unusual: 0, risk, broken: true, again: true, ...more },
+      {
+        what,
+        way: 'Every day',
+        how: 'Look',
+        unusual: [],
+        risk,
+        broken: true,
+        old: false,
+        again: true,
+        ...more,
+      },
     ],
   },
 })

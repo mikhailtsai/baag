@@ -396,15 +396,15 @@ test('a published release that is sent again keeps its count', { skip }, async (
   await c.runs(['plan'], [], /planned R1 6 times[^]*R1 is blocked/)
 })
 
-test('after a new plan the whole release gets a first look again', { skip }, async (t) => {
+test('after a return only the corrections of the whole release are checked', { skip }, async (t) => {
   const c = await container(t)
   await c.runs(['plan'], [whole], /Next: baag do 1/)
   await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
-  // What each round finds is new and of a medium risk.
+  // What each round finds is new and blocks.
   for (const n of [1, 2, 3]) {
     await c.runs(['finish'], [finds('Wrong ' + n, 'medium', { again: false })], /Run: baag plan/)
     const { prompt } = c.asked().at(-1)!
-    assert.doesNotMatch(prompt, /^You check corrections/)
+    assert.equal(/^You check corrections/.test(prompt), n > 1)
     if (n === 1) assert.doesNotMatch(prompt, /What an earlier check has sent back/)
     else assert.ok(prompt.includes(`## What an earlier check has sent back\n\nWrong ${n - 1}\n`))
     if (n === 3) break

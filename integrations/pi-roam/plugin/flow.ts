@@ -326,8 +326,8 @@ export const parts: Part[] = [
         'Код проверяет не та программа, которая его писала. Смотрит всю задачу один раз, начинает с доказательств разработчика и ставит каждому замечанию уровень. Замечания 3 уровня идут в отчёт по релизу.',
       ]),
       asks('risk', ['Do findings send it back?', 'Замечания возвращают?'], 'third', 'big', [
-        'Level 1 and 2 do. The third time only what blocks does: level 1, or something that does not work in ordinary use. The rest goes into the report. A refusal without a reason always sends the work back.',
-        'Да при уровнях 1 и 2. В третий раз только если замечание блокирует: у него уровень 1 или обещанное не работает в обычном использовании. Остальное идёт в отчёт. Отказ без причины возвращает всегда.',
+        'Level 1 and 2 do. The third time only what blocks does: level 1, or something that does not work in ordinary use. What was wrong before the release already never does. The rest goes into the report. A refusal without a reason always sends the work back.',
+        'Да при уровнях 1 и 2. В третий раз только если замечание блокирует: у него уровень 1 или обещанное не работает в обычном использовании. То, что было не так и до релиза, не возвращает никогда. Остальное идёт в отчёт. Отказ без причины возвращает всегда.',
       ]),
       asks('big', ['Is it a high-risk task?', 'Задача высоко\u00adрискованная?'], 'tests2', 'asked', [
         'The tech lead has marked it, a tester, or somebody in BAAG. It gets a second look at everything once, and not after each correction.',
@@ -496,8 +496,8 @@ export const parts: Part[] = [
       ]),
       asks('repass', ['Did the tests pass?', 'Тесты прошли?'], 'checkall', 'leadplan'),
       agent('checkall', tester, ['checks the whole release', 'смотрит весь релиз'], 'good', [
-        'Do the tasks work together, does everything that worked before still work, is all of the description there? If one program wrote all of the code, the other one checks it.',
-        'Работают ли задачи вместе, цело ли прежнее, всё ли из описания есть. Если весь код писала одна программа, проверяет другая.',
+        'Do the tasks work together, does everything that worked before still work, is all of the description there? After a return it only looks at the corrections and at what has changed since. If one program wrote all of the code, the other one checks it.',
+        'Работают ли задачи вместе, цело ли прежнее, всё ли из описания есть. После возврата смотрит только исправления и то, что изменилось с тех пор. Если весь код писала одна программа, проверяет другая.',
       ]),
       asks('good', ['Do findings send it back?', 'Замечания возвращают?'], 'leadplan', 'ahead', [
         'As with a task: the third time, or without a plan left, only what blocks does.',
