@@ -567,7 +567,7 @@ const asRead = (tasks: Told[]) =>
     : tasks
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const askedOf = ({ title, text, items }: Task) => digest([title, text, items])
-const over = (t: Task) => t.state === 'done' || t.state === 'dropped'
+const over = (t: Pick<Task, 'state'>) => t.state === 'done' || t.state === 'dropped'
 // The tasks without what only tells of the progress.
 const planOf = ({ tasks }: Development) =>
   digest(
@@ -1521,6 +1521,12 @@ async function plan(note: string) {
       continue
     }
     delete state.open
+    // An item that an open task had or gets belongs to its history, also if the next plan moves it
+    // before anybody has begun the task.
+    for (const [number, one] of Object.entries(state.seen ?? {})) {
+      const had = [...before, ...d.tasks].filter((t) => t.number === Number(number) && !over(t))
+      one.items = [...new Set([...one.items, ...had.flatMap((t) => t.items)])]
+    }
     // The plan can have dropped the last open task of an item that is built.
     corrected()
     // Somebody has to look at all of it again, also at the whole release. Nobody works out which
@@ -1659,14 +1665,21 @@ function ready() {
 const waiting = () => d.tasks.filter((t) => t.state !== 'done' && t.state !== 'dropped')
 const isWaiting = (number: number) => waiting().some((t) => t.number === number)
 // Whether an item of an earlier task is built and no open task has it any more. Only then it leaves
-// the history of that task. A task that was done before the last finding there has not corrected it.
-// An item that somebody has taken out of a task and nobody has built since stays.
+// the history of that task. An item that somebody has taken out of a task and nobody has built since
+// stays. Only a version that Baag got after the findings about the item can have corrected them. The
+// time of a task also changes with its note, but its edition only with its version.
 function isBuilt(item: string, number: number) {
-  const found = (d.findings ?? []).filter((f) => f.task === number && f.stops !== false)
+  const found = (d.findings ?? []).filter(
+    (f) => f.task === number && f.stops !== false && (f.items?.includes(item) ?? true),
+  )
   return (
     !waiting().some((t) => t.items.includes(item)) &&
     d.tasks.some(
-      (t) => t.state === 'done' && t.items.includes(item) && found.every((f) => f.time <= t.time),
+      (t) =>
+        t.state === 'done' &&
+        t.items.includes(item) &&
+        !t.unproven?.includes(item) &&
+        found.every((f) => f.edition <= (t.edition ?? 1) && f.time <= t.time),
     )
   )
 }
@@ -1733,13 +1746,20 @@ const seenOf = (task?: Task) => {
   if (task) one.items = [...new Set([...one.items, ...task.items])]
   return one
 }
-const asFindings = (past: string[]): Finding[] => past.map((text) => ({ text }))
-// What the first look at a task begins with, also all from others that had its items before.
+// One text can have several findings, and another one repeats only some of them.
+const asFindings = (past: string[]): Finding[] => {
+  const starts = RegExp(`\\n(?=[^\\n]+\\n  ${wayWords()}: |  ${causeWords} )`)
+  return past.flatMap((text) => text.split(starts).map((text) => ({ text })))
+}
+// What the first look at a task begins with, also all from others that had its items before, each
+// text once.
 function wrongBefore(one: Seen, task?: Task) {
   const others = known(task).filter((k) => k !== one)
   const all = [...one.findings, ...others.flatMap((k) => asFindings(k.past))]
-  return all.filter((f, i) => all.findIndex((o) => o.text === f.text) === i)
+  return all.filter((f, i) => all.findIndex((o) => o.text.includes(f.text)) === i)
 }
+const wayWords = () => say('How a user gets there', 'Как до этого доходит')
+const causeWords = 'Named before as the cause of'
 const pastOf = (seen: Seen[]) => {
   const past = seen.flatMap((one) => one.past)
   return past.length
@@ -1829,7 +1849,7 @@ async function judge(
       const rare = f.unusual > 1 || f.risk === 'low'
       const risk = !rare ? f.risk : still ? 'medium' : 'low'
       const stops = still || risk === 'high' || (risk === 'medium' && !narrow)
-      const text = `${f.what}\n  ${say('How a user gets there', 'Как до этого доходит')}: ${f.way}\n  ${say('How to see it', 'Как увидеть')}: ${f.how}`
+      const text = `${f.what}\n  ${wayWords()}: ${f.way}\n  ${say('How to see it', 'Как увидеть')}: ${f.how}`
       return { text, risk, ...(!stops && { stops: false }) }
     })
     // The caller keeps all of this at once.
@@ -1994,7 +2014,7 @@ async function build(number?: number) {
     now.findings = findings
     // Whoever corrects it next sees which causes have not held.
     const wrong = judged?.again ? (now.causes ?? []) : []
-    const named = wrong.map((c) => `\n  Named before as the cause of "${c.finding}": ${c.cause}`)
+    const named = wrong.map((c) => `\n  ${causeWords} "${c.finding}": ${c.cause}`)
     one.past.push(told(findings) + named.join(''))
     // Failed tests say nothing about them, so the next check still needs them.
     if (judged) delete now.causes
