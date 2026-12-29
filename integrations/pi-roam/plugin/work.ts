@@ -103,7 +103,7 @@ type Seen = {
   // What was sent back last and is not corrected yet.
   findings: Finding[]
   // The same for each item that has moved to another task, as it was when this one was judged
-  // without it.
+  // without it. After a new sending every item has what was found while the task had it.
   left?: Record<string, Finding[]>
   // All that was ever sent back, in its order. Whoever plans or builds it again sees the pattern
   // and not only the last case.
@@ -744,12 +744,23 @@ const kept = (m: State | undefined) => {
   }
 }
 // After a new sending only what Baag has counts. Nobody has to know what is corrected already. The
-// items that a task had here stay with it, so that a finding goes along with one that has moved.
+// items that a task had here stay with it, so that a finding goes along with one that has moved. It
+// goes only with the items that its task had when it was found. If Baag does not say them, it goes
+// with every one.
 function foundBefore(all: NonNullable<Development['findings']>, seen: State['seen'] = {}) {
   const stopped = all.filter((f) => f.stops !== false)
   const entry = (items: string[], task?: number): Seen => {
-    const texts = stopped.filter((f) => f.task === task).map((f) => f.text)
-    return { items, looked: 0, findings: texts.map((text) => ({ text })), past: texts, failed: 0 }
+    const own = stopped.filter((f) => f.task === task)
+    const findings = (some: typeof own) => some.map(({ text }) => ({ text }))
+    const about = (item: string) => findings(own.filter((f) => f.items?.includes(item) ?? true))
+    return {
+      items,
+      looked: 0,
+      findings: findings(own),
+      left: Object.fromEntries(items.map((i) => [i, about(i)])),
+      past: own.map((f) => f.text),
+      failed: 0,
+    }
   }
   const now: Record<number, Seen> = { 0: entry([]) }
   for (const { number, state, items } of d.tasks) {

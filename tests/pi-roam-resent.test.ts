@@ -498,13 +498,19 @@ for (const id of ['constructor', '__proto__']) {
     await breaks('lose', finding('Voucher is paid twice'), ['do'], lost)
     stops(c)
     resend(c, 2)
-    // Nobody checks task 1 again, so nothing is kept for the item alone.
     await c.runs(
       ['plan'],
       [plan({ ...two, items: [id] }, { ...two, number: 3, items: all })],
       /baag do 2/,
     )
-    assert.equal(c.memory().seen[1].left, undefined)
+    // It was found while task 1 had all of its items, so it is kept for each of them.
+    const { left } = c.memory().seen[1]
+    assert.deepEqual(Object.keys(left).sort(), [...all, id].sort())
+    for (const kept of Object.values<{ text: string }[]>(left))
+      assert.deepEqual(
+        kept.map((f) => f.text.split('\n')[0]),
+        ['Voucher is paid twice'],
+      )
     await c.runs(['do'], [builds('echo 2 > two.txt'), accepts()], /Next: baag do 3/)
     const [developer, tester] = c.asked().slice(-2)
     assert.match(developer.prompt, /sent back[^]*Voucher is paid twice/)
@@ -531,6 +537,72 @@ test('a finding goes with an item that somebody else gives to another task', { s
   await c.runs(['do'], [builds('echo 2 > two.txt'), accepts()], /Next: baag finish/)
   assert.match(c.asked().at(-1)!.prompt, /What an earlier check has sent back\n\nRefund is paid twice/)
 })
+
+// BAAG keeps with each finding which items its task had, so what was found after an item had left
+// does not go with it.
+const rest = { number: 1, title: 'Balance', items: ['balance'] }
+const gone = { number: 2, title: 'Refund', items: ['refund', 'screen', 'step'] }
+const twice = [builds('true'), finds('Refund paid twice', 'high')]
+const signedOut = ['claude', 'codex'].map((by) => ({ role: 'developer', by, fails: 'Please sign in' }))
+const sentBefore = (c: Container) => {
+  const { role, prompt } = c.asked().at(-1)!
+  assert.equal(role, 'tester')
+  assert.doesNotMatch(prompt, /undefined/)
+  const [, before = ''] = prompt.split('What an earlier check has sent back')
+  return ['Refund paid twice', 'Balance button missing'].filter((x) => before.includes(x))
+}
+const split = async (c: Container) => {
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [...twice, ...twice, ...twice], /not accepted 3 times/)
+  await c.runs(['plan'], [plan(rest, gone)], /Next: baag do 1/)
+}
+for (const [way, sends] of Object.entries(ways)) {
+  for (const stored of ['with its items', 'by an earlier BAAG'])
+    test(
+      `only what was found before an item left goes with it: ${way}, ${stored}`,
+      { skip },
+      async (t) => {
+        const c = await container(t)
+        await split(c)
+        const first = [
+          builds('true'),
+          finds('Balance button missing'),
+          builds('echo 1 > one.txt'),
+          accepts(),
+        ]
+        await c.runs(['do'], first, /Next: baag do 2/)
+        const old = stored === 'by an earlier BAAG'
+        if (old) c.change((q) => q.development![1].findings!.forEach((f) => delete f.items))
+        stops(c)
+        sends(c)
+        await c.runs(['plan'], [plan(gone)], /Next: baag do 2/)
+        // The history of the task that had the item stays whole.
+        assert.match(prompts(c, 'techlead').at(-1)!, /Refund paid twice[^]*Balance button missing/)
+        await c.runs(['do'], [builds('echo 2 > two.txt'), accepts()], /Next: baag finish/)
+        assert.match(prompts(c, 'developer').at(-1)!, /Refund paid twice[^]*Balance button missing/)
+        assert.deepEqual(sentBefore(c), ['Refund paid twice', ...(old ? ['Balance button missing'] : [])])
+        assert.deepEqual(c.memory().seen, {})
+      },
+    )
+
+  test(
+    `each item of a dropped task takes what was found while it was there: ${way}`,
+    { skip },
+    async (t) => {
+      const c = await container(t)
+      await split(c)
+      await c.runs(['do'], [builds('true'), finds('Balance button missing'), ...signedOut], /sign in/)
+      stops(c)
+      sends(c)
+      await c.runs(['plan'], [plan(gone, { ...rest, number: 3 })], /Next: baag do 2/)
+      await c.runs(['do'], [builds('echo 2 > two.txt'), accepts()], /Next: baag do 3/)
+      assert.deepEqual(sentBefore(c), ['Refund paid twice'])
+      await c.runs(['do'], [builds('echo 3 > three.txt'), accepts()], /Next: baag finish/)
+      assert.deepEqual(sentBefore(c), ['Refund paid twice', 'Balance button missing'])
+      assert.deepEqual(c.memory().seen, {})
+    },
+  )
+}
 
 // An earlier container wrote the author and the acceptance before BAAG had the report, and it did
 // not say so.

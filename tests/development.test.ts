@@ -3244,6 +3244,41 @@ test('a finding with its level is stored with the present mark and refused with 
   assert.deepEqual(kept, { edition: 1, ...said })
 })
 
+test('a finding keeps the items that its task had when it arrived', async (t) => {
+  const f = await team(t)
+  await f.approve(await f.build())
+  const work = await f.connect('work', 'Roam')
+  const { mark } = await work.call('development')
+  const about = { release: 1, edition: 1, mark }
+  const say = (x: object) => work.call('report', { intent: uid(), report: { ...about, ...x } })
+  const finds = (text: string, more = {}) => say({ op: 'finding', text, ...more })
+  const kept = async () =>
+    (await work.call('development')).findings.map((x: any) => [x.text, 'items' in x ? x.items : 'none'])
+  await say({ op: 'tasks', tasks: [task(1, { items: ['balance', 'refund'] }), task(2, { items: [] })] })
+  await finds('Refund paid twice', { task: 1 })
+  // As an earlier version has stored it.
+  const p = f.project()
+  delete p.development![1].findings![0].items
+  f.store.save(p)
+  assert.deepEqual(await kept(), [['Refund paid twice', 'none']])
+  await finds('Both', { task: 1 })
+  await finds('Nothing to build', { task: 2 })
+  await finds('The whole release')
+  await say({ op: 'tasks', tasks: [{ number: 1, items: ['balance'] }, task(3)] })
+  await finds('Balance button missing', { task: 1, stops: false })
+  assert.deepEqual(await kept(), [
+    ['Refund paid twice', 'none'],
+    ['Both', ['balance', 'refund']],
+    ['Nothing to build', []],
+    ['The whole release', 'none'],
+    ['Balance button missing', ['balance']],
+  ])
+  // Only the studio says them.
+  const report = { ...about, op: 'finding', text: 'No', task: 1, items: ['refund'] }
+  assert.ok((await work.raw('report', { intent: uid(), report })).failed)
+  assert.equal((await kept()).length, 5)
+})
+
 test('a task is done only with the version of its code, and an open one has none', () => {
   const { p, approve, say } = start()
   approve()

@@ -116,6 +116,9 @@ export type Found = {
   edition: number
   // Without a task it is about the whole release.
   task?: number
+  // The items that this task had in BAAG when the finding arrived, also if there were none. One that
+  // an earlier version stored does not have them.
+  items?: string[]
   // How serious it is, in the words of the executor. BAAG shows it and concludes nothing from it.
   level?: string
   // The executor went on although it was found. Without this the work was sent back.
@@ -792,7 +795,7 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
     const { edition, task, level, stops, text } = x
     const found = {
       edition,
-      ...(task ? { task } : {}),
+      ...(task ? { task, items: d.tasks.find((t) => t.number === task)!.items } : {}),
       ...(level ? { level } : {}),
       ...(stops === false ? { stops } : {}),
       text,

@@ -193,6 +193,8 @@ If you have shown one of these, repeat it during long work: after six hours with
 
 **What a check has found.** In words and without the output of programs, because that can have code or keys in it. Without a `task` it is about the whole release. BAAG has no levels of its own. If you have some, say in `level` how serious it is, in your own words, and BAAG shows them as they are. If the work went on all the same, send `stops` with `false`: the owner then reads it in the report of the release. Without it the work was sent back. Findings stay readable after the task is done: the last 100 of a release, with the number of earlier ones.
 
+In `development` a finding about a task also has `items`: those that the task had when the finding arrived. BAAG fills them in itself, so do not send them. They stay when the task changes later, and the list is empty if the task had none. So you know which findings go along if an item moves to another task. `items` is missing in a finding about the whole release and in findings of earlier versions.
+
 ```json
 {
   "intent": "finding-001",
