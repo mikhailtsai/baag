@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
@@ -390,7 +391,7 @@ test(
   { skip },
   async (t) => {
     const c = await container(t)
-    const last = () => /sent back\n\n(.*)/.exec(c.asked().at(-1)!.prompt)?.[1]
+    const last = () => /sent back\n\n([^#]*)/.exec(c.asked().at(-1)!.prompt)?.[1]
     await c.runs(['plan'], [whole], /Next: baag do 1/)
     const tries = ['two', 'three', 'four'].flatMap((x) => [
       builds(`echo ${x} > app.txt`),
@@ -404,16 +405,18 @@ test(
     const rest = { number: 3, title: 'Rest', items: ['balance', 'screen', 'refund'] }
     await c.runs(['plan'], [plan(other, rest)], /Next: baag do 2/)
     await c.runs(['do'], [builds('true'), accepts()], /Next: baag do 3/)
-    assert.equal(last(), 'No three')
+    assert.match(last()!, /^No three\n/)
     assert.match(await c.baag('block', 'It cannot be'), /is blocked/)
     c.approve('Cancel at once')
     const again = { number: 4, title: 'Step', items: ['step'] }
     await c.runs(['plan'], [plan(rest, again)], /Next: baag do 3/)
+    // After a sending it is all that BAAG has, whatever was corrected since.
     await c.runs(['do'], [builds('true'), accepts()], /Next: baag do 4/)
-    assert.equal(last(), 'No three')
-    // By now all of its items are accepted, so nobody has to look at it again.
+    assert.match(last()!, /^No two\n[^]*\nNo three\n/)
     await c.runs(['do'], [builds('true'), accepts()], /Next: baag finish/)
-    assert.equal(last(), undefined)
+    assert.match(last()!, /^No two\n[^]*\nNo three\n/)
+    // By now all of its items are accepted, so nobody has to look at it again.
+    assert.deepEqual(c.memory().seen, {})
   },
 )
 
@@ -940,10 +943,17 @@ test('work that waits for its check is not taken for merged', { skip }, async (t
   const one = { number: 1, title: 'One', items: ['step', 'balance'] }
   await c.runs(['plan'], [plan(one, { number: 2, title: 'Two', items: ['refund', 'screen'] })], /do 1/)
   const signedOut = { role: 'tester', by: 'codex', fails: 'Please sign in' }
-  await c.runs(['do'], [builds('echo two > one.txt'), signedOut], /Please sign in/)
+  // After a sending the server of the code answers only when the task is built already.
   c.commit(c.folder, 'other.txt', 'other\n')
   await c.baag('block', 'No tester')
   c.change((q) => send(q, owner, { release: 1, edition: 1 }))
+  execFileSync('git', ['update-ref', 'refs/remotes/origin/main', 'HEAD~1'], { cwd: c.folder })
+  const away = c.remote + '-away'
+  t.after(() => rmSync(away, { recursive: true, force: true }))
+  renameSync(c.remote, away)
+  await c.runs(['plan'], [plan(one, { number: 2, title: 'Two', items: ['refund', 'screen'] })], /do 1/)
+  await c.runs(['do'], [builds('echo two > one.txt'), signedOut], /Please sign in/)
+  renameSync(away, c.remote)
   await c.runs(['do'], [accepts()], /Next: baag do 2/)
   assert.doesNotMatch(c.asked().at(-1)!.prompt, /Merged from the branch/)
   // The next task has it.

@@ -132,10 +132,12 @@ for (const who of ['tests', 'tester'] as const)
     assert.ok(!seen[1].looked)
     assert.equal(c.state().findings.length, 0)
     assert.equal(c.state().tasks[0].state, 'checking')
-    // What was built before is still there, and the same check begins anew.
+    // What waited for its check is given up, and the tech lead plans first.
     c.settings()
     resend(c)
-    await c.runs(['do'], [accepts()], /Next: baag finish/)
+    await c.runs(['do'], [], /not planned for this release yet\. Run: baag plan/)
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    await c.runs(['do'], [builds('grep -q one app.txt && echo two > app.txt'), accepts()], /baag finish/)
   })
 
 for (const who of ['tests', 'tester'] as const)

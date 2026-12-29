@@ -339,6 +339,8 @@ let d: Development
 let state: State
 // The finished release has left the container, and only the product can say that it is done.
 let away = false
+// What the tech lead has accepted, until Baag has taken the next report.
+let accepting: string | undefined
 // The mark or the attempt is the one that this command began with, whatever happened in Baag
 // since.
 const about = () => ({
@@ -445,6 +447,11 @@ async function starts(node: string, more: Pick<Run, 'task' | 'program'> = {}) {
   walk.enter(node, more)
   reached(node, more.task)
   await goesOn()
+  // Baag has taken a report that was sent after the tech lead had accepted the release.
+  if (!accepting) return
+  state.approved = accepting
+  accepting = undefined
+  save()
 }
 // The reminders of the team lead look whether the work has moved on.
 function reached(node: string, task?: number) {
@@ -626,8 +633,20 @@ async function heard({ number, state: now }: Own) {
   delete state.open!.telling
   // Progress is no change, but this report has closed the round itself.
   if (now === 'planned') state.open!.rev = d.tasks.find((t) => t.number === number)?.rev
-  if (now === 'done') delete state.open
+  if (now === 'done') closeTask()
   save()
+}
+// Baag has the task under way as done, with exactly the version that was accepted here.
+const isDone = () =>
+  !!state.open?.passed &&
+  d.tasks.some((t) => t.number === state.open!.task && t.state === 'done' && t.version === state.accepted)
+// Only now it counts who has written it, and that its findings are corrected.
+function closeTask() {
+  const { task: number, author } = state.open!
+  if (author && !state.authors.includes(author)) state.authors.push(author)
+  const task = d.tasks.find((t) => t.number === number)
+  if (task) corrected(task)
+  delete state.open
 }
 // A command can end before it hears the answer. Baag knows a report by its intent, so the same one
 // comes once more. Otherwise the container would take its own report for a change by somebody else.
@@ -665,8 +684,8 @@ async function aside(branch: string) {
   )
 }
 
-// What goes on from the work before, wherever a new state begins. What was sent back stays, and all
-// of the work is looked at once more. What was paid for counts for one edition, however often it is
+// What goes on from the work before, wherever a new state begins. All of the work is looked at once
+// more, and what was sent back is known. What was paid for counts for one edition, however often it is
 // sent. The reason stays with it, so that the owner reads it again if a limit is used up. Only a
 // sending is a decision of the owner, so without one the failures count on.
 const kept = (m: State | undefined) => {
@@ -677,13 +696,33 @@ const kept = (m: State | undefined) => {
       : { plans: 0 }),
     ...(!sent && { silent: m?.silent, ask: m?.ask }),
     ...(m?.told && { told: m.told }),
-    seen: Object.fromEntries(
-      Object.entries(m?.seen ?? {}).map(([n, one]) => [
-        n,
-        { ...one, looked: 0, at: undefined, failed: sent ? 0 : one.failed },
-      ]),
-    ),
+    seen:
+      sent && d.findings
+        ? foundBefore(d.findings, m?.seen)
+        : Object.fromEntries(
+            Object.entries(m?.seen ?? {}).map(([n, one]) => [
+              n,
+              { ...one, looked: 0, at: undefined, failed: sent ? 0 : one.failed },
+            ]),
+          ),
   }
+}
+// After a new sending only what Baag has counts. Nobody has to know what is corrected already. The
+// items that a task had here stay with it, so that a finding goes along with one that has moved.
+function foundBefore(all: NonNullable<Development['findings']>, seen: State['seen'] = {}) {
+  const stopped = all.filter((f) => f.stops !== false)
+  const entry = (items: string[], task?: number): Seen => {
+    const texts = stopped.filter((f) => f.task === task).map((f) => f.text)
+    return { items, looked: 0, findings: texts.map((text) => ({ text })), past: texts, failed: 0 }
+  }
+  const now: Record<number, Seen> = { 0: entry([]) }
+  for (const { number, state, items } of d.tasks) {
+    const had = seen[number]?.items ?? []
+    // Of a done task only what others have to build now.
+    const own = state === 'done' ? moved(number, had) : [...new Set([...items, ...had])]
+    if (own.length) now[number] = entry(own, number)
+  }
+  return Object.fromEntries(Object.entries(now).filter(([, one]) => one.past.length))
 }
 
 // Reads the release and prepares the copy of the product for it. A block asks nobody but Baag,
@@ -810,27 +849,16 @@ async function open(works: boolean, goes: boolean) {
     save()
   }
   if (!madeFor(state, d)) {
-    const {
-      accepted,
-      authors,
-      open,
-      untold,
-      printed,
-      published,
-      pushing,
-      forgot,
-      waited,
-      scheme,
-      approved,
-    } = state
+    // The task under way is given up. Its acceptance counts only if Baag has it.
+    const { before } = state.open?.passed ?? {}
+    if (isDone()) closeTask()
+    else if (before) state.accepted = before
+    const { authors, printed, published, pushing, forgot, waited, scheme, approved } = state
     const same = state.approval.edition === d.edition
-    // The same edition without a word of the owner: a task that is built and waits for its
-    // check goes on there. Anything else is a matter for the tech lead.
-    const goesOn = same && !d.sent?.note && !state.replan && open?.built
     state = {
       approval: same ? { ...state.approval, mark: d.mark } : await baag.approval(d),
       key,
-      accepted,
+      accepted: state.accepted,
       stood: state.stood,
       ...(pushing && { pushing }),
       ...(forgot && { forgot }),
@@ -850,9 +878,7 @@ async function open(works: boolean, goes: boolean) {
       calls: same ? state.calls : '',
       // Whoever checks still has to know that the branch has earlier work of the release.
       out: state.out ?? state.pushed,
-      ...(same && { untold }),
-      // The open task has its own findings, and they end with it.
-      ...(goesOn ? { open, unusable: undefined } : { replan: true }),
+      replan: true,
     }
     save()
   }
@@ -882,7 +908,6 @@ async function open(works: boolean, goes: boolean) {
     walk.answer('gone', false)
     if (!walk.answer('had', begun === 'again')) walk.enter('fresh')
     else if (walk.answer('undone', at.undone)) walk.enter('reopen')
-    else walk.answer('same', !!state.open?.built && !state.replan)
   }
   // The edition that the branch names, for tasks that only Baag remembers.
   const names = at && state.forgot ? ((await sendings(d, s).named(at.now))?.edition ?? 0) : Infinity
@@ -987,10 +1012,8 @@ async function settle() {
   await tellFindings()
   // Baag has it already. That holds also if it does not know the report again, because the
   // container has another connection now.
-  const { task, passed } = state.open ?? {}
-  const known = passed && d.tasks.find((t) => t.number === task)
-  if (known && known.state === 'done' && known.version === state.accepted) {
-    delete state.open
+  if (isDone()) {
+    closeTask()
     save()
     return
   }
@@ -1785,7 +1808,8 @@ async function judge(
     save()
     if (found) await tell([{ number: task.number, careful }])
   }
-  corrected(task)
+  // What was found in a task goes only once Baag has it as done.
+  if (!task) corrected()
   return { careful, findings: [] }
 }
 async function tests(
@@ -2046,7 +2070,6 @@ async function build(number?: number) {
       }
       state.accepted = now.built
       if (merged) delete state.conflict
-      if (!state.authors.includes(now.author!)) state.authors.push(now.author!)
       save()
       walk.enter('ok', { task: task.number })
       await settle()
@@ -2138,8 +2161,7 @@ async function approve(
     const { accepted, tasks } = answer
     const lacks = answer.missing.trim() || tasks.map((t) => t.title).join(', ')
     if (accepted && !lacks && !tasks.length) {
-      state.approved = parts
-      save()
+      accepting = parts
       walk.say({ result: say('Accepted', 'Принято') })
       walk.answer('clear', true)
       walk.answer('fit', true)

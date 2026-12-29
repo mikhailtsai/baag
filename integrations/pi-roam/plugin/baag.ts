@@ -108,6 +108,9 @@ export type Development = {
   // who made it.
   blocks: { edition: number; reason: string; items?: string[]; stopped?: true; time: number }[]
   tasks: Task[]
+  // What checks have found, of a task or of the whole release. With `stops: false` the work went on
+  // all the same. An earlier BAAG does not know them.
+  findings?: { task?: number; stops?: false; text: string }[]
   difference: { since: number | null; added: number; changed: number; removed: number }
   uncovered: string[]
 }

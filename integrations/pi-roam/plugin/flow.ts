@@ -95,20 +95,10 @@ export const parts: Part[] = [
         'undone',
         ['Was {branch} undone before that?', '{branch} откатили до этого?'],
         'reopen',
-        'same',
+        'leadplan',
         [
           'The container looks whether the branch is where it left it. If not, the owner has sent the release knowing that, and it is built again.',
           'Контейнер смотрит, там ли ветка, где он её оставил. Если нет, владелец отправил релиз, уже зная об этом, и его строят заново.',
-        ],
-      ),
-      asks(
-        'same',
-        ['Does a built task wait for its check?', 'Собранная задача ждёт проверки?'],
-        'leaddo',
-        'leadplan',
-        [
-          'Only if the same edition was sent, the owner added no note, and the plan does not have to change.',
-          'Только если отправлена та же редакция, владелец ничего не дописал и план не надо менять.',
         ],
       ),
       program('fresh', ['Begins from {branch}', 'Начинает с ветки {branch}'], 'leadplan', [

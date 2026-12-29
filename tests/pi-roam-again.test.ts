@@ -448,17 +448,17 @@ test('a limit that is used up blocks the release also while the accounts rest', 
   const asked = c.asked().length
   for (let i = 0; i < 2; i++) {
     sendAgain(c)
-    assert.match(await ends(c, 'do'), /already started 40 times[^]*R1 is blocked/)
+    assert.match(await ends(c, 'plan'), /already started 40 times[^]*R1 is blocked/)
     assert.equal(c.state().blocked!.reason, reason)
     assert.deepEqual(counts(c), [1, 40])
-    assert.ok(c.memory().open.built)
+    assert.equal(c.memory().open, undefined)
   }
   // Ten starts in a row without an answer are told at once too.
   sendAgain(c)
   // The first command after the sending begins this count anew, so it is set after that.
-  assert.match(await c.baag('status'), /Next: baag do 1/)
+  assert.match(await c.baag('status'), /Next: baag plan/)
   remember(c, { runs: 20, silent: 10 })
-  assert.match(await ends(c, 'do'), /10 times in a row[^]*R1 is blocked/)
+  assert.match(await ends(c, 'plan'), /10 times in a row[^]*R1 is blocked/)
   assert.equal(c.asked().length, asked)
 })
 
@@ -502,7 +502,9 @@ test('a new clone keeps what was sent back and what was counted', { skip }, asyn
     for (const n of [0, 2]) {
       const { findings, past, failed } = before.seen[n]
       const now = c.memory().seen[n]
-      assert.deepEqual([now.findings, now.past], [findings, past])
+      // After a sending they are what BAAG has.
+      const known = sent ? past.map((text: string) => ({ text })) : findings
+      assert.deepEqual([now.findings, now.past], [known, past])
       assert.equal(now.failed, sent ? 0 : failed)
     }
     await c.runs(['plan'], [whole], /Next: baag do 1/)
