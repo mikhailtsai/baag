@@ -942,7 +942,7 @@ export async function stopping(browser: Browser) {
     const { development: before } = f.store.read(id)
     const slot = 'Waiting for a deployment slot'
     const long = 'The first line\n' + 'and many more words '.repeat(25).trim() + '\n' + 'x'.repeat(80)
-    const spaces = '  Expected: a  b\n  Actual:   a b'
+    const spaces = 'Compared:\n    Expected: a  b\n\n    Actual:   a b'
     type Told = [name: string, text?: string][]
     const said = async (place: Locator, lang: 'en' | 'ru', told: Told) => {
       const { last, goesOn } = words[lang]
@@ -980,7 +980,8 @@ export async function stopping(browser: Browser) {
       const cases: [string, object[], Told][] = [
         ['slot', [reports('slot', 'waiting', slot)], [['', slot]]],
         ['long', [reports('long', 'waiting', long)], [['', long]]],
-        ['spaces', [reports('spaces', 'waiting', spaces)], [['', spaces]]],
+        // Only the blanks at the ends are cut off.
+        ['spaces', [reports('spaces', 'waiting', '\n  ' + spaces + ' \n')], [['', spaces]]],
         ['wordless', [reports('wordless', 'waiting')], [[run]]],
         ['stored', [reports('stored', 'waiting', slot)], [[run]]],
         [

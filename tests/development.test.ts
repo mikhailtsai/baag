@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import test, { type TestContext } from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -1720,7 +1721,7 @@ test('every new block keeps the words of the run that was reported last', () => 
       }
 })
 
-test('the words of the executor arrive through MCP and stay in the block exactly as sent', async (t) => {
+test('the words of the executor arrive through MCP and stay in the block without blanks at the ends', async (t) => {
   const f = await team(t)
   const work = await f.connect('work', 'Roam')
   await f.approve(await f.build())
@@ -1729,20 +1730,20 @@ test('the words of the executor arrive through MCP and stay in the block exactly
   const step = (note: string) => report({ op: 'step', step: 'Checks', note })
   const run = (state: string) => (result: string) =>
     report({ op: 'runs', runs: [{ run: uid(), state, result }] })
-  const words = '    Build\n        Compile\n        Test\n'
+  const words = 'Build\n    Compile:  a  b\n\n        Test'
   const kinds = [step, ...['open', 'waiting', 'done', 'failed'].map(run)]
   for (const [i, says] of kinds.entries()) {
     const limit = i ? 600 : 1200
-    for (const text of [words, ' '.repeat(limit - 2) + 'x\n']) {
-      await work.call('report', says(text))
+    // The limit counts what remains.
+    for (const text of [words, 'x'.repeat(limit)]) {
+      await work.call('report', says(' \n  ' + text + ' \n'))
       const { mark } = (await f.status()).latest
       await f.web(f.on + 'development/stop', { intent: uid(), ...about, mark })
       const { blocked, blocks } = await work.call('development')
       assert.deepEqual([blocked.said[0].note, blocks.at(-1).said[0].note], [text, text])
       await f.resend({})
     }
-    // The limit counts all that is sent, and a text without a word is none.
-    for (const text of ['x'.repeat(limit) + '\n', '', ' \n '])
+    for (const text of ['x'.repeat(limit + 1), '', ' \n '])
       assert.ok((await work.raw('report', says(text))).failed)
   }
 })
@@ -3219,6 +3220,66 @@ test('a repeated report with an earlier mark gets its earlier answer', async (t)
   // The same words in a new report are too late.
   assert.match((await work.raw('report', { ...late, intent: 'new' })).text, /names another mark/)
   assert.equal(releaseState(f.project(), 1), 'development')
+})
+
+test('a report that the version before has answered gets the same answer after the update', async (t) => {
+  const f = await team(t)
+  await f.approve(await f.build())
+  const work = await f.connect('work', 'Roam')
+  const { mark } = await work.call('development')
+  const { user } = f.store.get<{ user: string }>("SELECT user FROM keys WHERE scope='work'")!
+  // The version before cut off the blanks at the ends, wrote the fields in the order of their names and
+  // kept the digest of this text.
+  const head = `{"edition":1,"mark":"${mark}",`
+  const step = (note: string) => `${head}"note":"${note}","op":"step","release":1,"step":"Checks"}`
+  const run = (id: string, result: string) =>
+    `${head}"op":"runs","release":1,"runs":[{"result":"${result}","run":"${id}","state":"done"}]}`
+  const full = 'x'.repeat(600)
+  const kept = [step('Testing'), run('a', 'Passed'), run('b', full)]
+  // What the project has from these reports.
+  for (const text of kept) await work.call('report', { intent: uid(), report: JSON.parse(text) })
+  f.store.run("DELETE FROM receipts WHERE json_extract(request,'$.type')='report'")
+  const by = connectionId(user, 'work', 'Roam')
+  const receipt = f.store.db.prepare('INSERT INTO receipts VALUES(?,?,?,?,?)')
+  for (const [i, text] of kept.entries()) {
+    const digest = createHash('sha256').update(text).digest('hex')
+    const request = `{"type":"report","by":"${by}","digest":"${digest}"}`
+    receipt.run(f.id, user, 'old-' + i, request, `{"at":${1000 + i},"state":"development"}`)
+  }
+  const stored = () => [
+    f.store.get('SELECT body FROM projects WHERE id=?', f.id),
+    f.store.all('SELECT * FROM receipts ORDER BY rowid'),
+  ]
+  const before = stored()
+  const about = { release: 1, edition: 1, mark }
+  const checks = (note: string) => ({ op: 'step', ...about, step: 'Checks', note })
+  const ended = (id: string, result: string) => ({
+    op: 'runs',
+    ...about,
+    runs: [{ run: id, state: 'done', result }],
+  })
+  const sent = [checks('Testing\n'), ended('a', 'Passed\n'), ended('b', full + '\n')]
+  for (const [i, report] of sent.entries()) {
+    const { guidance: _, ...answer } = await work.call('report', { intent: 'old-' + i, report })
+    assert.deepEqual(answer, {
+      saved: true,
+      repeated: true,
+      release: 1,
+      edition: 1,
+      at: 1000 + i,
+      state: 'development',
+    })
+  }
+  // Other words are another report.
+  const other = await work.raw('report', { intent: 'old-0', report: checks('Building\n') })
+  assert.ok(other.failed)
+  assert.match(other.text, /already used for different content/)
+  const key = f.store.agent(f.id, user, 'mcp')
+  const agent = { ...key, works: true as const, connection: by, label: 'Roam' }
+  assert.throws(() => f.store.report(f.id, agent, 'old-0', report.parse(checks('Building\n'))), {
+    status: 409,
+  })
+  assert.deepEqual(stored(), before)
 })
 
 test('a finding with its level is stored with the present mark and refused with an earlier one', async (t) => {

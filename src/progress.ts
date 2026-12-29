@@ -7,8 +7,6 @@ import type { Development } from './development.ts'
 export const nodeKinds = ['agent', 'program', 'person', 'condition', 'end'] as const
 const max = { groups: 100, nodes: 500, links: 1000, bytes: 512 * 1024, runs: 1000, open: 100 }
 const name = title.max(120)
-// The words of the executor itself. They are kept exactly as sent, and only blank ones are refused.
-export const ownWords = (max: number) => z.string().max(max).regex(/\S/, 'Write at least one word')
 const group = z.object({ id, title: name }).strict()
 const node = z
   .object({
@@ -42,7 +40,7 @@ const run = z
     task: z.number().int().min(1).max(500).optional(),
     program: name.optional(),
     tokens: z.number().int().min(0).max(1e12).optional(),
-    result: ownWords(600).optional(),
+    result: z.string().trim().min(1).max(600).optional(),
     // The links by which the work went on after it, in their order.
     went: z.array(id).max(100).optional(),
   })
