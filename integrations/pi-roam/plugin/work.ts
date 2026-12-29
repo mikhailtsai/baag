@@ -1259,13 +1259,17 @@ async function work<T>(
     walk.say({ state: 'open', program: next.model, result: undefined })
     await goesOn()
     const record = new RunRecord(walk.now!.run, `${prompt}\n\n---\n\n`)
-    // Counted as the last thing before it starts: whatever ends the command earlier has started
-    // nothing, and no way to end can hide a start.
-    const [runs, silent] = [(state.runs ?? 0) + 1, (state.silent ?? 0) + 1]
-    Object.assign(state, { runs, silent })
-    save()
+    const { runs = 0, silent = 0 } = state
+    // Counted as the last thing before it starts, when its files and its folder are ready: whatever
+    // fails or ends the command earlier has started nothing, and no way to end can hide a start.
+    const starts = () => {
+      const counted = { runs: runs + 1, silent: silent + 1 }
+      // If this cannot be saved, nothing starts either.
+      write(file, { ...state, ...counted })
+      Object.assign(state, counted)
+    }
     const { result, gone } = await attended((stop) =>
-      ask<T>(next, prompt, schema, cwd, s.minutes, record, stop),
+      ask<T>(next, prompt, schema, cwd, s.minutes, starts, record, stop),
     )
     if (cwd === tree) take(s.folder, tree)
     const why = gone?.message ?? ('failed' in result && result.failed)
@@ -1273,14 +1277,14 @@ async function work<T>(
     walk.say({ tokens: result.tokens })
     if (!walk.answer('indev', !gone)) {
       // It was started and paid for, but it has not failed.
-      state.silent = silent - 1
+      state.silent = silent
       save()
       throw gone
     }
     if (!walk.answer('replied', 'answer' in result)) walk.answer('limited', 'limit' in result)
     if ('limit' in result) {
       // The account did not let it work.
-      Object.assign(state, { runs: runs - 1, silent: silent - 1 })
+      Object.assign(state, { runs, silent })
       rests(next.program, result.limit, Date.now())
     } else if ('failed' in result) {
       state.failure = tail(result.failed, 1500)

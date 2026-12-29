@@ -45,14 +45,16 @@ export async function shell(
   user?: User,
   record?: RunRecord,
   stop?: AbortSignal,
+  // Called once everything is prepared, as the last thing before the program starts.
+  starts?: () => void,
 ) {
-  if (!user || !apart) return run(command, cwd, minutes, input, {}, record, stop)
+  if (!user || !apart) return run(command, cwd, minutes, input, {}, record, stop, starts)
   // One that was left behind by a command that was killed must not meet the new one.
   calm(user)
   const home = user === 'check' ? homeFor(user) : undefined
   give(cwd, user)
   try {
-    return await run(command, cwd, minutes, input, as(user, home), record, stop)
+    return await run(command, cwd, minutes, input, as(user, home), record, stop, starts)
   } finally {
     calm(user)
     if (home) rmSync(home, { recursive: true, force: true })
@@ -66,8 +68,10 @@ function run(
   who: SpawnOptions = {},
   record?: RunRecord,
   stop?: AbortSignal,
+  starts?: () => void,
 ) {
   return new Promise<{ code: number | null; out: string; err: string; late: boolean }>((done, fail) => {
+    starts?.()
     const child = spawn('sh', ['-c', watched, 'sh', ...command], {
       ...who,
       cwd,
@@ -143,6 +147,7 @@ export async function ask<T>(
   schema: object,
   cwd: string,
   minutes: number,
+  starts: () => void,
   record?: RunRecord,
   stop?: AbortSignal,
 ): Promise<Answer<T>> {
@@ -165,7 +170,16 @@ export async function ask<T>(
             ...['--output-schema', file('schema.json'), '-o', file('answer.json'), '-'],
           ]
     give(dir, 'build')
-    const { code, out, err, late } = await shell(command, cwd, minutes, prompt, 'build', record, stop)
+    const { code, out, err, late } = await shell(
+      command,
+      cwd,
+      minutes,
+      prompt,
+      'build',
+      record,
+      stop,
+      starts,
+    )
     if (late) return { failed: `${p.model} did not finish within ${minutes} minutes` }
     // Both write one event in each line, and the last ones say how it ended.
     const events = out.split('\n').flatMap((line) => parsed<Line<T>>(line) ?? [])

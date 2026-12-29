@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { Baag } from '../integrations/pi-roam/plugin/baag.ts'
 import { stop } from '../src/development.ts'
@@ -322,6 +325,47 @@ test('a program counts once if the answer to the report before it was lost', { s
     c.asked().map((a) => a.role),
     ['techlead', 'developer', 'tester'],
   )
+})
+
+test('a program whose files cannot be prepared does not count', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  remember(c, { runs: 39 })
+  const env: NodeJS.ProcessEnv = c.env
+  env.TMPDIR = join(c.home, 'nowhere')
+  await c.runs(['do'], [], /ENOENT.*mkdtemp/)
+  assert.deepEqual(starts(c), [39, 0])
+  assert.equal(c.asked().length, 1)
+  delete env.TMPDIR
+  // The last start is still there, and it is the last one.
+  await c.runs(['do'], [builds('echo two > app.txt')], /already started 40 times/)
+  assert.deepEqual(starts(c), [40, 0])
+})
+
+test('a program that fails after it was started counts in both numbers', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  const fails = ['claude', 'codex'].map((by) => ({ role: 'developer', by, fails: 'It broke' }))
+  await c.runs(['do'], fails, /No program could do the step/)
+  assert.deepEqual(starts(c), [3, 2])
+})
+
+test('a program whose folder cannot be handed over does not count', { skip }, async (t) => {
+  const c = await container(t)
+  writeFileSync(join(c.home, 'bin/chown'), '#!/bin/sh\necho no owner >&2\nexit 1\n', { mode: 0o755 })
+  const file = join(import.meta.dirname, '../integrations/pi-roam/plugin/programs.ts')
+  const code = `const { ask } = await import(${JSON.stringify(file)})
+    let starts = 0
+    const p = { program: 'claude', model: 'some', effort: 'high' }
+    const result = await ask(p, '', {}, ${JSON.stringify(c.home)}, 1, () => starts++)
+    console.log(JSON.stringify({ ...result, starts }))`
+  const out = execFileSync(process.execPath, ['--input-type=module', '-e', code], {
+    env: { ...c.env, BAAG_USERS: '54321,54322' },
+    encoding: 'utf8',
+  })
+  const { failed, starts } = JSON.parse(out)
+  assert.match(failed, /no owner/)
+  assert.equal(starts, 0)
 })
 
 for (const why of ['stopped', 'refused three times'] as const)
