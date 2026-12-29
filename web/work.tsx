@@ -453,12 +453,10 @@ export default function Work({
       <p>{msg('Please wait…')}</p>
     )
   const { latest, running, shown } = state
-  // Since the owner sent the release. What is older says nothing about who has it now.
-  const sent = latest?.sent?.time ?? 0
-  const heard =
-    (shown?.schemeTime ?? 0) >= sent ||
-    [...(latest?.tasks ?? []), ...(shown?.runs ?? [])].some((x) => x.time >= sent)
   const { wait } = state.next
+  // The server decides whether work was reported since the release was sent. The same answer ends
+  // the approval of a next edition.
+  const reported = wait?.reason === 'development'
   // Neither a next edition nor sending helps then, so the page advises neither.
   const ahead = wait?.reason === 'ahead' && (
     <p className="notice warning">
@@ -532,7 +530,7 @@ export default function Work({
                   </div>
                 </div>
               ) : (
-                !heard && <p>{msg('Waits for the executor to take it.')}</p>
+                !reported && <p>{msg('Waits for the executor to take it.')}</p>
               ))}
             {latest.silentSince && (
               <p className="workAlert">

@@ -892,6 +892,47 @@ export async function nextEditions(browser: Browser) {
       await page.getByText(words[lang].candidate('R7'), { exact: false }).first().waitFor()
       assert.equal(await page.getByText('R6.5').count(), 0)
     }
+    // The page of the work says that it waits for the executor exactly as long as a next edition can be
+    // approved, whatever is reported first and also in the form of an earlier version.
+    const first = [
+      { op: 'finding', text: 'The whole release lacks a test' },
+      { op: 'tasks', tasks: [{ number: 1, title: 'Plan', text: 'Do it', items: [] }] },
+      { op: 'step', step: 'Plans' },
+      { op: 'scheme', ...scheme('en', { branch: 'main', minutes: 90 }) },
+      { op: 'runs', runs: [{ run: 'a', state: 'open', who: 'Coder' }] },
+    ]
+    const progress = {
+      en: { waits: 'Waits for the executor to take it.', at: 'In development' },
+      ru: { waits: 'Ждёт, пока исполнитель возьмёт его.', at: 'В разработке' },
+    }
+    for (const lang of ['en', 'ru'] as const) {
+      const waits = page.getByText(progress[lang].waits, { exact: true })
+      const opened = async () => {
+        await page.goto('/?project=' + id + '&view=work&lang=' + lang)
+        await page.locator('.pill').filter({ hasText: progress[lang].at }).waitFor()
+      }
+      reopen()
+      await opened()
+      assert.equal(await waits.count(), 1, lang)
+      const late = { op: 'finding', edition: 3, text: 'About the edition before' }
+      assert.throws(() => change((p) => say(p, late)), /R6.4 is in development now/)
+      await opened()
+      assert.equal(await waits.count(), 1, lang)
+      for (const x of first)
+        for (const earlier of [false, true]) {
+          reopen()
+          change((p) => {
+            say(p, x)
+            if (earlier) delete p.development![6].sent!.reported
+          })
+          await opened()
+          assert.equal(await waits.count(), 0, [lang, x.op, earlier].join())
+        }
+      reopen()
+      change((p) => say(p, first[0]))
+      await opened()
+      await shot('finding-' + lang)
+    }
     assert.deepEqual(errors, [])
     console.log('OK: next editions before the first report have the same name everywhere, EN/RU')
   } catch (e) {
