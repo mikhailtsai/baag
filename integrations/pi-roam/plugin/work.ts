@@ -552,11 +552,37 @@ async function tellScheme() {
   delete state.told
   save()
 }
+// How the release is now, while a command works on it.
+async function reads() {
+  d = await baag.development()
+  learns()
+}
+// Whatever Baag says of a task belongs to its history at once, because somebody else can change it
+// again. The findings of an earlier Baag have no items, and can have their level in the text. They
+// count only after a new sending.
+function learns() {
+  if (!madeFor(state, d)) return
+  for (const task of d.tasks) {
+    const one = seenOf(task)
+    for (const f of d.findings ?? []) {
+      if (f.task !== task.number || !f.items) continue
+      one.items = [...new Set([...one.items, ...f.items])]
+      if (f.stops === false) continue
+      // Most of them are from here. Baag has a long one without its end.
+      const isNew = ({ text }: Finding) => !one.past.some((p) => p.includes(text.replace(/…$/, '')))
+      const news = asFindings([f.text]).filter(isNew)
+      if (!news.length) continue
+      one.past.push(told(news))
+      // After a first look without findings the second one of a high-risk task still has to come.
+      if (!one.looked || one.findings.length) one.findings.push(...news)
+    }
+  }
+}
 type Told = Partial<Omit<Task, 'careful'>> & { number: number; careful?: boolean }
 type Own = Told & { state: Task['state'] }
 async function tell(tasks: Told[]) {
   const { uncovered } = await baag.report({ op: 'tasks', ...about(), tasks })
-  d = await baag.development()
+  await reads()
   // An answer that was too large only says that the report is saved.
   return uncovered ?? d.uncovered
 }
@@ -589,15 +615,15 @@ function stillAsked() {
   // An earlier Baag does not count the changes.
   return rev === undefined || now.rev === undefined || now.rev === rev
 }
-// Nothing that was built or found for the earlier task counts for the present one.
+// Nothing that was built for the earlier task counts for the present one, and all of it is looked at
+// again. What was sent back stays known.
 function startOver() {
   const { task, careful, passed } = state.open!
   if (passed?.before) {
     state.accepted = passed.before
     if (passed.conflict) state.conflict = passed.conflict
   }
-  const one = state.seen?.[task]
-  if (one) Object.assign(one, { looked: 0, at: undefined, findings: [] })
+  beginAnew(task)
   const now = d.tasks.find((t) => t.number === task)
   if (!now || over(now)) delete state.open
   else state.open = { task, attempts: 0, findings: [], ...(careful && { careful }) }
@@ -617,7 +643,7 @@ async function tellOwn(task: Own) {
     rev !== undefined && d.tasks.find((t) => t.number === task.number)?.rev !== undefined
   if (!counts()) {
     // An earlier Baag cannot refuse it, so it is asked first.
-    d = await baag.development()
+    await reads()
     if (!stillAsked()) throw changed()
   }
   const report = { op: 'tasks', ...about(), tasks: [{ ...task, ...(counts() && { rev }) }] }
@@ -629,13 +655,13 @@ async function tellOwn(task: Own) {
   } catch (e) {
     if (!(e instanceof Refused) || e.closed) throw e
     delete state.open!.telling
-    d = await baag.development()
+    await reads()
     throw stillAsked() ? e : changed()
   }
   await heard(task)
 }
 async function heard({ number, state: now }: Own) {
-  d = await baag.development()
+  await reads()
   delete state.open!.telling
   // Progress is no change, but this report has closed the round itself.
   if (now === 'planned') state.open!.rev = d.tasks.find((t) => t.number === number)?.rev
@@ -751,7 +777,7 @@ function foundBefore(all: NonNullable<Development['findings']>, seen: State['see
     const named = all.flatMap((f) => (f.task === number && f.items) || [])
     now[number] = entry([...new Set([...items, ...(seen[number]?.items ?? []), ...named])], number)
   }
-  return Object.fromEntries(Object.entries(now).filter(([, one]) => one.past.length))
+  return now
 }
 
 // Reads the release and prepares the copy of the product for it. A block asks nobody but Baag,
@@ -914,6 +940,8 @@ async function open(works: boolean, goes: boolean) {
     }
     save()
   }
+  learns()
+  if (works) save()
   // A block has to reach the owner, also if Baag does not take what is left from before.
   if (!goes)
     return settled().catch((e) => {
@@ -1514,14 +1542,9 @@ async function plan(note: string) {
       continue
     }
     delete state.open
-    // An item that a task had or gets belongs to its history, also if the next plan moves it before
-    // anybody has begun the task. And somebody has to look at all of it again, also at the whole
-    // release.
+    // Somebody has to look at all of it again, also at the whole release.
     for (const [key, one] of Object.entries(state.seen ?? {})) {
-      const number = Number(key)
-      const had = [...before, ...d.tasks].filter((t) => t.number === number)
-      one.items = [...new Set([...one.items, ...had.flatMap((t) => t.items)])]
-      if (number) beginAnew(number)
+      if (Number(key)) beginAnew(Number(key))
       else Object.assign(one, { looked: 0, at: undefined })
     }
     delete state.impossible
@@ -1692,14 +1715,9 @@ const moved = (number: number, items: string[]) => {
   const own = d.tasks.find((t) => t.number === number && t.state !== 'dropped')?.items ?? []
   return items.filter((i) => !own.includes(i))
 }
-// All items that the task has or had. What was sent back in it goes along with each of them until the
-// release is finished, whatever its state is. Nobody works out here whether it is corrected.
-const everHad = (number: number, items: string[]) => [
-  ...items,
-  ...(d.tasks.find((t) => t.number === number)?.items ?? []),
-]
-// What is known about this task, also from others with one of its items.
-const known = (task?: Task, itemsOf = everHad) =>
+// What is known about this task, also from others that have or had one of its items, whatever their
+// state is. Nobody works out here whether it is corrected.
+const known = (task?: Task, itemsOf = (_: number, items: string[]) => items) =>
   Object.entries(state.seen ?? {})
     .filter(
       ([key, { items }]) =>
@@ -1766,7 +1784,7 @@ async function judge(
     const looks = () => !narrow && one.looked >= (careful ? 2 : 1)
     if (task && !careful && looks()) {
       // The look can take hours, and somebody else can see meanwhile that the task is careful.
-      d = await baag.development()
+      await reads()
       if (d.tasks.find((t) => t.number === task.number)?.careful)
         careful = task.careful = state.open!.careful = true
     }
@@ -2016,7 +2034,7 @@ async function build(number?: number) {
         // One task has one author, so that the other program can check it.
         const same = now.author === p.program
         await back(same ? 'HEAD' : state.accepted)
-        if (!same) Object.assign(seenOf(task), { looked: 0, at: undefined })
+        if (!same) beginAnew(task.number)
         await conflicts()
         now.author = p.program
         save()
@@ -2118,7 +2136,7 @@ async function build(number?: number) {
     if (result.careful) now.careful = task.careful = true
     if (!result.findings.length) {
       // The check can take hours, and others can change the task meanwhile.
-      d = await baag.development()
+      await reads()
       if (!walk.answer('asked', stillAsked())) throw changed()
       now.passed = {
         careful: !!task.careful,
