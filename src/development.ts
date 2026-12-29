@@ -87,7 +87,15 @@ export type Active = {
   author: string
 }
 // The last word of the executor about its work, from its single step or from a run.
-export type Said = { title?: string; who?: string; program?: string; task?: number; time: number }
+export type Said = {
+  title?: string
+  who?: string
+  program?: string
+  task?: number
+  // Its words: the note of the step or the result of the run. A block of an earlier version has none.
+  note?: string
+  time: number
+}
 export type Block = {
   edition: number
   // Empty if the owner has stopped the release and gave none.
@@ -286,12 +294,13 @@ export function mayApprove(p: Project, reading?: Reading) {
 }
 function lastSaid({ sent, active, scheme, runs = [] }: Development): Said | undefined {
   if (active) {
-    const { step, role, program, task, time } = active
+    const { step, role, program, task, note, time } = active
     return {
       title: step,
       ...(role && { who: role }),
       ...(program && { program }),
       ...(task && { task }),
+      ...(note && { note }),
       time,
     }
   }
@@ -305,7 +314,7 @@ function lastSaid({ sent, active, scheme, runs = [] }: Development): Said | unde
           .at(-1)
       : runs.find((r) => r.run === sent!.run)
   if (!run) return
-  const { program, task, time } = run
+  const { program, task, result, time } = run
   const node = scheme?.nodes.find((n) => n.id === run.node)
   const who = run.who ?? node?.who
   return {
@@ -313,6 +322,7 @@ function lastSaid({ sent, active, scheme, runs = [] }: Development): Said | unde
     ...(who && { who }),
     ...(program && { program }),
     ...(task && { task }),
+    ...(result && { note: result }),
     time,
   }
 }

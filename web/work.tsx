@@ -380,18 +380,23 @@ function Reason({ block, title }: { block: Block; title: (id: string) => string 
         {when(block.time)}
       </small>
       {said && (
-        <small>
-          {msg('What the executor said last before')}:{' '}
-          {[
-            said.title,
-            said.who,
-            said.program,
-            said.task && msg('task') + ' ' + said.task,
-            when(said.time),
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-        </small>
+        <>
+          <small>
+            {msg('What the executor said last before')}:{' '}
+            {[
+              said.title,
+              said.who,
+              said.program,
+              // There is never only a time.
+              !(said.title || said.who || said.program || said.note) && msg('Run'),
+              said.task && msg('task') + ' ' + said.task,
+              when(said.time),
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </small>
+          {said.note && <p className="workText">{said.note}</p>}
+        </>
       )}
       {stopped && <p>{msg('A publishing that has already begun goes on. BAAG cannot call it back.')}</p>}
     </div>

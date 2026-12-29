@@ -11,6 +11,7 @@ import {
   releaseName,
   releaseState,
   report,
+  stop as stopRelease,
 } from '../src/development.ts'
 import { uid } from '../src/graph.ts'
 import { apply, publish, ref, releaseGraph, type Agent, type Project } from '../src/workflow.ts'
@@ -925,6 +926,54 @@ export async function stopping(browser: Browser) {
       assert.equal(await dialog.getByLabel(w.reason).inputValue(), other)
       await dialog.getByRole('button', { name: w.cancel }).click()
     }
+    // The words of the executor are there in full, and there is never only a time. The present block and
+    // the earlier ones show the same.
+    const { development: before } = f.store.read(id)
+    const slot = 'Waiting for a deployment slot'
+    const long = 'The first line\n' + 'and many more words '.repeat(25).trim() + '\n' + 'x'.repeat(80)
+    const said = async (place: Locator, lang: 'en' | 'ru', name: string, text?: string) => {
+      const last = words[lang].last.split(':')[0] + ': '
+      const line = place.locator('.workTask > small').filter({ hasText: last })
+      await line.waitFor()
+      const shown = await line.innerText()
+      assert.ok(shown.startsWith(last + name), shown)
+      // The rest is the time.
+      assert.match(shown.slice((last + name).length), /^(\d|[A-Z][a-z]{2} \d)[^·]*\d\d:\d\d[^·]*$/)
+      const own = place.locator('.workTask > small + .workText')
+      assert.deepEqual(await own.allInnerTexts(), text ? [text] : [])
+      await fits()
+    }
+    for (const lang of ['en', 'ru'] as const) {
+      const run = lang === 'en' ? 'Run · ' : 'Запуск · '
+      const cases = [
+        ['slot', '', slot],
+        ['long', '', long],
+        ['wordless', run, undefined],
+        ['stored', run, undefined],
+      ] as const
+      for (const [what, name, result] of cases) {
+        change((p) => {
+          p.development![1].blocks = []
+          const sent = what === 'stored' ? slot : result
+          say(p, { op: 'runs', runs: [{ run: what + '-' + lang, state: 'waiting', result: sent }] })
+          const { mark } = p.development![1].sent!
+          stopRelease(p, owner, { release: 1, edition: 1, mark }, Date.now())
+          // As an earlier version has stored it: only the time.
+          if (what === 'stored') delete p.development![1].blocked!.said!.note
+        })
+        for (const width of [1350, 390]) {
+          await page.setViewportSize({ width, height: 950 })
+          await show(lang)
+          await said(block, lang, name, result)
+          await shot(`said-${what}-${lang}-${width}`)
+        }
+        change((p) => begin(p, 'founder', Date.now()))
+        await show(lang)
+        await earlier(words[lang].earlier).locator('summary').click()
+        await said(earlier(words[lang].earlier), lang, name, result)
+      }
+    }
+    change((p) => (p.development = before))
     // Nobody has said anything, and the owner gives no reason.
     await page.setViewportSize({ width: 390, height: 900 })
     await show('en')

@@ -1501,7 +1501,14 @@ test('DV2-3 the owner stops a release, and then a next edition or the same one g
   const asked = { intent: uid(), release: 1, edition: 1, mark, reason: 'A rule is missing.' }
   await f.web(f.on + 'development/stop', asked)
   const { latest, shown } = await f.get(f.on + 'development?shown=')
-  const said = { title: 'writes', who: 'Smith', program: 'astra', task: 3, time: open[0].time }
+  const said = {
+    title: 'writes',
+    who: 'Smith',
+    program: 'astra',
+    task: 3,
+    note: 'So far',
+    time: open[0].time,
+  }
   const { time, ...blocked } = latest.blocked
   assert.deepEqual(blocked, {
     edition: 1,
@@ -1616,7 +1623,14 @@ test('every new block keeps what the executor said last in this sending', () => 
   const step = { step: 'Checks', role: 'Tester', program: 'astra', task: 1, note: 'Long' }
   say({ op: 'step', ...at, ...step }, sent() + 5)
   say(block(1), sent() + 9)
-  const said = { title: 'Checks', who: 'Tester', program: 'astra', task: 1, time: sent() + 5 }
+  const said = {
+    title: 'Checks',
+    who: 'Tester',
+    program: 'astra',
+    task: 1,
+    note: 'Long',
+    time: sent() + 5,
+  }
   assert.deepEqual([last().said, last().stopped], [said, undefined])
   // The latest run, with the title that its node has now. One that goes on comes before one that has
   // ended at the same time.
@@ -1640,6 +1654,32 @@ test('every new block keeps what the executor said last in this sending', () => 
   say(block(1), sent() + 9)
   assert.equal('said' in last(), false)
   assert.equal(p.development![1].blocks.length, 3)
+})
+
+test('every new block keeps the words of the run that was reported last', () => {
+  const { p, approve, say } = start()
+  approve()
+  const at = { release: 1, edition: 1 }
+  const d = () => p.development![1]
+  const words = 'Waiting for a deployment slot\n\nThe second line'
+  let count = 0
+  for (const byOwner of [true, false])
+    for (const state of ['open', 'waiting', 'done', 'failed'])
+      for (const result of [words, undefined]) {
+        const time = d().sent!.time + 5
+        const run = 'run-' + ++count
+        say({ op: 'runs', ...at, runs: [{ run, state, result }] }, time)
+        if (byOwner) stop(p, owner, { ...at, mark: d().sent!.mark }, time + 1)
+        else say(block(1), time + 1)
+        const { blocked, blocks } = developmentOf(p, 0)!
+        assert.deepEqual(blocked!.said, { ...(result && { note: result }), time })
+        assert.deepEqual(blocks.at(-1), blocked)
+        // The list of runs stays as it was: only one that has ended keeps its result.
+        const kept = d().runs!.at(-1)!
+        const ends = state === 'done' || state === 'failed'
+        assert.deepEqual([kept.state, kept.result], ends ? [state, result] : ['broken', undefined])
+        sendRelease(p, owner, { ...at, mark: d().sent!.mark }, time + 2)
+      }
 })
 
 test('an earlier sending says whether a block has ended it, whatever the clock says', () => {
