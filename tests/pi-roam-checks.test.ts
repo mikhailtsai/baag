@@ -1119,7 +1119,7 @@ for (const [what, risk, more, stops] of [
     assert.equal(stopped, stops ? undefined : false)
   })
 
-test('a release that is checked again before the push keeps its count', { skip }, async (t) => {
+test('a release that is checked again before the push keeps its count', { skip: together }, async (t) => {
   const c = await thirdLook(t)
   const { commits } = somebody(c, c.git('rev-parse', 'main'))
   const first = { ...finds('Harmless one', 'medium', harmless), run: commits }
