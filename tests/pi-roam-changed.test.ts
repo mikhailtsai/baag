@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { Baag, waitingWords } from '../integrations/pi-roam/plugin/baag.ts'
+import { tries } from '../integrations/pi-roam/plugin/flow.ts'
 import {
   accepts,
   builds,
@@ -559,7 +560,7 @@ test('the scheme shows how a command has really ended', { skip }, async (t) => {
   // The container ends in the middle of a push that does not arrive.
   for (const [command, step, went] of [
     ['plan', 'leadplan', ['lateplan-no', 'where-no']],
-    ['do', 'leaddo', ['latetask-no', 'arrived-no']],
+    ['do', 'leaddo', ['latetask-no', 'known-yes', 'arrived-no']],
   ] as const) {
     const c = await first(t)
     c.settings({ publish: 'true' })
@@ -725,8 +726,11 @@ test('the person hears of the command for publishing only if it is left to run',
     c.reads(version(c))
     assert.match(await c.baag('status'), unfinished)
     // And it does not write that nothing is due any more.
-    remember(c, { due, published: pushed })
-    assert.doesNotMatch(await c.baag('status'), unfinished)
+    const later = 'f'.repeat(40)
+    for (const more of [{ published: pushed }, { pushed: later, published: later }]) {
+      remember(c, { due, ...more })
+      assert.doesNotMatch(await c.baag('status'), unfinished)
+    }
   }
   // The container ended before the clone knew of the push, and the server is silent.
   {
@@ -864,3 +868,273 @@ for (const arrives of [false, true])
         assert.equal(c.shown().runs.findLast((r) => r.node === node)!.state, 'done')
     },
   )
+
+// Baag answers the last questions slowly, and somebody acts after it has read one of them.
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
+async function slow(
+  t: TestContext,
+  c: Container,
+  step: 'ahead' | 'soon',
+  at: number,
+  act: () => Promise<unknown> | unknown,
+) {
+  let begun = false
+  let asked = 0
+  await between(
+    t,
+    c,
+    async (_, pass, report) => {
+      if (report?.runs?.some((r) => r.node === step && r.state === 'open')) begun = true
+      const answer = await pass()
+      if (!begun || report || asked >= tries) return answer
+      asked++
+      if (asked === at) await act()
+      await pause(1650)
+      return answer
+    },
+    { publish: 'cp app.txt "$HOME/published"' },
+  )
+}
+const blocks = async (c: Container) => {
+  const other = new Baag({ ...settingsOf(c), baag: c.origin, key: c.key('work') })
+  const { release, edition, mark } = await other.development()
+  await other.report({ op: 'block', release, edition, mark, reason: 'Stop it' })
+}
+for (const at of [1, 3, tries]) {
+  test(`a block during slow answer ${at} stops the push`, { skip }, async (t) => {
+    const c = await first(t)
+    const before = c.git('rev-parse', 'main')
+    await slow(t, c, 'ahead', at, () => blocks(c))
+    await c.runs(['finish'], [accepts()], at < tries ? /was changed in Baag/ : /answers too slowly/)
+    assert.equal(c.git('rev-parse', 'main'), before)
+  })
+  test(`code that is undone during slow answer ${at} is not published`, { skip }, async (t) => {
+    const c = await first(t)
+    const o = somebody(c, c.git('rev-parse', 'main'))
+    await slow(t, c, 'soon', at, () => o.run(o.undo['undone by a new commit']))
+    await c.runs(['finish'], [accepts()], at < tries ? /R1 is blocked/ : /answers too slowly/)
+    if (at === tries) await c.runs(['finish'], [], /R1 is blocked/)
+    assert.equal(app(c), 'one')
+    assert.equal(existsSync(join(c.home, 'published')), false)
+  })
+}
+test('slow answers hold a release up and lose nothing', { skip }, async (t) => {
+  for (const step of ['ahead', 'soon'] as const) {
+    const c = await first(t)
+    await slow(t, c, step, 0, () => {})
+    await c.runs(['finish'], [accepts()], /answers too slowly/)
+    assert.equal(existsSync(join(c.home, 'published')), false)
+    assert.equal(c.state().state, 'development')
+    // Nothing is checked a second time.
+    await c.runs(['finish'], [], /^R1 is published/)
+    assert.ok(existsSync(join(c.home, 'published')))
+  }
+})
+
+test('the command for publishing never puts an earlier edition back', { skip }, async (t) => {
+  for (const implemented of [true, false]) {
+    const c = await first(t)
+    let done = false
+    await between(
+      t,
+      c,
+      async (_, pass, report) => {
+        if (!done && !report && c.memory().pushed) {
+          done = true
+          await blocks(c)
+          c.approve('Other words', 'desk')
+          if (implemented) assert.ok(c.reads({ release: 1, edition: 2, mark: c.state().mark }))
+        }
+        return pass()
+      },
+      { publish: 'touch "$HOME/published"' },
+    )
+    await c.runs(['finish'], [accepts()], /R1 was changed in Baag/)
+    assert.ok(done)
+    assert.equal(existsSync(join(c.home, 'published')), false)
+    if (implemented) assert.doesNotMatch(await c.baag('status'), unfinished)
+    else {
+      // The next command begins with the new edition, and the product names it from elsewhere.
+      await c.runs(['plan'], [plan({ ...next, state: undefined })], /baag do 2/)
+      c.reads({ release: 1, edition: 2, mark: c.state().mark })
+      assert.match(await c.baag('status'), /is implemented/)
+      assert.doesNotMatch(await c.baag('status'), unfinished)
+    }
+  }
+})
+
+test('nothing new is built while nobody knows whether the push has arrived', { skip }, async (t) => {
+  for (const publish of [undefined, 'true']) {
+    const c = await first(t)
+    const before = c.git('rev-parse', 'main')
+    if (publish) c.settings({ publish })
+    pushes(c, kill)
+    await c.runs(['finish'], [accepts()], /^$/)
+    execFileSync('git', ['-C', c.folder, 'update-ref', 'refs/remotes/origin/main', before])
+    await writes(c, next)
+    renameSync(c.remote, c.remote + '-away')
+    // If the product needs a command, it does not have the release yet.
+    if (publish) {
+      await c.runs(['do'], [builds('echo three > app.txt'), accepts()], /Next: baag finish/)
+      renameSync(c.remote + '-away', c.remote)
+      await c.runs(['finish'], [accepts()], /^R1 is published/)
+      whatIsDone(c)
+      continue
+    }
+    await c.runs(['do'], [], /gave no answer/)
+    // A command that was set only since changes nothing about that push.
+    c.settings({ publish: 'true' })
+    await c.runs(['do'], [], /gave no answer/)
+    renameSync(c.remote + '-away', c.remote)
+    assert.equal(c.state().tasks[1].state, 'planned')
+    await c.runs(['do'], [], /R1 is already published/)
+  }
+})
+
+test('a command that was set after a push that broke off is not asked for', { skip }, async (t) => {
+  const c = await first(t)
+  pushes(c, kill)
+  await c.runs(['finish'], [accepts()], /^$/)
+  c.reads(version(c))
+  c.settings({ publish: 'true' })
+  assert.match(await c.baag('status'), /R1 is implemented/)
+  assert.doesNotMatch(await c.baag('status'), unfinished)
+})
+
+test(
+  'the command is not asked for if its commit was undone or is of another release',
+  { skip },
+  async (t) => {
+    const c = await first(t)
+    const o = somebody(c, c.git('rev-parse', 'main'))
+    c.settings({ publish: 'exit 1' })
+    await c.runs(['finish'], [accepts()], /Publishing failed/)
+    c.reads(version(c))
+    assert.match(await c.baag('status'), unfinished)
+    const { approval } = c.memory()
+    remember(c, { approval: { ...approval, mark: '00000000-0000-4000-8000-000000000000' } })
+    assert.doesNotMatch(await c.baag('status'), unfinished)
+    remember(c, { approval })
+    o.run(o.undo['undone by a new commit'])
+    assert.doesNotMatch(await c.baag('status'), unfinished)
+  },
+)
+
+test(
+  'a release that is sent again while its command runs is published without an error',
+  { skip },
+  async (t) => {
+    for (const edition of [true, false]) {
+      const c = await first(t)
+      c.settings({ publish: `HOME=${c.outside}; ${waits}` })
+      const said = await during(c, ['finish'], [accepts()], async () => {
+        await blocks(c)
+        if (edition) c.approve('Other words', 'desk')
+        else resend(c)
+      })
+      assert.match(said, /^R1 is published, but the owner has sent the release again since/)
+      assert.equal(c.memory().published, c.memory().pushed)
+    }
+  },
+)
+
+test('a server of the code that is slow holds the command for publishing up', { skip }, async (t) => {
+  const c = await first(t)
+  const command = { publish: 'touch "$HOME/published"' }
+  c.settings({ publish: 'exit 1' })
+  await c.runs(['finish'], [accepts()], /Publishing failed/)
+  // Only the first look is slow, so the second one counts.
+  pushes(c, 'touch "$HOME/slow"; sleep 10.5; $git "$@"', 'fetch')
+  let asked = 0
+  await between(
+    t,
+    c,
+    async (_, pass, report) => {
+      if (existsSync(join(c.home, 'slow')) && !report && !existsSync(join(c.home, 'published'))) asked++
+      return pass()
+    },
+    command,
+  )
+  await c.runs(['finish'], [], /^R1 is published/)
+  // The answer of Baag to the first try did not count either.
+  assert.equal(asked, 2)
+  assert.ok(existsSync(join(c.home, 'published')))
+})
+
+test('a push of an earlier edition does not hold the tasks of the next one up', { skip }, async (t) => {
+  const c = await first(t)
+  c.settings({ publish: 'touch "$HOME/published"' })
+  const before = c.git('rev-parse', 'main')
+  pushes(c, kill)
+  await c.runs(['finish'], [accepts()], /^$/)
+  execFileSync('git', ['-C', c.folder, 'update-ref', 'refs/remotes/origin/main', before])
+  await blocks(c)
+  c.approve('Other words', 'desk')
+  renameSync(c.remote, c.remote + '-away')
+  await c.runs(['plan'], [plan({ ...next, state: undefined })], /baag do 2/)
+  await c.runs(['do'], [builds('echo three > app.txt'), accepts()], /baag finish/)
+  renameSync(c.remote + '-away', c.remote)
+  await c.runs(['finish'], [accepts()], /^R1.2 is published/)
+  assert.equal(app(c), 'three')
+  assert.ok(existsSync(join(c.home, 'published')))
+})
+
+// Every page is quick enough, and all of them together are not.
+for (const does of ['nothing', 'blocks'])
+  test(
+    `a state in pages is fresh enough, and somebody does this meanwhile: ${does}`,
+    { skip },
+    async (t) => {
+      const c = await first(t)
+      c.change((q) => {
+        const d = q.development![1]
+        d.earlier = Array.from({ length: 130000 }, (_, i) => ({
+          ...d.sent!,
+          time: i + 1,
+          mark: 'mark-' + i,
+        }))
+      })
+      let begun = false
+      let done = false
+      await between(t, c, async (_, pass, report) => {
+        if (report?.runs?.some((r) => r.node === 'ahead' && r.state === 'open')) begun = true
+        if (!begun || report) return pass()
+        const from = Date.now()
+        const answer = await pass()
+        // The block comes during an answer that is too slow, so the next one tells it.
+        const slowly = !done && does === 'blocks'
+        if (slowly) await blocks(c)
+        done = true
+        await pause(Math.max(0, (slowly ? 1650 : 900) - (Date.now() - from)))
+        return answer
+      })
+      const before = c.git('rev-parse', 'main')
+      const published = does === 'nothing'
+      await c.runs(['finish'], [accepts()], published ? /^R1 is published/ : /was changed in Baag/)
+      assert.ok(done)
+      assert.equal(c.git('rev-parse', 'main') !== before, published)
+    },
+  )
+
+test('the short question tells every change, also the next release', { skip }, async (t) => {
+  const c = await first(t)
+  c.change((q) => {
+    const d = q.development![1]
+    d.earlier = Array.from({ length: 130000 }, (_, i) => ({ ...d.sent!, time: i + 1, mark: 'mark-' + i }))
+  })
+  const baag = new Baag({ ...settingsOf(c), baag: c.origin })
+  await baag.development()
+  const is = async (state: string, name = 'R1') => {
+    const now = await baag.latest()
+    assert.deepEqual([now.name, now.state], [name, state])
+    return now
+  }
+  assert.equal((await is('development')).tasks.length, 1)
+  await writes(c, next)
+  assert.equal((await is('development')).tasks.length, 2)
+  assert.ok(c.reads({ release: 1, edition: 1, mark: c.state().mark }))
+  await is('implemented')
+  await is('implemented')
+  c.approve('Other words', 'desk')
+  await is('development', 'R2')
+})
