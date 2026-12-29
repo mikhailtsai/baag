@@ -745,11 +745,15 @@ const kept = (m: State | undefined) => {
   }
 }
 // After a new sending only what Baag has counts. Nobody has to know what is corrected already. The
-// items that a task had here stay with it, so that a finding goes along with one that has moved. It
-// goes only with the items that its task had when it was found. If Baag does not say them, it goes
-// with every one, also with one that the task gets later.
+// items that a task had here stay with it, so that a finding goes along with one that has moved. So
+// do those that Baag names with its findings, because the task can have lost them elsewhere, unless
+// they are done since. A finding goes only with the items that its task had when it was found. If Baag
+// does not say them, it goes with every one, also with one that the task gets later.
 function foundBefore(all: NonNullable<Development['findings']>, seen: State['seen'] = {}) {
   const stopped = all.filter((f) => f.stops !== false)
+  const done = d.tasks.flatMap((t) => (t.state === 'done' ? t.items : []))
+  // The items that its findings name.
+  const named = (task?: number) => stopped.flatMap((f) => (f.task === task && f.items) || [])
   const entry = (items: string[], task?: number): Seen => {
     const own = stopped.filter((f) => f.task === task)
     const findings = (some: typeof own) => some.map(({ text }) => ({ text }))
@@ -758,14 +762,15 @@ function foundBefore(all: NonNullable<Development['findings']>, seen: State['see
       items,
       looked: 0,
       findings: findings(own),
-      left: Object.fromEntries(['', ...items].map((i) => [i, about(i)])),
+      left: Object.fromEntries(['', ...items, ...named(task)].map((i) => [i, about(i)])),
       past: own.map((f) => f.text),
       failed: 0,
     }
   }
   const now: Record<number, Seen> = { 0: entry([]) }
   for (const { number, state, items } of d.tasks) {
-    const had = seen[number]?.items ?? []
+    const lost = named(number).filter((i) => !done.includes(i))
+    const had = [...new Set([...(seen[number]?.items ?? []), ...lost])]
     // Of a done task only what others have to build now.
     const own = state === 'done' ? moved(number, had) : [...new Set([...items, ...had])]
     // An open task can have no items at all.
