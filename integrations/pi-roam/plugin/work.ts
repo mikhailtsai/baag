@@ -1602,7 +1602,8 @@ const pastOf = (seen: Seen[]) => {
 // Accepted, so nobody has to look at it again, except for items that others still have to build.
 function corrected(task?: Task) {
   const all = state.seen ?? {}
-  if (!task) delete all[0]
+  // How often the release was sent back holds for the edition. It can be checked again before the push.
+  if (!task) Object.assign(all[0] ?? {}, { looked: 0, at: undefined, findings: [] })
   else
     for (const [key, entry] of Object.entries(all)) {
       const number = Number(key)
@@ -1671,7 +1672,14 @@ async function judge(
             : 'There is none for you. Try every part of the description yourself.',
       ) +
       (narrow && causes?.length ? data('The causes that the developer names', causes) : '') +
-      (before.length ? data('What an earlier check has sent back', full(before)) : '') +
+      (before.length
+        ? data(
+            'What an earlier check has sent back',
+            before
+              .map((f) => full([f]) + (narrow && f.risk ? '\n  Its `risk`: ' + f.risk : ''))
+              .join('\n'),
+          )
+        : '') +
       (narrow && one.at ? data('What has changed since that check', `git diff ${one.at} ${commit}`) : '')
     const { answer } = await work<Verdict>(
       node,
@@ -2027,7 +2035,7 @@ async function reported() {
   return known.length
     ? data(
         'In the report of the release already',
-        `The release goes out with these findings, and the owner reads them. Do not name them again, unless one does more harm than it says.\n\n${known.map((f) => '- ' + f.text).join('\n')}`,
+        `Whoever found these has judged that they do not block, so the release goes out with them, and the owner reads them. Do not name them again. Only if you see that one of them does block, name it: it does harm, or something that the release promises does not work in ordinary use.\n\n${known.map((f) => `- ${f.level ? f.level + ': ' : ''}${f.text}`).join('\n')}`,
       )
     : ''
 }
@@ -2104,7 +2112,7 @@ async function approve(
     // Whoever names something that is missing has not accepted it, whatever else the answer says.
     const { accepted, tasks } = answer
     const lacks = answer.missing.trim() || tasks.map((t) => t.title).join(', ')
-    if (accepted && !lacks && !tasks.length) {
+    if (accepted && !lacks && !tasks.length && !answer.blocks) {
       state.approved = parts
       save()
       walk.say({ result: say('Accepted', 'Принято') })
@@ -2164,7 +2172,12 @@ async function approve(
   )
 }
 // Writes the tasks of the tech lead, or says why they cannot be used.
-async function more({ accepted, tasks, missing }: Acceptance) {
+async function more({ accepted, tasks, missing, blocks }: Acceptance) {
+  if (accepted && blocks && !tasks.length && !missing.trim())
+    return say(
+      'It says `accepted: true` and `blocks: true`. If something blocks, answer with `accepted: false` and say in `missing` what it is.',
+      'В нём `accepted: true` и `blocks: true`. Если что-то блокирует, нужен `accepted: false`, а в `missing` надо сказать, что именно.',
+    )
   if (accepted)
     return say(
       'It says `accepted: true` and also names something that is missing or a task. If something is missing, answer with `accepted: false`. If nothing is, `missing` and `tasks` have to be empty.',

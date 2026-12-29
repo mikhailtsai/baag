@@ -18,7 +18,19 @@ import { gunzipSync } from 'node:zlib'
 import { type Development, waitingWords } from '../integrations/pi-roam/plugin/baag.ts'
 import { scheme } from '../integrations/pi-roam/plugin/flow.ts'
 import { halt } from '../src/development.ts'
-import { accepts, all, builds, container, finds, looks, plan, resend, skip, whole } from './pi-roam.ts'
+import {
+  accepts,
+  all,
+  builds,
+  container,
+  finds,
+  looks,
+  plan,
+  remember,
+  resend,
+  skip,
+  whole,
+} from './pi-roam.ts'
 
 const missed = (missing: string, ...tasks: object[]) => ({
   role: 'accept',
@@ -152,6 +164,16 @@ test('the third time the tech lead lets go what blocks nothing', { skip }, async
   const { text, stops } = c.state().findings.at(-1)!
   assert.deepEqual([text, stops], ['Accepting the release: No test', false])
   assert.equal(c.state().tasks.length, 3)
+})
+
+test('the tech lead cannot accept what it says is blocked', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  const { answer, ...rest } = missed('')
+  const both = { ...rest, answer: { ...answer, accepted: true } }
+  await c.runs(['finish'], [both, both, both], /It says `accepted: true` and `blocks: true`/)
+  assert.throws(() => c.git('show', 'main:public/version.json'))
 })
 
 test('an answer of the tech lead that contradicts itself publishes nothing', { skip }, async (t) => {

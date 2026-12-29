@@ -33,6 +33,7 @@ import {
   settingsOf,
   older,
   remember,
+  somebody,
 } from './pi-roam.ts'
 import { sendNow as send } from './released.ts'
 
@@ -1061,6 +1062,17 @@ test('the container waits when its key has asked too often', async (t) => {
 })
 
 const harmless = { broken: false }
+const thirdLook = async (t: TestContext) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  for (const n of [2, 3]) {
+    await c.runs(['finish'], [finds('A wrong hint', 'medium', harmless)], /not accepted[^]*baag plan/)
+    await c.runs(['plan'], [plan({ number: n, title: 'Hint', items: ['step'] })], /Next: baag do/)
+    await c.runs(['do'], [builds(`echo ${n} > app.txt`), accepts()], /Next: baag finish/)
+  }
+  return c
+}
 test('the last time only what blocks sends a task back', { skip }, async (t) => {
   const c = await container(t)
   await c.runs(['plan'], [highRisk], /Next: baag do 1/)
@@ -1088,7 +1100,7 @@ test('the last time only what blocks sends a task back', { skip }, async (t) => 
   // The last check does not begin with them again.
   await c.runs(['finish'], [accepts()], /R1 is published/)
   const [, before] = c.asked().at(-1)!.prompt.split('In the report of the release already')
-  assert.match(before, /A wrong hint[^]*A slow page/)
+  assert.match(before, /Level 2, medium risk: A wrong hint[^]*A slow page/)
 })
 
 for (const [what, risk, more, stops] of [
@@ -1098,14 +1110,7 @@ for (const [what, risk, more, stops] of [
   ['a small thing', 'medium', harmless, false],
 ] as const)
   test(`the third check of the release decides about ${what}`, { skip }, async (t) => {
-    const c = await container(t)
-    await c.runs(['plan'], [whole], /Next: baag do 1/)
-    await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
-    for (const n of [2, 3]) {
-      await c.runs(['finish'], [finds('A wrong hint', 'medium', harmless)], /not accepted[^]*baag plan/)
-      await c.runs(['plan'], [plan({ number: n, title: 'Hint', items: ['step'] })], /Next: baag do/)
-      await c.runs(['do'], [builds(`echo ${n} > app.txt`), accepts()], /Next: baag finish/)
-    }
+    const c = await thirdLook(t)
     const last = finds('The last one', risk, more)
     await c.runs(['finish'], [last], stops ? /not accepted[^]*Run: baag plan/ : /R1 is published/)
     assert.equal(c.memory().ask, stops || undefined)
@@ -1113,3 +1118,39 @@ for (const [what, risk, more, stops] of [
     assert.match(text, /^The last one/)
     assert.equal(stopped, stops ? undefined : false)
   })
+
+test('a release that is checked again before the push keeps its count', { skip }, async (t) => {
+  const c = await thirdLook(t)
+  const { commits } = somebody(c, c.git('rev-parse', 'main'))
+  const first = { ...finds('Harmless one', 'medium', harmless), run: commits }
+  await c.runs(['finish'], [first, finds('Harmless two', 'medium', harmless)], /R1 is published/)
+  assert.deepEqual(
+    c
+      .state()
+      .findings.map((f) => [f.text.split('\n')[0], f.stops])
+      .slice(-2),
+    [
+      ['Harmless one', false],
+      ['Harmless two', false],
+    ],
+  )
+})
+
+test('without a plan left only what blocks stops the release', { skip }, async (t) => {
+  const missing = (blocks: boolean) => ({
+    role: 'accept',
+    answer: { accepted: false, missing: 'No test', blocks, tasks: [] },
+  })
+  for (const [answers, says] of [
+    [[finds('Small', 'medium', harmless)], /R1 is published/],
+    [[finds('No button')], /not accepted[^]*Run: baag plan/],
+    [[missing(false), accepts()], /R1 is published/],
+    [[missing(true)], /limit of plans is used up/],
+  ] as const) {
+    const c = await container(t)
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+    remember(c, { plans: 6 })
+    await c.runs(['finish'], [...answers], says)
+  }
+})
