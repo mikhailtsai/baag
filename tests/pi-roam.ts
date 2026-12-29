@@ -390,6 +390,23 @@ export const remember = (c: Awaited<ReturnType<typeof container>>, more: object)
   writeFileSync(join(c.home, '.baag/work.json'), JSON.stringify({ ...c.memory(), ...more }))
 
 type Container = Awaited<ReturnType<typeof container>>
+// What was sent back in a task stays with all items that the task had then, also once it is done. If
+// somebody opens it again, it gets a full look with all of that.
+export const stays = (c: Container) => {
+  const { seen } = c.memory()
+  const { findings, tasks } = c.state()
+  const back = findings.filter((f) => f.task && f.stops !== false)
+  assert.ok(back.length)
+  for (const { task, text, items = [] } of back) {
+    const one = seen[task!]
+    assert.ok(one.past.join('\n').includes(text), text)
+    for (const item of items) assert.ok(one.items.includes(item), item)
+    if (tasks.find((t) => t.number === task)!.state !== 'done') continue
+    assert.deepEqual([one.looked, one.at], [0, undefined])
+    const said = one.findings.map((f: { text: string }) => f.text)
+    assert.equal(said.join('\n'), one.past.join('\n'))
+  }
+}
 // A program that waits until the test lets it go on, and what the test does meanwhile.
 export const waits =
   'touch "$HOME/waits"; for i in {1..400}; do [ -e "$HOME/go" ] && break; sleep 0.05; done; rm -f "$HOME/waits" "$HOME/go"'

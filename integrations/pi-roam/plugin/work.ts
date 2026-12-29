@@ -96,12 +96,13 @@ type Untold = { intent: string; task?: number; risk?: Risk; stops?: false; text:
 type Cause = { finding: string; cause: string; rule: string; covers: string }
 type Proof = { claim: string; command: string; output: string }
 type Seen = {
+  // All that the task ever had here. None of them goes before the release is finished.
   items: string[]
   // How often somebody has looked at all of it, and the commit of the last check.
   looked: number
   at?: string
-  // What was sent back last and is not corrected yet. After a new plan or a new sending it is all
-  // of `past`.
+  // What was sent back last and is not corrected yet. After a new plan or a new sending, and
+  // once the task is done, it is all of `past`.
   findings: Finding[]
   // All that was ever sent back, in its order. Whoever plans or builds it again sees the pattern
   // and not only the last case.
@@ -645,11 +646,11 @@ async function heard({ number, state: now }: Own) {
 const isDone = () =>
   !!state.open?.passed &&
   d.tasks.some((t) => t.number === state.open!.task && t.state === 'done' && t.version === state.accepted)
-// Only now it counts who has written it, and that its findings are corrected.
+// Only now it counts who has written it. If somebody opens it again, all of it is looked at again.
 function closeTask() {
-  const { author } = state.open!
+  const { author, task } = state.open!
   if (author && !state.authors.includes(author)) state.authors.push(author)
-  corrected()
+  beginAnew(task)
   delete state.open
 }
 // What an earlier container wrote before Baag had the report does not count.
@@ -737,26 +738,18 @@ const kept = (m: State | undefined) => {
           ),
   }
 }
-// After a new sending only what Baag has counts. Nobody has to know what is corrected already. The
-// items that a task had here stay with it, so that its history goes along with one that has moved. So
-// do those that Baag names with its findings, because the task can have lost them elsewhere. What is
-// built since does not, unless the owner has corrected it and the rest is not built yet.
+// After a new sending only what Baag has counts. Nobody has to know what is corrected already. Each
+// task keeps the items that it had here, and those that Baag names with its findings, because it can
+// have lost them elsewhere.
 function foundBefore(all: NonNullable<Development['findings']>, seen: State['seen'] = {}) {
-  const stopped = all.filter((f) => f.stops !== false)
   const entry = (items: string[], task?: number): Seen => {
-    const past = stopped.filter((f) => f.task === task).map((f) => f.text)
+    const past = all.filter((f) => f.task === task && f.stops !== false).map((f) => f.text)
     return { items, looked: 0, findings: asFindings(past), past, failed: 0 }
   }
   const now: Record<number, Seen> = { 0: entry([]) }
-  for (const { number, state, items } of d.tasks) {
-    const named = stopped.flatMap((f) => (f.task === number && f.items) || [])
-    const all = [...new Set([...items, ...(seen[number]?.items ?? []), ...named])]
-    // Of a done task only what others have to build now.
-    const had = state === 'done' ? moved(number, all) : all
-    const left = had.filter((i) => !isBuilt(i, number))
-    const own = had.filter((i) => left.includes(i) || d.uncovered.includes(i))
-    // An open task can have no items at all.
-    if (left.length || isWaiting(number)) now[number] = entry(own, number)
+  for (const { number, items } of d.tasks) {
+    const named = all.flatMap((f) => (f.task === number && f.items) || [])
+    now[number] = entry([...new Set([...items, ...(seen[number]?.items ?? []), ...named])], number)
   }
   return Object.fromEntries(Object.entries(now).filter(([, one]) => one.past.length))
 }
@@ -1521,19 +1514,15 @@ async function plan(note: string) {
       continue
     }
     delete state.open
-    // An item that an open task had or gets belongs to its history, also if the next plan moves it
-    // before anybody has begun the task.
-    for (const [number, one] of Object.entries(state.seen ?? {})) {
-      const had = [...before, ...d.tasks].filter((t) => t.number === Number(number) && !over(t))
+    // An item that a task had or gets belongs to its history, also if the next plan moves it before
+    // anybody has begun the task. And somebody has to look at all of it again, also at the whole
+    // release.
+    for (const [key, one] of Object.entries(state.seen ?? {})) {
+      const number = Number(key)
+      const had = [...before, ...d.tasks].filter((t) => t.number === number)
       one.items = [...new Set([...one.items, ...had.flatMap((t) => t.items)])]
-    }
-    // The plan can have dropped the last open task of an item that is built.
-    corrected()
-    // Somebody has to look at all of it again, also at the whole release. Nobody works out which
-    // finding belongs to which item of a task, so each look at a task begins with all of them.
-    for (const [number, one] of Object.entries(state.seen ?? {})) {
-      Object.assign(one, { looked: 0, at: undefined })
-      if (Number(number)) one.findings = asFindings(one.past)
+      if (number) beginAnew(number)
+      else Object.assign(one, { looked: 0, at: undefined })
     }
     delete state.impossible
     delete state.wrong
@@ -1663,26 +1652,6 @@ function ready() {
 }
 
 const waiting = () => d.tasks.filter((t) => t.state !== 'done' && t.state !== 'dropped')
-const isWaiting = (number: number) => waiting().some((t) => t.number === number)
-// Whether an item of an earlier task is built and no open task has it any more. Only then it leaves
-// the history of that task. An item that somebody has taken out of a task and nobody has built since
-// stays. Only a version that Baag got after the findings about the item can have corrected them. The
-// time of a task also changes with its note, but its edition only with its version.
-function isBuilt(item: string, number: number) {
-  const found = (d.findings ?? []).filter(
-    (f) => f.task === number && f.stops !== false && (f.items?.includes(item) ?? true),
-  )
-  return (
-    !waiting().some((t) => t.items.includes(item)) &&
-    d.tasks.some(
-      (t) =>
-        t.state === 'done' &&
-        t.items.includes(item) &&
-        !t.unproven?.includes(item) &&
-        found.every((f) => f.edition <= (t.edition ?? 1) && f.time <= t.time),
-    )
-  )
-}
 // What still needs a plan. An opened task covers its items only when it is done again, but it is
 // there to build them.
 const unplanned = (uncovered = d.uncovered) =>
@@ -1718,18 +1687,24 @@ const verdict = (more = {}) =>
     findings: list(object({ ...finding, ...more })),
   })
 // The items that the task does not have any more, because the tech lead has dropped or changed
-// it. What is known about them goes along with them.
+// it. Its refusals go along with them.
 const moved = (number: number, items: string[]) => {
   const own = d.tasks.find((t) => t.number === number && t.state !== 'dropped')?.items ?? []
   return items.filter((i) => !own.includes(i))
 }
-// What is known about this task, also from others that had its items before.
-const known = (task?: Task) =>
+// All items that the task has or had. What was sent back in it goes along with each of them until the
+// release is finished, whatever its state is. Nobody works out here whether it is corrected.
+const everHad = (number: number, items: string[]) => [
+  ...items,
+  ...(d.tasks.find((t) => t.number === number)?.items ?? []),
+]
+// What is known about this task, also from others with one of its items.
+const known = (task?: Task, itemsOf = everHad) =>
   Object.entries(state.seen ?? {})
     .filter(
       ([key, { items }]) =>
         Number(key) === (task?.number ?? 0) ||
-        (task && moved(Number(key), items).some((i) => task.items.includes(i))),
+        (task && itemsOf(Number(key), items).some((i) => task.items.includes(i))),
     )
     .map(([, one]) => one)
 const seenOf = (task?: Task) => {
@@ -1751,8 +1726,14 @@ const asFindings = (past: string[]): Finding[] => {
   const starts = RegExp(`\\n(?=[^\\n]+\\n  ${wayWords()}: |  ${causeWords} )`)
   return past.flatMap((text) => text.split(starts).map((text) => ({ text })))
 }
-// What the first look at a task begins with, also all from others that had its items before, each
-// text once.
+// The next look at the task is a full one. Nobody works out which finding belongs to which item, so it
+// begins with all of them.
+function beginAnew(task: number) {
+  const one = state.seen?.[task]
+  if (one) Object.assign(one, { looked: 0, at: undefined, findings: asFindings(one.past) })
+}
+// What the first look at a task begins with, also all from others that have or had one of its items,
+// each text once.
 function wrongBefore(one: Seen, task?: Task) {
   const others = known(task).filter((k) => k !== one)
   const all = [...one.findings, ...others.flatMap((k) => asFindings(k.past))]
@@ -1765,17 +1746,6 @@ const pastOf = (seen: Seen[]) => {
   return past.length
     ? data('All that was sent back so far, in its order', past.map((p, i) => `${i + 1}. ${p}`).join('\n'))
     : ''
-}
-// What is built leaves the history of each task, and a history without items is gone.
-// A task that is still open can have no items at all, and what is known about it stays.
-function corrected() {
-  const all = state.seen ?? {}
-  for (const [key, entry] of Object.entries(all)) {
-    const number = Number(key)
-    if (!number) continue
-    entry.items = entry.items.filter((i) => !isBuilt(i, number))
-    if (!entry.items.length && !isWaiting(number)) delete all[number]
-  }
 }
 // A tester never judges what its own program has written. All of the work is looked at once, and
 // twice if it is careful. The first look knows what was sent back before, the second does not.
@@ -1893,7 +1863,7 @@ async function judge(
     save()
     if (found) await tell([{ number: task.number, careful }])
   }
-  // What was found in a task goes only once Baag has it as done.
+  // What was sent back in a task stays until the release is finished.
   if (!task) delete state.seen?.[0]
   return { careful, findings: [] }
 }
@@ -1985,6 +1955,8 @@ async function build(number?: number) {
   walk.answer('latetask', false)
   walk.answer('known', true)
   walk.answer('arrived', true)
+  // It can have been done or dropped before, also in the memory of an earlier container.
+  if (!state.open) beginAnew(task.number)
   const now = (state.open ??= { task: task.number, attempts: 0, findings: [] })
   Object.assign(now, { rev: task.rev, asked: askedOf(task) })
   if (now.careful) task.careful = true
@@ -2020,7 +1992,7 @@ async function build(number?: number) {
     if (judged) delete now.causes
     // One new plan can make it simpler. After that only the owner can go on.
     if (now.attempts === attempts) {
-      if (known(task).some((k) => k.failed)) state.ask = true
+      if (known(task, moved).some((k) => k.failed)) state.ask = true
       one.failed++
     }
     delete now.built

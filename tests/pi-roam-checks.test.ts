@@ -34,6 +34,7 @@ import {
   settingsOf,
   older,
   remember,
+  stays,
 } from './pi-roam.ts'
 import { sendNow as send } from './released.ts'
 
@@ -326,7 +327,8 @@ test('the first look knows what was sent back, and the second one does not', { s
   )
   await c.runs(['do'], [builds('echo four > app.txt'), accepts()], /Next: baag finish/)
   await c.runs(['finish'], [accepts()], /R1 is published/)
-  assert.deepEqual(looks(from), [undefined, undefined, 'Both fail'])
+  // Task 2 has an item of task 1, so what was sent back there goes along.
+  assert.deepEqual(looks(from), [undefined, 'No button', 'Both fail'])
 })
 
 test('what a check has found stays together if the command ends', { skip }, async (t) => {
@@ -417,8 +419,8 @@ test(
     assert.match(last()!, /^No two\n[^]*\nNo three\n/)
     await c.runs(['do'], [builds('true'), accepts()], /Next: baag finish/)
     assert.match(last()!, /^No two\n[^]*\nNo three\n/)
-    // By now all of its items are accepted, so nobody has to look at it again.
-    assert.deepEqual(c.memory().seen, {})
+    // All of its items are accepted by now, and what was sent back stays until the release is finished.
+    stays(c)
   },
 )
 
