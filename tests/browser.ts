@@ -6,7 +6,7 @@ import { analyst, novice } from './novice.ts'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { chromium } from 'playwright-core'
-import { development, nextEditions } from './work.ts'
+import { development, nextEditions, stopping } from './work.ts'
 import { conflicts } from './conflict.ts'
 import { fixture } from './fixture.ts'
 
@@ -30,6 +30,7 @@ try {
   await tours(browser)
   await onboarding(browser)
   await development(browser)
+  await stopping(browser)
   await nextEditions(browser)
   await conflicts(browser)
   await novice(browser)

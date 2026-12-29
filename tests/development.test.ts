@@ -18,6 +18,7 @@ import {
   report,
   shownOf,
   silentAfter,
+  stop,
   withoutShown,
   type Reading,
   type WorkReport,
@@ -1397,6 +1398,201 @@ test('an answer of the owner to one block never lifts the next one', async (t) =
   assert.deepEqual([now.state, now.blocked.reason, now.earlier.length], ['blocked', 'Question B', 1])
   await f.resend({ note: 'About B' })
   assert.equal((await f.status()).latest.sent.note, 'About B')
+})
+
+const refusedStop = /Nothing was stopped, because this release was implemented, blocked or sent again/
+test('DV2-3 the owner stops a release, and then a next edition or the same one goes on', async (t) => {
+  const f = await team(t)
+  const work = await f.connect('work', 'Roam')
+  await f.approve(await f.build())
+  const report = (x: object) =>
+    work.call('report', { intent: uid(), report: { release: 1, edition: 1, ...x } })
+  const done = { state: 'done', version: '3f9c2ab' }
+  await report({ op: 'tasks', tasks: [task(1, done), task(2, done), task(3)] })
+  await report(scheme())
+  const run = { run: 'x', state: 'open', node: 'write', task: 3, program: 'astra', result: 'So far' }
+  await report({ op: 'runs', runs: [run] })
+  const { mark, tasks, open } = (await f.status()).latest
+  const asked = { intent: uid(), release: 1, edition: 1, mark, reason: 'A rule is missing.' }
+  await f.web(f.on + 'development/stop', asked)
+  const { latest, shown } = await f.get(f.on + 'development?shown=')
+  const said = { title: 'writes', who: 'Smith', program: 'astra', task: 3, time: open[0].time }
+  const { time, ...blocked } = latest.blocked
+  assert.deepEqual(blocked, {
+    edition: 1,
+    reason: 'A rule is missing.',
+    stopped: true,
+    author: 'user',
+    said,
+  })
+  assert.ok(time >= open[0].time)
+  assert.deepEqual([latest.state, latest.blocks, latest.open], ['blocked', [latest.blocked], []])
+  assert.deepEqual(latest.tasks, tasks)
+  assert.deepEqual([shown.runs[0].state, shown.runs[0].result], ['broken', undefined])
+  assert.match(f.project().events[0].what, /^Stopped by the owner · R1$/)
+  // An executor reads the same.
+  assert.deepEqual((await work.call('development')).blocked, latest.blocked)
+
+  // The same request stops once, and its number does not hold for another reason.
+  await f.web(f.on + 'development/stop', asked)
+  await f.web(f.on + 'development/stop', { ...asked, reason: 'Another' }, 409)
+  assert.equal((await f.status()).latest.blocks.length, 1)
+  // C3-3 a report after the stop is refused and changes nothing.
+  const late = { op: 'tasks', release: 1, edition: 1, tasks: [task(3, done)] }
+  const answer = await work.raw('report', { intent: uid(), report: late })
+  assert.ok(answer.failed && answer.text.includes(readAgain), answer.text)
+  assert.deepEqual((await f.status()).latest.tasks, tasks)
+
+  // The same edition goes on with a new mark, and the earlier request says nothing about it.
+  await f.reports({ version: '1' })
+  await f.resend({ note: 'Go on' })
+  const again = (await f.status()).latest
+  assert.notEqual(again.mark, mark)
+  assert.deepEqual([again.state, again.tasks, again.blocks.length], ['development', tasks, 1])
+  await f.web(f.on + 'development/stop', asked)
+  const old = await f.web(f.on + 'development/stop', { ...asked, intent: uid() }, 409)
+  assert.match(old.error, refusedStop)
+  assert.equal((await f.status()).latest.state, 'development')
+
+  // Without a reason, and nobody has said anything since the release was sent again.
+  const { reason: _, ...silent } = { ...asked, intent: uid(), mark: again.mark }
+  await f.web(f.on + 'development/stop', silent)
+  const second = (await f.status()).latest.blocked
+  assert.deepEqual([second.reason, second.stopped, 'said' in second], ['', true, false])
+  await f.draft()
+  await f.approve(await f.build())
+  const next = (await f.status()).latest
+  assert.deepEqual([next.name, next.state, next.blocks.length], ['R1.2', 'development', 2])
+  assert.deepEqual(next.tasks, tasks)
+})
+
+test('a stop holds only for the sending that the page showed', () => {
+  const { p, approve, draft, say, reads, again } = start()
+  approve()
+  const about = { release: 1, edition: 1 }
+  const seen = () => {
+    const { mark, attempt } = developmentOf(p, 0)!
+    return { ...about, mark, attempt }
+  }
+  const refused = (x: Parameters<typeof stop>[2]) => {
+    const before = structuredClone(p)
+    assert.throws(() => stop(p, owner, x), refusedStop)
+    assert.deepEqual(p, before)
+  }
+  const page = seen()
+  for (const x of [about, { ...page, mark: uid() }, { ...page, edition: 2 }, { ...page, release: 2 }])
+    refused(x)
+  say(block(1))
+  refused(page)
+  again(1, 1)
+  refused(page)
+  // A next edition took its place.
+  const first = seen()
+  draft()
+  approve()
+  refused(first)
+  reads({ release: 1, edition: 2 })
+  refused({ ...seen(), edition: 2 })
+  // Only the owner in the studio.
+  draft()
+  approve({ release: 1, edition: 2 })
+  const now = { ...seen(), release: 2 }
+  for (const a of [
+    executor,
+    { ...owner, channel: 'mcp' as const },
+    { ...owner, role: 'editor' as const },
+    { ...owner, role: 'viewer' as const },
+  ])
+    assert.throws(() => stop(p, a, now), /Owner only/)
+  stop(p, owner, now)
+  assert.equal(releaseState(p, 2), 'blocked')
+})
+
+test('a release from before marks existed is stopped by its attempt', () => {
+  const { p, approve } = start()
+  approve()
+  delete p.development![1].sent!.mark
+  const { attempt } = developmentOf(p, 0)!
+  const about = { release: 1, edition: 1 }
+  for (const x of [about, { ...about, attempt: attempt! - 1 }, { ...about, attempt, mark: 'x' }])
+    assert.throws(() => stop(p, owner, x), refusedStop)
+  stop(p, owner, { ...about, attempt })
+  assert.equal(p.development![1].blocked!.stopped, true)
+})
+
+test('every new block keeps what the executor said last in this sending', () => {
+  const { p, approve, say } = start()
+  approve()
+  const at = { release: 1, edition: 1 }
+  const sent = () => p.development![1].sent!.time
+  const again = () => sendRelease(p, owner, at, sent() + 10)
+  const last = () => p.development![1].blocked!
+  say({ op: 'tasks', ...at, tasks: [task(1)] })
+  const step = { step: 'Checks', role: 'Tester', program: 'astra', task: 1, note: 'Long' }
+  say({ op: 'step', ...at, ...step }, sent() + 5)
+  say(block(1), sent() + 9)
+  const said = { title: 'Checks', who: 'Tester', program: 'astra', task: 1, time: sent() + 5 }
+  assert.deepEqual([last().said, last().stopped], [said, undefined])
+  // The latest run, with the title that its node has now. One that goes on comes before one that has
+  // ended at the same time.
+  again()
+  say(scheme(), sent() + 1)
+  const runs = (list: object[], time: number) => say({ op: 'runs', ...at, runs: list }, sent() + time)
+  runs([{ run: 'a', state: 'open', node: 'write' }], 2)
+  runs(
+    [
+      { run: 'a', state: 'waiting' },
+      { run: 'b', state: 'done', who: 'Other' },
+    ],
+    3,
+  )
+  const { nodes } = scheme()
+  say(scheme({ nodes: nodes.map((n) => ({ ...n, title: n.title + ' now' })) }), sent() + 4)
+  say(block(1), sent() + 9)
+  assert.deepEqual(last().said, { title: 'writes now', who: 'Smith', time: sent() + 3 })
+  // The runs of the sending before say nothing about this one.
+  again()
+  say(block(1), sent() + 9)
+  assert.equal('said' in last(), false)
+  assert.equal(p.development![1].blocks.length, 3)
+})
+
+test('only the owner in the studio can stop a release, also in a full project', async (t) => {
+  const f = await team(t)
+  await f.approve(await f.build())
+  const { mark } = (await f.status()).latest
+  const asked = { intent: uid(), release: 1, edition: 1, mark, reason: 'Because' }
+  const role = (to: string) => f.store.run('UPDATE members SET role=? WHERE project=?', to, f.id)
+  for (const other of ['editor', 'viewer']) {
+    role(other)
+    await f.web(f.on + 'development/stop', asked, 403)
+  }
+  role('owner')
+  for (const scope of ['read', 'write', 'work']) {
+    const { token, tools } = await f.connect(scope, scope)
+    assert.ok(!tools.some((name) => /stop/.test(name)))
+    const r = await fetch(f.origin + '/api/' + f.on + 'development/stop', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: f.origin,
+        Authorization: 'Bearer ' + token,
+      },
+      body: JSON.stringify(asked),
+    })
+    assert.equal(r.status, 401)
+  }
+  await f.web(f.on + 'development/stop', { ...asked, reason: 'x'.repeat(4001) }, 400)
+  process.env.BAAG_BLOCKED_OUTPUT = 'very-secret'
+  try {
+    await f.web(f.on + 'development/stop', { ...asked, reason: 'It is very-secret' }, 422)
+  } finally {
+    delete process.env.BAAG_BLOCKED_OUTPUT
+  }
+  assert.equal((await f.status()).latest.state, 'development')
+  f.store.projectBytes = 1
+  await f.web(f.on + 'development/stop', { ...asked, reason: 'x'.repeat(4000) })
+  assert.equal((await f.status()).latest.blocked.reason.length, 4000)
 })
 
 test('a block of a release from before marks existed is answered by its attempt', () => {

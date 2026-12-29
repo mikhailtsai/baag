@@ -29,7 +29,7 @@ import { Confirmation, type OwnerRequest } from './confirm.tsx'
 import { msg, type Message } from './i18n.ts'
 import { Changes } from './review.tsx'
 import { Running } from './running.tsx'
-import { Empty, Rows, Tag } from './ui.tsx'
+import { Dialog, Empty, Rows, Tag } from './ui.tsx'
 import './work.css'
 
 type Status = {
@@ -363,17 +363,101 @@ function Finding({ found, release }: { found: Found; release: number }) {
     </div>
   )
 }
+// What a block does not have, such as a reason of the owner, gets no line.
 function Reason({ block, title }: { block: Block; title: (id: string) => string }) {
+  const { said, stopped } = block
   return (
     <div className="workTask">
-      <p className="workText">{block.reason}</p>
+      {stopped && <b>{msg('The owner stopped this release')}</b>}
+      {block.reason && <p className="workText">{block.reason}</p>}
       {block.items?.map((i) => (
         <small key={i}>{title(i)}</small>
       ))}
       <small>
-        {block.author} · {when(block.time)}
+        {block.author} · {stopped && msg('since') + ' '}
+        {when(block.time)}
       </small>
+      {said && (
+        <small>
+          {msg('What the executor said last before')}:{' '}
+          {[
+            said.title,
+            said.who,
+            said.program,
+            said.task && msg('task') + ' ' + said.task,
+            when(said.time),
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </small>
+      )}
     </div>
+  )
+}
+function Stopping({
+  name,
+  failure,
+  begin,
+  stop,
+}: {
+  name: string
+  failure: string
+  begin: () => void
+  stop: (intent: string, reason: string) => Promise<void>
+}) {
+  const [asked, ask] = useState(false)
+  const [reason, write] = useState('')
+  // As in Sending: the same decision keeps its number, also if the dialog was closed meanwhile.
+  const [intent, renew] = useState(() => uid())
+  const [busy, hold] = useState(false)
+  return (
+    <>
+      <div>
+        <button className="btn" onClick={() => (begin(), ask(true))}>
+          {msg('Stop this release')}
+        </button>
+      </div>
+      {asked && (
+        <Dialog title={msg('Stop this release') + ' · ' + name} close={() => !busy && ask(false)}>
+          <form
+            className="stack"
+            onSubmit={(e) => {
+              e.preventDefault()
+              hold(true)
+              void stop(intent, reason.trim()).finally(() => hold(false))
+            }}
+          >
+            {failure && (
+              <p role="alert" className="notice warning">
+                {failure}
+              </p>
+            )}
+            <p>
+              {msg(
+                'The executor gives up the work under way. The release is blocked at once, and then you approve a next edition of it or send it again.',
+              )}
+            </p>
+            <label>
+              {msg('Reason, if you want to give one')}
+              <textarea
+                maxLength={4000}
+                rows={3}
+                value={reason}
+                onChange={(e) => (write(e.target.value), renew(uid()))}
+              />
+            </label>
+            <div className="flow wrap">
+              <button type="button" className="btn" disabled={busy} onClick={() => ask(false)}>
+                {msg('Cancel')}
+              </button>
+              <button className="btn primary" disabled={busy}>
+                {msg('Stop now')}
+              </button>
+            </div>
+          </form>
+        </Dialog>
+      )}
+    </>
   )
 }
 function Sending({
@@ -474,17 +558,23 @@ export default function Work({
     t.state === 'done'
       ? t.items.filter((id) => t.unproven?.includes(id) || latest?.uncovered.includes(id))
       : []
-  async function send(intent: string, note: string) {
+  async function decide(way: string, decision: { intent: string; note?: string; reason?: string }) {
     fail('')
     try {
       // The handover that this page shows. If there is a later one, its block may have another reason.
       const { release, edition, mark, attempt } = latest!
-      const about = { release, edition, mark, attempt }
-      await api('projects/' + pid + '/development', { intent, ...about, ...(note ? { note } : {}) })
-      await refresh()
+      await api('projects/' + pid + '/development' + way, {
+        ...decision,
+        release,
+        edition,
+        mark,
+        attempt,
+      })
     } catch (e) {
       fail((e as Error).message)
     }
+    // Also after a refusal, which says that the page is old.
+    await refresh()
   }
   return (
     <div className="stack work">
@@ -546,8 +636,11 @@ export default function Work({
             )}
             {latest.state === 'blocked' && latest.blocked && (
               <>
-                <h3>{msg('Why it cannot be built')}</h3>
+                {!latest.blocked.stopped && <h3>{msg('Why it cannot be built')}</h3>}
                 <Reason block={latest.blocked} title={title} />
+                {latest.blocked.stopped && (
+                  <p>{msg('A publishing that has already begun goes on. BAAG cannot call it back.')}</p>
+                )}
                 {ahead || (
                   <p>
                     {msg(
@@ -577,7 +670,16 @@ export default function Work({
                 key={[latest.state, latest.edition, latest.sent?.time].join()}
                 blocked={latest.state === 'blocked'}
                 wait={state.sending ?? undefined}
-                send={send}
+                send={(intent, note) => decide('', { intent, note: note || undefined })}
+              />
+            )}
+            {owner && latest.state === 'development' && (
+              <Stopping
+                key={[latest.edition, latest.sent?.time].join()}
+                name={latest.name}
+                failure={failure}
+                begin={() => fail('')}
+                stop={(intent, reason) => decide('/stop', { intent, reason: reason || undefined })}
               />
             )}
             {latest.sent && <Handover title={msg('Sent to development')} sent={latest.sent} />}

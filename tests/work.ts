@@ -3,7 +3,15 @@ import type { Browser, Locator } from 'playwright-core'
 import { studio } from '../src/studio.ts'
 import { connectionId } from '../src/store.ts'
 import { manage } from '../src/manage.ts'
-import { accept, begin, developmentOf, implement, releaseName, report } from '../src/development.ts'
+import {
+  accept,
+  begin,
+  developmentOf,
+  implement,
+  releaseName,
+  releaseState,
+  report,
+} from '../src/development.ts'
 import { uid } from '../src/graph.ts'
 import { apply, publish, ref, releaseGraph, type Agent, type Project } from '../src/workflow.ts'
 import { readVersions, versionManifest } from '../src/version.ts'
@@ -683,6 +691,208 @@ export async function development(browser: Browser) {
     console.log(
       'OK: development with a waiting draft, a block, a next edition and the product, EN/RU, phone',
     )
+  } catch (e) {
+    await shot('failed')
+    throw e
+  } finally {
+    await context.close()
+    await f.close()
+  }
+}
+
+// The owner stops a release and reads who did it, since when and what was said last.
+export async function stopping(browser: Browser) {
+  const f = await fixture()
+  const context = await browser.newContext({ locale: 'en-US', baseURL: f.origin })
+  const page = await context.newPage()
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.setDefaultTimeout(6000)
+  const shot = (name: string) =>
+    page.screenshot({ path: 'test-results/stop-' + name + '.png', fullPage: true })
+  const words = {
+    en: {
+      stop: 'Stop this release',
+      now: 'Stop now',
+      gives: 'The executor gives up the work under way.',
+      reason: 'Reason, if you want to give one',
+      stopped: 'The owner stopped this release',
+      since: 'founder · since ',
+      last: 'What the executor said last before: Builds it · Developer · astra · task 3 · ',
+      goesOn: 'A publishing that has already begun goes on.',
+      ways: 'approve it as the next edition of this release, or send it again as it is',
+      why: 'Why it cannot be built',
+      again: 'Send again as it is',
+      earlier: 'Earlier blocks',
+      refused: 'Nothing was stopped, because',
+    },
+    ru: {
+      stop: 'Остановить этот релиз',
+      now: 'Остановить сейчас',
+      gives: 'Исполнитель бросит начатую работу.',
+      reason: 'Причина, если хотите её назвать',
+      stopped: 'Владелец остановил этот релиз',
+      since: 'founder · с ',
+      last: 'Что исполнитель сообщил последним до этого: Builds it · Developer · astra · задача 3 · ',
+      goesOn: 'Публикация, которая уже началась, продолжится.',
+      ways: 'утвердите его как следующую редакцию этого релиза или отправьте релиз снова',
+      why: 'Почему его нельзя сделать',
+      again: 'Отправить снова без изменений',
+      earlier: 'Прежние блокировки',
+      refused: 'Ничего не остановлено:',
+    },
+  }
+  try {
+    const post = async (path: string, data: unknown) => {
+      const r = await context.request.post('/api/' + path, { data, headers: { Origin: f.origin } })
+      assert.ok(r.ok(), await r.text())
+      return r.json()
+    }
+    await post('login', { name: 'founder', password: uid() })
+    const { id } = await post('projects', { name: 'Forma Studio', graph: studio(), language: 'en' })
+    const user = String(f.store.db.prepare('SELECT user FROM members WHERE project=?').get(id)!.user)
+    const owner: Agent = { user, name: 'founder', role: 'owner', channel: 'web' }
+    const roam: Agent = {
+      ...{ user, name: 'founder', role: 'viewer', channel: 'mcp', works: true, label: 'Roam' },
+      connection: connectionId(user, 'work', 'Roam'),
+    }
+    const change = (work: (p: Project) => void) => {
+      const p = f.store.read(id)
+      work(p)
+      f.store.save(p)
+    }
+    const now = () => f.store.read(id).development![1]
+    const say = (p: Project, x: object) => {
+      const { mark } = p.development![1].sent!
+      accept(p, roam, report.parse({ release: 1, edition: 1, mark, ...x }))
+    }
+    change((p) => {
+      const branches = [ref(p.branches.at(-1)!)]
+      apply(p, { op: 'build', name: 'V', base: 0, branches }, owner)
+      publish(p, p.candidates.at(-1)!, owner, uid(), Date.now())
+    })
+    const works = (run: string) =>
+      change((p) => {
+        const [a, b, c] = developmentOf(p, Date.now())!.uncovered
+        const done = { text: 'Do it', state: 'done', version: '3f9c2ab' }
+        const tasks = [
+          { number: 1, title: 'One', items: [a], ...done },
+          { number: 2, title: 'Two', items: [b], ...done },
+          { number: 3, title: 'Three', items: [c], text: 'Do it' },
+        ]
+        if (!p.development![1].tasks.length) say(p, { op: 'tasks', tasks })
+        const node = { id: 'build', group: 'g', kind: 'agent', title: 'Builds it', who: 'Developer' }
+        say(p, { op: 'scheme', groups: [{ id: 'g', title: 'Work' }], nodes: [node], links: [] })
+        say(p, { op: 'runs', runs: [{ run, state: 'open', node: 'build', task: 3, program: 'astra' }] })
+      })
+    const fits = async () =>
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+    const show = async (lang: string) => {
+      await page.goto('/?project=' + id + '&view=work&lang=' + lang)
+      await page.locator('main .pill').first().waitFor()
+    }
+    const role = (to: string) =>
+      f.store.db.prepare('UPDATE members SET role=? WHERE project=? AND user=?').run(to, id, user)
+    const dialog = page.getByRole('dialog')
+    const block = page.locator('main section.panel').first()
+    const earlier = (title: string) => page.locator('main details').filter({ hasText: title })
+    for (const [n, lang] of (['en', 'ru'] as const).entries()) {
+      const w = words[lang]
+      const stop = page.getByRole('button', { name: w.stop, exact: true })
+      const reason = lang === 'en' ? 'One more rule is needed.' : 'Нужно ещё одно правило.'
+      works('run-' + lang)
+      await page.setViewportSize({ width: 1350, height: 950 })
+      for (const other of ['editor', 'viewer']) {
+        role(other)
+        await show(lang)
+        assert.equal(await stop.count(), 0)
+      }
+      role('owner')
+      await page.setViewportSize({ width: 390, height: 900 })
+      await show(lang)
+      await stop.click()
+      await dialog.getByText(w.gives, { exact: false }).waitFor()
+      await dialog.getByLabel(w.reason).fill(reason)
+      await fits()
+      await shot('ask-' + lang)
+      assert.equal(releaseState(f.store.read(id), 1), 'development')
+      // The first answer is lost before the studio has read the question, and the second one after it.
+      // The dialog stays with its reason, and the same decision stops once.
+      const intents: string[] = []
+      const path = '**/development/stop'
+      const progress = '**/api/projects/' + id + '/development?*'
+      await page.route(progress, (route) => route.abort())
+      await page.route(path, async (route) => {
+        intents.push(route.request().postDataJSON().intent)
+        if (intents.length === 2) await route.fetch()
+        if (intents.length < 3) await route.abort()
+        else {
+          await page.unroute(progress)
+          await route.continue()
+        }
+      })
+      for (const _ of [1, 2]) {
+        await dialog.getByRole('button', { name: w.now }).click()
+        await dialog.getByRole('alert').waitFor()
+        await dialog.getByRole('button', { name: w.now, disabled: false }).waitFor()
+      }
+      assert.equal(await dialog.getByLabel(w.reason).inputValue(), reason)
+      await dialog.getByRole('button', { name: w.now }).click()
+      await dialog.waitFor({ state: 'detached' })
+      await page.unroute(path)
+      assert.deepEqual([intents.length, new Set(intents).size], [3, 1])
+      assert.equal(now().blocks.length, 1 + 2 * n)
+      // Everybody reads the same, and only the owner has the buttons.
+      for (const who of ['owner', 'editor', 'viewer'])
+        for (const width of [1350, 390]) {
+          role(who)
+          await page.setViewportSize({ width, height: 950 })
+          await show(lang)
+          for (const text of [w.stopped, w.since, reason, w.last, w.goesOn, w.ways])
+            await block.getByText(text, { exact: false }).first().waitFor()
+          assert.equal(await page.getByText(w.why).count(), 0)
+          assert.equal(await stop.count(), 0)
+          assert.equal(await page.getByRole('button', { name: w.again }).count(), who === 'owner' ? 1 : 0)
+          await fits()
+          await shot(who + '-' + lang + '-' + width)
+        }
+      role('owner')
+      // The same facts stay in the list. A page that is old changes nothing and says so.
+      change((p) => begin(p, 'founder', Date.now()))
+      await show(lang)
+      await earlier(w.earlier).locator('summary').click()
+      for (const text of [w.stopped, w.since, reason, w.last])
+        await earlier(w.earlier).getByText(text, { exact: false }).first().waitFor()
+      await fits()
+      await shot('earlier-' + lang)
+      await stop.click()
+      change((p) => {
+        say(p, { op: 'block', reason: 'Of the executor' })
+        // As an earlier version has stored it.
+        delete p.development![1].blocked!.said
+      })
+      await dialog.getByRole('button', { name: w.now }).click()
+      await dialog.waitFor({ state: 'detached' })
+      await page.getByRole('alert').filter({ hasText: w.refused }).waitFor()
+      await page.getByRole('heading', { name: w.why }).waitFor()
+      assert.equal(await block.getByText(w.last.split(':')[0]).count(), 0)
+      assert.equal(await block.getByText(w.stopped).count(), 0)
+      assert.equal(now().blocked!.reason, 'Of the executor')
+      await shot('refused-' + lang)
+      change((p) => begin(p, 'founder', Date.now()))
+    }
+    // Nobody has said anything, and the owner gives no reason.
+    await page.setViewportSize({ width: 390, height: 900 })
+    await show('en')
+    await page.getByRole('button', { name: words.en.stop, exact: true }).click()
+    await dialog.getByRole('button', { name: words.en.now }).click()
+    await block.getByText(words.en.stopped).waitFor()
+    const facts = await block.locator('.workTask').first().locator(':scope > *').allInnerTexts()
+    assert.equal(facts.length, 2)
+    assert.match(facts[1], /^founder · since /)
+    await shot('silent')
+    assert.deepEqual(errors, [])
+    console.log('OK: the owner stops a release, with a lost answer and an old page, EN/RU, phone')
   } catch (e) {
     await shot('failed')
     throw e

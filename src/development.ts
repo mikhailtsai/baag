@@ -86,10 +86,18 @@ export type Active = {
   time: number
   author: string
 }
+// The last word of the executor about its work, from its single step or from a run.
+export type Said = { title?: string; who?: string; program?: string; task?: number; time: number }
 export type Block = {
   edition: number
+  // Empty if the owner has stopped the release and gave none.
   reason: string
   items?: string[]
+  // The owner has stopped it in the studio. The author does not say this, because a connection has the
+  // name of its person too.
+  stopped?: true
+  // What the executor said last in this sending. One that an earlier version stored does not have it.
+  said?: Said
   author: string
   time: number
 }
@@ -262,6 +270,49 @@ export function mayApprove(p: Project, reading?: Reading) {
   refuse(found)
   return found
 }
+function lastSaid({ sent, active, scheme, runs = [] }: Development): Said | undefined {
+  if (active) {
+    const { step, role, program, task, time } = active
+    return {
+      title: step,
+      ...(role && { who: role }),
+      ...(program && { program }),
+      ...(task && { task }),
+      time,
+    }
+  }
+  // Only BAAG calls a run broken, and only those of an earlier sending are that by now. Of two with
+  // the same time the one that still goes on says more.
+  const run = runs
+    .filter((r) => r.state !== 'broken' && r.time >= sent!.time)
+    .toSorted((a, b) => a.time - b.time || Number(isOpen(a)) - Number(isOpen(b)))
+    .at(-1)
+  if (!run) return
+  const { program, task, time } = run
+  const node = scheme?.nodes.find((n) => n.id === run.node)
+  const who = run.who ?? node?.who
+  return {
+    ...(node && { title: node.title }),
+    ...(who && { who }),
+    ...(program && { program }),
+    ...(task && { task }),
+    time,
+  }
+}
+// Ends the work on the present sending, whoever decides it.
+function block(p: Project, release: number, by: Omit<Block, 'said'>) {
+  const d = edit(p, release)
+  // Read first, because the step and the open runs end here.
+  const said = lastSaid(d)
+  d.blocked = { ...by, ...(said && { said }) }
+  d.blocks = keep(d, 'blocks', [...d.blocks, d.blocked])
+  delete d.active
+  breakOff(d, by.time)
+  const what = by.stopped
+    ? local(p, 'Stopped by the owner', 'Остановлен владельцем')
+    : local(p, 'Blocked', 'Заблокирован')
+  logEvent(p, by.author, what + ' · ' + nameOf({ release, edition: by.edition }))
+}
 // Nobody builds the release any more, for example after a recovery. The owner decides anew.
 export function halt(p: Project, time = Date.now()) {
   for (const d of Object.values(p.development ?? {})) {
@@ -299,17 +350,17 @@ export function begin(p: Project, author: string, time: number) {
   delete d.active
   breakOff(d, time)
 }
-export const sending = z
-  .object({
-    release: z.number().int().positive(),
-    edition: z.number().int().positive(),
-    note: z.string().trim().min(1).max(4000).optional(),
-    // The handover that the owner has read about, as the page shows it: by its mark, or by its
-    // attempt if it was sent before marks existed. A release that was never sent has neither.
-    mark: z.string().optional(),
-    attempt: z.number().int().positive().optional(),
-  })
-  .strict()
+// The handover that the owner has read about, as the page shows it: by its mark, or by its
+// attempt if it was sent before marks existed. A release that was never sent has neither.
+const asRead = {
+  release: z.number().int().positive(),
+  edition: z.number().int().positive(),
+  mark: z.string().optional(),
+  attempt: z.number().int().positive().optional(),
+}
+const words = z.string().trim().min(1).max(4000)
+export const sending = z.object({ ...asRead, note: words.optional() }).strict()
+export const stopping = z.object({ ...asRead, reason: words.optional() }).strict()
 // Why the latest release cannot be sent as it is, although its state allows it.
 export function sendingWait(p: Project, reading?: Reading) {
   const last = latest(p)
@@ -367,6 +418,23 @@ export function send(
   begin(p, a.name, time)
   if (x.note) edit(p, x.release).sent!.note = x.note
   logEvent(p, a.name, local(p, 'Sent to development', 'Отправлен в разработку') + ' · ' + nameOf(last))
+}
+// The owner stops the release in development, and only the sending that the page showed.
+export function stop(p: Project, a: Agent, x: z.infer<typeof stopping>, time = Date.now()) {
+  ensure(a.channel === 'web' && a.role === 'owner', 'Owner only', 403)
+  const last = latest(p)
+  const { mark, attempt } = handover(recordOf(p, x.release))
+  ensure(
+    last?.release === x.release &&
+      last.edition === x.edition &&
+      releaseState(p, x.release) === 'development' &&
+      x.mark === mark &&
+      x.attempt === attempt,
+    'Nothing was stopped, because this release was implemented, blocked or sent again since you read it. Refresh the page and read its present state.',
+    409,
+  )
+  const { edition, reason = '' } = x
+  block(p, x.release, { edition, reason, stopped: true, author: a.name, time })
 }
 
 // Notes for the author do not change what the product must do.
@@ -695,17 +763,8 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
     d.findings = keep(d, 'findings', [...(d.findings ?? []), found])
   } else {
     exist(x.items)
-    d.blocked = {
-      edition: x.edition,
-      reason: x.reason,
-      ...(x.items?.length ? { items: x.items } : {}),
-      author,
-      time,
-    }
-    d.blocks = keep(d, 'blocks', [...d.blocks, d.blocked])
-    delete d.active
-    breakOff(d, time)
-    logEvent(p, author, local(p, 'Blocked', 'Заблокирован') + ' · ' + nameOf(x))
+    const { edition, reason, items } = x
+    block(p, x.release, { edition, reason, ...(items?.length ? { items } : {}), author, time })
   }
   // Only here every check has passed.
   d.sent!.reported = true

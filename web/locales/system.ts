@@ -221,6 +221,7 @@ const messages: [en: string, ru: string][] = [
   ['The new owner first registers a passkey in settings', 'Новый владелец сначала регистрирует ключ в настройках'],
   ['Another release is the latest one now. Refresh the page.', 'Последний релиз уже другой. Обновите страницу.'],
   ['This release was sent again since you read it. Refresh the page and read its present state.', 'С тех пор как вы прочитали о релизе, его отправили ещё раз. Обновите страницу и прочитайте, что с ним сейчас.'],
+  ['Nothing was stopped, because this release was implemented, blocked or sent again since you read it. Refresh the page and read its present state.', 'Ничего не остановлено: с тех пор как вы прочитали о релизе, его реализовали, заблокировали или отправили ещё раз. Обновите страницу и прочитайте, что с ним сейчас.'],
   ['Set the version address first. Without it BAAG cannot learn which release the product runs.', 'Сначала укажите адрес версии. Без него BAAG не узнает, какой релиз работает в продукте.'],
   ['There is no fresh answer from the version address yet. BAAG reads it about once a minute.', 'По адресу версии пока нет свежего ответа. BAAG читает его примерно раз в минуту.'],
   ['The product already names this release. Correct its manifest, or approve a next edition.', 'Продукт уже называет этот релиз. Исправьте его манифест или утвердите следующую редакцию.'],

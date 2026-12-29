@@ -1467,6 +1467,15 @@ export default {
   'No version address is set. BAAG cannot learn that this release is implemented, and the next one cannot be approved. Set the address below.':
     'Адрес версии не задан. BAAG не сможет узнать, что этот релиз реализован, а следующий нельзя будет утвердить. Задайте адрес ниже.',
   'Why it cannot be built': 'Почему его нельзя сделать',
+  'The owner stopped this release': 'Владелец остановил этот релиз',
+  'What the executor said last before': 'Что исполнитель сообщил последним до этого',
+  'A publishing that has already begun goes on. BAAG cannot call it back.':
+    'Публикация, которая уже началась, продолжится. BAAG не может её отозвать.',
+  'Stop this release': 'Остановить этот релиз',
+  'Stop now': 'Остановить сейчас',
+  'The executor gives up the work under way. The release is blocked at once, and then you approve a next edition of it or send it again.':
+    'Исполнитель бросит начатую работу. Релиз сразу будет заблокирован, а затем вы утвердите его следующую редакцию или отправите его снова.',
+  'Reason, if you want to give one': 'Причина, если хотите её назвать',
   'Correct the description and approve it as the next edition of this release, or send it again as it is.':
     'Исправьте описание и утвердите его как следующую редакцию этого релиза или отправьте релиз снова без изменений.',
   'Open the drafts': 'Открыть черновики',

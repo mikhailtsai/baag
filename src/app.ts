@@ -54,6 +54,8 @@ import {
   sending,
   sendingWait,
   shownOf,
+  stop,
+  stopping,
   withoutShown,
 } from './development.ts'
 import { configured } from './models.ts'
@@ -473,6 +475,23 @@ export function createApp(store: Store, origin: string, localPassword = false, l
         const now = Date.now()
         send(p, a, body, now, runningVersion(store, p, true, now))
         // A decision of the owner works in a full project too.
+        store.save(p)
+        return {}
+      }),
+    )
+    res.json({})
+  })
+  app.post('/api/projects/:project/development/stop', (req, res) => {
+    const { pid, a } = access(req)
+    const { intent, ...body } = stopping.extend({ intent: id }).parse(req.body)
+    ensure(a.role === 'owner', 'Owner only', 403)
+    refuseSecret(body)
+    const request = { type: 'stop', digest: hash(stableJson(body)) }
+    store.tx(() =>
+      // As with sending: a repeated request stops once, and a full project does not prevent it.
+      store.once(pid, a, intent, request, () => {
+        const p = store.read(pid)
+        stop(p, a, body)
         store.save(p)
         return {}
       }),
