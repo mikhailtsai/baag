@@ -1078,3 +1078,40 @@ test('a push of an earlier edition does not hold the tasks of the next one up', 
   assert.equal(app(c), 'three')
   assert.ok(existsSync(join(c.home, 'published')))
 })
+
+// Every page is quick enough, and all of them together are not.
+for (const does of ['nothing', 'blocks'])
+  test(
+    `a state in pages is fresh enough, and somebody does this meanwhile: ${does}`,
+    { skip },
+    async (t) => {
+      const c = await first(t)
+      c.change((q) => {
+        const d = q.development![1]
+        d.earlier = Array.from({ length: 130000 }, (_, i) => ({
+          ...d.sent!,
+          time: i + 1,
+          mark: 'mark-' + i,
+        }))
+      })
+      let begun = false
+      let done = false
+      await between(t, c, async (_, pass, report) => {
+        if (report?.runs?.some((r) => r.node === 'ahead' && r.state === 'open')) begun = true
+        if (!begun || report) return pass()
+        const from = Date.now()
+        const answer = await pass()
+        // The block comes during an answer that is too slow, so the next one tells it.
+        const slowly = !done && does === 'blocks'
+        if (slowly) await blocks(c)
+        done = true
+        await pause(Math.max(0, (slowly ? 1650 : 900) - (Date.now() - from)))
+        return answer
+      })
+      const before = c.git('rev-parse', 'main')
+      const published = does === 'nothing'
+      await c.runs(['finish'], [accepts()], published ? /^R1 is published/ : /was changed in Baag/)
+      assert.ok(done)
+      assert.equal(c.git('rev-parse', 'main') !== before, published)
+    },
+  )

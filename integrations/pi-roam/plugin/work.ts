@@ -2458,7 +2458,7 @@ async function lastLook(agrees: (now: Development) => boolean, branch?: () => Pr
     const at = await branch?.()
     if (at?.unanswered) throw unanswered(at)
     const asked = Date.now()
-    const now = await baag.development()
+    const now = await baag.latest()
     const quick = Date.now() - asked <= soonBaag && asked - began <= soonCode
     if (quick || !agrees(now)) return now
   }
