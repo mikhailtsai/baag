@@ -412,6 +412,13 @@ export class Baag {
       }
     }
   }
+  // The runs of a release, the latest ones if not all of them fit into the answer.
+  async runs(release: number) {
+    type Kept = { node?: string; task?: number; program?: string; state: string }
+    const { runs } = await this.call<{ runs?: Kept[] }>('development', { release, show: 'runs' })
+    if (!Array.isArray(runs)) throw Error('BAAG did not give the runs of the release')
+    return runs
+  }
   // The same, as fast as it can be. A state in pages takes several long answers, and the first of
   // them is old when the last one comes. If it was read before, one short question is enough: BAAG
   // refuses it if anything but a step or a run has changed since.

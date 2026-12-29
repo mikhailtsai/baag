@@ -286,35 +286,85 @@ test('a finding of a task without items stays until this task is done', { skip }
   assert.deepEqual(c.memory().seen, {})
 })
 
-// An earlier container wrote the author and the acceptance before BAAG had the report, and it did
-// not say so.
-test('an author from an earlier container counts only with a task that is done', { skip }, async (t) => {
-  for (const first of [undefined, 'codex', 'claude'] as const) {
+// A plan can give items of a task to others and keep its number for the rest. What is accepted or
+// refused there says nothing about these items.
+for (const way of ['resent', 'refused three times'] as const)
+  test(`a finding goes with an item that moves to another task: ${way}`, { skip }, async (t) => {
     const c = await container(t)
     const breaks = await at(t, c)
-    const by = (name: string) => [
-      ...(name === 'codex' ? [{ role: 'developer', by: 'claude', fails: 'Broken pipe' }] : []),
-      builds(`echo ${name} >> app.txt`, { by: name }),
-      accepts({ by: name === 'codex' ? 'claude' : 'codex' }),
-    ]
-    const tasks = first ? [one, two] : [{ number: 2, title: 'All', items: all }]
-    await c.runs(['plan'], [plan(...tasks)], /Next: baag do/)
-    if (first) await c.runs(['do'], by(first), /Next: baag do 2/)
-    await breaks('stop', says('done'), ['do'], by('claude'))
-    const authors = [...new Set([...(first ? [first] : []), 'claude'])]
-    remember(c, { authors, confirmed: undefined })
-    resend(c)
-    await c.runs(['plan'], [plan(tasks.at(-1)!)], /Next: baag do 2/)
-    assert.deepEqual(c.memory().authors, first ? [first] : [])
-    await c.runs(['do'], by('codex'), /Next: baag finish/)
-    assert.deepEqual(c.memory().authors, first === 'claude' ? ['claude', 'codex'] : ['codex'])
-    await c.runs(
-      ['finish'],
-      [accepts({ by: first === 'claude' ? 'codex' : 'claude' })],
-      /^R1 is published/,
-    )
-  }
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    const lost = [builds('true'), finds('Refund is paid twice', 'high')]
+    if (way === 'resent') {
+      await breaks('lose', finding('Refund is paid twice'), ['do'], lost)
+      stops(c)
+      resend(c)
+    } else await c.runs(['do'], [...lost, ...lost, ...lost], /not accepted 3 times/)
+    await c.runs(['plan'], [plan(one, two)], /Next: baag do 1/)
+    const first = [builds('true'), finds('No button'), builds('echo 1 > one.txt'), accepts()]
+    await c.runs(['do'], first, /Next: baag do 2/)
+    await c.runs(['do'], [builds('echo 2 > two.txt'), accepts()], /Next: baag finish/)
+    assert.match(prompts(c, 'developer').at(-1)!, /sent back[^]*Refund is paid twice/)
+    const { prompt } = c.asked().at(-1)!
+    assert.match(prompt, /What an earlier check has sent back\n\nRefund is paid twice/)
+    // It was found in the other task after they had parted, and is corrected there.
+    assert.doesNotMatch(prompt, /No button/)
+    assert.deepEqual(c.memory().seen, {})
+  })
+
+test('a finding goes with an item that somebody else gives to another task', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  const out = { role: 'developer', by: 'claude', fails: 'Please sign in' }
+  const none = [out, { ...out, by: 'codex' }]
+  await c.runs(['do'], [builds('true'), finds('Refund is paid twice', 'high'), ...none], /sign in/)
+  const other = new Baag({ ...settingsOf(c), key: c.key('work', undefined, 'Another') })
+  const { release, edition, mark } = await other.development()
+  const tasks = [
+    { number: 1, items: one.items },
+    { ...two, text: 'Do it', state: 'planned' },
+  ]
+  await other.report({ op: 'tasks', release, edition, mark, tasks })
+  await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag do 2/)
+  assert.doesNotMatch(c.asked().at(-1)!.prompt, /Refund is paid twice/)
+  await c.runs(['do'], [builds('echo 2 > two.txt'), accepts()], /Next: baag finish/)
+  assert.match(c.asked().at(-1)!.prompt, /What an earlier check has sent back\n\nRefund is paid twice/)
 })
+
+// An earlier container wrote the author and the acceptance before BAAG had the report, and it did
+// not say so.
+for (const first of [[], ['codex'], ['claude'], ['claude', 'codex'], ['codex', 'claude']])
+  test(
+    `an author from an earlier container counts only with a task that is done: ${first.join(', ') || 'nobody'}`,
+    {
+      skip,
+    },
+    async (t) => {
+      const c = await container(t)
+      const breaks = await at(t, c)
+      const by = (name: string) => [
+        ...(name === 'codex' ? [{ role: 'developer', by: 'claude', fails: 'Broken pipe' }] : []),
+        builds(`echo ${name} >> app.txt`, { by: name }),
+        accepts({ by: name === 'codex' ? 'claude' : 'codex' }),
+      ]
+      const last = first.length + 1
+      const tasks = all
+        .slice(0, last)
+        .map((x, i) => ({ number: i + 1, title: x, items: i ? [x] : [x, ...all.slice(last)] }))
+      await c.runs(['plan'], [plan(...tasks)], /Next: baag do 1/)
+      for (const [i, name] of first.entries())
+        await c.runs(['do'], by(name), RegExp('Next: baag do ' + (i + 2)))
+      await breaks('stop', says('done'), ['do'], by('claude'))
+      remember(c, { authors: [...new Set([...first, 'claude'])], confirmed: undefined })
+      resend(c)
+      await c.runs(['plan'], [plan(tasks.at(-1)!)], RegExp('Next: baag do ' + last))
+      assert.deepEqual(c.memory().authors, first)
+      await c.runs(['do'], by('codex'), /Next: baag finish/)
+      assert.deepEqual(c.memory().authors, [...new Set([...first, 'codex'])])
+      // Codex comes first, unless it has written all of it.
+      const checker = first.includes('claude') ? 'codex' : 'claude'
+      await c.runs(['finish'], [accepts({ by: checker })], /^R1 is published/)
+    },
+  )
 
 test('an acceptance of the release by an earlier container', { skip }, async (t) => {
   for (const again of ['resent', 'resent before the update', 'the same mark']) {

@@ -102,6 +102,9 @@ type Seen = {
   at?: string
   // What was sent back last and is not corrected yet.
   findings: Finding[]
+  // The same for each item that has moved to another task, as it was when this one was judged
+  // without it.
+  left?: Record<string, Finding[]>
   // All that was ever sent back, in its order. Whoever plans or builds it again sees the pattern
   // and not only the last case.
   past: string[]
@@ -595,7 +598,10 @@ function startOver() {
     if (passed.conflict) state.conflict = passed.conflict
   }
   const one = state.seen?.[task]
-  if (one) Object.assign(one, { looked: 0, at: undefined, findings: [] })
+  if (one) {
+    Object.assign(one, { looked: 0, at: undefined })
+    replaceFindings(one, [], task)
+  }
   const now = d.tasks.find((t) => t.number === task)
   if (!now || over(now)) delete state.open
   else state.open = { task, attempts: 0, findings: [], ...(careful && { careful }) }
@@ -653,16 +659,30 @@ function closeTask() {
   delete state.open
 }
 // What an earlier container wrote before Baag had the report does not count.
-function onlyConfirmed() {
+async function onlyConfirmed() {
   if (state.confirmed) return
   // Before the plan of a new sending nobody can tell any more whether Baag has got it.
   if (state.replan || !madeFor(state, d)) delete state.approved
-  // Whoever has written the task under way joins them when it is done. If there is nobody else,
-  // the other tasks that are done are by the same program.
+  // Whoever has written the task under way joins them when it is done, and stays if another task
+  // that is done is by the same program. If there is nobody else, it is.
   const { task, passed, author } = state.open ?? {}
-  const others = state.authors.filter((a) => !passed || a !== author)
-  const done = d.tasks.some((t) => t.state === 'done' && t.number !== task)
-  if (others.length || !done) state.authors = done ? others : []
+  const done = d.tasks.filter((t) => t.state === 'done' && t.number !== task)
+  const others = state.authors.filter((a) => a !== author)
+  if (!done.length) state.authors = []
+  else if (passed && others.length && !(await builders(done)).includes(author)) state.authors = others
+}
+// Which programs have built these tasks, as far as the runs in Baag say it. One task has one author,
+// so the last answer counts. An earlier Baag has no runs.
+async function builders(tasks: Task[]) {
+  const runs = await baag.runs(d.release!).catch((e) => {
+    if (!(e instanceof Refused) || e.closed) throw e
+    return []
+  })
+  const all = Object.values(s.roles).flat()
+  return tasks.map(({ number }) => {
+    const last = runs.findLast((r) => r.node === 'build' && r.task === number && r.state === 'done')
+    return all.find((p) => p.model === last?.program)?.program
+  })
 }
 // A command can end before it hears the answer. Baag knows a report by its intent, so the same one
 // comes once more. Otherwise the container would take its own report for a change by somebody else.
@@ -816,7 +836,7 @@ async function open(works: boolean, goes: boolean) {
   const own = (await follows(known)) ? { ...known!, waited } : (waited as State | undefined)
   if (own?.accepted && (await has(own.accepted))) {
     state = own
-    onlyConfirmed()
+    await onlyConfirmed()
     if (works) {
       if (madeFor(state, d)) completes()
       calm('build')
@@ -1690,6 +1710,22 @@ const seenOf = (task?: Task) => {
   if (task) one.items = [...new Set([...one.items, ...task.items])]
   return one
 }
+// What is wrong with a task now. That says nothing about the items that have left it.
+function replaceFindings(one: Seen, findings: Finding[], number?: number) {
+  const gone = number ? moved(number, one.items) : []
+  one.left = Object.fromEntries(gone.map((i) => [i, one.left?.[i] ?? one.findings]))
+  one.findings = findings
+}
+// What the first look at a task begins with, also from others that had its items before.
+function wrongBefore(one: Seen, task?: Task) {
+  const all = known(task).flatMap((k) => {
+    const { items, findings, left = {} } = k
+    const here = items.filter((i) => task?.items.includes(i))
+    const own = k === one || here.some((i) => !left[i])
+    return [...(own ? findings : []), ...here.flatMap((i) => left[i] ?? [])]
+  })
+  return all.filter((f, i) => all.findIndex((o) => o.text === f.text) === i)
+}
 const pastOf = (seen: Seen[]) => {
   const past = seen.flatMap((one) => one.past)
   return past.length
@@ -1751,7 +1787,7 @@ async function judge(
         : again
           ? ['second', 'risk2']
           : ['check', 'risk']
-    const before = narrow ? one.findings : one.looked ? [] : known(task).flatMap((k) => k.findings)
+    const before = narrow ? one.findings : one.looked ? [] : wrongBefore(one, task)
     // Whatever a check changes counts for nothing.
     const begin = async () => void (await checkout(commit))
     const prompt =
@@ -1808,7 +1844,7 @@ async function judge(
     walk.answer(serves, narrow ? !refused : refused)
     if (refused) {
       // A refusal without a reason does not replace what was found before.
-      if (serious.length) one.findings = serious
+      if (serious.length) replaceFindings(one, serious, task?.number)
       else if (!narrow) one.looked--
       const unnamed = say(
         'The tester did not accept it and named no reason.',
@@ -1821,7 +1857,7 @@ async function judge(
         ...(serious.length && { judged: { again: narrow && answer.findings.some((f) => f.again) } }),
       }
     }
-    one.findings = []
+    replaceFindings(one, [], task?.number)
     // The tester sees more than the plan knew. Baag keeps it, so that an interruption
     // does not lose the second look.
     const found = !!task && answer.careful && !careful
