@@ -120,6 +120,8 @@ type State = {
   stood?: string
   // The commit of a push whose end is not known yet.
   pushing?: string
+  // The commit of the last push if a command in `publish` was set then, see `Memory`.
+  calls?: string | null
   // The release was sent, and the server has not said yet what became of the branch since.
   look?: boolean
   // What was seen while waiting for a later sending than the one of this work.
@@ -204,9 +206,6 @@ type State = {
   // The last commit that has arrived and for which that command has not finished yet, or null if
   // there is none. An earlier container did not write it.
   due?: string | null
-  // The commit of the last push if that command was set then, or null. An earlier container did not
-  // write it either.
-  calls?: string | null
 }
 // What the team lead has to know. It is no fault of the command.
 class Stop extends Error {}
@@ -711,11 +710,11 @@ async function open(works: boolean, goes: boolean) {
     const open = unsaid && own.calls !== null && own.pushing !== own.published && own.pushing
     const due = unsaid && dueOf(own)
     const looks = (pushing?: string) =>
-      standing(d, s, { stood: own!.stood, pushing }).catch(() => undefined)
+      standing(d, s, { stood: stoodOf(own, d), pushing }).catch(() => undefined)
     const at = open ? await looks(open) : undefined
     const arrived = !!at?.arrived
     // What somebody has undone in the branch since is not published by hand either.
-    const there = arrived ? at : due ? await looks() : undefined
+    const there = arrived || at?.unanswered ? at : due ? await looks() : undefined
     const undone = !!there && !there.unanswered && !there.holds
     const late = !undone && (arrived ? open : due)
     const maybe = !due && open && !arrived && (!at || at.unanswered) && open
@@ -847,7 +846,7 @@ async function open(works: boolean, goes: boolean) {
       published,
       // Nobody runs the command for an earlier edition any more.
       due: same ? dueOf(state) : null,
-      calls: same ? state.calls : null,
+      calls: same ? state.calls : '',
       // Whoever checks still has to know that the branch has earlier work of the release.
       out: state.out ?? state.pushed,
       ...(same && { untold }),
@@ -2175,7 +2174,8 @@ async function more({ accepted, tasks, missing }: Acceptance) {
 // The push has arrived, but the command in `publish` has not finished, and what the check rests on
 // is no longer the same. So the commit is checked again before the product changes.
 function checkedStill() {
-  if (!state.pushed || left(state, d, s) || state.checked?.basis === basisOf()) return
+  const ended = !s.publish || state.published === state.pushed
+  if (!state.pushed || (ended && madeFor(state, d)) || state.checked?.basis === basisOf()) return
   // An earlier container has not kept it.
   state.out ??= state.pushed
   state.due = dueOf(state)
@@ -2435,6 +2435,8 @@ async function finish(): Promise<string> {
       return `${name} is implemented. Nothing is in development, so end your turn.`
     if (d.state !== 'development')
       return `${name} is published. In Baag ${d.name} is ${d.state} now. Nothing is in development, so end your turn.`
+    if (d.release !== state.approval.release)
+      return `${name} is published, and ${d.name} is in development now. Run: baag status`
     if (!madeFor(state, d))
       return `${name} is published, but the owner has sent the release again since. Run: baag status`
     if (waiting().length)

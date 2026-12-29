@@ -136,6 +136,10 @@ export type Memory = {
   stood?: string
   // The commit of a push whose end is not known yet.
   pushing?: string
+  // The commit of the last push if a command in `publish` was set then. It is null if the push alone
+  // publishes the product, and empty if the push was for another edition. An earlier container did
+  // not write it.
+  calls?: string | null
   // The step that the work has reached.
   at?: string
   // The release was sent since, and nobody has looked yet at what became of the branch.
@@ -177,7 +181,7 @@ const saved = (release: number, edition: number) => {
 // Whether the finished release left this container. A step in Baag is no evidence of it,
 // because every connection for work can write one.
 export const left = (m: Memory | undefined, d: Development, s: Pick<Settings, 'publish'>) =>
-  !!m?.pushed && (!s.publish || m.published === m.pushed) && madeFor(m, d)
+  !!m?.pushed && (!s.publish || m.calls === null || m.published === m.pushed) && madeFor(m, d)
 type Named = { edition: number; mark?: string }
 // What the version file of a commit says about this release.
 export function sendings(d: Development, s: Pick<Settings, 'folder' | 'manifest'>) {

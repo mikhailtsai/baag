@@ -985,7 +985,6 @@ test('nothing new is built while nobody knows whether the push has arrived', { s
     // A command that was set only since changes nothing about that push.
     c.settings({ publish: 'true' })
     await c.runs(['do'], [], /gave no answer/)
-    c.settings()
     renameSync(c.remote + '-away', c.remote)
     assert.equal(c.state().tasks[1].state, 'planned')
     await c.runs(['do'], [], /R1 is already published/)
@@ -1059,5 +1058,23 @@ test('a server of the code that is slow holds the command for publishing up', { 
   await c.runs(['finish'], [], /^R1 is published/)
   // The answer of Baag to the first try did not count either.
   assert.equal(asked, 2)
+  assert.ok(existsSync(join(c.home, 'published')))
+})
+
+test('a push of an earlier edition does not hold the tasks of the next one up', { skip }, async (t) => {
+  const c = await first(t)
+  c.settings({ publish: 'touch "$HOME/published"' })
+  const before = c.git('rev-parse', 'main')
+  pushes(c, kill)
+  await c.runs(['finish'], [accepts()], /^$/)
+  execFileSync('git', ['-C', c.folder, 'update-ref', 'refs/remotes/origin/main', before])
+  await blocks(c)
+  c.approve('Other words', 'desk')
+  renameSync(c.remote, c.remote + '-away')
+  await c.runs(['plan'], [plan({ ...next, state: undefined })], /baag do 2/)
+  await c.runs(['do'], [builds('echo three > app.txt'), accepts()], /baag finish/)
+  renameSync(c.remote + '-away', c.remote)
+  await c.runs(['finish'], [accepts()], /^R1.2 is published/)
+  assert.equal(app(c), 'three')
   assert.ok(existsSync(join(c.home, 'published')))
 })
