@@ -5,7 +5,7 @@ export type Lead = {
   project?: string
   // What the sessions were opened for.
   approval?: Approval
-  // A blocked release goes on in its own session.
+  // A release goes on in its own session, whenever it is sent again and in every edition.
   sessions: Record<number, string>
   // What was handed over last: the release, its edition and when the owner sent it.
   key?: string
@@ -57,13 +57,19 @@ export function message(
 }
 function opening(d: Development, again: boolean) {
   const { since, added, changed, removed } = d.difference
-  const last = d.blocks.at(-1)
+  const before = d.earlier?.at(-1)
+  // Only the block that ended the last sending is why the release comes again.
+  const block = d.blocks.findLast((b) => before && b.time >= before.time)
   return [
     again
-      ? `${d.name} is in development again. The owner ${last && last.edition < d.edition ? 'has corrected the description' : 'has sent the same description again'}.`
+      ? `${d.name} is in development again. The owner ${before && before.edition < d.edition ? 'has corrected the description' : 'has sent the same description again'}.`
       : `The owner has approved ${d.name} of ${d.project.name}. Lead its development.`,
     `Compared with ${since ? 'R' + since + ', the last implemented release' : 'nothing, because no release was implemented yet'}: ${added} items added, ${changed} changed, ${removed} removed.`,
-    ...(last ? [`It was blocked because: ${last.reason}`] : []),
+    ...(block?.stopped
+      ? [block.reason ? `The owner had stopped it because: ${block.reason}` : 'The owner had stopped it.']
+      : block
+        ? [`It was blocked because: ${block.reason}`]
+        : []),
     ...(d.sent?.note ? [`A note of the owner: ${d.sent.note}`] : []),
     'Begin with `baag status`.',
   ].join('\n\n')

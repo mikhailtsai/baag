@@ -103,7 +103,9 @@ export type Development = {
   open?: { run: string }[]
   // The step that the container has reached. The keeper adds it for the reminders.
   at?: string
-  blocks: { edition: number; reason: string; items?: string[] }[]
+  // The owner has made one with `stopped`, and its reason can be empty. An earlier BAAG does not say
+  // who made it.
+  blocks: { edition: number; reason: string; items?: string[]; stopped?: true; time: number }[]
   tasks: Task[]
   difference: { since: number | null; added: number; changed: number; removed: number }
   uncovered: string[]

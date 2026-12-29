@@ -60,12 +60,12 @@ export const parts: Part[] = [
     title: ['Start of the release', 'Старт релиза'],
     steps: [
       person('approve', owner, ['approves the description', 'утверждает описание'], 'free', [
-        'Confirms the release in person. Everything begins with this.',
-        'Лично подтверждает релиз. С этого всё начинается.',
+        'Confirms the release in person. Everything begins with this. As long as nothing was reported about it, more can be approved as its next edition.',
+        'Лично подтверждает релиз. С этого всё начинается. Пока о релизе ничего не сообщили, можно утвердить дополнение как его следующую редакцию.',
       ]),
       asks('free', ['May this release begin?', 'Можно начать этот релиз?'], 'dev', '<approve', [
-        'Not while the earlier release is in development, while the product has no version address or gives no fresh answer there, or if it already names this number or a later one. The first release of a new product needs no answer.',
-        'Нельзя, пока прежний релиз в разработке, у продукта нет адреса версии или свежего ответа с него, или продукт уже называет этот номер либо более поздний. Для первого релиза нового продукта ответ не нужен.',
+        'Not while a release is in development about which something was already reported, while the product has no version address or gives no fresh answer there, or if it already names this number or a later one. The first release of a new product needs no answer.',
+        'Нельзя, пока в разработке релиз, о котором уже что-то сообщили, у продукта нет адреса версии или свежего ответа с него, или продукт уже называет этот номер либо более поздний. Для первого релиза нового продукта ответ не нужен.',
       ]),
       program(
         'dev',
@@ -125,8 +125,8 @@ export const parts: Part[] = [
         ],
       ),
       person('owner', owner, ['decides what comes next', 'решает, что дальше'], 'fixit', [
-        'Reads in BAAG why the release is blocked.',
-        'Читает в BAAG причину блокировки.',
+        'Reads in BAAG why the release is blocked. The owner can also stop a release in development, and that blocks it too.',
+        'Читает в BAAG причину блокировки. Владелец может и сам остановить релиз в разработке, это тоже его блокирует.',
       ]),
       asks('fixit', ['Correct the description?', 'Исправить описание?'], '<approve', 'again', [
         'Yes: the owner approves the next edition, such as R2.2. No: the owner sends the same one again, with a note if needed.',
@@ -665,8 +665,8 @@ export const parts: Part[] = [
         'От 1 минуты до 4 часов: каждый раз вдвое дольше, пока ничего не меняется.',
       ]),
       program('tell', ['Writes to the team lead', 'Пишет тимлиду'], 'run', [
-        'A new release gets a new session, and after a block the earlier one goes on.',
-        'Новому релизу открывает новый сеанс, после блокировки продолжает прежний.',
+        'A new release gets a new session. If it is sent again or gets a next edition, the earlier one goes on.',
+        'Новому релизу открывает новый сеанс. При повторной отправке и в следующей редакции продолжает прежний.',
       ]),
       {
         ...agent('run', lead, ['chooses the next command', 'выбирает следующую команду'], 'doubt', [

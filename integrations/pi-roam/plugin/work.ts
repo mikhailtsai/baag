@@ -1318,6 +1318,10 @@ async function plan(note: string) {
     ...t,
     careful: t.careful || (state.open?.task === t.number && state.open.careful),
   }))
+  const blocks = d.blocks.filter((b) => !b.stopped)
+  const stops = d.blocks
+    .filter((b) => b.stopped)
+    .map(({ reason, ...b }) => ({ ...b, ...(reason && { reason }) }))
   const prompt =
     role('techlead') +
     data('The release', { name: d.name, product: d.project.name, 'note of the owner': d.sent?.note }) +
@@ -1330,11 +1334,12 @@ async function plan(note: string) {
     ) +
     (reworked.length
       ? data(
-          'Corrected by the owner after a block',
+          'Corrected by the owner in a next edition',
           `A task that was done for an earlier edition does not cover these. Also undo what it built, if a correction took it back.\n\n${JSON.stringify(reworked, null, 1)}`,
         )
       : '') +
-    (d.blocks.length ? data('Why the release was blocked before', d.blocks) : '') +
+    (blocks.length ? data('Why the release was blocked before', blocks) : '') +
+    (stops.length ? data('When the owner stopped the release', stops) : '') +
     (d.tasks.length ? data('The tasks so far', d.tasks) : '') +
     (state.open
       ? data(`What was found wrong with task ${state.open.task}`, full(state.open.findings))
@@ -2747,7 +2752,7 @@ const status = () => overview() + (state.printed ? '\n' + lastPrinted + state.pr
 async function show(ids: string[]) {
   const { changes, reworked } = await baag.changes()
   const line = ({ change, item }: Change) =>
-    `${change} ${item.kind} ${item.id}: ${item.title}${reworked.some((r) => r.id === item.id) ? ' (corrected after the block)' : ''}`
+    `${change} ${item.kind} ${item.id}: ${item.title}${reworked.some((r) => r.id === item.id) ? ' (corrected by the owner)' : ''}`
   if (!ids.length)
     return changes.map(line).join('\n') + '\n\nThe full text of some of them: baag spec ID ID'
   const found = changes.filter(({ item }) => ids.includes(item.id))

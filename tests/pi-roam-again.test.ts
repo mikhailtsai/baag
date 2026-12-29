@@ -2,23 +2,29 @@ import assert from 'node:assert/strict'
 import { execFile, execFileSync } from 'node:child_process'
 import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import test from 'node:test'
-import { implement } from '../src/development.ts'
+import test, { type TestContext } from 'node:test'
+import { implement, stop } from '../src/development.ts'
 import { uid } from '../src/graph.ts'
 import { apply, publish, ref } from '../src/workflow.ts'
 import { withMark, sendNow as send } from './released.ts'
+import { Baag } from '../integrations/pi-roam/plugin/baag.ts'
+import { message } from '../integrations/pi-roam/plugin/lead.ts'
 import {
   skip,
   together,
   owner,
   plan,
   builds,
+  during,
   accepts,
   finds,
   container,
   all,
   whole,
   remember,
+  resend,
+  settingsOf,
+  waits,
 } from './pi-roam.ts'
 
 const impossible = (reason: string) => ({
@@ -67,6 +73,106 @@ test('what the owner corrected is built, also after two blocks in a row', { skip
   await c.runs(['do'], [builds('echo phone > app.txt'), accepts()], /Next: baag finish/)
   await c.runs(['finish'], [accepts()], /R1\.3 is published/)
   assert.equal(c.git('show', 'main:app.txt'), 'phone')
+})
+
+// The owner stops the release while the third of its tasks is built.
+async function stopped(t: TestContext, reason?: string) {
+  const c = await container(t)
+  const [step, balance, ...rest] = all
+  const items = [[step], [balance], rest]
+  const three = items.map((items, i) => ({ number: i + 1, title: 'T' + (i + 1), items }))
+  await c.runs(['plan'], [plan(...three)], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag do 2/)
+  await c.runs(['do'], [builds('echo 2 > two.txt'), accepts()], /Next: baag do 3/)
+  const work = builds(waits + '; echo 3 > three.txt')
+  const said = await during(c, ['do'], [work], async () =>
+    c.change((q) => stop(q, owner, { release: 1, edition: 1, mark: c.state().mark, reason })),
+  )
+  assert.match(said, /R1 is blocked/)
+  return { c, third: three[2] }
+}
+// What the team lead reads first about the present sending, in the session of the release.
+const first = async (c: Awaited<ReturnType<typeof container>>) => {
+  const d = await new Baag(settingsOf(c)).development()
+  return message({ sessions: { 1: 's' }, count: 0, at: 0, tries: 0 }, d, 'none', 1)!.text
+}
+const states = (c: Awaited<ReturnType<typeof container>>) => c.state().tasks.map((x) => x.state)
+
+for (const goes of ['goes on', 'is dropped'])
+  test(`after a stop and a new rule the third task ${goes}`, { skip }, async (t) => {
+    const { c, third } = await stopped(t, 'A rule is missing')
+    const { accepted } = c.memory()
+    c.approve('Cancel by phone')
+    assert.match(
+      await first(c),
+      /^R1\.2 is in .*has corrected the description\.[^]*The owner had stopped it because: A rule is missing\n/,
+    )
+    for (const name of ['do', 'finish'])
+      await c.runs([name], [], /not planned for this release yet\. Run: baag plan/)
+    assert.match(await c.baag('spec'), /step: Cancel by phone \(corrected by the owner\)/)
+    const phone = { number: 4, title: 'Phone', items: ['step'] }
+    const keeps = goes === 'goes on'
+    const next = keeps ? plan(third, phone) : plan({ ...phone, items: ['step', ...third.items] })
+    await c.runs(['plan'], [next], keeps ? /Next: baag do 3/ : /Next: baag do 4/)
+    const { prompt } = c.asked().at(-1)!
+    assert.match(prompt, /## Corrected by the owner in a next edition\n[^#]*"Cancel by phone"/)
+    assert.match(prompt, /## When the owner stopped the release\n[^#]*"A rule is missing"/)
+    assert.match(prompt, /it is no evidence that something cannot be built/)
+    assert.doesNotMatch(prompt, /## Why the release was blocked before/)
+    assert.deepEqual(states(c), ['done', 'done', keeps ? 'planned' : 'dropped', 'planned'])
+    assert.equal(c.memory().accepted, accepted)
+    if (keeps) await c.runs(['do'], [builds('echo again > three.txt'), accepts()], /Next: baag do 4/)
+    await c.runs(['do'], [builds('echo 4 > four.txt'), accepts()], /Next: baag finish/)
+    await c.runs(['finish'], [accepts()], /R1\.2 is published/)
+    const files = ['app.txt', 'four.txt', 'one.txt', 'public', ...(keeps ? ['three.txt'] : []), 'two.txt']
+    assert.equal(c.git('ls-tree', '--name-only', 'main'), files.join('\n'))
+  })
+
+test('a release that was stopped without a reason goes on as it is', { skip }, async (t) => {
+  const { c, third } = await stopped(t)
+  resend(c)
+  assert.match(
+    await first(c),
+    /^R1 is in .*has sent the same description again\.\n[^]*\n\nThe owner had stopped it\.\n\nBegin/,
+  )
+  await c.runs(['plan'], [plan(third)], /\[done\] T1\n.*\[done\] T2\n[^]*Next: baag do 3/)
+  const { prompt } = c.asked().at(-1)!
+  assert.match(prompt, /## When the owner stopped the release\n/)
+  assert.doesNotMatch(prompt, /"reason": ""|## Why the release was blocked|## Corrected by the owner/)
+  await c.runs(['do'], [builds('echo 3 > three.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.equal(c.git('show', 'main:one.txt'), '1')
+})
+
+test('an edition without a block begins with a plan too', { skip }, async (t) => {
+  const c = await container(t)
+  assert.match(await c.baag('status'), /Next: baag plan/)
+  c.approve('Cancel by phone')
+  assert.match(await first(c), /^R1\.2 is in .*has corrected the description\./)
+  assert.doesNotMatch(await first(c), /blocked|stopped/)
+  for (const name of ['do', 'finish'])
+    await c.runs([name], [], /not planned for this release yet\. Run: baag plan/)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  const { prompt } = c.asked().at(-1)!
+  assert.match(prompt, /## Corrected by the owner in a next edition\n[^#]*"Cancel by phone"/)
+  assert.doesNotMatch(prompt, /## (Why the release was blocked|When the owner stopped)/)
+  await c.runs(['do'], [builds('echo 1 > one.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1\.2 is published/)
+})
+
+test('the tech lead reads a stop of the owner and a block apart', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  assert.match(await c.baag('block', 'No bank'), /R1 is blocked/)
+  resend(c)
+  assert.match(await first(c), /same description again\.[^]*\n\nIt was blocked because: No bank\n/)
+  const reason = 'Wait for the bank'
+  c.change((q) => stop(q, owner, { release: 1, edition: 1, mark: c.state().mark, reason }))
+  resend(c)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  const { prompt } = c.asked().at(-1)!
+  assert.match(prompt, /## Why the release was blocked before\n[^#]*"No bank"[^#]*\n## When/)
+  assert.match(prompt, /## When the owner stopped the release\n[^#]*"Wait for the bank"/)
 })
 
 test('a task that is opened again is planned, built and published', { skip }, async (t) => {
