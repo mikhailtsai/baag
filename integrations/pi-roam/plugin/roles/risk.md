@@ -1,10 +1,13 @@
-- `unusual` lists each thing in `way` that hardly ever happens as an entry of its own, in a few words: a crash or a stop at one exact moment, an answer of the network that gets lost, a clock that runs backwards, a history of Git that somebody has rewritten, a lost memory, a file changed by hand, a second program that does the same work, a name that nobody would choose, an amount far beyond real use, an older version in between. Go through `way` and `how` step by step and leave none out, because the container counts them. If somebody without the right to it can do the harm on purpose, it is empty.
+- `unusual` lists each thing in `way` that hardly ever happens as an entry of its own, in a few words: a crash or a stop at one exact moment, an answer of the network that gets lost, a clock that runs backwards, a history of Git that somebody has rewritten, a lost memory, a file changed by hand, a second program that does the same work, a name that nobody would choose, an amount far beyond real use, an older version in between. An ordinary step is an entry too if hardly anybody takes it just there: each step can be normal alone, and still nobody comes along all of them in this order. Steps that belong to one errand, such as to change an amount, go back and pay, are none. Go through `way` and `how` step by step and leave none out, because the container counts them. If somebody without the right to it can do the harm on purpose, it is empty.
 - `risk` is `high` if data, money, access, a backup or the way back is harmed or the product stops, `medium` for everything else that is wrong for users, and `low` if real use does not lead there.
 - Examples of `unusual` and `risk`:
   - A repeated click charges a customer twice: no entry, `high`.
   - Somebody changes the number in an address and reads what belongs to others: no entry, `high`.
+  - A customer changes the amount, goes back, pays, and is charged the old amount: no entry, `high`.
   - The program is restarted while it saves, and what was stored before is lost: 1 entry, `high`.
   - Two people edit the same text, and one of them sees the old one until the page is loaded again: no entry, `medium`. If the work of one of them is lost, it is `high`.
   - A page does not open with 120,000 releases: 1 entry, `low`.
   - The server stops just while somebody rewrites the history of Git by hand, and a release is lost: 2 entries, `low`.
   - Somebody puts a link in place of a settings file, and the name of its target happens to be a valid setting: 2 entries, `low`.
+  - Somebody drops a task that was sent back, somebody else then edits the note of another task that is done, and the work is stopped and begun again before the next plan. A hint for the tester gets lost: 3 entries, `low`.
+  - The answer to a request gets lost just before an update, and the new version refuses the same request when it is repeated: 2 entries, `low`.
