@@ -87,7 +87,7 @@ export type Active = {
   time: number
   author: string
 }
-// The last word of the executor about its work, from its single step or from a run.
+// What the executor said about its work, by its single step or by a run.
 export type Said = {
   title?: string
   who?: string
@@ -105,8 +105,9 @@ export type Block = {
   // The owner has stopped it in the studio. The author does not say this, because a connection has the
   // name of its person too.
   stopped?: true
-  // What the executor said last in this sending. One that an earlier version stored does not have it.
-  said?: Said
+  // What the last report about the work said in this sending: its runs, and the step that still held.
+  // One that an earlier version stored does not have it.
+  said?: Said[]
   author: string
   time: number
 }
@@ -133,9 +134,9 @@ export type Sent = {
   mark?: string
   // Whether a report about it was accepted. One that an earlier version stored does not say it.
   reported?: boolean
-  // The run that was reported last about it, null before the first one. One that an earlier version
-  // stored does not say it.
-  run?: string | null
+  // What the last step or runs report about it said, for a block. Only the present one has it, and
+  // one that an earlier version stored has it since the next such report.
+  said?: Said[]
   // Only of one that is over: whether a block has ended it, because the clock can be set back. One
   // that an earlier version stored does not say it.
   blocked?: boolean
@@ -293,30 +294,20 @@ export function mayApprove(p: Project, reading?: Reading) {
   refuse(found)
   return found
 }
-function lastSaid({ sent, active, scheme, runs = [] }: Development): Said | undefined {
-  if (active) {
-    const { step, role, program, task, note, time } = active
-    return {
-      title: step,
-      ...(role && { who: role }),
-      ...(program && { program }),
-      ...(task && { task }),
-      ...(note && { note }),
-      time,
-    }
-  }
-  // The clock can be set back, so the times decide only for a sending that does not say it. Only BAAG
-  // calls a run broken, and only those of an earlier sending are that by now.
-  const run =
-    sent!.run === undefined
-      ? runs
-          .filter((r) => r.state !== 'broken' && r.time >= sent!.time)
-          .toSorted((a, b) => a.time - b.time || Number(isOpen(a)) - Number(isOpen(b)))
-          .at(-1)
-      : runs.find((r) => r.run === sent!.run)
-  if (!run) return
-  const { program, task, result, time } = run
-  const node = scheme?.nodes.find((n) => n.id === run.node)
+const saidByStep = ({ step, role, program, task, note, time }: Active): Said => ({
+  title: step,
+  ...(role && { who: role }),
+  ...(program && { program }),
+  ...(task && { task }),
+  ...(note && { note }),
+  time,
+})
+// With the title that its node has at this moment.
+function saidByRun(
+  { scheme }: Development,
+  { node: id, program, task, result, time, ...run }: Run,
+): Said {
+  const node = scheme?.nodes.find((n) => n.id === id)
   const who = run.who ?? node?.who
   return {
     ...(node && { title: node.title }),
@@ -327,12 +318,20 @@ function lastSaid({ sent, active, scheme, runs = [] }: Development): Said | unde
     time,
   }
 }
+// Only for a sending that an earlier version stored: what is there, by its time. Only BAAG calls a
+// run broken, and only those of an earlier sending are that by now.
+function saidBefore(d: Development): Said[] {
+  const runs = (d.runs ?? []).filter((r) => r.state !== 'broken' && r.time >= d.sent!.time)
+  const latest = Math.max(...runs.map((r) => r.time))
+  const said = runs.filter((r) => r.time === latest).map((r) => saidByRun(d, r))
+  return [...said, ...(d.active ? [saidByStep(d.active)] : [])].toSorted((a, b) => b.time - a.time)
+}
 // Ends the work on the present sending, whoever decides it.
 function block(p: Project, release: number, by: Omit<Block, 'said'>) {
   const d = edit(p, release)
   // Read first, because the step and the open runs end here.
-  const said = lastSaid(d)
-  d.blocked = { ...by, ...(said && { said }) }
+  const said = d.sent!.said ?? saidBefore(d)
+  d.blocked = { ...by, ...(said.length && { said }) }
   d.blocks = keep(d, 'blocks', [...d.blocks, d.blocked])
   delete d.active
   breakOff(d, by.time)
@@ -358,7 +357,10 @@ function keep<T>(d: Development, name: 'blocks' | 'findings', all: T[]) {
   return all.slice(-max)
 }
 function keepSent(d: Development) {
-  if (d.sent) d.earlier = [...(d.earlier ?? []), { ...d.sent, blocked: !!d.blocked }]
+  if (d.sent) {
+    const { said: _, ...sent } = d.sent
+    d.earlier = [...(d.earlier ?? []), { ...sent, blocked: !!d.blocked }]
+  }
   delete d.sent
 }
 // An approved release goes into development at once.
@@ -373,7 +375,7 @@ export function begin(p: Project, author: string, time: number) {
     author,
     mark: uid(),
     reported: false,
-    run: null,
+    said: [],
   }
   delete d.blocked
   delete d.active
@@ -776,16 +778,15 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
       d.active.program === now.program &&
       d.active.task === now.task
     d.active = { ...now, since: same ? d.active!.since : time, time, author }
+    d.sent!.said = [saidByStep(d.active)]
   } else if (x.op === 'scheme') {
     keepScheme(d, x, author, time)
   } else if (x.op === 'runs') {
     const before = d.runs?.length ? new Set(d.runs.map((r) => r.run)) : undefined
-    keepRuns(d, x.runs, { edition: x.edition, author, time })
-    // Of several in one report the one that still goes on says more.
-    const told = d.runs!.filter((r) => x.runs.some((now) => now.run === r.run))
-    d.sent!.run = (told.findLast(isOpen) ?? told.at(-1)!).run
+    const told = keepRuns(d, x.runs, { edition: x.edition, author, time })
     // The work has gone on since the single step that was told before.
     if (x.runs.some((r) => !before?.has(r.run))) delete d.active
+    d.sent!.said = [...told.map((r) => saidByRun(d, r)), ...(d.active ? [saidByStep(d.active)] : [])]
   } else if (x.op === 'finding') {
     has(x.task)
     const { edition, task, level, stops, text } = x
@@ -859,7 +860,7 @@ export function handedOver(p: Project, works: boolean | undefined) {
 }
 
 // Without the notes about reports. A step or a run would change them between two pages of one state.
-const asShown = ({ reported: _, run: __, ...sent }: Sent): Sent => sent
+const asShown = ({ reported: _, said: __, ...sent }: Sent): Sent => sent
 // What everybody in the project can see, in the studio and through MCP.
 export function developmentOf(p: Project, now: number, release?: number) {
   const known = release ? editionOf(p, approvalOf(p, release)) : latest(p)
@@ -926,7 +927,7 @@ export function withoutShown(p: Project): Project {
     const { scheme: _, runs: __, taken: ___, ...rest } = d
     return [
       release,
-      { ...rest, ...(d.sent && { sent: { ...d.sent, reported: wasReported(d) } }) },
+      { ...rest, ...(d.sent && { sent: { ...asShown(d.sent), reported: wasReported(d) } }) },
     ] as const
   })
   return { ...p, development: Object.fromEntries(brief) }

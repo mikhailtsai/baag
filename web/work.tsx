@@ -379,25 +379,25 @@ function Reason({ block, title }: { block: Block; title: (id: string) => string 
         {block.author} · {stopped && msg('since') + ' '}
         {when(block.time)}
       </small>
-      {said && (
-        <>
+      {said && <small>{msg('What the executor said last before')}:</small>}
+      {said?.map((x, i) => (
+        <Fragment key={i}>
           <small>
-            {msg('What the executor said last before')}:{' '}
             {[
-              said.title,
-              said.who,
-              said.program,
+              x.title,
+              x.who,
+              x.program,
               // There is never only a time.
-              !(said.title || said.who || said.program || said.note) && msg('Run'),
-              said.task && msg('task') + ' ' + said.task,
-              when(said.time),
+              !(x.title || x.who || x.program || x.note) && msg('Run'),
+              x.task && msg('task') + ' ' + x.task,
+              when(x.time),
             ]
               .filter(Boolean)
               .join(' · ')}
           </small>
-          {said.note && <p className="workText">{said.note}</p>}
-        </>
-      )}
+          {x.note && <p className="workText">{x.note}</p>}
+        </Fragment>
+      ))}
       {stopped && <p>{msg('A publishing that has already begun goes on. BAAG cannot call it back.')}</p>}
     </div>
   )

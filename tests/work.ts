@@ -728,7 +728,8 @@ export async function stopping(browser: Browser) {
       reason: 'Reason, if you want to give one',
       stopped: 'The owner stopped this release',
       since: 'founder · since ',
-      last: 'What the executor said last before: Builds it · Developer · astra · task 3 · ',
+      last: 'What the executor said last before:',
+      told: 'Builds it · Developer · astra · task 3 · ',
       goesOn: 'A publishing that has already begun goes on.',
       ways: 'approve it as the next edition of this release, or send it again as it is',
       why: 'Why it cannot be built',
@@ -748,7 +749,8 @@ export async function stopping(browser: Browser) {
       reason: 'Причина, если хотите её назвать',
       stopped: 'Владелец остановил этот релиз',
       since: 'founder · с ',
-      last: 'Что исполнитель сообщил последним до этого: Builds it · Developer · astra · задача 3 · ',
+      last: 'Что исполнитель сообщил последним до этого:',
+      told: 'Builds it · Developer · astra · задача 3 · ',
       goesOn: 'Публикация, которая уже началась, продолжится.',
       ways: 'утвердите его как следующую редакцию этого релиза или отправьте релиз снова',
       why: 'Почему его нельзя сделать',
@@ -869,7 +871,7 @@ export async function stopping(browser: Browser) {
           role(who)
           await page.setViewportSize({ width, height: 950 })
           await show(lang)
-          for (const text of [w.stopped, w.since, reason, w.last, w.goesOn, w.ways])
+          for (const text of [w.stopped, w.since, reason, w.last, w.told, w.goesOn, w.ways])
             await block.getByText(text, { exact: false }).first().waitFor()
           assert.equal(await page.getByText(w.why).count(), 0)
           assert.equal(await stop.count(), 0)
@@ -882,7 +884,7 @@ export async function stopping(browser: Browser) {
       change((p) => begin(p, 'founder', Date.now()))
       await show(lang)
       await earlier(w.earlier).locator('summary').click()
-      for (const text of [w.stopped, w.since, reason, w.last, w.goesOn])
+      for (const text of [w.stopped, w.since, reason, w.last, w.told, w.goesOn])
         await earlier(w.earlier).getByText(text, { exact: false }).first().waitFor()
       await fits()
       await shot('earlier-' + lang)
@@ -896,7 +898,7 @@ export async function stopping(browser: Browser) {
       await dialog.waitFor({ state: 'detached' })
       await page.getByRole('alert').filter({ hasText: w.refused }).waitFor()
       await page.getByRole('heading', { name: w.why }).waitFor()
-      assert.equal(await block.getByText(w.last.split(':')[0]).count(), 0)
+      assert.equal(await block.getByText(w.last).count(), 0)
       assert.equal(await block.getByText(w.stopped).count(), 0)
       assert.equal(now().blocked!.reason, 'Of the executor')
       await shot('refused-' + lang)
@@ -941,47 +943,82 @@ export async function stopping(browser: Browser) {
     const slot = 'Waiting for a deployment slot'
     const long = 'The first line\n' + 'and many more words '.repeat(25).trim() + '\n' + 'x'.repeat(80)
     const spaces = '  Expected: a  b\n  Actual:   a b'
-    const said = async (place: Locator, lang: 'en' | 'ru', name: string, text?: string) => {
-      const last = words[lang].last.split(':')[0] + ': '
-      const line = place.locator('.workTask > small').filter({ hasText: last })
-      await line.waitFor()
-      const shown = await line.innerText()
-      assert.ok(shown.startsWith(last + name), shown)
-      // The rest is the time.
-      assert.match(shown.slice((last + name).length), /^(\d|[A-Z][a-z]{2} \d)[^·]*\d\d:\d\d[^·]*$/)
-      const own = place.locator('.workTask > small + .workText')
-      assert.deepEqual(await own.allInnerTexts(), text ? [text] : [])
+    type Told = [name: string, text?: string][]
+    const said = async (place: Locator, lang: 'en' | 'ru', told: Told) => {
+      const { last, goesOn } = words[lang]
+      const head = place.locator('.workTask > small').filter({ hasText: last })
+      await head.waitFor()
+      assert.equal(await head.innerText(), last)
+      // One line for each entry with its words below, and then what the page says about a stop.
+      const rows = await head.locator('xpath=following-sibling::*').allInnerTexts()
+      assert.ok(rows.pop()!.startsWith(goesOn))
+      for (const [name, text] of told) {
+        const line = rows.shift()!
+        assert.ok(line.startsWith(name), line)
+        // The rest is the time.
+        assert.match(line.slice(name.length), /^(\d|[A-Z][a-z]{2} \d)[^·]*\d\d:\d\d[^·]*$/)
+        if (text) assert.equal(rows.shift(), text)
+      }
+      assert.deepEqual(rows, [])
       await fits()
     }
     for (const lang of ['en', 'ru'] as const) {
       const run = lang === 'en' ? 'Run · ' : 'Запуск · '
-      const cases = [
-        ['slot', '', slot],
-        ['long', '', long],
-        ['spaces', '', spaces],
-        ['wordless', run, undefined],
-        ['stored', run, undefined],
-      ] as const
-      for (const [what, name, result] of cases) {
+      const reports = (name: string, state: string, result?: string) => ({
+        op: 'runs',
+        runs: [{ run: name + '-' + lang, state, result }],
+      })
+      const failed = 'Upload failed, waiting for more space'
+      const step = { op: 'step', step: 'Publishing', note: 'Uploading files' }
+      const two = {
+        op: 'runs',
+        runs: [
+          { run: 'one-' + lang, state: 'done', who: 'Tester', result: long },
+          { run: 'two-' + lang, state: 'open', result: spaces },
+        ],
+      }
+      const cases: [string, object[], Told][] = [
+        ['slot', [reports('slot', 'waiting', slot)], [['', slot]]],
+        ['long', [reports('long', 'waiting', long)], [['', long]]],
+        ['spaces', [reports('spaces', 'waiting', spaces)], [['', spaces]]],
+        ['wordless', [reports('wordless', 'waiting')], [[run]]],
+        ['stored', [reports('stored', 'waiting', slot)], [[run]]],
+        [
+          'step',
+          [reports('step', 'open'), step, reports('step', 'waiting', failed)],
+          [
+            ['', failed],
+            ['Publishing · ', 'Uploading files'],
+          ],
+        ],
+        [
+          'two',
+          [two],
+          [
+            ['Tester · ', long],
+            ['', spaces],
+          ],
+        ],
+      ]
+      for (const [what, list, told] of cases) {
         change((p) => {
           p.development![1].blocks = []
-          const sent = what === 'stored' ? slot : result
-          say(p, { op: 'runs', runs: [{ run: what + '-' + lang, state: 'waiting', result: sent }] })
+          for (const x of list) say(p, x)
           const { mark } = p.development![1].sent!
           stopRelease(p, owner, { release: 1, edition: 1, mark }, Date.now())
-          // As an earlier version has stored it: only the time.
-          if (what === 'stored') delete p.development![1].blocked!.said!.note
+          // An entry without words: only the time.
+          if (what === 'stored') delete p.development![1].blocked!.said![0].note
         })
         for (const width of [1350, 390]) {
           await page.setViewportSize({ width, height: 950 })
           await show(lang)
-          await said(block, lang, name, result)
+          await said(block, lang, told)
           await shot(`said-${what}-${lang}-${width}`)
         }
         change((p) => begin(p, 'founder', Date.now()))
         await show(lang)
         await earlier(words[lang].earlier).locator('summary').click()
-        await said(earlier(words[lang].earlier), lang, name, result)
+        await said(earlier(words[lang].earlier), lang, told)
       }
     }
     change((p) => (p.development = before))
