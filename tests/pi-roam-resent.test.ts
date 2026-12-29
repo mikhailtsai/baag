@@ -33,16 +33,20 @@ const stops = (c: Container) =>
     stop(q, owner, { release: 1, edition, ...(mark ? { mark } : { attempt }) })
   })
 // Something happens once at a report: the owner stops the release just before it arrives, or BAAG
-// takes it and the answer gets lost.
+// takes it and the answer gets lost, with every later one of this command.
 async function at(t: TestContext, c: Container) {
   let next: { what: 'stop' | 'lose'; when: (r: Report) => boolean | undefined } | undefined
+  const lost = { status: 401, text: '{}' }
+  let away = false
   await between(t, c, async (_, pass, report) => {
+    if (away) return lost
     if (!next || !report || !next.when(report as Report)) return pass()
     const { what } = next
     next = undefined
     if (what === 'stop') stops(c)
     const answer = await pass()
-    return what === 'stop' ? answer : { status: 401, text: '{}' }
+    away = what === 'lose'
+    return away ? lost : answer
   })
   return async (
     what: 'stop' | 'lose',
@@ -53,6 +57,7 @@ async function at(t: TestContext, c: Container) {
     next = { what, when }
     await c.runs(args, answers, what === 'stop' ? /^R1 is blocked\./ : /Baag answered 401/)
     assert.equal(next, undefined, 'There was no such report')
+    away = false
   }
 }
 const says = (state: string) => (r: Report) => r.tasks?.some((x) => x.state === state)
@@ -241,6 +246,24 @@ test('the tech lead accepts the release again only if BAAG has not heard of it',
     await c.runs(['finish'], [...(known ? [] : [accepted]), accepts()], /^R1 is published/)
     assert.equal(looks(c), 1)
   }
+})
+
+test('the tech lead may accept the release once more after an interruption', { skip }, async (t) => {
+  const accepted = { role: 'accept', answer: { accepted: true, missing: '', tasks: [] } }
+  const c = await container(t)
+  const breaks = await at(t, c)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  await breaks('lose', run('accept', 'done'), ['finish'], [accepted])
+  // BAAG has the acceptance, and the container does not know it.
+  assert.equal(looks(c), 1)
+  assert.equal(c.memory().approved, undefined)
+  const { runs } = c.memory()
+  await c.runs(['finish'], [accepted, accepts()], /^R1 is published/)
+  assert.equal(looks(c), 2)
+  // The look is a start like every other one, and the check is the second.
+  assert.equal(c.memory().runs, runs + 2)
+  assert.equal(c.git('show', 'main:app.txt'), 'two')
 })
 
 for (const why of ['stopped', 'refused three times'] as const)

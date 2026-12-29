@@ -308,6 +308,34 @@ test('a release that changes nothing to build is checked and published', { skip 
   assert.equal(JSON.parse(c.git('show', 'main:public/version.json')).release, 2)
 })
 
+test('an edition that takes back its only task is published without a new one', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  c.change((q) => implement(q, withMark(q, { release: 1 }), Date.now()))
+  c.approve('Cancel by phone')
+  await c.runs(['plan'], [plan({ number: 1, title: 'Phone', items: ['step'] })], /Next: baag do 1/)
+  c.change((q) => stop(q, owner, { release: 2, edition: 1, mark: c.state().mark }))
+  // The words of the first release.
+  c.approve('Confirm cancellation')
+  assert.deepEqual(c.state().uncovered, [])
+  await c.runs(['plan'], [plan()], /Next: baag finish/)
+  assert.deepEqual(states(c), ['dropped'])
+  const accepted = { role: 'accept', answer: { accepted: true, missing: '', tasks: [] } }
+  await c.runs(['finish'], [accepted, accepts()], /R2\.2 is published/)
+  assert.deepEqual(
+    c
+      .asked()
+      .slice(-3)
+      .map((a) => a.role),
+    ['techlead', 'accept', 'tester'],
+  )
+  assert.deepEqual(states(c), ['dropped'])
+  const { release, edition } = JSON.parse(c.git('show', 'main:public/version.json'))
+  assert.deepEqual([release, edition], [2, 2])
+})
+
 test('after six plans the release is blocked, whatever came of them', { skip }, async (t) => {
   const c = await container(t)
   await c.runs(['plan'], [whole], /Next: baag do 1/)

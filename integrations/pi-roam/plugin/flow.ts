@@ -440,8 +440,8 @@ export const parts: Part[] = [
         'retest',
         'accept',
         [
-          'The same code is not looked at twice. If {branch}, the tasks or the settings have changed since, it is another version. If there was nothing to build, there is nothing to accept either.',
-          'Один и тот же код не смотрят дважды. Если с тех пор изменились {branch}, задачи или настройки, это уже другая версия. Если строить было нечего, то и принимать нечего.',
+          'The look is left out if nothing was planned to be built, or if the container knows that the tech lead has accepted exactly this code. If {branch}, the tasks or the settings have changed since, it is another version. After an interruption or a new sending, and when all planned tasks were dropped, the tech lead may look although it would not be needed.',
+          'Просмотра нет, если строить ничего не планировали или если контейнер знает, что техлид уже принял именно этот код. Если с тех пор изменились {branch}, задачи или настройки, это уже другая версия. После перерыва или новой отправки, а также когда все запланированные задачи сняты, техлид может посмотреть ещё раз, хотя это и не нужно.',
         ],
       ),
       agent('accept', techlead, ['accepts the release', 'принимает релиз'], 'lasting', [
