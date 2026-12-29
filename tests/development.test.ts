@@ -350,6 +350,9 @@ test('for a sending of an earlier version the times say whether work was reporte
       if (late) delete sent!.mark
       const stored: Project = JSON.parse(JSON.stringify(p))
       assert.equal(!!next(stored).wait, waits, kind + ' ' + late)
+      // The pages get the project without the scheme and the runs, and name the same release.
+      assert.deepEqual(next(withoutShown(stored)), next(stored), kind + ' ' + late)
+      assert.equal('reported' in stored.development![1].sent!, false)
     }
   // What was reported before a block says nothing about the sending after it.
   const { p, approve, draft, say, again, names } = start()

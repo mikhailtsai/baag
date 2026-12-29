@@ -6,6 +6,7 @@ import {
   editionOf,
   editions,
   nameOf,
+  next,
   releaseState,
   type Active,
   type Block,
@@ -174,19 +175,26 @@ export function ReleaseGate({
   settings,
   open,
   hold,
+  renew,
 }: {
   work: Workspace
   me: Me
   settings: () => void
   open: () => void
-  // The page keeps its button and the name of the release in step with this.
-  hold: (now: { waits: boolean; name: string }) => void
+  // The page keeps its button in step with this.
+  hold: (waits: boolean) => void
+  // Loads the project again, from which the page takes every name of the release.
+  renew: () => void
 }) {
   const { state, refresh } = useDevelopment(work.p.id)
   const wait = state?.next.wait
+  // The project of the page can be older than this answer. Then nothing can be approved until
+  // both name the same release. Each answer asks for it once.
+  const same = !!state && nameOf(state.next) === nameOf(next(work.p))
+  useEffect(() => hold(!same || !!wait), [same, wait, hold])
   useEffect(() => {
-    if (state) hold({ waits: !!state.next.wait, name: nameOf(state.next) })
-  }, [state, hold])
+    if (state && !same) renew()
+  }, [state])
   if (!wait) return null
   const { running } = state
   return (

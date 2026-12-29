@@ -820,12 +820,17 @@ export function shownOf(p: Project, release: number) {
     older: older?.runs ?? 0,
   }
 }
-// The project for its other pages, which do not draw it.
+// The project for its other pages, which do not draw it. Without the scheme and the runs they
+// cannot see any more whether work was reported, so the sending says it.
 export function withoutShown(p: Project): Project {
   if (!p.development) return p
-  const brief = Object.entries(p.development).map(
-    ([release, { scheme: _, runs: __, taken: ___, ...d }]) => [release, d] as const,
-  )
+  const brief = Object.entries(p.development).map(([release, d]) => {
+    const { scheme: _, runs: __, taken: ___, ...rest } = d
+    return [
+      release,
+      { ...rest, ...(d.sent && { sent: { ...d.sent, reported: wasReported(d) } }) },
+    ] as const
+  })
   return { ...p, development: Object.fromEntries(brief) }
 }
 export type Shown = ReturnType<typeof shownOf>

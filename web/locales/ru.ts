@@ -117,7 +117,6 @@ export default {
   'Try before building': 'Попробовать до сборки',
   'Draft prototype': 'Прототип черновика',
   'Changes to screens': 'Изменения экранов',
-  'Compare with R': 'Сравнить с R',
   'Scenarios affected': 'Затронуто вариантов',
   'This prototype uses explicit rules and examples. It does not create a release candidate or perform real operations.':
     'Прототип работает по правилам и примерам. Можно пробовать без создания кандидата и реальных операций.',
@@ -196,7 +195,7 @@ export default {
   'Reviewed by the owner': 'Проверено владельцем',
   'Strict review': 'Строгий режим',
   'Advisory review': 'Рекомендации',
-  'Scope is the change from R': 'Изменения относительно R',
+  'Scope is the change from': 'Изменения относительно',
   'Last round': 'Последняя проверка',
   'Screens to inspect': 'Связанные экраны',
   'Checking…': 'Проверяю…',
@@ -323,7 +322,7 @@ export default {
   'Excerpts from the specification. See the complete requirements below.':
     'Выдержки из спецификации. Остальные требования доступны в полном составе ниже.',
   'Read in full': 'Открыть полностью',
-  'Changes since R': 'Что поменяется по сравнению с R',
+  'Changes since|title': 'Что поменяется по сравнению с',
   'Changes to the draft': 'Что изменилось в черновике',
   'The description is unchanged. Compare other fields, materials, and links below.':
     'Описание осталось прежним. Сверьте другие поля, материалы и связи в сравнении ниже.',
@@ -716,7 +715,6 @@ export default {
   'Link a passkey in settings for the first release. Then return to the candidate via Specification.':
     'Для первого выпуска привяжите ключ в настройках. Затем вернитесь к кандидату через «Спецификация».',
   'Open settings': 'Открыть настройки',
-  'Specification R': 'Спецификация R',
   released: 'выпущена',
   'Are «': 'Согласуются ли «',
   '» and «': '» и «',
