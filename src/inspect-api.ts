@@ -5,7 +5,15 @@ import { routing } from './providers.ts'
 import { policy, reserveCall } from './integrations.ts'
 import { find, fresh, head, personal, logEvent, semanticPlan, type Agent } from './workflow.ts'
 import { semanticReview } from './carry.ts'
-import { inspectionRubric, questionMark, batch, judge, separate, type Reviewable } from './inspection.ts'
+import {
+  dialect,
+  inspectionRubric,
+  questionMark,
+  batch,
+  judge,
+  separate,
+  type Reviewable,
+} from './inspection.ts'
 import { decide } from './decision.ts'
 
 export const requestSchema = z
@@ -35,8 +43,8 @@ export async function inspect(store: Store, pid: string, access: () => Agent, ra
     ensure(
       task &&
         task.key === body.routeKey &&
-        (task.provider === 'jev' || task.provider === 'gemini') &&
-        !policy(p).disabled.includes(task.provider),
+        !task.local &&
+        !policy(p).disabled.includes(dialect(task.provider)),
       'Assignment changed. Verify the model and recipient again.',
       409,
     )

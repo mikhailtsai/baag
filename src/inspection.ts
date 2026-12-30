@@ -768,9 +768,12 @@ function costOf({ kind, size, changes = [] }: Pick<Probe, 'kind' | 'size' | 'cha
 const words = Object.fromEntries(
   Object.entries(prompts).map(([way, prompt]) => [way, JSON.stringify(prompt).length + 100]),
 ) as Record<keyof typeof prompts, number>
+// How a decision provider is asked. Every connection by address speaks the format of JEV.
+export const dialect = (provider: string) =>
+  provider === 'local' || provider === 'gemini' ? provider : 'jev'
 // JEV gets each question with its own evidence. Another provider gets one text with the
 // evidence of all questions of a call, and a yes or no question as a choice of two.
-export const separate = (provider: string) => provider === 'jev'
+export const separate = (provider: string) => dialect(provider) === 'jev'
 type Question = {
   type: 'choice' | 'noul'
   instructions: string | { question: string; evidence: Evidence }

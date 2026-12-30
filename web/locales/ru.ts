@@ -266,8 +266,8 @@ export default {
   'The answers received so far are saved. Going on asks only what is left.':
     'Полученные ответы сохранены. Если продолжить, уйдут только оставшиеся вопросы.',
   'The failed call may be charged.': 'Неудачный вызов может быть оплачен.',
-  'For batch review assign Jev or Gemini Decision in Connections. You can review these questions manually.':
-    'Для пакетной проверки назначьте Jev или Gemini Decision в подключениях. Можно проверить эти вопросы вручную.',
+  'For batch review assign Jev, Gemini Decision or another decision model in Connections. You can review these questions manually.':
+    'Для пакетной проверки назначьте в подключениях Jev, Gemini Decision или другую модель решений. Можно проверить эти вопросы вручную.',
   'Only the owner can send this batch or record a decision.':
     'Отправить вопросы и зафиксировать решение может только владелец.',
   'Answered by earlier checks': 'Ответы из прежних проверок',
@@ -759,6 +759,9 @@ export default {
   'OpenAI API key': 'Ключ API OpenAI',
   'TypeSafe.ai key for Jev': 'Ключ TypeSafe.ai для Jev',
   'Google Cloud access token': 'Токен доступа Google Cloud',
+  'Google AI Studio key': 'Ключ Google AI Studio',
+  'With an unpaid key Google uses what is sent to improve its products, and people may read it.':
+    'С бесплатным ключом Google использует отправленное для улучшения своих продуктов, и его могут читать люди.',
   'OpenRouter API key': 'Ключ API OpenRouter',
   'Local provider': 'Локальный провайдер',
   'The saved key will be deleted.': 'Сохранённый ключ будет удалён.',
@@ -839,6 +842,12 @@ export default {
   'Applies to all projects on this installation': 'Для всех проектов этой установки',
   Providers: 'Провайдеры',
   'Add local provider': 'Добавить локального провайдера',
+  'Add decision model': 'Добавить модель решений',
+  'Decision model by address': 'Модель решений по адресу',
+  'For a service with the same decision API as Jev (POST /systemone), such as Nace. It can only be used for semantic checks.':
+    'Для сервиса с тем же API решений, что у Jev (POST /systemone), например Nace. Используется только для смысловых проверок.',
+  'For example, Nace': 'Например, Nace',
+  'API key': 'Ключ API',
   Local: 'Локально',
   'Custom server': 'Свой сервер',
   'From environment': 'Из окружения',
