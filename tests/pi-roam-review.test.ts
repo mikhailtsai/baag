@@ -424,7 +424,18 @@ test('a file that by its name holds keys goes to no model', () => {
     'secrets.yml.save credentials.json.orig secrets.yml.j2 secrets.yaml.tpl secrets/env.sh ' +
     'secrets/db.sql secrets/prod.asc secrets/token.b64 secrets/tls.crt .secrets/a.prv secrets.sh ' +
     'passwords.sql .keys config/app.secret api_key.sh deploy_key~ config/secrets.exs kubeconfig.tpl ' +
-    'locales/en/service-account.json .passwd.sh'
+    'locales/en/service-account.json .passwd.sh creds.json aws-creds.json creds.yml .creds db.creds ' +
+    'token.txt .token access_token api_token auth_token.txt github_token npm_token google-key.json ' +
+    'gcloud-service-key.json aws_key.txt aws-keys.csv openai_key.txt encryption_key master_key ' +
+    'ssh_key sshkey keyfile.json github_rsa deploy_id_ed25519 ssh_host_ed25519_key secrets.prod.sh ' +
+    '.secrets.local.sh prod-secrets.sh aws-credentials.sh prod.env.sh env.prod.sh ' +
+    'users_passwords.sql credentials_dump.sql arduino_secrets.h secrets.h wifi_credentials.h ' +
+    'terraform.tfvars.prod server.key.new server.key_old server.pem.2024-01-01 passwords.md ' +
+    'secrets.md keys/prod.json .keys/github creds/prod.json passwords/prod.yml vault/prod.yml ' +
+    'k8s-secrets/prod.yml .gcp/sa.json .azure/accessTokens.json .docker/config.json.bak ' +
+    'auth.json.bak prod.npmrc pip.conf .boto .databrickscfg .terraformrc .m2/settings.xml ' +
+    'kaggle.json rclone.conf .vscode/sftp.json wg0.conf dev.vars .mylogin.cnf ' +
+    '.aws/credentials.sample .ssh/id_rsa.template'
   for (const path of keys.split(' ')) assert.ok(secret(path), path)
   const code =
     '.env.example .env.sample prod.env.template secrets.example.yml src/env.ts src/app.env.ts ' +
@@ -436,7 +447,11 @@ test('a file that by its name holds keys goes to no model', () => {
     'keyboard.json Makefile src/tokens.json locales/en/auth.json lang/de/passwords.json ' +
     'packages/credentials/package.json packages/credentials/Dockerfile icons/password.svg ' +
     'login_password.feature i18n/keys.json env.d.ts ' +
-    'test/password_test.exs'
+    'test/password_test.exs contracts/Vault.sol credentials/go.mod src/sort.key.ts design-tokens.json ' +
+    '.github/workflows/rotate-secrets.yml locales/en/reset-password.json messages/en/auth.json ' +
+    'config/locales/devise.passwords.en.yml views/password_reset.haml src/keys/order.ts ' +
+    'db/migrations/user_credentials.sql scripts/generate-keys.sh tokenizer.json monkey.yml ' +
+    'src/creds/index.go nginx.conf sftp.ts'
   for (const path of code.split(' ')) assert.ok(!secret(path), path)
 })
 

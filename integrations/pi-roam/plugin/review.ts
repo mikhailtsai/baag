@@ -101,45 +101,63 @@ const pictures =
 const generated =
   /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|Cargo\.lock|poetry\.lock|uv\.lock|Gemfile\.lock|composer\.lock|go\.sum|Podfile\.lock)$|\.min\.(js|css)$|\.map$/
 // A key does not belong into Git at all, and it goes to no model from here. Only the name decides,
-// so this holds back what is known for keys and cannot find one inside of other files.
+// so this holds back what is known for keys and cannot find one inside of other files. The report
+// names what stays out, and nobody is told of a key that went out: in doubt a file stays out.
 const always = [
-  // Every name that begins like this, such as `.env.production.local`, `.env.js` or `.env-prod`.
-  /^\.(env|envrc|flaskenv|dev\.vars)([.~_-].*)?$/i,
-  /^[._]?(npmrc|yarnrc\.yml|netrc|pypirc|htpasswd|pgpass|my\.cnf|s3cfg|dockercfg|dockerconfigjson|git-credentials|vault_pass|vault-token)([.~_-].*)?$/i,
-  /^id_(rsa|dsa|ecdsa|ed25519)/i,
-  /\.(pem|key|p8|p12|pfx|jks|jceks|keystore|kdbx|ppk|gpg|keytab|ovpn|tfvars|tfstate)(\.(json|enc|bak|backup|old|orig|save|b64|base64|txt|\d+)|~)*$/i,
   // Everything in these folders.
-  /(^|\/)\.(aws|ssh|gnupg|kube|envs?)\//i,
-  /(^|\/)(\.docker\/config\.json|\.?kube\/config|gh\/hosts\.yml)$/i,
+  /(^|\/)\.(aws|ssh|gnupg|kube|gcp|azure|envs?)\//i,
+  /^id_(rsa|dsa|ecdsa|ed25519)/i,
 ]
+const known = [
+  // Every name that begins like this, such as `.env.production.local`, `.env.js` or `.env-prod`.
+  /^(\.(env|envrc|flaskenv)|\.?(dev|prod)\.vars)([.~_-].*)?$/i,
+  /^[\w-]*[._]?(npmrc|yarnrc\.yml|netrc|pypirc|htpasswd|pgpass|my\.cnf|mylogin\.cnf|s3cfg|dockercfg|dockerconfigjson|git-credentials|vault_pass|vault-token|boto|databrickscfg|terraformrc|ftpconfig)([.~_-].*)?$/i,
+  /^(docker-?config|kaggle|s?ftp(-config)?)\.json|^(pip|rclone|wg\d+|admin)\.conf|^k3s\.ya?ml|\.publishsettings$/i,
+  /(^|\/)(\.docker\/config\.json|\.?kube\/config|gh\/hosts\.yml|\.m2\/settings\.xml)([.~_-][^/]*)?$/i,
+]
+const formats =
+  /\.(pem|key|p8|p12|pfx|jks|jceks|keystore|kdbx|ppk|gpg|keytab|ovpn|tfvars|tfstate)([.~_-].*)?$/i
 // These words speak of a key. A source, a migration or a page with such a name is what a review is
-// about, so it is read. Whatever is not known for a source stays out: the report names it.
+// about, so it is read.
 const words =
-  /secret|credential|passw(or)?d|passphrase|service[_-]?account|adminsdk|kubeconfig|keystore|vault|((deploy|api|access|private|root|gcp|sa)[_-]?|^\.?)keys?([._~-]|$)|^env\.|\.env(\.|$)|^(auth|token)\.json$/i
-const keyFolders = /(^|\/)\.?(secrets?|credentials?)\//i
+  /secret|credential|passw(or)?d|passphrase|service[_-]?account|adminsdk|kubeconfig|keystore|vault|(^|[._-])(creds?|keys?|keyfile|token|rsa|ed25519)([._~-]|$)|(deploy|api|access|private|root|ssh|auth|refresh|bot|github|npm)[_-]?(keys?|tokens?)([._~-]|$)|^env\.|\.env(\.|$)|^auth\.json/i
+const keyFolders = /(^|\/)\.?([\w.]+-)?(secrets?|credentials?|creds|keys|passwords?|vault)\//i
 const source =
-  /\.([cm]?[jt]sx?|py|rb|go|java|kts?|rs|php|cs|swift|scala|dart|lua|ex|erl|clj|c|h|cc|cpp|hpp|mm?|vue|svelte|astro|mdx?|rst|adoc|html?|s?css|less|proto|graphql|prisma|feature|snap|svg|tf)$|_test\.exs$/i
-// Read too, but not in a folder for keys: there they can set the values themselves.
-const script = /\.(sql|sh|bash|hbs|erb|ejs|pug|twig|liquid|j2|tmpl|tpl)$/i
-// These hold the values themselves: a script with no other name than that, or a template of settings.
+  /\.([cm]?[jt]sx?|pyi?|pyx|rb|go|java|kts?|rs|php|cs|swift|scala|dart|lua|ex|erl|clj|hs|fs|pl|groovy|zig|nim|sol|vy|c|h|cc|cpp|cxx|hpp|mm?|vue|svelte|astro|mdx?|rst|adoc|html?|s?css|sass|less|proto|thrift|xsd|graphqls?|gql|prisma|feature|snap|svg|xib|storyboard|strings|po|tf|bicep)$|_test\.exs$/i
+// Except where such a name usually means the values: a header for a board, or a list of passwords.
+const list =
+  /(^|[_-])(secrets?|credentials?|creds)\.(h|hpp|dart|lua)$|^(passwords?|credentials?|creds|secrets?)\.(mdx?|html?|rst|adoc)$/i
+// A script can set the values itself. One that does something with them, or a migration, is read.
+const script = /\.(sql|sh|bash|zsh|ps1)$/i
+const does =
+  /^(V?\d|(add|alter|backup|change|check|clean|clear|copy|create|decrypt|delete|deploy|disable|drop|enable|encrypt|ensure|export|fetch|find|fix|gen|generate|get|import|init|inject|install|list|load|make|migrate|move|print|pull|push|read|remove|rename|renew|reset|restore|revoke|rotate|run|scan|seal|set|setup|show|store|sync|test|unseal|update|upload|validate|verify|write)[_.-])/i
+const view =
+  /\.(hbs|erb|ejs|pug|twig|liquid|haml|slim|mustache|njk|jinja2?|j2|tmpl|tpl|cshtml|razor|jsp|ftl)$/i
+// A template of settings, or one with no other name than the word.
 const values =
-  /^\.?(secrets?|credentials?|passwords?|passwd|vault|kubeconfig|service[_-]?account|((deploy|api|access|private|root|gcp|sa)[_-]?)?keys?)\.(sql|sh|bash|hbs|erb|ejs|pug|twig|liquid|j2|tmpl|tpl)$|\.(ya?ml|json|toml|ini|env|properties|conf|cfg|xml)\.(j2|tmpl|tpl|erb|ejs|hbs|liquid|twig)$/i
-const plain = /^((package|composer|tsconfig|project)\.json|Dockerfile|Makefile|README|LICENSE)$/i
+  /\.(ya?ml|json|toml|ini|env|properties|conf|cfg|xml)\.\w+$|^\.?(secrets?|credentials?|creds|passwords?|passwd|vault|kubeconfig|service[_-]?account|([a-z]+[_-]?)?keys?)\.\w+$/i
+const plain =
+  /^((package|composer|tsconfig)\.json|go\.mod|build\.gradle|\.gitignore|\.gitkeep|Dockerfile|Makefile|README|LICENSE)$/i
+// The words of a page about a sign-in, and a workflow, which only names its keys.
 const texts =
-  /(^|\/)(locales?|i18n|lang|translations)\/(.*\/)?(auth|token|keys?|passwords?)\.(json|ya?ml)$/i
+  /(^|\/)(locales?|i18n|l10n|lang|messages|translations)\/(.*\/)?(auth|token|keys?|[\w.-]*password[\w.-]*)\.(json|ya?ml)$|(^|\/)\.github\/workflows\/[^/]+\.ya?ml$/i
 export const secret = (path: string) => {
   const name = path.slice(path.lastIndexOf('/') + 1)
+  if (always.some((s) => s.test(name) || s.test(path))) return true
   // Such a file shows only which keys there are.
   if (
     /[._-](example|sample|template|dist)(\.(ya?ml|json|toml|ini|txt|env|properties|php|js))?$/i.test(name)
   )
     return false
-  if (always.some((s) => s.test(name) || s.test(path))) return true
+  if (known.some((s) => s.test(name) || s.test(path))) return true
+  if (formats.test(name) && !source.test(name)) return true
   const folder = keyFolders.test(path)
   if (!folder && !words.test(name)) return false
-  if (values.test(name)) return true
-  if (plain.test(name) || (!folder && texts.test(path))) return false
-  return !(source.test(name) || (!folder && script.test(name)))
+  if (plain.test(name) || texts.test(path)) return false
+  if (list.test(name)) return !/(^|\/)docs?\//i.test(path)
+  if (source.test(name)) return false
+  if (script.test(name)) return !does.test(name) && !/(^|\/)migrations?\//i.test(path)
+  return folder || !view.test(name) || values.test(name)
 }
 const data = new Set(
   '.json .jsonl .ndjson .csv .tsv .xml .svg .txt .snap .sql .yaml .yml .lock .html'.split(' '),
