@@ -148,7 +148,7 @@ const flow = process.env.BAAG_FLOW ?? join(own!, 'taken')
 after(() => own && rmSync(own, { recursive: true, force: true }))
 
 // A studio with an approved release and a key for the work on it. This needs no Git.
-export async function shop(t: TestContext) {
+export async function shop(t: TestContext, approved = true) {
   const f = await fixture()
   t.after(f.close)
   const p = initialize('Shop', studio(), owner, 'en')
@@ -165,7 +165,8 @@ export async function shop(t: TestContext) {
     publish(q, q.candidates.at(-1)!, owner, uid(), Date.now())
     f.store.save(q)
   }
-  approve()
+  if (approved) approve()
+  else f.store.save(p)
   f.store.run("INSERT INTO users VALUES('u','Owner','',NULL)")
   f.store.run("INSERT INTO members VALUES(?,'u','owner')", p.id)
   const keys = new Set<string>()
@@ -203,9 +204,9 @@ let users = 100000 + (process.pid % 30000) * 1000
 export const newUser = () => ++users
 export async function container(
   t: TestContext,
-  { apart = !!process.env.BAAG_TEST_APART, format = 'sha1' } = {},
+  { apart = !!process.env.BAAG_TEST_APART, format = 'sha1', approved = true } = {},
 ) {
-  const f = await shop(t)
+  const f = await shop(t, approved)
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'baag-container-')))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   const bin = join(home, 'bin')
@@ -454,7 +455,8 @@ export async function between(
   act: (
     tasks: Task[],
     pass: () => Promise<{ status: number; text: string }>,
-    report?: Report,
+    report: Report | undefined,
+    called: { offset?: number },
   ) => Promise<{
     status: number
     text: string
@@ -473,7 +475,7 @@ export async function between(
       const r = await fetch(c.origin + req.url, { method: req.method, headers, ...(body && { body }) })
       return { status: r.status, text: await r.text() }
     }
-    const { status, text } = await act(report?.tasks ?? [], pass, report)
+    const { status, text } = await act(report?.tasks ?? [], pass, report, called?.params?.arguments ?? {})
     res.writeHead(status, { 'Content-Type': 'application/json' }).end(text)
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))

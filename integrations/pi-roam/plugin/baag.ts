@@ -415,10 +415,12 @@ export class Baag {
     if (names.includes('prepare') || !names.includes('report'))
       throw Error('The key in ' + settingsFile() + ' has to be of a connection with Do the work')
   }
+  // One short answer that says how the release is. In a long state it has only a part of each list.
+  first = () => this.call<Page>('development')
   // All of it or an error. A part would look as if the rest of the work was finished.
   async development(): Promise<Development> {
     for (let i = 1; ; i++) {
-      const first = await this.call<Page>('development')
+      const first = await this.first()
       if (!first.next && !first.total) return first
       try {
         return await this.#rest(first)
@@ -443,7 +445,9 @@ export class Baag {
     if (this.#paged) {
       const { whole, tail } = this.#paged
       try {
-        const { total: _, next: __, ...head } = await this.call<Page>('development', tail)
+        const { total, next: _, ...head } = await this.call<Page>('development', tail)
+        // The project has no release any more, and then BAAG does not compare anything.
+        if (!total) throw new Refused('No pages')
         const lists = Object.fromEntries(
           listNames.map((name) => [name, (whole as unknown as Record<string, unknown>)[name]]),
         )

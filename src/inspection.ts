@@ -598,9 +598,12 @@ function evidence({ kind, a, b, subject }: Asked): Evidence {
   const [first, second] = prompts[kind].fields
   return { [first]: a, [second]: b ?? '' }
 }
+// How a decision provider is asked. Every connection by address speaks the format of JEV.
+export const dialect = (provider: string) =>
+  provider === 'local' || provider === 'gemini' ? provider : 'jev'
 // JEV gets each question with its own evidence. Another provider gets one text with the
 // evidence of all questions of a call.
-export const separate = (provider: string) => provider === 'jev'
+export const separate = (provider: string) => dialect(provider) === 'jev'
 export function batch(plan: Plan, indices: number[], provider: string = 'jev', followUp = false) {
   const scoped = separate(provider)
   const state: Record<string, Evidence | string> = scoped ? { task, scope } : {}

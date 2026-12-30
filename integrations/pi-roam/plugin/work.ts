@@ -369,7 +369,7 @@ const save = () => write(file, state)
 // here, unless the release is not in the work any more.
 async function onlyShown(e: unknown) {
   if (!(e instanceof Refused)) throw e
-  const now = hears(await baag.development())
+  const now = hears(await baag.first())
   if (now.state !== 'development' || now.project.id !== d.project.id || keyOf(now) !== state.key) throw e
 }
 const step = (
@@ -824,14 +824,17 @@ async function open(works: boolean, goes: boolean) {
     // The command of an earlier edition would put that one back in the place of this one.
     // And a memory with a mark that the release never had is about another one.
     const same =
-      own?.approval.edition === d.edition &&
+      !!own &&
+      own.approval.edition === d.edition &&
       [d, ...(d.earlier ?? [])].some((x) => x.edition === d.edition && x.mark === own.approval.mark)
     const last = d.state === 'blocked' ? own : undefined
     // The push alone was enough for the product, and then this command was interrupted.
     // While it runs, nobody has to do anything.
     const unsaid = d.state === 'implemented' && s.publish && own && same && (works || !(await busy()))
     // The same commit can be pushed again after another sending, when the command has finished for it.
-    const open = unsaid && own.calls !== null && own.pushing !== own.published && own.pushing
+    // An earlier container did not write whether there was a command.
+    const called = !!own && (own.calls === undefined || own.calls === own.pushing)
+    const open = unsaid && called && own.pushing !== own.published && own.pushing
     const due = unsaid && dueOf(own)
     const looks = (pushing?: string) =>
       standing(d, s, { stood: stoodOf(own, d), pushing }).catch(() => undefined)
@@ -841,18 +844,25 @@ async function open(works: boolean, goes: boolean) {
     const there = arrived || at?.unanswered ? at : due ? await looks() : undefined
     const undone = !!there && !there.unanswered && !there.holds
     const late = !undone && (arrived ? open : due)
+    const { checked } = own ?? {}
+    const asChecked = !!checked && checked.commit === late && checked.basis === basisOf()
     const maybe = !due && open && !arrived && (!at || at.unanswered) && open
     throw new Stop(
       [
         nothingNow(d),
         ...(late
           ? [
-              `The product names it already, but the command in \`publish\` has not finished for the commit ${late.slice(0, 12)}: ${s.publish}. Tell the person, who has to run it.`,
+              `The product names it already, but the command in \`publish\` has not finished for the commit ${late.slice(0, 12)}: ${s.publish}. Tell the person, who ${asChecked ? 'has' : 'decides whether'} to run it.`,
             ]
           : []),
         ...(maybe
           ? [
               `The product names it already, but the server of the product gave no answer, so nobody knows whether the commit ${maybe.slice(0, 12)} has arrived and the command in \`publish\` is left to run for it. Run \`baag status\` again later: ${s.publish}`,
+            ]
+          : []),
+        ...(same && d.state === 'implemented' && waiting().length
+          ? [
+              `These tasks are not done here: ${titles()}. Tell the person. What the product does not have belongs to the next release.`,
             ]
           : []),
         ...(last?.failure ? [lastFailure + last.failure] : []),
@@ -900,7 +910,10 @@ async function open(works: boolean, goes: boolean) {
       approval: await baag.approval(d),
       key,
       stood: stoodOf(own, d),
-      ...(own?.pushing && { pushing: own.pushing, calls: own.calls }),
+      ...(own?.pushing && {
+        pushing: own.pushing,
+        calls: own.approval?.edition === d.edition ? own.calls : '',
+      }),
       ...(own?.waited && { waited: own.waited }),
       ...(own && (own.look || !madeFor(own, d)) && { look: true }),
       // The branch can have work of the release that nobody can name any more.
@@ -980,6 +993,7 @@ async function open(works: boolean, goes: boolean) {
       if (!(e instanceof Refused) || e.closed) throw e
     })
   away = left(state, d, s) || (await published(d, s, true))
+  await seesUnrun(works)
   if (!works) return
   await unlock(tree, 'index', 'HEAD', 'ORIG_HEAD')
   if (goes) await tellScheme()
@@ -1045,7 +1059,7 @@ function sentOut(commit: string) {
 function accept(at: Standing) {
   if (!at.holds) throw new Spent(movedAway(d, s, at))
   if (at.arrived) {
-    // Only as long as nothing new was planned since. Otherwise it is a commit of the branch.
+    // Only as long as nothing new was built since. Otherwise it is a commit of the branch.
     if (state.checked?.commit === state.pushing) state.pushed = state.accepted = state.pushing!
     sentOut(state.pushing!)
     delete state.pushing
@@ -1199,13 +1213,15 @@ const nothingNow = (now: Development) =>
   `${now.release ? now.name + ' is ' + now.state : 'There is no release'}. Nothing is in development, so end your turn.`
 // Whether an answer says everything that `isSent` compares. What is missing is no reason to end
 // anything. That there is no release at all is a whole answer too.
-const isWhole = ({ project, release, edition, state, sent, mark }: Development) =>
+const isWhole = ({ project, release, edition, state: now, sent, mark }: Development) =>
   !!project?.id &&
   (release === null ||
     (!!release &&
       !!edition &&
-      !!state &&
-      (state !== 'development' || (!!sent?.time && sent.mark === mark))))
+      ['development', 'blocked', 'implemented', 'idle'].includes(now) &&
+      // Once a release has marks, each new sending has one too.
+      (now !== 'development' ||
+        (!!sent?.time && sent.mark === mark && (!!mark || !state.approval.mark)))))
 // A program or the tests at work. Baag calls nobody, so it is asked meanwhile, and they end once it
 // says that the release is not in development with this mark any more. That is no result of theirs.
 // Any trouble with the question is no answer, and the work goes on: before anything is published
@@ -1213,15 +1229,24 @@ const isWhole = ({ project, release, edition, state, sent, mark }: Development) 
 async function attended<T>(act: (stop: AbortSignal) => Promise<T>) {
   const [stop, over] = [new AbortController(), new AbortController()]
   // The usual connection can try again for minutes. A question ends before the next one is due.
-  const asks = new Baag(s, [], () => AbortSignal.any([over.signal, AbortSignal.timeout(25000)]))
+  // That holds for all pages of an answer together.
+  let limit = AbortSignal.timeout(0)
+  const asks = new Baag(s, [], () => AbortSignal.any([over.signal, limit]))
   let gone = undefined as Stop | undefined
   let asking = false
   const look = async () => {
     if (asking || gone) return
     asking = true
+    limit = AbortSignal.timeout(25000)
     try {
-      const now = await asks.latest()
-      if (!isWhole(now) || over.signal.aborted || isSent(hears(now))) return
+      // The first page says already whether it goes on. The others are only for the tasks.
+      const now = await asks.first()
+      if (!isWhole(now) || over.signal.aborted) return
+      if (isSent(now)) {
+        const all = now.total ? await asks.latest() : now
+        if (!over.signal.aborted) hears(all)
+        return
+      }
       gone = new Stop(
         now.state === 'development'
           ? `The owner has sent the release again since, and ${now.name} is in development now. What was under way has ended and does not count. Run: baag status`
@@ -1596,7 +1621,12 @@ async function plan(note: string) {
     if (nothing) state.nothing = true
     else delete state.nothing
     // New work has to be checked, pushed and published like the first.
-    if (answer.tasks.length) for (const name of ['pushed', 'checked'] as const) delete state[name]
+    if (answer.tasks.length) {
+      delete state.pushed
+      // While nobody knows whether the last push has arrived, this says what was in it. A check of
+      // other tasks never counts for these.
+      if (!state.pushing) delete state.checked
+    }
     save()
     return overview()
   }
@@ -1662,6 +1692,18 @@ function check(tasks: Plan['tasks'], finished: Task[]) {
 }
 const another =
   'Usually the rest belongs to the next release: end your turn. Only if the product must not have it like this and does not name it yet, run: baag block "what is missing". Then the owner decides, and it gets a new mark if it is sent again.'
+// The command can be set after the push. As long as a late task is open, no command of the container
+// comes to it. It is not named while it runs, or if somebody has undone its commit in the branch.
+let unrun = ''
+async function seesUnrun(works: boolean) {
+  unrun = ''
+  const { pushed, published } = state
+  if (!away || !s.publish || !pushed || published === pushed || !waiting().length) return
+  if (!works && (await busy())) return
+  const at = await standing(d, s, { stood: stoodOf(state, d) }).catch(() => undefined)
+  if (at && !at.unanswered && !at.holds) return
+  unrun = ` The command in \`publish\` has not finished for the commit ${pushed.slice(0, 12)}: ${s.publish}. If the product needs it, tell the person, who decides whether to run it.`
+}
 // The product can name a release at any moment once it has left the container, and then it is
 // implemented. So what is built after that could be missing in it, and both would have the same mark.
 async function stillHere(from: 'leadplan' | 'leaddo') {
@@ -1702,7 +1744,8 @@ async function stillHere(from: 'leadplan' | 'leaddo') {
     await tellRuns()
     await waitsNow()
   }
-  throw new Stop(`${d.name} is already published, so nothing new is built for it. ${another}`)
+  await seesUnrun(true)
+  throw new Stop(`${d.name} is already published, so nothing new is built for it. ${another}${unrun}`)
 }
 // Nothing is built or published while the tech lead has to look at it first.
 function ready() {
@@ -1713,6 +1756,13 @@ function ready() {
   if (state.replan) throw new Stop('The tasks are not planned for this release yet. Run: baag plan')
 }
 
+const titles = () =>
+  waiting()
+    .map((t) => `${t.number}. ${t.title}`)
+    .join(', ')
+// They are not done in what was published, so somebody has to know of them.
+const tooLate = () =>
+  `These tasks came into Baag or were opened again too late for it: ${titles()}. ${d.state === 'development' ? another : 'What it does not have belongs to the next release.'}`
 const waiting = () => d.tasks.filter((t) => t.state !== 'done' && t.state !== 'dropped')
 // What still needs a plan. An opened task covers its items only when it is done again, but it is
 // there to build them.
@@ -2665,7 +2715,7 @@ async function finish(): Promise<string> {
       // The check can take hours. Only what the owner still wants to have is published. Nothing
       // that waits for the network may come between this and the push.
       const now = await lastLook(isSame)
-      if (!walk.answer('quick', !!now) || !now) throw tooSlow()
+      if (!walk.answer('quick', !!now) || !now) throw tooSlow('Nothing more was pushed or published.')
       walk.answer('still', isSame(now))
       await unchanged(now)
       if (refusal) throw refusal
@@ -2731,13 +2781,21 @@ async function finish(): Promise<string> {
       }
       // The push alone can be enough for the product to name it. But if it names another edition or
       // another sending, the command would put the earlier one back in its place.
-      const agrees = (now: Development) =>
-        isSame(now) || (now.state === 'implemented' && madeFor(state, now))
+      const agrees = (now: Development) => isSame(now) || (isNamed(now) && planOf(now) === planOf(d))
       const now = await lastLook(agrees, looks)
       walk.answer('server3', true)
-      if (!walk.answer('quick2', !!now) || !now) throw tooSlow()
+      if (!walk.answer('quick2', !!now) || !now)
+        throw tooSlow(
+          `The commit ${state.pushed!.slice(0, 12)} is in the branch ${s.branch} already, and only the command in \`publish\` has not begun. Nothing has to be pushed again.`,
+        )
       walk.answer('intact', true)
-      if (!walk.answer('agrees', agrees(now))) await unchanged(now)
+      if (!walk.answer('agrees', agrees(now))) {
+        if (!isNamed(now)) await unchanged(now)
+        d = now
+        throw new Stop(
+          `The product names ${d.name} already, and its tasks were changed in Baag since the check. So the command in \`publish\` has not run for the commit ${state.pushed!.slice(0, 12)}: ${s.publish}. ${waiting().length ? tooLate() + ' ' : ''}Tell the person, who decides whether to run it. End your turn.`,
+        )
+      }
       // Then Baag takes no reports any more, and the command has to run all the same.
       if (refusal && now.state !== 'implemented') throw refusal
       if (missing) {
@@ -2772,18 +2830,15 @@ async function finish(): Promise<string> {
     // another edition.
     const { name } = d
     await reads()
-    if (d.state === 'implemented' && madeFor(state, d))
-      return `${name} is implemented. Nothing is in development, so end your turn.`
+    if (isNamed(d))
+      return `${name} is implemented. ${waiting().length ? tooLate() + ' ' : ''}Nothing is in development, so end your turn.`
     if (d.state !== 'development')
       return `${name} is published. In Baag ${d.name} is ${d.state} now. Nothing is in development, so end your turn.`
     if (d.release !== state.approval.release)
       return `${name} is published, and ${d.name} is in development now. Run: baag status`
     if (!madeFor(state, d))
       return `${name} is published, but the owner has sent the release again since. Run: baag status`
-    if (waiting().length)
-      return `${name} is published without these tasks, which came into Baag too late for it: ${waiting()
-        .map((t) => `${t.number}. ${t.title}`)
-        .join(', ')}. ${another}`
+    if (waiting().length) return `${name} is published. ${tooLate()}`
     return `${name} is published. Baag marks it as implemented when the product itself names it. End your turn.`
   }
   throw new Stop(`The branch ${s.branch} moves on faster than it can be checked. End your turn.`)
@@ -2804,17 +2859,20 @@ async function lastLook(agrees: (now: Development) => boolean, branch?: () => Pr
     if (quick || !agrees(now)) return now
   }
 }
-const tooSlow = () =>
+const tooSlow = (done: string) =>
   new Stop(
-    `Baag or the server of the product answers too slowly, so nobody knows how it is now, and nothing goes on. ${tries} tries were made, with at most ${soonBaag / 1000} seconds for Baag and ${soonCode / 1000} for the server. End your turn, and run baag finish again later. If it stays like this, tell the person.`,
+    `${done} Baag or the server of the product answers too slowly, so nobody knows how it is now, and nothing goes on. ${tries} tries were made, with at most ${soonBaag / 1000} seconds for Baag and ${soonCode / 1000} for the server. End your turn, and run baag finish again later. If it stays like this, tell the person.`,
   )
 // Others can change the release while a command works.
 const isSent = (now: Development) => now.state === 'development' && madeFor(state, now)
+// The product names exactly the sending that the work here was made for.
+const isNamed = (now: Development) => now.state === 'implemented' && madeFor(state, now)
 const isSame = (now: Development) => isSent(now) && planOf(now) === planOf(d)
 async function unchanged(now: Development) {
   if (!isSent(now)) throw new Stop(`${d.name} was changed in Baag during the check. Run: baag status`)
   if (planOf(now) === planOf(d)) return
   d = now
+  await seesUnrun(true)
   throw new Stop(
     `The tasks of ${d.name} were changed in Baag during the check, so nothing more was published.\n\n${overview()}`,
   )
@@ -3028,6 +3086,8 @@ function overview() {
           : waiting().length
             ? 'baag plan'
             : 'baag finish'
+  // A command that was set only after the push can still run for it.
+  const left = !!s.publish && !!state.pushed && state.published !== state.pushed
   // What came after the push is built only once the release was sent again.
   const late = away && d.tasks.some((t) => !over(t))
   return [
@@ -3035,8 +3095,8 @@ function overview() {
     ...d.tasks.filter((t) => t.state !== 'dropped').map(mark),
     ...(state.failure ? [lastFailure + state.failure] : []),
     late
-      ? `Next: ${d.name} is already published, so nothing new is built for it. ${another}`
-      : `Next: ${away && waits(d) ? 'nothing. The product has to name the release. End your turn.' : next}`,
+      ? `Next: ${d.name} is already published, so nothing new is built for it. ${another}${unrun}`
+      : `Next: ${away && waits(d) && !left ? 'nothing. The product has to name the release. End your turn.' : next}`,
   ].join('\n')
 }
 // With the output that Baag does not get.
@@ -3133,7 +3193,7 @@ async function said(e: Error) {
     if (e instanceof Spent) return [e.message, e.log, await block(e.message)].filter(Boolean).join('\n\n')
     if (e instanceof Refused) {
       // The product can name the release while the command is still at work.
-      const now = await baag.development()
+      const now = await baag.first()
       if (now.release && now.state !== 'development') return nothingNow(now)
     }
   } catch (other) {

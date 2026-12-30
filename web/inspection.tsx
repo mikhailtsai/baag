@@ -13,7 +13,7 @@ import {
 } from '../src/workflow.ts'
 import { releaseName } from '../src/development.ts'
 import { uid } from '../src/graph.ts'
-import { batch, type Origin, type Verdict, type inspectionStatus } from '../src/inspection.ts'
+import { batch, dialect, type Origin, type Verdict, type inspectionStatus } from '../src/inspection.ts'
 import { semanticReview } from '../src/carry.ts'
 import { Rows } from './ui.tsx'
 import { versionLabel } from './terms.ts'
@@ -260,10 +260,7 @@ export function Inspection({
   const rounds = subject.rounds ?? []
   const last = rounds.at(-1)
   const owner = active && work.role === 'owner'
-  const external =
-    route &&
-    (route.provider === 'jev' || route.provider === 'gemini') &&
-    !work.policy?.disabled.includes(route.provider)
+  const external = route && !route.local && !work.policy?.disabled.includes(dialect(route.provider))
   const left = work.quotas.decision?.remaining ?? 0
   const revision = c?.review ?? b!.versions.length
   const run = useRun()
@@ -694,7 +691,7 @@ export function Inspection({
         ) : (
           <small>
             {msg(
-              'For batch review assign Jev or Gemini Decision in Connections. You can review these questions manually.',
+              'For batch review assign Jev, Gemini Decision or another decision model in Connections. You can review these questions manually.',
             )}
           </small>
         ))}
