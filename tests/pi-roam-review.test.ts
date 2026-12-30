@@ -416,7 +416,15 @@ test('a file that by its name holds keys goes to no model', () => {
     'prod.auto.tfvars.json credentials/prod.json .envs/.production/.postgres .env/production ' +
     'env.production .env.dist.local server.key.bak server.pem.old .npmrc.bak _netrc gcp-key.json ' +
     'private_key.txt rootkey.csv prod_accessKeys.csv auth.json token.json .config/gh/hosts.yml ' +
-    'group_vars/all/vault.yml passphrase.txt key.properties client.ovpn krb5.keytab .aws/setup.py'
+    'group_vars/all/vault.yml passphrase.txt key.properties client.ovpn krb5.keytab .aws/setup.py ' +
+    '.secrets .secret .credentials .password .passwd .passwd-s3fs .vault_password .vault-password ' +
+    '.kubeconfig .api_key .deploy_key .secret_key_base .htpasswd-prod config/prod.secret.exs ' +
+    'Secrets.xcconfig ios/Secrets.plist admin.kubeconfig release.keystore.b64 deploy_key.rsa ' +
+    'service-account.json.b64 secrets.tfbackend secrets.jsonc web.secrets.config secrets.yml~ ' +
+    'secrets.yml.save credentials.json.orig secrets.yml.j2 secrets.yaml.tpl secrets/env.sh ' +
+    'secrets/db.sql secrets/prod.asc secrets/token.b64 secrets/tls.crt .secrets/a.prv secrets.sh ' +
+    'passwords.sql .keys config/app.secret api_key.sh deploy_key~ config/secrets.exs kubeconfig.tpl ' +
+    'locales/en/service-account.json .passwd.sh'
   for (const path of keys.split(' ')) assert.ok(secret(path), path)
   const code =
     '.env.example .env.sample prod.env.template secrets.example.yml src/env.ts src/app.env.ts ' +
@@ -425,7 +433,10 @@ test('a file that by its name holds keys goes to no model', () => {
     'migrations/20260101_add_password_reset.sql infra/secrets.tf modules/secrets/main.tf ' +
     'lib/password_reset.ex password_field.dart src/password.c src/keystore.h credential.cpp ' +
     'forgot-password.hbs reset_password.html.erb rotate-secrets.sh turkeys.json monkeys.yml ' +
-    'keyboard.json Makefile src/tokens.json'
+    'keyboard.json Makefile src/tokens.json locales/en/auth.json lang/de/passwords.json ' +
+    'packages/credentials/package.json packages/credentials/Dockerfile icons/password.svg ' +
+    'login_password.feature i18n/keys.json env.d.ts ' +
+    'test/password_test.exs'
   for (const path of code.split(' ')) assert.ok(!secret(path), path)
 })
 

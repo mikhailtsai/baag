@@ -105,20 +105,28 @@ const generated =
 const always = [
   // Every name that begins like this, such as `.env.production.local`, `.env.js` or `.env-prod`.
   /^\.(env|envrc|flaskenv|dev\.vars)([.~_-].*)?$/i,
-  /^[._]?(npmrc|yarnrc\.yml|netrc|pypirc|htpasswd|pgpass|my\.cnf|s3cfg|dockercfg|dockerconfigjson|git-credentials|vault_pass|vault-token)(\.(bak|old|orig))?$/i,
+  /^[._]?(npmrc|yarnrc\.yml|netrc|pypirc|htpasswd|pgpass|my\.cnf|s3cfg|dockercfg|dockerconfigjson|git-credentials|vault_pass|vault-token)([.~_-].*)?$/i,
   /^id_(rsa|dsa|ecdsa|ed25519)/i,
-  /\.(pem|key|p8|p12|pfx|jks|jceks|keystore|kdbx|ppk|gpg|keytab|ovpn|tfvars|tfstate)(\.(json|enc|bak|backup|old|orig|\d+))*$/i,
+  /\.(pem|key|p8|p12|pfx|jks|jceks|keystore|kdbx|ppk|gpg|keytab|ovpn|tfvars|tfstate)(\.(json|enc|bak|backup|old|orig|save|b64|base64|txt|\d+)|~)*$/i,
   // Everything in these folders.
   /(^|\/)\.(aws|ssh|gnupg|kube|envs?)\//i,
   /(^|\/)(\.docker\/config\.json|\.?kube\/config|gh\/hosts\.yml)$/i,
 ]
-// These words speak of a key in a file of settings. A source, a migration or a page with such a
-// name is what a review is about.
+// These words speak of a key. A source, a migration or a page with such a name is what a review is
+// about, so it is read. Whatever is not known for a source stays out: the report names it.
 const words =
-  /secret|credential|passw(or)?d|passphrase|service[_-]?account|adminsdk|kubeconfig|keystore|vault|((deploy|api|access|private|root|gcp|sa)[_-]?|^)keys?([._-]|$)|^env\.|\.env(\.|$)|^(auth|token)\.json$/i
-const settingsFolders = /(^|\/)\.?(secrets?|credentials?)\//i
-const settingsFile =
-  /(^|\/)[^/.]+$|\.(ya?ml|json|toml|ini|txt|env|properties|enc|xml|csv|conf|cfg|local|production|prod|development|dev|staging|test|bak|old)$/i
+  /secret|credential|passw(or)?d|passphrase|service[_-]?account|adminsdk|kubeconfig|keystore|vault|((deploy|api|access|private|root|gcp|sa)[_-]?|^\.?)keys?([._~-]|$)|^env\.|\.env(\.|$)|^(auth|token)\.json$/i
+const keyFolders = /(^|\/)\.?(secrets?|credentials?)\//i
+const source =
+  /\.([cm]?[jt]sx?|py|rb|go|java|kts?|rs|php|cs|swift|scala|dart|lua|ex|erl|clj|c|h|cc|cpp|hpp|mm?|vue|svelte|astro|mdx?|rst|adoc|html?|s?css|less|proto|graphql|prisma|feature|snap|svg|tf)$|_test\.exs$/i
+// Read too, but not in a folder for keys: there they can set the values themselves.
+const script = /\.(sql|sh|bash|hbs|erb|ejs|pug|twig|liquid|j2|tmpl|tpl)$/i
+// These hold the values themselves: a script with no other name than that, or a template of settings.
+const values =
+  /^\.?(secrets?|credentials?|passwords?|passwd|vault|kubeconfig|service[_-]?account|((deploy|api|access|private|root|gcp|sa)[_-]?)?keys?)\.(sql|sh|bash|hbs|erb|ejs|pug|twig|liquid|j2|tmpl|tpl)$|\.(ya?ml|json|toml|ini|env|properties|conf|cfg|xml)\.(j2|tmpl|tpl|erb|ejs|hbs|liquid|twig)$/i
+const plain = /^((package|composer|tsconfig|project)\.json|Dockerfile|Makefile|README|LICENSE)$/i
+const texts =
+  /(^|\/)(locales?|i18n|lang|translations)\/(.*\/)?(auth|token|keys?|passwords?)\.(json|ya?ml)$/i
 export const secret = (path: string) => {
   const name = path.slice(path.lastIndexOf('/') + 1)
   // Such a file shows only which keys there are.
@@ -127,7 +135,11 @@ export const secret = (path: string) => {
   )
     return false
   if (always.some((s) => s.test(name) || s.test(path))) return true
-  return settingsFile.test(path) && (settingsFolders.test(path) || words.test(name))
+  const folder = keyFolders.test(path)
+  if (!folder && !words.test(name)) return false
+  if (values.test(name)) return true
+  if (plain.test(name) || (!folder && texts.test(path))) return false
+  return !(source.test(name) || (!folder && script.test(name)))
 }
 const data = new Set(
   '.json .jsonl .ndjson .csv .tsv .xml .svg .txt .snap .sql .yaml .yml .lock .html'.split(' '),
@@ -621,6 +633,7 @@ async function next(now: () => number) {
   } catch (e) {
     if (!(e instanceof Refused)) throw e
     // An earlier BAAG has no reviews. It can be updated at any time.
+    console.error('[review] BAAG does not say whether a version waits: ' + e.message)
     pause = now() + 10 * minute
     return
   }
