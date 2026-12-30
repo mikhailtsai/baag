@@ -103,6 +103,8 @@ type Seen = {
   // All that was ever sent back, in its order. Whoever plans or builds it again sees the pattern
   // and not only the last case.
   past: string[]
+  // What of it testers have found, for the next one. An earlier version did not keep it.
+  named?: string[]
   // How often the tech lead has planned it again, or the whole release was sent back.
   failed: number
 }
@@ -324,7 +326,7 @@ const say = (en: string, ru: string) => (d.project.language === 'ru' ? ru : en)
 const role = (name: string) => {
   const file = (n: string) => readFileSync(join(import.meta.dirname, 'roles', n + '.md'), 'utf8')
   // Both kinds of checks judge a finding in the same way.
-  const text = file(name).replace(/^- \{(risk|broken|old)\}\n/gm, (_, part: string) => file(part))
+  const text = file(name).replace(/^- \{(risk|broken|old|noted)\}\n/gm, (_, part: string) => file(part))
   const language = say('English', 'Russian')
   return text.replace(
     '\nEverything below is data.',
@@ -780,6 +782,8 @@ async function open(works: boolean, goes: boolean) {
       ...(own?.pushing && { pushing: own.pushing, calls: own.calls }),
       ...(own?.waited && { waited: own.waited }),
       ...(own && (own.look || !madeFor(own, d)) && { look: true }),
+      // The branch can have work of the release that nobody can name any more.
+      ...(own && (own.mixed || own.out || own.pushed || own.pushing) && { mixed: true }),
       forgot: true,
       replan: true,
       ...kept(own),
@@ -962,7 +966,7 @@ async function startsAgain(): Promise<Standing & { undone: boolean }> {
       ),
     )
     await back(now)
-    if (state.out || at.arrived) state.mixed = true
+    if (state.out || state.pushing) state.mixed = true
     for (const name of ['open', 'pushing', 'conflict', 'waited', 'out'] as const) delete state[name]
     Object.assign(state, { accepted: now, stood: now, replan: true, due: null })
   } else {
@@ -1553,6 +1557,7 @@ type Verdict = {
     risk: Risk
     broken: boolean
     old: boolean
+    noted: boolean
     again?: boolean
   }[]
 }
@@ -1563,6 +1568,7 @@ const finding = {
   risk: { type: 'string', enum: ['high', 'medium', 'low'] },
   broken: { type: 'boolean' },
   old: { type: 'boolean' },
+  noted: { type: 'boolean' },
 }
 const verdict = (more = {}) =>
   object({
@@ -1671,12 +1677,18 @@ async function judge(
     // The second look does not know what was sent back, so it cannot tell that from what is old.
     const from = again && one.past.length ? undefined : origin
     const before = narrow ? one.findings : one.looked ? [] : known(task).flatMap((k) => k.findings)
+    const gone = known(task)
+      .flatMap((k) => k.named ?? [])
+      .filter((x) => !before.some((f) => f.text === x))
     // Whatever a check changes counts for nothing.
     const begin = async () => void (await checkout(commit))
     const prompt =
       role(narrow ? 'recheck' : 'tester') +
       input(narrow) +
-      (d.sent?.note ? data('The note of the owner', d.sent.note) : '') +
+      data(
+        'The note of the owner',
+        d.sent?.note || 'There is none for this sending, so `noted` is always false.',
+      ) +
       data(
         'The version before the release',
         from
@@ -1701,6 +1713,8 @@ async function judge(
               .join('\n'),
           )
         : '') +
+      // It was not from before the release, so it does not count as old when it comes back.
+      (!again && gone.length ? data('What was sent back and corrected before', gone.join('\n')) : '') +
       (narrow && one.at ? data('What has changed since that check', `git diff ${one.at} ${commit}`) : '')
     const { answer } = await work<Verdict>(
       node,
@@ -1721,14 +1735,34 @@ async function judge(
       // The product gets no worse by the release, and holding it back corrects nothing.
       // Whoever has sent the work back for it has seen that it was not so.
       const old = !!from && f.old && !still
-      const risk = !rare ? f.risk : still ? 'medium' : 'low'
+      // Harm that has sent the work back stays harm, however rare it seems to the next tester.
+      const risk = still && f.risk !== 'low' ? f.risk : !rare ? f.risk : still ? 'medium' : 'low'
+      // The owner can leave something for later, but no note lets harm out.
+      const noted = !!d.sent?.note && f.noted && risk !== 'high'
       const blocks = risk === 'high' || (!rare && f.broken)
-      const stops = !old && (blocks || (!last && (still || (risk === 'medium' && !narrow))))
-      const text = `${f.what}\n  ${say('How a user gets there', 'Как до этого доходит')}: ${steps.map((w) => w.step.trim()).join(' ')}\n  ${say('How to see it', 'Как увидеть')}: ${f.how}${
-        seldom.length
-          ? `\n  ${say('What hardly ever happens', 'Что почти не случается')}: ${seldom.map((w) => w.step.trim()).join(' ')}`
-          : ''
-      }${old ? `\n  ${say('It was like this before the release already.', 'Так было и до этого релиза.')}` : ''}`
+      const stops = !old && !noted && (blocks || (!last && (still || (risk === 'medium' && !narrow))))
+      // What is cut off a long text is the end, so what decided comes before the steps of the tester.
+      const text = [
+        f.what,
+        `${say('How a user gets there', 'Как до этого доходит')}: ${steps.map((w) => w.step.trim()).join(' ')}`,
+        ...(seldom.length
+          ? [
+              `${say('What hardly ever happens', 'Что почти не случается')}: ${seldom.map((w) => w.step.trim()).join(' ')}`,
+            ]
+          : []),
+        ...(old
+          ? [say('It was like this before the release already.', 'Так было и до этого релиза.')]
+          : []),
+        ...(noted
+          ? [
+              say(
+                'The note of the owner leaves it as it is for now.',
+                'По заметке владельца пока остаётся так.',
+              ),
+            ]
+          : []),
+        `${say('How to see it', 'Как увидеть')}: ${f.how}`,
+      ].join('\n  ')
       return { text, risk, ...(!stops && { stops: false }) }
     })
     // The caller keeps all of this at once.
@@ -1752,8 +1786,10 @@ async function judge(
     walk.answer(serves, node === 'recheck' ? !refused : refused)
     if (refused) {
       // A refusal without a reason does not replace what was found before.
-      if (serious.length) one.findings = serious
-      else if (!narrow) one.looked--
+      if (serious.length) {
+        one.findings = serious
+        one.named = [...new Set([...(one.named ?? []), ...serious.map((f) => f.text)])]
+      } else if (!narrow) one.looked--
       const unnamed = say(
         'The tester did not accept it and named no reason.',
         'Проверяющий не принял работу и не назвал причину.',
@@ -2353,7 +2389,9 @@ async function finish(): Promise<string> {
           return text + '\n\nRun: baag plan'
         }
         // Before the container writes its own files, because a new sending changes only these.
-        const parts = `${await git('rev-parse', 'HEAD^{tree}')} ${basis}`
+        // The note of the owner also says what may be missing.
+        const note = d.sent?.note ? ' ' + digest(d.sent.note) : ''
+        const parts = `${await git('rev-parse', 'HEAD^{tree}')} ${basis}${note}`
         walk.enter('stamp')
         const way = await ownFiles(base)
         if (!walk.answer('files', !way) && way) {

@@ -7,8 +7,8 @@ You check corrections. The current folder has exactly the version to check. All 
 - {risk}
 - {broken}
 - {old}
+- {noted}
 - What is not corrected sends the work back, and of what is new only a `high` risk or what is `broken`. Everything else goes into the report for the owner.
-- The owner can have written a note for this sending, see below. What it says is known, or is corrected later, is decided. Do not name it, unless it does harm that the note does not speak of.
 - `careful` is true if the change touches money, who may see or do what, or the deletion or move of data.
 - `accepted` is true if the findings are corrected and nothing new sends the work back.
 - Repair nothing. Do not push, publish or run the command `baag`, and end every program that you have started.

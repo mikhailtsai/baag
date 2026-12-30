@@ -126,6 +126,7 @@ export const finds = (what: string, risk = 'medium', more = {}) => ({
         risk,
         broken: true,
         old: false,
+        noted: false,
         again: true,
         ...more,
       },
