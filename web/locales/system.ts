@@ -156,7 +156,7 @@ const messages: [en: string, ru: string][] = [
   ['No reliable answer. Check model settings or proceed manually.', 'Нет достоверного ответа. Проверьте настройки модели или продолжите вручную.'],
   ['Inconsistent model response', 'Ответ модели противоречив'],
   ['An API key requires HTTPS', 'Для ключа нужен HTTPS'],
-  ['The text is too long for this model', 'Слишком длинный текст для модели'],
+  ['The provider could not use the request. The text may be too long for this model, or the model name is wrong.', 'Провайдер не смог обработать запрос. Возможно, текст слишком длинный для этой модели или имя модели неверное.'],
   ['Model not connected', 'Модель не подключена'],
   ['Generative model not connected', 'Генеративная модель не подключена'],
   ['External models require HTTPS', 'Для внешней модели нужен HTTPS'],

@@ -84,7 +84,7 @@ export async function post(url: string, input: unknown, key?: string, goSession?
   if (!r.ok)
     throw new Problem(
       r.status === 422
-        ? 'The text is too long for this model'
+        ? 'The provider could not use the request. The text may be too long for this model, or the model name is wrong.'
         : [400, 404].includes(r.status)
           ? 'Provider rejected the request. Check the model name and reasoning level.'
           : 'Provider rejected the request (' + r.status + ')',
