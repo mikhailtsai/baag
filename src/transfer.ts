@@ -69,6 +69,7 @@ function leftOut(p: Project): Left {
     blocks: sum(work.map((d) => d.blocks.length)),
     schemes: sum(work.map((d) => Number(!!d.scheme))),
     runs: sum(work.map((d) => d.runs?.length ?? 0)),
+    reviews: p.specReviews?.length ?? 0,
   }
   return Object.fromEntries(Object.entries(all).filter(([, n]) => n > 0))
 }
@@ -150,6 +151,7 @@ const lost: Record<keyof Left, [string, string]> = {
   blocks: ['blocks', 'блокировки'],
   schemes: ['schemes of the work', 'схемы работы'],
   runs: ['runs', 'запуски'],
+  reviews: ['reviews by the executor', 'ревью исполнителя'],
 }
 function missing(left: Left | undefined, ru: boolean) {
   const all = Object.entries(left ?? {}).map(

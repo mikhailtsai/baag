@@ -62,7 +62,7 @@ Open **What is missing** on a draft or candidate. BAAG prepares questions locall
 
 In [Connections → Models](http://localhost:7410/?setup=models), the installation administrator can assign [JEV](https://api.typesafe.ai/docs), Gemini Decision or [another service with the same API as JEV](docs/semantic-review.md#other-decision-models) to checks, and DeepSeek V4.1 Flash through [OpenCode Go](https://opencode.ai/docs/console/go/) to drafts. External calls start disabled on a fresh installation. Optional daily limits apply **per project, provider and model**, reset at **00:00 UTC** and include connection tests and failed attempts. A batch costs one attempt. Provider billing and subscription limits apply separately.
 
-Review is advisory by default. The owner can require a semantic review in **What is missing → Project review policy**. A strict candidate with conflicts or incomplete evidence needs further work or a recorded personal review. Formal issues still block release. [Review workflow and examples](docs/semantic-review.md).
+Review is advisory by default. The owner can require a semantic review in **What is missing → Project review policy**. A strict candidate with conflicts or incomplete evidence needs further work or a recorded personal review. Formal issues still block release. [Review workflow and examples](docs/semantic-review.md). The executor can also [read the whole version](docs/spec-review.md) before you approve it.
 
 ## Explore a large map
 

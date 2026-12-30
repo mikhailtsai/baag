@@ -41,11 +41,11 @@ For a release that an earlier version of BAAG sent, the times decide: a task, a 
 
 Create a connection under **Connections → MCP agent** with **Do the work** and a name such as `Team`.
 
-| Access              | For whom               | What it can do                                                                                                |
-| ------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------- |
-| **Read only**       | A reader or an analyst | Read everything, including drafts and the state of the work                                                   |
-| **Prepare changes** | An author's agent      | Also prepare branches and candidates                                                                          |
-| **Do the work**     | An executor            | Read releases and report tasks, a scheme, runs, findings and a block. No drafts and no changes of any version |
+| Access              | For whom               | What it can do                                                                                                                                                                                    |
+| ------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Read only**       | A reader or an analyst | Read everything, including drafts and the state of the work                                                                                                                                       |
+| **Prepare changes** | An author's agent      | Also prepare branches and candidates                                                                                                                                                              |
+| **Do the work**     | An executor            | Read releases and report tasks, a scheme, runs, findings and a block. Read a draft only if the owner has sent it for a [review](#review-a-version-before-its-approval). No changes of any version |
 
 A connection for work cannot change the specification: BAAG does not offer it the tools, and refuses such a request. Which agents, models and repositories an executor uses is its own business.
 
@@ -233,6 +233,78 @@ You learn that the owner has stopped the release when you ask `development` the 
 In `blocked` and in each entry of `blocks` `stopped` is there only if the owner has stopped the release. Do not conclude it from `author`, because your connection has the name of its person too. `reason` is always a text and is empty if the owner gave none. `said` is a list of what your last report of a step or of runs said in this sending. After a `step` it has only this step. After `runs` it has all runs of this report in their order, whatever their state is, and then your step if it still held: a step holds until the next one, until a new run begins, or until the release is blocked, implemented or sent again. What an earlier report said about another run is not there, and tasks, findings and the scheme do not change the list. Each entry has `title`, `who`, `program`, `task`, `note` and `time` as far as BAAG knew them when the report arrived. `note` has your own words: the `note` of the step or the `result` of the run. BAAG cuts off spaces and line breaks at both ends, and the limit of the text counts what remains. The page shows it in full, with the spaces and line breaks inside it. `said` is missing if you reported no step and no run, and in blocks of earlier versions. `note` is missing if you sent no such text, and in blocks of versions that did not keep it. In an entry of `earlier` `blocked` says whether a block has ended this sending, so do not conclude it from the times. It is missing in entries of earlier versions.
 
 If the operator has set `BAAG_BLOCKED_OUTPUT`, a report, an edit or an import that contains this text is refused and not stored. BAAG recognizes no other secrets, so keep keys and passwords out of reports.
+
+## Review a version before its approval
+
+The owner can send a draft or a candidate to the executor before approving it, at any time and also while a release is built. [What the owner sees](spec-review.md). A review has nothing to do with the release in development: it changes no state, and nothing waits for it. An executor that has no use for this need not ask.
+
+Ask `review_request` every few seconds. `request` is `null` if nothing waits. A project has at most one open request, always the last one.
+
+```json
+{
+  "project": { "id": "project_id", "name": "Bicycle workshop", "language": "en" },
+  "request": {
+    "review": "2b6f0a53-1f6e-4f0c-8a39-0d9b2c7e5a11",
+    "branch": "branch_id",
+    "revision": 7,
+    "name": "Repairs v7",
+    "sent": 1798362000000,
+    "note": "Look at the refunds first"
+  },
+  "file": "https://baag.example.com/mcp?review=2b6f0a53-1f6e-4f0c-8a39-0d9b2c7e5a11"
+}
+```
+
+Load `file` with `GET` and the key of the connection. It is there only while the request is open:
+
+| Field         | What it has                                                                                                                                               |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `graph`       | All items of the version                                                                                                                                  |
+| `changed`     | What the version adds, changes and removes since the release that it is based on, which `base` names. Without one, all of it is new                       |
+| `implemented` | The last implemented release with its `marks`, and with the `commit` if the product names it. Compare the version with this code. `null` if there is none |
+| `unbuilt`     | What is approved and not implemented yet. The code cannot have it, so its absence is no mistake                                                           |
+| `gaps`        | What **What is missing** shows already                                                                                                                    |
+
+Then send `review_report`, with an `intent` as in `report`. First say that you begin:
+
+```json
+{
+  "intent": "review-take-001",
+  "report": { "op": "take", "review": "2b6f0a53-1f6e-4f0c-8a39-0d9b2c7e5a11" }
+}
+```
+
+A review that was interrupted stays open, so begin it again. The end is a report, or `fail` with a `reason` for the owner:
+
+```json
+{
+  "intent": "review-report-001",
+  "report": {
+    "op": "report",
+    "review": "2b6f0a53-1f6e-4f0c-8a39-0d9b2c7e5a11",
+    "model": "subq-savant-1.5",
+    "summary": "One rule contradicts its screen.",
+    "findings": [
+      {
+        "level": "serious",
+        "kind": "contradiction",
+        "title": "Two different times for a free cancellation",
+        "items": ["R12", "S14"],
+        "quotes": [
+          { "from": "R12", "text": "free until two hours before the visit" },
+          { "from": "S14", "text": "Free until 24 hours before" }
+        ],
+        "what": "The rule and the screen name different times.",
+        "leadsTo": "A customer who cancels three hours before is told to pay, and is not charged.",
+        "proposal": "Name one time in R12 and let S14 refer to it."
+      }
+    ],
+    "unread": ["public/logo.svg"]
+  }
+}
+```
+
+`level` is `serious`, `medium` or `small`. `kind` is a word of your own. `from` is the ID of an item or a file of the code. If you did not find the words of a quote there, send `missing` with `true`, and the owner sees it. `unread` names the code that you have not read, and `more` counts findings that did not fit. The report has up to 200 findings in 512 KiB. The same report again changes nothing. BAAG refuses a report if the owner has withdrawn the request, or if there is another report already.
 
 ## What everybody sees
 

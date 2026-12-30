@@ -25,6 +25,7 @@ import {
 import { type Graph, diff, impact, uid, equal } from '../src/graph.ts'
 import { relations } from './terms.ts'
 import { InspectionNotice } from './inspection.tsx'
+import { ReviewNotice } from './spec-review.tsx'
 import {
   type Candidate,
   type Project,
@@ -40,6 +41,7 @@ import {
   targetOf,
 } from '../src/workflow.ts'
 import { releaseName } from '../src/development.ts'
+import { reviewsOf } from '../src/spec-review.ts'
 import { api, when, words, type Me } from './api.ts'
 import { Dialog, Message, Rows, Tag } from './ui.tsx'
 import { acceptance } from '../src/acceptance.ts'
@@ -474,6 +476,7 @@ export function ReleaseDialog({
 }
 export function Report({
   onChecks,
+  onReview,
   onTour,
   preview,
   c,
@@ -504,6 +507,7 @@ export function Report({
   publish: () => void
   preview: boolean
   onChecks: () => void
+  onReview: () => void
   onTour: () => void
   exportRelease: () => void
   copy: () => void
@@ -653,6 +657,9 @@ export function Report({
       {!preview && (active || c.rounds?.length || c.signoff) ? (
         <InspectionNotice p={p} c={c} open={onChecks} />
       ) : null}
+      {!preview && (active || reviewsOf(p, { candidate: c.id }).length > 0) && (
+        <ReviewNotice p={p} of={{ candidate: c.id }} open={onReview} />
+      )}
       {issues.length > 0 && (
         <section className="panel stack">
           <h3>

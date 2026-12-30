@@ -1439,8 +1439,8 @@ export default {
     'Открой мой проект BAAG через MCP. Вызови development и скажи, какой релиз сейчас в разработке, кто над ним работает и что нужно сделать. Пока не начинай работу.',
   'One executor needs one connection. The executor that comes with BAAG takes this token.':
     'Одному исполнителю нужно одно подключение. Этот токен получает исполнитель, который идёт вместе с BAAG.',
-  'The executor reads releases, writes the tasks and says at which step it is. It can block a release that cannot be built. It cannot see or change drafts.':
-    'Исполнитель читает релизы, ведёт задачи и сообщает, на каком он шаге. Релиз, который нельзя сделать, он может заблокировать. Черновиков он не видит и менять их не может.',
+  'The executor reads releases, writes the tasks and says at which step it is. It can block a release that cannot be built. It sees a draft only if you send it for review, and it cannot change one.':
+    'Исполнитель читает релизы, ведёт задачи и сообщает, на каком он шаге. Релиз, который нельзя сделать, он может заблокировать. Черновик он видит, только если вы отправили его на ревью, и менять его не может.',
   'BAAG saves a new version, closes the included branches without later edits and gives the release to development at once. Until the first report about its work a next edition of it can be approved. The next release waits until the product reports this one.':
     'BAAG сохранит новую версию, закроет вошедшие ветки без более поздних правок и сразу отдаст релиз в разработку. До первого отчёта о работе можно утвердить его следующую редакцию. Следующий релиз ждёт, пока продукт не сообщит об этом.',
   'Nobody has reported about this edition yet, and the approval replaces it':
@@ -1564,4 +1564,62 @@ export default {
   '×2: how often the work went back this way': '×2: сколько раз работа вернулась этим путём',
   'What comes next': 'Что дальше',
   Runs: 'Запуски',
+  'Review by the executor': 'Ревью исполнителем',
+  'Go on to the decision': 'Перейти к решению',
+  'The executor reads the whole version as one text, together with the code of the last implemented release, and says what is wrong or unclear in it. The draft does not have to be finished. A review holds nothing, and you can go on without one.':
+    'Исполнитель читает всю версию как один текст вместе с кодом последнего реализованного релиза и говорит, что в ней неверно или неясно. Черновик может быть незаконченным. Ревью ничего не задерживает, без него можно обойтись.',
+  'This version was not reviewed. You can go on without it.':
+    'Ревью этой версии не было. Можно продолжать и без него.',
+  'What should the executor look at? You can leave this empty.':
+    'На что исполнителю посмотреть? Можно оставить пустым.',
+  'The whole text of this version goes to the executor and to the model that it uses. Whoever runs the executor pays for the model.':
+    'Весь текст этой версии получат исполнитель и модель, которой он пользуется. За модель платит тот, кто запустил исполнителя.',
+  'This takes the place of the open request about': 'Это заменит открытый запрос. Сейчас он о версии',
+  'Send this version for review': 'Отправить версию на ревью',
+  'Send this version again': 'Отправить версию ещё раз',
+  'Withdraw the request': 'Отозвать запрос',
+  'Waits for the executor': 'Ждёт исполнителя',
+  'The executor is reading': 'Исполнитель читает',
+  'Report is ready': 'Отчёт готов',
+  'There is no report': 'Отчёта нет',
+  Withdrawn: 'Отозван',
+  Since: 'С',
+  'This report is out of date. The text has changed since, and each finding says which of its items have changed.':
+    'Отчёт устарел. Текст с тех пор изменился, и в каждой находке видно, какие её элементы изменились.',
+  'The text has changed since': 'Текст с тех пор изменился',
+  'Report about': 'Отчёт о версии',
+  'Your note was': 'Ваше пояснение:',
+  'This reading has found nothing. That does not prove that the specification is right.':
+    'Это чтение ничего не нашло. Это не доказывает, что спецификация верна.',
+  'These are all findings as the model wrote them. One can be wrong. You decide what to correct, and nobody has to answer them.':
+    'Здесь все находки в том виде, в каком их написала модель. Любая может быть ошибочной. Что исправлять, решаете вы, отвечать на них не нужно.',
+  'Findings that did not fit into the report': 'Не поместились в отчёт',
+  'Nothing found': 'Ничего не найдено',
+  Serious: 'Серьёзные',
+  'Medium|finding': 'Средние',
+  'Small|finding': 'Мелкие',
+  'It cannot be built as it is described': 'Построить так, как описано, нельзя',
+  'Whoever builds it has to guess': 'Разработчику придётся гадать',
+  'It can be built, but is hard to understand': 'Построить можно, но понять трудно',
+  'Contradiction|finding': 'Противоречие',
+  'A promise without its exception': 'Обещание без исключения',
+  'What was there before': 'Прежние данные',
+  'A promise about the inside': 'Обещание о внутреннем устройстве',
+  'Unclear|finding': 'Неясность',
+  'Place in the specification': 'Место в спецификации',
+  'Forgotten|finding': 'Забыто',
+  'Differs from the product': 'Расходится с продуктом',
+  'New in this version': 'Новое в этой версии',
+  'Changed in this version': 'Изменено в этой версии',
+  'Removed in this version': 'Удалено в этой версии',
+  'Changed since the review': 'Изменено после ревью',
+  'Removed since the review': 'Удалено после ревью',
+  'There is no such item in this version': 'В этой версии такого элемента нет',
+  'What comes of it': 'К чему это приведёт',
+  'How it could be corrected': 'Как можно исправить',
+  'Exact words': 'Точные слова',
+  'These words were not found there': 'Этих слов там не нашлось',
+  'Not read from the code': 'Не прочитано из кода',
+  'All reviews': 'Все ревью',
+  'Open|report': 'Открыть',
 }

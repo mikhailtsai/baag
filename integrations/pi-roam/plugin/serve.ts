@@ -6,6 +6,7 @@ import { createServer, type Socket } from 'node:net'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { answer, path, type Question, type Reply } from './keeper.ts'
+import { reviews } from './review.ts'
 
 function serve(socket: Socket) {
   const say = (reply: Reply) => socket.writable && socket.write(JSON.stringify(reply) + '\n')
@@ -52,11 +53,28 @@ function serve(socket: Socket) {
     })
   })
 }
+// Whether the owner has sent a version for a review. It goes on next to the work on a release.
+function watch() {
+  let said = ''
+  // The same trouble, such as no network, is written once.
+  const note = (text: string) => {
+    if (text && text !== said) console.error('[review] ' + text)
+    said = text
+  }
+  const look = () =>
+    void reviews().then(
+      () => note(''),
+      (e: Error) => note(e.message),
+    )
+  look()
+  setInterval(look, 15000)
+}
 export function listen(group: number) {
   rmSync(path, { force: true })
   const server = createServer({ allowHalfOpen: true }, serve)
   server.listen(path, () => {
     chownSync(path, 0, group)
     chmodSync(path, 0o660)
+    watch()
   })
 }

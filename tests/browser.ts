@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { chromium } from 'playwright-core'
 import { development, nextEditions, stopping } from './work.ts'
+import { specReview } from './spec-review-browser.ts'
 import { conflicts } from './conflict.ts'
 import { fixture } from './fixture.ts'
 
@@ -32,6 +33,7 @@ try {
   await development(browser)
   await stopping(browser)
   await nextEditions(browser)
+  await specReview(browser)
   await conflicts(browser)
   await novice(browser)
   await analyst(browser)

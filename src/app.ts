@@ -59,6 +59,15 @@ import {
   stopping,
   withoutShown,
 } from './development.ts'
+import {
+  openReview,
+  requestReview,
+  reviewBrief,
+  reviewDetails,
+  reviewRequest,
+  reviewsOf,
+  withoutFindings,
+} from './spec-review.ts'
 import { configured } from './models.ts'
 import {
   evaluation,
@@ -329,7 +338,7 @@ export function createApp(store: Store, origin: string, localPassword = false, l
         quotas: {},
       })
     }
-    const p = withoutShown(store.read(pid))
+    const p = withoutFindings(withoutShown(store.read(pid)))
     const members = store.all(
       'SELECT user,role,name,credential IS NOT NULL AS passkey FROM members JOIN users ON id=user WHERE project=?',
       pid,
@@ -429,7 +438,8 @@ export function createApp(store: Store, origin: string, localPassword = false, l
       // Taken apart, a body needs many times its size, so this waits for its turn too.
       const body = JSON.parse(text)
       ensure(body && typeof body === 'object' && !Array.isArray(body), 'Send one request at a time')
-      if (['report', 'prepare'].includes(body.params?.name)) limit('write:' + hash(token), 60)
+      if (['report', 'review_report', 'prepare'].includes(body.params?.name))
+        limit('write:' + hash(token), 60)
       return mcp(req, res, body, store, origin)
     })
   })
@@ -498,6 +508,47 @@ export function createApp(store: Store, origin: string, localPassword = false, l
       }),
     )
     res.json({})
+  })
+  // Everybody who can read drafts can read what the executor has said about them.
+  const reviewed = z.union([
+    z.object({ branch: id, review: id.optional() }).strict(),
+    z.object({ candidate: id, review: id.optional() }).strict(),
+  ])
+  app.get('/api/projects/:project/reviews', (req, res) => {
+    const { pid } = access(req)
+    const p = store.view(pid)
+    const { review, ...of } = reviewed.parse(req.query)
+    const all = reviewsOf(p, of)
+    // Without a choice the last report, also while a new request waits.
+    const shown = review ? find(all, review) : all.find((r) => r.report)
+    const open = openReview(p)
+    const now = Date.now()
+    res.json({
+      now,
+      reviews: all.map((r) => reviewBrief(p, r, of)),
+      ...(shown?.report && { report: { review: shown.id, ...reviewDetails(p, shown, of) } }),
+      // The one request of the project, which can be about another version.
+      open: open ? reviewBrief(p, open) : null,
+      connections: workConnections(store, pid, now),
+    })
+  })
+  app.post('/api/projects/:project/reviews', (req, res) => {
+    const { pid, a } = access(req)
+    const { intent, request } = z.object({ intent: id, request: reviewRequest }).strict().parse(req.body)
+    ensure(a.role === 'owner', 'Owner only', 403)
+    store.active(pid)
+    refuseSecret(request)
+    const digest = hash(stableJson(request))
+    const result = store.tx(() =>
+      store.once(pid, a, intent, { type: 'review', digest }, () => {
+        const p = store.read(pid)
+        const review = requestReview(p, a, request, Date.now())
+        // To withdraw it works in a full project too. A report would have no room there.
+        store.save(p, request.op === 'send' ? store.projectBytes : Infinity)
+        return { review }
+      }),
+    )
+    res.json(result)
   })
   type UserSession = ReturnType<typeof requireUser>
   async function confirmationOptions(u: UserSession) {

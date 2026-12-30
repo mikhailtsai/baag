@@ -2275,7 +2275,15 @@ test('through MCP a version that was named during the check does not make a corr
 test('a release goes from the approval to the product through the studio and MCP', async (t) => {
   const f = await team(t)
   const work = await f.connect('work', 'Roam')
-  assert.deepEqual(work.tools, ['changes', 'development', 'read_spec', 'report', 'requirements'])
+  assert.deepEqual(work.tools, [
+    'changes',
+    'development',
+    'read_spec',
+    'report',
+    'requirements',
+    'review_report',
+    'review_request',
+  ])
   const author = await f.connect('write', 'Author')
   const reader = await f.connect('read', 'Reader')
   for (const c of [author, reader]) {

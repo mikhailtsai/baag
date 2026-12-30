@@ -182,6 +182,7 @@ export async function shop(t: TestContext, approved = true) {
     approve,
     key,
     keys,
+    project: () => f.store.read(p.id),
     state: () => developmentOf(f.store.read(p.id), Date.now())!,
     shown: () => shownOf(f.store.read(p.id), f.store.read(p.id).releases.length)!,
     reads: (seen: VersionManifest) => {

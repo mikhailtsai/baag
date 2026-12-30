@@ -6,7 +6,8 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
-import { Baag, read, settingsFile, type Settings, write } from './baag.ts'
+import { Baag, read, savant, settingsFile, type Settings, write } from './baag.ts'
+import { keyWorks } from './review.ts'
 import { as, close, exposed, keepSecrets, secretAddress, type User } from './users.ts'
 
 const execute = promisify(execFile)
@@ -30,11 +31,12 @@ export async function setup() {
     process.exit(130)
   })
   // Asks until the answer is right.
-  async function ask(
+  async function answered(
     question: string,
     known: string | undefined,
     check: (answer: string) => Promise<unknown> | unknown = () => {},
     secret = false,
+    optional = false,
   ) {
     for (;;) {
       stdout.write(question + (known ? ` [${secret ? 'the one that is set' : known}]` : '') + ': ')
@@ -46,6 +48,7 @@ export async function setup() {
       })
       if (line.done) throw Error('The setup has ended before the last question. Nothing was written.')
       const answer = line.value.trim() || known
+      if (optional && (!answer || answer === '-')) return
       if (!answer) continue
       try {
         await check(answer)
@@ -55,6 +58,8 @@ export async function setup() {
       }
     }
   }
+  const ask = async (...question: [string, string?, Parameters<typeof answered>[2]?, boolean?]) =>
+    (await answered(...question))!
   const old: Partial<Settings> = read(settingsFile()) ?? {}
   const missing: string[] = []
 
@@ -130,7 +135,21 @@ export async function setup() {
     old.manifest ?? 'public/version.json',
   )
 
-  write(settingsFile(), { ...old, baag, key, folder, branch, test, manifest })
+  // Nothing else needs it, so the container builds releases without it too.
+  const subq = await answered(
+    'Key of SubQ from console.subq.ai, only for reviews of a version before its approval. Leave it empty to go on without, or write - to remove it',
+    old.subq,
+    async (key) => {
+      const known = await keyWorks({ ...savant, ...old.reviewer }, key)
+      if (known === false) throw Error('SubQ does not know this key')
+      stdout.write(known ? 'SubQ knows this key\n' : 'SubQ gave no answer, so this key was not checked\n')
+    },
+    true,
+    true,
+  )
+
+  // Without a value the name is left out of the file.
+  write(settingsFile(), { ...old, baag, key, folder, branch, test, manifest, subq })
   close(folder)
   if (!(await works('claude', ['auth', 'status'], '/', 'build')))
     missing.push('Sign in: claude auth login')
@@ -140,7 +159,9 @@ export async function setup() {
     `\nWritten to ${settingsFile()}.\n` +
       (missing.length
         ? `Still to do:\n${missing.map((m) => '- ' + m).join('\n')}\nThen run baag setup again.\n`
-        : 'All of this answers. Once the team lead has its key too, the next release that you approve is built here.\n') +
+        : 'All of this answers.' +
+          (subq ? '' : ' Without a key of SubQ a review says that there is no report.') +
+          ' Once the team lead has its key too, the next release that you approve is built here.\n') +
       // Git tells nobody beforehand what a server does with a new commit.
       `Not checked: a rule of the server for ${branch}, such as a required review or a hook, can still refuse the release at the end.\n`,
   )

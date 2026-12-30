@@ -32,6 +32,7 @@ const times: Record<string, string> = {
   '15.4': '2026-12-30T00:13:29Z',
   '15.5': '2026-12-30T11:12:17Z',
   16: '2026-12-30T18:37:49Z',
+  17: '2026-12-30T22:11:25Z',
 }
 
 // One file with every approved release and an open draft, if there are proposals.

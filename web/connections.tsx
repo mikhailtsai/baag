@@ -231,7 +231,7 @@ function Mcp({ me, work, busy, run, reload }: Common) {
               )
             : scope === 'work'
               ? msg(
-                  'The executor reads releases, writes the tasks and says at which step it is. It can block a release that cannot be built. It cannot see or change drafts.',
+                  'The executor reads releases, writes the tasks and says at which step it is. It can block a release that cannot be built. It sees a draft only if you send it for review, and it cannot change one.',
                 )
               : msg('The agent can read the project, including drafts and questions.')}{' '}
           {msg(

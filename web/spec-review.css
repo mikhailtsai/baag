@@ -1,0 +1,50 @@
+.specReviewNotice small {
+  display: block;
+  margin-top: 4px;
+}
+.specReview .notice.stack {
+  display: grid;
+}
+.specReview textarea {
+  width: 100%;
+}
+.finding {
+  border-left: 3px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.finding.serious {
+  border-left-color: #b12444;
+}
+.finding.medium {
+  border-left-color: #c77a1a;
+}
+.finding h3 {
+  margin: 0;
+}
+.reviewedItems {
+  display: grid;
+  gap: 4px;
+}
+.reviewedItem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.reviewedItem small {
+  color: var(--muted);
+}
+.finding blockquote {
+  margin: 8px 0 0;
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid var(--line);
+  white-space: pre-wrap;
+}
+.finding blockquote small {
+  display: block;
+  color: var(--muted);
+}
+.reviewedItem .inlineLink {
+  color: var(--blue);
+  text-align: left;
+}
