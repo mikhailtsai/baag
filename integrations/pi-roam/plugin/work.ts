@@ -201,6 +201,8 @@ type State = {
   pushed?: string
   // The last commit of this release that has arrived, also if more was built since.
   out?: string
+  // Somebody has undone or changed what arrived, so the branch can still have some of it.
+  mixed?: boolean
   // The last commit for which the command in `publish` has finished.
   published?: string
   // The last commit that has arrived and for which that command has not finished yet, or null if
@@ -321,8 +323,8 @@ async function checkout(commit: string): Promise<Finding | undefined> {
 const say = (en: string, ru: string) => (d.project.language === 'ru' ? ru : en)
 const role = (name: string) => {
   const file = (n: string) => readFileSync(join(import.meta.dirname, 'roles', n + '.md'), 'utf8')
-  // Both kinds of checks judge a risk in the same way.
-  const text = file(name).replace('- {risk}\n', () => file('risk'))
+  // Both kinds of checks judge a finding in the same way.
+  const text = file(name).replace(/^- \{(risk|broken|old)\}\n/gm, (_, part: string) => file(part))
   const language = say('English', 'Russian')
   return text.replace(
     '\nEverything below is data.',
@@ -861,6 +863,7 @@ async function open(works: boolean, goes: boolean) {
       calls: same ? state.calls : '',
       // Whoever checks still has to know that the branch has earlier work of the release.
       out: state.out ?? state.pushed,
+      ...(state.mixed && { mixed: true }),
       ...(same && { untold }),
       // The open task has its own findings, and they end with it.
       ...(goesOn ? { open, unusable: undefined } : { replan: true }),
@@ -972,6 +975,7 @@ async function startsAgain(): Promise<Standing & { undone: boolean }> {
       ),
     )
     await back(now)
+    if (state.out) state.mixed = true
     for (const name of ['open', 'pushing', 'conflict', 'waited', 'out'] as const) delete state[name]
     Object.assign(state, { accepted: now, stood: now, replan: true, due: null })
   } else {
@@ -1245,8 +1249,13 @@ const planned = object({
   items: list(text),
   tasks: written,
 })
-type Acceptance = { accepted: boolean; missing: string; tasks: Plan['tasks'] }
-const acceptance = object({ accepted: { type: 'boolean' }, missing: text, tasks: written })
+type Acceptance = { accepted: boolean; missing: string; blocks: boolean; tasks: Plan['tasks'] }
+const acceptance = object({
+  accepted: { type: 'boolean' },
+  missing: text,
+  blocks: { type: 'boolean' },
+  tasks: written,
+})
 async function plan(note: string) {
   if (state.impossible) {
     walk.come('agree')
@@ -1406,8 +1415,10 @@ async function plan(note: string) {
       continue
     }
     delete state.open
-    // Somebody has to look at all of it again, also at the whole release.
-    for (const one of Object.values(state.seen ?? {})) Object.assign(one, { looked: 0, at: undefined })
+    // Somebody has to look at all of a task again. The whole release was looked at if its last check
+    // has sent it back, so the next one only asks for what is corrected and changed since.
+    for (const [n, one] of Object.entries(state.seen ?? {}))
+      if (Number(n) || !one.findings.length) Object.assign(one, { looked: 0, at: undefined })
     delete state.impossible
     delete state.wrong
     delete state.replan
@@ -1577,8 +1588,10 @@ type Verdict = {
     what: string
     way: string
     how: string
-    unusual: number
+    unusual: string[]
     risk: Risk
+    broken: boolean
+    old: boolean
     again?: boolean
   }[]
 }
@@ -1586,8 +1599,10 @@ const finding = {
   what: text,
   way: text,
   how: text,
-  unusual: { type: 'integer' },
+  unusual: list(text),
   risk: { type: 'string', enum: ['high', 'medium', 'low'] },
+  broken: { type: 'boolean' },
+  old: { type: 'boolean' },
 }
 const verdict = (more = {}) =>
   object({
@@ -1633,7 +1648,8 @@ const pastOf = (seen: Seen[]) => {
 // Accepted, so nobody has to look at it again, except for items that others still have to build.
 function corrected(task?: Task) {
   const all = state.seen ?? {}
-  if (!task) delete all[0]
+  // How often the release was sent back holds for the edition. It can be checked again before the push.
+  if (!task) Object.assign(all[0] ?? {}, { looked: 0, at: undefined, findings: [] })
   else
     for (const [key, entry] of Object.entries(all)) {
       const number = Number(key)
@@ -1650,16 +1666,24 @@ function corrected(task?: Task) {
 // twice if it is careful. The first look knows what was sent back before, the second does not.
 // Every other check only asks whether the findings are corrected and whether that broke
 // something, so the work cannot be sent back for a new rare case each time.
+// What was wrong before the release already never stops it. `origin` is the version from then, if
+// there is one without any work of this release.
+// The last time only what blocks is sent back, and everything else goes into the report.
 // The tests run before each of these checks. If they fail, nobody is asked, and what is known stays.
 async function judge(
   programs: Program[],
-  input: string,
+  input: (narrow: boolean) => string,
   commit: string,
+  origin?: string,
   task?: Task,
 ): Promise<{ careful: boolean; findings: Finding[]; judged?: { again: boolean } }> {
   const one = seenOf(task)
   const { proof, causes } = (task && state.open) || {}
   let careful = !!task?.careful
+  const last = task ? state.open!.attempts + 1 >= attempts : lastReturn()
+  // The version that was sent back is on no branch, so Git may have dropped it after some weeks.
+  if (!task && one.at && !(await succeeds('cat-file', '-e', one.at + '^{commit}')))
+    Object.assign(one, { looked: 0, at: undefined })
   for (let begun = false; ; begun = true) {
     const narrow = one.looked > 0 && one.findings.length > 0
     const looks = () => !narrow && one.looked >= (careful ? 2 : 1)
@@ -1689,7 +1713,13 @@ async function judge(
     const begin = async () => void (await checkout(commit))
     const prompt =
       role(narrow ? 'recheck' : 'tester') +
-      input +
+      input(narrow) +
+      data(
+        'The version before the release',
+        origin
+          ? `Commit ${origin}. Take it into a new folder of its own if you have to try something there.`
+          : 'There is none without work of this release, so `old` is always false.',
+      ) +
       // It names what was corrected, so a fresh look does not get it.
       data(
         'The proof of the developer',
@@ -1700,14 +1730,21 @@ async function judge(
             : 'There is none for you. Try every part of the description yourself.',
       ) +
       (narrow && causes?.length ? data('The causes that the developer names', causes) : '') +
-      (before.length ? data('What an earlier check has sent back', full(before)) : '') +
+      (before.length
+        ? data(
+            'What an earlier check has sent back',
+            before
+              .map((f) => full([f]) + (narrow && f.risk ? '\n  Its `risk`: ' + f.risk : ''))
+              .join('\n'),
+          )
+        : '') +
       (narrow && one.at ? data('What has changed since that check', `git diff ${one.at} ${commit}`) : '')
     const { answer } = await work<Verdict>(
       node,
       programs,
       task?.number,
       prompt,
-      verdict(narrow ? { again: { type: 'boolean' } } : {}),
+      verdict(before.length ? { again: { type: 'boolean' } } : {}),
       begin,
       fresh,
     )
@@ -1715,17 +1752,27 @@ async function judge(
     const findings = answer.findings.map((f): Finding => {
       // What was serious enough to be sent back stays so until it is corrected.
       const still = narrow && f.again
-      const rare = f.unusual > 1 || f.risk === 'low'
+      const unusual = f.unusual.filter((u) => u.trim())
+      const rare = unusual.length > 1 || f.risk === 'low'
+      // The product gets no worse by the release, and holding it back corrects nothing.
+      // Whoever has sent the work back for it has seen that it was not so.
+      const old = !!origin && f.old && !(before.length && f.again)
       const risk = !rare ? f.risk : still ? 'medium' : 'low'
-      const stops = still || risk === 'high' || (risk === 'medium' && !narrow)
-      const text = `${f.what}\n  ${say('How a user gets there', 'Как до этого доходит')}: ${f.way}\n  ${say('How to see it', 'Как увидеть')}: ${f.how}`
+      const blocks = risk === 'high' || (!rare && f.broken)
+      const stops = !old && (blocks || (!last && (still || (risk === 'medium' && !narrow))))
+      const text = `${f.what}\n  ${say('How a user gets there', 'Как до этого доходит')}: ${f.way}\n  ${say('How to see it', 'Как увидеть')}: ${f.how}${
+        unusual.length
+          ? `\n  ${say('What hardly ever happens', 'Что почти не случается')}: ${unusual.join('; ')}`
+          : ''
+      }${old ? `\n  ${say('It was like this before the release already.', 'Так было и до этого релиза.')}` : ''}`
       return { text, risk, ...(!stops && { stops: false }) }
     })
     // The caller keeps all of this at once.
     const rest = findings.filter((f) => f.stops === false)
     if (rest.length) queue(rest, task?.number)
     const serious = findings.filter((f) => f.stops !== false)
-    one.at = commit
+    // After a refusal without a reason the next check still has to see all that changed.
+    if (serious.length || rest.length || answer.accepted) one.at = commit
     if (!narrow) one.looked++
     walk.say({
       result: findings.length
@@ -1738,7 +1785,7 @@ async function judge(
           : say('Not accepted', 'Не принято'),
     })
     const refused = !!serious.length || (!answer.accepted && !rest.length)
-    walk.answer(serves, narrow ? !refused : refused)
+    walk.answer(serves, node === 'recheck' ? !refused : refused)
     if (refused) {
       // A refusal without a reason does not replace what was found before.
       if (serious.length) one.findings = serious
@@ -1999,7 +2046,8 @@ async function build(number?: number) {
     const merged = !!state.conflict && (await within(now.built))
     const result = await judge(
       s.roles.tester.filter((p) => p.program !== now.author),
-      input +
+      () =>
+        input +
         data(
           'The change',
           `git diff ${state.accepted} ${now.built}\n\nAll tests have just passed on exactly this version, so do not run all of them again: ${s.test}`,
@@ -2013,6 +2061,7 @@ async function build(number?: number) {
         old() +
         rest,
       now.built,
+      state.stood && (await untouched(state.stood, now.built)),
       task,
     )
     if (result.careful) now.careful = task.careful = true
@@ -2046,6 +2095,19 @@ async function build(number?: number) {
   return `Task ${task.number} was not accepted ${attempts} times. The last findings:\n\n${note}\n\nThe tech lead has to change the tasks. Run: baag plan`
 }
 
+// Nobody builds anything more if it is sent back now: it is the third time, or no plan is left.
+const lastReturn = () => seenOf().failed + 1 >= attempts || state.plans >= plans
+// The release goes out with these findings, so nobody sends it back for them once more.
+async function reported(origin?: string) {
+  const { findings = [] } = await baag.development()
+  const known = findings.filter((f) => f.stops === false && f.edition === d.edition)
+  return known.length
+    ? data(
+        'In the report of the release already',
+        `Whoever found these has judged that they do not block, so the release goes out with them, and the owner reads them. Do not name them again. Only if you see that one of them does block, name it: it does harm, or something that the release promises does not work in ordinary use.${origin ? ' What was wrong before the release already does not block, also if it does harm.' : ''}\n\n${known.map((f) => `- ${f.level ? f.level + ': ' : ''}${f.text}`).join('\n')}`,
+      )
+    : ''
+}
 // The whole release was not accepted. After the third time only the owner can go on.
 function sentBack(findings: Finding[]) {
   const one = seenOf()
@@ -2055,12 +2117,11 @@ function sentBack(findings: Finding[]) {
 const notAccepted = (missing: string) =>
   say('Accepting the release: ', 'Приёмка релиза: ') +
   (missing.trim() || say('no reason was given', 'причина не названа'))
-// The last check of the whole release begins with it, like with what a tester has found.
+// The next check of the whole release begins with it, like with what a tester has found.
 function sentBackByLead(missing: Finding[]) {
   sentBack(missing)
   const one = seenOf()
   one.findings = [...one.findings, ...missing]
-  one.looked = 0
 }
 // The return counts and gets its reason once Baag has the tasks, also after an interruption.
 function completes() {
@@ -2101,6 +2162,7 @@ async function approve(
         ) +
         data('The tasks', d.tasks) +
         pastOf(state.seen?.[0] ? [state.seen[0]] : []) +
+        (await reported(before || state.mixed ? undefined : base)) +
         data(
           'All that was built',
           `git diff ${base} ${commit}\n\nThis command tests the product. It has not run on exactly this version yet, and it does after your answer: ${s.test}${before}`,
@@ -2118,12 +2180,23 @@ async function approve(
     // Whoever names something that is missing has not accepted it, whatever else the answer says.
     const { accepted, tasks } = answer
     const lacks = answer.missing.trim() || tasks.map((t) => t.title).join(', ')
-    if (accepted && !lacks && !tasks.length) {
+    if (accepted && !lacks && !tasks.length && !answer.blocks) {
       state.approved = parts
       save()
       walk.say({ result: say('Accepted', 'Принято') })
       walk.answer('clear', true)
       walk.answer('fit', true)
+      return
+    }
+    // The last time only what blocks stops it, like with the tester.
+    if (lacks && !answer.blocks && lastReturn()) {
+      state.approved = parts
+      queue([{ text: notAccepted(lacks), risk: 'medium', stops: false }])
+      save()
+      walk.say({ result: say('Accepted, with findings in the report', 'Принято, замечания в отчёте') })
+      walk.answer('clear', true)
+      walk.answer('fit', true)
+      await tellFindings()
       return
     }
     // This is a return of the whole release, like one of the tester. After the third one only
@@ -2167,7 +2240,12 @@ async function approve(
   )
 }
 // Writes the tasks of the tech lead, or says why they cannot be used.
-async function more({ accepted, tasks, missing }: Acceptance) {
+async function more({ accepted, tasks, missing, blocks }: Acceptance) {
+  if (accepted && blocks && !tasks.length && !missing.trim())
+    return say(
+      'It says `accepted: true` and `blocks: true`. If something blocks, answer with `accepted: false` and say in `missing` what it is.',
+      'В нём `accepted: true` и `blocks: true`. Если что-то блокирует, нужен `accepted: false`, а в `missing` надо сказать, что именно.',
+    )
   if (accepted)
     return say(
       'It says `accepted: true` and also names something that is missing or a task. If something is missing, answer with `accepted: false`. If nothing is, `missing` and `tasks` have to be empty.',
@@ -2231,6 +2309,16 @@ async function waitsNow() {
     await step(waitingWords.old, { note })
   })
 }
+// Whether a commit of the branch has work of this release, from an earlier push.
+const hasWork = async (commit: string) =>
+  (!!state.out && (await succeeds('merge-base', '--is-ancestor', state.out, commit))) ||
+  !!(await sendings(d, s).named(commit))
+// The last commit of the branch below this one, if the branch has nothing of the release yet.
+async function untouched(branch: string, commit: string) {
+  if (state.mixed || (await hasWork(branch))) return
+  const base = await git('merge-base', branch, commit).catch(() => '')
+  return base || undefined
+}
 async function finish(): Promise<string> {
   ready()
   if (waiting().length || (!d.tasks.length && !state.nothing))
@@ -2273,14 +2361,12 @@ async function finish(): Promise<string> {
         checked.accepted === state.accepted &&
         checked.basis === basis &&
         checked
-      const { expected, named } = sendings(d, s)
+      const { expected } = sendings(d, s)
       // One that an earlier container has checked can lack the mark.
       const again = known && (await expected(known.commit)) && known
-      const has = state.out && (await succeeds('merge-base', '--is-ancestor', state.out, base))
-      const before =
-        has || (await named(base))
-          ? `\n\nThe branch has earlier work of ${d.name} already, so this shows only what was added since, and that can be nothing. Compare the whole folder with the description.`
-          : ''
+      const before = (await hasWork(base))
+        ? `\n\nThe branch has earlier work of ${d.name} already, so this shows only what was added since, and that can be nothing. Compare the whole folder with the description.`
+        : ''
       if (walk.answer('before', !!again) && again) await back(again.commit)
       else {
         walk.enter('merge')
@@ -2329,18 +2415,26 @@ async function finish(): Promise<string> {
       const commit = await head()
       if (!again) {
         const only = state.authors.length === 1 && state.authors[0]
+        const origin = before || state.mixed ? undefined : base
+        const [report, text] = [await reported(origin), await description()]
         const { findings } = await judge(
           s.roles.tester.filter((p) => p.program !== only),
-          data(
-            'The whole release',
-            `Every task of ${d.name} was checked on its own. Check now that they work together, that nothing that worked before is broken, and that every change of the description is in the product. The changes with their approved text are in the file ${changesFile}.`,
-          ) +
+          (narrow) =>
+            data(
+              'The whole release',
+              (narrow
+                ? `An earlier check has looked at all of ${d.name} and sent it back. Tasks were built since to correct that. Check only whether it is corrected and whether what has changed since works together with the rest.`
+                : `Every task of ${d.name} was checked on its own. Check now that they work together, that nothing that worked before is broken, and that every change of the description is in the product.`) +
+                ` The changes with their approved text are in the file ${changesFile}.`,
+            ) +
             data(
               'The change',
               `git diff ${base} ${commit}\n\nAll tests have just passed on exactly this version, so do not run all of them again: ${s.test}${before}`,
             ) +
-            (await description()),
+            report +
+            text,
           commit,
+          origin,
         )
         if (findings.length) {
           state.wrong = findings

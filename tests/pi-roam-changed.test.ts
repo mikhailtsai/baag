@@ -471,6 +471,7 @@ test('the tech lead looks again if the tasks are others', { skip }, async (t) =>
     answer: {
       accepted: false,
       missing: 'No test',
+      blocks: true,
       tasks: [{ number: 2, title: 'Test', text: 'Do it', items: ['refund'], after: [], careful: false }],
     },
   })

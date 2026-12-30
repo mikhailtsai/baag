@@ -25,6 +25,7 @@ const missed = (missing: string, ...tasks: object[]) => ({
   answer: {
     accepted: false,
     missing,
+    blocks: true,
     tasks: tasks.map((t) => ({ text: 'Do it', after: [], careful: false, ...t })),
   },
 })
@@ -131,6 +132,36 @@ test('a release that the tech lead never accepts is blocked', { skip }, async (t
   await c.runs(['finish'], [nothing, nothing, nothing], /The limit of plans is used up\. Run: baag plan/)
   await c.runs(['plan'], [], /planned R1 6 times[^]*Something[^]*R1 is blocked/)
   assert.equal(c.state().state, 'blocked')
+})
+
+test('the third time the tech lead lets go what blocks nothing', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  const test = (number: number) => {
+    const { answer, ...rest } = missed('No test', { number, title: 'Test', items: ['refund'] })
+    return { ...rest, answer: { ...answer, blocks: false } }
+  }
+  for (const n of [2, 3]) {
+    await c.runs(['finish'], [test(n)], /has not accepted the release/)
+    await c.runs(['do'], [builds(`echo ${n} > app.txt`), accepts()], /Next: baag finish/)
+  }
+  // It writes no task any more. The tester still checks the whole release and knows of it.
+  await c.runs(['finish'], [test(4), accepts()], /R1 is published/)
+  assert.match(c.asked().at(-1)!.prompt, /In the report of the release already[^]*No test/)
+  const { text, stops } = c.state().findings.at(-1)!
+  assert.deepEqual([text, stops], ['Accepting the release: No test', false])
+  assert.equal(c.state().tasks.length, 3)
+})
+
+test('the tech lead cannot accept what it says is blocked', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  const { answer, ...rest } = missed('')
+  const both = { ...rest, answer: { ...answer, accepted: true } }
+  await c.runs(['finish'], [both, both, both], /It says `accepted: true` and `blocks: true`/)
+  assert.throws(() => c.git('show', 'main:public/version.json'))
 })
 
 test('an answer of the tech lead that contradicts itself publishes nothing', { skip }, async (t) => {

@@ -317,24 +317,18 @@ export const parts: Part[] = [
         'Тогда смотрят только исправления, чтобы работу не возвращали каждый раз за новый редкий случай.',
       ]),
       agent('recheck', tester, ['checks the corrections', 'смотрит исправления'], 'fixed', [
-        'Repeats the steps of each finding and looks what the correction has changed. What is new there sends the work back only at level 1.',
-        'Повторяет шаги каждого замечания и смотрит, что изменило исправление. Новое возвращает работу только с 1 уровнем.',
+        'Repeats the steps of each finding and looks what the correction has changed. What is new there sends the work back only if it blocks.',
+        'Повторяет шаги каждого замечания и смотрит, что изменило исправление. Новое возвращает работу, только если блокирует.',
       ]),
       asks('fixed', ['Is it corrected?', 'Исправлено?'], 'big', 'third'),
       agent('check', tester, ['checks the task', 'смотрит задачу'], 'risk', [
         'Never the program that wrote the code. Looks at all of it once, begins with the proof of the developer, and gives every finding a level. Level 3 goes into the report of the release.',
         'Код проверяет не та программа, которая его писала. Смотрит всю задачу один раз, начинает с доказательств разработчика и ставит каждому замечанию уровень. Замечания 3 уровня идут в отчёт по релизу.',
       ]),
-      asks(
-        'risk',
-        ['Findings of level 1 or 2?', 'Есть замечания 1\u2060–\u20602 уровня?'],
-        'third',
-        'big',
-        [
-          'A refusal without a reason sends the work back too.',
-          'Отказ без причины тоже возвращает работу.',
-        ],
-      ),
+      asks('risk', ['Do findings send it back?', 'Замечания возвращают?'], 'third', 'big', [
+        'Level 1 and 2 do. The third time only what blocks does: level 1, or something that does not work in ordinary use. What was wrong before the release already never does. The rest goes into the report. A refusal without a reason always sends the work back.',
+        'Да при уровнях 1 и 2. В третий раз только если замечание блокирует: у него уровень 1 или обещанное не работает в обычном использовании. То, что было не так и до релиза, не возвращает никогда. Остальное идёт в отчёт. Отказ без причины возвращает всегда.',
+      ]),
       asks('big', ['Is it a high-risk task?', 'Задача высоко\u00adрискованная?'], 'tests2', 'asked', [
         'The tech lead has marked it, a tester, or somebody in BAAG. It gets a second look at everything once, and not after each correction.',
         'Так её отметил техлид, проверяющий или кто-то в BAAG. Вторая полная проверка бывает один раз, а не после каждого исправления.',
@@ -351,12 +345,7 @@ export const parts: Part[] = [
         'risk2',
         ['Does not know what the first check has found.', 'Не знает, что нашла первая проверка.'],
       ),
-      asks(
-        'risk2',
-        ['Findings of level 1 or 2?', 'Есть замечания 1\u2060–\u20602 уровня?'],
-        'third',
-        'asked',
-      ),
+      asks('risk2', ['Do findings send it back?', 'Замечания возвращают?'], 'third', 'asked'),
       asks(
         'asked',
         ['Is the task in BAAG still the same?', 'Задача в BAAG всё ещё та же?'],
@@ -469,8 +458,8 @@ export const parts: Part[] = [
         ],
       ),
       asks('clear', ['Can the answer be used?', 'Ответ годится?'], 'fit', 'unclear', [
-        'Not if it contradicts itself, names nothing that is missing, or its tasks cannot be used. If something is missing and no plan or no return is left, this is not asked, and the release counts as sent back.',
-        'Не годится, если он противоречит себе, не называет, чего не хватает, или его задачи нельзя взять. Если чего-то не хватает, а планы или возвраты уже кончились, это не проверяют: релиз считается возвращённым.',
+        'Not if it contradicts itself, names nothing that is missing, or its tasks cannot be used. If something is missing and no plan or no return is left, this is not asked: the release counts as sent back if that blocks, and otherwise goes on.',
+        'Не годится, если он противоречит себе, не называет, чего не хватает, или его задачи нельзя взять. Если чего-то не хватает, а планы или возвраты уже кончились, это не проверяют: релиз возвращён, если это блокирует, а иначе идёт дальше.',
       ]),
       asks(
         'unclear',
@@ -486,8 +475,8 @@ export const parts: Part[] = [
         ],
       ),
       asks('fit', ['Is the tech lead content?', 'Техлид принял?'], 'retest', 'enough', [
-        'No: it writes tasks for what is missing.',
-        'Нет: он записывает новые задачи на то, чего не хватает.',
+        'No: it writes tasks for what is missing. The third time also yes if what is missing blocks nothing. Then it goes into the report.',
+        'Нет: он записывает новые задачи на то, чего не хватает. В третий раз да и тогда, когда нехватка не блокирует: она идёт в отчёт.',
       ]),
       asks(
         'enough',
@@ -507,15 +496,13 @@ export const parts: Part[] = [
       ]),
       asks('repass', ['Did the tests pass?', 'Тесты прошли?'], 'checkall', 'leadplan'),
       agent('checkall', tester, ['checks the whole release', 'смотрит весь релиз'], 'good', [
-        'Do the tasks work together, does everything that worked before still work, is all of the description there? If one program wrote all of the code, the other one checks it.',
-        'Работают ли задачи вместе, цело ли прежнее, всё ли из описания есть. Если весь код писала одна программа, проверяет другая.',
+        'Do the tasks work together, does everything that worked before still work, is all of the description there? After a return it only looks at the corrections and at what has changed since. If one program wrote all of the code, the other one checks it.',
+        'Работают ли задачи вместе, цело ли прежнее, всё ли из описания есть. После возврата смотрит только исправления и то, что изменилось с тех пор. Если весь код писала одна программа, проверяет другая.',
       ]),
-      asks(
-        'good',
-        ['Findings of level 1 or 2?', 'Есть замечания 1\u2060–\u20602 уровня?'],
-        'leadplan',
-        'ahead',
-      ),
+      asks('good', ['Do findings send it back?', 'Замечания возвращают?'], 'leadplan', 'ahead', [
+        'As with a task: the third time, or without a plan left, only what blocks does.',
+        'Как у задачи: в третий раз или когда планы кончились, только то, что блокирует.',
+      ]),
       program('ahead', ['Tells BAAG that the push is next', 'Сообщает BAAG: дальше отправка'], 'quick', [
         'Before the last question, so that nothing waits for the network between its answer and the push.',
         'До последнего вопроса, чтобы между ответом и отправкой уже ничего не ждало сеть.',
