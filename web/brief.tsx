@@ -4,7 +4,8 @@ import { companion } from './companion.ts'
 import type { Presentation } from '../src/presentation.ts'
 import { useEffect, useState } from 'react'
 import { ArrowRight, ChevronRight, BookOpen, MessageSquareText, Lightbulb } from 'lucide-react'
-import { type Candidate } from '../src/workflow.ts'
+import { releaseName } from '../src/development.ts'
+import { type Candidate, type Project } from '../src/workflow.ts'
 import { type Item } from '../src/graph.ts'
 import { labels } from './terms.ts'
 import { journeys, type summary } from '../src/review.ts'
@@ -127,11 +128,13 @@ export function Processes({ c, report, open }: { c: Candidate; report: Compariso
 // If the author did not attach a narrative, use actual entries and version
 // comparisons. A link, a title or a count alone cannot tell us product intent.
 function PlainBrief({
+  p,
   c,
   report,
   open,
   imported,
 }: {
+  p: Project
   c: Candidate
   report: Comparison
   open: Open
@@ -164,7 +167,9 @@ function PlainBrief({
     )
   return (
     <div className="topics">
-      <h2>{c.base ? msg('Changes since R') + c.base : msg('Changes to the draft')}</h2>
+      <h2>
+        {c.base ? msg('Changes since|title') + ' ' + releaseName(p, c.base) : msg('Changes to the draft')}
+      </h2>
       {entries.map(({ from, to, kind, id }) => (
         <section key={id} className="topic">
           <small>
@@ -209,12 +214,14 @@ function PlainBrief({
 }
 
 export function Brief({
+  p,
   c,
   report,
   open,
   reject,
   imported,
 }: {
+  p: Project
   c: Candidate
   imported: boolean
   report: Comparison
@@ -237,7 +244,7 @@ export function Brief({
     }
   }, [c])
   const guide = c.presentation ?? matched
-  if (!guide) return <PlainBrief {...{ c, report, open, imported }} />
+  if (!guide) return <PlainBrief {...{ p, c, report, open, imported }} />
   const items = new Map(c.graph.map((n) => [n.id, n]))
   const stage = {
     planned: msg('Planned'),
