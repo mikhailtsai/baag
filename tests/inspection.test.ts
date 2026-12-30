@@ -33,7 +33,7 @@ import {
   judge,
 } from '../src/inspection.ts'
 import { decode } from '../src/decision.ts'
-import { control, markOf, outcome, packetsOf, planOf } from '../scripts/checks.ts'
+import { askAll, control, markOf, outcome, packetsOf, planOf } from '../scripts/checks.ts'
 import { semanticReview } from '../src/carry.ts'
 import { sha256 } from '../src/sha256.ts'
 import { owner, decision, draft, assign, simulated } from './decision-fixture.ts'
@@ -98,6 +98,48 @@ test('BAAG asks exactly what the control set was answered with, and finds what w
       ['failure', 51, 13, 51, 4],
     ],
   )
+})
+
+test('the control set can be asked of Gemini, as the studio asks it', async (t) => {
+  const { cases, chances } = control()
+  const calls: { url: string; key: string | null; body: any }[] = []
+  t.mock.method(console, 'error', () => {})
+  t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    const body = JSON.parse(String(init.body))
+    calls.push({ url: String(url), key: new Headers(init.headers).get('x-goog-api-key'), body })
+    const answers = Object.entries<any>(body.questions).map(([name, { type, criteria }]) => {
+      assert.equal(type, 'choice')
+      const [alarm, ...rest] = Object.keys(criteria).sort(
+        (a, b) => Number(['true', 'missing'].includes(b)) - Number(['true', 'missing'].includes(a)),
+      )
+      const chance = chances[name] / 100
+      const others = rest.map((other, i) => [other, i ? 0 : 1 - chance])
+      const probabilities = Object.fromEntries([[alarm, chance], ...others])
+      return [name, { type, choice: chance >= 0.5 ? alarm : rest[0], probabilities }]
+    })
+    return Response.json({ answers: Object.fromEntries(answers) })
+  })
+  assert.deepEqual(await askAll(cases, 'gemini', 'gemini-decision-2', 'key'), chances)
+  const url = 'https://generativelanguage.googleapis.com/v1beta/decisions'
+  assert.deepEqual(
+    calls,
+    packetsOf(planOf(cases), 'gemini').map(({ state, questions }) => ({
+      ...{ url, key: 'key' },
+      body: { model: 'gemini-decision-2', input: JSON.stringify(state), questions },
+    })),
+  )
+})
+
+test('the control set does not try a refused key again, but waits for a busy provider', async (t) => {
+  t.mock.method(console, 'error', () => {})
+  t.mock.method(globalThis, 'setTimeout', (done: () => void) => void queueMicrotask(done))
+  const ask = async (status: number) => {
+    const fetched = t.mock.method(globalThis, 'fetch', async () => new Response('', { status }))
+    await assert.rejects(askAll(control().cases, 'jev', 'jev-1.16.0', 'key'))
+    fetched.mock.restore()
+    return fetched.mock.callCount()
+  }
+  assert.deepEqual([await ask(401), await ask(429), await ask(503)], [1, 3, 3])
 })
 
 test('a pair is asked about as a whole, about what is new and about what held before', () => {

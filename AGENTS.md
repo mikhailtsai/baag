@@ -15,10 +15,10 @@ What you cannot see quickly in the code. If your task or role sets narrower limi
 | `spec/approved/`, `spec/proposals/`     | BAAG's own specification, described in BAAG                                                                                                                                                                                                                                                      |
 | `docs/archive/`, `docs/quality/r5.md`   | History. Its commands and rules no longer hold                                                                                                                                                                                                                                                   |
 
-The approved texts `R1.json` and so on in `spec/approved/` and `r*.json` in `spec/proposals/` have up to a megabyte each, and the first twelve also have a copy such as `R1.md`. Do not read them whole. One item, here from R14:
+The approved texts `R1.json` and so on in `spec/approved/` and `r*.json` in `spec/proposals/` have up to a megabyte each, and the first twelve also have a copy such as `R1.md`. Do not read them whole. One item, here from R16:
 
 ```sh
-node -p 'JSON.stringify(require("./spec/approved/R14.json").graph.find((x) => x.id === "EX2"), null, 2)'
+node -p 'JSON.stringify(require("./spec/approved/R16.json").graph.find((x) => x.id === "EX2"), null, 2)'
 ```
 
 ## Tests
