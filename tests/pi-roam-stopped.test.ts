@@ -271,6 +271,35 @@ for (const [name, answer] of Object.entries(silence))
     await c.runs(['finish'], [], /^R1 is published/)
   })
 
+test('the first page of a long answer is enough to notice a stop', { skip }, async (t) => {
+  const c = await quick(t)
+  c.change((q) => {
+    const d = q.development![1]
+    d.earlier = Array.from({ length: 9000 }, (_, i) => ({
+      ...d.sent!,
+      time: i + 1,
+      mark: 'mark-' + i,
+      note: 'Long '.repeat(400),
+    }))
+  })
+  let stopped = false
+  let pages = 0
+  await between(t, c, async (_, pass, report, called) => {
+    if (called.offset && !report) {
+      // A question that has begun before the stop takes its 25 seconds.
+      pages++
+      if (stopped) await pause(40000)
+    }
+    return pass()
+  })
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  assert.ok(pages, 'It fits into one answer')
+  const act = () => {
+    stopped = true
+    stops(c)
+  }
+  assert.match(await ends(c, c.outside, ['do'], [builds(endless('$HOME'))], act, 40000), blocked)
+})
 // Without one of these fields nobody can tell whether the release is still in development with its
 // mark, so it is no answer.
 test('an incomplete answer of BAAG does not end a program', { skip }, async (t) => {
@@ -280,6 +309,8 @@ test('an incomplete answer of BAAG does not end a program', { skip }, async (t) 
     (now) => delete now.sent.time,
     (now) => delete now.sent.mark,
     (now) => delete now.mark,
+    (now) => (delete now.mark, delete now.sent.mark),
+    (now) => (now.state = 'unknown'),
     (now) => delete now.release,
     (now) => delete now.edition,
     (now) => delete now.project,
