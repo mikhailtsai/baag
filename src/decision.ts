@@ -1,9 +1,9 @@
 import { z } from 'zod'
 import { ensure } from './graph.ts'
-import { post } from './models.ts'
+import { gemini, post, systemOne } from './models.ts'
 import { credentials, type Route } from './providers.ts'
 import type { Store } from './store.ts'
-import { sure, type Verdict, type Answer, type batch } from './inspection.ts'
+import { dialect, sure, type Verdict, type Answer, type batch } from './inspection.ts'
 
 const prob = z.number().min(0).max(1)
 const reply = z.object({
@@ -47,22 +47,21 @@ export function decode(raw: unknown, packet: Batch) {
 }
 // Calls `out` right before the request leaves.
 export async function decide(store: Store, route: Route, packet: Batch, out = () => {}) {
-  const { token, project } = credentials(store, route)
+  const { token, project, url } = credentials(store, route)
   ensure(token, 'Missing provider key')
-  const { model, provider } = route
-  ensure(provider === 'jev' || (provider === 'gemini' && !!project), 'Check the assigned model.')
+  const { model } = route
+  const format = dialect(route.provider)
+  ensure(format !== 'local', 'Check the assigned model.')
   out()
   const raw =
-    provider === 'jev'
+    format === 'jev'
       ? await post(
-          'https://api.typesafe.ai/v1/systemone',
+          (url ?? systemOne) + '/systemone',
           { model, state: JSON.stringify(packet.state), questions: packet.questions },
           token,
         )
       : await post(
-          'https://aiplatform.googleapis.com/v1/projects/' +
-            encodeURIComponent(project!) +
-            '/locations/global/decisions',
+          gemini(project).decisions,
           { model, input: JSON.stringify(packet.state), questions: packet.questions },
           token,
         )

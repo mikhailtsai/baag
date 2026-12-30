@@ -5,6 +5,7 @@ import { lazy, Suspense, useState } from 'react'
 import { startRegistration } from '@simplewebauthn/browser'
 import { KeyRound, Copy, ShieldCheck } from 'lucide-react'
 import { uid, type Item, type Graph } from '../src/graph.ts'
+import { dialect } from '../src/inspection.ts'
 import { type Branch } from '../src/workflow.ts'
 import { api, type Me, type Workspace } from './api.ts'
 import { roles, Dialog, Message } from './ui.tsx'
@@ -59,9 +60,7 @@ export function Advisor({
   const decision = job === 'decision'
   const vision = job === 'vision'
   const model = work.tasks[job]
-  const allowed =
-    model &&
-    !work.policy?.disabled.includes(decision ? (model.provider as 'jev' | 'gemini' | 'local') : 'llm')
+  const allowed = model && !work.policy?.disabled.includes(decision ? dialect(model.provider) : 'llm')
   const budget = model?.local || (work.quotas[job]?.remaining ?? 0) > 0
   return (
     <Dialog title={msg('Model assistant')} close={close}>

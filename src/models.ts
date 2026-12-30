@@ -4,6 +4,39 @@ import { z } from 'zod'
 import { ensure, Problem, type Item } from './graph.ts'
 
 export const providers = ['local', 'gemini', 'jev'] as const
+// The decision API of JEV. Other services offer the same one at an address of their own.
+export const systemOne = 'https://api.typesafe.ai/v1'
+// Google serves the same models in two places. A key of AI Studio works at the first one and
+// belongs to no project. The second one takes a token of Google Cloud with its project.
+export const aiStudio = 'generativelanguage.googleapis.com'
+export const googleCloud = 'aiplatform.googleapis.com'
+export function gemini(project?: string) {
+  const cloud =
+    'https://' + googleCloud + '/v1/projects/' + encodeURIComponent(project ?? '') + '/locations/global/'
+  const studio = 'https://' + aiStudio + '/v1beta/'
+  return {
+    decisions: (project ? cloud : studio) + 'decisions',
+    generate: (model: string) =>
+      (project ? cloud + 'publishers/google/' : studio) +
+      'models/' +
+      encodeURIComponent(model) +
+      ':generateContent',
+    models: project
+      ? 'https://' + googleCloud + '/v1beta1/publishers/google/models?pageSize=200'
+      : studio + 'models?pageSize=1000',
+  }
+}
+// AI Studio reads its key from a header of its own, except where it speaks the format of
+// OpenAI, which LLM_URL can name. The address decides, never the caller.
+export function signed(url: string | URL, key: string): Record<string, string> {
+  const { hostname, pathname } = new URL(url)
+  return hostname === aiStudio && !pathname.includes('/openai/')
+    ? { 'x-goog-api-key': key }
+    : { authorization: 'Bearer ' + key }
+}
+// AI Studio refuses a wrong key with 400, like a wrong request, and only the body tells them apart.
+export const wrongKey = async (r: Response) =>
+  r.status === 400 && (await r.text().catch(() => '')).includes('API_KEY_INVALID')
 export const rubric = 'compare-1'
 const modelId = 'multilingual-MiniLMv2-L6-mnli-xnli@ca5daf3-int8'
 export const instructions =
@@ -73,47 +106,49 @@ export async function post(url: string, input: unknown, key?: string, goSession?
       ...(goSession
         ? { 'user-agent': 'baag-spec-editor/' + manifest.version, 'x-opencode-session': goSession }
         : {}),
-      ...(key ? { authorization: 'Bearer ' + key } : {}),
+      ...(key ? signed(target, key) : {}),
     },
     body: JSON.stringify(input),
     redirect: 'error',
     signal: AbortSignal.timeout(30000),
   })
-  if (!r.ok)
+  if (!r.ok) {
+    ensure(!(await wrongKey(r)), 'The provider refused this key.', 502)
     throw new Problem(
       r.status === 422
-        ? 'The text is too long for this model'
+        ? 'The provider could not use the request. The text may be too long for this model, or the model name is wrong.'
         : [400, 404].includes(r.status)
           ? 'Provider rejected the request. Check the model name and reasoning level.'
           : 'Provider rejected the request (' + r.status + ')',
       502,
     )
+  }
   return r.json()
 }
 export async function compare(
-  provider: (typeof providers)[number],
+  provider: string,
   a: Pick<Item, 'text'>,
   b: Pick<Item, 'text'>,
   env = process.env,
   assigned?: string,
+  base = systemOne,
 ) {
-  const model = assigned ?? configured(env)[provider]
+  const model = assigned ?? configured(env)[provider as (typeof providers)[number]]
   ensure(model, 'Model not connected', 503)
   const data = { premise: a.text, hypothesis: b.text }
   const questions = { relation: { type: 'choice', instructions, criteria } }
   const local = provider === 'local'
   let raw: unknown
   if (local) raw = await post(new URL('/compare', env.NLI_URL!).href, data)
-  else if (provider === 'gemini') {
-    const project = encodeURIComponent(env.GOOGLE_CLOUD_PROJECT!)
+  else if (provider === 'gemini')
     raw = await post(
-      'https://aiplatform.googleapis.com/v1/projects/' + project + '/locations/global/decisions',
+      gemini(env.GOOGLE_CLOUD_PROJECT).decisions,
       { model, input: JSON.stringify(data), questions },
       env.GOOGLE_ACCESS_TOKEN,
     )
-  } else
+  else
     raw = await post(
-      'https://api.typesafe.ai/v1/systemone',
+      base + '/systemone',
       { model, state: JSON.stringify(data), questions },
       env.JEV_API_KEY,
     )

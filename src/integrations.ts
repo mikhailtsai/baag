@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { ensure, id, Problem } from './graph.ts'
+import { dialect } from './inspection.ts'
 import { configured, providers } from './models.ts'
 import { jobs, routing, ceiling, type Route, type Job } from './providers.ts'
 import { infer, imageData, sampleImage } from './inference.ts'
@@ -185,7 +186,7 @@ export async function evaluateModel(
     ensure(body.provider === task.provider, 'Assignment changed. Refresh the page.', 409)
     ensure(task.local || catalog.revision === 0, 'Refresh and confirm the external provider', 409)
   }
-  const category = job === 'decision' ? (task.provider as (typeof providers)[number]) : 'llm'
+  const category = job === 'decision' ? dialect(task.provider) : 'llm'
   ensure(!policy(p).disabled.includes(category), 'Model disabled in this project')
   let source = job === 'vision' ? sampleImage : 'The studio is open in the morning.'
   let target = job === 'decision' ? 'In the mornings the studio is open.' : undefined
