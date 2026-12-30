@@ -156,13 +156,7 @@ test('model lists keep only what a task can use and prefer what the provider say
   }
   assert.deepEqual(
     offers('jev', jev, now).map((o) => o.id),
-    ['jev-1.16.0', 'new', 'old'],
-  )
-  // The list of TypeSafe.ai can name the exact version itself one day.
-  const exact = { models: [...jev.models, { name: 'jev-1.16.0', release_date: '2026-06-01' }] }
-  assert.deepEqual(
-    offers('jev', exact, now).map((o) => o.id),
-    ['new', 'jev-1.16.0', 'old'],
+    ['new', 'old'],
   )
   const google = { publisherModels: [{ name: 'publishers/google/models/a-model' }] }
   assert.equal(offers('gemini', google, now)[0].id, 'a-model')

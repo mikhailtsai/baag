@@ -1,13 +1,11 @@
 import { z } from 'zod'
 import { ensure, Problem } from './graph.ts'
-import { evaluated } from './inspection.ts'
 import { gemini, signed, wrongKey } from './models.ts'
 import { credentials, isAdmin, modelName, routing, type Assignment } from './providers.ts'
 import { personal, type Agent } from './workflow.ts'
 import type { Store } from './store.ts'
 
-// The provider says what its key can use. BAAG adds one name of its own: TypeSafe.ai lists
-// only names that move to another version, but takes the exact one that BAAG was measured with.
+// BAAG keeps no model names of its own. The provider says what its key can use.
 const lists: Record<string, string> = {
   openai: 'https://api.openai.com/v1/models',
   opencode: 'https://opencode.ai/inference/v1/models',
@@ -55,7 +53,7 @@ export type Offer = {
 export function offers(provider: string, raw: unknown, now = Date.now(), go = false): Offer[] {
   // A service added by address names its decision models in its own way.
   const added = provider !== 'gemini' && !Object.hasOwn(lists, provider)
-  const found: Offer[] = reply
+  return reply
     .parse(raw)
     .map((m) => ({
       ...m,
@@ -91,8 +89,6 @@ export function offers(provider: string, raw: unknown, now = Date.now(), go = fa
           ? 'chat'
           : undefined,
     }))
-  const { model: id } = evaluated
-  return provider === evaluated.provider && !found.some((m) => m.id === id) ? [{ id }, ...found] : found
 }
 
 async function ask(url: string, headers: Record<string, string>): Promise<unknown> {
