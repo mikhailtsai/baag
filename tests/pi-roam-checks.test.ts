@@ -234,9 +234,8 @@ test('only a high or medium risk sends the work back, and a low one is told', { 
       careful: false,
       findings: risks.map((risk) => ({
         what: 'It is ' + risk,
-        way: 'Every day',
+        way: [{ step: 'Every day', rare: false }],
         how: 'Look',
-        unusual: [],
         risk,
       })),
     },
@@ -368,7 +367,12 @@ test('what a check has found stays together if the command ends', { skip }, asyn
     away = false
   }
   const found = (...risks: string[]) =>
-    risks.map((risk) => ({ what: 'It is ' + risk, way: 'Every day', how: 'Look', unusual: [], risk }))
+    risks.map((risk) => ({
+      what: 'It is ' + risk,
+      way: [{ step: 'Every day', rare: false }],
+      how: 'Look',
+      risk,
+    }))
   // It is also careful, which nobody knew. The next attempt says so.
   const answer = { accepted: false, careful: true, findings: found('low', 'high') }
   await stops([builds('echo two > app.txt'), { role: 'tester', answer }])
@@ -481,7 +485,7 @@ test('a corrected task is not looked at from the start again', { skip }, async (
     builds('echo four > app.txt'),
     finds('A new wish', 'medium', { again: false, broken: false }),
     // The fresh look of a high-risk task comes once, and two rare things together are no risk.
-    finds('Lost after two crashes', 'high', { unusual: rare }),
+    finds('Lost after two crashes', 'high', { way: rare }),
   ])
   assert.match(await c.baag('do'), /Task 1 is accepted/)
   const looks = c.asked().filter((a) => a.role === 'tester')
@@ -498,7 +502,7 @@ test('a corrected task is not looked at from the start again', { skip }, async (
   const last = c.asked().findLast((a) => a.role === 'developer')!.prompt
   assert.match(last, /2\. No button[^]*Named before as the cause of "No button": It was hidden/)
   for (const { prompt } of looks)
-    assert.match(prompt, /\n- `unusual` lists[^]*\n  - A repeated click charges/)
+    assert.match(prompt, /\n- `rare` is true[^]*\n  - A repeated click charges/)
   assert.deepEqual(
     c.state().findings.map((f) => [f.text.split('\n')[0], f.level?.slice(0, 7), f.stops]),
     [
@@ -847,7 +851,7 @@ test('work that fails again after a new plan goes to the owner', { skip }, async
 test('what a check has found is neither lost nor made harmless', { skip }, async (t) => {
   const c = await container(t)
   await c.runs(['plan'], [whole], /Next: baag do 1/)
-  const finding = { way: 'Every day', how: 'x'.repeat(500), unusual: [], risk: 'low' }
+  const finding = { way: [{ step: 'Every day', rare: false }], how: 'x'.repeat(500), risk: 'low' }
   const findings = Array.from({ length: 12 }, (_, i) => ({ what: `Wish ${i}.`, ...finding }))
   const careful = (what: string) => {
     const { role, answer } = finds(what)
@@ -865,7 +869,7 @@ test('what a check has found is neither lost nor made harmless', { skip }, async
     },
     builds('true'),
     // Whoever checks it again cannot call it rare as long as it is not corrected.
-    finds('Lost', 'high', { unusual: rare }),
+    finds('Lost', 'high', { way: rare }),
     builds('true'),
     careful('Lost'),
   ])
@@ -1066,7 +1070,7 @@ test('the container waits when its key has asked too often', async (t) => {
 })
 
 const harmless = { broken: false }
-const rare = ['A crash at one moment', 'A lost answer']
+const rare = ['It crashes just then.', 'An answer is lost.'].map((step) => ({ step, rare: true }))
 const thirdLook = async (t: TestContext) => {
   const c = await container(t)
   await c.runs(['plan'], [whole], /Next: baag do 1/)
@@ -1111,7 +1115,7 @@ test('the last time only what blocks sends a task back', { skip }, async (t) => 
 for (const [what, risk, more, stops] of [
   ['harm', 'high', harmless, true],
   ['something that does not work', 'medium', {}, true],
-  ['harm that real use does not reach', 'high', { unusual: rare }, false],
+  ['harm that real use does not reach', 'high', { way: rare }, false],
   ['a small thing', 'medium', harmless, false],
 ] as const)
   test(`the third check of the release decides about ${what}`, { skip }, async (t) => {
@@ -1268,3 +1272,30 @@ test('work of the release that somebody has changed is not from before it', { sk
     .filter((a) => a.role === 'tester'))
     assert.match(prompt, /`old` is always false/)
 })
+
+test(
+  'the testers know the note of the owner, and a rare way is named in the report',
+  { skip },
+  async (t) => {
+    const c = await container(t)
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    assert.match(await c.baag('block', 'No bank'), /R1 is blocked/)
+    c.change((q) => send(q, owner, { release: 1, edition: 1, note: 'Known: the old list.' }))
+    await c.runs(['plan'], [whole], /Next: baag do/)
+    const way = [{ step: 'She pays.', rare: false }, ...rare]
+    await c.runs(
+      ['do'],
+      [builds('echo two > app.txt'), finds('Lost', 'high', { way })],
+      /Next: baag finish/,
+    )
+    assert.match(
+      c.state().findings[0].text,
+      /gets there: She pays\. It crashes just then\. An answer is lost\.\n[^]*ever happens: It crashes just then\. An answer is lost\.$/,
+    )
+    await c.runs(['finish'], [accepts()], /R1 is published/)
+    const looks = c.asked().filter((a) => a.role === 'tester')
+    assert.equal(looks.length, 2)
+    for (const { prompt } of looks)
+      assert.match(prompt, /## The note of the owner\n\nKnown: the old list\./)
+  },
+)
