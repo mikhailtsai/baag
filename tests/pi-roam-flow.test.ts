@@ -162,6 +162,26 @@ test('the tech lead sends the release back once for what blocks nothing', { skip
   assert.equal(c.state().tasks.length, 2)
 })
 
+test('what the tech lead has let go does not come back with a new sending', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  const test = (number: number) => {
+    const { answer, ...rest } = missed('No test', { number, title: 'Test', items: ['refund'] })
+    return { ...rest, answer: { ...answer, blocks: false } }
+  }
+  await c.runs(['finish'], [test(2)], /has not accepted the release/)
+  await c.runs(['do'], [builds('echo 2 > app.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [test(3), { role: 'tester', fails: 'Broken' }], /No program could do the step/)
+  assert.match(await c.baag('block', 'No bank'), /R1 is blocked/)
+  resend(c)
+  const none = { role: 'techlead', answer: { possible: true, reason: '', items: [], tasks: [] } }
+  await c.runs(['plan'], [none], /Next: baag finish/)
+  // The code is the same, so the tech lead is not asked again.
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.doesNotMatch(c.asked().at(-1)!.prompt, /What an earlier check has sent back/)
+})
+
 test('the tech lead cannot accept what it says is blocked', { skip }, async (t) => {
   const c = await container(t)
   await c.runs(['plan'], [whole], /Next: baag do 1/)

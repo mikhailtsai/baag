@@ -2669,7 +2669,7 @@ async function finish(): Promise<string> {
             await back(state.accepted)
             return more
           }
-        }
+        } else settles()
       }
       const commit = await head()
       if (!again) {
