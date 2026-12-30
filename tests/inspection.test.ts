@@ -1153,6 +1153,15 @@ test('a change that the model cannot see raises no question', () => {
     edit(next[0])
     assert.equal(tables(before, next).length, 1)
   }
+  // The question about a table has neither the kind of its rule nor the labels of its links.
+  for (const edit of [
+    (i: Item) => (i.kind = 'constraint'),
+    (i: Item) => (i.links = [{ type: 'ref', to: 'fee', label: 'Again' }]),
+  ]) {
+    const next = structuredClone(before)
+    edit(next[0])
+    assert.equal(tables(before, next).length, 0)
+  }
   const ranges = studio()
   const moved = structuredClone(ranges)
   const table = moved.find((i) => i.id === 'refund')!.table!
