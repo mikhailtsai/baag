@@ -47,12 +47,16 @@ import {
 import {
   developmentOf,
   mayApprove,
+  replaceable,
+  standing,
   nameOf,
   next,
   send,
   sending,
   sendingWait,
   shownOf,
+  stop,
+  stopping,
   withoutShown,
 } from './development.ts'
 import {
@@ -488,6 +492,23 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     )
     res.json({})
   })
+  app.post('/api/projects/:project/development/stop', (req, res) => {
+    const { pid, a } = access(req)
+    const { intent, ...body } = stopping.extend({ intent: id }).parse(req.body)
+    ensure(a.role === 'owner', 'Owner only', 403)
+    refuseSecret(body)
+    const request = { type: 'stop', digest: hash(stableJson(body)) }
+    store.tx(() =>
+      // As with sending: a repeated request stops once, and a full project does not prevent it.
+      store.once(pid, a, intent, request, () => {
+        const p = store.read(pid)
+        stop(p, a, body)
+        store.save(p)
+        return {}
+      }),
+    )
+    res.json({})
+  })
   // Everybody who can read drafts can read what the executor has said about them.
   const reviewed = z.union([
     z.object({ branch: id, review: id.optional() }).strict(),
@@ -887,6 +908,7 @@ export function createApp(store: Store, origin: string, localPassword = false, l
     const target = nameOf(mayApprove(p, runningVersion(store, p, true, Date.now())))
     ensure(body.review === c.review, 'The review has changed', 409)
     const connections = workConnections(store, pid, Date.now())
+    const replaces = replaceable(p)
     const options = await confirmationOptions(u)
     res.json({
       ...store.challenge(u.sid, {
@@ -894,10 +916,13 @@ export function createApp(store: Store, origin: string, localPassword = false, l
         ...body,
         pid,
         target,
+        latest: standing(p),
         takers: connections.map((k) => k.id),
         challenge: options?.challenge ?? null,
       }),
       target,
+      // Whoever builds this edition without reports has to read the release again.
+      ...(replaces && { replaces }),
       // The release goes into development at once, and these take it.
       connections,
       // The page can be older than the draft, so the owner sees what is true now.
@@ -972,12 +997,16 @@ export function createApp(store: Store, origin: string, localPassword = false, l
           c = find(p.candidates, body.candidate)
         const now = Date.now()
         const reading = runningVersion(store, p, true, now)
-        // A next edition can have become a next release meanwhile, or the other way.
+        ensure(c.review === body.review, 'Conditions changed', 409)
+        const target = nameOf(mayApprove(p, reading))
+        // Any change counts, also one after which the approval would be allowed and get the same number.
+        // A confirmation of an earlier version of the studio does not say how the release was.
         ensure(
-          c.review === body.review && nameOf(mayApprove(p, reading)) === proof.target,
-          'Conditions changed',
+          equal(standing(p), proof.latest),
+          'The latest release has changed since you requested the confirmation. Release progress shows its present state. You can confirm again.',
           409,
         )
+        ensure(target === proof.target, 'Conditions changed', 409)
         // The owner has confirmed who takes the release, and saw exactly these.
         ensure(
           equal(

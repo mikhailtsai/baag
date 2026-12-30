@@ -60,12 +60,12 @@ export const parts: Part[] = [
     title: ['Start of the release', 'Старт релиза'],
     steps: [
       person('approve', owner, ['approves the description', 'утверждает описание'], 'free', [
-        'Confirms the release in person. Everything begins with this.',
-        'Лично подтверждает релиз. С этого всё начинается.',
+        'Confirms the release in person. Everything begins with this. As long as nothing was reported about it, more can be approved as its next edition.',
+        'Лично подтверждает релиз. С этого всё начинается. Пока о релизе ничего не сообщили, можно утвердить дополнение как его следующую редакцию.',
       ]),
       asks('free', ['May this release begin?', 'Можно начать этот релиз?'], 'dev', '<approve', [
-        'Not while the earlier release is in development, while the product has no version address or gives no fresh answer there, or if it already names this number or a later one. The first release of a new product needs no answer.',
-        'Нельзя, пока прежний релиз в разработке, у продукта нет адреса версии или свежего ответа с него, или продукт уже называет этот номер либо более поздний. Для первого релиза нового продукта ответ не нужен.',
+        'Not while a release is in development about which something was already reported, while the product has no version address or gives no fresh answer there, or if it already names this edition of the release or something later. The first release of a new product needs no answer.',
+        'Нельзя, пока в разработке релиз, о котором уже что-то сообщили, у продукта нет адреса версии или свежего ответа с него, или продукт уже называет эту редакцию релиза либо что-то более позднее. Для первого релиза нового продукта ответ не нужен.',
       ]),
       program(
         'dev',
@@ -95,20 +95,10 @@ export const parts: Part[] = [
         'undone',
         ['Was {branch} undone before that?', '{branch} откатили до этого?'],
         'reopen',
-        'same',
+        'leadplan',
         [
           'The container looks whether the branch is where it left it. If not, the owner has sent the release knowing that, and it is built again.',
           'Контейнер смотрит, там ли ветка, где он её оставил. Если нет, владелец отправил релиз, уже зная об этом, и его строят заново.',
-        ],
-      ),
-      asks(
-        'same',
-        ['Does a built task wait for its check?', 'Собранная задача ждёт проверки?'],
-        'leaddo',
-        'leadplan',
-        [
-          'Only if the same edition was sent, the owner added no note, and the plan does not have to change.',
-          'Только если отправлена та же редакция, владелец ничего не дописал и план не надо менять.',
         ],
       ),
       program('fresh', ['Begins from {branch}', 'Начинает с ветки {branch}'], 'leadplan', [
@@ -125,16 +115,16 @@ export const parts: Part[] = [
         ],
       ),
       person('owner', owner, ['decides what comes next', 'решает, что дальше'], 'fixit', [
-        'Reads in BAAG why the release is blocked.',
-        'Читает в BAAG причину блокировки.',
+        'Reads in BAAG why the release is blocked. The owner can also stop a release in development, and that blocks it too.',
+        'Читает в BAAG причину блокировки. Владелец может и сам остановить релиз в разработке, это тоже его блокирует.',
       ]),
       asks('fixit', ['Correct the description?', 'Исправить описание?'], '<approve', 'again', [
         'Yes: the owner approves the next edition, such as R2.2. No: the owner sends the same one again, with a note if needed.',
         'Да: владелец утверждает следующую редакцию, например R2.2. Нет: отправляет ту же ещё раз, можно с пояснением.',
       ]),
       asks('again', ['May it be sent again?', 'Можно отправить снова?'], '<dev', '<owner', [
-        'It needs a fresh answer of the product that does not name this release or a later one yet.',
-        'Нужен свежий ответ продукта, и он не должен уже называть этот релиз или более поздний.',
+        'It needs a fresh answer of the product that names nothing later than this edition. It can name this edition with one of its marks only if the owner has stopped it. The first release of a new product needs only the address, as long as nothing has ever answered there.',
+        'Нужен свежий ответ продукта, где нет ничего позже этой редакции. Её саму с одной из её меток он может называть, только если релиз остановил владелец. Первому релизу нового продукта хватает адреса, пока там ещё ни разу не ответили.',
       ]),
     ],
   },
@@ -177,8 +167,8 @@ export const parts: Part[] = [
         'question',
         'planning',
         [
-          `Yes: ${attempts} attempts of the same work failed again, or the whole release was sent back ${attempts} times. Then only the owner can go on.`,
-          `Да: та же работа снова не прошла ${attempts} раза или весь релиз вернули ${attempts} раза. Дальше решает только владелец.`,
+          `Yes: ${attempts} attempts of the same work failed again, or the whole release was sent back ${attempts} times. Then only the owner can go on. After a new plan the refusals of an earlier task may go along with each of its items, so this can come earlier.`,
+          `Да: та же работа снова не прошла ${attempts} раза или весь релиз вернули ${attempts} раза. Дальше решает только владелец. После нового плана возвраты прежней задачи могут перейти с каждым её пунктом, поэтому вопрос может прийти раньше.`,
         ],
       ),
       agent('question', techlead, ['asks the owner one question', 'готовит вопрос владельцу'], 'can', [
@@ -191,8 +181,8 @@ export const parts: Part[] = [
         ['reads the code and splits the release', 'изучает код и делит релиз'],
         'can',
         [
-          'Splits the release into tasks or changes the earlier ones. Sees all findings so far, the reasons of blocks and the note of the team lead.',
-          'Делит релиз на задачи или меняет прежние. Видит все прежние замечания, причины блокировок и пояснение тимлида.',
+          'Splits the release into tasks or changes the earlier ones. Sees the earlier findings that are still known, the reasons of blocks and the note of the team lead.',
+          'Делит релиз на задачи или меняет прежние. Видит прежние замечания, которые ещё известны, причины блокировок и пояснение тимлида.',
         ],
       ),
       asks('can', ['Can the release be built?', 'Релиз можно построить?'], 'alone', 'agree', [
@@ -304,12 +294,12 @@ export const parts: Part[] = [
         'Что работает, какой командой это показано и что она вывела. Без этого задачу не проверяют, и это считается возвратом.',
       ]),
       asks('first', ['Is the first look over?', 'Первую проверку уже прошла?'], 'big', 'tests', [
-        'After an interruption the same look is not paid for twice. After a new plan everything is looked at again.',
-        'После перерыва ту же проверку не делают дважды. После нового плана задачу смотрят заново целиком.',
+        'After an interruption the same look is not paid for twice. After a new plan, and after a refusal without a reason, everything is looked at again.',
+        'После перерыва ту же проверку не делают дважды. После нового плана и после отказа без причины задачу смотрят заново целиком.',
       ]),
       program('tests', ['Tests in a clean copy', 'Тесты на чистой копии'], 'pass', [
-        'Takes only what is in the commit. A copy that cannot be put together, and tests that do not end in time, count as failed.',
-        'Берёт только то, что попало в коммит. Копия, которую нельзя собрать, и тесты дольше предела считаются непрошедшими.',
+        'Takes only what is in the commit. A copy that cannot be put together, and tests that do not end in time, count as failed. If the release is not in development with its mark any more, they are ended and do not count.',
+        'Берёт только то, что попало в коммит. Копия, которую нельзя собрать, и тесты дольше предела считаются непрошедшими. Если релиз уже не в разработке с этой меткой, их обрывают и они не считаются.',
       ]),
       asks('pass', ['Did the tests pass?', 'Тесты прошли?'], 'narrow', 'third'),
       asks('narrow', ['Did a check send it back?', 'Проверка уже возвращала?'], 'recheck', 'check', [
@@ -322,8 +312,8 @@ export const parts: Part[] = [
       ]),
       asks('fixed', ['Is it corrected?', 'Исправлено?'], 'big', 'third'),
       agent('check', tester, ['checks the task', 'смотрит задачу'], 'risk', [
-        'Never the program that wrote the code. Looks at all of it once, begins with the proof of the developer, and gives every finding a level. Level 3 goes into the report of the release.',
-        'Код проверяет не та программа, которая его писала. Смотрит всю задачу один раз, начинает с доказательств разработчика и ставит каждому замечанию уровень. Замечания 3 уровня идут в отчёт по релизу.',
+        'Never the program that wrote the code. Looks at all of it once, begins with the proof of the developer, and gives every finding a level. Level 3 goes into the report of the release. What was sent back before and is still not corrected sends the work back again, the third time only if it blocks.',
+        'Код проверяет не та программа, которая его писала. Смотрит всю задачу один раз, начинает с доказательств разработчика и ставит каждому замечанию уровень. Замечания 3 уровня идут в отчёт по релизу. Что уже возвращали и всё ещё не исправили, снова возвращает работу, а в третий раз только если блокирует.',
       ]),
       asks('risk', ['Do findings send it back?', 'Замечания возвращают?'], 'third', 'big', [
         'Level 1 and 2 do. The third time only what blocks does: level 1, or something that does not work in ordinary use. What was wrong before the release already never does. The rest goes into the report. A refusal without a reason always sends the work back.',
@@ -334,8 +324,8 @@ export const parts: Part[] = [
         'Так её отметил техлид, проверяющий или кто-то в BAAG. Вторая полная проверка бывает один раз, а не после каждого исправления.',
       ]),
       program('tests2', ['Tests once more', 'Тесты ещё раз'], 'pass2', [
-        'They run before every check, so that no tester looks at a version that fails.',
-        'Они идут перед каждой проверкой, чтобы проверяющий не смотрел версию, которая не работает.',
+        'They run before every check, so that no tester looks at a version that fails. If the release is not in development with its mark any more, they are ended and do not count.',
+        'Они идут перед каждой проверкой, чтобы проверяющий не смотрел версию, которая не работает. Если релиз уже не в разработке с этой меткой, их обрывают и они не считаются.',
       ]),
       asks('pass2', ['Did the tests pass?', 'Тесты прошли?'], 'second', 'third'),
       agent(
@@ -439,8 +429,8 @@ export const parts: Part[] = [
         'retest',
         'accept',
         [
-          'The same code is not looked at twice. If {branch}, the tasks or the settings have changed since, it is another version. If there was nothing to build, there is nothing to accept either.',
-          'Один и тот же код не смотрят дважды. Если с тех пор изменились {branch}, задачи или настройки, это уже другая версия. Если строить было нечего, то и принимать нечего.',
+          'The look is left out if nothing was planned to be built, or if the container knows that the tech lead has accepted exactly this code for this edition, with the same tasks and settings. If {branch} has changed since, it is other code. After an interruption or a new sending, and when all planned tasks were dropped, the tech lead may look although it would not be needed.',
+          'Просмотра нет, если строить ничего не планировали или если контейнер знает, что техлид уже принял именно этот код для этой редакции, с теми же задачами и настройками. Если с тех пор изменилась {branch}, это уже другой код. После перерыва или новой отправки, а также когда все запланированные задачи сняты, техлид может посмотреть ещё раз, хотя это и не нужно.',
         ],
       ),
       agent('accept', techlead, ['accepts the release', 'принимает релиз'], 'lasting', [
@@ -475,8 +465,8 @@ export const parts: Part[] = [
         ],
       ),
       asks('fit', ['Is the tech lead content?', 'Техлид принял?'], 'retest', 'enough', [
-        'No: it writes tasks for what is missing. The third time also yes if what is missing blocks nothing. Then it goes into the report.',
-        'Нет: он записывает новые задачи на то, чего не хватает. В третий раз да и тогда, когда нехватка не блокирует: она идёт в отчёт.',
+        'No: it writes tasks for what is missing. If what is missing blocks nothing, only once in each edition, and not the third time. After that it goes into the report, and the answer here is yes.',
+        'Нет: он записывает новые задачи на то, чего не хватает. Если нехватка не блокирует, то только один раз за редакцию и не в третий раз. Дальше ответ «да», а нехватка идёт в отчёт.',
       ]),
       asks(
         'enough',
@@ -486,18 +476,18 @@ export const parts: Part[] = [
         'leadplan',
         '<leaddo',
         [
-          'Returns by the tester count too. No: the new tasks are built and checked like the others. Yes: the owner is asked. Also yes if the plans of the edition are used up.',
-          'Возвраты проверяющего тоже считаются. Нет: новые задачи делают и проверяют, как остальные. Да: спросят владельца. Да и тогда, когда у редакции кончились планы.',
+          'Returns by the tester count too, and the one of the tech lead for what blocks nothing does not. No: the new tasks are built and checked like the others. Yes: the owner is asked. Also yes if the plans of the edition are used up.',
+          'Возвраты проверяющего тоже считаются, а единственный возврат техлида из-за того, что не блокирует, нет. Нет: новые задачи делают и проверяют, как остальные. Да: спросят владельца. Да и тогда, когда у редакции кончились планы.',
         ],
       ),
       program('retest', ['Tests of the whole release', 'Тесты всего релиза'], 'repass', [
-        'In a clean copy together with {branch}.',
-        'На чистой копии вместе со свежей {branch}.',
+        'In a clean copy together with {branch}. If the release is not in development with its mark any more, they are ended and do not count.',
+        'На чистой копии вместе со свежей {branch}. Если релиз уже не в разработке с этой меткой, их обрывают и они не считаются.',
       ]),
       asks('repass', ['Did the tests pass?', 'Тесты прошли?'], 'checkall', 'leadplan'),
       agent('checkall', tester, ['checks the whole release', 'смотрит весь релиз'], 'good', [
-        'Do the tasks work together, does everything that worked before still work, is all of the description there? After a return it only looks at the corrections and at what has changed since. If one program wrote all of the code, the other one checks it.',
-        'Работают ли задачи вместе, цело ли прежнее, всё ли из описания есть. После возврата смотрит только исправления и то, что изменилось с тех пор. Если весь код писала одна программа, проверяет другая.',
+        'Do the tasks work together, does everything that worked before still work, is all of the description there? Once all of it was looked at and sent back, it only looks at the corrections and at what has changed since. If one program wrote all of the code, the other one checks it.',
+        'Работают ли задачи вместе, цело ли прежнее, всё ли из описания есть. Если весь релиз уже смотрели и вернули, смотрит только исправления и то, что изменилось с тех пор. Если весь код писала одна программа, проверяет другая.',
       ]),
       asks('good', ['Do findings send it back?', 'Замечания возвращают?'], 'leadplan', 'ahead', [
         'As with a task: the third time, or without a plan left, only what blocks does.',
@@ -652,8 +642,8 @@ export const parts: Part[] = [
         'От 1 минуты до 4 часов: каждый раз вдвое дольше, пока ничего не меняется.',
       ]),
       program('tell', ['Writes to the team lead', 'Пишет тимлиду'], 'run', [
-        'A new release gets a new session, and after a block the earlier one goes on.',
-        'Новому релизу открывает новый сеанс, после блокировки продолжает прежний.',
+        'A new release gets a new session. If it is sent again or gets a next edition, the earlier one goes on.',
+        'Новому релизу открывает новый сеанс. При повторной отправке и в следующей редакции продолжает прежний.',
       ]),
       {
         ...agent('run', lead, ['chooses the next command', 'выбирает следующую команду'], 'doubt', [
@@ -742,12 +732,22 @@ export const parts: Part[] = [
         'Проверяет хотя бы раз в 15 минут.',
       ]),
       {
-        ...agent('works', ['Agent', 'Агент'], ['does its step', 'делает свой шаг'], 'replied', [
-          'Up to {minutes} minutes. BAAG hears every 30 minutes that the work goes on.',
-          'До {minutes} минут. Раз в 30 минут BAAG узнаёт, что работа идёт.',
+        ...agent('works', ['Agent', 'Агент'], ['does its step', 'делает свой шаг'], 'indev', [
+          'Up to {minutes} minutes. BAAG hears every 30 minutes that the work goes on, and is asked every 30 seconds whether it still may.',
+          'До {minutes} минут. Раз в 30 минут BAAG узнаёт, что работа идёт, а раз в 30 секунд его спрашивают, нужна ли она ещё.',
         ]),
         uses: undefined,
       },
+      asks(
+        'indev',
+        ['Is the release still in development?', 'Релиз ещё в разработке?'],
+        'replied',
+        '<msg',
+        [
+          'With the mark of this sending. If not, the program is ended at once. Nothing of its work is kept, it counts as no failure, and no other program takes over. Without an answer of BAAG the work goes on.',
+          'С меткой этой отправки. Если нет, программу сразу обрывают. От её работы ничего не остаётся, сбоем это не считается, и запасная её не заменяет. Без ответа BAAG работа идёт дальше.',
+        ],
+      ),
       asks('replied', ['Has the agent answered?', 'Агент ответил?'], 'given', 'limited'),
       asks('limited', ['Has it reached its limit?', 'Дошёл до лимита?'], 'mark', 'broke'),
       program('mark', ['Notes when the limit ends', 'Запоминает, когда кончится лимит'], '<many', [

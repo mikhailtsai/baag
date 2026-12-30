@@ -480,11 +480,15 @@ export function inspectionPlan(
   // BAAG calculates every example itself. Only the words of a rule can still say
   // something else than its table.
   if (!earlier)
-    for (const item of after)
-      if (wording.has(item.id) && (item.table || item.conditions))
-        exact.push(
-          showing(probe({ kind: 'table', item: item.id }, textOf(prose(item)), wholeTable(item)), item),
-        )
+    for (const item of after) {
+      if (!wording.has(item.id) || (!item.table && !item.conditions)) continue
+      // The kind of the rule and the labels of its links are not a part of this question.
+      const from = linkedOnly ? undefined : previous.get(item.id)
+      if (from && prose(from) === prose(item) && equal(tableOf(from), tableOf(item))) continue
+      exact.push(
+        showing(probe({ kind: 'table', item: item.id }, textOf(prose(item)), wholeTable(item)), item),
+      )
+    }
   for (const item of after)
     for (const l of item.links) {
       const target = current.get(l.to)
@@ -764,9 +768,12 @@ function costOf({ kind, size, changes = [] }: Pick<Probe, 'kind' | 'size' | 'cha
 const words = Object.fromEntries(
   Object.entries(prompts).map(([way, prompt]) => [way, JSON.stringify(prompt).length + 100]),
 ) as Record<keyof typeof prompts, number>
+// How a decision provider is asked. Every connection by address speaks the format of JEV.
+export const dialect = (provider: string) =>
+  provider === 'local' || provider === 'gemini' ? provider : 'jev'
 // JEV gets each question with its own evidence. Another provider gets one text with the
 // evidence of all questions of a call, and a yes or no question as a choice of two.
-export const separate = (provider: string) => provider === 'jev'
+export const separate = (provider: string) => dialect(provider) === 'jev'
 type Question = {
   type: 'choice' | 'noul'
   instructions: string | { question: string; evidence: Evidence }

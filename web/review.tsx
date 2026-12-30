@@ -40,7 +40,7 @@ import {
   waiting,
   targetOf,
 } from '../src/workflow.ts'
-import { next, releaseName } from '../src/development.ts'
+import { releaseName } from '../src/development.ts'
 import { reviewsOf } from '../src/spec-review.ts'
 import { api, when, words, type Me } from './api.ts'
 import { Dialog, Message, Rows, Tag } from './ui.tsx'
@@ -276,15 +276,12 @@ export function ReleaseDialog({
   c,
   p,
   me,
-  name,
   close,
   finish,
 }: {
   c: Candidate
   p: Project
   me: Me
-  // As the page has shown it.
-  name?: string
   close: () => void
   finish: (num: number) => Promise<void>
 }) {
@@ -303,7 +300,7 @@ export function ReleaseDialog({
   const [intent] = useState(() => sessionStorage.getItem(key) ?? uid())
   const identity = { candidate: c.id, review: c.review, intent }
   // Another decision can have changed the number since this page was opened.
-  const target: string = proof?.target ?? name ?? targetOf(p, c)
+  const target: string = proof?.target ?? targetOf(p, c)
   async function request(action: 'init' | 'sign' | 'lookup') {
     setBusy(true)
     setError('')
@@ -394,9 +391,20 @@ export function ReleaseDialog({
           ))}
           <small>
             {msg(
-              'BAAG saves a new version, closes the included branches without later edits and gives the release to development at once. The next release waits until the product reports this one.',
+              'BAAG saves a new version, closes the included branches without later edits and gives the release to development at once. Until the first report about its work a next edition of it can be approved. The next release waits until the product reports this one.',
             )}
           </small>
+          {proof?.replaces && (
+            <div className="notice warning">
+              <p>
+                {msg('Nobody has reported about this edition yet, and the approval replaces it')} ·{' '}
+                <b>{proof.replaces}</b>.{' '}
+                {msg(
+                  'BAAG cannot see whether somebody builds it without reports. Whoever does has to read the release again.',
+                )}
+              </p>
+            </div>
+          )}
           {!!proof?.connections?.length && (
             <div className="notice warning">
               <p>{msg('These connections get the release and may start the work at once.')}</p>
@@ -486,7 +494,7 @@ export function Report({
   gate,
 }: {
   // Why this cannot be approved yet, and what to do about it.
-  gate?: (hold: (now: { waits: boolean; name: string }) => void) => ReactNode
+  gate?: (hold: (waits: boolean) => void) => ReactNode
   mark: (area: string, read: boolean) => Promise<boolean>
   busy: boolean
   c: Candidate
@@ -496,7 +504,7 @@ export function Report({
   write: boolean
   reject: (reason?: string) => void
   recheck: () => void
-  publish: (name: string) => void
+  publish: () => void
   preview: boolean
   onChecks: () => void
   onReview: () => void
@@ -505,8 +513,9 @@ export function Report({
   copy: () => void
 }) {
   const needsReview = blocked(p, c)
-  // What this page has can be older than what the gate has just read.
-  const [held, hold] = useState<{ waits: boolean; name?: string }>(() => ({ waits: !!next(p).wait }))
+  // What this page has can be older than what the server knows. So nothing can be approved until
+  // the gate has its answer.
+  const [held, hold] = useState(true)
   const from = releaseGraph(p, c.base)
   const base = reviewBase(p, c)
   const report = useMemo(() => summary(base.graph, c.graph), [base.graph, c.graph])
@@ -526,7 +535,7 @@ export function Report({
   const unchecked = coverage.examples - coverage.formal
   const issues = issuesOf(c, preview ? undefined : p)
   const active = !preview && !c.published && !c.stale && !c.rejection
-  const target = (active && held.name) || targetOf(p, c)
+  const target = targetOf(p, c)
   const later = useMemo(() => (c.published ? [] : laterWork(p, c)), [p, c])
   // A released branch went on if one of its later versions has the new base.
   const [staying, closing] = [true, false].map((stays) =>
@@ -674,7 +683,7 @@ export function Report({
       <div className="decisionGrid">
         <div className="guideColumn">
           <Brief
-            {...{ c, report, open }}
+            {...{ p, c, report, open }}
             imported={base.imported}
             reject={active && owner ? reject : undefined}
           />
@@ -978,8 +987,8 @@ export function Report({
             </button>
             <button
               className="btn primary"
-              onClick={() => publish(target)}
-              disabled={!!issues.length || needsReview || held.waits}
+              onClick={publish}
+              disabled={!!issues.length || needsReview || held}
             >
               <ShieldCheck />
               {msg('Approve release')}{' '}

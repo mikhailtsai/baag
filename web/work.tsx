@@ -6,6 +6,7 @@ import {
   editionOf,
   editions,
   nameOf,
+  next,
   releaseState,
   type Active,
   type Block,
@@ -23,14 +24,16 @@ import type { runningVersion } from '../src/version.ts'
 import { uid } from '../src/graph.ts'
 import { releaseGraph, type Project } from '../src/workflow.ts'
 import { SchemeOfWork, Runs } from './scheme.tsx'
-import { api, when, type Me, type Workspace } from './api.ts'
+import { api, ApiError, when, type Me, type Workspace } from './api.ts'
 import { Confirmation, type OwnerRequest } from './confirm.tsx'
 import { msg, type Message } from './i18n.ts'
 import { Changes } from './review.tsx'
 import { Running } from './running.tsx'
-import { Empty, Rows, Tag } from './ui.tsx'
+import { Dialog, Empty, Rows, Tag } from './ui.tsx'
 import './work.css'
 
+// What the studio made of a decision. Nothing if no clear answer came.
+type Answer = 'done' | 'refused' | undefined
 type Status = {
   now: number
   latest: DevelopmentView | null
@@ -174,19 +177,26 @@ export function ReleaseGate({
   settings,
   open,
   hold,
+  renew,
 }: {
   work: Workspace
   me: Me
   settings: () => void
   open: () => void
-  // The page keeps its button and the name of the release in step with this.
-  hold: (now: { waits: boolean; name: string }) => void
+  // The page keeps its button in step with this.
+  hold: (waits: boolean) => void
+  // Loads the project again, from which the page takes every name of the release.
+  renew: () => void
 }) {
   const { state, refresh } = useDevelopment(work.p.id)
   const wait = state?.next.wait
+  // The project of the page can be older than this answer. Then nothing can be approved until
+  // both name the same release. Each answer asks for it once.
+  const same = !!state && nameOf(state.next) === nameOf(next(work.p))
+  useEffect(() => hold(!same || !!wait), [same, wait, hold])
   useEffect(() => {
-    if (state) hold({ waits: !!state.next.wait, name: nameOf(state.next) })
-  }, [state, hold])
+    if (state && !same) renew()
+  }, [state])
   if (!wait) return null
   const { running } = state
   return (
@@ -237,7 +247,7 @@ const holds = (p: Project, { release, edition }: DevelopmentView) =>
 // All that has to be built, with the text of every item.
 function ToBuild({ p, latest }: { p: Project; latest: DevelopmentView }) {
   const [open, show] = useState(false)
-  const { added, changed, removed, since } = latest.difference
+  const { added, changed, removed, since, sinceName } = latest.difference
   const here = holds(p, latest)
   function list() {
     const { changes, reworked } = difference(p, latest.release, since ?? 0)
@@ -252,7 +262,7 @@ function ToBuild({ p, latest }: { p: Project; latest: DevelopmentView }) {
       <div className="stack">
         {!!reworked.length && (
           <div>
-            <b>{msg('Corrected after a block')}</b>
+            <b>{msg('Changed in the next editions')}</b>
             <ul>
               {reworked.map((r) => (
                 <li key={r.id}>
@@ -275,7 +285,7 @@ function ToBuild({ p, latest }: { p: Project; latest: DevelopmentView }) {
       <summary>
         <span>
           {msg('To build')}: {msg('added')} {added} · {msg('changed')} {changed} · {msg('removed')}{' '}
-          {removed} · {since ? msg('since') + ' R' + since : msg('nothing was implemented before')}
+          {removed} · {sinceName ? msg('since') + ' ' + sinceName : msg('nothing was implemented before')}
         </span>
       </summary>
       {open && (here ? list() : <p>{msg('Please wait…')}</p>)}
@@ -355,17 +365,135 @@ function Finding({ found, release }: { found: Found; release: number }) {
     </div>
   )
 }
+// What a block does not have, such as a reason of the owner, gets no line.
 function Reason({ block, title }: { block: Block; title: (id: string) => string }) {
+  const { said, stopped } = block
   return (
     <div className="workTask">
-      <p className="workText">{block.reason}</p>
+      {stopped && <b>{msg('The owner stopped this release')}</b>}
+      {block.reason && <p className="workText">{block.reason}</p>}
       {block.items?.map((i) => (
         <small key={i}>{title(i)}</small>
       ))}
       <small>
-        {block.author} · {when(block.time)}
+        {block.author} · {stopped && msg('since') + ' '}
+        {when(block.time)}
       </small>
+      {said && <small>{msg('What the executor said last before')}:</small>}
+      {said?.map((x, i) => (
+        <Fragment key={i}>
+          <small>
+            {[
+              x.title,
+              x.who,
+              x.program,
+              // There is never only a time.
+              !(x.title || x.who || x.program || x.note) && msg('Run'),
+              x.task && msg('task') + ' ' + x.task,
+              when(x.time),
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </small>
+          {x.note && <p className="workText">{x.note}</p>}
+        </Fragment>
+      ))}
+      {stopped && <p>{msg('A publishing that has already begun goes on. BAAG cannot call it back.')}</p>}
     </div>
+  )
+}
+const sameSending = (a: DevelopmentView, b: DevelopmentView) =>
+  a.release === b.release && a.edition === b.edition && a.mark === b.mark && a.attempt === b.attempt
+// The page is read again all the time. An open question stays with its reason and means the sending
+// for which it was opened, whatever has become of the release.
+function Stopping({
+  latest,
+  failure,
+  begin,
+  stop,
+}: {
+  latest: DevelopmentView
+  failure: string
+  begin: () => void
+  stop: (sending: DevelopmentView, intent: string, reason: string) => Promise<Answer>
+}) {
+  const [asked, ask] = useState(false)
+  const [sending, mean] = useState(latest)
+  const [reason, write] = useState('')
+  // As in Sending: the same decision keeps its number, also if the dialog was closed meanwhile.
+  const [intent, renew] = useState(() => uid())
+  const [busy, hold] = useState(false)
+  const develops = latest.state === 'development'
+  function open() {
+    begin()
+    if (!sameSending(sending, latest)) renew(uid())
+    mean(latest)
+    ask(true)
+  }
+  async function confirm() {
+    hold(true)
+    const answer = await stop(sending, intent, reason.trim())
+    hold(false)
+    // Without an answer the question stays, so that the same decision can be sent once more.
+    if (answer) ask(false)
+    if (answer === 'done') write('')
+  }
+  return (
+    <>
+      {develops && (
+        <div>
+          <button className="btn" onClick={open}>
+            {msg('Stop this release')}
+          </button>
+        </div>
+      )}
+      {asked && (
+        <Dialog title={msg('Stop this release') + ' · ' + sending.name} close={() => !busy && ask(false)}>
+          <form
+            className="stack"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void confirm()
+            }}
+          >
+            {failure && (
+              <p role="alert" className="notice warning">
+                {failure}
+              </p>
+            )}
+            {!(develops && sameSending(sending, latest)) && (
+              <p role="alert" className="notice warning">
+                {msg(
+                  'This release was implemented, blocked or sent again since you opened this question. Close it and read the present state. Your reason stays in the field.',
+                )}
+              </p>
+            )}
+            <p>
+              {msg(
+                'The executor gives up the work under way. The release is blocked at once, and then you approve a next edition of it or send it again.',
+              )}
+            </p>
+            <label>
+              {msg('Reason, if you want to give one')}
+              <textarea
+                maxLength={4000}
+                rows={3}
+                value={reason}
+                onChange={(e) => (write(e.target.value), renew(uid()))}
+              />
+            </label>
+            <div className="flow wrap">
+              <button type="button" className="btn" disabled={busy} onClick={() => ask(false)}>
+                {msg('Cancel')}
+              </button>
+              <button className="btn primary" disabled={busy}>
+                {msg('Stop now')}
+              </button>
+            </div>
+          </form>
+        </Dialog>
+      )}
+    </>
   )
 }
 function Sending({
@@ -445,12 +573,10 @@ export default function Work({
       <p>{msg('Please wait…')}</p>
     )
   const { latest, running, shown } = state
-  // Since the owner sent the release. What is older says nothing about who has it now.
-  const sent = latest?.sent?.time ?? 0
-  const heard =
-    (shown?.schemeTime ?? 0) >= sent ||
-    [...(latest?.tasks ?? []), ...(shown?.runs ?? [])].some((x) => x.time >= sent)
   const { wait } = state.next
+  // The server decides whether work was reported since the release was sent. The same answer ends
+  // the approval of a next edition.
+  const reported = wait?.reason === 'development'
   // Neither a next edition nor sending helps then, so the page advises neither.
   const ahead = wait?.reason === 'ahead' && (
     <p className="notice warning">
@@ -468,17 +594,30 @@ export default function Work({
     t.state === 'done'
       ? t.items.filter((id) => t.unproven?.includes(id) || latest?.uncovered.includes(id))
       : []
-  async function send(intent: string, note: string) {
+  // It names the handover that the owner has read about. If there is a later one, its block may have
+  // another reason.
+  async function decide(
+    way: string,
+    { release, edition, mark, attempt }: DevelopmentView,
+    decision: { intent: string; note?: string; reason?: string },
+  ) {
+    let answer: Answer = 'done'
     fail('')
     try {
-      // The handover that this page shows. If there is a later one, its block may have another reason.
-      const { release, edition, mark, attempt } = latest!
-      const about = { release, edition, mark, attempt }
-      await api('projects/' + pid + '/development', { intent, ...about, ...(note ? { note } : {}) })
-      await refresh()
+      await api('projects/' + pid + '/development' + way, {
+        ...decision,
+        release,
+        edition,
+        mark,
+        attempt,
+      })
     } catch (e) {
+      answer = e instanceof ApiError && e.status === 409 ? 'refused' : undefined
       fail((e as Error).message)
     }
+    // Also after a refusal, which says that the page is old.
+    await refresh()
+    return answer
   }
   return (
     <div className="stack work">
@@ -524,7 +663,7 @@ export default function Work({
                   </div>
                 </div>
               ) : (
-                !heard && <p>{msg('Waits for the executor to take it.')}</p>
+                !reported && <p>{msg('Waits for the executor to take it.')}</p>
               ))}
             {latest.silentSince && (
               <p className="workAlert">
@@ -540,8 +679,11 @@ export default function Work({
             )}
             {latest.state === 'blocked' && latest.blocked && (
               <>
-                <h3>{msg('Why it cannot be built')}</h3>
+                {!latest.blocked.stopped && <h3>{msg('Why it cannot be built')}</h3>}
                 <Reason block={latest.blocked} title={title} />
+                {latest.blocked.stopped && running.current && (
+                  <p className="notice warning">{msg('The product runs this release all the same.')}</p>
+                )}
                 {ahead || (
                   <p>
                     {msg(
@@ -571,7 +713,19 @@ export default function Work({
                 key={[latest.state, latest.edition, latest.sent?.time].join()}
                 blocked={latest.state === 'blocked'}
                 wait={state.sending ?? undefined}
-                send={send}
+                send={async (intent, note) => {
+                  await decide('', latest, { intent, note: note || undefined })
+                }}
+              />
+            )}
+            {owner && (
+              <Stopping
+                latest={latest}
+                failure={failure}
+                begin={() => fail('')}
+                stop={(sending, intent, reason) =>
+                  decide('/stop', sending, { intent, reason: reason || undefined })
+                }
               />
             )}
             {latest.sent && <Handover title={msg('Sent to development')} sent={latest.sent} />}

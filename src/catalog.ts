@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { ensure, Problem } from './graph.ts'
+import { gemini, signed, wrongKey } from './models.ts'
 import { credentials, isAdmin, modelName, routing, type Assignment } from './providers.ts'
 import { personal, type Agent } from './workflow.ts'
 import type { Store } from './store.ts'
@@ -10,9 +11,11 @@ const lists: Record<string, string> = {
   opencode: 'https://opencode.ai/inference/v1/models',
   openrouter: 'https://openrouter.ai/api/v1/models',
   jev: 'https://api.typesafe.ai/v1/models',
-  gemini: 'https://aiplatform.googleapis.com/v1beta1/publishers/google/models?pageSize=200',
 }
 const goList = 'https://opencode.ai/inference/go/v1/models'
+// How AI Studio names the two requests that BAAG makes.
+const decides = 'createDecision'
+const writes = 'generateContent'
 const names = z.array(z.string()).optional().catch(undefined)
 const text = z.string().nullish().catch(undefined)
 const entry = z.object({
@@ -27,6 +30,7 @@ const entry = z.object({
     .object({ input_modalities: names, output_modalities: names })
     .nullish()
     .catch(undefined),
+  supportedGenerationMethods: names,
   api: z.record(z.string(), z.unknown()).nullish().catch(undefined),
 })
 const entries = z.array(entry).max(5000)
@@ -36,9 +40,19 @@ const reply = z.union([
   z.object({ publisherModels: entries }).transform((r) => r.publisherModels),
 ])
 // images is absent when the provider does not say. OpenAI lists names only.
-export type Offer = { id: string; images?: boolean; ends?: string; format?: Assignment['format'] }
+// decides and writes are absent when it does not say which requests the model answers.
+export type Offer = {
+  id: string
+  decides?: boolean
+  writes?: boolean
+  images?: boolean
+  ends?: string
+  format?: Assignment['format']
+}
 
 export function offers(provider: string, raw: unknown, now = Date.now(), go = false): Offer[] {
+  // A service added by address names its decision models in its own way.
+  const added = provider !== 'gemini' && !Object.hasOwn(lists, provider)
   return reply
     .parse(raw)
     .map((m) => ({
@@ -49,18 +63,24 @@ export function offers(provider: string, raw: unknown, now = Date.now(), go = fa
     }))
     .filter((m) => {
       const output = m.modalities?.output ?? m.architecture?.output_modalities
+      const methods = m.supportedGenerationMethods
       const protocols = go ? ['chat-completions'] : ['responses', 'chat-completions']
       return (
         modelName.safeParse(m.id).success &&
-        (!m.type || m.type === 'chat') &&
-        (!output || output.includes('text')) &&
+        (added || !m.type || m.type === 'chat') &&
+        (added || !output || output.includes('text')) &&
         !(m.shutdown_date && Date.parse(m.shutdown_date) <= now) &&
+        (!methods || methods.includes(decides) || methods.includes(writes)) &&
         (provider !== 'opencode' || !m.api || protocols.some((k) => k in m.api!))
       )
     })
     .sort((a, b) => b.since - a.since || a.id.localeCompare(b.id))
     .map((m) => ({
       id: m.id,
+      ...(m.supportedGenerationMethods && {
+        decides: m.supportedGenerationMethods.includes(decides),
+        writes: m.supportedGenerationMethods.includes(writes),
+      }),
       images: (m.modalities?.input ?? m.architecture?.input_modalities)?.includes('image'),
       ends: m.shutdown_date ?? undefined,
       format: go
@@ -79,7 +99,7 @@ async function ask(url: string, headers: Record<string, string>): Promise<unknow
     throw new Problem('The studio could not reach the provider. Check its outgoing connections.', 502)
   }
   ensure(
-    r.status !== 401 && r.status !== 403,
+    r.status !== 401 && r.status !== 403 && !(await wrongKey(r)),
     'The provider refused this key. Check the key and its permission to list models.',
     502,
   )
@@ -92,17 +112,17 @@ export async function availableModels(store: Store, a: Agent, provider: string):
   personal(a)
   ensure(isAdmin(store, a.user), 'Installation owner only', 403)
   ensure(
-    routing(store).providers.some((p) => p.id === provider && p.enabled) &&
-      Object.hasOwn(lists, provider),
+    routing(store).providers.some((p) => p.id === provider && p.enabled && p.open),
     'Connection not found',
     404,
   )
-  const { token, project } = credentials(store, { provider })
+  const { token, project, url } = credentials(store, { provider })
   ensure(token, 'Missing provider key')
-  const headers: Record<string, string> = { authorization: 'Bearer ' + token }
+  const list = provider === 'gemini' ? gemini(project).models : url ? url + '/models' : lists[provider]
+  const headers = signed(list, token)
   if (provider === 'gemini' && project) headers['x-goog-user-project'] = project
   try {
-    const found = offers(provider, await ask(lists[provider], headers))
+    const found = offers(provider, await ask(list, headers))
     if (provider !== 'opencode') return found
     // Not every key has the Go plan. The main list stands without it.
     const extra = await ask(goList, headers)

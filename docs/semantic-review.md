@@ -29,7 +29,7 @@ A closed review from before these questions can also show that the model could n
 
 BAAG builds a plan from the difference against the base release. On the first version it covers the proposed graph. There are three kinds of questions:
 
-- **Two items that belong together.** One of them names the other, with a link (`applies`, `tests`, `shows`, `uses` or `explains`) or with a reference in its text, and at least one of them reads differently now. Goals, people, areas and the product as a whole state no outcome, so they are not compared. BAAG asks up to five yes or no questions about such a pair: whether the two texts contradict each other, for each changed text whether its new sentences contradict the other text, and whether the other text still says what held before. If all of this is too long for one call, BAAG asks about the changes of one text only, or only about both texts as a whole, and the opened place says so.
+- **Two items that belong together.** One of them names the other, with a link (`applies`, `tests`, `shows`, `uses` or `explains`) or with a reference in its text, and at least one of them was edited and reads differently now, or they belong together only since this change. Goals, people, areas and the product as a whole state no outcome, so they are not compared. BAAG asks up to five yes or no questions about such a pair: whether the two texts contradict each other, for each changed text whether its new sentences contradict the other text, and whether the other text still says what held before. If all of this is too long for one call, BAAG asks about the changes of one text only, or only about both texts as a whole, and the opened place says so.
 - **The text of a rule and its table.** BAAG calculates the examples of a table itself and asks whether the words of the rule state another outcome than its table.
 - **A step that can fail.** Does the step or a rule, constraint, example or process next to it say what happens on a failure or a refusal?
 
@@ -50,3 +50,25 @@ For JEV, each question contains one evidence object. Only the task and instructi
 The installation administrator chooses a shared lifetime allowance per project or separate daily allowances per provider and model in every project. Daily mode denies unlisted routes. Reassigning a job does not reset the counters. A project lifetime cap and an explicit server `MODEL_CALL_LIMIT` remain hard ceilings. Local models are excluded. The counters track attempts reserved by this installation, independent of provider charges, subscription quotas and requests made directly by a chat client.
 
 An MCP client calls `review` with a branch and revision or a candidate ID. It reads `semantic.checks.items`, where findings come first, passes `next` for the next page, uses `read_spec` for the referenced items, and passes `semantic.ownerUrl` to the owner. The agent can propose edits. It cannot send batches, change policy, record a manual review or release a specification.
+
+### Gemini
+
+Google serves Gemini in two places, and **Access** in the connection of Google Gemini chooses one:
+
+- **Google AI Studio key**: only the [key](https://aistudio.google.com/docs/api-key). BAAG asks `generativelanguage.googleapis.com`. For semantic checks choose a model from the list, such as `gemini-decision-2`. The list leaves out models that do not answer the kind of request that the task needs. With an unpaid key Google [uses what is sent](https://ai.google.dev/gemini-api/terms) to improve its products, and people may read it.
+- **Google Cloud access token**: a token and the ID of its project. BAAG asks `aiplatform.googleapis.com`. The token expires, usually after an hour, and has to be replaced.
+
+If a reply does not name its model, as with a key of AI Studio, its answers are not used again after an edit, and all questions are open again.
+
+A key of one place does not work at the other. An earlier version of BAAG knows only Google Cloud, so after going back to it connect Gemini again.
+
+### Other decision models
+
+Several services offer the same API as JEV: `POST /systemone` with a `state` and named questions, and `GET /models`. In **Connections → Models** the installation administrator can add one with **Add decision model**: a name, the address up to `/systemone` and a key. For [Nace](https://console.nace.ai/docs/drex) the address is `https://console.nace.ai/v1`. Then choose the service and a model from its list for **Semantic checks**, set a call limit, because a new model starts with none, and test the connection.
+
+- The address needs HTTPS and a public name. The key is stored encrypted, like the keys of other providers, and goes only to this address. Redirects are refused.
+- The service has to know the types `choice` and `noul`, a yes or no question, with an object in `instructions`, as [Nace](https://console.nace.ai/openapi.json) and JEV do. Testing the connection sends one `choice` question only.
+- Each question carries its own evidence, as for JEV. The [limits for a mark](#data-limits-and-history) are the same for every service, but they were only measured with `jev-1.16.0`. The page says so if another model is assigned. Read its first answers with care.
+- Such a connection serves semantic checks only. Projects that have refused JEV refuse it as well.
+- Services with the OpenAI Decisions format alone, `POST /decisions`, are not supported.
+- An earlier version of BAAG does not show these connections and leaves the checks without a model. After the upgrade they are there again. Check their daily limit then: saving the limits in the earlier version drops it.

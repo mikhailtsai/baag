@@ -148,7 +148,8 @@ test('a release or an edition without a recorded time has the time of the one be
   const times = releasesOf(root).map((r) => r.time)
   assert.equal(times.length, 18)
   assert.deepEqual(times.slice(11, 13), ['2026-12-26T18:08:30Z', '2026-12-27T14:10:16Z'].map(Date.parse))
-  // R13.2 and the edition after it, then R14 and everything after it.
+  // R13.2 and the edition after it, then R14 and the edition after it, then R15.
   assert.deepEqual(times.slice(13, 15), Array(2).fill(Date.parse('2026-12-27T23:19:03Z')))
-  assert.deepEqual(times.slice(15), Array(3).fill(Date.parse('2026-12-28T18:46:15Z')))
+  assert.deepEqual(times.slice(15, 17), Array(2).fill(Date.parse('2026-12-28T18:46:15Z')))
+  assert.deepEqual(times.slice(17), [Date.parse('2026-12-29T01:23:12Z')])
 })

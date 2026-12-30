@@ -12,6 +12,8 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, type TestContext } from 'node:test'
@@ -72,7 +74,9 @@ const answers = (answer) => {
 if (role === 'accept' && plan[0]?.role !== role) answers({ accepted: true, missing: '', tasks: [] })
 const next = plan.shift()
 writeFileSync(home + '/plan.json', JSON.stringify(plan))
-appendFileSync(home + '/asked.jsonl', JSON.stringify({ name, role, args, prompt }) + '\\n')
+const at = (flag) => args[args.indexOf(flag) + 1]
+const schema = name === 'claude' ? at('--json-schema') : readFileSync(at('--output-schema'), 'utf8')
+appendFileSync(home + '/asked.jsonl', JSON.stringify({ name, role, args, prompt, schema }) + '\\n')
 if (!next || next.role !== role || (next.by && next.by !== name)) {
   console.error('Expected ' + JSON.stringify(next) + ', and got ' + name + ' as ' + role)
   process.exit(9)
@@ -112,7 +116,7 @@ export const accepts = (more = {}) => ({
   answer: { accepted: true, careful: false, findings: [] },
   ...more,
 })
-// `again` is only there if somebody checks a correction.
+// `again` counts only if the look begins with earlier findings.
 export const finds = (what: string, risk = 'medium', more = {}) => ({
   role: 'tester',
   answer: {
@@ -126,6 +130,7 @@ export const finds = (what: string, risk = 'medium', more = {}) => ({
         risk,
         broken: true,
         old: false,
+        noted: false,
         again: true,
         ...more,
       },
@@ -314,7 +319,16 @@ export async function container(
       readFileSync(join(outside, 'asked.jsonl'), 'utf8')
         .trim()
         .split('\n')
-        .map((l) => JSON.parse(l) as { name: string; role: string; args: string[]; prompt: string }),
+        .map(
+          (l) =>
+            JSON.parse(l) as {
+              name: string
+              role: string
+              args: string[]
+              prompt: string
+              schema: string
+            },
+        ),
     memory: () => JSON.parse(readFileSync(join(home, '.baag/work.json'), 'utf8')),
   }
 }
@@ -399,3 +413,80 @@ export const linesOf = (file: string) =>
   existsSync(file) ? readFileSync(file, 'utf8').split('\n').length - 1 : 0
 export const remember = (c: Awaited<ReturnType<typeof container>>, more: object) =>
   writeFileSync(join(c.home, '.baag/work.json'), JSON.stringify({ ...c.memory(), ...more }))
+
+type Container = Awaited<ReturnType<typeof container>>
+// What was sent back in a task stays with all items that the task had then, also once it is done. If
+// somebody opens it again, it gets a full look with all of that.
+export const stays = (c: Container) => {
+  const { seen } = c.memory()
+  const { findings, tasks } = c.state()
+  const back = findings.filter((f) => f.task && f.stops !== false)
+  assert.ok(back.length)
+  for (const { task, text, items = [] } of back) {
+    const one = seen[task!]
+    assert.ok(one.past.join('\n').includes(text), text)
+    for (const item of items) assert.ok(one.items.includes(item), item)
+    if (tasks.find((t) => t.number === task)!.state !== 'done') continue
+    assert.deepEqual([one.looked, one.at], [0, undefined])
+    const said = one.findings.map((f: { text: string }) => f.text)
+    assert.equal(said.join('\n'), one.past.join('\n'))
+  }
+}
+// A program that waits until the test lets it go on, and what the test does meanwhile.
+export const waits =
+  'touch "$HOME/waits"; for i in {1..400}; do [ -e "$HOME/go" ] && break; sleep 0.05; done; rm -f "$HOME/waits" "$HOME/go"'
+export async function during(c: Container, args: string[], answers: object[], act: () => Promise<void>) {
+  c.plays(answers)
+  const command = c.baag(...args)
+  for (let i = 0; !existsSync(join(c.outside, 'waits')); i++) {
+    assert.ok(i < 800, 'No program waits')
+    await new Promise((done) => setTimeout(done, 25))
+  }
+  await act()
+  writeFileSync(join(c.outside, 'go'), '')
+  return command
+}
+// What stands between the container and Baag. `act` can answer in the place of Baag, or change its
+// answer.
+type Task = { number: number; state?: string; rev?: number }
+type Report = { op: string; tasks?: Task[]; runs?: { node: string; state: string }[] }
+export async function between(
+  t: TestContext,
+  c: Container,
+  act: (
+    tasks: Task[],
+    pass: () => Promise<{ status: number; text: string }>,
+    report: Report | undefined,
+    called: { offset?: number },
+  ) => Promise<{
+    status: number
+    text: string
+  }>,
+  more: object = {},
+) {
+  const server = createServer(async (req, res) => {
+    let body = ''
+    for await (const part of req) body += part
+    const called = body && JSON.parse(body)
+    const headers = Object.fromEntries(
+      Object.entries(req.headers).filter(([k]) => !['host', 'connection', 'content-length'].includes(k)),
+    ) as Record<string, string>
+    const report = called?.params?.arguments?.report as Report | undefined
+    const pass = async () => {
+      const r = await fetch(c.origin + req.url, { method: req.method, headers, ...(body && { body }) })
+      return { status: r.status, text: await r.text() }
+    }
+    const answer = await act(report?.tasks ?? [], pass, report, called?.params?.arguments ?? {}).catch(
+      (e) => {
+        // Whoever asked has gone meanwhile, and the test and its Baag can have ended too.
+        if (!res.destroyed) throw e
+      },
+    )
+    if (!answer) return
+    const { status, text } = answer
+    res.writeHead(status, { 'Content-Type': 'application/json' }).end(text)
+  })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  t.after(() => server.close())
+  c.settings({ ...more, baag: `http://127.0.0.1:${(server.address() as AddressInfo).port}` })
+}

@@ -21,6 +21,8 @@ import { publish, unmixed } from './released.ts'
 import { routing } from '../src/providers.ts'
 import { allowance, evaluateModel, setPolicy } from '../src/integrations.ts'
 import { inspect } from '../src/inspect-api.ts'
+import { availableModels } from '../src/catalog.ts'
+import { infer } from '../src/inference.ts'
 import {
   inspectionPlan,
   inspectionStatus,
@@ -943,6 +945,83 @@ test('Gemini Decision receives input and fixed questions, with no TypeSafe crede
   assert.equal(head(store.read(p.id).branches[0]).rounds?.[0].provider, 'gemini')
 })
 
+test('Gemini takes a key of AI Studio without a project and never sends it to Google Cloud', async (t) => {
+  const { change, review, p, store } = setup(t)
+  const model = { provider: 'gemini', model: 'gemini-decision-2' }
+  const before = process.env.GOOGLE_CLOUD_PROJECT
+  // A project that the server names belongs to its own token, not to this key.
+  process.env.GOOGLE_CLOUD_PROJECT = 'of-the-server'
+  t.after(() => {
+    if (before === undefined) delete process.env.GOOGLE_CLOUD_PROJECT
+    else process.env.GOOGLE_CLOUD_PROJECT = before
+  })
+  change({ op: 'connect', provider: 'gemini', secret: 'studio-fixture' })
+  const base = 'https://generativelanguage.googleapis.com/v1beta/'
+  const sent: { url: string; body?: any }[] = []
+  const names = (m: string) => 'models/' + m
+  t.mock.method(globalThis, 'fetch', async (url: URL | string, opts: RequestInit) => {
+    const headers = new Headers(opts.headers)
+    assert.equal(headers.get('x-goog-api-key'), 'studio-fixture')
+    assert.equal(headers.get('authorization'), null)
+    assert.equal(opts.redirect, 'error')
+    const body = opts.body && JSON.parse(String(opts.body))
+    sent.push({ url: String(url), body })
+    if (!body)
+      return Response.json({
+        models: [
+          { name: names('writer'), supportedGenerationMethods: ['generateContent', 'countTokens'] },
+          { name: names('gemini-decision-2'), supportedGenerationMethods: ['createDecision'] },
+          { name: names('embedding'), supportedGenerationMethods: ['embedContent'] },
+        ],
+      })
+    if (!body.questions)
+      return Response.json({
+        candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'Draft' }] } }],
+      })
+    // The reply of the Decisions API names no model.
+    return Response.json({ answers: simulated(body.questions).answers, usage: { total_tokens: 1 } })
+  })
+  const list = await availableModels(store, owner, 'gemini')
+  assert.deepEqual(
+    list.map((m) => [m.id, m.decides, m.writes]),
+    [
+      ['gemini-decision-2', true, false],
+      ['writer', false, true],
+    ],
+  )
+  change({ op: 'assign', job: 'decision', choice: { ...model, effort: 'auto' } })
+  change({ op: 'daily', limits: [{ ...model, limit: 2 }] })
+  const task = routing(store).tasks.decision!
+  assert.equal(task.host, 'generativelanguage.googleapis.com')
+  await review()
+  const probe = {
+    intent: uid(),
+    job: 'decision',
+    routeKey: task.key,
+    probe: true,
+    consent: true,
+  } as const
+  assert.deepEqual(await evaluateModel(store, p.id, owner, probe), { run: probe.intent, ok: true })
+  change({
+    op: 'assign',
+    job: 'draft',
+    choice: { provider: 'gemini', model: 'writer', effort: 'auto' },
+  })
+  const { text } = (await infer(store, routing(store).tasks.draft!, 'draft', 'Text')) as { text: string }
+  assert.equal(text, 'Draft')
+  assert.deepEqual(
+    sent.map((s) => s.url.replace(base, '')),
+    ['models?pageSize=1000', 'decisions', 'decisions', 'models/writer:generateContent'],
+  )
+  assert.equal(sent[1].body.model, 'gemini-decision-2')
+  assert.equal(typeof sent[1].body.input, 'string')
+  // With a project the same connection goes to Google Cloud, and the consent has to be given again.
+  change({ op: 'connect', provider: 'gemini', project: 'example', secret: 'cloud-fixture' })
+  const cloud = routing(store).tasks.decision!
+  assert.equal(cloud.host, 'aiplatform.googleapis.com')
+  assert.notEqual(cloud.key, task.key)
+})
+
 test('a clean pass unblocks strict review, and a call has room for so many questions', () => {
   const p = initialize('Demo', studio(), owner)
   apply(p, { op: 'strict', previous: false, enabled: true }, owner)
@@ -1152,6 +1231,15 @@ test('a change that the model cannot see raises no question', () => {
     const next = structuredClone(before)
     edit(next[0])
     assert.equal(tables(before, next).length, 1)
+  }
+  // The question about a table has neither the kind of its rule nor the labels of its links.
+  for (const edit of [
+    (i: Item) => (i.kind = 'constraint'),
+    (i: Item) => (i.links = [{ type: 'ref', to: 'fee', label: 'Again' }]),
+  ]) {
+    const next = structuredClone(before)
+    edit(next[0])
+    assert.equal(tables(before, next).length, 0)
   }
   const ranges = studio()
   const moved = structuredClone(ranges)

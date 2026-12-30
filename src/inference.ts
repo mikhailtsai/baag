@@ -1,7 +1,7 @@
 import type { Language } from './languages.ts'
 import { z } from 'zod'
 import { ensure } from './graph.ts'
-import { compare, draft, post } from './models.ts'
+import { compare, draft, gemini, post } from './models.ts'
 import { credentials, type Route, type Job } from './providers.ts'
 import type { Store } from './store.ts'
 
@@ -73,18 +73,14 @@ export async function infer(
   const { provider, model, effort, format } = route
   const { token, project, url } = credentials(store, route)
   if (job === 'decision') {
-    ensure(
-      provider === 'local' || provider === 'jev' || provider === 'gemini',
-      'A decision model is required',
-    )
     ensure(target, 'A second text is required')
     const config =
       provider === 'local'
         ? { NLI_URL: process.env.NLI_URL }
-        : provider === 'jev'
-          ? { JEV_API_KEY: token, JEV_MODEL: model }
-          : { GOOGLE_CLOUD_PROJECT: project, GOOGLE_ACCESS_TOKEN: token }
-    return compare(provider, { text: source }, { text: target }, config, model)
+        : provider === 'gemini'
+          ? { GOOGLE_CLOUD_PROJECT: project, GOOGLE_ACCESS_TOKEN: token }
+          : { JEV_API_KEY: token, JEV_MODEL: model }
+    return compare(provider, { text: source }, { text: target }, config, model, url)
   }
   if (provider === 'llm') return draft(source, process.env, language)
   const vision = job === 'vision'
@@ -129,13 +125,8 @@ export async function infer(
   }
   ensure(token, 'Missing provider key')
   if (provider === 'gemini') {
-    ensure(project, 'Google Cloud project required')
     const raw = await post(
-      'https://aiplatform.googleapis.com/v1/projects/' +
-        encodeURIComponent(project) +
-        '/locations/global/publishers/google/models/' +
-        encodeURIComponent(model) +
-        ':generateContent',
+      gemini(project).generate(model),
       {
         systemInstruction: { parts: [{ text: instruction }] },
         contents: [

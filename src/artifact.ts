@@ -12,7 +12,7 @@ export const artifactSchema = z
     format: z.literal('baag-release-1'),
     name: title,
     release: z.number().int().positive(),
-    // Only a release that was reworked after a block has another one than the first.
+    // Only a release that was approved again before it was implemented has another than the first.
     edition: z.number().int().positive().optional(),
     language: languageSchema.optional(),
     graph: graphSchema,

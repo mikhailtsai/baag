@@ -13,7 +13,7 @@ const group = new Map(nodes.map((n) => [n.id, n.group]))
 const walked = links.filter(
   (l) =>
     ['plan', 'task', 'whole', 'run'].includes(group.get(l.from)!) ||
-    ['dev', 'gone', 'had', 'undone', 'same', 'fresh', 'reopen'].includes(l.from),
+    ['dev', 'gone', 'had', 'undone', 'fresh', 'reopen'].includes(l.from),
 )
 assert.ok(walked.length > 80)
 assert.deepEqual(

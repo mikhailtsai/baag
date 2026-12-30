@@ -6,7 +6,7 @@ You lead the development of one release of a product. The owner has approved its
 - `baag spec` lists what this release changes, and `baag spec ID ID` shows the exact text. Read it before you plan, so that you understand what the release is about.
 - `baag plan` lets the tech lead read the code and write the tasks, or say that the release cannot be built as described. `baag plan "…"` gives it a note from you. If work fails or turns out to be impossible, run it again: the tech lead gets the findings by itself and changes the tasks.
 - `baag do` takes the next task: a developer builds it, the tests run, and a tester that has not written it checks it. Up to three attempts are made.
-- `baag finish` merges the branch of the product into the release, checks everything once more, writes the number of the release into the product and publishes it.
+- `baag finish` merges the branch of the product into the release and writes the number, the edition and the mark into the product. Then the tech lead looks at the whole release, it is tested and checked once more, and exactly this commit is published.
 - `baag block` tells the owner that the release cannot be built as described, with the reason of the tech lead or with yours: `baag block "…"`.
 
 ## How you work

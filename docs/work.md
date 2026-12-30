@@ -6,20 +6,36 @@ BAAG keeps what the owner has approved and shows how far its development is. Som
 
 ## One release after another
 
-An approved release goes into development at once. The next one can be approved only when this one is implemented. Until then it stays a draft that anybody can go on editing.
+An approved release goes into development at once. The next one can be approved only when this one is implemented. Until then it stays a draft that anybody can go on editing. As long as nobody has reported about the release, [more can be added to it](#add-more-before-the-work-begins).
 
-| State              | Meaning                                                                                 | What comes next                                                                                                                                                |
-| ------------------ | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **In development** | An executor builds it, or waits to take it                                              | It becomes implemented or blocked                                                                                                                              |
-| **Blocked**        | It cannot be built as described. The executor says why                                  | The owner corrects it in itself, or sends it again as it is. Sending is refused while the product already names it with one of its marks, or names a later one |
-| **Implemented**    | The running product names exactly this release, with its mark                           | The next release can be approved                                                                                                                               |
-| **Not sent**       | It was approved before BAAG gave releases to executors, was recovered or came by import | The owner sends it, or approves a next edition. Nothing starts by itself                                                                                       |
+| State              | Meaning                                                                                 | What comes next                                                                                                                                                                                   |
+| ------------------ | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **In development** | An executor builds it, or waits to take it                                              | It becomes implemented or blocked. The owner can stop it. Before the first report the owner can also approve a next edition                                                                       |
+| **Blocked**        | It cannot be built as described, and the executor says why. Or the owner stopped it     | The owner corrects it in itself, or sends it again as it is. Sending is refused while the product names a later one, or already names this one with one of its marks, unless the owner stopped it |
+| **Implemented**    | The running product names exactly this release, with its mark                           | The next release can be approved                                                                                                                                                                  |
+| **Not sent**       | It was approved before BAAG gave releases to executors, was recovered or came by import | The owner sends it, or approves a next edition. Nothing starts by itself                                                                                                                          |
 
 A blocked release is never skipped. Correct its description in a draft and approve it: this is the next **edition** of the same release, `R2.2` after `R2`. The executor goes on in the same place, with its tasks and with everything that was accepted before. Its difference is still counted from the last implemented release, so nothing of the blocked edition gets lost.
 
 **Implemented has one meaning.** BAAG reads the [version address](running-version.md) of the product and compares the numbers of the release and of its edition, and the [mark](#take-a-release). No report of an agent and no person can set this state. So without a version address the next release cannot be approved, and BAAG says so where the address is set.
 
-Before a release goes into development, BAAG has to know what the product runs now. Otherwise the product could already name the number that the release gets, for example after a restore. So an approval, or sending a release again, needs an answer from the version address that is less than five minutes old. Release 1 of a new project is the exception, because its product may not exist yet. It can be approved, also as a next edition, without an address or while nothing has ever answered there. To send it again as it is, the address has to be set, and it may be silent only as long as nothing has ever answered there.
+Before a release goes into development, BAAG has to know what the product runs now. Otherwise the product could already name the number that the release gets, for example after a restore. So an approval, or sending a release again, needs an answer from the version address that is less than five minutes old. Release 1 of a new project is the exception, because its product may not exist yet. It can be approved, also as a next edition, without an address or while nothing has ever answered there. This ends as soon as any address of the project has named a release, also an earlier address. To send it again as it is, the address has to be set, and it may be silent only as long as nothing has ever answered there.
+
+### Stop a release
+
+The owner can stop a release in development under **Release progress**, for example to add something to it, and can say why. Nobody else can, and no key can: MCP has no tool for it. The release is blocked at once. The page shows who stopped it, since when, the reason if there is one, and what the executor said last before. Then the owner approves a next edition or sends the release again, as after any other block. Tasks, findings and earlier sendings stay.
+
+This holds only for the sending that the page showed. If the release was implemented, blocked or sent again meanwhile, nothing changes and the page says so. A question that is still open says it too, and keeps the reason that the owner has written.
+
+BAAG calls nobody, so it cannot end the programs of the executor, and a publishing that has already begun goes on. If the product then names the release with one of its marks, the release stays blocked, and the page says that the product runs it. The owner can still approve a next edition, or send it again as it is. After that the next reading makes it implemented if the product names it with one of its marks. A release that was sent before marks existed gets its first mark only when it is sent again, so the product has to be published once more with this mark. [What an executor does then](#after-a-stop).
+
+### Add more before the work begins
+
+As long as BAAG has accepted no report since the release was sent, the owner can approve another draft without a block. It becomes the next edition, `R6.2` after `R6`, takes the place of the edition before and gets a mark of its own. `R6.3` can follow in the same way. The difference is still counted from the last implemented release, whose exact edition `development` names in `difference.sinceName`, and `reworked` names what changed since the edition before.
+
+The first accepted report ends this, whether it is about tasks, a step, a scheme, runs or a finding. From then on **Release progress** no longer says that it waits for the executor. Reading the release is not a report, and a refused report does not count. If the first report arrives while the owner reads the confirmation, the approval is refused and nothing changes. The same holds for every other change of the latest release in this time, such as a block, a stop, a new sending or a next edition, also if an approval would be allowed after it. The owner then requests the confirmation again and reads the present conditions. So report as soon as you begin. BAAG cannot see somebody who builds without reports, and says so to the owner before the confirmation. After a next edition read the release again: a report with the earlier mark is refused, and a product that names the replaced edition does not implement the new one.
+
+For a release that an earlier version of BAAG sent, the times decide: a task, a step, a scheme, a run or a finding since the sending counts as a report.
 
 ## Connect an executor
 
@@ -70,7 +86,7 @@ These are only some of the fields. A release that was last sent before marks exi
 
 If the state is too large for one answer, `development` gives it in pages. Each page has everything except the lists `uncovered`, `tasks`, `earlier`, `blocks` and `findings`, so the first one and every further one name the `mark`. Of the lists it has a part, in this order, with the tasks that are done or dropped after the others. `total` has the full number of entries of each list. Pass `next` as it is, with its `release`, `offset` and `digest`, until an answer has no `next`, and put the lists together before you decide what is left. All pages show the same state: if it has changed, the next page is refused with a message that begins with 409, and you read `development` again from the beginning. A step or a run that somebody reports meanwhile changes nothing here. Without `total` and `next` the answer is whole.
 
-`changes` lists every item that was added, changed or removed since the last implemented release, page by page, a changed one also as it was `before`. Nothing else has to be built. Only steps, rules, constraints, screens, objects (Data in the studio) and exchanges in it need a task. The other kinds, such as actors, terms and examples, explain them. `reworked` names what the owner has corrected in the next editions, and in which one last. It can name an item that `changes` does not have, if a correction took it back. Items marked as planned are named and must not be built. `next` continues with the same edition and comparison, whatever is approved meanwhile. If an item with its text `before` is too large for one answer, `before` is left out. [`GET /mcp?release=2`](mcp.md#load-a-whole-version) loads the whole release as a file.
+`changes` lists every item that was added, changed or removed since the last implemented release, page by page, a changed one also as it was `before`. Nothing else has to be built. Only steps, rules, constraints, screens, objects (Data in the studio) and exchanges in it need a task. The other kinds, such as actors, terms and examples, explain them. `reworked` names what the owner has changed in the next editions, after a block or before the first report, and in which one last. It can name an item that `changes` does not have, if a correction took it back. Items marked as planned are named and must not be built. `next` continues with the same edition and comparison, whatever is approved meanwhile. If an item with its text `before` is too large for one answer, `before` is left out. [`GET /mcp?release=2`](mcp.md#load-a-whole-version) loads the whole release as a file.
 
 A release can have nothing to build, such as after a change of a source or of an explanation. You know it by `development`: `uncovered` is empty before there is any task. Then the release needs no tasks. `changes` can still list actors, terms and examples, or another kind that only explains. Every executor still checks it and publishes the product with the number, the edition and the mark of this release at its version address. Until the product names it, the release is not implemented and the next one cannot be approved.
 
@@ -171,11 +187,13 @@ A report that names the `version` of a done task covers all its items again, als
 }
 ```
 
-`step` says in one line what you do now, with a `role`, a `program` and a `task` if you like, all in your own words. It holds until the next one or until a new run begins.
+`step` says in one line what you do now, with a `role`, a `program` and a `task` if you like, all in your own words. It holds until the next one, until a new run begins, or until the release is blocked, implemented or sent again.
 
 If you have shown one of these, repeat it during long work: after six hours without news the studio says so. When the release is blocked, implemented or sent again, BAAG closes the runs that are still open.
 
 **What a check has found.** In words and without the output of programs, because that can have code or keys in it. Without a `task` it is about the whole release. BAAG has no levels of its own. If you have some, say in `level` how serious it is, in your own words, and BAAG shows them as they are. If the work went on all the same, send `stops` with `false`: the owner then reads it in the report of the release. Without it the work was sent back. Findings stay readable after the task is done: the last 100 of a release, with the number of earlier ones.
+
+In `development` a finding about a task also has `items`: those that the task had when the finding arrived. BAAG fills them in itself, so do not send them. They stay when the task changes later, and the list is empty if the task had none. So you know which items a task had, and can take its findings along if one of them moves to another task. `items` is missing in a finding about the whole release and in findings of earlier versions.
 
 ```json
 {
@@ -207,6 +225,12 @@ If you have shown one of these, repeat it during long work: after six hours with
   }
 }
 ```
+
+### After a stop
+
+You learn that the owner has stopped the release when you ask `development` the next time: `state` is `blocked`, and `blocked` has `stopped`. A report that comes later is refused and says to read the release again. End your work on it and publish nothing more. Then wait until `state` is `development` again, with a new `mark`. It can be a next edition, whose text you read again, or the same one, with which you go on. Tasks that are done stay done.
+
+In `blocked` and in each entry of `blocks` `stopped` is there only if the owner has stopped the release. Do not conclude it from `author`, because your connection has the name of its person too. `reason` is always a text and is empty if the owner gave none. `said` is a list of what your last report of a step or of runs said in this sending. After a `step` it has only this step. After `runs` it has all runs of this report in their order, whatever their state is, and then your step if it still held: a step holds until the next one, until a new run begins, or until the release is blocked, implemented or sent again. What an earlier report said about another run is not there, and tasks, findings and the scheme do not change the list. Each entry has `title`, `who`, `program`, `task`, `note` and `time` as far as BAAG knew them when the report arrived. `note` has your own words: the `note` of the step or the `result` of the run. BAAG cuts off spaces and line breaks at both ends, and the limit of the text counts what remains. The page shows it in full, with the spaces and line breaks inside it. `said` is missing if you reported no step and no run, and in blocks of earlier versions. `note` is missing if you sent no such text, and in blocks of versions that did not keep it. In an entry of `earlier` `blocked` says whether a block has ended this sending, so do not conclude it from the times. It is missing in entries of earlier versions.
 
 If the operator has set `BAAG_BLOCKED_OUTPUT`, a report, an edit or an import that contains this text is refused and not stored. BAAG recognizes no other secrets, so keep keys and passwords out of reports.
 
@@ -288,7 +312,7 @@ A review that was interrupted stays open, so begin it again. The end is a report
 
 ## Limits
 
-One key must not stop the studio for the others or quickly fill the project. Over a limit BAAG refuses and says why. A full project takes no new content from anybody, except the work on its release: a step and a block always, tasks, findings, a scheme and runs for another 8 MiB. The owner can still approve a release with its semantic check, return a candidate, archive a branch, send a release again, close a connection, and archive, delete or restore the project.
+One key must not stop the studio for the others or quickly fill the project. Over a limit BAAG refuses and says why. A full project takes no new content from anybody, except the work on its release: a step and a block always, tasks, findings, a scheme and runs for another 8 MiB. The owner can still approve a release with its semantic check, return a candidate, archive a branch, stop a release, send it again, close a connection, and archive, delete or restore the project.
 
 | What                                            | Limit                                                                                                                                                                                                                                                                                                                    |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

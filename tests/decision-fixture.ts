@@ -28,7 +28,7 @@ export function simulated(
     answers: Object.fromEntries(
       Object.entries(questions).map(([key, q]) => {
         const names = Object.keys(q.criteria)
-        const alarm = names.includes('missing') ? 'missing' : 'true'
+        const alarm = ['missing', 'true'].find((n) => names.includes(n)) ?? names[0]
         const yes = found(key.split('_')[0], alarm === 'missing' ? 'missing' : 'conflict')
         const choice = yes ? alarm : names.find((n) => n !== alarm)!
         const probabilities = Object.fromEntries(names.map((n) => [n, n === choice ? 1 : 0]))
