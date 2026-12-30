@@ -120,12 +120,14 @@ test('the control set can be asked of Gemini, as the studio asks it', async (t) 
     return Response.json({ answers: Object.fromEntries(answers) })
   })
   assert.deepEqual(await askAll(cases, 'gemini', 'gemini-decision-2', 'key'), chances)
-  assert.equal(calls.length, packetsOf(planOf(cases)).length)
-  for (const { url, key, body } of calls) {
-    assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/decisions')
-    assert.equal(key, 'key')
-    assert.equal(body.model, 'gemini-decision-2')
-  }
+  const url = 'https://generativelanguage.googleapis.com/v1beta/decisions'
+  assert.deepEqual(
+    calls,
+    packetsOf(planOf(cases), 'gemini').map(({ state, questions }) => ({
+      ...{ url, key: 'key' },
+      body: { model: 'gemini-decision-2', input: JSON.stringify(state), questions },
+    })),
+  )
 })
 
 test('a pair is asked about as a whole, about what is new and about what held before', () => {

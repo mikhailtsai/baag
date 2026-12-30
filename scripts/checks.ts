@@ -6,7 +6,7 @@
 //   JEV_API_KEY=… node scripts/checks.ts MODEL save   and records its answers
 //   GEMINI_API_KEY=… node scripts/checks.ts MODEL FILE   asks Gemini with a key of AI Studio
 //                                                     and writes its answers to a new file
-import { readFileSync, writeFileSync } from 'node:fs'
+import { openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import {
@@ -23,6 +23,7 @@ import {
 } from '../src/inspection.ts'
 import { decode } from '../src/decision.ts'
 import { gemini, post, systemOne } from '../src/models.ts'
+import { Problem } from '../src/graph.ts'
 import { sha256 } from '../src/sha256.ts'
 
 const file = new URL('../tests/fixtures/checks.json.gz', import.meta.url)
@@ -69,7 +70,8 @@ export async function askAll(cases: Case[], provider: 'jev' | 'gemini', model: s
           chances[name] = Math.round(n * 100)
         break
       } catch (e) {
-        if (attempt === 3) throw e
+        const passing = !(e instanceof Problem) || /\((429|5\d\d)\)|Inconsistent/.test(e.message)
+        if (attempt === 3 || !passing) throw e
         console.error('Call', i + 1, 'failed, trying again:', e instanceof Error ? e.message : e)
         await new Promise((done) => setTimeout(done, attempt * 5000))
       }
@@ -106,12 +108,19 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const token = GEMINI_API_KEY || JEV_API_KEY
     if (!token) throw new Error('Set JEV_API_KEY or GEMINI_API_KEY')
     if (JEV_API_KEY && GEMINI_API_KEY) throw new Error('Set only one of the two keys')
+    // The error of Node would repeat such a key.
+    if (!/^[\x21-\x7e]+$/.test(token)) throw new Error('The key has a space or a line break')
     // The control set belongs to the model that BAAG expects.
     if (provider === 'gemini' && save === 'save') throw new Error('Name a file for the answers')
-    const chances = await askAll(known.cases, provider, model, token)
+    // Before the calls, so that no answer is lost if the file cannot be written.
+    const target = save && save !== 'save' ? openSync(save, 'wx') : undefined
+    const chances = await askAll(known.cases, provider, model, token).catch((e) => {
+      if (target) rmSync(save)
+      throw e
+    })
     Object.assign(known, { model, asked: markOf(planOf(known.cases)), chances })
     if (save === 'save') writeFileSync(file, gzipSync(JSON.stringify(known), { level: 9 }))
-    else if (save) writeFileSync(save, JSON.stringify({ provider, model, chances }), { flag: 'wx' })
+    if (target) writeFileSync(target, JSON.stringify({ provider, model, chances }))
   }
   console.log(
     known.model,

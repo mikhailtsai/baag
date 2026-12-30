@@ -68,7 +68,7 @@ Several services offer the same API as JEV: `POST /systemone` with a `state` and
 
 - The address needs HTTPS and a public name. The key is stored encrypted, like the keys of other providers, and goes only to this address. Redirects are refused.
 - The service has to know the types `choice` and `noul`, a yes or no question, with an object in `instructions`, as [Nace](https://console.nace.ai/openapi.json) and JEV do. Testing the connection sends one `choice` question only.
-- Each question carries its own evidence, as for JEV. The [limits for a mark](#data-limits-and-history) are the same for every service, but they were only measured with `jev-1.16.0`. The page says so if another model is assigned. Read its first answers with care.
+- Each question carries its own evidence, as for JEV. The [limits for a mark](#data-limits-and-history) are the same for every service, but they were chosen for `jev-1.16.0`. With Gemini [they find fewer real contradictions](quality/decision-review.md#gemini), and other services were not measured. The page says so if another model is assigned. Read its first answers with care.
 - Such a connection serves semantic checks only. Projects that have refused JEV refuse it as well.
 - Services with the OpenAI Decisions format alone, `POST /decisions`, are not supported.
 - An earlier version of BAAG does not show these connections and leaves the checks without a model. After the upgrade they are there again. Check their daily limit then: saving the limits in the earlier version drops it.
