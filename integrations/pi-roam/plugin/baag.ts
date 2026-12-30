@@ -106,7 +106,7 @@ export type Development = {
   blocks: { edition: number; reason: string; items?: string[] }[]
   tasks: Task[]
   // What checks have found. An earlier BAAG does not know them.
-  findings?: { edition?: number; text: string; level?: string; stops?: false }[]
+  findings?: { edition?: number; time?: number; text: string; level?: string; stops?: false }[]
   difference: { since: number | null; added: number; changed: number; removed: number }
   uncovered: string[]
 }

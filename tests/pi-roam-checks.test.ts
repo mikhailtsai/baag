@@ -1375,10 +1375,10 @@ test('a tester still sees what was sent back and corrected before', { skip }, as
     /Next: baag finish/,
   )
   const [first, second, third] = c.asked().filter((a) => a.role === 'tester')
-  const title = /## What was sent back and corrected before/
+  const title = /## What was sent back earlier/
   assert.doesNotMatch(first.prompt, title)
   assert.doesNotMatch(second.prompt, title)
-  assert.match(third.prompt, /has sent back\n\nNo total[^]*corrected before\n\nNo button/)
+  assert.match(third.prompt, /has sent back\n\nNo total[^]*may be corrected\n\nNo button/)
 })
 
 test('another note of the owner lets the tech lead look again', { skip }, async (t) => {
@@ -1436,3 +1436,58 @@ for (const lost of [true, false])
       assert.equal(c.memory().mixed, true)
     },
   )
+
+test('a note does not let out what was sent back under it', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  assert.match(await c.baag('block', 'No bank'), /R1 is blocked/)
+  const again = (note: string) => c.change((q) => send(q, owner, { release: 1, edition: 1, note }))
+  again('The refund is wrong. Correct it. The old list stays.')
+  await c.runs(['plan'], [whole], /Next: baag do/)
+  const wrong = finds('The refund is wrong')
+  await c.runs(
+    ['do'],
+    [
+      builds('echo two > app.txt'),
+      wrong,
+      builds('echo three > app.txt'),
+      finds('The refund is wrong', 'medium', { noted: true, again: true }),
+      builds('echo four > app.txt'),
+      accepts(),
+    ],
+    /Next: baag finish/,
+  )
+  assert.equal(c.state().findings.at(-1)!.stops, undefined)
+  await c.runs(
+    ['finish'],
+    [finds('The old list', 'medium', { noted: true, again: false })],
+    /R1 is published/,
+  )
+  // The whole release is checked with what its tasks were sent back for.
+  assert.match(c.asked().at(-1)!.prompt, /may be corrected\n\nThe refund is wrong/)
+  // Another note can ask for what the one before it has left.
+  assert.match(await c.baag('block', 'The list'), /R1 is blocked/)
+  again('Correct the old list.')
+  await c.runs(['plan'], [plan({ number: 2, title: 'List', items: ['step'] })], /Next: baag do/)
+  await c.runs(['do'], [builds('echo five > app.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /R1 is published/)
+  assert.doesNotMatch(c.asked().at(-1)!.prompt, /In the report of the release already/)
+})
+
+test('a second look takes nothing for old that a dropped task was sent back for', { skip }, async (t) => {
+  const c = await container(t)
+  const thrice = [1, 2, 3].flatMap((n) => [
+    builds(`echo ${n}${n} > app.txt`),
+    finds('Money is lost', 'high'),
+  ])
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], thrice, /Run: baag plan/)
+  await c.runs(
+    ['plan'],
+    [plan({ number: 2, title: 'Anew', items: all, careful: true })],
+    /Next: baag do 2/,
+  )
+  await c.runs(['do'], [builds('echo 4 > app.txt'), accepts(), accepts()], /Task 2 is accepted/)
+  const looks = c.asked().filter((a) => a.role === 'tester')
+  assert.match(looks.at(-1)!.prompt, /^You check work[^]*`old` is always false/)
+})

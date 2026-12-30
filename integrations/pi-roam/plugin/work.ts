@@ -1613,10 +1613,16 @@ const pastOf = (seen: Seen[]) => {
 }
 // Accepted, so nobody has to look at it again, except for items that others still have to build.
 function corrected(task?: Task) {
-  const all = state.seen ?? {}
+  const all = (state.seen ??= {})
   // How often the release was sent back holds for the edition. It can be checked again before the push.
   if (!task) Object.assign(all[0] ?? {}, { looked: 0, at: undefined, findings: [] })
-  else
+  else {
+    // The check of the whole release still has to see it, and then nothing of the task is left.
+    const names = known(task).flatMap((k) => k.named ?? [])
+    if (names.length) {
+      const whole = seenOf()
+      whole.named = [...new Set([...(whole.named ?? []), ...names])]
+    }
     for (const [key, entry] of Object.entries(all)) {
       const number = Number(key)
       if (!number) continue
@@ -1627,6 +1633,7 @@ function corrected(task?: Task) {
           : entry.items.filter((i) => !(gone.includes(i) && task.items.includes(i)))
       if (!entry.items.length) delete all[number]
     }
+  }
 }
 // A tester never judges what its own program has written. All of the work is looked at once, and
 // twice if it is careful. The first look knows what was sent back before, the second does not.
@@ -1675,7 +1682,7 @@ async function judge(
           ? ['second', 'risk2']
           : ['check', 'risk']
     // The second look does not know what was sent back, so it cannot tell that from what is old.
-    const from = again && one.past.length ? undefined : origin
+    const from = again && known(task).some((k) => k.past.length) ? undefined : origin
     const before = narrow ? one.findings : one.looked ? [] : known(task).flatMap((k) => k.findings)
     const gone = known(task)
       .flatMap((k) => k.named ?? [])
@@ -1714,7 +1721,9 @@ async function judge(
           )
         : '') +
       // It was not from before the release, so it does not count as old when it comes back.
-      (!again && gone.length ? data('What was sent back and corrected before', gone.join('\n')) : '') +
+      (!again && gone.length
+        ? data('What was sent back earlier and may be corrected', gone.join('\n'))
+        : '') +
       (narrow && one.at ? data('What has changed since that check', `git diff ${one.at} ${commit}`) : '')
     const { answer } = await work<Verdict>(
       node,
@@ -1737,8 +1746,9 @@ async function judge(
       const old = !!from && f.old && !still
       // Harm that has sent the work back stays harm, however rare it seems to the next tester.
       const risk = still && f.risk !== 'low' ? f.risk : !rare ? f.risk : still ? 'medium' : 'low'
-      // The owner can leave something for later, but no note lets harm out.
-      const noted = !!d.sent?.note && f.noted && risk !== 'high'
+      // The owner can leave something for later, but no note lets harm out. What was sent back under
+      // this same note was not left by it. After a new sending no check is narrow at first.
+      const noted = !!d.sent?.note && f.noted && risk !== 'high' && !(still && narrow)
       const blocks = risk === 'high' || (!rare && f.broken)
       const stops = !old && !noted && (blocks || (!last && (still || (risk === 'medium' && !narrow))))
       // What is cut off a long text is the end, so what decided comes before the steps of the tester.
@@ -1753,14 +1763,7 @@ async function judge(
         ...(old
           ? [say('It was like this before the release already.', 'Так было и до этого релиза.')]
           : []),
-        ...(noted
-          ? [
-              say(
-                'The note of the owner leaves it as it is for now.',
-                'По заметке владельца пока остаётся так.',
-              ),
-            ]
-          : []),
+        ...(noted ? [leftByNote()] : []),
         `${say('How to see it', 'Как увидеть')}: ${f.how}`,
       ].join('\n  ')
       return { text, risk, ...(!stops && { stops: false }) }
@@ -2097,10 +2100,18 @@ async function build(number?: number) {
 
 // Nobody builds anything more if it is sent back now: it is the third time, or no plan is left.
 const lastReturn = () => seenOf().failed + 1 >= attempts || state.plans >= plans
-// The release goes out with these findings, so nobody sends it back for them once more.
+const leftByNote = () =>
+  say('The note of the owner leaves it as it is for now.', 'По заметке владельца пока остаётся так.')
+// The release goes out with these findings, so nobody sends it back for them once more. What an
+// earlier note has left is open again, because the owner can ask for it now.
 async function reported(origin?: string) {
   const { findings = [] } = await baag.development()
-  const known = findings.filter((f) => f.stops === false && f.edition === d.edition)
+  const known = findings.filter(
+    (f) =>
+      f.stops === false &&
+      f.edition === d.edition &&
+      !(f.text.includes('\n  ' + leftByNote()) && f.time && d.sent && f.time < d.sent.time),
+  )
   return known.length
     ? data(
         'In the report of the release already',
