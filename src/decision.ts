@@ -3,47 +3,50 @@ import { ensure } from './graph.ts'
 import { post } from './models.ts'
 import { credentials, type Route } from './providers.ts'
 import type { Store } from './store.ts'
-import { sure, type Verdict, type Answer, type batch } from './inspection.ts'
+import { alarmOf, type batch } from './inspection.ts'
 
 const prob = z.number().min(0).max(1)
 const reply = z.object({
   model: z.string().min(1).max(160).optional(),
   answers: z.record(
     z.string(),
-    z.object({
-      type: z.literal('choice'),
-      choice: z.string(),
-      probabilities: z.record(z.string(), prob),
-      confidence: prob.optional(),
-    }),
+    z.discriminatedUnion('type', [
+      z.object({ type: z.literal('noul'), noul: prob }),
+      z.object({
+        type: z.literal('choice'),
+        choice: z.string(),
+        probabilities: z.record(z.string(), prob),
+      }),
+    ]),
   ),
 })
 type Batch = ReturnType<typeof batch>
+// The chance of a problem for every question that was sent. A reply that leaves one out,
+// answers another or does not fit together counts for nothing.
 export function decode(raw: unknown, packet: Batch) {
   const { answers, model } = reply.parse(raw)
   const valid = (test: boolean) => ensure(test, 'Inconsistent model response', 502)
   valid(Object.keys(answers).length === Object.keys(packet.questions).length)
-  const results: Answer[] = []
+  const chances: Record<string, number> = {}
   for (const [key, q] of Object.entries(packet.questions)) {
-    const a = answers[key]
-    valid(!!a)
-    const scores = Object.entries(a.probabilities).sort((a, b) => b[1] - a[1])
+    const a = Object.hasOwn(answers, key) ? answers[key] : undefined
+    valid(a?.type === q.type)
+    if (a!.type === 'noul') {
+      chances[key] = a!.noul
+      continue
+    }
+    const { choice, probabilities } = a!
+    const names = Object.keys(probabilities)
     valid(
-      scores.length === Object.keys(q.criteria).length &&
-        scores.every(([k]) => Object.hasOwn(q.criteria, k)),
+      names.length === Object.keys(q.criteria).length &&
+        names.every((name) => Object.hasOwn(q.criteria, name)),
     )
-    valid(Math.abs(scores.reduce((sum, [, n]) => sum + n, 0) - 1) < 0.02)
-    // JEV derives its confidence from the same probability, so it adds nothing.
-    const score = scores[0][1]
-    valid(Object.hasOwn(q.criteria, a.choice) && a.probabilities[a.choice] === score)
-    const confident = score >= sure.score && score - scores[1][1] >= sure.lead
-    const verdict: Verdict = confident ? (a.choice as Verdict) : 'uncertain'
-    const answer: Answer = { index: Number(key.slice(1)), verdict, score }
-    // A confident abstention describes a gap in the evidence, not a weak vote.
-    if (verdict === 'uncertain') answer.reason = confident ? 'insufficient_evidence' : 'low_score'
-    results.push(answer)
+    const all = Object.values(probabilities)
+    valid(Math.abs(all.reduce((sum, n) => sum + n, 0) - 1) < 0.02)
+    valid(Object.hasOwn(q.criteria, choice) && probabilities[choice] === Math.max(...all))
+    chances[key] = probabilities[alarmOf(q)]
   }
-  return { model, answers: results }
+  return { model, chances }
 }
 // Calls `out` right before the request leaves.
 export async function decide(store: Store, route: Route, packet: Batch, out = () => {}) {

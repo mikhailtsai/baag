@@ -16,6 +16,10 @@ This version follows [R14](spec/approved/README.md#changes-in-r14).
 - If a push that publishes the product broke off, nothing new is built until the server of the code says whether it arrived.
 - `baag status` asks for the command in `publish` only if it was left to run and nobody runs it now.
 - A task that is not done when the product names the release is named by `baag finish` and `baag status`, and it stays open.
+- **Semantic checks give an answer.** Before, the model often could not decide. Now BAAG asks short yes or no questions about exactly what a change adds, what it takes away and what the other text still says, and shows a short list of places to look at with the change next to them. In a set of 89 known contradictions they mark 77, and one of 44 harmless edits. [What was measured](docs/quality/decision-review.md).
+- More pairs are compared: also items that name each other in the text, links with `uses` and `explains`, and the words of examples that BAAG calculates. Goals, people and areas are no longer compared with anything, because they state no outcome.
+- The questions about a second attempt and about a prototype are gone, and so is asking again in other words. `semantic` in `review` therefore has no `needsContext`, `canClarify` and `prototype` any more, and the `score` of a check is now the chance of a problem.
+- **Assign the model `jev-1.16.0`** in **Connections → Models**. The limits were measured with it, and the page says if another one is assigned. Open drafts and candidates have to be checked once more, because the questions are new. An installation that sets only `JEV_API_KEY` now uses this model by itself, no longer `jev-latest`. `JEV_MODEL` still chooses another one.
 
 ## [0.6.0](https://github.com/mikhailtsai/baag/releases/tag/v0.6.0) · 2026-12-28
 

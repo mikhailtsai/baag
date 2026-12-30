@@ -245,8 +245,8 @@ test('open questions start with exact values and the most connected steps, and k
   )
   const kinds = plan.order.map((i) => plan.checks[i].kind)
   assert.equal(kinds[0], 'table')
-  assert.equal(kinds.at(-1), 'visual')
-  assert.ok(kinds.lastIndexOf('failure') < kinds.indexOf('agreement'))
+  assert.equal(kinds.at(-1), 'failure')
+  assert.ok(kinds.lastIndexOf('agreement') < kinds.indexOf('failure'))
   const { next } = inspectionStatus(plan, {})
   assert.deepEqual(next, plan.order.slice(0, next.length))
 })
@@ -356,7 +356,7 @@ test('the pages of a review never lose a conflict that is found while they are r
     r.semantic.checks.items.map((c) => c.index)
   const branch = { branch: f.store.read(id).branches[0].id, revision: 1 }
   const read = async (at: object) => {
-    const pages = [await call('review', { ...at, limit: 3 })]
+    const pages = [await call('review', { ...at, limit: 2 })]
     while (pages.at(-1).next) pages.push(await call('review', pages.at(-1).next))
     return pages
   }

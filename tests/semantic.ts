@@ -31,14 +31,7 @@ export async function semanticReview(browser: Browser) {
     assert.match(JSON.stringify(body.questions), /hola/)
     assert.doesNotMatch(JSON.stringify(body), /Мой испанский|fixture-only|privacy-test/)
     calls++
-    const reply = simulated(body.questions)
-    // An explicit lack of evidence is different from a close vote.
-    if (calls === 1) {
-      reply.answers.q1.choice = 'uncertain'
-      reply.answers.q1.probabilities = { consistent: 0, conflict: 0, unrelated: 0, uncertain: 1 }
-    } else assert.deepEqual(Object.keys(body.questions), ['q2'])
-    reply.answers.q2.probabilities = { covered: 0.38, missing: 0.62, uncertain: 0, irrelevant: 0 }
-    return Response.json(reply)
+    return Response.json(simulated(body.questions))
   }
   try {
     await page.goto(f.origin)
@@ -129,26 +122,11 @@ export async function semanticReview(browser: Browser) {
     await click('Отправить один пакет')
     await page.locator('.probe.conflict').first().waitFor()
     assert.equal(calls, 1)
-    await page.getByText('Модель не смогла решить · 2').click()
-    await page.getByText('Модель не смогла решить', { exact: true }).waitFor()
+    await page.getByText('Проверьте эти места: тексты спорят', { exact: false }).waitFor()
     assert.equal(await page.locator('.inspection').getByText('%').count(), 0)
-    await page.getByText('Не хватает данных', { exact: true }).waitFor()
+    assert.equal(await page.getByText('Вопросы подбирались на другой модели').count(), 0)
     const first = (await call('review', { branch: head.id, revision: head.rev })).semantic
-    assert.equal(first.uncertain, 2)
-    assert.equal(first.canClarify, 1)
-    assert.equal(first.needsContext, 1)
-    await click('Посмотреть уточнённые вопросы')
-    await page.getByText('Что будет отправлено').click()
-    const follow = JSON.parse(await page.locator('.sendReview pre').innerText())
-    assert.deepEqual(Object.keys(follow.questions), ['q2'])
-    const a = JSON.parse(preview).questions.q2.instructions
-    const b = follow.questions.q2.instructions
-    assert.deepEqual(a.evidence, b.evidence)
-    assert.notEqual(a.question, b.question)
-    assert.equal(calls, 1)
-    await click('Отправить один пакет')
-    await page.getByText('После уточнения остались сомнения.', { exact: false }).waitFor()
-    assert.equal(calls, 2)
+    assert.deepEqual([first.conflicts, first.warnings, first.remaining], [2, 1, 0])
     await page.getByText('Правила проверки проекта').click()
     await click('Включить строгий режим')
     await page.getByText('Строгий режим', { exact: true }).waitFor()
@@ -156,15 +134,12 @@ export async function semanticReview(browser: Browser) {
     const current = await call('review', { candidate: rc.id })
     assert.ok(current.semantic.blocked && current.semantic.strict && current.semantic.warnings)
     assert.equal(current.semantic.checks.items[0].verdict, 'conflict')
-    assert.equal(current.semantic.prototype, 'prototype')
     assert.equal(current.semantic.remaining, 0)
-    assert.equal(current.semantic.canClarify, 0)
-    assert.equal(current.semantic.needsContext, 1)
-    assert.equal(current.semantic.rounds, 2)
+    assert.equal(current.semantic.rounds, 1)
     assert.deepEqual(current.semantic.screenEvidence.items, ['screen'])
-    // What stayed open is counted next to what was checked.
+    // What was found is counted next to what was checked.
     await page.goto(rc.url)
-    await page.locator('.reviewScan').getByText('Модель не смогла решить 2').waitFor()
+    await page.locator('.reviewScan').getByText('Возможные конфликты 2').waitFor()
     await page.goto('about:blank')
     await page.goto(current.semantic.ownerUrl)
     assert.equal(await page.getByText('Модель не нашла ни', { exact: false }).count(), 0)
@@ -257,7 +232,7 @@ export async function semanticReview(browser: Browser) {
     await comparison.evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' }))
     await shot('return-desktop')
     assert.equal(f.store.read(v.id).releases.length, 0)
-    assert.equal(calls, 2)
+    assert.equal(calls, 1)
     assert.deepEqual(errors, [])
     console.log(
       'OK: daily quotas, MCP to owner review, disclosure, strict mode, manual resolution, returned candidate and scoped revision on mobile',
@@ -295,13 +270,7 @@ export async function checkAll(browser: Browser) {
     await gate
     if (mode === 'fail') return Response.json({}, { status: 529 })
     sent.push(...Object.keys(questions))
-    const reply = simulated(questions)
-    for (const a of Object.values(reply.answers)) {
-      const best = ['consistent', 'covered', 'skip'].find((v) => v in a.probabilities)!
-      a.choice = best
-      for (const v of Object.keys(a.probabilities)) a.probabilities[v] = v === best ? 1 : 0
-    }
-    return Response.json(reply)
+    return Response.json(simulated(questions, () => false))
   }
   try {
     const post = async (path: string, data: unknown) => {
@@ -313,7 +282,7 @@ export async function checkAll(browser: Browser) {
     }
     await post('login', { name: 'owner', password: uid() })
     const item = { context: '', source: '', links: [] }
-    const graph = Array.from({ length: 26 }, (_, i) => ({
+    const graph = Array.from({ length: 260 }, (_, i) => ({
       ...{ ...item, id: 's' + i, kind: 'step', title: 'Шаг ' + i, text: 'Описание шага ' + i },
     }))
     const { id } = await post('projects', { name: 'Много вопросов', graph, language: 'ru' })
@@ -337,7 +306,7 @@ export async function checkAll(browser: Browser) {
       const edit = (n: number) => {
         const p = f.store.read(id)
         const b = p.branches[0]
-        const items = Array.from({ length: 26 }, (_, i) => ({
+        const items = Array.from({ length: 260 }, (_, i) => ({
           ...{ ...item, id: 's' + i, kind: 'step' as const, title: 'Шаг ' + i },
           text: 'Описание ' + n + ' шага ' + i,
         }))
@@ -366,9 +335,9 @@ export async function checkAll(browser: Browser) {
         limits = [1, limit]
         await reopen()
         await click('Проверить все оставшиеся')
-        await text(/18 вопросов · 1 вызов/).waitFor()
+        await text(/60 вопросов · 1 вызов/).waitFor()
         await text(says).waitFor()
-        await text(/18 вопросов · 1 вызов/).waitFor()
+        await text(/60 вопросов · 1 вызов/).waitFor()
         const send = page.getByRole('button', { name: 'Отправить все эти вызовы', exact: true })
         assert.equal(await send.isDisabled(), limit === 0)
       }
@@ -386,7 +355,7 @@ export async function checkAll(browser: Browser) {
       assert.equal(saved(), 5)
       const checks = page.locator('[data-checks]')
       await checks.click()
-      await text('78 / 78').waitFor()
+      await text('260 / 260').waitFor()
       // An edit ends a run, and the page says so.
       edit(2)
       await reopen()
@@ -447,7 +416,7 @@ export async function checkAll(browser: Browser) {
       await page.waitForTimeout(700)
       assert.equal(await field.inputValue(), 'Мой текст')
       await checks.click()
-      await text('78 / 78').waitFor()
+      await text('260 / 260').waitFor()
       // A search is no draft, so the page still learns that the candidate came back.
       await page.keyboard.press('Escape')
       await click('Вернуться к спецификации')
@@ -480,7 +449,7 @@ export async function checkAll(browser: Browser) {
       release()
       await text(/страница не смогла их загрузить/).waitFor()
       assert.equal(await page.getByRole('button', { name: 'Проверить все оставшиеся' }).count(), 0)
-      await text('78 / 78').waitFor()
+      await text('260 / 260').waitFor()
       // Without access it does not try for ever.
       edit(7)
       await reopen()
@@ -511,14 +480,14 @@ export async function checkAll(browser: Browser) {
       await text(/вошёл другой человек/).waitFor()
       assert.deepEqual([sent.length, saved()], [before, 0])
     }
-    // 78 questions take five calls, and today's limit has four.
+    // 260 questions take five calls, and today's limit has four.
     await page.goto(url)
-    await text(/78 вопросов осталось · 5 вызовов/).waitFor()
+    await text(/260 вопросов осталось · 5 вызовов/).waitFor()
     await click('Проверить все оставшиеся')
-    await text(/72 вопроса · 4 вызова/).waitFor()
-    await text(/На потом останется: 6/).waitFor()
+    await text(/240 вопросов · 4 вызова/).waitFor()
+    await text(/На потом останется: 20/).waitFor()
     await page.getByText('Что будет отправлено · 4').click()
-    await page.getByText('Вызов 2 · 18').click()
+    await page.getByText('Вызов 2 · 60').click()
     const seen = JSON.parse(await page.locator('.sentCall pre').innerText())
     assert.equal(sent.length, 0)
     // The run goes on in another view and stops after the call that is under way.
@@ -533,27 +502,27 @@ export async function checkAll(browser: Browser) {
     await text('Остановлюсь после этого вызова…').waitFor()
     release()
     await text('Остановлено').waitFor()
-    await text(/60 вопросов осталось · 4 вызова/).waitFor()
-    assert.deepEqual([sent.length, saved()], [18, 1])
+    await text(/200 вопросов осталось · 4 вызова/).waitFor()
+    assert.deepEqual([sent.length, saved()], [60, 1])
     // A failure keeps the answers that came before it.
     mode = 'fail'
     await click('Проверить все оставшиеся')
     await click('Отправить все эти вызовы')
     await text('Запуск прервался из-за ошибки').waitFor()
-    assert.deepEqual([sent.length, saved()], [18, 1])
+    assert.deepEqual([sent.length, saved()], [60, 1])
     mode = 'answer'
     daily(9)
     await page.goto('about:blank')
     await page.goto(url)
     await click('Проверить все оставшиеся')
-    await text(/60 вопросов · 4 вызова/).waitFor()
+    await text(/200 вопросов · 4 вызова/).waitFor()
     await click('Отправить все эти вызовы')
     await text('Все вызовы этого запуска выполнены.').waitFor()
     await text(/Модель не нашла ни/).waitFor()
     await page.locator('.inspection').screenshot({ path: 'test-results/checks-run.png' })
     // Every question was asked once, as the owner had seen it.
-    assert.deepEqual([sent.length, new Set(sent).size, saved()], [78, 78, 5])
-    assert.deepEqual(sent.slice(18, 36), Object.keys(seen.questions))
+    assert.deepEqual([sent.length, new Set(sent).size, saved()], [260, 260, 5])
+    assert.deepEqual(sent.slice(60, 120), Object.keys(seen.questions))
     // After an edit only the questions about that step are asked again.
     const p = f.store.read(id)
     const items = p.branches[0].versions.at(-1)!.graph
@@ -566,8 +535,8 @@ export async function checkAll(browser: Browser) {
     f.store.save(p)
     await page.goto('about:blank')
     await page.goto(url)
-    await text(/Проверено вопросов 75 \/ 78/).waitFor()
-    await text(/Без замечаний · 75/).click()
+    await text(/Проверено вопросов 259 \/ 260/).waitFor()
+    await text(/Без замечаний · 259/).click()
     await page.locator('.inspection summary', { hasText: 'из прежней проверки' }).first().click()
     await text('из прежней проверки').waitFor()
     await page.locator('.inspection').screenshot({ path: 'test-results/checks-earlier.png' })
@@ -576,8 +545,8 @@ export async function checkAll(browser: Browser) {
     await page.locator('.inspection').screenshot({ path: 'test-results/checks-earlier-phone.png' })
     await click('Проверить изменения')
     await click('Отправить один пакет')
-    await text(/Проверено вопросов 78 \/ 78/).waitFor()
-    assert.equal(sent.length, 81)
+    await text(/Проверено вопросов 260 \/ 260/).waitFor()
+    assert.equal(sent.length, 261)
     assert.deepEqual(errors, [])
     await interrupted()
     console.log('OK: all remaining checks in one run, limit, stop, failure and going on')

@@ -3,7 +3,7 @@ import { type Store } from '../src/store.ts'
 import type { batch } from '../src/inspection.ts'
 
 export const owner = { user: 'owner', name: 'Sam', channel: 'web', role: 'owner' } as const
-export const decision = { provider: 'jev', model: 'jev-latest' }
+export const decision = { provider: 'jev', model: 'jev-1.16.0' }
 export const draft = { provider: 'opencode', model: 'deepseek-v4.1-flash' }
 
 export function assign(store: Store, admin: string = owner.user) {
@@ -17,22 +17,26 @@ export function assign(store: Store, admin: string = owner.user) {
   return change
 }
 
-// Deliberately return contradictions, warnings and a reason to try a prototype.
-// Browser tests check handling and visibility, never the quality of a live model.
-export function simulated(questions: ReturnType<typeof batch>['questions']) {
+// Finds a problem in every question unless told otherwise. Tests with it check handling
+// and visibility, never the quality of a live model.
+export function simulated(
+  questions: ReturnType<typeof batch>['questions'],
+  found: (key: string, verdict: 'conflict' | 'missing') => boolean = () => true,
+) {
   return {
     model: 'jev-test',
     answers: Object.fromEntries(
-      Object.entries(questions).map(([k, q]) => {
+      Object.entries(questions).map(([key, q]) => {
         const names = Object.keys(q.criteria)
-        const choice = names.includes('missing') ? 'missing' : names[0]
+        const alarm = names.includes('missing') ? 'missing' : 'true'
+        const yes = found(key.split('_')[0], alarm === 'missing' ? 'missing' : 'conflict')
+        const choice = yes ? alarm : names.find((n) => n !== alarm)!
+        const probabilities = Object.fromEntries(names.map((n) => [n, n === choice ? 1 : 0]))
         return [
-          k,
-          {
-            type: 'choice',
-            choice,
-            probabilities: Object.fromEntries(names.map((v) => [v, v === choice ? 1 : 0])),
-          },
+          key,
+          q.type === 'noul'
+            ? { type: 'noul' as const, noul: yes ? 1 : 0 }
+            : { type: 'choice' as const, choice, probabilities },
         ]
       }),
     ),
