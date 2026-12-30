@@ -173,7 +173,6 @@ test('the owner sends a draft, the executor reads exactly this version, and agen
         id: 'refund',
         title: f.project().branches[0].versions[1].graph.find((n) => n.id === 'refund')!.title,
         kind: 'rule',
-        change: 'changed',
       },
       { id: 'nowhere', unknown: true },
     ])
@@ -279,6 +278,13 @@ test('a review holds nothing, and it comes while a release is built', async (t) 
   assert.deepEqual(body.changed.length, 1)
   assert.equal(body.unbuilt.length, studio().filter((n) => !n.later).length)
   await work.report({ op: 'fail', review: next, reason: 'No key' })
+  const { review: again } = await f.send()
+  await work.report(found(again))
+  const at = f.project().branches.at(-1)!.id
+  const { report } = await f.web(f.on + 'reviews?branch=' + at)
+  assert.equal(report.findings[0].items[0].change, 'changed')
+  await f.edit()
+  await work.report({ op: 'fail', review: (await f.send()).review, reason: 'No key' })
   const { reviews } = await f.web(f.on + 'reviews?branch=' + f.project().branches.at(-1)!.id)
   assert.deepEqual([reviews[0].state, reviews[0].reason], ['failed', 'No key'])
   assert.equal((await work.call('development')).state, 'development')

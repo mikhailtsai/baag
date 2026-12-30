@@ -503,7 +503,8 @@ export class Baag {
   report = (report: object, intent: string = randomUUID()) =>
     this.call<{ uncovered?: string[] }>('report', { intent, report })
   // The version that waits for a review. An earlier BAAG does not know the question.
-  request = () => this.call<{ request: { review: string } | null }>('review_request')
+  request = () =>
+    this.call<{ project: { language: string }; request: { review: string } | null }>('review_request')
   reviewed = (report: object, intent: string = randomUUID()) =>
     this.call('review_report', { intent, report })
   version = <T>(review: string) => this.#ask(`/mcp?review=${encodeURIComponent(review)}`) as Promise<T>

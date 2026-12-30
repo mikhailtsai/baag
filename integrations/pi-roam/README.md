@@ -76,7 +76,7 @@ In BAAG you can [send a draft or a candidate for a review](../../docs/spec-revie
 3. It sends both to the reviewer as one text, with [these instructions](plugin/roles/reviewer.md). The reviewer runs no command and sees nothing else. The version always goes as a whole.
 4. It checks whether the quoted words are where the reviewer says, marks those that are not, and sends every finding to BAAG. No other model looks at them. You decide.
 
-Some code is never sent: pictures and other files that are no text, lock files, files over 200 KiB that only hold data, the copies in `spec`, and files that by their name hold keys, such as `.env`, `prod.env`, `credentials.json`, `secrets.yml` or `terraform.tfstate`. The container does not look for keys in other files. If the rest is too long, the largest files are left out. The report names what the reviewer has not read. **The code that is sent goes to SubQ**, so use a review only if it may.
+Some code is never sent: pictures and other files that are no text, lock files, files over 200 KiB that only hold data, the copies in `spec`, and files that by their name hold keys, such as `.env.production`, `credentials.json`, `secrets.yml` or `terraform.tfstate`. The container does not look for keys in other files. If the rest is too long, files of data are left out first, and then the longest files of code. The report names what the reviewer has not read. **The code that is sent goes to SubQ**, so use a review only if it may.
 
 If SubQ gives no answer or breaks off, the container tries up to three times and then says why there is no report. No other model steps in, because none of them can read so much at once. The record of a review lies with those of the other runs for 30 days.
 

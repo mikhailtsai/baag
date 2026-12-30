@@ -302,6 +302,48 @@ test('a report survives an interruption, and one that nobody wants is not sent',
   assert.match(c.last().failed!, /contains a secret/)
 })
 
+test('a report that is refused on its way ends the review with a reason', { skip }, async (t) => {
+  const c = await setting(t)
+  const real = globalThis.fetch
+  // Something in front of BAAG dislikes some words and lets the rest through.
+  const wall = (words: RegExp) =>
+    t.mock.method(globalThis, 'fetch', (url: string, init?: RequestInit) =>
+      words.test(String(init?.body))
+        ? Promise.resolve(new Response('Forbidden', { status: 403 }))
+        : real(url, init),
+    )
+  let front = wall(/"op":"report"/)
+  c.send()
+  c.says(good(finding()))
+  for (let i = 0; i < 5; i++) await assert.rejects(reviews(), /403/)
+  assert.ok(!c.last().ended)
+  await reviews()
+  assert.match(c.last().failed!, /403: Forbidden/)
+  assert.equal(c.asked.length, 1)
+  front.mock.restore()
+
+  // Also the reason can have words that BAAG does not take.
+  process.env.BAAG_BLOCKED_OUTPUT = 'very-secret'
+  t.after(() => delete process.env.BAAG_BLOCKED_OUTPUT)
+  c.send()
+  c.refuses(400, { message: 'No very-secret here' })
+  await reviews()
+  assert.match(c.last().failed!, /did not take the reason/)
+  assert.ok(!existsSync(c.memory))
+
+  // An answer without its main part is no answer, so nothing is thrown away.
+  c.send()
+  mkdirSync(dirname(c.memory), { recursive: true })
+  const kept = { review: c.last().id, tries: 1, report: { model: 'm', summary: 'Kept', findings: [] } }
+  writeFileSync(c.memory, JSON.stringify(kept))
+  const empty = { jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: '{}' }] } }
+  front = t.mock.method(globalThis, 'fetch', () => Promise.resolve(Response.json(empty)))
+  await assert.rejects(reviews(), /not complete/)
+  front.mock.restore()
+  await reviews()
+  assert.equal(c.last().report!.summary, 'Kept')
+})
+
 test('code that does not fit is named, and the version always goes as a whole', { skip }, async (t) => {
   const c = await setting(t)
   const mark = marksOf(c.project(), 1).at(-1)
@@ -363,14 +405,19 @@ test('an earlier BAAG has no reviews, and that is no trouble', { skip }, async (
 
 test('a file that by its name holds keys goes to no model', () => {
   const keys =
-    '.env .env.local .env.production prod.env config/production.env .envrc .npmrc .pypirc .htpasswd ' +
-    '.pgpass .aws/credentials .docker/config.json credentials.json config/credentials.yml.enc ' +
-    'config/secrets.yml k8s/app-secret.yaml service-account-prod.json client_secret_1.json id_rsa ' +
-    'tls/server.key cert.pem terraform.tfstate terraform.tfstate.backup prod.tfvars prod.auto.tfvars.json'
+    '.env .env.local .env.production .env.production.local .env.prod.old .env.js .env-prod .flaskenv ' +
+    '.dev.vars prod.env config/production.env app.env.local .envrc .npmrc .pypirc .htpasswd .pgpass ' +
+    '.s3cfg .aws/credentials .docker/config.json kube/config kubeconfig.yaml credentials.json ' +
+    'config/credentials.yml.enc config/secrets.yml config/secrets/prod.json secrets/db_password.txt ' +
+    'secrets.prod.yaml appSecrets.json k8s/app-secret.yaml service-account-prod.json ' +
+    'serviceAccountKey.json shop-firebase-adminsdk-1.json client_secret_1.json passwords.txt id_rsa ' +
+    'id_rsa_deploy id_ed25519_prod deploy_key tls/server.key cert.pem keystore.properties ' +
+    'terraform.tfstate terraform.tfstate.backup prod.tfvars prod.auto.tfvars.json'
   for (const path of keys.split(' ')) assert.ok(secret(path), path)
   const code =
     '.env.example .env.sample prod.env.template secrets.example.yml src/env.ts src/app.env.ts ' +
-    'src/secret.ts src/credentials.py docs/secrets.md .docker/Dockerfile keys.ts tokens.json package.json'
+    'src/secret.ts src/secrets/index.ts src/credentials.py docs/secrets.md web/password.tsx ' +
+    '.docker/Dockerfile keys.ts tokens.json package.json k8s/deployment.yaml environment.yml'
   for (const path of code.split(' ')) assert.ok(!secret(path), path)
 })
 

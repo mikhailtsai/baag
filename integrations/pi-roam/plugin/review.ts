@@ -100,21 +100,28 @@ const pictures =
   /\.(png|jpe?g|gif|webp|avif|ico|icns|bmp|tiff?|pdf|woff2?|ttf|otf|eot|mp[34]|m4a|wav|ogg|webm|mov|zip|gz|tgz|bz2|xz|7z|jar|wasm|so|dylib|dll|exe|bin|sqlite|db|glb|psd|sketch)$/i
 const generated =
   /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|Cargo\.lock|poetry\.lock|uv\.lock|Gemfile\.lock|composer\.lock|go\.sum|Podfile\.lock)$|\.min\.(js|css)$|\.map$/
-// A key does not belong into Git at all, and it goes to no model from here.
-const secrets = [
-  /^\.?(envrc|npmrc|yarnrc\.yml|netrc|pypirc|htpasswd|pgpass|my\.cnf|dockercfg|dockerconfigjson|git-credentials|vault_pass|vault-token|kubeconfig)$/i,
-  // Also `prod.env` and `.env.local`, and not a source such as `app.env.ts`.
-  /\.env(\.(?!([cm]?[jt]sx?|py|rb|go|java|kt|rs|php|cs)$)[^.]+)?$/i,
-  /(^|[._-])(secrets?|credentials?|service[_-]?account|client[_-]?secret)([_-][^.]*)?(\.(ya?ml|json|toml|ini|txt|env|properties|enc|xml|csv|conf|cfg))*$/i,
-  /^id_(rsa|dsa|ecdsa|ed25519)$/i,
+// A key does not belong into Git at all, and it goes to no model from here. The name decides, and
+// rather one file too many stays out: the report names it.
+const words =
+  /secret|credential|passw(or)?d|service[_-]?account|adminsdk|deploy[_-]?key|api[_-]?key|kubeconfig|keystore|\.env(\.|$)/i
+const always = [
+  // Every name that begins like this, such as `.env.production.local`, `.env.js` or `.env-prod`.
+  /^\.(env|envrc|flaskenv|dev\.vars)([.~_-].*)?$/i,
+  /^\.?(npmrc|yarnrc\.yml|netrc|pypirc|htpasswd|pgpass|my\.cnf|s3cfg|dockercfg|dockerconfigjson|git-credentials|vault_pass|vault-token)$/i,
+  /^id_(rsa|dsa|ecdsa|ed25519)/i,
   /\.(pem|key|p8|p12|pfx|jks|keystore|kdbx|ppk|gpg|tfvars|tfstate)(\.(json|backup))?$/i,
 ]
-const folders = /(^|\/)(\.(aws|ssh|gnupg|kube)\/|\.docker\/config\.json$)/i
+const folders =
+  /(^|\/)(\.(aws|ssh|gnupg|kube)|\.?secrets?)\/|(^|\/)(\.docker\/config\.json|kube\/config)$/i
+// A source or a page can speak of a password without having one.
+const source =
+  /\.([cm]?[jt]sx?|py|rb|go|java|kt|rs|php|cs|swift|scala|vue|svelte|mdx?|rst|html?|s?css|proto|graphql)$/i
 export const secret = (path: string) => {
   const name = path.slice(path.lastIndexOf('/') + 1)
   // Such a file shows only which keys there are.
   if (/[._-](example|sample|template|dist)(\.[^.]+)?$/i.test(name)) return false
-  return folders.test(path) || secrets.some((s) => s.test(name))
+  if (always.some((s) => s.test(name))) return true
+  return !source.test(name) && (folders.test(path) || words.test(name))
 }
 const data = new Set(
   '.json .jsonl .ndjson .csv .tsv .xml .svg .txt .snap .sql .yaml .yml .lock .html'.split(' '),
@@ -571,6 +578,8 @@ type Memory = {
   report?: object
   failed?: string
   said?: string
+  // How often something refused to pass it on.
+  refused?: number
 }
 const file = () => stateFile('review.json')
 const tries = 3
@@ -591,7 +600,14 @@ export async function reviews(now = Date.now): Promise<void> {
 async function next(now: () => number) {
   const s = settings()
   const baag = new Baag(s)
-  const waiting = async () => (await baag.request()).request?.review
+  let say = sayer('en')
+  const waiting = async () => {
+    const { request, project } = await baag.request()
+    // Without this a broken answer would throw a finished report away.
+    if (request === undefined) throw Error('The answer of Baag is not complete')
+    say = sayer(project.language)
+    return request?.review
+  }
   let id: string | undefined
   try {
     id = await waiting()
@@ -615,27 +631,47 @@ async function next(now: () => number) {
       .digest('hex')
     return baag.reviewed({ ...report, review: id }, intent.slice(0, 40))
   }
-  const fail = async (reason: string) => {
-    await send({ op: 'fail', reason: reason.slice(0, 4000), model: s.reviewer.model })
-    rmSync(file(), { force: true })
-  }
-  const finish = async (report: object) => {
+  const forget = () => rmSync(file(), { force: true })
+  const deliver = async (report: object, instead: (why: string) => Promise<void>) => {
     try {
-      await send({ op: 'report', ...report })
+      await send(report)
     } catch (e) {
-      if (!(e instanceof Refused) || e.closed) throw e
+      if (!(e instanceof Refused)) throw e
+      // Something in front of Baag can refuse these words and let short questions through. It can
+      // also be over soon.
+      const refused = (m!.refused ?? 0) + 1
+      if (e.closed && refused <= 5) {
+        keep({ refused })
+        throw e
+      }
       // Baag does not take these words, or the owner has withdrawn the request meanwhile.
-      if ((await waiting()) === id) return fail(e.message)
+      if ((await waiting()) === id) return instead(e.message)
     }
-    rmSync(file(), { force: true })
+    forget()
   }
+  const fail = (reason: string) =>
+    deliver({ op: 'fail', reason: reason.slice(0, 4000), model: s.reviewer.model }, async () => {
+      console.error('[review] ' + reason)
+      // If this is refused too, nobody can be told. Then it is tried now and then.
+      pause = now() + 10 * minute
+      await send({
+        op: 'fail',
+        reason: say(
+          'The review has failed, and BAAG did not take the reason. docker compose logs pi-roam shows it.',
+          'Ревью не удалось, а причину BAAG не принял. Её показывает docker compose logs pi-roam.',
+        ),
+      })
+      pause = 0
+      forget()
+    })
+  // In the words of Baag, which the page of the review shows in the language of the reader.
+  const finish = (report: object) => deliver({ op: 'report', ...report }, fail)
   if (m.report) return finish(m.report)
   if (m.failed) return fail(m.failed)
   if (m.until && now() < m.until) return
   const v = await baag.version<Version>(id)
   if (!Array.isArray(v.graph) || !v.graph.length || v.request?.review !== id)
     throw Error('Baag did not give the whole version')
-  const say = sayer(v.project.language)
   if (!s.subq)
     return fail(
       say(

@@ -366,14 +366,14 @@ function App() {
     if ((large || ['tour', 'review'].includes(mode)) && !version)
       setRoute(next === 'report' ? '' : (current?.id ?? ''), false, true)
   }
-  function reviewView() {
+  function reviewView(replace = false) {
     close()
     show('graph')
     display('review')
     info(false)
     const url = new URL(location.href)
     url.hash = 'view=review'
-    if (url.href !== location.href) history.pushState(null, '', url)
+    if (url.href !== location.href) history[replace ? 'replaceState' : 'pushState'](null, '', url)
   }
   useEffect(() => {
     function follow() {
@@ -517,7 +517,7 @@ function App() {
       return
     }
     if (onReview) {
-      reviewView()
+      reviewView(true)
       return
     }
     if (onMap && !route) {
@@ -1245,7 +1245,7 @@ function App() {
                       aria-label={msg('Review by the executor')}
                       className={mode === 'review' ? 'on' : ''}
                       title={msg('Review by the executor')}
-                      onClick={reviewView}
+                      onClick={() => reviewView()}
                     >
                       <SearchCheck />
                     </button>
@@ -1352,7 +1352,7 @@ function App() {
                   <Report
                     key={candidate.id}
                     onChecks={() => open('checks')}
-                    onReview={reviewView}
+                    onReview={() => reviewView()}
                     onTour={tourView}
                     preview={visiting}
                     c={candidate}
@@ -1421,9 +1421,11 @@ function App() {
                       graph.length > 0 && (candidate ? fresh(candidate) : branch?.state === 'open')
                     }
                     open={read}
-                    edit={editable ? (id) => edit(graph.find((n) => n.id === id)) : undefined}
+                    edit={editable && !busy ? (id) => edit(graph.find((n) => n.id === id)) : undefined}
                     reload={async () => {
                       const next = await fetchWorkspace(base)
+                      // As in renew. The review page asks again as long as it knows more.
+                      if (dialog.current) return
                       setWork((now) => (now?.p.id === next.p.id ? next : now))
                     }}
                     renew={() => void renew()}
@@ -2218,7 +2220,9 @@ function App() {
               }
             }}
           />
-          {work && hasSemantic && subject && <ReviewNotice p={p} of={subject} open={reviewView} />}
+          {work && hasSemantic && subject && (
+            <ReviewNotice p={p} of={subject} open={() => reviewView()} />
+          )}
           {work && hasSemantic && (
             <Inspection
               work={work}

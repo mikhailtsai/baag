@@ -5,7 +5,6 @@ import { approvalOf, between, builtBefore, editions, editionOf, marksOf, nameOf 
 import { todos } from './fixes.ts'
 import { gaps } from './gaps.ts'
 import { diff, ensure, equal, id, uid, type Graph } from './graph.ts'
-import { reviewBase } from './review.ts'
 import {
   find,
   fresh,
@@ -115,12 +114,12 @@ export const openReview = (p: Project) => p.specReviews?.findLast(isOpen)
 const local = (p: Project, en: string, ru: string) => (!p.language || p.language === 'ru' ? ru : en)
 const versionOf = (p: Project, at: Reviewed) => {
   if ('candidate' in at) {
-    const { graph, base, refs } = find(p.candidates, at.candidate)
-    return { graph, base, refs }
+    const { graph, base } = find(p.candidates, at.candidate)
+    return { graph, base }
   }
   const v = find(p.branches, at.branch).versions[at.revision - 1]
   ensure(v, 'Version not found', 404)
-  return { graph: v.graph, base: v.base, refs: [{ id: at.branch, rev: at.revision }] }
+  return { graph: v.graph, base: v.base }
 }
 const nameOfVersion = (p: Project, at: Reviewed) =>
   'candidate' in at
@@ -340,9 +339,10 @@ export type ReviewBrief = ReturnType<typeof reviewBrief>
 // The report as the executor wrote it, and what BAAG knows about the items that it names.
 export function reviewDetails(p: Project, r: SpecReview, of?: ReviewSubject) {
   ensure(r.report, 'This review has no report', 404)
-  const { graph, base, refs } = versionOf(p, r.at)
+  const { graph, base } = versionOf(p, r.at)
   const now = present(p, r, of)
-  const before = reviewBase(p, { base, refs }).graph
+  // A first version is new as a whole, so nothing in it has to be marked.
+  const before = base ? releaseGraph(p, base) : graph
   const kinds = (from: Graph, to: Graph) =>
     new Map(
       diff(from, to).map((c) => [c.id, c.kind.toLowerCase() as 'added' | 'changed' | 'removed'] as const),

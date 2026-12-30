@@ -15,6 +15,7 @@ import type { workConnections } from '../src/store.ts'
 import type { Project } from '../src/workflow.ts'
 import { api, when } from './api.ts'
 import { msg, type Message as Text } from './i18n.ts'
+import { systemText } from './locales/system.ts'
 import { RichText } from './text.tsx'
 import { Message, Rows, Tag } from './ui.tsx'
 import './spec-review.css'
@@ -347,7 +348,7 @@ export function SpecReview({
             {last.by}
           </span>
           {last.note && <span>{last.note}</span>}
-          {last.reason && <RichText text={last.reason} />}
+          {last.reason && <RichText text={systemText(last.reason)} />}
           {last.state === 'waiting' && !connections.length && (
             <span>{msg('No executor is connected. Create a connection for work.')}</span>
           )}
