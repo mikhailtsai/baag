@@ -13,6 +13,7 @@ This version follows [R14](spec/approved/README.md#changes-in-r14).
 - The command in `publish` does not run for a release if another edition of it was sent or implemented meanwhile.
 - If a push that publishes the product broke off, nothing new is built until the server of the code says whether it arrived.
 - **Connect any decision model with the API of JEV.** In **Connections → Models**, **Add decision model** takes a name, an address and a key, for example of [Nace](https://console.nace.ai/docs/drex). The list of its models comes from the service. [Other decision models](docs/semantic-review.md#other-decision-models).
+- **Gemini works with a key of Google AI Studio.** It needs no Google Cloud project and does not expire after an hour. The list for semantic checks then shows only the models that can decide. A connection through Google Cloud works as before. [Gemini](docs/semantic-review.md#gemini).
 - `baag status` asks for the command in `publish` only if it was left to run and nobody runs it now.
 
 ## [0.6.0](https://github.com/mikhailtsai/baag/releases/tag/v0.6.0) · 2026-12-28

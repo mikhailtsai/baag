@@ -6,6 +6,29 @@ import { ensure, Problem, type Item } from './graph.ts'
 export const providers = ['local', 'gemini', 'jev'] as const
 // The decision API of JEV. Other services offer the same one at an address of their own.
 export const systemOne = 'https://api.typesafe.ai/v1'
+// Google serves the same models in two places. A key of AI Studio works at the first one and
+// belongs to no project. The second one takes a token of Google Cloud with its project.
+export const aiStudio = 'generativelanguage.googleapis.com'
+export const googleCloud = 'aiplatform.googleapis.com'
+export function gemini(project?: string) {
+  const cloud =
+    'https://' + googleCloud + '/v1/projects/' + encodeURIComponent(project ?? '') + '/locations/global/'
+  const studio = 'https://' + aiStudio + '/v1beta/'
+  return {
+    decisions: (project ? cloud : studio) + 'decisions',
+    generate: (model: string) =>
+      (project ? cloud + 'publishers/google/' : studio) +
+      'models/' +
+      encodeURIComponent(model) +
+      ':generateContent',
+    models: project
+      ? 'https://' + googleCloud + '/v1beta1/publishers/google/models?pageSize=200'
+      : studio + 'models?pageSize=1000',
+  }
+}
+// AI Studio reads its key from a header of its own. The address decides, never the caller.
+export const signed = (url: string | URL, key: string): Record<string, string> =>
+  new URL(url).hostname === aiStudio ? { 'x-goog-api-key': key } : { authorization: 'Bearer ' + key }
 export const rubric = 'compare-1'
 const modelId = 'multilingual-MiniLMv2-L6-mnli-xnli@ca5daf3-int8'
 export const instructions =
@@ -75,7 +98,7 @@ export async function post(url: string, input: unknown, key?: string, goSession?
       ...(goSession
         ? { 'user-agent': 'baag-spec-editor/' + manifest.version, 'x-opencode-session': goSession }
         : {}),
-      ...(key ? { authorization: 'Bearer ' + key } : {}),
+      ...(key ? signed(target, key) : {}),
     },
     body: JSON.stringify(input),
     redirect: 'error',
@@ -107,14 +130,13 @@ export async function compare(
   const local = provider === 'local'
   let raw: unknown
   if (local) raw = await post(new URL('/compare', env.NLI_URL!).href, data)
-  else if (provider === 'gemini') {
-    const project = encodeURIComponent(env.GOOGLE_CLOUD_PROJECT!)
+  else if (provider === 'gemini')
     raw = await post(
-      'https://aiplatform.googleapis.com/v1/projects/' + project + '/locations/global/decisions',
+      gemini(env.GOOGLE_CLOUD_PROJECT).decisions,
       { model, input: JSON.stringify(data), questions },
       env.GOOGLE_ACCESS_TOKEN,
     )
-  } else
+  else
     raw = await post(
       base + '/systemone',
       { model, state: JSON.stringify(data), questions },

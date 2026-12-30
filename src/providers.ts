@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { z } from 'zod'
 import { ensure, id, uid, Problem } from './graph.ts'
-import { configured } from './models.ts'
+import { aiStudio, configured, googleCloud } from './models.ts'
 import { personal, type Agent } from './workflow.ts'
 import { hash, type Store } from './store.ts'
 
@@ -126,7 +126,7 @@ const api: Record<Vendor, { name: string; host: string; env: string }> = {
   opencode: { name: 'OpenCode', host: 'opencode.ai', env: 'OPENCODE_API_KEY' },
   openai: { name: 'OpenAI', host: 'api.openai.com', env: 'OPENAI_API_KEY' },
   jev: { name: 'TypeSafe.ai', host: 'api.typesafe.ai', env: 'JEV_API_KEY' },
-  gemini: { name: 'Google Gemini', host: 'aiplatform.googleapis.com', env: 'GOOGLE_ACCESS_TOKEN' },
+  gemini: { name: 'Google Gemini', host: googleCloud, env: 'GOOGLE_ACCESS_TOKEN' },
   openrouter: { name: 'OpenRouter', host: 'openrouter.ai', env: 'OPENROUTER_API_KEY' },
 }
 const normal: Effort[] = ['low', 'medium', 'high']
@@ -212,8 +212,11 @@ function catalog(data: State) {
   const cfg = configured()
   const list: Provider[] = vendors.map((v) => {
     const binding = data.stored[v]
-    const { name, host, env } = api[v]
-    const project = v === 'gemini' ? (binding?.project ?? process.env.GOOGLE_CLOUD_PROJECT) : undefined
+    const { name, env } = api[v]
+    // A stored key without a project is one of AI Studio, whatever project the server names.
+    const project =
+      v === 'gemini' ? (binding ? binding.project : process.env.GOOGLE_CLOUD_PROJECT) : undefined
+    const host = v === 'gemini' && binding && !project ? aiStudio : api[v].host
     const ready = !!(binding || (process.env[env] && (v !== 'gemini' || project)))
     return {
       id: v,
@@ -402,10 +405,7 @@ export function updatePlatform(store: Store, a: Agent, raw: unknown) {
       data.limit = op.limit
       delete data.daily
     } else if (op.op === 'connect') {
-      ensure(
-        op.provider === 'gemini' ? !!op.project : !op.project,
-        'Specify a Google Cloud project only for Gemini',
-      )
+      ensure(op.provider === 'gemini' || !op.project, 'Specify a Google Cloud project only for Gemini')
       const service = data.services?.find((s) => s.id === op.provider)
       const vendor = vendors.find((v) => v === op.provider)
       ensure(service || vendor, 'Connection not found')

@@ -47,6 +47,15 @@ The installation administrator chooses a shared lifetime allowance per project o
 
 An MCP client calls `review` with a branch and revision or a candidate ID. It reads `semantic.checks.items`, where findings come first, passes `next` for the next page, uses `read_spec` for the referenced items, and passes `semantic.ownerUrl` to the owner. The agent can propose edits. It cannot send batches, change policy, record a manual review or release a specification.
 
+### Gemini
+
+Google serves Gemini in two places, and **Access** in the connection of Google Gemini chooses one:
+
+- **Google AI Studio key**: only the [key](https://aistudio.google.com/docs/api-key). BAAG asks `generativelanguage.googleapis.com`. For semantic checks choose a model from the list, such as `gemini-decision-2`. The list for each task has only models that can do it. With an unpaid key Google [uses what is sent](https://ai.google.dev/gemini-api/terms) to improve its products, and people may read it.
+- **Google Cloud access token**: a token and the ID of its project. BAAG asks `aiplatform.googleapis.com`. The token expires, usually after an hour, and has to be replaced.
+
+A key of one place does not work at the other. An earlier version of BAAG knows only Google Cloud, so after going back to it connect Gemini again.
+
 ### Other decision models
 
 Several services offer the same API as JEV: `POST /systemone` with a `state` and named questions, and `GET /models`. In **Connections → Models** the installation administrator can add one with **Add decision model**: a name, the address up to `/systemone` and a key. For [Nace](https://console.nace.ai/docs/drex) the address is `https://console.nace.ai/v1`. Then choose the service and a model from its list for **Semantic checks**, set a call limit, because a new model starts with none, and test the connection.

@@ -1,7 +1,7 @@
 import type { Language } from './languages.ts'
 import { z } from 'zod'
 import { ensure } from './graph.ts'
-import { compare, draft, post } from './models.ts'
+import { compare, draft, gemini, post } from './models.ts'
 import { credentials, type Route, type Job } from './providers.ts'
 import type { Store } from './store.ts'
 
@@ -125,13 +125,8 @@ export async function infer(
   }
   ensure(token, 'Missing provider key')
   if (provider === 'gemini') {
-    ensure(project, 'Google Cloud project required')
     const raw = await post(
-      'https://aiplatform.googleapis.com/v1/projects/' +
-        encodeURIComponent(project) +
-        '/locations/global/publishers/google/models/' +
-        encodeURIComponent(model) +
-        ':generateContent',
+      gemini(project).generate(model),
       {
         systemInstruction: { parts: [{ text: instruction }] },
         contents: [

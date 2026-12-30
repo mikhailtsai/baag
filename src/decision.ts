@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { ensure } from './graph.ts'
-import { post, systemOne } from './models.ts'
+import { gemini, post, systemOne } from './models.ts'
 import { credentials, type Route } from './providers.ts'
 import type { Store } from './store.ts'
 import { dialect, sure, type Verdict, type Answer, type batch } from './inspection.ts'
@@ -51,7 +51,7 @@ export async function decide(store: Store, route: Route, packet: Batch, out = ()
   ensure(token, 'Missing provider key')
   const { model } = route
   const format = dialect(route.provider)
-  ensure(format === 'jev' || (format === 'gemini' && !!project), 'Check the assigned model.')
+  ensure(format !== 'local', 'Check the assigned model.')
   out()
   const raw =
     format === 'jev'
@@ -61,9 +61,7 @@ export async function decide(store: Store, route: Route, packet: Batch, out = ()
           token,
         )
       : await post(
-          'https://aiplatform.googleapis.com/v1/projects/' +
-            encodeURIComponent(project!) +
-            '/locations/global/decisions',
+          gemini(project).decisions,
           { model, input: JSON.stringify(packet.state), questions: packet.questions },
           token,
         )

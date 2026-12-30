@@ -166,7 +166,6 @@ const messages: [en: string, ru: string][] = [
   ['A decision model is required', 'Нужна модель принятия решений'],
   ['A second text is required', 'Нужен второй текст'],
   ['Missing provider key', 'Нет ключа провайдера'],
-  ['Google Cloud project required', 'Нужен проект Google Cloud'],
   ['Unknown provider', 'Неизвестный провайдер'],
   ['The studio could not reach the provider. Check its outgoing connections.', 'Студия не смогла связаться с провайдером. Проверьте исходящие соединения сервера.'],
   ['The provider refused this key. Check the key and its permission to list models.', 'Провайдер отклонил ключ. Проверьте ключ и его право читать список моделей.'],

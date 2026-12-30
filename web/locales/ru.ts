@@ -751,6 +751,9 @@ export default {
   'OpenAI API key': 'Ключ API OpenAI',
   'TypeSafe.ai key for Jev': 'Ключ TypeSafe.ai для Jev',
   'Google Cloud access token': 'Токен доступа Google Cloud',
+  'Google AI Studio key': 'Ключ Google AI Studio',
+  'With an unpaid key Google uses what is sent to improve its products, and people may read it.':
+    'С бесплатным ключом Google использует отправленное для улучшения своих продуктов, и его могут читать люди.',
   'OpenRouter API key': 'Ключ API OpenRouter',
   'Local provider': 'Локальный провайдер',
   'The saved key will be deleted.': 'Сохранённый ключ будет удалён.',

@@ -51,10 +51,14 @@ const environments: Record<string, [string, typeof Cpu, string]> = {
   opencode: ['#20283b', CodeXml, msg('OpenCode Console key')],
   openai: ['#116462', Orbit, msg('OpenAI API key')],
   jev: ['#db652a', Layers3, msg('TypeSafe.ai key for Jev')],
-  gemini: ['#4176e5', Sparkles, msg('Google Cloud access token')],
+  gemini: ['#4176e5', Sparkles, msg('Google AI Studio key')],
   openrouter: ['#6258cc', Routing, msg('OpenRouter API key')],
   local: ['#20827a', Cpu, ''],
   llm: ['#715ccf', Waypoints, ''],
+}
+const googleHosts = {
+  studio: 'generativelanguage.googleapis.com',
+  cloud: 'aiplatform.googleapis.com',
 }
 function Brand({ id }: { id: string }) {
   const [color, Icon] = environments[id] ?? ['#426399', Server]
@@ -96,6 +100,8 @@ function Connection({
   const [error, setError] = useState('')
   const [remove, warn] = useState(false)
   const [url, setUrl] = useState('http://host.docker.internal:11434/v1')
+  // Google Cloud needs a project and a token that expires, AI Studio only a key.
+  const [cloud, setCloud] = useState(!!p?.project)
   const byAddress = p?.source === 'custom' && !p.local
   const native = !byAddress && (p?.source === 'custom' || p?.source === 'local')
   const existing = p && p.source !== 'missing'
@@ -148,7 +154,7 @@ function Connection({
             <div className="flow">
               <Brand id={p.id} />
               <div>
-                <b>{p.host}</b>
+                <b>{p.id === 'gemini' ? googleHosts[cloud ? 'cloud' : 'studio'] : p.host}</b>
                 <small>
                   {p.open
                     ? msg('Any model your key can use')
@@ -186,6 +192,18 @@ function Connection({
                   <>
                     {p.id === 'gemini' && (
                       <label>
+                        {msg('Access')}{' '}
+                        <select
+                          value={cloud ? 'cloud' : 'studio'}
+                          onChange={(e) => setCloud(e.target.value === 'cloud')}
+                        >
+                          <option value="studio">{msg('Google AI Studio key')}</option>
+                          <option value="cloud">{msg('Google Cloud access token')}</option>
+                        </select>
+                      </label>
+                    )}
+                    {p.id === 'gemini' && cloud && (
+                      <label>
                         {msg('Google Cloud project ID')}{' '}
                         <input
                           name="project"
@@ -196,12 +214,12 @@ function Connection({
                       </label>
                     )}
                     <label>
-                      {secretName}
+                      {p.id === 'gemini' && cloud ? msg('Google Cloud access token') : secretName}
                       <input
                         type="password"
                         autoComplete="new-password"
                         name="secret"
-                        required={!existing || p.enabled}
+                        required={!existing || p.enabled || (p.id === 'gemini' && cloud !== !!p.project)}
                         placeholder={existing ? msg('New key') : msg('Paste secret')}
                         maxLength={8192}
                       />
@@ -210,7 +228,12 @@ function Connection({
                       {msg(
                         'The server stores the secret. Select a model for the task and test the connection after saving.',
                       )}{' '}
-                      {p.id === 'gemini' && msg('Refresh the token before it expires.')}
+                      {p.id === 'gemini' &&
+                        (cloud
+                          ? msg('Refresh the token before it expires.')
+                          : msg(
+                              'With an unpaid key Google uses what is sent to improve its products, and people may read it.',
+                            ))}
                     </small>
                   </>
                 )}
@@ -353,7 +376,10 @@ function JobRow({
   const current = candidates.find((p) => plan?.provider === p.id)
   const source = current?.open && current.enabled ? current.id : undefined
   const listed = source ? listing[source] : undefined
-  const offers = listed?.models?.filter((o) => job !== 'vision' || o.images !== false)
+  const offers = listed?.models?.filter(
+    (o) =>
+      (job === 'decision' ? o.decides : o.writes) !== false && (job !== 'vision' || o.images !== false),
+  )
   const chosen = plan?.model ? pick({ id: plan.model, format: plan.format }) : ''
   const gone = !!offers && !!chosen && !offers.some((o) => pick(o) === chosen)
   useEffect(() => {
