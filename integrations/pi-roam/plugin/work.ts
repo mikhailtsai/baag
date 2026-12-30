@@ -203,8 +203,8 @@ type State = {
   at?: string
   // The tech lead has sent the whole release back, and Baag may have the new tasks already.
   returned?: { missing: string; tasks: number[]; small?: boolean }
-  // The tech lead has sent this edition back for something that does not block. It can do so once.
-  spared?: true
+  // What the tech lead has sent this edition back for although it does not block. It can do so once.
+  spared?: string
   // The runs that Baag may still have as open. Another executor can use such a name too.
   told?: string[]
   // The finished commit that was accepted, the commit of the branch in it, and everything else
@@ -1867,6 +1867,7 @@ async function judge(
           .filter(
             (f) => f.text.includes(`\n  ${wayWords()}: `) && !before.some((b) => says(b.text, f.text)),
           )
+    const earlier = [...before, ...gone]
     // The note of the owner was the same then, so it does not leave what was sent back under it.
     const under = d.sent?.note ? others.flatMap((k) => k.now ?? []) : []
     const isUnder = (f: Finding) => under.some((u) => says(u, f.text))
@@ -1910,14 +1911,14 @@ async function judge(
       programs,
       task?.number,
       prompt,
-      verdict(before.length ? { again: { type: 'boolean' } } : {}),
+      verdict(earlier.length ? { again: { type: 'boolean' } } : {}),
       begin,
       fresh,
     )
     // Two things that hardly ever happen do not come together in real use, whatever harm it is.
     const findings = answer.findings.map((f): Finding => {
       // What was serious enough to be sent back stays so until it is corrected.
-      const still = before.length > 0 && !!f.again
+      const still = earlier.length > 0 && !!f.again
       const steps = f.way.filter((w) => w.step.trim())
       const seldom = steps.filter((w) => w.rare)
       const rare = seldom.length > 1 || f.risk === 'low'
@@ -1928,7 +1929,7 @@ async function judge(
       const risk = still && f.risk !== 'low' ? f.risk : !rare ? f.risk : still ? 'medium' : 'low'
       // The owner can leave something for later, but no note lets harm out. What was sent back under
       // this same note was not left by it.
-      const noted = !!d.sent?.note && f.noted && risk !== 'high' && !(still && before.some(isUnder))
+      const noted = !!d.sent?.note && f.noted && risk !== 'high' && !(still && earlier.some(isUnder))
       const blocks = risk === 'high' || (!rare && f.broken)
       const stops = !old && !noted && (blocks || (!last && (still || (risk === 'medium' && !narrow))))
       // What is cut off a long text is the end, so what decided comes before the steps of the tester.
@@ -2305,8 +2306,18 @@ function sentBack(findings: Finding[], small = false) {
   const one = seenOf()
   one.past.push(told(findings))
   // The one time for something that does not block takes no attempt away from what does.
-  if (small) state.spared = true
+  if (small) state.spared = told(findings)
   else if (++one.failed >= attempts) state.ask = true
+}
+// The tech lead has looked again at what did not block. Whether it is there now or only in the report,
+// the next check must not send the release back for it once more.
+function settles() {
+  const one = state.seen?.[0]
+  if (!one || !state.spared) return
+  one.findings = one.findings.filter((f) => !says(state.spared!, f.text))
+  // Without anything to correct the next check is one of the whole release.
+  if (!one.findings.length) one.looked = 0
+  save()
 }
 const notAccepted = (missing: string) =>
   say('Accepting the release: ', 'Приёмка релиза: ') +
@@ -2377,6 +2388,7 @@ async function approve(
     const lacks = answer.missing.trim() || tasks.map((t) => t.title).join(', ')
     if (accepted && !lacks && !tasks.length && !answer.blocks) {
       accepting = parts
+      settles()
       walk.say({ result: say('Accepted', 'Принято') })
       walk.answer('clear', true)
       walk.answer('fit', true)
@@ -2386,6 +2398,7 @@ async function approve(
     if (lacks && !answer.blocks && (state.spared || lastReturn())) {
       accepting = parts
       queue([{ text: notAccepted(lacks), risk: 'medium', stops: false }])
+      settles()
       save()
       walk.say({ result: say('Accepted, with findings in the report', 'Принято, замечания в отчёте') })
       walk.answer('clear', true)

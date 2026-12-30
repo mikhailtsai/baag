@@ -151,6 +151,11 @@ test('the tech lead sends the release back once for what blocks nothing', { skip
   await c.runs(['do'], [builds('echo 2 > app.txt'), accepts()], /Next: baag finish/)
   // It writes no task any more. The tester still checks the whole release and knows of it.
   await c.runs(['finish'], [test(3), accepts()], /R1 is published/)
+  // Nobody is asked whether it is still wrong, so it cannot send the release back once more.
+  const last = c.asked().at(-1)!
+  assert.match(last.prompt, /^You check work/)
+  assert.doesNotMatch(last.prompt, /What an earlier check has sent back/)
+  assert.doesNotMatch(last.schema, /"again"/)
   assert.match(c.asked().at(-1)!.prompt, /In the report of the release already[^]*No test/)
   const { text, stops } = c.state().findings.at(-1)!
   assert.deepEqual([text, stops], ['Accepting the release: No test', false])
