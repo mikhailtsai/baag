@@ -305,6 +305,13 @@ test('a release that changes nothing to build is checked and published', { skip 
   await c.runs(['plan'], [none], /Next: baag finish/)
   assert.match(await c.baag('status'), /Next: baag finish/)
   await c.runs(['finish'], [accepts()], /R2 is published/)
+  // The stand-in accepts without a word, so only the runs show a look of the tech lead.
+  const { runs } = c.shown()
+  assert.ok(runs.some((r) => r.node === 'checkall'))
+  assert.deepEqual(
+    runs.filter((r) => r.node === 'accept'),
+    [],
+  )
   assert.equal(JSON.parse(c.git('show', 'main:public/version.json')).release, 2)
 })
 

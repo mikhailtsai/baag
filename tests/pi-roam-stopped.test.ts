@@ -41,7 +41,14 @@ const blocked = /^R1 is blocked\. Nothing is in development, so end your turn\.\
 const endless = (at: string) =>
   `(while sleep 0.1; do echo x >> ${at}/child; done) & for i in {1..600}; do echo x >> ${at}/own; sleep 0.1; done`
 // Runs the command until both work, and then does something else to the release.
-async function ends(c: Container, at: string, args: string[], answers: object[], act: () => unknown) {
+async function ends(
+  c: Container,
+  at: string,
+  args: string[],
+  answers: object[],
+  act: () => unknown,
+  within = 20000,
+) {
   const files = ['child', 'own'].map((name) => join(at, name))
   c.plays(answers)
   const command = c.baag(...args)
@@ -52,7 +59,7 @@ async function ends(c: Container, at: string, args: string[], answers: object[],
   await act()
   const began = Date.now()
   const said = await command
-  assert.ok(Date.now() - began < 20000, 'It was not ended')
+  assert.ok(Date.now() - began < within, 'It was not ended')
   const sizes = () => files.map((file) => statSync(file).size)
   const before = sizes()
   await pause(500)
@@ -109,6 +116,15 @@ test('EX2-5 the owner stops a release while the third task is built', { skip }, 
   await c.runs(['finish'], [accepts()], /^R1\.2 is published/)
   assert.equal(c.git('show', 'main:app.txt'), 'five')
   assert.doesNotMatch(c.git('ls-tree', '--name-only', 'main'), /left/)
+})
+
+test('the container notices a stop within a minute by its own interval', { skip }, async (t) => {
+  const c = await container(t)
+  assert.equal('BAAG_OFTEN' in c.env, false)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  // It works for a minute and a half, so it cannot end by itself in time.
+  const work = builds(`${endless('$HOME')}; sleep 30`)
+  assert.match(await ends(c, c.outside, ['do'], [work], () => stops(c), 60000), blocked)
 })
 
 // A place that the tests of the product can write to, whoever runs them.

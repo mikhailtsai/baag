@@ -298,6 +298,22 @@ test('the tech lead accepts the release again only if BAAG has not heard of it',
   }
 })
 
+test('an acceptance of the tech lead counts only for its edition', { skip }, async (t) => {
+  const accepted = { role: 'accept', answer: { accepted: true, missing: '', tasks: [] } }
+  const c = await container(t)
+  const breaks = await at(t, c)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  await breaks('stop', run('checkall', 'open'), ['finish'], [accepted])
+  // The container knows that BAAG has the acceptance.
+  assert.ok(c.memory().approved)
+  // Nothing has to be built for it, so the code stays the same.
+  c.approve('Source', 'step', { source: 'Talk with the bank' })
+  await c.runs(['plan'], [plan()], /Next: baag finish/)
+  await c.runs(['finish'], [accepted, accepts()], /^R1\.2 is published/)
+  assert.equal(prompts(c, 'accept').length, 2)
+})
+
 test('the tech lead may accept the release once more after an interruption', { skip }, async (t) => {
   const accepted = { role: 'accept', answer: { accepted: true, missing: '', tasks: [] } }
   const c = await container(t)
