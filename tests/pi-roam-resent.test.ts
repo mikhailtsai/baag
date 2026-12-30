@@ -243,7 +243,15 @@ test('the release is stopped between two findings', { skip }, async (t) => {
   const finds = [
     ['It loses money', 'high'],
     ['No button', 'medium'],
-  ].map(([what, risk]) => ({ what, way: 'Every day', how: 'Look', unusual: 0, risk }))
+  ].map(([what, risk]) => ({
+    what,
+    way: [{ step: 'Every day', rare: false }],
+    how: 'Look',
+    risk,
+    broken: true,
+    old: false,
+    noted: false,
+  }))
   const answer = { accepted: false, careful: true, findings: finds }
   await breaks('stop', finding('No button'), ['do'], [builds('true'), { role: 'tester', answer }])
   assert.deepEqual(texts(c), ['It loses money'])
@@ -607,7 +615,8 @@ const twice = [builds('true'), finds('Refund paid twice', 'high')]
 const signedOut = ['claude', 'codex'].map((by) => ({ role: 'developer', by, fails: 'Please sign in' }))
 const sentBeforeIn = (prompt: string) => {
   assert.doesNotMatch(prompt, /undefined/)
-  const [, before = ''] = prompt.split('What an earlier check has sent back')
+  const [, all = ''] = prompt.split('What an earlier check has sent back')
+  const [before] = all.split('\n## ')
   return ['Refund paid twice', 'Balance button missing'].filter((x) => before.includes(x))
 }
 const sentBefore = (c: Container) => {
@@ -1087,7 +1096,7 @@ for (const [way, sends] of Object.entries({ 'without a sending': undefined, ...w
     }
     await c.runs(['do'], [builds('echo 2 > two.txt'), accepts()], /Next: baag finish/)
     for (const role of ['developer', 'tester'])
-      assert.doesNotMatch(prompts(c, role).at(-1)!, /sent back|Refund paid twice/, role)
+      assert.doesNotMatch(prompts(c, role).at(-1)!, /\n## [^\n]*sent back|Refund paid twice/, role)
   })
 
 const noTester = { role: 'tester', by: 'codex', fails: 'Please sign in' }
@@ -1115,7 +1124,7 @@ test('an item that a done task had only for a while keeps its history', { skip }
   // An item that it never had brings nothing along.
   await c.runs(['do', '4'], [builds('echo 4 > four.txt'), accepts()], /Next: baag/)
   for (const role of ['developer', 'tester'])
-    assert.doesNotMatch(prompts(c, role).at(-1)!, /sent back|Balance button missing/, role)
+    assert.doesNotMatch(prompts(c, role).at(-1)!, /\n## [^\n]*sent back|Balance button missing/, role)
   stays(c)
 })
 
