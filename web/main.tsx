@@ -38,6 +38,7 @@ import {
   FileStack,
   RotateCcw,
   AlertTriangle,
+  SearchCheck,
 } from 'lucide-react'
 import '@fontsource-variable/inter/index.css'
 import './style.css'
@@ -70,6 +71,7 @@ import { semanticReview } from '../src/carry.ts'
 import { saved, unsaved } from './unsaved.ts'
 import { useRun, active as underWay, loaded } from './checks-run.ts'
 import { Changes, Report, ReleaseDialog } from './review.tsx'
+import { ReviewNotice, SpecReview } from './spec-review.tsx'
 import { Missing, useMissing } from './missing.tsx'
 import { Details, Planned } from './table.tsx'
 import { incoming, rebased, rebasedList, withIncoming, type Incoming } from '../src/fixes.ts'
@@ -101,6 +103,7 @@ if (example && params.get('example') === 'baag') {
 const selectedItem = () => new URLSearchParams(location.hash.slice(1)).get('item')
 const tourRequested = () => new URLSearchParams(location.hash.slice(1)).get('view') === 'tour'
 const mapRequested = () => new URLSearchParams(location.hash.slice(1)).get('view') === 'map'
+const reviewRequested = () => new URLSearchParams(location.hash.slice(1)).get('view') === 'review'
 const refusals = { refused: 'Refused', confirmationFailed: 'Confirmation failed' } as const
 function setRoute(id: string, map = false, replace = false, tour = false, lens?: Lens) {
   const hash = new URLSearchParams()
@@ -156,7 +159,7 @@ const nav = {
   settings: [msg('Settings'), Settings2],
 } as const
 type Page = keyof typeof nav
-type Mode = 'tour' | 'read' | 'map' | 'list' | 'changes' | 'report'
+type Mode = 'tour' | 'read' | 'map' | 'list' | 'changes' | 'report' | 'review'
 type Modal =
   | 'process'
   | 'account'
@@ -290,6 +293,7 @@ function App() {
       (p.strict && s.needsReview && !candidate?.signoff ? 1 : 0)
     )
   }, [p, candidate, evidence, work?.checkedBy])
+  const subject = candidate ? { candidate: candidate.id } : branch && { branch: branch.id }
   const hasSemantic = !!(work && (candidate || branch) && !version && graph.length > 0)
   const alerts = openTodos.length + questions.length + attention
   const active = p.branches.filter((b) => b.state === 'open')
@@ -346,7 +350,8 @@ function App() {
         current.links.some((l) => l.type === 'contains' && graph.some((n) => n.id === l.to && n.module)))
     const view = overview ? 'architecture' : current && large ? 'graph' : mapLens
     showLens(view)
-    if ((large || mode === 'tour') && !version) setRoute(current?.id ?? '', true, false, false, view)
+    if ((large || ['tour', 'review'].includes(mode)) && !version)
+      setRoute(current?.id ?? '', true, false, false, view)
   }
   function tourView() {
     display('tour')
@@ -356,8 +361,17 @@ function App() {
   function switchMode(next: Mode) {
     display(next)
     info(false)
-    if ((large || mode === 'tour') && !version)
+    if ((large || ['tour', 'review'].includes(mode)) && !version)
       setRoute(next === 'report' ? '' : (current?.id ?? ''), false, true)
+  }
+  function reviewView() {
+    close()
+    show('graph')
+    display('review')
+    info(false)
+    const url = new URL(location.href)
+    url.hash = 'view=review'
+    if (url.href !== location.href) history.pushState(null, '', url)
   }
   useEffect(() => {
     function follow() {
@@ -374,6 +388,11 @@ function App() {
       if (tourRequested()) {
         go('graph')
         display('tour')
+        return
+      }
+      if (reviewRequested()) {
+        go('graph')
+        display('review')
         return
       }
       if (!large && !key) {
@@ -470,6 +489,7 @@ function App() {
     const onMap = restore && mapRequested()
     const routeLens = onMap ? requestedLens() : undefined
     const onTour = restore && tourRequested()
+    const onReview = restore && reviewRequested()
     setSide(false)
     const published = p.candidates.find((c) => c.id === key)
     view(
@@ -480,6 +500,10 @@ function App() {
     if (onTour) {
       display('tour')
       setRoute('', false, true, true)
+      return
+    }
+    if (onReview) {
+      reviewView()
       return
     }
     if (onMap && !route) {
@@ -1200,6 +1224,18 @@ function App() {
                   >
                     <GitCompareArrows />
                   </button>
+                  {work && !version && graph.length > 0 && (
+                    <button
+                      data-compare
+                      data-review
+                      aria-label={msg('Review by the executor')}
+                      className={mode === 'review' ? 'on' : ''}
+                      title={msg('Review by the executor')}
+                      onClick={reviewView}
+                    >
+                      <SearchCheck />
+                    </button>
+                  )}
                 </div>
                 {editable && graph.length > 0 && (
                   <button
@@ -1302,6 +1338,7 @@ function App() {
                   <Report
                     key={candidate.id}
                     onChecks={() => open('checks')}
+                    onReview={reviewView}
                     onTour={tourView}
                     preview={visiting}
                     c={candidate}
@@ -1358,6 +1395,23 @@ function App() {
                         toast(msg('Link copied'))
                       })
                     }
+                  />
+                </div>
+              ) : mode === 'review' && work && subject ? (
+                <div className="scroll">
+                  <SpecReview
+                    key={locationKey}
+                    {...{ p, owner, busy, run }}
+                    of={subject}
+                    revision={branch?.versions.length}
+                    ids={graph.map((n) => n.id)}
+                    sendable={
+                      graph.length > 0 && (candidate ? fresh(candidate) : branch?.state === 'open')
+                    }
+                    open={read}
+                    edit={editable ? (id) => edit(graph.find((n) => n.id === id)) : undefined}
+                    reload={async () => setWork(await fetchWorkspace(base))}
+                    present={candidate ? () => switchMode('report') : undefined}
                   />
                 </div>
               ) : mode === 'changes' ? (
@@ -1636,6 +1690,16 @@ function App() {
                         {msg('Based on')} {releaseName(p, b.base)} · v{b.versions.length} ·{' '}
                         {head(b).author} · {when(head(b).time)}
                       </small>
+                      {work && b.state === 'open' && !!head(b).graph.length && (
+                        <ReviewNotice
+                          p={p}
+                          of={{ branch: b.id }}
+                          open={() => {
+                            view(b.id)
+                            reviewView()
+                          }}
+                        />
+                      )}
                       {head(b)
                         .questions.filter((q) => !q.answer && head(b).graph.some((n) => n.id === q.item))
                         .map((q) => (
@@ -2137,6 +2201,7 @@ function App() {
               }
             }}
           />
+          {work && hasSemantic && subject && <ReviewNotice p={p} of={subject} open={reviewView} />}
           {work && hasSemantic && (
             <Inspection
               work={work}
