@@ -1401,7 +1401,22 @@ async function team(t: TestContext) {
   }
   // Before its first release a new product has nothing to answer with.
   await readVersions(f.store, Date.now, () => Promise.reject(Error('404')))
-  return { ...f, id, on, web, get, project, build, approve, draft, connect, status, resend, reports, change }
+  return {
+    ...f,
+    id,
+    on,
+    web,
+    get,
+    project,
+    build,
+    approve,
+    draft,
+    connect,
+    status,
+    resend,
+    reports,
+    change,
+  }
 }
 
 test('through MCP a version that was named during the check does not make a corrected task done', async (t) => {
@@ -1437,7 +1452,15 @@ test('through MCP a version that was named during the check does not make a corr
 test('a release goes from the approval to the product through the studio and MCP', async (t) => {
   const f = await team(t)
   const work = await f.connect('work', 'Roam')
-  assert.deepEqual(work.tools, ['changes', 'development', 'read_spec', 'report', 'requirements'])
+  assert.deepEqual(work.tools, [
+    'changes',
+    'development',
+    'read_spec',
+    'report',
+    'requirements',
+    'review_report',
+    'review_request',
+  ])
   const author = await f.connect('write', 'Author')
   const reader = await f.connect('read', 'Reader')
   for (const c of [author, reader]) {

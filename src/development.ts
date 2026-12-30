@@ -362,7 +362,7 @@ export const sameMeaning = (a?: Item, b?: Item) => !!a && !!b && equal(meaning(a
 export type Change = { change: 'added' | 'changed' | 'removed'; item: Item; before?: Item }
 // Something planned is not in the product and does not have to be. So a new Planned
 // mark takes an item out, and removing the mark brings it in.
-function between(before: Graph, after: Graph): Change[] {
+export function between(before: Graph, after: Graph): Change[] {
   const old = new Map(before.filter((n) => !n.later).map((n) => [n.id, n]))
   const found: Change[] = []
   for (const item of after) {

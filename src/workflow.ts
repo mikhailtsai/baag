@@ -12,6 +12,7 @@ import {
   type Development,
   type Reading,
 } from './development.ts'
+import type { SpecReview } from './spec-review.ts'
 import { readingPlan } from './reading.ts'
 import { z } from 'zod'
 import {
@@ -126,6 +127,8 @@ export type Project = {
   // The work on each release, by its public number. Earlier versions of BAAG also stored
   // tasks, events and statements about items. They stay in the project and are not used.
   development?: Record<string, Development>
+  // Versions that the owner has sent to the executor for a review, the last one at the end.
+  specReviews?: SpecReview[]
   // Areas of candidates that an owner marked as read.
   readings?: { candidate: string; area: string; author: string; time: number }[]
   models?: ModelSettings

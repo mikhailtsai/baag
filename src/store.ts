@@ -22,6 +22,7 @@ import {
 import { carryInto } from './carry.ts'
 import { routing } from './providers.ts'
 import { accept, written, type WorkReport } from './development.ts'
+import { acceptReview, type ReviewReport } from './spec-review.ts'
 import type { WebAuthnCredential } from '@simplewebauthn/server'
 
 export const secret = () => randomBytes(32).toString('base64url')
@@ -381,6 +382,25 @@ export class Store {
         return { at: Date.now(), ...written(p, cmd) }
       })
       return { ...result, ...(repeated ? { repeated: true as const } : {}) }
+    })
+  }
+  // What the executor says about a version that the owner has sent for a review.
+  reviewed(pid: string, a: Agent, intent: string, cmd: ReviewReport) {
+    return this.audited(pid, a, () => {
+      this.active(pid)
+      ensure(a.works, 'This needs a connection for work', 403)
+      refuseSecret(cmd, 'The report contains a secret and was not stored')
+      const request = { type: 'report', by: a.connection!, digest: hash(stableJson(cmd)) }
+      return this.tx(() =>
+        this.once(pid, a, intent, request, () => {
+          const p = this.read(pid)
+          const now = Date.now()
+          acceptReview(p, a, cmd, now)
+          // In a full project the owner still has to learn that there is no report.
+          this.save(p, cmd.op === 'report' ? this.projectBytes + reservedBytes : Infinity)
+          return { at: now }
+        }),
+      )
     })
   }
   // Beyond the latest 2000 reports of a connection only that a report was there is known.
