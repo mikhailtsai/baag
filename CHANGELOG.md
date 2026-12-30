@@ -6,6 +6,9 @@ Software versions identify the code that runs a BAAG installation. Each project 
 
 This version follows [R14](spec/approved/README.md#changes-in-r14).
 
+- **Have a version reviewed before you approve it.** The page **Review by the executor** of a draft or a candidate sends the whole version to your executor, also if you do not plan a release yet. The container gives it, with the code of the last implemented release, to SubQ Savant 1.5, which reads both as one text. You get a list of contradictions, gaps and unclear places, each with its level, its items, the exact words and a proposal. Then you correct the draft or approve it as it is: a review is never required and holds nothing. [How it works](docs/spec-review.md).
+- Your own agent reads the same report with the new tool `read_review`. It is offered to connections with **Read only** and **Prepare changes**. An executor of your own takes a request with `review_request` and answers with `review_report`.
+- A review with the container needs a key of SubQ. Run `baag setup` in it once more, which asks for the key at the end. Without one everything else works as before.
 - **See how a release is built.** An executor can send a scheme of its work and its runs, and **Release progress** draws them: who works now, on which task, and how often the work went back. BAAG has no roles and no steps of its own. What an executor does not send is not missed.
 - The container shows its whole process this way. The full record of each run stays with it for 30 days.
 - **The tech lead accepts the whole release.** After the last task it compares the release with every change and with the tests that cover them, and writes tasks for what is missing.

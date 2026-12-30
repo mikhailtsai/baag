@@ -37,12 +37,14 @@ bearer_token_env_var = "BAAG_MCP_TOKEN"
 | `versions` | Project, access, releases, open branches, returned candidates, questions. Start here |
 | `read_spec` | Without arguments, an outline of areas and processes. `area` returns its full items page by page, `query` and `kind` a paged index with sources, `item` one card with its incoming links, `items` up to 60 cards at once with the IDs that are `missing`. `source` finds the items that name a file of the code. If no item has all words of `query`, `near` lists the closest ones. Pass `next` to continue in the same version |
 | `review` | What is missing, with the fix for each gap. Also the exact checks, changes, impact and semantic questions of a branch revision or a candidate, those to start with first. For a candidate also the areas that the owner has read. Pass `next` to continue. If the review has changed since its first page, for example because a check has found something, the next page is refused and you read it again from the first one. A reply to a discussion does not count |
+| `read_review` | What the executor has found in a branch or a candidate that the owner has [sent for a review](spec-review.md): all reviews with their state, and the findings of the last report, serious first. `level` shows only one level, `review` an earlier report. Pass `next` to continue. Not for a connection for work |
 | `preview` | A prototype of selected branch revisions before a candidate is built. To try one part of a large product, pass `scope` with an area or a process from `scopes` |
 | `try_change` | What a `save` or `patch` would do, without saving. Needs the right to prepare |
 | `prepare` | Changes a branch, asks a question, builds or rechecks a candidate. Needs the right to prepare |
 | `development` | How far a release is: its state, what the executor shows of its work, all tasks, why it is blocked, what the product names. Without `release` the latest one. A long answer comes in pages: `total` counts all entries of each list, and `next` goes on in the [same state](work.md#take-a-release) |
 | `changes` | What a release adds, changes and removes since the last implemented one, with the full items |
 | `report` | Reports tasks, a scheme, runs, the current step, a finding or a block. Only with a [connection for work](work.md#report) |
+| `review_request`, `review_report` | Whether a version waits for a review, and the report about it. Only with a [connection for work](work.md#review-a-version-before-its-approval) |
 | `requirements` | What blocks a release and what is advised for each kind of item, and which links it can have. Read it before the first save |
 | `compare_local` | Compares two items with a local model, if the owner allowed it |
 
@@ -117,7 +119,7 @@ curl -H "Authorization: Bearer $BAAG_MCP_TOKEN" "http://localhost:7410/mcp?relea
 curl -H "Authorization: Bearer $BAAG_MCP_TOKEN" "http://localhost:7410/mcp?branch=branch_id&revision=4" -o draft.json
 ```
 
-`graph` holds the items. The file is for reading. To move a project with its history, the owner exports it in the studio.
+`graph` holds the items. The file is for reading. A connection for work loads a version that waits for a review with `review=` and [its ID](work.md#review-a-version-before-its-approval). To move a project with its history, the owner exports it in the studio.
 
 If your own sign-in protects the studio, the proxy also has to let `GET /mcp` through with its `Authorization` header. A rule for `POST /mcp` alone is enough for agents, but not for this file. [Which paths to exempt](self-hosted.md#put-your-own-sign-in-in-front).
 
@@ -168,6 +170,10 @@ An open question about a planned item does not hold a release. `review` marks it
 A gap that is right as it is gets `accepted` with the author's reason. An agent never invents a business answer to close a gap.
 
 ## Before the owner decides
+
+If the owner has sent the version for a review, call `read_review` with the branch or the candidate. The findings come from a model, and nobody has sorted them out. So read the items, change the branch where the finding is right, and ask the owner where a rule of the business is open. `since` marks an item that was edited after the review. Only the owner can send a version, in the studio.
+
+> Read the review of this branch. Go through the serious findings with me one by one: what is wrong, whether you agree, and what you would change. Change nothing before I have answered.
 
 Call `versions` again. Tell the owner what `work.approval` says: a connected executor may start by itself. Send the link from `review`. If a candidate came back, read its reason, change the branch, build again and check `sinceReturn`.
 
