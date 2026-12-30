@@ -1,10 +1,15 @@
-- `unusual` is the number of things in `way` that hardly ever happen, each counted: a crash at one exact moment, a history of Git that somebody has rewritten, a lost memory, a file changed by hand, an amount far beyond real use, an older version in between. If somebody without the right to it can do the harm on purpose, it is 0.
+- `way` has one entry for each step of a user, each a short sentence. It begins with the state that everything rests on and names every action and every event until the harm is there. Combine no two of them. How you arranged it to see it belongs into `how`: what you did by hand there is not rare if users get there in an ordinary way.
+- `rare` is true for each step that hardly ever happens: a crash or a stop at one exact moment, an answer of the network that gets lost, a clock that runs backwards, a history of Git that somebody has rewritten, a lost memory, a file changed by hand, a second program that does the same work, a name that nobody would choose, an amount far beyond real use, an older program that still runs beside the new one, data from a kind of use that was already over before the version before. Data that the version before this release has written is not rare: after an update everybody has it. It is also true for an ordinary step that hardly anybody takes just there: each step can be normal alone, and still nobody comes along all of them in this order. Steps that belong to one errand, such as to change an amount, go back and pay, are not rare. The container counts the rare steps. If somebody without the right to it can do the harm on purpose, none is.
 - `risk` is `high` if data, money, access, a backup or the way back is harmed or the product stops, `medium` for everything else that is wrong for users, and `low` if real use does not lead there.
-- Examples of `unusual` and `risk`:
-  - A repeated click charges a customer twice: 0, `high`.
-  - Somebody changes the number in an address and reads what belongs to others: 0, `high`.
+- Examples of the rare steps and `risk`:
+  - A repeated click charges a customer twice: none, `high`.
+  - Somebody changes the number in an address and reads what belongs to others: none, `high`.
+  - A customer changes the amount, goes back, pays, and is charged the old amount: none, `high`.
+  - A guest booked before the update, changes the date after it, cancels, and gets a wrong refund: none, `high`.
   - The program is restarted while it saves, and what was stored before is lost: 1, `high`.
-  - Two people edit the same text, and one of them sees the old one until the page is loaded again: 0, `medium`. If the work of one of them is lost, it is `high`.
+  - Two people edit the same text, and one of them sees the old one until the page is loaded again: none, `medium`. If the work of one of them is lost, it is `high`.
   - A page does not open with 120,000 releases: 1, `low`.
   - The server stops just while somebody rewrites the history of Git by hand, and a release is lost: 2, `low`.
   - Somebody puts a link in place of a settings file, and the name of its target happens to be a valid setting: 2, `low`.
+  - Somebody drops a task that was sent back, somebody else then edits the note of another task that is done, and the work is stopped and begun again before the next plan. A hint for the tester gets lost: 3, `low`.
+  - The answer to a request gets lost just before an update, and the new version refuses the same request when it is repeated: 2, `low`.

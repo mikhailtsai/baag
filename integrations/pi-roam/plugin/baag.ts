@@ -112,7 +112,15 @@ export type Development = {
   // What checks have found, of a task or of the whole release. With `stops: false` the work went on
   // all the same. An earlier BAAG does not know them. `items` are those that the task had when it was
   // found. An earlier BAAG does not say them.
-  findings?: { task?: number; items?: string[]; stops?: false; text: string; time: number }[]
+  findings?: {
+    edition?: number
+    task?: number
+    items?: string[]
+    level?: string
+    stops?: false
+    text: string
+    time: number
+  }[]
   // `sinceName` is the exact edition that it is counted from. An earlier BAAG says only the number.
   difference: {
     since: number | null
