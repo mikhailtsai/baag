@@ -6,7 +6,7 @@ import { analyst, novice } from './novice.ts'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { chromium } from 'playwright-core'
-import { development } from './work.ts'
+import { development, nextEditions, stopping } from './work.ts'
 import { conflicts } from './conflict.ts'
 import { fixture } from './fixture.ts'
 
@@ -30,6 +30,8 @@ try {
   await tours(browser)
   await onboarding(browser)
   await development(browser)
+  await stopping(browser)
+  await nextEditions(browser)
   await conflicts(browser)
   await novice(browser)
   await analyst(browser)
@@ -313,6 +315,8 @@ try {
   await click('Собрать кандидата')
   await click('Собрать и проверить')
   await button('Утвердить релиз').waitFor()
+  // It stays off until the server has said what an approval does now.
+  await button('Утвердить релиз').click({ trial: true })
   assert.ok(await button('Утвердить релиз').isEnabled())
   assert.equal(await page.locator('.phase.available').count(), 0)
   await page.locator('.decisionScope').getByText('1', { exact: true }).waitFor()

@@ -173,7 +173,7 @@ test(
     // A new key, because one key may report only 60 times a minute. Then the container waits.
     c.settings()
     assert.match(await c.baag('status'), /R1\.2 of Shop[^]*1\. \[done\] Screen/)
-    assert.match(await c.baag('spec'), /step: Cancel by phone \(corrected after the block\)/)
+    assert.match(await c.baag('spec'), /step: Cancel by phone \(corrected by the owner\)/)
     const refund = { number: 2, title: 'Credit', items: ['refund', 'balance'] }
     const phone = { number: 3, title: 'Phone', items: ['step'], after: [1] }
     await c.runs(['plan'], [plan(refund), plan(phone, refund)], /Next: baag do 2/)

@@ -11,7 +11,7 @@ flowchart LR
     E --> P(["Product"])
     P -->|Number of its release| D["baag-delivery"]
     D -->|Implemented| T
-    T -->|Blocked, with the reason| S
+    T -->|Blocked by the executor or stopped by the owner| S
     subgraph Platform
         X["baag-access"]
         Y["baag-operations"]

@@ -108,6 +108,7 @@ export function keepScheme(
   if (left.length) d.taken = Object.fromEntries(left)
   else delete d.taken
 }
+// Gives back the runs of this report as they are now, also those that are not kept any more.
 export function keepRuns(
   d: Development,
   runs: z.infer<typeof run>[],
@@ -149,6 +150,7 @@ export function keepRuns(
   if (over) d.older = { ...d.older, runs: (d.older?.runs ?? 0) + over }
   d.runs = over ? list.filter((r) => isOpen(r) || over-- <= 0) : list
   if (taken.size) d.taken = Object.fromEntries(taken)
+  return [...new Set(runs.map((r) => r.run))].map((r) => all.get(r)!)
 }
 // What an open run says is only for the meantime.
 const without = ({ result: _, ...run }: Run) => run

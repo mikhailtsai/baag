@@ -397,15 +397,16 @@ test('a container that stopped while Git made a folder goes on', { skip }, async
   await c.runs(['finish'], [accepts()], /R1 is published/)
 })
 
-test('a task that waits for its check is not built again after a block', { skip }, async (t) => {
+test('a task that waits for its check is planned and built again after a block', { skip }, async (t) => {
   const c = await container(t)
   await c.runs(['plan'], [whole], /Next: baag do 1/)
   const signedOut = { role: 'tester', by: 'codex', fails: 'Please sign in' }
   await c.runs(['do'], [builds('echo two > app.txt'), signedOut], /Please sign in/)
   await c.baag('block', 'No tester')
   resend(c)
-  assert.match(await c.baag('status'), /Next: baag do 1/)
-  await c.runs(['do'], [accepts()], /Next: baag finish/)
+  assert.match(await c.baag('status'), /Next: baag plan/)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('grep -q one app.txt && echo two > app.txt'), accepts()], /baag finish/)
 })
 
 test('a submodule can have a space in its path', { skip: together }, async (t) => {

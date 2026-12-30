@@ -7,10 +7,12 @@ import { systemText } from './locales/system.ts'
 export function DraftPrototype({
   project,
   base,
+  baseName,
   branches,
 }: {
   project: string
   base: number
+  baseName: string
   branches: Reference[]
 }) {
   const [data, update] = useState<ReturnType<typeof draftReport>>()
@@ -111,7 +113,7 @@ export function DraftPrototype({
           <div className="flow wrap">
             {data.beforeUrl && (
               <button type="button" className="btn" onClick={() => compare(!prior)}>
-                {prior ? msg('Working draft') : msg('Compare with R') + base}
+                {prior ? msg('Working draft') : msg('Compare with') + ' ' + baseName}
               </button>
             )}
             {url && (
