@@ -162,6 +162,7 @@ export async function specReview(browser: Browser) {
     await page.getByText('Все ревью', { exact: false }).click()
     await shot('ru')
     assert.deepEqual(errors, [])
+    console.log('OK: a version sent for a review, its report, a later edit and the decision, EN/RU')
   } finally {
     await context.close()
     f.close()

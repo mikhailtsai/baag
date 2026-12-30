@@ -232,7 +232,7 @@ test('baag setup asks for the settings and checks them', { skip }, async (t) => 
   assert.equal(half.code, 1)
   assert.match(half.text, /Nothing was written/)
   assert.ok(!existsSync(file))
-  const { code, text } = await setup(c.origin, key, '', '', 'other', '', 'true', '')
+  const { code, text } = await setup(c.origin, key, '', '', 'other', '', 'true', '', '')
   assert.equal(code, 0, text)
   assert.match(
     half.text,
@@ -265,7 +265,7 @@ test('baag setup asks for the settings and checks them', { skip }, async (t) => 
   config('core.sshCommand', 'myssh -v')
   config('ssh.variant', 'ssh')
   config('remote.origin.url', 'ssh://token@example.com/shop.git')
-  const again = await setup('', '', '', '', '')
+  const again = await setup('', '', '', '', '', '')
   assert.doesNotMatch(again.text, /token|example\.com/)
   assert.match(readFileSync(seen, 'utf8'), /^-v -o BatchMode=yes .*example\.com/)
   assert.equal(again.code, 1)

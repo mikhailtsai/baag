@@ -1,5 +1,6 @@
 // The settings of the container and its only connection to Baag. The key can read releases
-// and report about the work. It cannot read a draft or change the specification.
+// and report about the work. It cannot read a draft that the owner has not sent for a review, and
+// it cannot change the specification.
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
@@ -30,6 +31,16 @@ export type Settings = {
   // A file that describes what happens after the push, for the scheme in BAAG.
   after?: string
   roles: Record<Role, Program[]>
+  // The key of SubQ, only for reviews of a version that the owner sends before approving it.
+  subq?: string
+  reviewer: Reviewer
+}
+// One request with one text. This model runs no commands, so it is none of the programs above.
+export type Reviewer = { model: string; effort: 'low' | 'high' | 'max'; address: string }
+export const savant: Reviewer = {
+  model: 'subq-savant-1.5',
+  effort: 'high',
+  address: 'https://api.subq.ai/v1/',
 }
 const opus = (effort: string): Program => ({ program: 'claude', model: 'claude-opus-5-6', effort })
 const astra = (effort: string): Program => ({ program: 'codex', model: 'gpt-6.3-astra', effort })
@@ -66,7 +77,8 @@ export function settings(): Settings {
     if (typeof s[name] !== 'string' || !s[name]) throw Error(settingsFile() + ' needs ' + name)
   // Git finds a file in a commit only by its shortest path, without `//` or `/./`.
   const manifest = join(dirname(s.manifest!), basename(s.manifest!))
-  return { minutes: 90, ...s, manifest, roles: { ...team, ...s.roles } } as Settings
+  const reviewer = { ...savant, ...s.reviewer }
+  return { minutes: 90, ...s, manifest, reviewer, roles: { ...team, ...s.roles } } as Settings
 }
 
 export type Task = {
@@ -454,6 +466,11 @@ export class Baag {
   // The same intent on every try, so that a lost answer writes nothing twice.
   report = (report: object, intent: string = randomUUID()) =>
     this.call<{ uncovered?: string[] }>('report', { intent, report })
+  // The version that waits for a review. An earlier BAAG does not know the question.
+  request = () => this.call<{ request: { review: string } | null }>('review_request')
+  reviewed = (report: object, intent: string = randomUUID()) =>
+    this.call('review_report', { intent, report })
+  version = <T>(review: string) => this.#ask(`/mcp?review=${encodeURIComponent(review)}`) as Promise<T>
   async changes() {
     const changes: Change[] = []
     let reworked: Rework[] = []
