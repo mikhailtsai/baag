@@ -435,7 +435,8 @@ test('a file that by its name holds keys goes to no model', () => {
     'k8s-secrets/prod.yml .gcp/sa.json .azure/accessTokens.json .docker/config.json.bak ' +
     'auth.json.bak prod.npmrc pip.conf .boto .databrickscfg .terraformrc .m2/settings.xml ' +
     'kaggle.json rclone.conf .vscode/sftp.json wg0.conf dev.vars .mylogin.cnf ' +
-    '.aws/credentials.sample .ssh/id_rsa.template'
+    '.aws/credentials.sample .ssh/id_rsa.template gcpkey.json saKey.json awsKey.json masterKey.txt ' +
+    'awscreds.json secrets/set-env.sh .secrets/load-env.sh secrets/01-init.sql deploy_key.sh'
   for (const path of keys.split(' ')) assert.ok(secret(path), path)
   const code =
     '.env.example .env.sample prod.env.template secrets.example.yml src/env.ts src/app.env.ts ' +
@@ -451,7 +452,8 @@ test('a file that by its name holds keys goes to no model', () => {
     '.github/workflows/rotate-secrets.yml locales/en/reset-password.json messages/en/auth.json ' +
     'config/locales/devise.passwords.en.yml views/password_reset.haml src/keys/order.ts ' +
     'db/migrations/user_credentials.sql scripts/generate-keys.sh tokenizer.json monkey.yml ' +
-    'src/creds/index.go nginx.conf sftp.ts'
+    'src/creds/index.go nginx.conf sftp.ts src/boto_utils.py write-npmrc.ts ' +
+    'app/views/devise/passwords/edit.html.erb'
   for (const path of code.split(' ')) assert.ok(!secret(path), path)
 })
 

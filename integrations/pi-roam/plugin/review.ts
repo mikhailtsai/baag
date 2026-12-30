@@ -120,7 +120,7 @@ const formats =
 // These words speak of a key. A source, a migration or a page with such a name is what a review is
 // about, so it is read.
 const words =
-  /secret|credential|passw(or)?d|passphrase|service[_-]?account|adminsdk|kubeconfig|keystore|vault|(^|[._-])(creds?|keys?|keyfile|token|rsa|ed25519)([._~-]|$)|(deploy|api|access|private|root|ssh|auth|refresh|bot|github|npm)[_-]?(keys?|tokens?)([._~-]|$)|^env\.|\.env(\.|$)|^auth\.json/i
+  /secret|credential|passw(or)?d|passphrase|service[_-]?account|adminsdk|kubeconfig|keystore|vault|(^|[._-])(creds?|keys?|keyfile|token|rsa|ed25519)([._~-]|$)|(deploy|api|access|private|root|ssh|auth|refresh|bot|github|npm|gcp|sa|aws|google|firebase|service|encryption|master|signing|openai|stripe)[_-]?(keys?|tokens?|creds)([._~-]|$)|^env\.|\.env(\.|$)|^auth\.json/i
 const keyFolders = /(^|\/)\.?([\w.]+-)?(secrets?|credentials?|creds|keys|passwords?|vault)\//i
 const source =
   /\.([cm]?[jt]sx?|pyi?|pyx|rb|go|java|kts?|rs|php|cs|swift|scala|dart|lua|ex|erl|clj|hs|fs|pl|groovy|zig|nim|sol|vy|c|h|cc|cpp|cxx|hpp|mm?|vue|svelte|astro|mdx?|rst|adoc|html?|s?css|sass|less|proto|thrift|xsd|graphqls?|gql|prisma|feature|snap|svg|xib|storyboard|strings|po|tf|bicep)$|_test\.exs$/i
@@ -130,7 +130,7 @@ const list =
 // A script can set the values itself. One that does something with them, or a migration, is read.
 const script = /\.(sql|sh|bash|zsh|ps1)$/i
 const does =
-  /^(V?\d|(add|alter|backup|change|check|clean|clear|copy|create|decrypt|delete|deploy|disable|drop|enable|encrypt|ensure|export|fetch|find|fix|gen|generate|get|import|init|inject|install|list|load|make|migrate|move|print|pull|push|read|remove|rename|renew|reset|restore|revoke|rotate|run|scan|seal|set|setup|show|store|sync|test|unseal|update|upload|validate|verify|write)[_.-])/i
+  /^(V?\d|(add|alter|backup|change|check|clean|clear|copy|create|decrypt|delete|disable|drop|enable|encrypt|ensure|export|fetch|find|fix|gen|generate|get|import|init|inject|install|list|load|make|migrate|move|print|pull|push|read|remove|rename|renew|reset|restore|revoke|rotate|run|scan|seal|set|setup|show|store|sync|test|unseal|update|upload|validate|verify|write)[_.-])/i
 const view =
   /\.(hbs|erb|ejs|pug|twig|liquid|haml|slim|mustache|njk|jinja2?|j2|tmpl|tpl|cshtml|razor|jsp|ftl)$/i
 // A template of settings, or one with no other name than the word.
@@ -149,15 +149,15 @@ export const secret = (path: string) => {
     /[._-](example|sample|template|dist)(\.(ya?ml|json|toml|ini|txt|env|properties|php|js))?$/i.test(name)
   )
     return false
-  if (known.some((s) => s.test(name) || s.test(path))) return true
-  if (formats.test(name) && !source.test(name)) return true
+  if (/^\.env/i.test(name)) return true
+  if (!source.test(name) && [...known, formats].some((s) => s.test(name) || s.test(path))) return true
   const folder = keyFolders.test(path)
   if (!folder && !words.test(name)) return false
   if (plain.test(name) || texts.test(path)) return false
   if (list.test(name)) return !/(^|\/)docs?\//i.test(path)
   if (source.test(name)) return false
-  if (script.test(name)) return !does.test(name) && !/(^|\/)migrations?\//i.test(path)
-  return folder || !view.test(name) || values.test(name)
+  if (script.test(name)) return !/(^|\/)migrations?\//i.test(path) && (folder || !does.test(name))
+  return !view.test(name) || values.test(name) || (folder && !/(^|\/)(views|templates)\//i.test(path))
 }
 const data = new Set(
   '.json .jsonl .ndjson .csv .tsv .xml .svg .txt .snap .sql .yaml .yml .lock .html'.split(' '),
