@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { gunzipSync } from 'node:zlib'
@@ -127,10 +128,11 @@ test('the container notices a stop within a minute by its own interval', { skip 
   assert.match(await ends(c, c.outside, ['do'], [work], () => stops(c), 60000), blocked)
 })
 
-// A place that the tests of the product can write to, whoever runs them.
-function place(c: Container) {
-  const at = join(c.home, 'seen')
-  mkdirSync(at)
+// A place that the tests of the product can write to, whoever runs them. It is not in the home of
+// the keeper, because the keeper closes everything in there to the other users.
+function place(t: TestContext) {
+  const at = mkdtempSync(join(tmpdir(), 'baag-seen-'))
+  t.after(() => rmSync(at, { recursive: true, force: true }))
   chmodSync(at, 0o777)
   return at
 }
@@ -138,7 +140,7 @@ for (const who of ['tests', 'tester'] as const)
   test(`a release is stopped while the ${who} of a task work`, { skip }, async (t) => {
     const c = await quick(t)
     await c.runs(['plan'], [whole], /Next: baag do 1/)
-    const at = who === 'tests' ? place(c) : c.outside
+    const at = who === 'tests' ? place(t) : c.outside
     if (who === 'tests') c.settings({ test: endless(at) })
     const checks = who === 'tester' ? [accepts({ run: endless('$HOME') })] : []
     const answers = [builds('echo two > app.txt'), ...checks]
@@ -162,7 +164,7 @@ for (const who of ['tests', 'tester'] as const)
     await c.runs(['plan'], [whole], /Next: baag do 1/)
     await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
     const before = c.git('rev-parse', 'main')
-    const at = who === 'tests' ? place(c) : c.outside
+    const at = who === 'tests' ? place(t) : c.outside
     if (who === 'tests') c.settings({ test: endless(at) })
     const checks = who === 'tester' ? [accepts({ run: endless('$HOME') })] : []
     assert.match(await ends(c, at, ['finish'], checks, () => stops(c)), blocked)
