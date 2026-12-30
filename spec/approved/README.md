@@ -1,9 +1,10 @@
 # Approved BAAG specifications
 
-BAAG describes itself in its own format. The owner approved R1 to R8. Claude approved R9 to R12 [with the owner's permission](#changes-in-r9). The owner approved R13 and all later ones [in a studio](#changes-in-r16). **R16** is current. If `static/version.json` names a later release, this page lags behind. It is written in plain English and has no gaps.
+BAAG describes itself in its own format. The owner approved R1 to R8. Claude approved R9 to R12 [with the owner's permission](#changes-in-r9). The owner approved R13 and all later ones [in a studio](#changes-in-r17). **R17** is current. If `static/version.json` names a later release, this page lags behind. It is written in plain English and has no gaps.
 
 | Release | Graph            | Review copy        | Scope                                         |
 | ------- | ---------------- | ------------------ | --------------------------------------------- |
+| R17     | [JSON](R17.json) | None               | 474 items, 2,423 links, 8 domains, 5 modules  |
 | R16     | [JSON](R16.json) | None               | 457 items, 2,314 links, 8 domains, 5 modules  |
 | R15.5   | [JSON](R15.json) | None               | 445 items, 2,270 links, 8 domains, 5 modules  |
 | R14     | [JSON](R14.json) | None               | 436 items, 2,244 links, 8 domains, 5 modules  |
@@ -37,6 +38,15 @@ Two things in it are not exact. A blocked edition has the text of the last editi
 To start again at R1 from a single release, import its JSON graph from the table above instead. The Markdown file next to it is its text copy.
 
 The snapshot contains the name, source number, language and authored graph. Account settings, discussions, release presentations, decisions made during approval, keys and runners stay outside it. The [private project transfer](../../docs/operations.md#move-a-project-or-retire-it) preserves release numbers, presentations and drafts. A [private backup](../../docs/install.md#backup-and-restore) restores the installation. Keep both outside Git.
+
+## Changes in R17
+
+R17 lets the owner have a version reviewed before it is approved: the executor reads all of it together with the code of the last implemented release and reports what is wrong or unclear. It also clears up places that the semantic checks marked. It adds SR8, O39, W35, S81, S82, S83, X15, E27, J20, SR8-1, SR8-2, SR8-3, SR8-4, SR8-5, SR8-6, EX1-4 and EX2-10, updates 31 items and removes none. [How a review works](../../docs/spec-review.md).
+
+**Who approved it.** The owner of the BAAG project in its own studio, which records the approval for the owner's account: on 30 December 2026 at 22:11 (UTC).
+
+- **Record.** Claude built R17 together with its text, outside of the executor, and prepared this record. Separate runs of Claude without the context of the author have reviewed the code and compared the text with it.
+- **Subject.** SHA-256 of `R17.json`: `015e87acea0bc7873eacc04432b6213bf31d3a0ba457c762f81ffd5976af6883`.
 
 ## Changes in R16
 

@@ -4,7 +4,7 @@ Software versions identify the code that runs a BAAG installation. Each project 
 
 ## Unreleased
 
-This version follows [R16](spec/approved/README.md#changes-in-r16).
+This version follows [R17](spec/approved/README.md#changes-in-r17).
 
 - **Have a version reviewed before you approve it.** The page **Review by the executor** of a draft or a candidate sends the whole version to your executor, also if you do not plan a release yet. The container gives it, with the code of the last implemented release, to SubQ Savant 1.5, which reads both as one text. You get a list of contradictions, gaps and unclear places, each with its level, its items, the exact words and a proposal. Then you correct the draft or approve it as it is: a review is never required and holds nothing. [How it works](docs/spec-review.md).
 - Your own agent reads the same report with the new tool `read_review`. It is offered to connections with **Read only** and **Prepare changes**. An executor of your own takes a request with `review_request` and answers with `review_report`.
