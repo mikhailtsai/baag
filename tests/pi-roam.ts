@@ -74,7 +74,9 @@ const answers = (answer) => {
 if (role === 'accept' && plan[0]?.role !== role) answers({ accepted: true, missing: '', tasks: [] })
 const next = plan.shift()
 writeFileSync(home + '/plan.json', JSON.stringify(plan))
-appendFileSync(home + '/asked.jsonl', JSON.stringify({ name, role, args, prompt }) + '\\n')
+const at = (flag) => args[args.indexOf(flag) + 1]
+const schema = name === 'claude' ? at('--json-schema') : readFileSync(at('--output-schema'), 'utf8')
+appendFileSync(home + '/asked.jsonl', JSON.stringify({ name, role, args, prompt, schema }) + '\\n')
 if (!next || next.role !== role || (next.by && next.by !== name)) {
   console.error('Expected ' + JSON.stringify(next) + ', and got ' + name + ' as ' + role)
   process.exit(9)
@@ -114,7 +116,7 @@ export const accepts = (more = {}) => ({
   answer: { accepted: true, careful: false, findings: [] },
   ...more,
 })
-// `again` is only there if somebody checks a correction.
+// `again` counts only if the look begins with earlier findings.
 export const finds = (what: string, risk = 'medium', more = {}) => ({
   role: 'tester',
   answer: {
@@ -303,7 +305,16 @@ export async function container(
       readFileSync(join(outside, 'asked.jsonl'), 'utf8')
         .trim()
         .split('\n')
-        .map((l) => JSON.parse(l) as { name: string; role: string; args: string[]; prompt: string }),
+        .map(
+          (l) =>
+            JSON.parse(l) as {
+              name: string
+              role: string
+              args: string[]
+              prompt: string
+              schema: string
+            },
+        ),
     memory: () => JSON.parse(readFileSync(join(home, '.baag/work.json'), 'utf8')),
   }
 }

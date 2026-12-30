@@ -98,7 +98,8 @@ type Proof = { claim: string; command: string; output: string }
 type Seen = {
   // All that the task ever had here. None of them goes before the release is finished.
   items: string[]
-  // How often somebody has looked at all of it, and the commit of the last check.
+  // How often somebody has looked at all of it, and the commit of the last check. It begins anew
+  // whenever all of it is due again.
   looked: number
   at?: string
   // What was sent back last and is not corrected yet. After a new plan or a new sending, and
@@ -1790,7 +1791,9 @@ const pastOf = (seen = Object.values(state.seen ?? {})) => {
 // A tester never judges what its own program has written. All of the work is looked at once, and
 // twice if it is careful. The first look knows what was sent back before, the second does not.
 // Every other check only asks whether the findings are corrected and whether that broke
-// something, so the work cannot be sent back for a new rare case each time.
+// something, so the work cannot be sent back for a new rare case each time. If it refuses without a
+// reason, all of the work is looked at again. Whatever look begins with earlier findings says of each
+// one whether it is one of them.
 // The tests run before each of these checks. If they fail, nobody is asked, and what is known stays.
 async function judge(
   programs: Program[],
@@ -1840,7 +1843,7 @@ async function judge(
             ? 'There is none. Repeat the steps of each finding yourself.'
             : 'There is none for you. Try every part of the description yourself.',
       ) +
-      (narrow && causes?.length ? data('The causes that the developer names', causes) : '') +
+      (before.length && causes?.length ? data('The causes that the developer names', causes) : '') +
       (before.length ? data('What an earlier check has sent back', full(before)) : '') +
       (narrow && one.at ? data('What has changed since that check', `git diff ${one.at} ${commit}`) : '')
     const { answer } = await work<Verdict>(
@@ -1848,14 +1851,14 @@ async function judge(
       programs,
       task?.number,
       prompt,
-      verdict(narrow ? { again: { type: 'boolean' } } : {}),
+      verdict(before.length ? { again: { type: 'boolean' } } : {}),
       begin,
       fresh,
     )
     // Two things that hardly ever happen do not come together in real use, whatever harm it is.
     const findings = answer.findings.map((f): Finding => {
       // What was serious enough to be sent back stays so until it is corrected.
-      const still = narrow && f.again
+      const still = before.length > 0 && !!f.again
       const rare = f.unusual > 1 || f.risk === 'low'
       const risk = !rare ? f.risk : still ? 'medium' : 'low'
       const stops = still || risk === 'high' || (risk === 'medium' && !narrow)
@@ -1883,7 +1886,7 @@ async function judge(
     if (refused) {
       // A refusal without a reason does not replace what was found before.
       if (serious.length) one.findings = serious
-      else if (!narrow) one.looked--
+      else one.looked = narrow ? 0 : one.looked - 1
       const unnamed = say(
         'The tester did not accept it and named no reason.',
         'Проверяющий не принял работу и не назвал причину.',
@@ -1892,7 +1895,9 @@ async function judge(
         careful: careful || (!!task && answer.careful),
         findings: serious.length ? serious : [{ text: unnamed }],
         // Only a tester who names something has judged what the developer says about it.
-        ...(serious.length && { judged: { again: narrow && answer.findings.some((f) => f.again) } }),
+        ...(serious.length && {
+          judged: { again: before.length > 0 && answer.findings.some((f) => f.again) },
+        }),
       }
     }
     one.findings = []

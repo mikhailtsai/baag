@@ -294,8 +294,8 @@ export const parts: Part[] = [
         'Что работает, какой командой это показано и что она вывела. Без этого задачу не проверяют, и это считается возвратом.',
       ]),
       asks('first', ['Is the first look over?', 'Первую проверку уже прошла?'], 'big', 'tests', [
-        'After an interruption the same look is not paid for twice. After a new plan everything is looked at again.',
-        'После перерыва ту же проверку не делают дважды. После нового плана задачу смотрят заново целиком.',
+        'After an interruption the same look is not paid for twice. After a new plan, and after a refusal without a reason, everything is looked at again.',
+        'После перерыва ту же проверку не делают дважды. После нового плана и после отказа без причины задачу смотрят заново целиком.',
       ]),
       program('tests', ['Tests in a clean copy', 'Тесты на чистой копии'], 'pass', [
         'Takes only what is in the commit. A copy that cannot be put together, and tests that do not end in time, count as failed. If the release is not in development with its mark any more, they are ended and do not count.',
@@ -312,8 +312,8 @@ export const parts: Part[] = [
       ]),
       asks('fixed', ['Is it corrected?', 'Исправлено?'], 'big', 'third'),
       agent('check', tester, ['checks the task', 'смотрит задачу'], 'risk', [
-        'Never the program that wrote the code. Looks at all of it once, begins with the proof of the developer, and gives every finding a level. Level 3 goes into the report of the release.',
-        'Код проверяет не та программа, которая его писала. Смотрит всю задачу один раз, начинает с доказательств разработчика и ставит каждому замечанию уровень. Замечания 3 уровня идут в отчёт по релизу.',
+        'Never the program that wrote the code. Looks at all of it once, begins with the proof of the developer, and gives every finding a level. Level 3 goes into the report of the release. What was sent back before and is still not corrected sends the work back again.',
+        'Код проверяет не та программа, которая его писала. Смотрит всю задачу один раз, начинает с доказательств разработчика и ставит каждому замечанию уровень. Замечания 3 уровня идут в отчёт по релизу. Что уже возвращали и всё ещё не исправили, снова возвращает работу.',
       ]),
       asks(
         'risk',
@@ -440,8 +440,8 @@ export const parts: Part[] = [
         'retest',
         'accept',
         [
-          'The look is left out if nothing was planned to be built, or if the container knows that the tech lead has accepted exactly this code. If {branch}, the tasks or the settings have changed since, it is another version. After an interruption or a new sending, and when all planned tasks were dropped, the tech lead may look although it would not be needed.',
-          'Просмотра нет, если строить ничего не планировали или если контейнер знает, что техлид уже принял именно этот код. Если с тех пор изменились {branch}, задачи или настройки, это уже другая версия. После перерыва или новой отправки, а также когда все запланированные задачи сняты, техлид может посмотреть ещё раз, хотя это и не нужно.',
+          'The look is left out if nothing was planned to be built, or if the container knows that the tech lead has accepted exactly this code for this edition, with the same tasks and settings. If {branch} has changed since, it is other code. After an interruption or a new sending, and when all planned tasks were dropped, the tech lead may look although it would not be needed.',
+          'Просмотра нет, если строить ничего не планировали или если контейнер знает, что техлид уже принял именно этот код для этой редакции, с теми же задачами и настройками. Если с тех пор изменилась {branch}, это уже другой код. После перерыва или новой отправки, а также когда все запланированные задачи сняты, техлид может посмотреть ещё раз, хотя это и не нужно.',
         ],
       ),
       agent('accept', techlead, ['accepts the release', 'принимает релиз'], 'lasting', [
