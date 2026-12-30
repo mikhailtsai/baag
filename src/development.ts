@@ -408,7 +408,8 @@ export function sendingWait(p: Project, reading?: Reading) {
   if (next(p, reading).wait?.reason === 'ahead') return 'ahead' as const
   // It is already published. The same number and edition without a mark of this one is something
   // else, and the new sending gets a mark of its own. If the owner has stopped it, nothing was wrong
-  // with it, and the next reading after the sending makes it implemented.
+  // with it, and the next reading after the sending makes it implemented if the product names one of
+  // its marks. One from before marks existed gets its first mark only with this sending.
   const { blocked } = recordOf(p, last.release)
   if (!blocked?.stopped && reading.seen && proves(p, p.releases.length, reading.seen))
     return 'named' as const

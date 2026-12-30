@@ -600,6 +600,42 @@ test('DV3-8 a release that was stopped too late is sent again or gets a next edi
   assert.equal((await f.status()).latest.state, 'blocked')
 })
 
+test('DV3-8 a stopped release from before marks existed is implemented only with its first mark', async (t) => {
+  const f = await team(t)
+  await f.approve(await f.build())
+  await f.reports({ release: 1 })
+  await f.draft()
+  await f.approve(await f.build())
+  // As the version before marks has stored it.
+  const p = f.project()
+  const { edition, time, author } = p.development![2].sent!
+  p.development![2].sent = { edition, time, author }
+  f.store.save(p)
+  const about = { release: 2, edition: 1 }
+  const { mark: none, attempt } = (await f.status()).latest
+  assert.deepEqual([none, attempt], [undefined, time])
+  await f.web(f.on + 'development/stop', { intent: uid(), ...about, attempt })
+  const stands = async () => {
+    const { latest, running, sending } = await f.status()
+    return [latest.state, running.current, running.unproven, sending]
+  }
+  // The product names it as it was built, by its number alone.
+  const built = { release: 2, mark: undefined }
+  await f.reports(built)
+  assert.deepEqual(await stands(), ['blocked', true, undefined, null])
+
+  await f.resend({ release: 2 })
+  const { state, mark } = (await f.status()).latest
+  assert.equal(state, 'development')
+  assert.ok(mark)
+  assert.deepEqual(marksOf(f.project(), 2), [mark])
+  // The build of before cannot name this mark, so the same answer proves nothing any more.
+  await f.reports(built)
+  assert.deepEqual((await stands()).slice(0, 3), ['development', false, 'missing'])
+  await f.reports({ release: 2, mark })
+  assert.deepEqual((await stands()).slice(0, 3), ['implemented', true, undefined])
+})
+
 test('DV3-6 a release from before marks existed is implemented without one', () => {
   for (const sent of [true, false]) {
     const { p, approve, draft, say } = start()
