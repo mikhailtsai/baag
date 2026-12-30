@@ -1327,6 +1327,19 @@ test('tasks are kept in one place, say who works, and nothing else can write the
   assert.equal(view().tasks.length, 2)
 })
 
+test('WK1 and I4: what the executor does now ends when the release is implemented', async (t) => {
+  const f = await team(t)
+  const work = await f.connect('work', 'Roam')
+  await f.approve(await f.build())
+  const step = { op: 'step', release: 1, edition: 1, step: 'Published' }
+  await work.call('report', { intent: uid(), report: step })
+  const before = await work.call('development')
+  assert.deepEqual([before.state, before.active.step], ['development', 'Published'])
+  await f.reports({ release: 1, mark: before.mark })
+  for (const seen of [await work.call('development'), (await f.status()).latest])
+    assert.deepEqual([seen.state, seen.active], ['implemented', undefined])
+})
+
 // Two executors that work in different ways. BAAG knows neither of them.
 const scheme = (more: object = {}) => ({
   op: 'scheme',
