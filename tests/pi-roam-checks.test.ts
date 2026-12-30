@@ -1224,10 +1224,20 @@ test('what has sent the work back is not old in a later look at everything', { s
   await c.runs(['plan'], [whole], /Next: baag do/)
   await c.runs(
     ['do'],
-    [builds('echo four > app.txt'), lost(), builds('echo five > app.txt'), accepts()],
+    [
+      builds('echo four > app.txt'),
+      lost(),
+      builds('echo more > app.txt'),
+      lost({ way: rare }),
+      builds('echo five > app.txt'),
+      accepts(),
+    ],
     /Next: baag finish/,
   )
-  assert.match(c.asked().at(-3)!.prompt, /^You check work[^]*`again` is true for each[^]*Money is lost/)
+  assert.match(
+    c.asked().findLast((a) => /^You check work/.test(a.prompt))!.prompt,
+    /^You check work[^]*`again` is true for each[^]*Money is lost/,
+  )
   await c.runs(['finish'], [finds('Old', 'high', { old: true, again: false })], /R1 is published/)
 })
 
@@ -1297,5 +1307,28 @@ test(
     assert.equal(looks.length, 2)
     for (const { prompt } of looks)
       assert.match(prompt, /## The note of the owner\n\nKnown: the old list\./)
+  },
+)
+
+test(
+  'two rare steps do not let out what has sent the task back before a new plan',
+  { skip },
+  async (t) => {
+    const c = await container(t)
+    const lost = (more = {}) => finds('Money is lost', 'high', more)
+    const thrice = [1, 2, 3].flatMap((n) => [builds(`echo ${n}${n} > app.txt`), lost()])
+    await c.runs(['plan'], [highRisk], /Next: baag do 1/)
+    await c.runs(['do'], thrice, /Run: baag plan/)
+    await c.runs(['plan'], [highRisk], /Next: baag do/)
+    await c.runs(
+      ['do'],
+      [builds('echo 4 > app.txt'), lost({ way: rare }), builds('echo 5 > app.txt'), accepts(), accepts()],
+      /Task 1 is accepted/,
+    )
+    assert.equal(c.state().findings.at(-1)!.stops, undefined)
+    // The second look does not know what was sent back, so it calls nothing old.
+    const looks = c.asked().filter((a) => a.role === 'tester')
+    assert.match(looks.at(-1)!.prompt, /^You check work[^]*`old` is always false/)
+    assert.match(looks.at(-2)!.prompt, /^You check corrections[^]*Commit [0-9a-f]{40}\. Take/)
   },
 )

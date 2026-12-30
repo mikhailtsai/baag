@@ -962,7 +962,7 @@ async function startsAgain(): Promise<Standing & { undone: boolean }> {
       ),
     )
     await back(now)
-    if (state.out) state.mixed = true
+    if (state.out || at.arrived) state.mixed = true
     for (const name of ['open', 'pushing', 'conflict', 'waited', 'out'] as const) delete state[name]
     Object.assign(state, { accepted: now, stood: now, replan: true, due: null })
   } else {
@@ -1668,6 +1668,8 @@ async function judge(
         : again
           ? ['second', 'risk2']
           : ['check', 'risk']
+    // The second look does not know what was sent back, so it cannot tell that from what is old.
+    const from = again && one.past.length ? undefined : origin
     const before = narrow ? one.findings : one.looked ? [] : known(task).flatMap((k) => k.findings)
     // Whatever a check changes counts for nothing.
     const begin = async () => void (await checkout(commit))
@@ -1677,9 +1679,9 @@ async function judge(
       (d.sent?.note ? data('The note of the owner', d.sent.note) : '') +
       data(
         'The version before the release',
-        origin
-          ? `Commit ${origin}. Take it into a new folder of its own if you have to try something there.`
-          : 'There is none without work of this release, so `old` is always false.',
+        from
+          ? `Commit ${from}. Take it into a new folder of its own if you have to try something there.`
+          : 'There is none that you can use here, so `old` is always false.',
       ) +
       // It names what was corrected, so a fresh look does not get it.
       data(
@@ -1712,13 +1714,13 @@ async function judge(
     // Two things that hardly ever happen do not come together in real use, whatever harm it is.
     const findings = answer.findings.map((f): Finding => {
       // What was serious enough to be sent back stays so until it is corrected.
-      const still = narrow && f.again
+      const still = !!before.length && !!f.again
       const steps = f.way.filter((w) => w.step.trim())
       const seldom = steps.filter((w) => w.rare)
       const rare = seldom.length > 1 || f.risk === 'low'
       // The product gets no worse by the release, and holding it back corrects nothing.
       // Whoever has sent the work back for it has seen that it was not so.
-      const old = !!origin && f.old && !(before.length && f.again)
+      const old = !!from && f.old && !still
       const risk = !rare ? f.risk : still ? 'medium' : 'low'
       const blocks = risk === 'high' || (!rare && f.broken)
       const stops = !old && (blocks || (!last && (still || (risk === 'medium' && !narrow))))
