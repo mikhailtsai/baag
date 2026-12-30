@@ -1586,9 +1586,8 @@ type Verdict = {
   careful: boolean
   findings: {
     what: string
-    way: string
+    way: { step: string; rare: boolean }[]
     how: string
-    unusual: string[]
     risk: Risk
     broken: boolean
     old: boolean
@@ -1597,9 +1596,8 @@ type Verdict = {
 }
 const finding = {
   what: text,
-  way: text,
+  way: list(object({ step: text, rare: { type: 'boolean' } })),
   how: text,
-  unusual: list(text),
   risk: { type: 'string', enum: ['high', 'medium', 'low'] },
   broken: { type: 'boolean' },
   old: { type: 'boolean' },
@@ -1714,6 +1712,7 @@ async function judge(
     const prompt =
       role(narrow ? 'recheck' : 'tester') +
       input(narrow) +
+      (d.sent?.note ? data('The note of the owner', d.sent.note) : '') +
       data(
         'The version before the release',
         origin
@@ -1752,17 +1751,18 @@ async function judge(
     const findings = answer.findings.map((f): Finding => {
       // What was serious enough to be sent back stays so until it is corrected.
       const still = narrow && f.again
-      const unusual = f.unusual.filter((u) => u.trim())
-      const rare = unusual.length > 1 || f.risk === 'low'
+      const steps = f.way.filter((w) => w.step.trim())
+      const seldom = steps.filter((w) => w.rare)
+      const rare = seldom.length > 1 || f.risk === 'low'
       // The product gets no worse by the release, and holding it back corrects nothing.
       // Whoever has sent the work back for it has seen that it was not so.
       const old = !!origin && f.old && !(before.length && f.again)
       const risk = !rare ? f.risk : still ? 'medium' : 'low'
       const blocks = risk === 'high' || (!rare && f.broken)
       const stops = !old && (blocks || (!last && (still || (risk === 'medium' && !narrow))))
-      const text = `${f.what}\n  ${say('How a user gets there', 'Как до этого доходит')}: ${f.way}\n  ${say('How to see it', 'Как увидеть')}: ${f.how}${
-        unusual.length
-          ? `\n  ${say('What hardly ever happens', 'Что почти не случается')}: ${unusual.join('; ')}`
+      const text = `${f.what}\n  ${say('How a user gets there', 'Как до этого доходит')}: ${steps.map((w) => w.step.trim()).join(' ')}\n  ${say('How to see it', 'Как увидеть')}: ${f.how}${
+        seldom.length
+          ? `\n  ${say('What hardly ever happens', 'Что почти не случается')}: ${seldom.map((w) => w.step.trim()).join(' ')}`
           : ''
       }${old ? `\n  ${say('It was like this before the release already.', 'Так было и до этого релиза.')}` : ''}`
       return { text, risk, ...(!stops && { stops: false }) }
