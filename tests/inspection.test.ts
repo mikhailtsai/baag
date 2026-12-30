@@ -130,6 +130,17 @@ test('the control set can be asked of Gemini, as the studio asks it', async (t) 
   )
 })
 
+test('the control set does not try a refused key again, but waits for a busy provider', async (t) => {
+  t.mock.method(console, 'error', () => {})
+  t.mock.method(globalThis, 'setTimeout', (done: () => void) => void queueMicrotask(done))
+  const ask = async (status: number) => {
+    const fetched = t.mock.method(globalThis, 'fetch', async () => new Response('', { status }))
+    await assert.rejects(askAll(control().cases, 'jev', 'jev-1.16.0', 'key'))
+    return fetched.mock.callCount()
+  }
+  assert.deepEqual([await ask(401), await ask(429), await ask(503)], [1, 3, 3])
+})
+
 test('a pair is asked about as a whole, about what is new and about what held before', () => {
   const item = { context: '', source: '', kind: 'rule' as const, links: [] }
   const free: Item = { ...item, id: 'a', title: 'Cancel', text: 'Free until 12 h before. By phone.' }

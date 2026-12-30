@@ -49,7 +49,7 @@ All of this went to JEV on 28 December 2026. The rules for choosing were written
 
 - **What a release forgot is the hardest.** Of the twelve real contradictions the questions found eight.
 - **One person wrote and judged most of the set.** The made contradictions are clearer than those that happen by themselves.
-- **The limits hold for one model.** `jev-latest` can mean another model tomorrow, so assign `jev-1.16.0`.
+- **The limits hold for one model.** TypeSafe.ai lists only the names `jev-latest` and `jev-preview`, and both move from one version to another. In December 2026 `jev-latest` was still `jev-1.14.0`, which finds less, and `jev-preview` was `jev-1.16.0`. The history of a review names the version that answered.
 - **Pairs without a link are never compared.** A contradiction between two items that do not name each other stays unnoticed.
 - **Other decision services were not measured**, and Gemini only with the control set.
 

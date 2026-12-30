@@ -54,7 +54,8 @@ export function planOf(cases: Case[]): Plan {
 export function packetsOf(plan: Plan, provider = evaluated.provider) {
   return inspectionStatus(plan, {}).batches.map((indices) => batch(plan, indices, provider))
 }
-// Asks a model everything, as the studio does it. A call that fails is tried twice more.
+// Asks a model everything, as the studio does it. A call that fails for a passing
+// reason is tried twice more.
 export async function askAll(cases: Case[], provider: 'jev' | 'gemini', model: string, key: string) {
   const chances: Control['chances'] = {}
   const packets = packetsOf(planOf(cases), provider)
