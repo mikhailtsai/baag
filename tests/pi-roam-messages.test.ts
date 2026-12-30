@@ -55,12 +55,73 @@ test('the team lead gets one message for each approval and is reminded less and 
   }
 
   // The same release again, and its next edition, in the same session.
-  const blocks = [{ edition: 1, reason: 'No bank' }]
-  const again = { blocks, sent: { time: 9 } }
+  const blocks = [{ edition: 1, reason: 'No bank', time: 7 }]
+  const again = { blocks, earlier: [{ edition: 1, time: 5 }], sent: { time: 9 } }
   assert.match(say('idle', now, again)!, /same description again[^]*No bank/)
   const next = { ...again, edition: 2, name: 'R2.2', sent: { time: 12 } }
   assert.match(say('idle', now, next)!, /R2\.2 is in development again\. The owner has corrected/)
   assert.deepEqual([lead.key, lead.count], ['2.2.12', 1])
+})
+
+test('the first message says why the release comes again', () => {
+  const text = (edition: number, more: Partial<Development>, sessions: Lead['sessions'] = { 6: 's' }) => {
+    const name = edition > 1 ? 'R6.' + edition : 'R6'
+    const d: Development = {
+      ...{ project: { id: 'p', name: 'Shop', language: 'en' }, release: 6, edition, name },
+      ...{ state: 'development', sent: { time: 100 }, blocks: [], tasks: [], uncovered: [] },
+      ...{ difference: { since: 5, added: 2, changed: 1, removed: 0 }, ...more },
+    }
+    return message({ sessions, count: 0, at: 0, tries: 0 }, d, 'none', 1000)!.text
+  }
+  const corrected = 'R6.2 is in development again. The owner has corrected the description.'
+  const same = 'R6 is in development again. The owner has sent the same description again.'
+  const facts = 'Compared with R5, the last implemented release: 2 items added, 1 changed, 0 removed.'
+  const begin = 'Begin with `baag status`.'
+  const compared = (difference: object) =>
+    text(1, { difference: { since: 5, added: 2, changed: 1, removed: 0, ...difference } }, {}).split(
+      '\n\n',
+    )[1]
+  // An earlier BAAG says only the number of the release.
+  assert.equal(compared({}), facts)
+  assert.equal(compared({ sinceName: 'R5' }), facts)
+  assert.equal(compared({ sinceName: 'R5.2' }), facts.replace('R5', 'R5.2'))
+  assert.equal(
+    compared({ since: null }),
+    'Compared with nothing, because no release was implemented yet: 2 items added, 1 changed, 0 removed.',
+  )
+  const is = (said: string, ...parts: string[]) => assert.equal(said, parts.join('\n\n'))
+  const earlier = [{ edition: 1, time: 10 }]
+  const stop = { edition: 1, reason: '', stopped: true as const, time: 20 }
+  const why = { ...stop, reason: 'A rule is missing' }
+  const block = { edition: 1, reason: 'No bank', time: 20 }
+
+  const stopped = 'The owner had stopped it because: A rule is missing'
+  is(text(2, { earlier, blocks: [why] }), corrected, facts, stopped, begin)
+  is(text(1, { earlier, blocks: [why] }), same, facts, stopped, begin)
+  is(text(1, { earlier, blocks: [stop] }), same, facts, 'The owner had stopped it.', begin)
+  // The executor, or an earlier BAAG, which does not say who it was.
+  const blocked = 'It was blocked because: No bank'
+  is(text(2, { earlier, blocks: [block] }), corrected, facts, blocked, begin)
+  is(text(1, { earlier, blocks: [block] }), same, facts, blocked, begin)
+  // An edition without a block, also if there was one before the edition that it replaced, or
+  // before the same one was sent again.
+  is(text(2, { earlier }), corrected, facts, begin)
+  const twice = (edition: number) => [...earlier, { edition, time: 30 }]
+  is(text(3, { earlier: twice(2), blocks: [block] }), corrected.replace('R6.2', 'R6.3'), facts, begin)
+  is(text(2, { earlier: twice(1), blocks: [why] }), corrected, facts, begin)
+  // A container without its session hears it too.
+  const approved = 'The owner has approved R6.2 of Shop. Lead its development.'
+  const now = approved + ' The owner has corrected the description.'
+  is(text(2, { earlier, blocks: [why] }, {}), now, facts, stopped, begin)
+  is(text(2, { earlier }, {}), now, facts, begin)
+  const unchanged = approved.replace('R6.2', 'R6') + ' The owner has sent the same description again.'
+  is(text(1, { earlier, blocks: [block] }, {}), unchanged, facts, blocked, begin)
+  // Nothing was sent before the first time.
+  is(text(1, {}, {}), approved.replace('R6.2', 'R6'), facts, begin)
+  // BAAG says whether a block has ended a sending, whatever clock it had.
+  const over = (blocked: boolean) => [{ edition: 1, time: 10, blocked }]
+  is(text(2, { earlier: over(true), blocks: [{ ...why, time: 5 }] }), corrected, facts, stopped, begin)
+  is(text(2, { earlier: over(false), blocks: [why] }), corrected, facts, begin)
 })
 
 test('a lead begins anew with another approval under the same number', () => {

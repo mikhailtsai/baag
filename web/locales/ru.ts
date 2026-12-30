@@ -117,7 +117,6 @@ export default {
   'Try before building': 'Попробовать до сборки',
   'Draft prototype': 'Прототип черновика',
   'Changes to screens': 'Изменения экранов',
-  'Compare with R': 'Сравнить с R',
   'Scenarios affected': 'Затронуто вариантов',
   'This prototype uses explicit rules and examples. It does not create a release candidate or perform real operations.':
     'Прототип работает по правилам и примерам. Можно пробовать без создания кандидата и реальных операций.',
@@ -196,7 +195,7 @@ export default {
   'Reviewed by the owner': 'Проверено владельцем',
   'Strict review': 'Строгий режим',
   'Advisory review': 'Рекомендации',
-  'Scope is the change from R': 'Изменения относительно R',
+  'Scope is the change from': 'Изменения относительно',
   'Last round': 'Последняя проверка',
   'Screens to inspect': 'Связанные экраны',
   'Checking…': 'Проверяю…',
@@ -323,7 +322,7 @@ export default {
   'Excerpts from the specification. See the complete requirements below.':
     'Выдержки из спецификации. Остальные требования доступны в полном составе ниже.',
   'Read in full': 'Открыть полностью',
-  'Changes since R': 'Что поменяется по сравнению с R',
+  'Changes since|title': 'Что поменяется по сравнению с',
   'Changes to the draft': 'Что изменилось в черновике',
   'The description is unchanged. Compare other fields, materials, and links below.':
     'Описание осталось прежним. Сверьте другие поля, материалы и связи в сравнении ниже.',
@@ -716,7 +715,6 @@ export default {
   'Link a passkey in settings for the first release. Then return to the candidate via Specification.':
     'Для первого выпуска привяжите ключ в настройках. Затем вернитесь к кандидату через «Спецификация».',
   'Open settings': 'Открыть настройки',
-  'Specification R': 'Спецификация R',
   released: 'выпущена',
   'Are «': 'Согласуются ли «',
   '» and «': '» и «',
@@ -1433,8 +1431,12 @@ export default {
     'Одному исполнителю нужно одно подключение. Этот токен получает исполнитель, который идёт вместе с BAAG.',
   'The executor reads releases, writes the tasks and says at which step it is. It can block a release that cannot be built. It cannot see or change drafts.':
     'Исполнитель читает релизы, ведёт задачи и сообщает, на каком он шаге. Релиз, который нельзя сделать, он может заблокировать. Черновиков он не видит и менять их не может.',
-  'BAAG saves a new version, closes the included branches without later edits and gives the release to development at once. The next release waits until the product reports this one.':
-    'BAAG сохранит новую версию, закроет вошедшие ветки без более поздних правок и сразу отдаст релиз в разработку. Следующий релиз ждёт, пока продукт не сообщит об этом.',
+  'BAAG saves a new version, closes the included branches without later edits and gives the release to development at once. Until the first report about its work a next edition of it can be approved. The next release waits until the product reports this one.':
+    'BAAG сохранит новую версию, закроет вошедшие ветки без более поздних правок и сразу отдаст релиз в разработку. До первого отчёта о работе можно утвердить его следующую редакцию. Следующий релиз ждёт, пока продукт не сообщит об этом.',
+  'Nobody has reported about this edition yet, and the approval replaces it':
+    'Об этой редакции ещё никто не отчитался, и утверждение заменит её',
+  'BAAG cannot see whether somebody builds it without reports. Whoever does has to read the release again.':
+    'BAAG не видит, делает ли её кто-то без отчётов. Тому, кто делает, нужно прочитать релиз заново.',
   'These connections get the release and may start the work at once.':
     'Релиз получат эти подключения и смогут сразу начать работу.',
   'The release goes into development at once. The confirmation shows who gets it.':
@@ -1474,6 +1476,18 @@ export default {
   'No version address is set. BAAG cannot learn that this release is implemented, and the next one cannot be approved. Set the address below.':
     'Адрес версии не задан. BAAG не сможет узнать, что этот релиз реализован, а следующий нельзя будет утвердить. Задайте адрес ниже.',
   'Why it cannot be built': 'Почему его нельзя сделать',
+  'The owner stopped this release': 'Владелец остановил этот релиз',
+  'What the executor said last before': 'Что исполнитель сообщил последним до этого',
+  'A publishing that has already begun goes on. BAAG cannot call it back.':
+    'Публикация, которая уже началась, продолжится. BAAG не может её отозвать.',
+  'The product runs this release all the same.': 'Этот релиз всё равно уже работает в продукте.',
+  'Stop this release': 'Остановить этот релиз',
+  'Stop now': 'Остановить сейчас',
+  'The executor gives up the work under way. The release is blocked at once, and then you approve a next edition of it or send it again.':
+    'Исполнитель бросит начатую работу. Релиз сразу будет заблокирован, а затем вы утвердите его следующую редакцию или отправите его снова.',
+  'Reason, if you want to give one': 'Причина, если хотите её назвать',
+  'This release was implemented, blocked or sent again since you opened this question. Close it and read the present state. Your reason stays in the field.':
+    'С тех пор как вы открыли этот вопрос, релиз реализовали, заблокировали или отправили ещё раз. Закройте вопрос и прочитайте, что с релизом сейчас. Ваша причина останется в поле.',
   'Correct the description and approve it as the next edition of this release, or send it again as it is.':
     'Исправьте описание и утвердите его как следующую редакцию этого релиза или отправьте релиз снова без изменений.',
   'Open the drafts': 'Открыть черновики',
@@ -1489,7 +1503,7 @@ export default {
     'Сначала BAAG должен увидеть, какой релиз работает в продукте. Иначе тот же номер мог бы достаться другому тексту.',
   'Correct the manifest of the product or the version address first. Until then no release can be approved or sent.':
     'Сначала исправьте манифест продукта или адрес версии. До этого ни один релиз нельзя ни утвердить, ни отправить.',
-  'Corrected after a block': 'Исправлено после блокировки',
+  'Changed in the next editions': 'Изменено в следующих редакциях',
   'Replaced by a next edition': 'Заменён следующей редакцией',
   'Sent to development': 'Отправлен в разработку',
   Mark: 'Метка',

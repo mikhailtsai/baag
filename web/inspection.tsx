@@ -11,6 +11,7 @@ import {
   fresh,
   blocked,
 } from '../src/workflow.ts'
+import { releaseName } from '../src/development.ts'
 import { uid } from '../src/graph.ts'
 import { batch, dialect, type Origin, type Verdict, type inspectionStatus } from '../src/inspection.ts'
 import { semanticReview } from '../src/carry.ts'
@@ -467,7 +468,7 @@ export function Inspection({
       <Summary s={s} />
       <small>
         {subject.base
-          ? msg('Scope is the change from R') + subject.base
+          ? msg('Scope is the change from') + ' ' + releaseName(p, subject.base)
           : msg('Scope is the first specification')}
         . {msg('Check the wording and exceptions too. No automatic review can establish completeness.')}
       </small>

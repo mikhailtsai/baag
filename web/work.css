@@ -22,7 +22,7 @@
   min-width: 0;
 }
 .workText {
-  white-space: pre-line;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .work .workItem {
