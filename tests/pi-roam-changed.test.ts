@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, renameSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
-import { createServer } from 'node:http'
-import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { Baag, waitingWords } from '../integrations/pi-roam/plugin/baag.ts'
 import { tries } from '../integrations/pi-roam/plugin/flow.ts'
 import {
   accepts,
+  between,
   builds,
   container,
+  during,
   finds,
   plan,
   pushes,
@@ -19,6 +19,7 @@ import {
   settingsOf,
   skip,
   somebody,
+  waits,
   whole,
 } from './pi-roam.ts'
 
@@ -29,20 +30,6 @@ async function writes(c: Container, ...tasks: object[]) {
   const baag = new Baag({ ...settingsOf(c), baag: c.origin, key: c.key('work') })
   const { release, edition, mark } = await baag.development()
   await baag.report({ op: 'tasks', release, edition, mark, tasks })
-}
-// A program that waits until the test lets it go on, and what the test does meanwhile.
-const waits =
-  'touch "$HOME/waits"; for i in {1..400}; do [ -e "$HOME/go" ] && break; sleep 0.05; done; rm -f "$HOME/waits" "$HOME/go"'
-async function during(c: Container, args: string[], answers: object[], act: () => Promise<void>) {
-  c.plays(answers)
-  const command = c.baag(...args)
-  for (let i = 0; !existsSync(join(c.outside, 'waits')); i++) {
-    assert.ok(i < 800, 'No program waits')
-    await new Promise((done) => setTimeout(done, 25))
-  }
-  await act()
-  writeFileSync(join(c.outside, 'go'), '')
-  return command
 }
 // Everything that a finished release has to have in its branch.
 function whatIsDone(c: Container) {
@@ -157,42 +144,6 @@ test('a commit whose check does not say what it rests on is checked again', { sk
   await c.runs(['finish'], [accepts()], /^R1 is published/)
 })
 
-// What stands between the container and Baag. `act` can answer in the place of Baag, or change its
-// answer.
-type Task = { number: number; state?: string; rev?: number }
-type Report = { op: string; tasks?: Task[]; runs?: { node: string; state: string }[] }
-async function between(
-  t: TestContext,
-  c: Container,
-  act: (
-    tasks: Task[],
-    pass: () => Promise<{ status: number; text: string }>,
-    report?: Report,
-  ) => Promise<{
-    status: number
-    text: string
-  }>,
-  more: object = {},
-) {
-  const server = createServer(async (req, res) => {
-    let body = ''
-    for await (const part of req) body += part
-    const called = body && JSON.parse(body)
-    const headers = Object.fromEntries(
-      Object.entries(req.headers).filter(([k]) => !['host', 'connection', 'content-length'].includes(k)),
-    ) as Record<string, string>
-    const report = called?.params?.arguments?.report as Report | undefined
-    const pass = async () => {
-      const r = await fetch(c.origin + req.url, { method: req.method, headers, ...(body && { body }) })
-      return { status: r.status, text: await r.text() }
-    }
-    const { status, text } = await act(report?.tasks ?? [], pass, report)
-    res.writeHead(status, { 'Content-Type': 'application/json' }).end(text)
-  })
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
-  t.after(() => server.close())
-  c.settings({ ...more, baag: `http://127.0.0.1:${(server.address() as AddressInfo).port}` })
-}
 // A Baag from before the changes of a task were counted.
 const earlier = (t: TestContext, c: Container) =>
   between(t, c, async (tasks, pass) => {

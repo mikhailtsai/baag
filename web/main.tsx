@@ -210,7 +210,6 @@ function App() {
           : 'tour',
   )
   const [modal, setModal] = useState<Modal>(null)
-  const [approving, setApproving] = useState<string>()
   const [side, setSide] = useState(false),
     [mobileInfo, info] = useState(false)
   const [focus, select] = useState(() => selectedItem() ?? 'refund')
@@ -444,6 +443,16 @@ function App() {
     saved()
     setWork(workspace)
     return workspace
+  }
+  // The server has said something newer than this page has. It never goes over text that is not
+  // saved or a command that runs, and the next answer of the server tries again.
+  async function renew() {
+    const free = () => !lock.current && !unsaved()
+    if (!free()) return
+    try {
+      const next = await fetchWorkspace('projects/' + p.id)
+      if (free()) setWork((now) => (now?.p.id === next.p.id ? next : now))
+    } catch {}
   }
   async function refresh() {
     const data = await api<Me>('me')
@@ -1331,6 +1340,7 @@ function App() {
                           settings={() => go('settings')}
                           open={() => go('work')}
                           hold={hold}
+                          renew={() => void renew()}
                         />
                       )
                     }
@@ -1346,10 +1356,7 @@ function App() {
                     }}
                     reject={(reason) => open('return', reason)}
                     recheck={() => run(() => change({ op: 'recheck', candidate: candidate.id }))}
-                    publish={(name) => {
-                      setApproving(name)
-                      open(me.user?.passkey || me.localPassword ? 'confirm' : 'passkey')
-                    }}
+                    publish={() => open(me.user?.passkey || me.localPassword ? 'confirm' : 'passkey')}
                     copy={() =>
                       run(async () => {
                         await navigator.clipboard.writeText(
@@ -2092,6 +2099,7 @@ function App() {
                 ])}
                 project={p.id}
                 base={p.releases.length}
+                baseName={releaseName(p, p.releases.length)}
                 branches={active.filter((b) => branchChoice.includes(b.id)).map(ref)}
               />
             )}
@@ -2302,12 +2310,11 @@ function App() {
           c={candidate}
           p={p}
           me={me}
-          name={approving}
           close={close}
           finish={async (num) => {
             const w = await load(p.id)
             view(w.p.releases[num - 1].candidate, w.p)
-            toast(msg('Specification R') + num + ' ' + msg('released'))
+            toast(msg('Specification|title') + ' ' + releaseName(w.p, num) + ' ' + msg('released'))
           }}
         />
       )}
