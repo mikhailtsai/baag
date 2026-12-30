@@ -1,7 +1,7 @@
 import { offers } from '../src/catalog.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { compare, configured, draft, interpret } from '../src/models.ts'
+import { compare, configured, draft, interpret, post } from '../src/models.ts'
 import { studio } from '../src/studio.ts'
 import { uid } from '../src/graph.ts'
 
@@ -79,6 +79,31 @@ test('a generative model may only return a complete draft', async (t) => {
   assert.deepEqual(await draft('Оригинал', cfg), { model: 'test', text: 'Предложение' })
   await assert.rejects(draft('Оригинал', { ...cfg, LLM_URL: 'http://external.invalid' }))
   assert.equal(request.mock.callCount(), 2)
+})
+
+test('the address decides how a Google key is sent, and a wrong key is named', async (t) => {
+  const seen: (string | null)[][] = []
+  let bad = false
+  t.mock.method(globalThis, 'fetch', async (_: URL, opts: RequestInit) => {
+    const headers = new Headers(opts.headers)
+    seen.push([headers.get('authorization'), headers.get('x-goog-api-key')])
+    if (bad)
+      return Response.json({ error: { details: [{ reason: 'API_KEY_INVALID' }] } }, { status: 400 })
+    return Response.json({ choices: [{ finish_reason: 'stop', message: { content: 'Text' } }] })
+  })
+  const studio = 'https://generativelanguage.googleapis.com/v1beta/'
+  // A studio that an earlier version set up for drafts in the format of OpenAI.
+  const LLM_URL = studio + 'openai/chat/completions'
+  await draft('Text', { LLM_URL, LLM_MODEL: 'test', LLM_API_KEY: 'key' })
+  await post(studio + 'decisions', {}, 'key')
+  await post('https://aiplatform.googleapis.com/v1/x', {}, 'token')
+  assert.deepEqual(seen, [
+    ['Bearer key', null],
+    [null, 'key'],
+    ['Bearer token', null],
+  ])
+  bad = true
+  await assert.rejects(post(studio + 'decisions', {}, 'key'), /refused this key/)
 })
 
 test('model lists keep only what a task can use and prefer what the provider says', () => {

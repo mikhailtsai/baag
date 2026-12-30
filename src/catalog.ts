@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { ensure, Problem } from './graph.ts'
-import { gemini, signed } from './models.ts'
+import { gemini, signed, wrongKey } from './models.ts'
 import { credentials, isAdmin, modelName, routing, type Assignment } from './providers.ts'
 import { personal, type Agent } from './workflow.ts'
 import type { Store } from './store.ts'
@@ -99,7 +99,7 @@ async function ask(url: string, headers: Record<string, string>): Promise<unknow
     throw new Problem('The studio could not reach the provider. Check its outgoing connections.', 502)
   }
   ensure(
-    r.status !== 401 && r.status !== 403,
+    r.status !== 401 && r.status !== 403 && !(await wrongKey(r)),
     'The provider refused this key. Check the key and its permission to list models.',
     502,
   )

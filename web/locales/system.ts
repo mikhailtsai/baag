@@ -168,6 +168,7 @@ const messages: [en: string, ru: string][] = [
   ['Missing provider key', 'Нет ключа провайдера'],
   ['Unknown provider', 'Неизвестный провайдер'],
   ['The studio could not reach the provider. Check its outgoing connections.', 'Студия не смогла связаться с провайдером. Проверьте исходящие соединения сервера.'],
+  ['The provider refused this key.', 'Провайдер не принял ключ.'],
   ['The provider refused this key. Check the key and its permission to list models.', 'Провайдер отклонил ключ. Проверьте ключ и его право читать список моделей.'],
   ['The provider did not return its models', 'Провайдер не вернул список моделей'],
   ['Provider rejected the request. Check the model name and reasoning level.', 'Провайдер отклонил запрос. Проверьте название модели и глубину рассуждения.'],

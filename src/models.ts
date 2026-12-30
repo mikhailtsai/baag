@@ -26,9 +26,17 @@ export function gemini(project?: string) {
       : studio + 'models?pageSize=1000',
   }
 }
-// AI Studio reads its key from a header of its own. The address decides, never the caller.
-export const signed = (url: string | URL, key: string): Record<string, string> =>
-  new URL(url).hostname === aiStudio ? { 'x-goog-api-key': key } : { authorization: 'Bearer ' + key }
+// AI Studio reads its key from a header of its own, except where it speaks the format of
+// OpenAI, which LLM_URL can name. The address decides, never the caller.
+export function signed(url: string | URL, key: string): Record<string, string> {
+  const { hostname, pathname } = new URL(url)
+  return hostname === aiStudio && !pathname.includes('/openai/')
+    ? { 'x-goog-api-key': key }
+    : { authorization: 'Bearer ' + key }
+}
+// AI Studio refuses a wrong key with 400, like a wrong request, and only the body tells them apart.
+export const wrongKey = async (r: Response) =>
+  r.status === 400 && (await r.text().catch(() => '')).includes('API_KEY_INVALID')
 export const rubric = 'compare-1'
 const modelId = 'multilingual-MiniLMv2-L6-mnli-xnli@ca5daf3-int8'
 export const instructions =
@@ -104,7 +112,8 @@ export async function post(url: string, input: unknown, key?: string, goSession?
     redirect: 'error',
     signal: AbortSignal.timeout(30000),
   })
-  if (!r.ok)
+  if (!r.ok) {
+    ensure(!(await wrongKey(r)), 'The provider refused this key.', 502)
     throw new Problem(
       r.status === 422
         ? 'The provider could not use the request. The text may be too long for this model, or the model name is wrong.'
@@ -113,6 +122,7 @@ export async function post(url: string, input: unknown, key?: string, goSession?
           : 'Provider rejected the request (' + r.status + ')',
       502,
     )
+  }
   return r.json()
 }
 export async function compare(
