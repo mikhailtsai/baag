@@ -136,6 +136,7 @@ test('the control set does not try a refused key again, but waits for a busy pro
   const ask = async (status: number) => {
     const fetched = t.mock.method(globalThis, 'fetch', async () => new Response('', { status }))
     await assert.rejects(askAll(control().cases, 'jev', 'jev-1.16.0', 'key'))
+    fetched.mock.restore()
     return fetched.mock.callCount()
   }
   assert.deepEqual([await ask(401), await ask(429), await ask(503)], [1, 3, 3])
