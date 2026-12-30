@@ -134,6 +134,8 @@ const messages: [en: string, ru: string][] = [
   ['Above the server limit', 'Выше предела, заданного на сервере'],
   ['Specify a Google Cloud project only for Gemini', 'Укажите проект Google Cloud только для Gemini'],
   ['Up to 16 local providers can be added', 'Можно добавить до 16 локальных провайдеров'],
+  ['Up to 16 decision models can be added', 'Можно добавить до 16 моделей решений'],
+  ['Use the public HTTPS address of the API, for example https://console.nace.ai/v1.', 'Укажите публичный адрес API с HTTPS, например https://console.nace.ai/v1.'],
   ['This name is already taken', 'Название уже занято'],
   ['Provider, model, or reasoning level incompatible with this task', 'Провайдер, модель или глубина не подходят для задачи'],
   ['Above the installation limit', 'Выше лимита установки'],

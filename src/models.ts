@@ -4,6 +4,8 @@ import { z } from 'zod'
 import { ensure, Problem, type Item } from './graph.ts'
 
 export const providers = ['local', 'gemini', 'jev'] as const
+// The decision API of JEV. Other services offer the same one at an address of their own.
+export const systemOne = 'https://api.typesafe.ai/v1'
 export const rubric = 'compare-1'
 const modelId = 'multilingual-MiniLMv2-L6-mnli-xnli@ca5daf3-int8'
 export const instructions =
@@ -91,13 +93,14 @@ export async function post(url: string, input: unknown, key?: string, goSession?
   return r.json()
 }
 export async function compare(
-  provider: (typeof providers)[number],
+  provider: string,
   a: Pick<Item, 'text'>,
   b: Pick<Item, 'text'>,
   env = process.env,
   assigned?: string,
+  base = systemOne,
 ) {
-  const model = assigned ?? configured(env)[provider]
+  const model = assigned ?? configured(env)[provider as (typeof providers)[number]]
   ensure(model, 'Model not connected', 503)
   const data = { premise: a.text, hypothesis: b.text }
   const questions = { relation: { type: 'choice', instructions, criteria } }
@@ -113,7 +116,7 @@ export async function compare(
     )
   } else
     raw = await post(
-      'https://api.typesafe.ai/v1/systemone',
+      base + '/systemone',
       { model, state: JSON.stringify(data), questions },
       env.JEV_API_KEY,
     )

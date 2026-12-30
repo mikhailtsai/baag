@@ -42,6 +42,19 @@ export type Provider = {
   project?: string
   url?: string
 }
+// A service with the decision API of JEV, which other decision models speak too.
+const serviceInput = z
+  .object({
+    name: z.string().trim().min(1).max(48),
+    url: z.string().trim().max(200),
+  })
+  .strict()
+const secret = z
+  .string()
+  .trim()
+  .min(1)
+  .max(8192)
+  .regex(/^[\x21-\x7e]+$/)
 export type Route = Assignment & { name: string; host: string; local: boolean; key: string }
 const rev = z.number().int().nonnegative()
 const daily = z
@@ -77,13 +90,9 @@ export const operation = z.discriminatedUnion('op', [
     .object({
       op: z.literal('connect'),
       revision: rev,
-      provider: z.enum(vendors),
-      secret: z
-        .string()
-        .trim()
-        .min(1)
-        .max(8192)
-        .regex(/^[\x21-\x7e]+$/),
+      // One of the vendors, or a service that was added before and gets a new key.
+      provider: id,
+      secret,
       project: z
         .string()
         .trim()
@@ -94,6 +103,7 @@ export const operation = z.discriminatedUnion('op', [
     })
     .strict(),
   z.object({ op: z.literal('local'), revision: rev, details: localInput }).strict(),
+  z.object({ op: z.literal('service'), revision: rev, details: serviceInput, secret }).strict(),
   z.object({ op: z.literal('disconnect'), revision: rev, provider: id }).strict(),
   z.object({ op: z.literal('enable'), revision: rev, provider: id }).strict(),
   z
@@ -101,11 +111,14 @@ export const operation = z.discriminatedUnion('op', [
     .strict(),
 ])
 type Local = z.infer<typeof localInput> & { id: string }
+type Service = z.infer<typeof serviceInput> & { id: string; secret: string }
 type State = {
   limit?: number
   daily?: z.infer<typeof daily>
   stored: Partial<Record<Vendor, { secret: string; project?: string }>>
   locals: Local[]
+  // Absent in settings that a version before this kind of connection has saved.
+  services?: Service[]
   disabled: string[]
   assignments: Record<Job, Assignment | null>
 }
@@ -176,6 +189,25 @@ function localBase(raw: string) {
   )
   return url.origin + '/v1'
 }
+// The key leaves with every request, so the address is a public name behind HTTPS.
+function serviceBase(raw: string) {
+  const url = URL.parse(raw)
+  ensure(
+    url &&
+      url.protocol === 'https:' &&
+      // A name with a dot whose last part is no number: no localhost and no IP address.
+      /\.[a-z][a-z0-9-]*$/.test(url.hostname) &&
+      !/\.(local|localhost|internal)$/.test(url.hostname) &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash,
+    'Use the public HTTPS address of the API, for example https://console.nace.ai/v1.',
+  )
+  // The address of the endpoint itself is accepted as well.
+  const path = url.pathname.replace(/\/+$/, '').replace(/\/systemone$/, '')
+  return url.origin + (path || '/v1')
+}
 function catalog(data: State) {
   const cfg = configured()
   const list: Provider[] = vendors.map((v) => {
@@ -231,6 +263,18 @@ function catalog(data: State) {
           levels: local.reasoning ? normal : [],
         },
       ],
+    })
+  for (const { id, name, url } of data.services ?? [])
+    list.push({
+      id,
+      name,
+      host: new URL(url).host,
+      url,
+      source: 'custom',
+      local: false,
+      enabled: true,
+      profiles: [],
+      open: open.jev,
     })
   return list
 }
@@ -288,7 +332,8 @@ function vault(store: Pick<Store, 'memoryKey' | 'file'>, creating: boolean) {
     return bytes
   }
 }
-function seal(store: Store, provider: Vendor, secret: string, first: boolean) {
+function seal(store: Store, provider: string, secret: string, data: State) {
+  const first = !Object.keys(data.stored).length && !data.services?.length
   const nonce = randomBytes(12)
   const cipher = createCipheriv('aes-256-gcm', vault(store, first), nonce)
   cipher.setAAD(Buffer.from(provider))
@@ -297,6 +342,8 @@ function seal(store: Store, provider: Vendor, secret: string, first: boolean) {
 }
 export function credentials(store: Store, route: Pick<Route, 'provider'>) {
   const { data } = read(store)
+  const service = data.services?.find((s) => s.id === route.provider)
+  if (service) return { token: unlock(store, service.id, service.secret), url: service.url }
   const v = vendors.find((k) => k === route.provider)
   if (!v) return { url: data.locals.find((l) => l.id === route.provider)?.url }
   const binding = data.stored[v]
@@ -316,11 +363,15 @@ function unlock(store: Pick<Store, 'memoryKey' | 'file'>, v: string, secret: str
 }
 // Check stored bindings offline without returning any credentials or calling providers.
 export function verifyModelVault(file: string, body: string | null) {
-  const bindings = body ? (JSON.parse(body) as State).stored : {}
-  for (const [name, binding] of Object.entries(bindings)) {
+  const data = body ? (JSON.parse(body) as State) : undefined
+  const bindings = [
+    ...Object.entries(data?.stored ?? {}),
+    ...(data?.services ?? []).map((s) => [s.id, s] as const),
+  ]
+  for (const [name, binding] of bindings) {
     ensure(binding?.secret && unlock({ file }, name, binding.secret), 'Missing provider key')
   }
-  return Object.keys(bindings).length
+  return bindings.length
 }
 export function updatePlatform(store: Store, a: Agent, raw: unknown) {
   personal(a)
@@ -355,11 +406,23 @@ export function updatePlatform(store: Store, a: Agent, raw: unknown) {
         op.provider === 'gemini' ? !!op.project : !op.project,
         'Specify a Google Cloud project only for Gemini',
       )
-      data.stored[op.provider] = {
-        secret: seal(store, op.provider, op.secret, Object.keys(data.stored).length === 0),
-        project: op.project,
-      }
+      const service = data.services?.find((s) => s.id === op.provider)
+      const vendor = vendors.find((v) => v === op.provider)
+      ensure(service || vendor, 'Connection not found')
+      const sealed = seal(store, op.provider, op.secret, data)
+      if (service) service.secret = sealed
+      if (vendor) data.stored[vendor] = { secret: sealed, project: op.project }
       data.disabled = data.disabled.filter((v) => v !== op.provider)
+    } else if (op.op === 'service') {
+      const services = (data.services ??= [])
+      ensure(services.length < 16, 'Up to 16 decision models can be added')
+      const url = serviceBase(op.details.url)
+      ensure(
+        !providers.some((p) => p.name.toLowerCase() === op.details.name.toLowerCase()),
+        'This name is already taken',
+      )
+      const id = uid()
+      services.push({ name: op.details.name, url, id, secret: seal(store, id, op.secret, data) })
     } else if (op.op === 'local') {
       ensure(data.locals.length < 16, 'Up to 16 local providers can be added')
       ensure(
@@ -379,8 +442,11 @@ export function updatePlatform(store: Store, a: Agent, raw: unknown) {
       ensure(target && target.source !== 'missing', 'Connection not found')
       if (op.op === 'enable') data.disabled = data.disabled.filter((v) => v !== target.id)
       else {
-        if (target.source === 'custom') data.locals = data.locals.filter((p) => p.id !== target.id)
-        else {
+        if (target.source === 'custom') {
+          data.locals = data.locals.filter((p) => p.id !== target.id)
+          data.services = data.services?.filter((p) => p.id !== target.id)
+          data.daily = data.daily?.filter((d) => d.provider !== target.id)
+        } else {
           if (target.source === 'stored') delete data.stored[target.id as Vendor]
           if (!data.disabled.includes(target.id)) data.disabled.push(target.id)
         }
@@ -400,7 +466,7 @@ export function updatePlatform(store: Store, a: Agent, raw: unknown) {
       op.op,
       op.op === 'assign'
         ? op.job
-        : op.op === 'local'
+        : op.op === 'local' || op.op === 'service'
           ? op.details.name
           : op.op === 'budget'
             ? String(op.limit)

@@ -39,6 +39,8 @@ const reply = z.union([
 export type Offer = { id: string; images?: boolean; ends?: string; format?: Assignment['format'] }
 
 export function offers(provider: string, raw: unknown, now = Date.now(), go = false): Offer[] {
+  // A service added by address names its decision models in its own way.
+  const added = !Object.hasOwn(lists, provider)
   return reply
     .parse(raw)
     .map((m) => ({
@@ -52,8 +54,8 @@ export function offers(provider: string, raw: unknown, now = Date.now(), go = fa
       const protocols = go ? ['chat-completions'] : ['responses', 'chat-completions']
       return (
         modelName.safeParse(m.id).success &&
-        (!m.type || m.type === 'chat') &&
-        (!output || output.includes('text')) &&
+        (added || !m.type || m.type === 'chat') &&
+        (added || !output || output.includes('text')) &&
         !(m.shutdown_date && Date.parse(m.shutdown_date) <= now) &&
         (provider !== 'opencode' || !m.api || protocols.some((k) => k in m.api!))
       )
@@ -92,17 +94,16 @@ export async function availableModels(store: Store, a: Agent, provider: string):
   personal(a)
   ensure(isAdmin(store, a.user), 'Installation owner only', 403)
   ensure(
-    routing(store).providers.some((p) => p.id === provider && p.enabled) &&
-      Object.hasOwn(lists, provider),
+    routing(store).providers.some((p) => p.id === provider && p.enabled && p.open),
     'Connection not found',
     404,
   )
-  const { token, project } = credentials(store, { provider })
+  const { token, project, url } = credentials(store, { provider })
   ensure(token, 'Missing provider key')
   const headers: Record<string, string> = { authorization: 'Bearer ' + token }
   if (provider === 'gemini' && project) headers['x-goog-user-project'] = project
   try {
-    const found = offers(provider, await ask(lists[provider], headers))
+    const found = offers(provider, await ask(url ? url + '/models' : lists[provider], headers))
     if (provider !== 'opencode') return found
     // Not every key has the Go plan. The main list stands without it.
     const extra = await ask(goList, headers)

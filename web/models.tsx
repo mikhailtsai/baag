@@ -21,6 +21,7 @@ import type { Offer } from '../src/catalog.ts'
 import type { Assignment, Effort, Job, Provider, Route } from '../src/providers.ts'
 import { api, when } from './api.ts'
 import { uid } from '../src/graph.ts'
+import { dialect } from '../src/inspection.ts'
 import type { Common } from './settings.tsx'
 import { Dialog, Message } from './ui.tsx'
 import './models.css'
@@ -78,12 +79,15 @@ type Command = Record<string, unknown>
 type Save = (command: Command) => Promise<void>
 function Connection({
   provider: p,
+  service,
   save,
   close,
   busy,
   uses,
 }: {
   provider: Provider | null
+  // Without a provider: add a decision model by its address instead of a local server.
+  service: boolean
   save: Save
   close: () => void
   busy: boolean
@@ -92,23 +96,30 @@ function Connection({
   const [error, setError] = useState('')
   const [remove, warn] = useState(false)
   const [url, setUrl] = useState('http://host.docker.internal:11434/v1')
-  const native = p?.source === 'custom' || p?.source === 'local'
+  const byAddress = p?.source === 'custom' && !p.local
+  const native = !byAddress && (p?.source === 'custom' || p?.source === 'local')
   const existing = p && p.source !== 'missing'
-  const credentials = !!p && !!environments[p.id]?.[2]
+  const secretName = byAddress || service ? msg('API key') : p && environments[p.id]?.[2]
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const data = new FormData(e.currentTarget)
     const command: Command = !p
-      ? {
-          op: 'local',
-          details: {
-            name: data.get('name'),
-            url,
-            model: data.get('model'),
-            vision: data.has('vision'),
-            reasoning: data.has('reasoning'),
-          },
-        }
+      ? service
+        ? {
+            op: 'service',
+            details: { name: data.get('name'), url: data.get('url') },
+            secret: data.get('secret'),
+          }
+        : {
+            op: 'local',
+            details: {
+              name: data.get('name'),
+              url,
+              model: data.get('model'),
+              vision: data.has('vision'),
+              reasoning: data.has('reasoning'),
+            },
+          }
       : remove
         ? { op: 'disconnect', provider: p.id }
         : data.get('secret')
@@ -127,7 +138,10 @@ function Connection({
     }
   }
   return (
-    <Dialog title={p?.name ?? msg('Local provider')} close={close}>
+    <Dialog
+      title={p?.name ?? (service ? msg('Decision model by address') : msg('Local provider'))}
+      close={close}
+    >
       <form data-draft autoComplete="off" onSubmit={submit}>
         {p ? (
           <>
@@ -144,7 +158,7 @@ function Connection({
             </div>
             {remove ? (
               <div className="notice warning">
-                {p.source === 'stored'
+                {p.source === 'stored' || byAddress
                   ? msg('The saved key will be deleted.')
                   : p.source === 'custom'
                     ? msg('The local connection will be deleted.')
@@ -162,13 +176,13 @@ function Connection({
                   <p>
                     {p.source === 'environment'
                       ? msg('Access configured on the server.')
-                      : p.source === 'stored'
+                      : p.source === 'stored' || byAddress
                         ? msg('Key saved. Enter a new one to replace it.')
                         : (p.url ?? msg('Available on the local installation.'))}{' '}
                     {uses.length > 0 && msg('Used for —') + ' ' + uses.join(', ') + '.'}
                   </p>
                 )}
-                {credentials && (
+                {secretName && (
                   <>
                     {p.id === 'gemini' && (
                       <label>
@@ -182,7 +196,7 @@ function Connection({
                       </label>
                     )}
                     <label>
-                      {environments[p.id][2]}
+                      {secretName}
                       <input
                         type="password"
                         autoComplete="new-password"
@@ -210,6 +224,44 @@ function Connection({
                 )}
               </>
             )}
+          </>
+        ) : service ? (
+          <>
+            <p>
+              {msg(
+                'For a service with the same decision API as Jev (POST /systemone), such as Nace. It can only be used for semantic checks.',
+              )}
+            </p>
+            <label>
+              {msg('Title')}{' '}
+              <input required name="name" maxLength={48} placeholder={msg('For example, Nace')} />
+            </label>
+            <label>
+              {msg('API URL')}{' '}
+              <input
+                type="url"
+                name="url"
+                required
+                maxLength={200}
+                placeholder="https://console.nace.ai/v1"
+              />
+            </label>
+            <label>
+              {secretName}
+              <input
+                type="password"
+                autoComplete="new-password"
+                name="secret"
+                required
+                placeholder={msg('Paste secret')}
+                maxLength={8192}
+              />
+            </label>
+            <small>
+              {msg(
+                'The server stores the secret. Select a model for the task and test the connection after saving.',
+              )}
+            </small>
           </>
         ) : (
           <>
@@ -516,7 +568,7 @@ function JobRow({
 }
 
 export function Models({ work, run, busy, reload }: Common) {
-  const [connection, setConnection] = useState<Provider | null>()
+  const [connection, setConnection] = useState<Provider | 'service' | null>()
   const [sending, send] = useState(false)
   const [status, tell] = useState('')
   const [error, fail] = useState('')
@@ -604,10 +656,16 @@ export function Models({ work, run, busy, reload }: Common) {
         <section>
           <div className="spread wrap">
             <h2>{msg('Providers')}</h2>
-            <button className="btn" onClick={() => setConnection(null)}>
-              <Plus />
-              {msg('Add local provider')}{' '}
-            </button>
+            <div className="flow wrap">
+              <button className="btn" onClick={() => setConnection('service')}>
+                <Plus />
+                {msg('Add decision model')}
+              </button>
+              <button className="btn" onClick={() => setConnection(null)}>
+                <Plus />
+                {msg('Add local provider')}{' '}
+              </button>
+            </div>
           </div>
           <div className="providerGrid">
             {config.providers.map((p) => (
@@ -626,7 +684,7 @@ export function Models({ work, run, busy, reload }: Common) {
                         <i />
                         {p.source === 'local'
                           ? msg('Local')
-                          : p.source === 'custom'
+                          : p.source === 'custom' && p.local
                             ? msg('Custom server')
                             : p.source === 'environment'
                               ? msg('From environment')
@@ -659,9 +717,15 @@ export function Models({ work, run, busy, reload }: Common) {
       )}
       {connection !== undefined && (
         <Connection
-          provider={connection}
+          provider={connection === 'service' ? null : connection}
+          service={connection === 'service'}
           uses={tasks
-            .filter((j) => config?.assignments[j]?.provider === connection?.id)
+            .filter(
+              (j) =>
+                connection &&
+                connection !== 'service' &&
+                config?.assignments[j]?.provider === connection.id,
+            )
             .map((j) => taskNames[j])}
           save={save}
           busy={waiting}
@@ -707,9 +771,7 @@ export function Models({ work, run, busy, reload }: Common) {
                     load={load}
                     blocked={
                       !!task &&
-                      policy.disabled.includes(
-                        job === 'decision' ? (task.provider as 'local' | 'jev' | 'gemini') : 'llm',
-                      )
+                      policy.disabled.includes(job === 'decision' ? dialect(task.provider) : 'llm')
                     }
                     probe={async () => {
                       send(true)

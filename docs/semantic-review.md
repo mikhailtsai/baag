@@ -43,6 +43,16 @@ A valid response must match the question set and its choices. The winning probab
 
 For JEV, each [Choice question](https://docs.typesafe.ai/primitives/choice) contains one evidence object. Only the task and instructions for handling quoted text are shared. A visual check, for example, compares the previous and proposed interaction, including additions and removals. Gemini receives named inputs and string instructions. See the [test cases and limitations](quality/decision-review.md).
 
+### Other decision models
+
+Several services offer the same API as JEV: `POST /systemone` with a `state` and named questions, and `GET /models`. In **Connections → Models** the installation administrator can add one with **Add decision model**: a name, the address up to `/systemone` and a key. For [Nace](https://console.nace.ai/docs/drex) the address is `https://console.nace.ai/v1`. Then choose the service and a model from its list for **Semantic checks**, set a call limit, because a new model starts with none, and test the connection.
+
+- The address needs HTTPS and a public name. The key is stored encrypted, like the keys of other providers, and goes only to this address. Redirects are refused.
+- Each question carries its own evidence, as for JEV. The [thresholds above](#data-limits-and-history) are the same for every service, but they were only tried with JEV and Gemini, so read the first answers of another model with care.
+- Such a connection serves semantic checks only. Projects that have refused JEV refuse it as well.
+- Services with the OpenAI Decisions format alone, `POST /decisions`, are not supported.
+- An earlier version of BAAG does not show these connections and leaves the checks without a model. After the upgrade they are there again.
+
 The installation administrator chooses a shared lifetime allowance per project or separate daily allowances per provider and model in every project. Daily mode denies unlisted routes. Reassigning a job does not reset the counters. A project lifetime cap and an explicit server `MODEL_CALL_LIMIT` remain hard ceilings. Local models are excluded. The counters track attempts reserved by this installation, independent of provider charges, subscription quotas and requests made directly by a chat client.
 
 An MCP client calls `review` with a branch and revision or a candidate ID. It reads `semantic.checks.items`, where findings come first, passes `next` for the next page, uses `read_spec` for the referenced items, and passes `semantic.ownerUrl` to the owner. The agent can propose edits. It cannot send batches, change policy, record a manual review or release a specification.

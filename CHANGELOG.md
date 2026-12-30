@@ -12,6 +12,7 @@ This version follows [R14](spec/approved/README.md#changes-in-r14).
 - **The container pushes and publishes only on a fresh answer.** It asks BAAG as the last thing before the push and before the command in `publish`, also if an answer was lost just before. A block or a new task that BAAG has when it reads this question stops both. An answer that was long on its way does not count, and after five of them nothing is pushed or published until the next command.
 - The command in `publish` does not run for a release if another edition of it was sent or implemented meanwhile.
 - If a push that publishes the product broke off, nothing new is built until the server of the code says whether it arrived.
+- **Connect any decision model with the API of JEV.** In **Connections → Models**, **Add decision model** takes a name, an address and a key, for example of [Nace](https://console.nace.ai/docs/drex). The list of its models comes from the service. [Other decision models](docs/semantic-review.md#other-decision-models).
 - `baag status` asks for the command in `publish` only if it was left to run and nobody runs it now.
 
 ## [0.6.0](https://github.com/mikhailtsai/baag/releases/tag/v0.6.0) · 2026-12-28
