@@ -29,13 +29,29 @@ All of this went to JEV on 28 December 2026. The rules for choosing were written
 
 `node scripts/checks.ts` prints these numbers and the names of the missed ones. The offline test fails if a word of a question, the size of a call or the model changes, because the numbers then say nothing about BAAG any more. Ask everything again before such a change goes out: `JEV_API_KEY=… node scripts/checks.ts MODEL save` takes 28 calls and costs a few cents. If the result is worse, keep the old words or choose other limits in `src/inspection.ts`.
 
+### Gemini
+
+`gemini-decision-2` answered the control set on 30 December 2026, with a key of Google AI Studio and with the limits of JEV. The question about a pair and the one about a table go to Gemini as a choice of two.
+
+| Question                         | Problems found | Marked without a problem |
+| -------------------------------- | -------------: | -----------------------: |
+| Two items                        |       73 of 89 |                  0 of 44 |
+| The text of a rule and its table |       40 of 46 |                  0 of 56 |
+| The outcome of a failure         |       50 of 51 |                  6 of 51 |
+
+- **It finds fewer real contradictions.** Of the twelve that happened in releases of BAAG it found two, and JEV eight.
+- **Its limits would be others.** With 0.15 for pairs it would find 81 of 89 and five of the twelve, still without a wrong mark. With 0.80 for tables it would be 41 of 46 without a wrong one, and with 0.60 for failures 47 of 51 with 3 wrong. These limits were chosen with the same set, so they promise too much, and BAAG does not use them.
+- A whole specification was not measured with Gemini.
+
+`GEMINI_API_KEY=… node scripts/checks.ts MODEL FILE` repeats this. It asks as the studio does and writes the answers to a new file.
+
 ### Known weaknesses
 
 - **What a release forgot is the hardest.** Of the twelve real contradictions the questions found eight.
 - **One person wrote and judged most of the set.** The made contradictions are clearer than those that happen by themselves.
 - **The limits hold for one model.** `jev-latest` can mean another model tomorrow, so assign `jev-1.16.0`.
 - **Pairs without a link are never compared.** A contradiction between two items that do not name each other stays unnoticed.
-- Gemini and other decision services were not measured with these questions. `GEMINI_API_KEY=… node scripts/checks.ts MODEL FILE` does it for Gemini with a key of Google AI Studio. It asks as the studio does and writes the answers to a new file. The limits stay those of JEV.
+- **Other decision services were not measured**, and Gemini only with the control set.
 
 ## Earlier questions
 
