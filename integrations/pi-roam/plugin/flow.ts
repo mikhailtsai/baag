@@ -181,8 +181,8 @@ export const parts: Part[] = [
         ['reads the code and splits the release', 'изучает код и делит релиз'],
         'can',
         [
-          'Splits the release into tasks or changes the earlier ones. Sees all findings so far, the reasons of blocks and the note of the team lead.',
-          'Делит релиз на задачи или меняет прежние. Видит все прежние замечания, причины блокировок и пояснение тимлида.',
+          'Splits the release into tasks or changes the earlier ones. Sees the earlier findings that are still known, the reasons of blocks and the note of the team lead.',
+          'Делит релиз на задачи или меняет прежние. Видит прежние замечания, которые ещё известны, причины блокировок и пояснение тимлида.',
         ],
       ),
       asks('can', ['Can the release be built?', 'Релиз можно построить?'], 'alone', 'agree', [

@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { Baag } from '../integrations/pi-roam/plugin/baag.ts'
-import { stop } from '../src/development.ts'
+import { accept, report, stop } from '../src/development.ts'
 import { uid } from '../src/graph.ts'
 import { apply, publish, ref } from '../src/workflow.ts'
 import {
@@ -193,6 +193,47 @@ test('a finding that BAAG has reaches the next tester, whatever changed since', 
   for (const role of ['techlead', 'developer', 'tester'])
     assert.match(prompts(c, role).at(-1)!, /sent back[^]*It loses money/, role)
   assert.deepEqual(texts(c), ['It loses money'])
+})
+
+test('work is looked at completely if BAAG no longer keeps a finding', { skip }, async (t) => {
+  const c = await container(t)
+  const breaks = await at(t, c)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  const sentBack = (r: Report) => texts(c).length > 0 && !!says('working')(r)
+  await breaks('lose', sentBack, ['do'], [builds('true'), finds('Refund paid twice')])
+  assert.deepEqual(texts(c), ['Refund paid twice'])
+  // A key can write only 60 times a minute.
+  const { edition, mark } = c.state()
+  c.change((q) => {
+    for (let i = 1; i <= 100; i++) {
+      const small = {
+        op: 'finding',
+        release: 1,
+        edition,
+        mark,
+        task: 1,
+        stops: false,
+        text: 'Small ' + i,
+      }
+      accept(q, { ...owner, channel: 'mcp', works: true }, report.parse(small))
+    }
+  })
+  assert.deepEqual([texts(c).length, texts(c)[0], c.state().older?.findings], [100, 'Small 1', 1])
+  stops(c)
+  resend(c)
+  const asked = c.asked().length
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /\[done\] All[^]*Next: baag finish/)
+  await c.runs(['finish'], [accepts()], /^R1 is published/)
+  // The task and then the whole release get a full look, and neither is a check of corrections.
+  const since = c.asked().slice(asked)
+  assert.deepEqual(
+    since.map((a) => a.role),
+    ['techlead', 'developer', 'tester', 'tester'],
+  )
+  for (const { prompt } of since.filter((a) => a.role === 'tester'))
+    assert.match(prompt, /^You check work of someone else[^]*This is the one look at all of it/)
+  assert.equal(c.git('show', 'main:app.txt'), 'two')
 })
 
 test('the release is stopped between two findings', { skip }, async (t) => {
