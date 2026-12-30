@@ -58,6 +58,8 @@ Google serves Gemini in two places, and **Access** in the connection of Google G
 - **Google AI Studio key**: only the [key](https://aistudio.google.com/docs/api-key). BAAG asks `generativelanguage.googleapis.com`. For semantic checks choose a model from the list, such as `gemini-decision-2`. The list leaves out models that do not answer the kind of request that the task needs. With an unpaid key Google [uses what is sent](https://ai.google.dev/gemini-api/terms) to improve its products, and people may read it.
 - **Google Cloud access token**: a token and the ID of its project. BAAG asks `aiplatform.googleapis.com`. The token expires, usually after an hour, and has to be replaced.
 
+If a reply does not name its model, as with a key of AI Studio, its answers are not used again after an edit, and all questions are open again.
+
 A key of one place does not work at the other. An earlier version of BAAG knows only Google Cloud, so after going back to it connect Gemini again.
 
 ### Other decision models
@@ -65,6 +67,7 @@ A key of one place does not work at the other. An earlier version of BAAG knows 
 Several services offer the same API as JEV: `POST /systemone` with a `state` and named questions, and `GET /models`. In **Connections → Models** the installation administrator can add one with **Add decision model**: a name, the address up to `/systemone` and a key. For [Nace](https://console.nace.ai/docs/drex) the address is `https://console.nace.ai/v1`. Then choose the service and a model from its list for **Semantic checks**, set a call limit, because a new model starts with none, and test the connection.
 
 - The address needs HTTPS and a public name. The key is stored encrypted, like the keys of other providers, and goes only to this address. Redirects are refused.
+- The service has to know the types `choice` and `noul`, a yes or no question, with an object in `instructions`, as [Nace](https://console.nace.ai/openapi.json) and JEV do. Testing the connection sends one `choice` question only.
 - Each question carries its own evidence, as for JEV. The [limits for a mark](#data-limits-and-history) are the same for every service, but they were only measured with `jev-1.16.0`. The page says so if another model is assigned. Read its first answers with care.
 - Such a connection serves semantic checks only. Projects that have refused JEV refuse it as well.
 - Services with the OpenAI Decisions format alone, `POST /decisions`, are not supported.

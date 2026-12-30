@@ -563,7 +563,7 @@ export function Inspection({
         <small className="missing">
           {msg('These questions were tried out with another model, so its answers can be worse:')}{' '}
           {route.name} · {route.model}. {msg('An administrator can choose the model in Connections:')}{' '}
-          {evaluated.model}
+          TypeSafe.ai · {evaluated.model}
         </small>
       )}
       {mine && <Progress run={mine} />}

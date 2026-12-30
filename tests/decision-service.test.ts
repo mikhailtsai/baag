@@ -105,7 +105,9 @@ test('any service with the decision API of Jev can be added by address and answe
   assert.equal(call.auth, 'Bearer second-secret')
   assert.equal(call.body.model, model)
   // Each question carries its own evidence, as for Jev.
-  for (const q of Object.values<any>(call.body.questions)) assert.ok(q.instructions.evidence)
+  const asked = Object.values<any>(call.body.questions)
+  for (const q of asked) assert.ok(q.instructions.evidence)
+  assert.deepEqual([...new Set(asked.map((q) => q.type))].sort(), ['choice', 'noul'])
   const [round] = head(store.read(p.id).branches[0]).rounds!
   assert.deepEqual([round.provider, round.model, round.requestedModel], [nace.id, 'drex-max-v2', model])
   assert.equal(store.all('SELECT id FROM evaluations WHERE provider=?', nace.id).length, 2)
