@@ -475,7 +475,14 @@ export async function between(
       const r = await fetch(c.origin + req.url, { method: req.method, headers, ...(body && { body }) })
       return { status: r.status, text: await r.text() }
     }
-    const { status, text } = await act(report?.tasks ?? [], pass, report, called?.params?.arguments ?? {})
+    const answer = await act(report?.tasks ?? [], pass, report, called?.params?.arguments ?? {}).catch(
+      (e) => {
+        // Whoever asked has gone meanwhile, and the test and its Baag can have ended too.
+        if (!res.destroyed) throw e
+      },
+    )
+    if (!answer) return
+    const { status, text } = answer
     res.writeHead(status, { 'Content-Type': 'application/json' }).end(text)
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
