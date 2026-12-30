@@ -85,6 +85,7 @@ export type Task = {
   // Rises when somebody has changed what the task says or whether it is open. An earlier BAAG does
   // not say it.
   rev?: number
+  time: number
 }
 export type Development = {
   project: { id: string; name: string; language: string }
@@ -97,17 +98,37 @@ export type Development = {
   mark?: string
   // Only without a mark. An earlier BAAG does not know it either.
   attempt?: number
-  earlier?: { edition: number; time: number; mark?: string }[]
+  // `blocked` says whether a block has ended it. An earlier BAAG does not say it.
+  earlier?: { edition: number; time: number; mark?: string; blocked?: boolean }[]
   active?: { step: string; task?: number; note?: string }
   // Runs that go on. An earlier BAAG does not know them.
   open?: { run: string }[]
   // The step that the container has reached. The keeper adds it for the reminders.
   at?: string
-  blocks: { edition: number; reason: string; items?: string[] }[]
+  // The owner has made one with `stopped`, and its reason can be empty. An earlier BAAG does not say
+  // who made it.
+  blocks: { edition: number; reason: string; items?: string[]; stopped?: true; time: number }[]
   tasks: Task[]
-  // What checks have found. An earlier BAAG does not know them.
-  findings?: { edition?: number; time?: number; text: string; level?: string; stops?: false }[]
-  difference: { since: number | null; added: number; changed: number; removed: number }
+  // What checks have found, of a task or of the whole release. With `stops: false` the work went on
+  // all the same. An earlier BAAG does not know them. `items` are those that the task had when it was
+  // found. An earlier BAAG does not say them.
+  findings?: {
+    edition?: number
+    task?: number
+    items?: string[]
+    level?: string
+    stops?: false
+    text: string
+    time: number
+  }[]
+  // `sinceName` is the exact edition that it is counted from. An earlier BAAG says only the number.
+  difference: {
+    since: number | null
+    sinceName?: string
+    added: number
+    changed: number
+    removed: number
+  }
   uncovered: string[]
 }
 // A state that is too long for one answer comes in pages, each with a part of the lists that
@@ -337,12 +358,18 @@ const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
 export class Baag {
   readonly #s: Pick<Settings, 'baag' | 'key'>
   readonly #waits: number[]
+  readonly #ends: () => AbortSignal
   // The last state that came in pages, and the question for no more than its last entry.
   #paged?: { whole: Development; tail: object }
-  // How long to wait before each further try while Baag does not answer.
-  constructor(s: Pick<Settings, 'baag' | 'key'>, waits: number[] = []) {
+  // How long to wait before each further try while Baag does not answer, and what ends one try.
+  constructor(
+    s: Pick<Settings, 'baag' | 'key'>,
+    waits: number[] = [],
+    ends = () => AbortSignal.timeout(60000),
+  ) {
     this.#s = s
     this.#waits = waits
+    this.#ends = ends
   }
   async #ask(path: string, body?: object): Promise<any> {
     for (let i = 0; ; i++) {
@@ -350,7 +377,7 @@ export class Baag {
       try {
         const r = await fetch(new URL(path, this.#s.baag), {
           method: body ? 'POST' : 'GET',
-          signal: AbortSignal.timeout(60000),
+          signal: this.#ends(),
           headers: {
             Authorization: 'Bearer ' + this.#s.key,
             'Content-Type': 'application/json',
@@ -401,6 +428,13 @@ export class Baag {
         if (i >= 5) throw Error('The state of the release could not be read to its end: ' + e.message)
       }
     }
+  }
+  // The runs of a release, the latest ones if not all of them fit into the answer.
+  async runs(release: number) {
+    type Kept = { node?: string; task?: number; program?: string; state: string }
+    const { runs } = await this.call<{ runs?: Kept[] }>('development', { release, show: 'runs' })
+    if (!Array.isArray(runs)) throw Error('BAAG did not give the runs of the release')
+    return runs
   }
   // The same, as fast as it can be. A state in pages takes several long answers, and the first of
   // them is old when the last one comes. If it was read before, one short question is enough: BAAG

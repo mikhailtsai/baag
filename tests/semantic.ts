@@ -169,6 +169,8 @@ export async function semanticReview(browser: Browser) {
     await page.goto(current.semantic.ownerUrl)
     assert.equal(await page.getByText('Модель не нашла ни', { exact: false }).count(), 0)
     await page.locator('.probe.conflict summary').first().click()
+    // It is off anyway until the server has said what an approval does now.
+    await page.waitForLoadState('networkidle')
     assert.ok(await button('Утвердить релиз').isDisabled())
     await shot('semantics')
     await page.setViewportSize({ width: 390, height: 844 })

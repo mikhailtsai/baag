@@ -14,7 +14,8 @@ import {
 import type { runningVersion, VersionManifest } from './version.ts'
 
 // Releases are built strictly one after another. The latest one is in development
-// until the product names it, or it is blocked and reworked in itself.
+// until the product names it. It gets a next edition if it is blocked and reworked in itself, or
+// as long as nobody has reported about it.
 
 // A release is one number for people and agents. Each approval of it that did not
 // lead to a product is an edition. `num` stays the number of the approval, on which
@@ -85,10 +86,27 @@ export type Active = {
   time: number
   author: string
 }
+// What the executor said about its work, by its single step or by a run.
+export type Said = {
+  title?: string
+  who?: string
+  program?: string
+  task?: number
+  // Its words: the note of the step or the result of the run. A block of an earlier version has none.
+  note?: string
+  time: number
+}
 export type Block = {
   edition: number
+  // Empty if the owner has stopped the release and gave none.
   reason: string
   items?: string[]
+  // The owner has stopped it in the studio. The author does not say this, because a connection has the
+  // name of its person too.
+  stopped?: true
+  // What the last report about the work said in this sending: its runs, and the step that still held.
+  // One that an earlier version stored does not have it.
+  said?: Said[]
   author: string
   time: number
 }
@@ -97,6 +115,9 @@ export type Found = {
   edition: number
   // Without a task it is about the whole release.
   task?: number
+  // The items that this task had in BAAG when the finding arrived, also if there were none. One that
+  // an earlier version stored does not have them.
+  items?: string[]
   // How serious it is, in the words of the executor. BAAG shows it and concludes nothing from it.
   level?: string
   // The executor went on although it was found. Without this the work was sent back.
@@ -113,6 +134,14 @@ export type Sent = {
   // Tells this handover from every other one, in any project and after any restore. One from
   // before marks existed has none and never gets one.
   mark?: string
+  // Whether a report about it was accepted. One that an earlier version stored does not say it.
+  reported?: boolean
+  // What the last step or runs report about it said, for a block. Only the present one has it, and
+  // one that an earlier version stored has it since the next such report.
+  said?: Said[]
+  // Only of one that is over: whether a block has ended it, because the clock can be set back. One
+  // that an earlier version stored does not say it.
+  blocked?: boolean
 }
 export type Development = {
   // When this edition was given to the executor. Without it nothing starts.
@@ -151,10 +180,31 @@ export function releaseState(p: Project, release: number): State {
   return d.implemented ? 'implemented' : d.blocked ? 'blocked' : d.sent ? 'development' : 'idle'
 }
 const latest = (p: Project) => editions(p.releases).at(-1)
+// Whether the work on the present sending has begun, as far as BAAG knows. Only for a sending
+// without a note about it the times decide.
+function wasReported({ sent, tasks, active, scheme, runs = [], findings = [] }: Development) {
+  if (!sent) return false
+  const said = [...tasks, ...runs, ...findings, ...(active ? [active] : []), ...(scheme ? [scheme] : [])]
+  return sent.reported ?? said.some((x) => x.time >= sent.time)
+}
+// The edition in development that an approval would replace, because nobody has reported about it.
+export function replaceable(p: Project) {
+  const last = latest(p)
+  if (!last || releaseState(p, last.release) !== 'development') return
+  return wasReported(recordOf(p, last.release)) ? undefined : nameOf(last)
+}
 // What tells the present handover from every other one. There is only one of the two, so nobody
 // has to choose.
 const handover = ({ sent }: Development): { mark?: string; attempt?: number } =>
   sent?.mark ? { mark: sent.mark } : sent ? { attempt: sent.time } : {}
+// How the latest release is now. A confirmation keeps it, and the approval counts only for the same.
+export function standing(p: Project) {
+  const last = latest(p)
+  if (!last) return null
+  const d = recordOf(p, last.release)
+  const state = releaseState(p, last.release)
+  return { ...last, state, ...handover(d), ...(state === 'development' && { reported: wasReported(d) }) }
+}
 // The marks of one approval: first those that came with a transfer, then those of its sendings
 // here from the first to the last.
 export function marksOf(p: Project, num: number): string[] {
@@ -200,12 +250,12 @@ function unknown(p: Project, target: Edition, r: Reading) {
 export function next(p: Project, reading?: Reading): Next {
   const last = latest(p)
   const state = last && releaseState(p, last.release)
+  const begun = state === 'development' && !replaceable(p)
   const target: Edition =
-    !last || state === 'implemented' || state === 'development' || p.releases.at(-1)!.imported
+    !last || state === 'implemented' || begun || p.releases.at(-1)!.imported
       ? { release: (last?.release ?? 0) + 1, edition: 1 }
       : { release: last.release, edition: last.edition + 1 }
-  if (state === 'development')
-    return { ...target, wait: { release: nameOf(last!), reason: 'development' } }
+  if (begun) return { ...target, wait: { release: nameOf(last!), reason: 'development' } }
   const reason = reading && unknown(p, target, reading)
   if (reason) return { ...target, wait: { reason } }
   const seen = reading?.seen
@@ -246,6 +296,52 @@ export function mayApprove(p: Project, reading?: Reading) {
   refuse(found)
   return found
 }
+const saidByStep = ({ step, role, program, task, note, time }: Active): Said => ({
+  title: step,
+  ...(role && { who: role }),
+  ...(program && { program }),
+  ...(task && { task }),
+  ...(note && { note }),
+  time,
+})
+// With the title that its node has at this moment.
+function saidByRun(
+  { scheme }: Development,
+  { node: id, program, task, result, time, ...run }: Run,
+): Said {
+  const node = scheme?.nodes.find((n) => n.id === id)
+  const who = run.who ?? node?.who
+  return {
+    ...(node && { title: node.title }),
+    ...(who && { who }),
+    ...(program && { program }),
+    ...(task && { task }),
+    ...(result && { note: result }),
+    time,
+  }
+}
+// Only for a sending that an earlier version stored: what is there, by its time. Only BAAG calls a
+// run broken, and only those of an earlier sending are that by now.
+function saidBefore(d: Development): Said[] {
+  const runs = (d.runs ?? []).filter((r) => r.state !== 'broken' && r.time >= d.sent!.time)
+  const latest = Math.max(...runs.map((r) => r.time))
+  const said = runs.filter((r) => r.time === latest).map((r) => saidByRun(d, r))
+  return [...said, ...(d.active ? [saidByStep(d.active)] : [])].toSorted((a, b) => b.time - a.time)
+}
+// Ends the work on the present sending, whoever decides it.
+function block(p: Project, release: number, by: Omit<Block, 'said'>) {
+  const d = edit(p, release)
+  // Read first, because the step and the open runs end here.
+  const said = d.sent!.said ?? saidBefore(d)
+  d.blocked = { ...by, ...(said.length && { said }) }
+  d.blocks = keep(d, 'blocks', [...d.blocks, d.blocked])
+  delete d.active
+  breakOff(d, by.time)
+  const what = by.stopped
+    ? local(p, 'Stopped by the owner', 'Остановлен владельцем')
+    : local(p, 'Blocked', 'Заблокирован')
+  logEvent(p, by.author, what + ' · ' + nameOf({ release, edition: by.edition }))
+}
 // Nobody builds the release any more, for example after a recovery. The owner decides anew.
 export function halt(p: Project, time = Date.now()) {
   for (const d of Object.values(p.development ?? {})) {
@@ -263,7 +359,10 @@ function keep<T>(d: Development, name: 'blocks' | 'findings', all: T[]) {
   return all.slice(-max)
 }
 function keepSent(d: Development) {
-  if (d.sent) d.earlier = [...(d.earlier ?? []), d.sent]
+  if (d.sent) {
+    const { said: _, ...sent } = d.sent
+    d.earlier = [...(d.earlier ?? []), { ...sent, blocked: !!d.blocked }]
+  }
   delete d.sent
 }
 // An approved release goes into development at once.
@@ -277,22 +376,24 @@ export function begin(p: Project, author: string, time: number) {
     time: Math.max(time, (d.earlier?.at(-1)?.time ?? 0) + 1),
     author,
     mark: uid(),
+    reported: false,
+    said: [],
   }
   delete d.blocked
   delete d.active
   breakOff(d, time)
 }
-export const sending = z
-  .object({
-    release: z.number().int().positive(),
-    edition: z.number().int().positive(),
-    note: z.string().trim().min(1).max(4000).optional(),
-    // The handover that the owner has read about, as the page shows it: by its mark, or by its
-    // attempt if it was sent before marks existed. A release that was never sent has neither.
-    mark: z.string().optional(),
-    attempt: z.number().int().positive().optional(),
-  })
-  .strict()
+// The handover that the owner has read about, as the page shows it: by its mark, or by its
+// attempt if it was sent before marks existed. A release that was never sent has neither.
+const asRead = {
+  release: z.number().int().positive(),
+  edition: z.number().int().positive(),
+  mark: z.string().optional(),
+  attempt: z.number().int().positive().optional(),
+}
+const words = z.string().trim().min(1).max(4000)
+export const sending = z.object({ ...asRead, note: words.optional() }).strict()
+export const stopping = z.object({ ...asRead, reason: words.optional() }).strict()
 // Why the latest release cannot be sent as it is, although its state allows it.
 export function sendingWait(p: Project, reading?: Reading) {
   const last = latest(p)
@@ -306,8 +407,12 @@ export function sendingWait(p: Project, reading?: Reading) {
   // The product names a later one that was never approved here, so a next edition is refused too.
   if (next(p, reading).wait?.reason === 'ahead') return 'ahead' as const
   // It is already published. The same number and edition without a mark of this one is something
-  // else, and the new sending gets a mark of its own.
-  if (reading.seen && proves(p, p.releases.length, reading.seen)) return 'named' as const
+  // else, and the new sending gets a mark of its own. If the owner has stopped it, nothing was wrong
+  // with it, and the next reading after the sending makes it implemented if the product names one of
+  // its marks. One from before marks existed gets its first mark only with this sending.
+  const { blocked } = recordOf(p, last.release)
+  if (!blocked?.stopped && reading.seen && proves(p, p.releases.length, reading.seen))
+    return 'named' as const
 }
 // The owner sends the latest release as it is: a blocked one again, or one that was
 // approved before BAAG handed releases over by itself.
@@ -350,6 +455,23 @@ export function send(
   begin(p, a.name, time)
   if (x.note) edit(p, x.release).sent!.note = x.note
   logEvent(p, a.name, local(p, 'Sent to development', 'Отправлен в разработку') + ' · ' + nameOf(last))
+}
+// The owner stops the release in development, and only the sending that the page showed.
+export function stop(p: Project, a: Agent, x: z.infer<typeof stopping>, time = Date.now()) {
+  ensure(a.channel === 'web' && a.role === 'owner', 'Owner only', 403)
+  const last = latest(p)
+  const { mark, attempt } = handover(recordOf(p, x.release))
+  ensure(
+    last?.release === x.release &&
+      last.edition === x.edition &&
+      releaseState(p, x.release) === 'development' &&
+      x.mark === mark &&
+      x.attempt === attempt,
+    'Nothing was stopped, because this release was implemented, blocked or sent again since you read it. Refresh the page and read its present state.',
+    409,
+  )
+  const { edition, reason = '' } = x
+  block(p, x.release, { edition, reason, stopped: true, author: a.name, time })
 }
 
 // Notes for the author do not change what the product must do.
@@ -403,9 +525,12 @@ export function difference(
 ) {
   const num = approvalOf(p, release, edition)
   const graph = releaseGraph(p, num)
+  const from = since && approvalOf(p, since)
   return {
     since: since || null,
-    changes: between(since ? releaseGraph(p, approvalOf(p, since)) : [], graph),
+    // The name of the approval whose text it is counted from.
+    ...(from && { sinceName: releaseName(p, from) }),
+    changes: between(from ? releaseGraph(p, from) : [], graph),
     // What the owner corrected in the next editions up to this one, and in which one last.
     reworked: reworked(p, release, edition),
     planned: graph.flatMap((n) => (n.later ? [n.id] : [])),
@@ -656,19 +781,21 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
       d.active.program === now.program &&
       d.active.task === now.task
     d.active = { ...now, since: same ? d.active!.since : time, time, author }
+    d.sent!.said = [saidByStep(d.active)]
   } else if (x.op === 'scheme') {
     keepScheme(d, x, author, time)
   } else if (x.op === 'runs') {
     const before = d.runs?.length ? new Set(d.runs.map((r) => r.run)) : undefined
-    keepRuns(d, x.runs, { edition: x.edition, author, time })
+    const told = keepRuns(d, x.runs, { edition: x.edition, author, time })
     // The work has gone on since the single step that was told before.
     if (x.runs.some((r) => !before?.has(r.run))) delete d.active
+    d.sent!.said = [...told.map((r) => saidByRun(d, r)), ...(d.active ? [saidByStep(d.active)] : [])]
   } else if (x.op === 'finding') {
     has(x.task)
     const { edition, task, level, stops, text } = x
     const found = {
       edition,
-      ...(task ? { task } : {}),
+      ...(task ? { task, items: d.tasks.find((t) => t.number === task)!.items } : {}),
       ...(level ? { level } : {}),
       ...(stops === false ? { stops } : {}),
       text,
@@ -678,18 +805,11 @@ export function accept(p: Project, a: Agent, x: WorkReport, time = Date.now()) {
     d.findings = keep(d, 'findings', [...(d.findings ?? []), found])
   } else {
     exist(x.items)
-    d.blocked = {
-      edition: x.edition,
-      reason: x.reason,
-      ...(x.items?.length ? { items: x.items } : {}),
-      author,
-      time,
-    }
-    d.blocks = keep(d, 'blocks', [...d.blocks, d.blocked])
-    delete d.active
-    breakOff(d, time)
-    logEvent(p, author, local(p, 'Blocked', 'Заблокирован') + ' · ' + nameOf(x))
+    const { edition, reason, items } = x
+    block(p, x.release, { edition, reason, ...(items?.length ? { items } : {}), author, time })
   }
+  // Only here every check has passed.
+  d.sent!.reported = true
 }
 
 // What a report has led to, short enough to stay with it. The same report again gets this and
@@ -742,12 +862,14 @@ export function handedOver(p: Project, works: boolean | undefined) {
   )
 }
 
+// Without the notes about reports. A step or a run would change them between two pages of one state.
+const asShown = ({ reported: _, said: __, ...sent }: Sent): Sent => sent
 // What everybody in the project can see, in the studio and through MCP.
 export function developmentOf(p: Project, now: number, release?: number) {
   const known = release ? editionOf(p, approvalOf(p, release)) : latest(p)
   if (!known) return
   const d = recordOf(p, known.release)
-  const { since, changes, reworked, planned } = difference(p, known.release)
+  const { since, sinceName, changes, reworked, planned } = difference(p, known.release)
   const count = (change: Change['change']) => changes.filter((c) => c.change === change).length
   const state = releaseState(p, known.release)
   const open = (d.runs ?? []).filter(isOpen)
@@ -763,10 +885,10 @@ export function developmentOf(p: Project, now: number, release?: number) {
     name: nameOf(known),
     state,
     imported: !!p.releases[approvalOf(p, known.release) - 1].imported,
-    sent: d.sent,
+    sent: d.sent && asShown(d.sent),
     // A report names it, so that one from before the release was sent again changes nothing.
     ...handover(d),
-    earlier: d.earlier ?? [],
+    earlier: (d.earlier ?? []).map(asShown),
     blocked: d.blocked,
     blocks: d.blocks,
     findings: d.findings ?? [],
@@ -779,6 +901,7 @@ export function developmentOf(p: Project, now: number, release?: number) {
     tasks: d.tasks.map((t) => ({ ...t, rev: revOf(t) })),
     difference: {
       since,
+      ...(sinceName && { sinceName }),
       added: count('added'),
       changed: count('changed'),
       removed: count('removed'),
@@ -799,12 +922,17 @@ export function shownOf(p: Project, release: number) {
     older: older?.runs ?? 0,
   }
 }
-// The project for its other pages, which do not draw it.
+// The project for its other pages, which do not draw it. Without the scheme and the runs they
+// cannot see any more whether work was reported, so the sending says it.
 export function withoutShown(p: Project): Project {
   if (!p.development) return p
-  const brief = Object.entries(p.development).map(
-    ([release, { scheme: _, runs: __, taken: ___, ...d }]) => [release, d] as const,
-  )
+  const brief = Object.entries(p.development).map(([release, d]) => {
+    const { scheme: _, runs: __, taken: ___, ...rest } = d
+    return [
+      release,
+      { ...rest, ...(d.sent && { sent: { ...asShown(d.sent), reported: wasReported(d) } }) },
+    ] as const
+  })
   return { ...p, development: Object.fromEntries(brief) }
 }
 export type Shown = ReturnType<typeof shownOf>

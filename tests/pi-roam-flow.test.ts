@@ -134,7 +134,7 @@ test('a release that the tech lead never accepts is blocked', { skip }, async (t
   assert.equal(c.state().state, 'blocked')
 })
 
-test('the third time the tech lead lets go what blocks nothing', { skip }, async (t) => {
+test('the tech lead sends the release back once for what blocks nothing', { skip }, async (t) => {
   const c = await container(t)
   await c.runs(['plan'], [whole], /Next: baag do 1/)
   await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
@@ -142,16 +142,19 @@ test('the third time the tech lead lets go what blocks nothing', { skip }, async
     const { answer, ...rest } = missed('No test', { number, title: 'Test', items: ['refund'] })
     return { ...rest, answer: { ...answer, blocks: false } }
   }
-  for (const n of [2, 3]) {
-    await c.runs(['finish'], [test(n)], /has not accepted the release/)
-    await c.runs(['do'], [builds(`echo ${n} > app.txt`), accepts()], /Next: baag finish/)
-  }
+  await c.runs(['finish'], [test(2)], /has not accepted the release/)
+  // It takes no attempt away from what blocks, also after a new sending of the same edition.
+  assert.equal(c.memory().seen[0].failed, 0)
+  assert.match(await c.baag('block', 'No bank'), /R1 is blocked/)
+  resend(c)
+  await c.runs(['plan'], [plan({ number: 2, title: 'Test', items: ['refund'] })], /Next: baag do 2/)
+  await c.runs(['do'], [builds('echo 2 > app.txt'), accepts()], /Next: baag finish/)
   // It writes no task any more. The tester still checks the whole release and knows of it.
-  await c.runs(['finish'], [test(4), accepts()], /R1 is published/)
+  await c.runs(['finish'], [test(3), accepts()], /R1 is published/)
   assert.match(c.asked().at(-1)!.prompt, /In the report of the release already[^]*No test/)
   const { text, stops } = c.state().findings.at(-1)!
   assert.deepEqual([text, stops], ['Accepting the release: No test', false])
-  assert.equal(c.state().tasks.length, 3)
+  assert.equal(c.state().tasks.length, 2)
 })
 
 test('the tech lead cannot accept what it says is blocked', { skip }, async (t) => {

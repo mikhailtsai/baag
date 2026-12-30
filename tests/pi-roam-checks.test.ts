@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
@@ -15,7 +16,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { Baag, type Development, waitingWords, waits } from '../integrations/pi-roam/plugin/baag.ts'
-import { accept, report } from '../src/development.ts'
+import { accept, report, stop } from '../src/development.ts'
 import {
   skip,
   together,
@@ -35,6 +36,7 @@ import {
   remember,
   resend,
   somebody,
+  stays,
 } from './pi-roam.ts'
 import { sendNow as send } from './released.ts'
 
@@ -314,7 +316,9 @@ test('the first look knows what was sent back, and the second one does not', { s
   await c.runs(['plan'], [plan(careful)], /Next: baag do 1/)
   let from = c.asked().length
   await c.runs(['do'], [builds('true'), accepts(), accepts()], /Next: baag finish/)
-  assert.deepEqual(looks(from), ['No label', undefined])
+  assert.deepEqual(looks(from), ['No button', undefined])
+  const again = c.asked().slice(from)
+  assert.match(again[1].prompt, /What an earlier check has sent back\n\nNo button\n[^]*\nNo label\n/)
   from = c.asked().length
   await c.runs(['finish'], [finds('Both fail')], /Run: baag plan/)
   await c.runs(
@@ -324,7 +328,8 @@ test('the first look knows what was sent back, and the second one does not', { s
   )
   await c.runs(['do'], [builds('echo four > app.txt'), accepts()], /Next: baag finish/)
   await c.runs(['finish'], [accepts()], /R1 is published/)
-  assert.deepEqual(looks(from), [undefined, undefined, 'Both fail'])
+  // Task 2 has an item of task 1, so what was sent back there goes along.
+  assert.deepEqual(looks(from), [undefined, 'No button', 'Both fail'])
 })
 
 test('what a check has found stays together if the command ends', { skip }, async (t) => {
@@ -396,7 +401,7 @@ test(
   { skip },
   async (t) => {
     const c = await container(t)
-    const last = () => /sent back\n\n(.*)/.exec(c.asked().at(-1)!.prompt)?.[1]
+    const last = () => /sent back\n\n([^#]*)/.exec(c.asked().at(-1)!.prompt)?.[1]
     await c.runs(['plan'], [whole], /Next: baag do 1/)
     const tries = ['two', 'three', 'four'].flatMap((x) => [
       builds(`echo ${x} > app.txt`),
@@ -410,16 +415,18 @@ test(
     const rest = { number: 3, title: 'Rest', items: ['balance', 'screen', 'refund'] }
     await c.runs(['plan'], [plan(other, rest)], /Next: baag do 2/)
     await c.runs(['do'], [builds('true'), accepts()], /Next: baag do 3/)
-    assert.equal(last(), 'No three')
+    assert.match(last()!, /^No two\n[^]*\nNo three\n/)
     assert.match(await c.baag('block', 'It cannot be'), /is blocked/)
     c.approve('Cancel at once')
     const again = { number: 4, title: 'Step', items: ['step'] }
     await c.runs(['plan'], [plan(rest, again)], /Next: baag do 3/)
+    // After a sending it is all that BAAG has, whatever was corrected since.
     await c.runs(['do'], [builds('true'), accepts()], /Next: baag do 4/)
-    assert.equal(last(), 'No three')
-    // By now all of its items are accepted, so nobody has to look at it again.
+    assert.match(last()!, /^No two\n[^]*\nNo three\n/)
     await c.runs(['do'], [builds('true'), accepts()], /Next: baag finish/)
-    assert.equal(last(), undefined)
+    assert.match(last()!, /^No two\n[^]*\nNo three\n/)
+    // All of its items are accepted by now, and what was sent back stays until the release is finished.
+    stays(c)
   },
 )
 
@@ -812,6 +819,143 @@ for (const [what, first] of [
     assert.match(c.asked().at(-1)!.prompt, /"cause": "No key"[^]*"cause": "A typo"/)
   })
 
+const looksOf = (c: Awaited<ReturnType<typeof container>>) => c.asked().filter((a) => a.role === 'tester')
+const levels = (c: Awaited<ReturnType<typeof container>>) =>
+  c.state().findings.map((f) => [f.text.split('\n')[0], f.level?.slice(0, 7), f.stops])
+const everything = /^You check work of someone else/
+const asksAgain = ({ schema }: { schema: string }) => /"again"/.test(schema)
+const unlikely = (what: string, again: boolean) => finds(what, 'high', { way: rare, again })
+
+for (const way of ['a new plan', 'a new sending'])
+  test(`a full look after ${way} sends back again what is not corrected`, { skip }, async (t) => {
+    const c = await container(t)
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    const lost = [1, 2, 3].flatMap((n) => [builds(`echo ${n} > app.txt`), finds('Lost')])
+    await c.runs(['do'], lost, /was not accepted 3 times/)
+    if (way === 'a new sending') {
+      c.change((q) => {
+        const { edition, mark } = c.state()
+        stop(q, owner, { release: 1, edition, mark: mark! })
+      })
+      resend(c)
+    }
+    await c.runs(['plan'], [whole], /Next: baag do 1/)
+    const from = looksOf(c).length
+    const before = c.state().findings.length
+    const both = unlikely('Lost', true)
+    both.answer.findings.push(...unlikely('A new rare case', false).answer.findings)
+    await c.runs(
+      ['do'],
+      [builds('echo four > app.txt'), both, corrects('echo five > app.txt', 'No key'), accepts()],
+      /Task 1 is accepted/,
+    )
+    const [full, correction] = looksOf(c).slice(from)
+    assert.match(full.prompt, everything)
+    assert.match(full.prompt, /What an earlier check has sent back\n\nLost/)
+    assert.ok(asksAgain(full))
+    assert.match(correction.prompt, /^You check corrections/)
+    assert.doesNotMatch(correction.prompt, /A new rare case/)
+    assert.deepEqual(levels(c).slice(before).toSorted(), [
+      ['A new rare case', 'Level 3', false],
+      ['Lost', 'Level 1', undefined],
+    ])
+  })
+
+test('a new rare finding stops nothing in a full look with earlier ones', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  const lost = [1, 2, 3].flatMap((n) => [builds(`echo ${n} > app.txt`), finds('Lost')])
+  await c.runs(['do'], lost, /was not accepted 3 times/)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  const work = [builds('echo four > app.txt'), unlikely('A new rare case', false)]
+  await c.runs(['do'], work, /Task 1 is accepted/)
+  assert.deepEqual(levels(c).at(-1), ['A new rare case', 'Level 3', false])
+})
+
+test('the whole release is sent back again for what is not corrected', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [finds('Lost')], /Run: baag plan/)
+  // Without an earlier finding nobody is asked whether it is one.
+  assert.ok(!asksAgain(looksOf(c).at(-1)!))
+  const more = (number: number) => plan({ number, title: 'More', items: ['refund'], after: [1] })
+  await c.runs(['plan'], [more(2)], /Next: baag do 2/)
+  await c.runs(['do'], [builds('echo three > app.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [unlikely('Lost', true)], /was not accepted[^]*Run: baag plan/)
+  assert.ok(asksAgain(looksOf(c).at(-1)!))
+  assert.deepEqual(levels(c), [
+    ['Lost', 'Level 2', undefined],
+    ['Lost', 'Level 1', undefined],
+  ])
+  await c.runs(['plan'], [more(3)], /Next: baag do 3/)
+  await c.runs(['do'], [builds('echo four > app.txt'), accepts()], /Next: baag finish/)
+  await c.runs(['finish'], [unlikely('A new rare case', false)], /R1 is published/)
+  assert.deepEqual(levels(c).at(-1), ['A new rare case', 'Level 3', false])
+})
+
+test('causes go along with earlier findings in a full look and are judged there', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  const lost = [1, 2, 3].flatMap((n) => [builds(`echo ${n} > app.txt`), finds('Lost')])
+  await c.runs(['do'], lost, /was not accepted 3 times/)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  await c.runs(
+    ['do'],
+    [
+      corrects('echo four > app.txt', 'No key'),
+      unlikely('Lost', true),
+      builds('echo five > app.txt'),
+      accepts(),
+    ],
+    /Task 1 is accepted/,
+  )
+  const [full, correction] = looksOf(c).slice(-2)
+  assert.match(full.prompt, everything)
+  assert.match(full.prompt, /The causes that the developer names[^]*No key/)
+  // It did not hold, so whoever corrects it next reads that.
+  assert.doesNotMatch(correction.prompt, /The causes that the developer names/)
+  const last = c.asked().findLast((a) => a.role === 'developer')!.prompt
+  assert.match(last, /Named before as the cause of "Charged twice": No key/)
+})
+
+for (const careful of [false, true])
+  test(
+    `a refusal without a reason leads to a full look${careful ? ', and a second one of a high-risk task' : ''}`,
+    { skip },
+    async (t) => {
+      const c = await container(t)
+      await c.runs(['plan'], [careful ? highRisk : whole], /Next: baag do 1/)
+      const signedOut = { role: 'tester', by: 'codex', fails: 'Please sign in' }
+      await c.runs(
+        ['do'],
+        [
+          builds('echo two > app.txt'),
+          finds('No button'),
+          builds('echo three > app.txt'),
+          silent,
+          builds('echo four > app.txt'),
+          signedOut,
+        ],
+        /Please sign in/,
+      )
+      // It is the same after an interruption.
+      const answers = careful ? [accepts(), accepts()] : [accepts()]
+      await c.runs(['do'], answers, /Task 1 is accepted/)
+      const [first, correction, , full, second] = looksOf(c)
+      assert.match(first.prompt, everything)
+      assert.match(correction.prompt, /^You check corrections/)
+      assert.match(full.prompt, everything)
+      assert.match(full.prompt, /What an earlier check has sent back\n\nNo button/)
+      assert.ok(asksAgain(full))
+      assert.equal(!!second, careful)
+      if (!second) return
+      assert.match(second.prompt, everything)
+      assert.doesNotMatch(second.prompt, /No button/)
+      assert.ok(!asksAgain(second))
+    },
+  )
+
 test('work that fails again after a new plan goes to the owner', { skip }, async (t) => {
   const c = await container(t)
   const thrice = (what: string) =>
@@ -901,7 +1045,7 @@ test('what a check has found is neither lost nor made harmless', { skip }, async
   writeFileSync(join(c.home, '.baag/work.json'), JSON.stringify({ ...memory, runs: 38 }))
   const proof = [{ claim: 'Lost is corrected', command: 'cat app.txt', output: 'three' }]
   const built = builds('echo three > app.txt', { answer: { done: true, answer: 'Done', proof } })
-  await c.runs(['do'], [built, finds('A last wish', 'low')], /is blocked/)
+  await c.runs(['do'], [built, finds('A last wish', 'low', { again: false })], /is blocked/)
   assert.match(c.asked().at(-1)!.prompt, /Lost is corrected/)
   assert.match(told(), /A last wish/)
   // The second look does not get what the proof says about the findings.
@@ -961,10 +1105,17 @@ test('work that waits for its check is not taken for merged', { skip }, async (t
   const one = { number: 1, title: 'One', items: ['step', 'balance'] }
   await c.runs(['plan'], [plan(one, { number: 2, title: 'Two', items: ['refund', 'screen'] })], /do 1/)
   const signedOut = { role: 'tester', by: 'codex', fails: 'Please sign in' }
-  await c.runs(['do'], [builds('echo two > one.txt'), signedOut], /Please sign in/)
+  // After a sending the server of the code answers only when the task is built already.
   c.commit(c.folder, 'other.txt', 'other\n')
   await c.baag('block', 'No tester')
   c.change((q) => send(q, owner, { release: 1, edition: 1 }))
+  execFileSync('git', ['update-ref', 'refs/remotes/origin/main', 'HEAD~1'], { cwd: c.folder })
+  const away = c.remote + '-away'
+  t.after(() => rmSync(away, { recursive: true, force: true }))
+  renameSync(c.remote, away)
+  await c.runs(['plan'], [plan(one, { number: 2, title: 'Two', items: ['refund', 'screen'] })], /do 1/)
+  await c.runs(['do'], [builds('echo two > one.txt'), signedOut], /Please sign in/)
+  renameSync(away, c.remote)
   await c.runs(['do'], [accepts()], /Next: baag do 2/)
   assert.doesNotMatch(c.asked().at(-1)!.prompt, /Merged from the branch/)
   // The next task has it.
@@ -1238,29 +1389,30 @@ test('what has sent the work back is not old in a later look at everything', { s
   )
   assert.match(
     c.asked().findLast((a) => /^You check work/.test(a.prompt))!.prompt,
-    /^You check work[^]*`again` is true for each[^]*Money is lost/,
+    /^You check work[^]*`again` is true if[^]*Money is lost/,
   )
   await c.runs(['finish'], [finds('Old', 'high', { old: true, again: false })], /R1 is published/)
 })
 
 test(
-  'after a refusal without a reason the next check still sees all that changed',
+  'after a refusal without a reason the whole release is looked at completely again',
   { skip },
   async (t) => {
     const c = await container(t)
     await c.runs(['plan'], [whole], /Next: baag do 1/)
     await c.runs(['do'], [builds('echo two > app.txt'), accepts()], /Next: baag finish/)
     await c.runs(['finish'], [finds('No button')], /Run: baag plan/)
-    const { at } = c.memory().seen[0]
     const nothing = { role: 'tester', answer: { accepted: false, careful: false, findings: [] } }
-    for (const [n, answer, says] of [
-      [2, nothing, /Run: baag plan/],
-      [3, accepts(), /R1 is published/],
+    for (const [n, answer, says, full] of [
+      [2, nothing, /Run: baag plan/, false],
+      [3, accepts(), /R1 is published/, true],
     ] as const) {
       await c.runs(['plan'], [plan({ number: n, title: 'Button', items: ['step'] })], /Next: baag do/)
       await c.runs(['do'], [builds(`echo ${n} > ${n}.txt`), accepts()], /Next: baag finish/)
       await c.runs(['finish'], [answer], says)
-      assert.ok(c.asked().at(-1)!.prompt.includes(`What has changed since that check\n\ngit diff ${at} `))
+      const { prompt } = c.asked().at(-1)!
+      assert.equal(/^You check work/.test(prompt), full)
+      assert.match(prompt, /What an earlier check has sent back\n\nNo button/)
     }
   },
 )
@@ -1490,4 +1642,32 @@ test('a second look takes nothing for old that a dropped task was sent back for'
   await c.runs(['do'], [builds('echo 4 > app.txt'), accepts(), accepts()], /Task 2 is accepted/)
   const looks = c.asked().filter((a) => a.role === 'tester')
   assert.match(looks.at(-1)!.prompt, /^You check work[^]*`old` is always false/)
+})
+
+test('a note does not let out what was sent back under it, also in a full look', { skip }, async (t) => {
+  const c = await container(t)
+  await c.runs(['plan'], [whole], /Next: baag do 1/)
+  assert.match(await c.baag('block', 'No bank'), /R1 is blocked/)
+  const again = (note: string) => c.change((q) => send(q, owner, { release: 1, edition: 1, note }))
+  again('The refund is wrong. Correct it. The old list stays.')
+  const wrong = finds('The refund is wrong')
+  const thrice = [1, 2, 3].flatMap((n) => [builds(`echo ${n}${n} > app.txt`), wrong])
+  await c.runs(['plan'], [whole], /Next: baag do/)
+  await c.runs(['do'], thrice, /Run: baag plan/)
+  await c.runs(['plan'], [whole], /Next: baag do/)
+  const misread = finds('The refund is wrong', 'medium', { noted: true, again: true })
+  await c.runs(
+    ['do'],
+    [builds('echo 4 > app.txt'), misread, builds('echo 5 > app.txt'), accepts()],
+    /baag finish/,
+  )
+  assert.equal(c.state().findings.at(-1)!.stops, undefined)
+  const looks = c.asked().filter((a) => a.role === 'tester')
+  assert.match(looks.at(-2)!.prompt, /^You check work[^]*wrong[^]*sent back under this note/)
+  // The next note can leave it.
+  assert.match(await c.baag('block', 'Later'), /R1 is blocked/)
+  again('The refund stays wrong for now.')
+  await c.runs(['plan'], [plan({ number: 2, title: 'Rest', items: ['refund'] })], /Next: baag do 2/)
+  await c.runs(['do'], [builds('echo 6 > app.txt'), misread], /Task 2 is accepted/)
+  assert.equal(c.state().findings.at(-1)!.stops, false)
 })

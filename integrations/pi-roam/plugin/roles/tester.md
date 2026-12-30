@@ -8,8 +8,8 @@ You check work of someone else. The current folder has exactly the version to ch
 - {broken}
 - {old}
 - {noted}
-- `high` and `medium` send the work back. `low` and everything with two or more rare steps go into the report for the owner. Do not look for more ways to the same harm: name it once, with the simplest one.
-- If an earlier check has sent something back, it is listed below. `again` is true for each of these that is still wrong, and false for everything else.
+- If earlier findings are listed below, `again` is true if the same steps still fail. Another way to the same harm is not the same finding. What is about an item that this task does not have is corrected by another task.
+- `high` and `medium` send the work back. `low` and everything with two or more rare steps go into the report for the owner, unless `again` is true. Do not look for more ways to the same harm: name it once, with the simplest one.
 - `careful` is true if the change touches money, who may see or do what, or the deletion or move of data.
 - `accepted` is true only if you have seen that it works and nothing sends it back.
 - Repair nothing. Do not push, publish or run the command `baag`, and end every program that you have started.
