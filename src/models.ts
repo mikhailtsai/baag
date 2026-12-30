@@ -2,6 +2,7 @@ import manifest from '../package.json' with { type: 'json' }
 import type { Language } from './languages.ts'
 import { z } from 'zod'
 import { ensure, Problem, type Item } from './graph.ts'
+import { evaluated } from './inspection.ts'
 
 export const providers = ['local', 'gemini', 'jev'] as const
 // The decision API of JEV. Other services offer the same one at an address of their own.
@@ -64,7 +65,7 @@ export function configured(env = process.env) {
       !env.LLM_API_KEY,
     local: local ? modelId : null,
     gemini: env.GOOGLE_CLOUD_PROJECT && env.GOOGLE_ACCESS_TOKEN ? 'gemini-decision-2' : null,
-    jev: env.JEV_API_KEY ? env.JEV_MODEL || 'jev-latest' : null,
+    jev: env.JEV_API_KEY ? env.JEV_MODEL || evaluated.model : null,
     llm: env.LLM_URL && env.LLM_MODEL ? env.LLM_MODEL : null,
     limit: Number.isSafeInteger(budget) && budget > 0 ? budget : 0,
   }

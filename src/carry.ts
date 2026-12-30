@@ -4,6 +4,7 @@
 import {
   inspectionRubric,
   inspectionStatus,
+  memoized,
   questionMark,
   separate,
   type Answer,
@@ -142,21 +143,13 @@ export function withEarlier(p: Project, subject: Subject, plan: Plan, model?: Mo
   })
   return [...[...carried.values()].sort((a, b) => a.time - b.time), ...own]
 }
-function memoized<K, V>(make: (key: K) => V) {
-  const known = new Map<K, V>()
-  return (key: K) => {
-    if (!known.has(key)) known.set(key, make(key))
-    return known.get(key)!
-  }
-}
-
 // A draft finds earlier answers each time it is shown. A candidate got them when it
 // was built and keeps them, so its state depends on nothing outside of it.
 export function semanticReview(p: Project, subject: Subject, active: boolean, model?: Model | null) {
   const draft = !('refs' in subject)
   const plan = semanticPlan(p, subject, active)
   const rounds = active ? withEarlier(p, subject, plan, draft ? model : null) : subject.rounds
-  return { plan, status: inspectionStatus(plan, { ...subject, rounds }, model) }
+  return { plan, status: inspectionStatus(plan, { ...subject, rounds }) }
 }
 // Freezes the earlier answers with a new candidate.
 export function carryInto(p: Project, c: Candidate, model?: Model | null) {

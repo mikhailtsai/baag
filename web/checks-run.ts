@@ -4,6 +4,7 @@ import { uid } from '../src/graph.ts'
 import { batch } from '../src/inspection.ts'
 
 export type Packet = ReturnType<typeof batch>
+export type Call = { packet: Packet; questions: number }
 export type Subject = {
   project: string
   user: string
@@ -70,22 +71,21 @@ export const stop = () => {
 
 // Sends exactly the packets that the owner has seen, one after another. The server
 // refuses one that is no longer the next, and the first failure ends the run.
-export async function start(subject: Subject, packets: Packet[]) {
+export async function start(subject: Subject, sent: Call[]) {
   if (active(current)) return
   const { project, user, type, id, routeKey } = subject
   let { revision, round } = subject
-  const count = (p: Packet) => Object.keys(p.questions).length
   set({
     project,
     subject: id,
     revision,
     state: 'running',
-    calls: packets.length,
+    calls: sent.length,
     saved: 0,
-    questions: packets.reduce((n, p) => n + count(p), 0),
+    questions: sent.reduce((n, c) => n + c.questions, 0),
     checked: 0,
   })
-  for (const packet of packets) {
+  for (const { packet, questions } of sent) {
     if (current!.state === 'stopping') return set({ ...current!, state: 'stopped' })
     try {
       const next = await api<{ revision: number; round: number }>('projects/' + project + '/inspect', {
@@ -99,7 +99,7 @@ export async function start(subject: Subject, packets: Packet[]) {
       const unsent = e instanceof ApiError && e.sent === false
       return set({ ...current!, state: 'failed', refused, unsent, error: (e as Error).message })
     }
-    set({ ...current!, revision, saved: current!.saved + 1, checked: current!.checked + count(packet) })
+    set({ ...current!, revision, saved: current!.saved + 1, checked: current!.checked + questions })
   }
   set({ ...current!, state: 'done' })
 }

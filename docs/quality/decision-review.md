@@ -1,16 +1,55 @@
 # Evaluating semantic checks
 
-[Owner workflow](../semantic-review.md) · [Synthetic cases and recorded reply](../../tests/fixtures/jev-review.json) · [Offline tests](../../tests/inspection.test.ts)
+[Owner workflow](../semantic-review.md) · [Offline tests](../../tests/inspection.test.ts) · [Script](../../scripts/checks.ts)
 
 ## Current questions
 
+Until December 2026 most answers of a real review were “could not decide”: 30 of 39 in one release of BAAG itself. A question about two texts had four answers. “They agree” and “they have nothing in common” both mean that all is well, but the model divided its certainty between them, and neither reached 0.80. The model also got whole texts and did not learn what had changed, and only pairs with three kinds of links were compared.
+
+Now each question has a yes or a no, and the answers to several short questions count together. How a mark comes about is in [the workflow](../semantic-review.md#data-limits-and-history).
+
+### What was measured
+
+All of this went to JEV on 28 December 2026. The rules for choosing were written before the replies.
+
+- **Which questions and which model.** 73 contradictions and 28 harmless edits in the approved releases of BAAG. Twelve of the contradictions were real: a release had changed one item and forgotten the other. The others were made for the measurement. The previous questions found 13 with JEV 1.14.0 and 33 with JEV 1.16.0. The new ones found 48 and 61. The questions were chosen with 44 of the contradictions, and the other 29 only show how they do.
+- **Russian texts.** 16 contradictions and 16 harmless pairs: all 16 found, none marked wrongly.
+- **A whole specification.** All 931 pairs of one release: 36 marks. In 16 of them the texts did contradict each other or one was unclear, 20 were wrong. Before the measurement we had decided to look for another way if fewer than a third were real.
+- **Failure and repeat.** 49 steps as they are, and again without every sentence about failure or repeating. The question about a failure separates the two well enough. The one about a second attempt does not, so BAAG no longer asks it.
+
+### The control set
+
+[This set](../../tests/fixtures/checks.json.gz) keeps the texts, the right answers and what `jev-1.16.0` answered to exactly the questions of BAAG:
+
+| Question                         | Problems found | Marked without a problem |
+| -------------------------------- | -------------: | -----------------------: |
+| Two items                        |       77 of 89 |                  1 of 44 |
+| The text of a rule and its table |       45 of 46 |                  2 of 56 |
+| The outcome of a failure         |       38 of 51 |                  4 of 51 |
+
+`node scripts/checks.ts` prints these numbers and the names of the missed ones. The offline test fails if a word of a question, the size of a call or the model changes, because the numbers then say nothing about BAAG any more. Ask everything again before such a change goes out: `JEV_API_KEY=… node scripts/checks.ts MODEL save` takes 28 calls and costs a few cents. If the result is worse, keep the old words or choose other limits in `src/inspection.ts`.
+
+### Known weaknesses
+
+- **What a release forgot is the hardest.** Of the twelve real contradictions the questions found eight.
+- **One person wrote and judged most of the set.** The made contradictions are clearer than those that happen by themselves.
+- **The limits hold for one model.** `jev-latest` can mean another model tomorrow, so assign `jev-1.16.0`.
+- **Pairs without a link are never compared.** A contradiction between two items that do not name each other stays unnoticed.
+- Gemini and other decision services were not measured with these questions.
+
+## Earlier questions
+
+The rest of this page is history. Its questions are no longer asked, and their examples and replies are in the repository up to version 0.6.0.
+
+### The question about a table until December 2026
+
 After the measurement below, the question about a rule and its table (`table`) was worded again. It asked whether the text says _anything else_ than the table. Now it asks how the two relate, in the same way as the question about two descriptions. It also says that a number without a name in the table measures what the text measures. The second wording changed a little. The other questions stayed the same, but they are no longer asked about a change that the model cannot see.
 
-[19 invented examples](../../tests/fixtures/review-3.json), most of them with matching limits, went to JEV 1.14.0 on 25 December 2026. The rule for choosing was written before the replies: the first ten may decide, the other nine only show how the chosen wording does. The numbers are answers as expected after the thresholds of BAAG. None of the first ten was wrong and sure.
+19 invented examples, most of them with matching limits, went to JEV 1.14.0 on 25 December 2026. The rule for choosing was written before the replies: the first ten may decide, the other nine only show how the chosen wording does. The numbers are answers as expected after the thresholds of BAAG. None of the first ten was wrong and sure.
 
 | Wording             | First ten | Other nine | Wrong and sure |
 | ------------------- | --------: | ---------: | -------------: |
-| New, used now       |         9 |          7 |              1 |
+| New, used then      |         9 |          7 |              1 |
 | Previous            |         7 |          7 |              1 |
 | New, second wording |         8 |          6 |              1 |
 
@@ -29,9 +68,9 @@ Two more measurements compared three ways to write a limit in the table. The thi
 | `< 18 years (18 not included)`   |         28 / 3 / 1 |          24 / 3 / 1 |       25 / 2 / 1 |
 | `less than 18 years, but not 18` |         23 / 9 / 0 |          21 / 5 / 2 |                  |
 
-By the rule of the third measurement the last way would have won. That rule hardly counted the clear cases it left to a person. We therefore wrote another rule, with a price for both mistakes, before the fourth measurement and after we had seen the third. By that rule the sign alone won, by a difference within the spread of a repeated call. **So BAAG keeps the sign alone.** The [examples and replies](../../tests/fixtures/review-4.json) of both are kept with limits written this way.
+By the rule of the third measurement the last way would have won. That rule hardly counted the clear cases it left to a person. We therefore wrote another rule, with a price for both mistakes, before the fourth measurement and after we had seen the third. By that rule the sign alone won, by a difference within the spread of a repeated call. **So BAAG keeps the sign alone.**
 
-### Known weaknesses
+### Weaknesses then
 
 Look at these places yourself. BAAG shows a wrong sure answer as “no remarks”, so nobody asks again.
 
@@ -42,7 +81,7 @@ Look at these places yourself. BAAG shows a wrong sure answer as “no remarks�
 
 The questions changed again after use on a real specification: most answers were “low confidence” or “more context needed”, also where the rule and its example said the same. The model was asked about the result of a table that it did not get, and had no answer for two texts that have nothing in common. Now the table goes along, and “nothing to compare” is an answer of its own.
 
-The [examples for these questions](../../tests/fixtures/review-2.json) are invented and contain a clear contradiction, a full match, an unrelated pair and a real lack of detail. They were sent to JEV 1.14.0 on 25 December 2026: the 15 pairs and tables with the questions before and after the change, and once more with the questions after it. The table counts what BAAG shows after its thresholds.
+The examples for these questions are invented and contain a clear contradiction, a full match, an unrelated pair and a real lack of detail. They were sent to JEV 1.14.0 on 25 December 2026: the 15 pairs and tables with the questions before and after the change, and once more with the questions after it. The table counts what BAAG shows after its thresholds.
 
 | 15 pairs and tables         | As expected | Clear case left uncertain | Wrong and sure |
 | --------------------------- | ----------: | ------------------------: | -------------: |
@@ -78,9 +117,3 @@ The comparison used JEV 1.14.0, one request per variant, the same 16 cases in th
 | Per-question inputs, revised questions |                       14 |                      0 |                   2 |                          0 |
 
 The two previously unresolved cases were an email label edit and an omitted failure outcome for withdrawal. Reversing the revised batch preserved the 16 final verdicts in another run. Individual scores varied. Wording and context changed together in the comparison. This small sample cannot establish an error rate for real products or other providers. The recorded reply is from a separate repeat using the application code.
-
-## Regression checks
-
-Run `node --test tests/inspection.test.ts` locally. The offline test decodes the saved response to the earlier questions and compares it to the expected labels. For the reply of December 2026 it does the same, where two clear cases stay uncertain. It also checks that each carries only its own inputs, also when issued by itself, and that every expected answer is possible. No live provider is used by the test.
-
-A result must meet the score and margin thresholds. JEV [derives confidence from the highest probability](https://docs.typesafe.ai/confidence), so BAAG looks only at the probabilities. Using the lower of the two numbers had raised the threshold from 0.80 to about 0.87 with three answers. A weak vote can be rephrased once with owner consent. A confident finding of insufficient evidence stays open until a person reviews the requirements. A new wording cannot supply a missing business rule.

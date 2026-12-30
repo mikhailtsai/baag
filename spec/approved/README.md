@@ -1,9 +1,11 @@
 # Approved BAAG specifications
 
-BAAG describes itself in its own format. The owner approved R1 to R8. Claude approved R9 to R12 [with the owner's permission](#changes-in-r9). R13, R13.2 and R14 were approved [in a studio](#changes-in-r14). **R14** is current. If `static/version.json` names a later release, this page lags behind. It is written in plain English and has no gaps.
+BAAG describes itself in its own format. The owner approved R1 to R8. Claude approved R9 to R12 [with the owner's permission](#changes-in-r9). The owner approved R13 and all later ones [in a studio](#changes-in-r16). **R16** is current. If `static/version.json` names a later release, this page lags behind. It is written in plain English and has no gaps.
 
 | Release | Graph            | Review copy        | Scope                                         |
 | ------- | ---------------- | ------------------ | --------------------------------------------- |
+| R16     | [JSON](R16.json) | None               | 457 items, 2,314 links, 8 domains, 5 modules  |
+| R15.5   | [JSON](R15.json) | None               | 445 items, 2,270 links, 8 domains, 5 modules  |
 | R14     | [JSON](R14.json) | None               | 436 items, 2,244 links, 8 domains, 5 modules  |
 | R13.2   | [JSON](R13.json) | None               | 431 items, 2,220 links, 8 domains, 5 modules  |
 | R12     | [JSON](R12.json) | [Markdown](R12.md) | 424 items, 2,207 links, 8 domains, 5 modules  |
@@ -35,6 +37,24 @@ Two things in it are not exact. A blocked edition has the text of the last editi
 To start again at R1 from a single release, import its JSON graph from the table above instead. The Markdown file next to it is its text copy.
 
 The snapshot contains the name, source number, language and authored graph. Account settings, discussions, release presentations, decisions made during approval, keys and runners stay outside it. The [private project transfer](../../docs/operations.md#move-a-project-or-retire-it) preserves release numbers, presentations and drafts. A [private backup](../../docs/install.md#backup-and-restore) restores the installation. Keep both outside Git.
+
+## Changes in R16
+
+R16 makes the semantic checks useful: BAAG asks short yes or no questions, and a number decides which places it marks. It also limits how often small things send a release back in the container, and clears up places where two items did not agree. It adds SR1-2, SR1-3, SR6-5, SR6-6, SR6-7, M2-1, M2-2, DV1-7, DV1-8, EX2-6, EX2-7, EX2-8 and EX2-9, updates 50 items and removes SR3-1. [How the checks were measured](../../docs/quality/decision-review.md).
+
+**Who approved it.** The owner of the BAAG project in its own studio, which records the approval for the owner's account: on 30 December 2026 at 18:37 (UTC).
+
+- **Record.** Claude built R16 together with its text, outside of the executor, and prepared this record. Separate runs of Claude without the context of the author have reviewed the code and compared the text with it.
+- **Subject.** SHA-256 of `R16.json`: `e7635c2334578565553cf66e6e89c72c54bd25397712711208780e478ed8ea02`.
+
+## Changes in R15
+
+R15 lets the owner add to a release before its work begins and stop one in development. R15.2 to R15.5 correct R15 in itself, so they have the same number. Together they add DV1-5, DV1-6, C3-2, C3-3, DV3-7, DV3-8, S80, DV2-3 and EX2-5, update 32 items and remove none.
+
+**Who approved it.** The owner of the BAAG project in its own studio, which records each approval for the owner's account: R15 on 29 December 2026 at 01:23 (UTC), R15.2 at 13:52 and R15.3 at 18:51 on the same day, R15.4 on 30 December at 00:13 and R15.5 at 11:12.
+
+- **Record.** `R15.json` has the text of R15.5. The texts of the earlier editions are only in the studio.
+- **Subject.** SHA-256 of `R15.json`: `0df25c44c82b0edd57f40793df6524e507a83c30d790883c7a3837f6bf13a767`.
 
 ## Changes in R14
 
