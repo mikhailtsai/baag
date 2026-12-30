@@ -170,6 +170,12 @@ export function requestReview(p: Project, a: Agent, x: ReviewRequest, now: numbe
   return r.id
 }
 
+// After a recovery nobody gets a version that was sent before it. The owner decides anew.
+export function closeReview(p: Project, now = Date.now()) {
+  const open = openReview(p)
+  if (open) Object.assign(open, { withdrawn: true, ended: now })
+}
+
 const contentOf = ({ report, model, failed }: SpecReview) =>
   report ? { ...report, model } : { reason: failed, ...(model && { model }) }
 // What the executor says about a request. The same report again changes nothing.
@@ -237,8 +243,7 @@ export function handedReview(p: Project, review?: string) {
 // The same with everything that a reader needs, as one file.
 export function reviewFile(p: Project, review: string) {
   const request = handedReview(p, review)!
-  const { graph, base, refs } = versionOf(p, openReview(p)!.at)
-  const before = reviewBase(p, { base, refs })
+  const { graph, base } = versionOf(p, openReview(p)!.at)
   const last = editions(p.releases).at(-1)
   const release = last ? builtBefore(p, last.release + 1) : 0
   const num = release ? approvalOf(p, release) : 0
@@ -259,7 +264,8 @@ export function reviewFile(p: Project, review: string) {
       ? { ...running, release, name: nameOf(editionOf(p, num)), marks: marksOf(p, num) }
       : null,
     base: base ? nameOf(editionOf(p, base)) : null,
-    changed: diff(before.graph, graph).map(({ id, kind, from, to }) => ({
+    // Without a release everything is new, also in a first version that began with an imported text.
+    changed: diff(base ? releaseGraph(p, base) : [], graph).map(({ id, kind, from, to }) => ({
       id,
       change: kind.toLowerCase() as 'added' | 'changed' | 'removed',
       title: (to ?? from)!.title,

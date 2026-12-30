@@ -396,8 +396,8 @@ export class Store {
           const p = this.read(pid)
           const now = Date.now()
           acceptReview(p, a, cmd, now)
-          // In a full project the owner still has to learn that there is no report.
-          this.save(p, cmd.op === 'report' ? this.projectBytes + reservedBytes : Infinity)
+          // The reserve belongs to the release. The owner still has to learn that there is no report.
+          this.save(p, cmd.op === 'report' ? this.projectBytes : Infinity)
           return { at: now }
         }),
       )

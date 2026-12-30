@@ -6,7 +6,7 @@ import { createServer, type ServerResponse } from 'node:http'
 import { type AddressInfo } from 'node:net'
 import { dirname, join } from 'node:path'
 import test, { type TestContext } from 'node:test'
-import { answerOf, keyWorks, reviews } from '../integrations/pi-roam/plugin/review.ts'
+import { answerOf, keyWorks, reviews, secret } from '../integrations/pi-roam/plugin/review.ts'
 import { implement, marksOf } from '../src/development.ts'
 import { requestReview } from '../src/spec-review.ts'
 import { apply, ref } from '../src/workflow.ts'
@@ -206,10 +206,12 @@ test(
     assert.equal(c.asked.length, 0)
     c.set()
 
+    // An address without a slash at the end is the same one, and the key is in no report.
+    c.set({ reviewer: { address: c.address.slice(0, -1) } })
     c.send()
-    c.refuses(401, { message: 'Wrong', code: 'invalid_api_key' })
+    c.refuses(401, { message: 'Wrong key: subq-key', code: 'invalid_api_key' })
     await look()
-    assert.match(c.last().failed!, /does not know the key/)
+    assert.match(c.last().failed!, /does not know the key[^]*Wrong key: \*\*\*$/)
 
     // It has no time. That is no try, and nobody is asked before the time that it has named.
     c.send()
@@ -247,6 +249,24 @@ test(
     )
     await look()
     assert.match(c.last().failed!, /did not finish[^]*max_output_tokens/)
+
+    // BAAG is away when the end comes. The model is not asked again for that.
+    c.send()
+    const asked = c.asked.length
+    let away: { mock: { restore: () => void } }
+    c.plan.push((res) => {
+      away = t.mock.method(globalThis, 'fetch', () => Promise.reject(Error('Away')))
+      res.end(
+        event('response.incomplete', { incomplete_details: { reason: 'content' }, status: 'incomplete' }),
+      )
+    })
+    await assert.rejects(look())
+    await assert.rejects(look())
+    assert.equal(c.last().failed, undefined)
+    away!.mock.restore()
+    await look()
+    assert.match(c.last().failed!, /did not finish[^]*content/)
+    assert.equal(c.asked.length, asked + 1)
   },
 )
 
@@ -339,6 +359,19 @@ test('an earlier BAAG has no reviews, and that is no trouble', { skip }, async (
     await keyWorks({ model: 'm', effort: 'low', address: 'http://127.0.0.1:1/' }, 'x'),
     undefined,
   )
+})
+
+test('a file that by its name holds keys goes to no model', () => {
+  const keys =
+    '.env .env.local .env.production prod.env config/production.env .envrc .npmrc .pypirc .htpasswd ' +
+    '.pgpass .aws/credentials .docker/config.json credentials.json config/credentials.yml.enc ' +
+    'config/secrets.yml k8s/app-secret.yaml service-account-prod.json client_secret_1.json id_rsa ' +
+    'tls/server.key cert.pem terraform.tfstate terraform.tfstate.backup prod.tfvars prod.auto.tfvars.json'
+  for (const path of keys.split(' ')) assert.ok(secret(path), path)
+  const code =
+    '.env.example .env.sample prod.env.template secrets.example.yml src/env.ts src/app.env.ts ' +
+    'src/secret.ts src/credentials.py docs/secrets.md .docker/Dockerfile keys.ts tokens.json package.json'
+  for (const path of code.split(' ')) assert.ok(!secret(path), path)
 })
 
 test('SubQ is asked whether it knows the key', async (t) => {

@@ -60,9 +60,10 @@ const counted = (counts: Record<FindingLevel, number>) =>
     .filter((l) => counts[l])
     .map((l) => msg(levels[l]) + ' ' + counts[l])
     .join(' · ') || msg('Nothing found')
+const isOpen = (r: ReviewBrief) => ['waiting', 'underway'].includes(r.state)
 const queryOf = (of: ReviewSubject) => new URLSearchParams(of).toString()
 
-function useReviews(project: string, of: ReviewSubject, review?: string) {
+function useReviews(project: string, of: ReviewSubject, review?: string, on = true) {
   const [state, show] = useState<Status>()
   const [error, fail] = useState('')
   const query = queryOf(of) + (review ? '&review=' + review : '')
@@ -75,6 +76,7 @@ function useReviews(project: string, of: ReviewSubject, review?: string) {
     }
   }, [project, query])
   useEffect(() => {
+    if (!on) return
     const visible = () => {
       if (!document.hidden) void refresh()
     }
@@ -85,17 +87,19 @@ function useReviews(project: string, of: ReviewSubject, review?: string) {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', visible)
     }
-  }, [refresh])
+  }, [refresh, on])
   return { state, error, refresh }
 }
 
 // Whether a version was reviewed, in one line that opens the page. It holds nothing.
 export function ReviewNotice({ p, of, open }: { p: Project; of: ReviewSubject; open: () => void }) {
-  const [last, report] = useMemo(() => {
-    const all = reviewsOf(p, of)
-    const found = all.find((r) => r.report)
-    return [all[0] && reviewBrief(p, all[0], of), found && reviewBrief(p, found, of)]
-  }, [p, queryOf(of)])
+  const loaded = useMemo(() => reviewsOf(p, of).map((r) => reviewBrief(p, r, of)), [p, queryOf(of)])
+  // The report can come while the owner reads this page and is about to decide.
+  const waits = !!loaded[0] && isOpen(loaded[0])
+  const { state } = useReviews(p.id, of, undefined, waits)
+  const all = (waits && state?.reviews) || loaded
+  const last = all[0]
+  const report = all.find((r) => r.counts)
   return (
     <button className="reviewScan specReviewNotice" onClick={open}>
       <SearchCheck />
@@ -250,6 +254,7 @@ export function SpecReview({
   edit,
   run,
   reload,
+  renew,
   present,
 }: {
   p: Project
@@ -263,7 +268,10 @@ export function SpecReview({
   open: (id: string) => void
   edit?: (id: string) => void
   run: (act: () => Promise<unknown>) => Promise<void>
+  // After a command of this page.
   reload: () => Promise<void>
+  // The server has something new. It can come while somebody edits an item.
+  renew: () => void
   // On to the decision, only from a candidate.
   present?: () => void
 }) {
@@ -280,9 +288,10 @@ export function SpecReview({
         .join(),
     [p, queryOf(of)],
   )
+  // Each answer tries again, because an open dialog puts it off.
   useEffect(() => {
-    if (news !== undefined && news !== known) void reload().catch(() => {})
-  }, [news])
+    if (news !== undefined && news !== known) renew()
+  }, [state])
   const ask = (request: object) =>
     run(async () => {
       try {
@@ -302,7 +311,7 @@ export function SpecReview({
   const { reviews, report, connections } = state
   const last = reviews[0]
   const shown = report && reviews.find((r) => r.review === report.review)
-  const active = last && ['waiting', 'underway'].includes(last.state) ? last : undefined
+  const active = last && isOpen(last) ? last : undefined
   const elsewhere = !active && state.open
   const send = 'branch' in of ? { branch: of.branch, revision } : of
   return (

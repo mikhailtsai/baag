@@ -248,6 +248,9 @@ function App() {
   const [login, setLogin] = useState(''),
     [password, secret] = useState('')
   const lock = useRef(false)
+  // Whether a dialog is open now, for an answer that comes later.
+  const dialog = useRef(false)
+  dialog.current = !!modal
   const p = work?.p ?? preview
   const base = 'projects/' + p.id
   const candidate = p.candidates.find((c) => c.id === locationKey)
@@ -464,9 +467,11 @@ function App() {
     return workspace
   }
   // The server has said something newer than this page has. It never goes over text that is not
-  // saved or a command that runs, and the next answer of the server tries again.
+  // saved, an open dialog or a command that runs, and the next answer of the server tries again.
+  // A dialog keeps the text that it was opened with. With a newer version behind it the server
+  // would take that text for an edit of this newer version.
   async function renew() {
-    const free = () => !lock.current && !unsaved()
+    const free = () => !lock.current && !dialog.current && !unsaved()
     if (!free()) return
     try {
       const next = await fetchWorkspace('projects/' + p.id)
@@ -1417,7 +1422,11 @@ function App() {
                     }
                     open={read}
                     edit={editable ? (id) => edit(graph.find((n) => n.id === id)) : undefined}
-                    reload={async () => setWork(await fetchWorkspace(base))}
+                    reload={async () => {
+                      const next = await fetchWorkspace(base)
+                      setWork((now) => (now?.p.id === next.p.id ? next : now))
+                    }}
+                    renew={() => void renew()}
                     present={candidate ? () => switchMode('report') : undefined}
                   />
                 </div>

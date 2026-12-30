@@ -101,8 +101,21 @@ const pictures =
 const generated =
   /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|Cargo\.lock|poetry\.lock|uv\.lock|Gemfile\.lock|composer\.lock|go\.sum|Podfile\.lock)$|\.min\.(js|css)$|\.map$/
 // A key does not belong into Git at all, and it goes to no model from here.
-const secret =
-  /(^|\/)(\.env(\.(?!example$|sample$|template$)[^/]*)?|\.npmrc|\.netrc|\.git-credentials|id_(rsa|dsa|ecdsa|ed25519))$|\.(pem|key|p12|pfx|jks|keystore|kdbx)$/i
+const secrets = [
+  /^\.?(envrc|npmrc|yarnrc\.yml|netrc|pypirc|htpasswd|pgpass|my\.cnf|dockercfg|dockerconfigjson|git-credentials|vault_pass|vault-token|kubeconfig)$/i,
+  // Also `prod.env` and `.env.local`, and not a source such as `app.env.ts`.
+  /\.env(\.(?!([cm]?[jt]sx?|py|rb|go|java|kt|rs|php|cs)$)[^.]+)?$/i,
+  /(^|[._-])(secrets?|credentials?|service[_-]?account|client[_-]?secret)([_-][^.]*)?(\.(ya?ml|json|toml|ini|txt|env|properties|enc|xml|csv|conf|cfg))*$/i,
+  /^id_(rsa|dsa|ecdsa|ed25519)$/i,
+  /\.(pem|key|p8|p12|pfx|jks|keystore|kdbx|ppk|gpg|tfvars|tfstate)(\.(json|backup))?$/i,
+]
+const folders = /(^|\/)(\.(aws|ssh|gnupg|kube)\/|\.docker\/config\.json$)/i
+export const secret = (path: string) => {
+  const name = path.slice(path.lastIndexOf('/') + 1)
+  // Such a file shows only which keys there are.
+  if (/[._-](example|sample|template|dist)(\.[^.]+)?$/i.test(name)) return false
+  return folders.test(path) || secrets.some((s) => s.test(name))
+}
 const data = new Set(
   '.json .jsonl .ndjson .csv .tsv .xml .svg .txt .snap .sql .yaml .yml .lock .html'.split(' '),
 )
@@ -139,7 +152,7 @@ export async function codeOf(
   const texts = listed.filter(({ mode, path, size }) => {
     if (mode === '160000')
       unread.push(path + ': ' + say('a repository of its own', 'отдельный репозиторий'))
-    else if (secret.test(path)) unread.push(path + ': ' + say('can hold a key', 'может содержать ключ'))
+    else if (secret(path)) unread.push(path + ': ' + say('can hold a key', 'может содержать ключ'))
     else if (copies && path.startsWith(copies)) return false
     else if (!mode.startsWith('100') || pictures.test(path) || generated.test(path)) other++
     else if (data.has(extname(path).toLowerCase()) && size > largest)
@@ -214,7 +227,14 @@ export async function commitOf(
       return false
     }
   }
-  const quiet = ['--quiet', '--no-tags', '--no-write-fetch-head', '--no-auto-gc', '--refmap=']
+  const quiet = [
+    '--quiet',
+    '--no-tags',
+    '--no-write-fetch-head',
+    '--no-auto-gc',
+    '--no-recurse-submodules',
+    '--refmap=',
+  ]
   const theirs = 'refs/heads/' + s.branch
   const head =
     (await git('ls-remote', '--exit-code', 'origin', theirs)
@@ -341,9 +361,13 @@ export function reportOf(answer: Answer, v: Version, code: Code, model: string, 
   return { ...report, ...(more && { more }) }
 }
 
+// With and without a slash at the end of the address.
+const urlOf = (address: string) => new URL('responses', address.replace(/\/*$/, '/'))
 type Reply = { status: number; headers: Record<string, unknown>; text: string }
 // Not `fetch`: it gives up if nothing comes for five minutes, and the model can think for longer.
 function post(url: URL, key: string, body: string, signal: AbortSignal, record: RunRecord) {
+  // A server can repeat the key in its error, and that becomes the reason that everybody reads.
+  const hidden = (text: string) => text.replaceAll(key, '***')
   return new Promise<Reply>((done, fail) => {
     const ask = url.protocol === 'http:' ? http : https
     const req = ask(
@@ -363,11 +387,13 @@ function post(url: URL, key: string, body: string, signal: AbortSignal, record: 
         res.setEncoding('utf8')
         res.on('data', (part: string) => {
           text += part
-          record.write(part, res)
+          record.write(hidden(part), res)
           if (text.length > 64 * 2 ** 20) req.destroy(Error('The answer has no end'))
         })
         res.on('error', fail)
-        res.on('end', () => done({ status: res.statusCode ?? 0, headers: res.headers, text }))
+        res.on('end', () =>
+          done({ status: res.statusCode ?? 0, headers: res.headers, text: hidden(text) }),
+        )
       },
     )
     req.on('error', fail)
@@ -377,7 +403,7 @@ function post(url: URL, key: string, body: string, signal: AbortSignal, record: 
 // Whether SubQ takes the key. The shortest request there is, because the list of models needs none.
 export async function keyWorks({ address, model }: Settings['reviewer'], key: string) {
   try {
-    const { status } = await fetch(new URL('responses', address), {
+    const { status } = await fetch(urlOf(address), {
       method: 'POST',
       signal: AbortSignal.timeout(60000),
       headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
@@ -434,7 +460,7 @@ async function askModel(
     store: false,
     stream: true,
   })
-  const r = await post(new URL('responses', address), s.subq!, body, signal, record)
+  const r = await post(urlOf(address), s.subq!, body, signal, record)
   if (r.status !== 200) {
     let error: { message?: string; code?: string } = {}
     try {
@@ -541,7 +567,9 @@ type Memory = {
   // How often the model had no time.
   waits?: number
   until?: number
+  // What it came to. It is sent until Baag has it, and the model is not asked again.
   report?: object
+  failed?: string
   said?: string
 }
 const file = () => stateFile('review.json')
@@ -602,6 +630,7 @@ async function next(now: () => number) {
     rmSync(file(), { force: true })
   }
   if (m.report) return finish(m.report)
+  if (m.failed) return fail(m.failed)
   if (m.until && now() < m.until) return
   const v = await baag.version<Version>(id)
   if (!Array.isArray(v.graph) || !v.graph.length || v.request?.review !== id)
@@ -636,15 +665,16 @@ async function next(now: () => number) {
   try {
     report = await review(s, v, stop.signal)
   } catch (e) {
-    if ((await waiting()) !== id) return
-    if (e instanceof Failed) return fail(e.message)
+    // Written down before Baag is asked, which can be away just now.
     const said = (e as Error).message
-    if (e instanceof Later) {
-      const waits = (m.waits ?? 0) + 1
-      if (waits > 24)
-        return fail(say('SubQ has no time for this: ', 'У SubQ нет времени на этот запрос: ') + said)
-      keep({ tries: m.tries - 1, waits, until: e.until, said })
-    } else keep({ until: now() + m.tries * minute, said })
+    const waits = (m.waits ?? 0) + 1
+    if (e instanceof Failed) keep({ failed: said })
+    else if (!(e instanceof Later)) keep({ until: now() + m.tries * minute, said })
+    else if (waits <= 24) keep({ tries: m.tries - 1, waits, until: e.until, said })
+    else
+      keep({ failed: say('SubQ has no time for this: ', 'У SubQ нет времени на этот запрос: ') + said })
+    if ((await waiting()) !== id) return
+    if (m.failed) return fail(m.failed)
     throw e
   } finally {
     clearTimeout(late)

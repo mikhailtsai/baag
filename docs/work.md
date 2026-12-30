@@ -260,7 +260,7 @@ Load `file` with `GET` and the key of the connection. It is there only while the
 | Field         | What it has                                                                                                                                               |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `graph`       | All items of the version                                                                                                                                  |
-| `changed`     | What the version adds, changes and removes since the release that it is based on, which `base` names                                                      |
+| `changed`     | What the version adds, changes and removes since the release that it is based on, which `base` names. Without one, all of it is new                       |
 | `implemented` | The last implemented release with its `marks`, and with the `commit` if the product names it. Compare the version with this code. `null` if there is none |
 | `unbuilt`     | What is approved and not implemented yet. The code cannot have it, so its absence is no mistake                                                           |
 | `gaps`        | What **What is missing** shows already                                                                                                                    |

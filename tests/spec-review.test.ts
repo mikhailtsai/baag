@@ -141,9 +141,10 @@ test('the owner sends a draft, the executor reads exactly this version, and agen
   assert.equal(status, 200)
   assert.deepEqual(body.graph, f.project().branches[0].versions[1].graph)
   assert.deepEqual([body.implemented, body.base, body.unbuilt], [null, null, []])
+  // There is no release yet, so all of it is new.
   assert.deepEqual(
     body.changed.map((c: { id: string; change: string }) => [c.id, c.change]),
-    [['refund', 'changed']],
+    body.graph.map((n: { id: string }) => [n.id, 'added']),
   )
 
   assert.ok(!(await work.report({ op: 'take', review })).failed)
@@ -318,6 +319,38 @@ test('a report has a limit, stays out of other pages and does not go along with 
     history: JSON.parse(JSON.stringify(history)),
   })
   assert.equal(f.store.read(id).specReviews, undefined)
+})
+
+test('what an earlier revision had stays out of a first version', async (t) => {
+  const f = await team(t)
+  const work = await f.connect('work')
+  await f.change({
+    op: 'save',
+    branch: ref(f.project().branches[0]),
+    note: 'New',
+    items: [{ id: 'plan', kind: 'term', title: 'A secret plan', text: 'Not for anybody.', links: [] }],
+  })
+  await f.change({ op: 'save', branch: ref(f.project().branches[0]), note: 'Gone', remove: ['plan'] })
+  const { review } = await f.send()
+  const { body } = await work.file('review=' + review)
+  assert.ok(!JSON.stringify(body).includes('secret plan'))
+})
+
+test('a full project takes no new review, and its reserve stays with the release', async (t) => {
+  const f = await team(t)
+  const work = await f.connect('work')
+  const { review } = await f.send()
+  const room = f.store.projectBytes
+  f.store.projectBytes = f.store.bytes(f.id)
+  assert.match((await work.report(found(review))).text, /full|space|MiB/i)
+  assert.ok(!(await work.report({ op: 'fail', review, reason: 'No room' })).failed)
+  assert.equal(f.project().specReviews![0].failed, 'No room')
+  await f.send({}, 413)
+  f.store.projectBytes = room
+  const { review: next } = await f.send()
+  f.store.projectBytes = 1
+  await f.ask({ op: 'withdraw', review: next })
+  f.store.projectBytes = room
 })
 
 test('a report has to name a level that BAAG knows', () => {

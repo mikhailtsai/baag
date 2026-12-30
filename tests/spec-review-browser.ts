@@ -156,6 +156,61 @@ export async function specReview(browser: Browser) {
     await shot('decision')
     assert.ok(await button('Approve release').isVisible())
 
+    // The report comes while the owner reads the page of the decision.
+    const { id: second } = await post('projects/' + id + '/change', {
+      intent: uid(),
+      cmd: { op: 'build', name: 'Second', base: 0, branches: [{ id: now.id, rev: now.versions.length }] },
+    })
+    await post('projects/' + id + '/reviews', {
+      intent: uid(),
+      request: { op: 'send', candidate: second },
+    })
+    await page.goto('/?project=' + id + '&candidate=' + second + '&lang=en')
+    const notice = page.locator('.specReviewNotice')
+    await notice.getByText('Waits for the executor').waitFor()
+    const one = { level: 'serious' as const, title: 'Late', items: ['refund'], quotes: [], what: 'Late.' }
+    const reported = { op: 'report' as const, summary: 'One.', unread: [] }
+    say({ ...reported, model: 'Reader 1', review: open(), findings: [one] })
+    await notice.getByText('Serious 1').waitFor({ timeout: 12000 })
+
+    // The report comes while an item is open in the editor, after somebody else has changed it.
+    // The page must not take the newer version for the one that is being edited.
+    const rev = () => f.store.read(id).branches[0].versions.length
+    await post('projects/' + id + '/reviews', {
+      intent: uid(),
+      request: { op: 'send', branch, revision: rev() },
+    })
+    await page.goto('/?project=' + id + '&branch=' + branch + '&lang=en#view=review')
+    await seen('Waits for the executor')
+    await page.locator('.finding.serious').getByRole('button', { name: /^Edit/ }).first().click()
+    const dialog = page.getByRole('dialog')
+    await dialog.waitFor()
+    await post('projects/' + id + '/change', {
+      intent: uid(),
+      cmd: {
+        op: 'patch',
+        branch: { id: branch, rev: rev() },
+        item: 'refund',
+        note: 'Edit',
+        fields: { text: 'The words of a colleague' },
+      },
+    })
+    const polled = page.waitForResponse(
+      async (r) => r.url().includes('/reviews?') && (await r.text()).includes('Reader 2'),
+      { timeout: 12000 },
+    )
+    say({ ...reported, model: 'Reader 2', review: open(), findings: [one] })
+    await polled
+    await page.waitForTimeout(500)
+    await dialog.getByLabel('Title', { exact: false }).first().fill('The title of the owner')
+    await dialog.getByRole('button', { name: /^Save/ }).click()
+    await seen('Branch changed')
+    const kept = f.store
+      .read(id)
+      .branches[0].versions.at(-1)!
+      .graph.find((n) => n.id === 'refund')!
+    assert.equal(kept.text, 'The words of a colleague')
+
     await page.goto('/?project=' + id + '&branch=' + branch + '&lang=ru#view=review')
     await seen('Ревью исполнителем')
     await seen('Все ревью')

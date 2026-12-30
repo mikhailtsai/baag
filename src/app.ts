@@ -543,8 +543,8 @@ export function createApp(store: Store, origin: string, localPassword = false, l
       store.once(pid, a, intent, { type: 'review', digest }, () => {
         const p = store.read(pid)
         const review = requestReview(p, a, request, Date.now())
-        // A decision of the owner works in a full project too.
-        store.save(p)
+        // To withdraw it works in a full project too. A report would have no room there.
+        store.save(p, request.op === 'send' ? store.projectBytes : Infinity)
         return { review }
       }),
     )
