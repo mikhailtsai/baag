@@ -412,12 +412,20 @@ test('a file that by its name holds keys goes to no model', () => {
     'secrets.prod.yaml appSecrets.json k8s/app-secret.yaml service-account-prod.json ' +
     'serviceAccountKey.json shop-firebase-adminsdk-1.json client_secret_1.json passwords.txt id_rsa ' +
     'id_rsa_deploy id_ed25519_prod deploy_key tls/server.key cert.pem keystore.properties ' +
-    'terraform.tfstate terraform.tfstate.backup prod.tfvars prod.auto.tfvars.json'
+    'terraform.tfstate terraform.tfstate.backup terraform.tfstate.1700000000.backup prod.tfvars ' +
+    'prod.auto.tfvars.json credentials/prod.json .envs/.production/.postgres .env/production ' +
+    'env.production .env.dist.local server.key.bak server.pem.old .npmrc.bak _netrc gcp-key.json ' +
+    'private_key.txt rootkey.csv prod_accessKeys.csv auth.json token.json .config/gh/hosts.yml ' +
+    'group_vars/all/vault.yml passphrase.txt key.properties client.ovpn krb5.keytab .aws/setup.py'
   for (const path of keys.split(' ')) assert.ok(secret(path), path)
   const code =
     '.env.example .env.sample prod.env.template secrets.example.yml src/env.ts src/app.env.ts ' +
     'src/secret.ts src/secrets/index.ts src/credentials.py docs/secrets.md web/password.tsx ' +
-    '.docker/Dockerfile keys.ts tokens.json package.json k8s/deployment.yaml environment.yml'
+    '.docker/Dockerfile keys.ts tokens.json package.json k8s/deployment.yaml environment.yml ' +
+    'migrations/20260101_add_password_reset.sql infra/secrets.tf modules/secrets/main.tf ' +
+    'lib/password_reset.ex password_field.dart src/password.c src/keystore.h credential.cpp ' +
+    'forgot-password.hbs reset_password.html.erb rotate-secrets.sh turkeys.json monkeys.yml ' +
+    'keyboard.json Makefile src/tokens.json'
   for (const path of code.split(' ')) assert.ok(!secret(path), path)
 })
 

@@ -251,6 +251,13 @@ function App() {
   // Whether a dialog is open now, for an answer that comes later.
   const dialog = useRef(false)
   dialog.current = !!modal
+  // Whether the page was not loaded again because of that.
+  const behind = useRef(false)
+  useEffect(() => {
+    if (modal || !behind.current) return
+    behind.current = false
+    void renew()
+  }, [modal])
   const p = work?.p ?? preview
   const base = 'projects/' + p.id
   const candidate = p.candidates.find((c) => c.id === locationKey)
@@ -1424,8 +1431,11 @@ function App() {
                     edit={editable && !busy ? (id) => edit(graph.find((n) => n.id === id)) : undefined}
                     reload={async () => {
                       const next = await fetchWorkspace(base)
-                      // As in renew. The review page asks again as long as it knows more.
-                      if (dialog.current) return
+                      // As in renew. It is made up for as soon as the dialog is closed.
+                      if (dialog.current) {
+                        behind.current = true
+                        return
+                      }
                       setWork((now) => (now?.p.id === next.p.id ? next : now))
                     }}
                     renew={() => void renew()}

@@ -39,3 +39,4 @@ An agent with **Read only** or **Prepare changes** reads the report with the too
 | It waits, and nobody takes it    | No executor with a connection for work is running, or it knows no reviews yet. Update the container                                              |
 | It has failed, with a reason     | The reason says what to do, such as to store a key of SubQ. Then send the version again                                                          |
 | It has been read for a long time | A long version can take many minutes. If the container was restarted, it begins again by itself. Withdraw the request if you do not want to wait |
+| It stays like this for hours     | `docker compose logs pi-roam` says why, for example that a proxy in front of BAAG refuses something                                              |

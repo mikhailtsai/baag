@@ -100,28 +100,34 @@ const pictures =
   /\.(png|jpe?g|gif|webp|avif|ico|icns|bmp|tiff?|pdf|woff2?|ttf|otf|eot|mp[34]|m4a|wav|ogg|webm|mov|zip|gz|tgz|bz2|xz|7z|jar|wasm|so|dylib|dll|exe|bin|sqlite|db|glb|psd|sketch)$/i
 const generated =
   /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|Cargo\.lock|poetry\.lock|uv\.lock|Gemfile\.lock|composer\.lock|go\.sum|Podfile\.lock)$|\.min\.(js|css)$|\.map$/
-// A key does not belong into Git at all, and it goes to no model from here. The name decides, and
-// rather one file too many stays out: the report names it.
-const words =
-  /secret|credential|passw(or)?d|service[_-]?account|adminsdk|deploy[_-]?key|api[_-]?key|kubeconfig|keystore|\.env(\.|$)/i
+// A key does not belong into Git at all, and it goes to no model from here. Only the name decides,
+// so this holds back what is known for keys and cannot find one inside of other files.
 const always = [
   // Every name that begins like this, such as `.env.production.local`, `.env.js` or `.env-prod`.
   /^\.(env|envrc|flaskenv|dev\.vars)([.~_-].*)?$/i,
-  /^\.?(npmrc|yarnrc\.yml|netrc|pypirc|htpasswd|pgpass|my\.cnf|s3cfg|dockercfg|dockerconfigjson|git-credentials|vault_pass|vault-token)$/i,
+  /^[._]?(npmrc|yarnrc\.yml|netrc|pypirc|htpasswd|pgpass|my\.cnf|s3cfg|dockercfg|dockerconfigjson|git-credentials|vault_pass|vault-token)(\.(bak|old|orig))?$/i,
   /^id_(rsa|dsa|ecdsa|ed25519)/i,
-  /\.(pem|key|p8|p12|pfx|jks|keystore|kdbx|ppk|gpg|tfvars|tfstate)(\.(json|backup))?$/i,
+  /\.(pem|key|p8|p12|pfx|jks|jceks|keystore|kdbx|ppk|gpg|keytab|ovpn|tfvars|tfstate)(\.(json|enc|bak|backup|old|orig|\d+))*$/i,
+  // Everything in these folders.
+  /(^|\/)\.(aws|ssh|gnupg|kube|envs?)\//i,
+  /(^|\/)(\.docker\/config\.json|\.?kube\/config|gh\/hosts\.yml)$/i,
 ]
-const folders =
-  /(^|\/)(\.(aws|ssh|gnupg|kube)|\.?secrets?)\/|(^|\/)(\.docker\/config\.json|kube\/config)$/i
-// A source or a page can speak of a password without having one.
-const source =
-  /\.([cm]?[jt]sx?|py|rb|go|java|kt|rs|php|cs|swift|scala|vue|svelte|mdx?|rst|html?|s?css|proto|graphql)$/i
+// These words speak of a key in a file of settings. A source, a migration or a page with such a
+// name is what a review is about.
+const words =
+  /secret|credential|passw(or)?d|passphrase|service[_-]?account|adminsdk|kubeconfig|keystore|vault|((deploy|api|access|private|root|gcp|sa)[_-]?|^)keys?([._-]|$)|^env\.|\.env(\.|$)|^(auth|token)\.json$/i
+const settingsFolders = /(^|\/)\.?(secrets?|credentials?)\//i
+const settingsFile =
+  /(^|\/)[^/.]+$|\.(ya?ml|json|toml|ini|txt|env|properties|enc|xml|csv|conf|cfg|local|production|prod|development|dev|staging|test|bak|old)$/i
 export const secret = (path: string) => {
   const name = path.slice(path.lastIndexOf('/') + 1)
   // Such a file shows only which keys there are.
-  if (/[._-](example|sample|template|dist)(\.[^.]+)?$/i.test(name)) return false
-  if (always.some((s) => s.test(name))) return true
-  return !source.test(name) && (folders.test(path) || words.test(name))
+  if (
+    /[._-](example|sample|template|dist)(\.(ya?ml|json|toml|ini|txt|env|properties|php|js))?$/i.test(name)
+  )
+    return false
+  if (always.some((s) => s.test(name) || s.test(path))) return true
+  return settingsFile.test(path) && (settingsFolders.test(path) || words.test(name))
 }
 const data = new Set(
   '.json .jsonl .ndjson .csv .tsv .xml .svg .txt .snap .sql .yaml .yml .lock .html'.split(' '),
@@ -604,7 +610,8 @@ async function next(now: () => number) {
   const waiting = async () => {
     const { request, project } = await baag.request()
     // Without this a broken answer would throw a finished report away.
-    if (request === undefined) throw Error('The answer of Baag is not complete')
+    if (request === undefined || (request && !request.review))
+      throw Error('The answer of Baag is not complete')
     say = sayer(project.language)
     return request?.review
   }
