@@ -821,7 +821,6 @@ async function open(works: boolean, goes: boolean) {
       !!own &&
       own.approval.edition === d.edition &&
       [d, ...(d.earlier ?? [])].some((x) => x.edition === d.edition && x.mark === own.approval.mark)
-    const asChecked = !!own?.checked && own.checked.basis === basisOf()
     const last = d.state === 'blocked' ? own : undefined
     // The push alone was enough for the product, and then this command was interrupted.
     // While it runs, nobody has to do anything.
@@ -839,6 +838,8 @@ async function open(works: boolean, goes: boolean) {
     const there = arrived || at?.unanswered ? at : due ? await looks() : undefined
     const undone = !!there && !there.unanswered && !there.holds
     const late = !undone && (arrived ? open : due)
+    const { checked } = own ?? {}
+    const asChecked = !!checked && checked.commit === late && checked.basis === basisOf()
     const maybe = !due && open && !arrived && (!at || at.unanswered) && open
     throw new Stop(
       [
@@ -1743,9 +1744,9 @@ const titles = () =>
   waiting()
     .map((t) => `${t.number}. ${t.title}`)
     .join(', ')
-// They are not in what was published, so somebody has to know of them.
+// They are not done in what was published, so somebody has to know of them.
 const tooLate = () =>
-  `These tasks came into Baag too late for it and are not in it: ${titles()}.${d.state === 'development' ? ' ' + another : ' They belong to the next release.'}`
+  `These tasks came into Baag or were opened again too late for it: ${titles()}. ${d.state === 'development' ? another : 'What it does not have belongs to the next release.'}`
 const waiting = () => d.tasks.filter((t) => t.state !== 'done' && t.state !== 'dropped')
 // What still needs a plan. An opened task covers its items only when it is done again, but it is
 // there to build them.
@@ -2711,6 +2712,7 @@ async function unchanged(now: Development) {
   if (!isSent(now)) throw new Stop(`${d.name} was changed in Baag during the check. Run: baag status`)
   if (planOf(now) === planOf(d)) return
   d = now
+  await seesUnrun(true)
   throw new Stop(
     `The tasks of ${d.name} were changed in Baag during the check, so nothing more was published.\n\n${overview()}`,
   )

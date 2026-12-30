@@ -271,8 +271,6 @@ for (const [name, answer] of Object.entries(silence))
     await c.runs(['finish'], [], /^R1 is published/)
   })
 
-// Without one of these fields nobody can tell whether the release is still in development with its
-// mark, so it is no answer.
 test('the first page of a long answer is enough to notice a stop', { skip }, async (t) => {
   const c = await quick(t)
   c.change((q) => {
@@ -302,6 +300,8 @@ test('the first page of a long answer is enough to notice a stop', { skip }, asy
   }
   assert.match(await ends(c, c.outside, ['do'], [builds(endless('$HOME'))], act, 40000), blocked)
 })
+// Without one of these fields nobody can tell whether the release is still in development with its
+// mark, so it is no answer.
 test('an incomplete answer of BAAG does not end a program', { skip }, async (t) => {
   const c = await quick(t)
   const cuts: ((now: any) => void)[] = [

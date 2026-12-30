@@ -951,7 +951,7 @@ test(
         },
         { publish: 'touch "$HOME/published"' },
       )
-      const late = /too late for it and are not in it: 2\. Next\./
+      const late = /too late for it: 2\. Next\./
       c.plays([accepts()])
       const said = await c.baag('finish')
       assert.ok(done)
@@ -983,7 +983,7 @@ test('a late task is named also if the product needs no command', { skip }, asyn
   await c.runs(
     ['finish'],
     [accepts()],
-    /^R1 is implemented\. These tasks came into Baag too late for it and are not in it: 2\. Next\./,
+    /^R1 is implemented\. These tasks came into Baag or were opened again too late for it: 2\. Next\./,
   )
   assert.ok(done)
 })
@@ -1007,7 +1007,7 @@ test('the command is named with a late task only if somebody has to know of it',
       await writes(c, next)
       await silent(c)
     })
-    assert.match(said, /^R1 is published\. These tasks came into Baag too late/)
+    assert.match(said, /^R1 is published\. These tasks came into Baag or were opened again too late/)
     // And now it has finished.
     await silent(c)
   }
@@ -1055,6 +1055,34 @@ test('finish and status say the same about who decides on the command', { skip }
   await c.runs(['finish'], [accepts()], decides)
   assert.ok(done)
   assert.match(await c.baag('status'), decides)
+})
+test('a commit without the later work is no matter of course to publish', { skip }, async (t) => {
+  const c = await first(t)
+  c.settings({ publish: 'exit 1' })
+  await c.runs(['finish'], [accepts()], /Publishing failed/)
+  const named = version(c)
+  await writes(c, next)
+  await c.runs(['do'], [builds('echo three > app.txt'), accepts()], /Next: baag finish/)
+  closed(c)
+  await c.runs(['finish'], [accepts()], /was refused/)
+  c.reads(named)
+  assert.match(await c.baag('status'), /Tell the person, who decides whether to run it\./)
+})
+test('a task that comes while finish prepares a command set later', { skip }, async (t) => {
+  const c = await first(t)
+  await c.runs(['finish'], [accepts()], /^R1 is published/)
+  let done = false
+  const act = async (_: unknown, pass: () => Promise<any>, report?: { runs?: { node: string }[] }) => {
+    if (!done && report?.runs?.some((r) => r.node === 'soon')) {
+      done = true
+      await writes(c, next)
+    }
+    return pass()
+  }
+  await between(t, c, act, { publish: 'touch "$HOME/published"' })
+  await c.runs(['finish'], [], unfinished)
+  assert.ok(done)
+  assert.equal(existsSync(join(c.home, 'published')), false)
 })
 test('a push of an earlier edition is not to be published by hand', { skip }, async (t) => {
   // Also if the memory of the container was lost in between.
