@@ -35,7 +35,7 @@ All of this went to JEV on 28 December 2026. The rules for choosing were written
 - **One person wrote and judged most of the set.** The made contradictions are clearer than those that happen by themselves.
 - **The limits hold for one model.** `jev-latest` can mean another model tomorrow, so assign `jev-1.16.0`.
 - **Pairs without a link are never compared.** A contradiction between two items that do not name each other stays unnoticed.
-- Gemini and other decision services were not measured with these questions.
+- Gemini and other decision services were not measured with these questions. `GEMINI_API_KEY=… node scripts/checks.ts MODEL FILE` does it for Gemini with a key of Google AI Studio. It asks as the studio does and writes the answers to a new file. The limits stay those of JEV.
 
 ## Earlier questions
 

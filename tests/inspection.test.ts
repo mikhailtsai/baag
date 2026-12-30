@@ -33,7 +33,7 @@ import {
   judge,
 } from '../src/inspection.ts'
 import { decode } from '../src/decision.ts'
-import { control, markOf, outcome, packetsOf, planOf } from '../scripts/checks.ts'
+import { askAll, control, markOf, outcome, packetsOf, planOf } from '../scripts/checks.ts'
 import { semanticReview } from '../src/carry.ts'
 import { sha256 } from '../src/sha256.ts'
 import { owner, decision, draft, assign, simulated } from './decision-fixture.ts'
@@ -98,6 +98,34 @@ test('BAAG asks exactly what the control set was answered with, and finds what w
       ['failure', 51, 13, 51, 4],
     ],
   )
+})
+
+test('the control set can be asked of Gemini, as the studio asks it', async (t) => {
+  const { cases, chances } = control()
+  const calls: { url: string; key: string | null; body: any }[] = []
+  t.mock.method(console, 'error', () => {})
+  t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    const body = JSON.parse(String(init.body))
+    calls.push({ url: String(url), key: new Headers(init.headers).get('x-goog-api-key'), body })
+    const answers = Object.entries<any>(body.questions).map(([name, { type, criteria }]) => {
+      assert.equal(type, 'choice')
+      const [alarm, ...rest] = Object.keys(criteria).sort(
+        (a, b) => Number(['true', 'missing'].includes(b)) - Number(['true', 'missing'].includes(a)),
+      )
+      const chance = chances[name] / 100
+      const others = rest.map((other, i) => [other, i ? 0 : 1 - chance])
+      const probabilities = Object.fromEntries([[alarm, chance], ...others])
+      return [name, { type, choice: chance >= 0.5 ? alarm : rest[0], probabilities }]
+    })
+    return Response.json({ answers: Object.fromEntries(answers) })
+  })
+  assert.deepEqual(await askAll(cases, 'gemini', 'gemini-decision-2', 'key'), chances)
+  assert.equal(calls.length, packetsOf(planOf(cases)).length)
+  for (const { url, key, body } of calls) {
+    assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/decisions')
+    assert.equal(key, 'key')
+    assert.equal(body.model, 'gemini-decision-2')
+  }
 })
 
 test('a pair is asked about as a whole, about what is new and about what held before', () => {

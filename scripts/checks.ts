@@ -4,6 +4,8 @@
 //   node scripts/checks.ts                            shows what the recorded answers find
 //   JEV_API_KEY=… node scripts/checks.ts MODEL        asks this model everything again
 //   JEV_API_KEY=… node scripts/checks.ts MODEL save   and records its answers
+//   GEMINI_API_KEY=… node scripts/checks.ts MODEL FILE   asks Gemini with a key of AI Studio
+//                                                     and writes its answers to a new file
 import { readFileSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { gunzipSync, gzipSync } from 'node:zlib'
@@ -20,7 +22,7 @@ import {
   type Verdict,
 } from '../src/inspection.ts'
 import { decode } from '../src/decision.ts'
-import { post } from '../src/models.ts'
+import { gemini, post, systemOne } from '../src/models.ts'
 import { sha256 } from '../src/sha256.ts'
 
 const file = new URL('../tests/fixtures/checks.json.gz', import.meta.url)
@@ -48,8 +50,32 @@ export function planOf(cases: Case[]): Plan {
   const order = checks.map((_, i) => i)
   return { rubric: inspectionRubric, checks, order, screens: [], changed: checks.length }
 }
-export function packetsOf(plan: Plan) {
-  return inspectionStatus(plan, {}).batches.map((indices) => batch(plan, indices))
+export function packetsOf(plan: Plan, provider = evaluated.provider) {
+  return inspectionStatus(plan, {}).batches.map((indices) => batch(plan, indices, provider))
+}
+// Asks a model everything, as the studio does it. A call that fails is tried twice more.
+export async function askAll(cases: Case[], provider: 'jev' | 'gemini', model: string, key: string) {
+  const chances: Control['chances'] = {}
+  const packets = packetsOf(planOf(cases), provider)
+  for (const [i, packet] of packets.entries()) {
+    const { questions } = packet
+    const text = JSON.stringify(packet.state)
+    for (let attempt = 1; ; attempt++)
+      try {
+        const raw = await (provider === 'gemini'
+          ? post(gemini().decisions, { model, input: text, questions }, key)
+          : post(systemOne + '/systemone', { model, state: text, questions }, key))
+        for (const [name, n] of Object.entries(decode(raw, packet).chances))
+          chances[name] = Math.round(n * 100)
+        break
+      } catch (e) {
+        if (attempt === 3) throw e
+        console.error('Call', i + 1, 'failed, trying again:', e instanceof Error ? e.message : e)
+        await new Promise((done) => setTimeout(done, attempt * 5000))
+      }
+    console.error('Call', i + 1, 'of', packets.length, 'answered')
+  }
+  return chances
 }
 export const markOf = (plan: Plan) => sha256(JSON.stringify(packetsOf(plan)))
 // How many problems of each kind were found, and which texts without one were marked.
@@ -75,21 +101,17 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const [model, save] = process.argv.slice(2)
   const known = control()
   if (model) {
-    const token = process.env.JEV_API_KEY
-    if (!token) throw new Error('Set JEV_API_KEY')
-    const plan = planOf(known.cases)
-    Object.assign(known, { model, asked: markOf(plan), chances: {} })
-    for (const packet of packetsOf(plan)) {
-      const { state, questions } = packet
-      const raw = await post(
-        'https://api.typesafe.ai/v1/systemone',
-        { model, state: JSON.stringify(state), questions },
-        token,
-      )
-      for (const [key, n] of Object.entries(decode(raw, packet).chances))
-        known.chances[key] = Math.round(n * 100)
-    }
+    const { JEV_API_KEY, GEMINI_API_KEY } = process.env
+    const provider = GEMINI_API_KEY ? 'gemini' : 'jev'
+    const token = GEMINI_API_KEY || JEV_API_KEY
+    if (!token) throw new Error('Set JEV_API_KEY or GEMINI_API_KEY')
+    if (JEV_API_KEY && GEMINI_API_KEY) throw new Error('Set only one of the two keys')
+    // The control set belongs to the model that BAAG expects.
+    if (provider === 'gemini' && save === 'save') throw new Error('Name a file for the answers')
+    const chances = await askAll(known.cases, provider, model, token)
+    Object.assign(known, { model, asked: markOf(planOf(known.cases)), chances })
     if (save === 'save') writeFileSync(file, gzipSync(JSON.stringify(known), { level: 9 }))
+    else if (save) writeFileSync(save, JSON.stringify({ provider, model, chances }), { flag: 'wx' })
   }
   console.log(
     known.model,
